@@ -664,6 +664,28 @@
       ]
     },
     {
+      "name": "info-hint",
+      "type": "registry:ui",
+      "title": "InfoHint",
+      "description": "An info icon beside a label or a short line that shows the longer explanation on hover, press or Enter (Fluent 2's InfoButton), on Base UI's Popover, with the text also kept in the DOM for aria-describedby.",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "registryDependencies": [
+        "@byterygon/cn",
+        "@byterygon/icon",
+        "@byterygon/icon-button",
+        "@byterygon/icons",
+        "@byterygon/popover"
+      ],
+      "files": [
+        {
+          "path": "ui/info-hint.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
       "name": "input",
       "type": "registry:ui",
       "title": "Input",
