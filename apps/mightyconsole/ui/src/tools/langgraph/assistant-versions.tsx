@@ -104,7 +104,7 @@ export function VersionsPanel({ assistantId, connId, client, note, first, curren
           ) : null}
           {next !== null ? (
             <div className="px-inset-lg py-stack-sm">
-              <Button size="small" loading={loadingMore} onClick={() => void loadMore()}>
+              <Button appearance="secondary" size="small" loading={loadingMore} onClick={() => void loadMore()}>
                 Load older versions
               </Button>
             </div>
@@ -145,7 +145,7 @@ export function VersionsPanel({ assistantId, connId, client, note, first, curren
           <h3 className="text-body-1-strong text-fg">Read only for now</h3>
           <p className="text-body-1 text-fg-muted">Editing an assistant, and making another version current, are Later in DOC-20. The list and the diff come from the server's versions endpoint.</p>
           <div>
-            <Button size="small" disabled title="Later (DOC-20)">
+            <Button appearance="secondary" size="small" disabled title="Later (DOC-20)">
               <Icon icon={ArrowUndo} /> Make {older ? tag(older) : "a version"} current
             </Button>
           </div>

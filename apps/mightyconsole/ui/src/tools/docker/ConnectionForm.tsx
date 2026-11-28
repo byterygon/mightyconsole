@@ -140,11 +140,11 @@ function SshFields({ fields, errors, onFields, disabled, client, profileId }: Co
       {client ? (
         <div className="flex gap-inline-sm">
           {host && (host.access === "owner" || host.access === "edit") ? (
-            <Button size="small" onClick={() => setEditor("edit")} disabled={disabled}>
+            <Button appearance="secondary" size="small" onClick={() => setEditor("edit")} disabled={disabled}>
               <Icon icon={Edit} /> Edit host…
             </Button>
           ) : null}
-          <Button size="small" onClick={() => setEditor("new")} disabled={disabled}>
+          <Button appearance="secondary" size="small" onClick={() => setEditor("new")} disabled={disabled}>
             <Icon icon={Add} /> New SSH host…
           </Button>
         </div>
@@ -181,7 +181,7 @@ function SocketFields({ fields, errors, onFields, disabled }: ConnectionFormProp
         <div className="flex gap-inline-sm">
           <Input className="min-w-0 flex-1 font-mono" value={str(fields["socketPath"])} onValueChange={(v) => onFields({ socketPath: v })} placeholder={DEFAULT_SOCKET} disabled={disabled} autoComplete="off" spellCheck={false} required />
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button disabled={disabled} />}>
+            <DropdownMenuTrigger render={<Button appearance="secondary" disabled={disabled} />}>
               Usual places <Icon icon={ChevronDown} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" aria-label="Usual sockets">

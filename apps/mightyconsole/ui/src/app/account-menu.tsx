@@ -209,7 +209,7 @@ export function SessionsDialog({ open, onOpenChange, client, currentId, onLoaded
                     <TableCell>{when(row.lastActivityMs)}</TableCell>
                     <TableCell align="end">
                       {row.id === currentId ? null : (
-                        <Button size="small" loading={busy === row.id} onClick={() => void revoke([row.id], row.id)}>
+                        <Button appearance="secondary" size="small" loading={busy === row.id} onClick={() => void revoke([row.id], row.id)}>
                           Sign out
                         </Button>
                       )}

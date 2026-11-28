@@ -164,7 +164,7 @@ export function ServicesTab({ profile, connId, client, useTabActions, note }: Ta
       ) : null}
       {found === null && loading ? <LoadingRows label="Asking $SRV.INFO, PING and STATS" /> : null}
       {found?.partial ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">Some counters are missing: {found.partial}</p> : null}
-      {found !== null && count === 0 && !error ? <EmptyLine action={<Button onClick={() => void load()}>Ask again</Button>}>No services answered within 2 s.</EmptyLine> : null}
+      {found !== null && count === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => void load()}>Ask again</Button>}>No services answered within 2 s.</EmptyLine> : null}
       {found !== null && count > 0 ? (
         <div className="mt-stack-md flex min-h-0 flex-1 flex-col overflow-auto">
           <Table aria-label="Services" size="small" className={gutterTable}>

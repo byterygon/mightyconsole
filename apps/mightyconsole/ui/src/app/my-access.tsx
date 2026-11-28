@@ -77,7 +77,7 @@ export function MyAccessDialog({ open, onOpenChange, me }: { open: boolean; onOp
           </section>
         </DialogBody>
         <DialogFooter>
-          <Button onClick={() => onOpenChange(false)}>Close</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Close</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

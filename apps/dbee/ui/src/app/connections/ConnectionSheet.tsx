@@ -457,7 +457,7 @@ export function ConnectionSheet({ open, onOpenChange, editing, renewing = false,
           </SheetBody>
           <SheetFooter>
             <SheetClose render={<Button appearance="subtle" />}>Cancel</SheetClose>
-            <Button type="submit" loading={busy}>
+            <Button appearance="primary" type="submit" loading={busy}>
               {editing && !renewing ? "Save" : "Continue to approval"}
             </Button>
           </SheetFooter>

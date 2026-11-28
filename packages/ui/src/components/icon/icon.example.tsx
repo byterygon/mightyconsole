@@ -35,7 +35,7 @@ export function IconRealistic() {
         <Icon icon={ErrorCircle} tone="danger" label="Failed" />
       </div>
       <div className="flex items-center gap-inline-sm">
-        <Button>
+        <Button appearance="primary">
           <Icon icon={Play} filled />
           Run
         </Button>

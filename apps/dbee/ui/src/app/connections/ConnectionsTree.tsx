@@ -280,7 +280,7 @@ export function ConnectionsTree({ shell, onAddConnection, onEdit, onRenew, onDel
         </EmptyStateTitle>
         <EmptyStateDescription className="text-caption-1">DBee stores passwords in the OS keychain and never sends anything over the network except to the database you approve.</EmptyStateDescription>
         <EmptyStateActions>
-          <Button onClick={onAddConnection}>
+          <Button appearance="primary" onClick={onAddConnection}>
             <Icon icon={Add} /> Add connection
           </Button>
         </EmptyStateActions>

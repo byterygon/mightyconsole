@@ -77,14 +77,14 @@ async function copy(text: string): Promise<boolean> {
 }
 
 /** The "Copy access request" button, in every place the refusal shows. */
-export function CopyRequest({ refusal, size = "small", appearance, autoFocus }: { refusal: Refusal; size?: "small" | "medium"; appearance?: "primary" | "subtle"; autoFocus?: boolean }) {
+export function CopyRequest({ refusal, size = "small", appearance = "secondary", autoFocus }: { refusal: Refusal; size?: "small" | "medium"; appearance?: "primary" | "secondary" | "subtle"; autoFocus?: boolean }) {
   const { me } = useAccess();
   const toast = useToast();
   if (me === null) return null;
   return (
     <Button
       size={size}
-      {...(appearance ? { appearance } : {})}
+      appearance={appearance}
       {...(autoFocus ? { autoFocus: true } : {})}
       data-testid="copy-access-request"
       onClick={() =>
@@ -184,11 +184,11 @@ export function AccessPage({ refusal, title, onBack, onRefresh }: { refusal: Ref
       </DescriptionList>
       <EmptyStateActions>
         {onBack ? (
-          <Button onClick={onBack}>
+          <Button appearance="secondary" onClick={onBack}>
             <Icon icon={ArrowLeft} /> Go back
           </Button>
         ) : null}
-        {onRefresh ? <Button onClick={onRefresh}>Refresh</Button> : null}
+        {onRefresh ? <Button appearance="secondary" onClick={onRefresh}>Refresh</Button> : null}
         {me ? <CopyRequest refusal={refusal} size="medium" appearance="primary" autoFocus /> : null}
       </EmptyStateActions>
     </EmptyState>

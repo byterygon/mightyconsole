@@ -166,7 +166,7 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
           ) : null}
         </SheetBody>
         <SheetFooter>
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button appearance="primary" type="submit" form="object-store-form" loading={busy}>
             <Icon icon={Add} /> Create object store
           </Button>
@@ -227,7 +227,7 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
           </div>
         ) : null}
         {buckets === null && loading ? <LoadingRows label="Loading the object stores" /> : null}
-        {buckets !== null && buckets.length === 0 && !error ? <EmptyLine action={<Button onClick={() => setCreating(true)}>New object store</Button>}>No object stores on this account yet.</EmptyLine> : null}
+        {buckets !== null && buckets.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>New object store</Button>}>No object stores on this account yet.</EmptyLine> : null}
         {buckets !== null && buckets.length > 0 ? (
           <Table aria-label="Object stores" className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>

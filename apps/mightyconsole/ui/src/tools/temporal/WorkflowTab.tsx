@@ -250,7 +250,7 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
             The reset made run <span className="font-mono text-code">{newRun}</span>.
           </AlertDescription>
           <AlertActions>
-            <Button size="small" onClick={() => go({ kind: "temporal.workflow", params: { namespace, workflowId, runId: newRun }, title: workflowId })}>
+            <Button appearance="secondary" size="small" onClick={() => go({ kind: "temporal.workflow", params: { namespace, workflowId, runId: newRun }, title: workflowId })}>
               Open new run
             </Button>
             <Button size="small" appearance="subtle" onClick={() => setNewRun(null)}>
@@ -717,7 +717,7 @@ function StackPanel({ active, running, client, connId, namespace, workflowId, ru
   return (
     <div className="flex flex-col gap-stack-sm">
       <div>
-        <Button size="small" onClick={() => void ask()} loading={busy}>
+        <Button appearance="secondary" size="small" onClick={() => void ask()} loading={busy}>
           <Icon icon={ArrowClockwise} /> Fetch stack trace
         </Button>
       </div>

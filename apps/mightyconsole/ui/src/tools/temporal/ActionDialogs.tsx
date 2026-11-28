@@ -67,7 +67,7 @@ function Shell({ open, onOpenChange, title, description, confirm, danger, disabl
             {error ? <ErrorState error={error} /> : null}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" onClick={() => onOpenChange(false)}>
+            <Button appearance="secondary" type="button" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" appearance={danger ? "danger" : "primary"} disabled={disabled} loading={busy}>

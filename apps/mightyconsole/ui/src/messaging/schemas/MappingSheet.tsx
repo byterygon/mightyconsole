@@ -466,7 +466,7 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
                 </span>
               ) : null}
               <span className="min-w-0 flex-1" />
-              <Button size="small" onClick={() => void runTest()} loading={testing} disabled={!test || invalid}>
+              <Button appearance="secondary" size="small" onClick={() => void runTest()} loading={testing} disabled={!test || invalid}>
                 <Icon icon={Play} /> {result ? "Test again" : "Run the test"}
               </Button>
             </div>
@@ -513,7 +513,7 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
           ) : null}
         </SheetBody>
         <SheetFooter>
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button appearance="primary" type="submit" form="mapping-form" loading={saving}>
             <Icon icon={Save} /> Save mapping
           </Button>

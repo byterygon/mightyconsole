@@ -304,7 +304,7 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
               <Button appearance="subtle" className="me-auto" onClick={() => setStep("choose")}>
                 Skip the backup
               </Button>
-              <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+              <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
               <Button
                 appearance="primary"
                 autoFocus
@@ -319,14 +319,14 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
           ) : null}
           {step === "choose" ? (
             <>
-              <Button onClick={() => setStep("backup")}>Back</Button>
+              <Button appearance="secondary" onClick={() => setStep("backup")}>Back</Button>
               <Button appearance="primary" disabled={blocked} onClick={() => void run()}>
                 <Icon icon={ArrowUpload} /> Move {chosen.length === 1 ? "1 profile" : `${chosen.length} profiles`}
               </Button>
             </>
           ) : null}
           {step === "moving" ? (
-            <Button ref={stopButton} onClick={() => abort.current?.abort()}>
+            <Button appearance="secondary" ref={stopButton} onClick={() => abort.current?.abort()}>
               Stop
             </Button>
           ) : null}
@@ -337,7 +337,7 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
           ) : null}
           {step === "stopped" || step === "failed" ? (
             <>
-              <Button onClick={() => onOpenChange(false)}>Close</Button>
+              <Button appearance="secondary" onClick={() => onOpenChange(false)}>Close</Button>
               <Button
                 appearance="primary"
                 onClick={() => {

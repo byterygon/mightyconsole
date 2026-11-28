@@ -310,8 +310,8 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
             </Button>
           ) : null}
           <span className="min-w-0 flex-1" />
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={() => void runTest()} loading={testing}>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => void runTest()} loading={testing}>
             <Icon icon={PlugConnected} /> Test
           </Button>
           <Button appearance="primary" type="submit" form="registry-form" loading={saving}>

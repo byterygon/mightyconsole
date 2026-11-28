@@ -105,7 +105,7 @@ export function SchemasPanel({ schemas, onStart, starting }: { schemas: ReturnTy
                   <h4 className="flex-1 text-body-1 text-fg-muted">
                     <span className="text-body-1-strong text-fg">Example input</span> made from the schema
                   </h4>
-                  <Button size="small" loading={starting} onClick={() => onStart(sampleText)}>
+                  <Button appearance="secondary" size="small" loading={starting} onClick={() => onStart(sampleText)}>
                     <Icon icon={Add} /> Start a thread with it
                   </Button>
                 </div>

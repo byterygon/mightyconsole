@@ -197,7 +197,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
                   ))}
                 </pre>
                 <div className="flex flex-wrap gap-inline-sm">
-                  <Button size="small" onClick={() => setDialog({ kind: "back", record: base, latest: revisionOf(latest) })} disabled={base.operation !== undefined && base.operation !== "put"}>
+                  <Button appearance="secondary" size="small" onClick={() => setDialog({ kind: "back", record: base, latest: revisionOf(latest) })} disabled={base.operation !== undefined && base.operation !== "put"}>
                     <Icon icon={ArrowCounterclockwise} /> Put revision {revisionOf(base)} back…
                   </Button>
                 </div>
@@ -210,7 +210,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
       ) : null}
       {history ? (
         <div className="flex flex-wrap gap-inline-sm border-t border-border-subtle pt-stack-sm">
-          <Button size="small" onClick={() => onPutNew(latest ? revisionOf(latest) : undefined)}>
+          <Button appearance="secondary" size="small" onClick={() => onPutNew(latest ? revisionOf(latest) : undefined)}>
             <Icon icon={Edit} /> Put a new value…
           </Button>
           <Gated refusal={deleteKeyGate}>
@@ -351,7 +351,7 @@ function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut }: 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
           {keys === null && !error ? <LoadingRows label="Loading the keys" /> : null}
           {keys !== null && keys.keys.length === 0 ? (
-            <EmptyLine action={<Button onClick={() => onPut()}>Put key</Button>}>{filter.trim() ? `No key matches ${filter.trim()}.` : "No keys in this bucket."}</EmptyLine>
+            <EmptyLine action={<Button appearance="secondary" onClick={() => onPut()}>Put key</Button>}>{filter.trim() ? `No key matches ${filter.trim()}.` : "No keys in this bucket."}</EmptyLine>
           ) : null}
           {keys !== null && keys.keys.length > 0 ? (
             <Table aria-label="Keys" size="small" className={gutterTable}>

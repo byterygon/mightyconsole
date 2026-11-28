@@ -74,7 +74,7 @@ export function CodecMenu({ label, value, onChange, schemas, onManage }: CodecMe
     <Field className="w-auto">
       <FieldLabel>{label}</FieldLabel>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button size="small" className="justify-between" aria-label={`${label}: ${choiceText(value, schemas)}`} />}>
+        <DropdownMenuTrigger render={<Button appearance="secondary" size="small" className="justify-between" aria-label={`${label}: ${choiceText(value, schemas)}`} />}>
           <span className="truncate">{choiceText(value, schemas)}</span>
           <Icon icon={ChevronDown} />
         </DropdownMenuTrigger>

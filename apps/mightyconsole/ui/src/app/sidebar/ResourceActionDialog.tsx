@@ -63,7 +63,7 @@ export function ResourceActionDialog({ action, onClose, onRun }: ResourceActionD
               </Field>
             </DialogBody>
             <DialogFooter>
-              <Button onClick={onClose}>Cancel</Button>
+              <Button appearance="secondary" onClick={onClose}>Cancel</Button>
               <Button type="submit" appearance="primary" loading={busy} disabled={value.trim() === "" || invalid !== null}>
                 {prompt?.submit}
               </Button>

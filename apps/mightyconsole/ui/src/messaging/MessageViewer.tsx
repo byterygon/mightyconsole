@@ -166,10 +166,10 @@ export function MessageViewer({ system, labels: labelsProp, tail, maxMessages = 
           <ToolbarButton render={<Button appearance="primary" disabled={running} />} onClick={() => tail.start(tail.status === "ended")}>
             <Icon icon={Play} /> {tail.status === "ended" ? "Restart" : "Start"}
           </ToolbarButton>
-          <ToolbarButton render={<Button disabled={!running} />} onClick={tail.pause}>
+          <ToolbarButton render={<Button appearance="secondary" disabled={!running} />} onClick={tail.pause}>
             <Icon icon={tail.status === "paused" ? Play : Pause} /> {tail.status === "paused" ? "Resume" : "Pause"}
           </ToolbarButton>
-          <ToolbarButton render={<Button disabled={!running} />} onClick={tail.stop}>
+          <ToolbarButton render={<Button appearance="secondary" disabled={!running} />} onClick={tail.stop}>
             <Icon icon={Stop} /> Stop
           </ToolbarButton>
           <ToolbarSeparator />

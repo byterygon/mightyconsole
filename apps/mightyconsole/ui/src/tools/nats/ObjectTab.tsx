@@ -178,11 +178,11 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
         </SheetBody>
         <SheetFooter>
           {busy ? (
-            <Button onClick={() => abort.current?.abort()}>
+            <Button appearance="secondary" onClick={() => abort.current?.abort()}>
               <Icon icon={Dismiss} /> Cancel upload
             </Button>
           ) : (
-            <Button onClick={() => close(false)}>Cancel</Button>
+            <Button appearance="secondary" onClick={() => close(false)}>Cancel</Button>
           )}
           <Button appearance="primary" type="submit" form="upload-form" loading={busy}>
             <Icon icon={ArrowUpload} /> Upload
@@ -234,7 +234,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
             <Icon icon={ArrowDownload} /> Download
           </Button>
         ) : (
-          <Button size="small" onClick={() => abort.current?.abort()}>
+          <Button appearance="secondary" size="small" onClick={() => abort.current?.abort()}>
             <Icon icon={Dismiss} /> Cancel download
           </Button>
         )}
@@ -428,7 +428,7 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
               {list === null && !error ? <LoadingRows label="Loading the objects" /> : null}
               {list !== null && objects.length === 0 ? (
-                <EmptyLine action={filter.trim() ? undefined : <Button onClick={() => setUploading(true)}>Upload</Button>}>{filter.trim() ? `No object name has ${filter.trim()}.` : "No objects in this bucket."}</EmptyLine>
+                <EmptyLine action={filter.trim() ? undefined : <Button appearance="secondary" onClick={() => setUploading(true)}>Upload</Button>}>{filter.trim() ? `No object name has ${filter.trim()}.` : "No objects in this bucket."}</EmptyLine>
               ) : null}
               {objects.length > 0 ? (
                 <Table aria-label="Objects" size="small" className={gutterTable}>

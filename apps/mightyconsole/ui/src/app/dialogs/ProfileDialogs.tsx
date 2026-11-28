@@ -274,7 +274,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
                       <span className="text-caption-1 text-fg-muted">
                         {removed.has(key) ? "removed on save" : base?.secretInfo?.[key] ? `set by ${whoText(base.secretInfo[key]!.setBy, self)} on ${whenText(base.secretInfo[key]!.setAt)}` : "set"}
                       </span>
-                      <Button size="small" className="ms-auto" disabled={readOnly} onClick={() => setRemoved((r) => (r.has(key) ? new Set([...r].filter((k) => k !== key)) : new Set([...r, key])))}>
+                      <Button appearance="secondary" size="small" className="ms-auto" disabled={readOnly} onClick={() => setRemoved((r) => (r.has(key) ? new Set([...r].filter((k) => k !== key)) : new Set([...r, key])))}>
                         {removed.has(key) ? "Keep" : "Remove"}
                       </Button>
                     </li>
@@ -337,11 +337,11 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
         />
         <SheetFooter>
           {client ? (
-            <Button className="me-auto" loading={test.status === "running"} disabled={readOnly} onClick={() => void runTest()}>
+            <Button appearance="secondary" className="me-auto" loading={test.status === "running"} disabled={readOnly} onClick={() => void runTest()}>
               <Icon icon={PlugConnected} /> Test connection
             </Button>
           ) : null}
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button appearance="primary" loading={saving} disabled={readOnly} onClick={() => void save()}>
             Save
           </Button>
@@ -437,7 +437,7 @@ export function ExportDialog({ open, onOpenChange, count, onExport, withSecrets 
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <DialogClose render={<Button />}>Cancel</DialogClose>
+          <DialogClose render={<Button appearance="secondary" />}>Cancel</DialogClose>
           <Button appearance="primary" onClick={() => onExport(includeSecrets)}>
             Export
           </Button>
@@ -544,7 +544,7 @@ export function ImportDialog({ open, onOpenChange, plan: makePlan, onImport, too
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <DialogClose render={<Button />}>Cancel</DialogClose>
+          <DialogClose render={<Button appearance="secondary" />}>Cancel</DialogClose>
           <Button
             appearance="primary"
             disabled={importable === 0}

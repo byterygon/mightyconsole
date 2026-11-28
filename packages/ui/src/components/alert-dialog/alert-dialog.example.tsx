@@ -66,7 +66,7 @@ export function AlertDialogRealistic() {
       </AlertDialog>
 
       <AlertDialog size="lg" open={open} onOpenChange={setOpen}>
-        <AlertDialogTrigger render={<Button />}>Approve access</AlertDialogTrigger>
+        <AlertDialogTrigger render={<Button appearance="primary" />}>Approve access</AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Approve access to orders-prod</AlertDialogTitle>

@@ -32,7 +32,7 @@ export function SheetRealistic() {
   return (
     <div className="flex flex-wrap items-center gap-inline-sm">
       <Sheet size="lg">
-        <SheetTrigger render={<Button />}>Add connection</SheetTrigger>
+        <SheetTrigger render={<Button appearance="primary" />}>Add connection</SheetTrigger>
         <SheetContent>
           <SheetHeader>
             <SheetTitle>New connection</SheetTitle>
@@ -65,7 +65,7 @@ export function SheetRealistic() {
           </SheetBody>
           <SheetFooter>
             <SheetClose render={<Button appearance="subtle" />}>Cancel</SheetClose>
-            <Button>Continue</Button>
+            <Button appearance="primary">Continue</Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>

@@ -201,7 +201,7 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
                 jsonSchema={filterSchema}
                 className="min-w-panel-xs flex-1"
               />
-              <Button type="submit">Search</Button>
+              <Button appearance="secondary" type="submit">Search</Button>
             </form>
             {tried && !filter.ok ? <p className="-mt-stack-sm px-inset-lg pb-stack-sm text-caption-1 text-danger-fg">Filter is not valid JSON: {filter.message}</p> : null}
             {items.error && !unavailable ? <ErrorState error={items.error} onRetry={() => void items.reload()} /> : null}
@@ -209,7 +209,7 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
             {items.data?.length === 0 ? (
               <EmptyLine
                 action={
-                  <Button size="small" onClick={putNew}>
+                  <Button appearance="secondary" size="small" onClick={putNew}>
                     Put item
                   </Button>
                 }
@@ -277,7 +277,7 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
                 </p>
                 <JsonView modeKey="langgraph.store.item" value={selected.value} defaultExpandDepth={2} aria-label={`Value of ${selected.key}`} className="max-h-panel-md" />
                 <div className="flex flex-wrap gap-inline-sm">
-                  <Button size="small" onClick={() => setPutting({ namespace: joinNamespace(selected.namespace), key: selected.key, value: JSON.stringify(selected.value, null, 2) })}>
+                  <Button appearance="secondary" size="small" onClick={() => setPutting({ namespace: joinNamespace(selected.namespace), key: selected.key, value: JSON.stringify(selected.value, null, 2) })}>
                     <Icon icon={Code} /> Edit
                   </Button>
                   <Gated refusal={deleteGate}>
@@ -316,7 +316,7 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
           ) : null}
           <SheetFooter>
             <span className="flex-1" />
-            <Button onClick={() => setPutting(null)}>Cancel</Button>
+            <Button appearance="secondary" onClick={() => setPutting(null)}>Cancel</Button>
             <Button appearance="primary" disabled={!putReady} onClick={() => void put()}>
               Save
             </Button>

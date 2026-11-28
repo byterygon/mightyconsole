@@ -18,7 +18,7 @@ export const splitButtonVariants = {
   /** The Button appearance of both halves; the classes are the divider and the open menu button. */
   appearance: {
     primary: "border-s-accent-solid-active data-popup-open:bg-accent-solid-active",
-    secondary: "border-s-border-subtle data-popup-open:bg-pressed",
+    secondary: "border-s-border data-popup-open:bg-pressed",
     outline: "border-s-border data-popup-open:bg-pressed",
     subtle: "border-s-border-subtle data-popup-open:bg-pressed",
     transparent: "border-s-transparent data-popup-open:text-accent-subtle-fg",

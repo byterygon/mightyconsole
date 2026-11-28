@@ -61,7 +61,7 @@ export function CommandPaletteRealistic() {
   ];
   return (
     <div className="flex items-center gap-inline-md">
-      <Button aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Button appearance="primary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         Open command palette
       </Button>
       <span className="text-body-1 text-fg-muted">Last command: {last}</span>
