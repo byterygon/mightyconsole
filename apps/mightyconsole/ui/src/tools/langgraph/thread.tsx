@@ -223,7 +223,7 @@ export function ThreadTab(props: TabProps) {
         }
         actions={
           <>
-            <Button disabled={!status.running} onClick={() => runActions.current.stop?.()}>
+            <Button appearance="secondary" disabled={!status.running} onClick={() => runActions.current.stop?.()}>
               <Icon icon={Stop} /> Stop
             </Button>
             <DropdownMenu>
@@ -734,7 +734,7 @@ function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStat
                 <AlertTitle>Run from checkpoint {shortId(fromCheckpoint)}</AlertTitle>
                 <AlertDescription>The next run starts from this checkpoint (time travel) and writes a new branch of the history.</AlertDescription>
                 <AlertActions>
-                  <Button size="small" onClick={clearCheckpoint}>
+                  <Button appearance="secondary" size="small" onClick={clearCheckpoint}>
                     Run from the latest instead
                   </Button>
                 </AlertActions>

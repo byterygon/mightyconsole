@@ -214,7 +214,7 @@ export function ExportDialog({ open, onOpenChange, sessionId, sql, shell, ensure
             <>
               <DialogClose render={<Button appearance="subtle" />}>Close</DialogClose>
               {phase.kind !== "done" ? (
-                <Button onClick={() => void start()}>{shell === "desktop" ? "Choose file…" : "Download"}</Button>
+                <Button appearance="primary" onClick={() => void start()}>{shell === "desktop" ? "Choose file…" : "Download"}</Button>
               ) : null}
             </>
           )}

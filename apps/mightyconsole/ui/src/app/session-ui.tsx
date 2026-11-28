@@ -147,12 +147,12 @@ export function ExpiryBar({ expiry, onStay, onSignInAgain, onLater }: ExpiryBarP
       </AlertDescription>
       <AlertActions>
         {idle ? (
-          <Button size="small" onClick={onStay}>
+          <Button appearance="primary" size="small" onClick={onStay}>
             Stay signed in
           </Button>
         ) : (
           <>
-            <Button size="small" onClick={onSignInAgain}>
+            <Button appearance="primary" size="small" onClick={onSignInAgain}>
               Sign in again
             </Button>
             <Button size="small" appearance="subtle" onClick={onLater}>

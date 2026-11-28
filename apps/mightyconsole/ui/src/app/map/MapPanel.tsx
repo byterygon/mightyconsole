@@ -136,7 +136,7 @@ export function NodePanel(p: NodePanelProps) {
               <FieldLabel className="sr-only">Route name</FieldLabel>
               <Input aria-label="Route name" value={p.routeName} onValueChange={p.onRouteName} placeholder="Route name" />
             </Field>
-            <Button size="small" disabled={p.busy || p.routeName.trim() === "" || !p.path.ok} onClick={p.onSaveRoute}>
+            <Button appearance="secondary" size="small" disabled={p.busy || p.routeName.trim() === "" || !p.path.ok} onClick={p.onSaveRoute}>
               Save as route
             </Button>
           </div>
@@ -279,7 +279,7 @@ export function LinkPanel({ graph, edge, result, busy, onSave, onConfirm, onTest
             <Button size="small" appearance="primary" disabled={busy} onClick={() => onSave(draft)}>
               Save link
             </Button>
-            <Button size="small" onClick={() => setDraft(base)}>
+            <Button appearance="secondary" size="small" onClick={() => setDraft(base)}>
               Discard
             </Button>
           </div>
@@ -323,7 +323,7 @@ export function LinkPanel({ graph, edge, result, busy, onSave, onConfirm, onTest
         )}
       </section>
       <div className="flex gap-inline-sm">
-        <Button size="small" disabled={busy} onClick={onTest}>
+        <Button appearance="secondary" size="small" disabled={busy} onClick={onTest}>
           <Icon icon={Play} size="sm" />
           Test this link
         </Button>

@@ -98,7 +98,7 @@ export function HistoryPanel({ threadId, connId, client, note, history, graph, o
           {count} checkpoint{count === "1" ? "" : "s"} · {branches} branch{branches === 1 ? "" : "es"}
         </span>
         <span className="flex-1" />
-        <Button disabled={!current?.checkpointId} onClick={() => current?.checkpointId && onFork(current.checkpointId)}>
+        <Button appearance="secondary" disabled={!current?.checkpointId} onClick={() => current?.checkpointId && onFork(current.checkpointId)}>
           <Icon icon={Edit} /> Fork from here
         </Button>
         <Button appearance="primary" disabled={!current?.checkpointId} onClick={() => current?.checkpointId && onRunFrom(current.checkpointId)}>
@@ -147,7 +147,7 @@ export function HistoryPanel({ threadId, connId, client, note, history, graph, o
               {shown.length === 0 ? <EmptyLine>No {source} checkpoints among those loaded.</EmptyLine> : null}
               {next ? (
                 <div className="px-inset-lg py-stack-sm">
-                  <Button size="small" loading={loadingOlder} onClick={() => void loadOlder()}>
+                  <Button appearance="secondary" size="small" loading={loadingOlder} onClick={() => void loadOlder()}>
                     Load older checkpoints
                   </Button>
                 </div>

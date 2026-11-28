@@ -372,7 +372,7 @@ export function RouteEditor({ open, onOpenChange, client, route, kind = "path", 
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={
-                      <Button className="self-start" disabled={readOnly || draft.hops.length >= MAX_HOPS} title={draft.hops.length >= MAX_HOPS ? `A route has at most ${MAX_HOPS} hops` : undefined} />
+                      <Button appearance="secondary" className="self-start" disabled={readOnly || draft.hops.length >= MAX_HOPS} title={draft.hops.length >= MAX_HOPS ? `A route has at most ${MAX_HOPS} hops` : undefined} />
                     }
                   >
                     <Icon icon={Add} /> Add hop
@@ -406,7 +406,7 @@ export function RouteEditor({ open, onOpenChange, client, route, kind = "path", 
                   <FieldLabel>Port</FieldLabel>
                   <Input inputMode="numeric" value={target.port} onValueChange={(port) => setTarget((t) => ({ ...t, port }))} placeholder="7233" />
                 </Field>
-                <Button loading={test.status === "running"} disabled={!targetOk || (system && !route)} onClick={() => void runTest()}>
+                <Button appearance="secondary" loading={test.status === "running"} disabled={!targetOk || (system && !route)} onClick={() => void runTest()}>
                   <Icon icon={PlugConnected} /> Test
                 </Button>
               </div>
@@ -476,7 +476,7 @@ export function RouteEditor({ open, onOpenChange, client, route, kind = "path", 
           }}
         />
         <SheetFooter>
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button appearance="primary" loading={saving} disabled={readOnly} onClick={() => void save()}>
             Save route
           </Button>

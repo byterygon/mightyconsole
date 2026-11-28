@@ -164,7 +164,7 @@ function MappingDialog({ open, initial, roles, profiles, onClose, onSave }: { op
           <WhereField profiles={profiles} value={where} onChange={setWhere} />
         </DialogBody>
         <DialogFooter>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button appearance="secondary" onClick={onClose}>Cancel</Button>
           <Button
             appearance="primary"
             disabled={group.trim() === "" || role === ""}

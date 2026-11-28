@@ -193,10 +193,10 @@ function TicksTab({ tab, connId, client, useTabActions, onLive, note, active }: 
           <ToolbarButton render={<Button appearance="primary" disabled={running} />} onClick={start}>
             <Icon icon={Play} /> {live?.status === "ended" ? "Restart" : "Start"}
           </ToolbarButton>
-          <ToolbarButton render={<Button disabled={!running} />} onClick={pause}>
+          <ToolbarButton render={<Button appearance="secondary" disabled={!running} />} onClick={pause}>
             <Icon icon={live?.status === "paused" ? Play : Pause} /> {live?.status === "paused" ? "Resume" : "Pause"}
           </ToolbarButton>
-          <ToolbarButton render={<Button disabled={!running} />} onClick={stop}>
+          <ToolbarButton render={<Button appearance="secondary" disabled={!running} />} onClick={stop}>
             <Icon icon={Stop} /> Stop
           </ToolbarButton>
           <ToolbarSeparator />

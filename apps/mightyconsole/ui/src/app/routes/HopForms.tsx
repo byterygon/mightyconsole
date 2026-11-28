@@ -184,7 +184,7 @@ export function ProxyForm({ client, kind, shared, base, onSaved, onCancel }: Pro
       </p>
       {error ? <ErrorState error={error} /> : null}
       <div className="flex justify-end gap-inline-sm">
-        {onCancel ? <Button onClick={onCancel}>Cancel</Button> : null}
+        {onCancel ? <Button appearance="secondary" onClick={onCancel}>Cancel</Button> : null}
         <Button appearance="primary" loading={saving} onClick={() => void save()}>
           Save proxy
         </Button>
@@ -291,7 +291,7 @@ export function CommandHopForm({ hop, stored, next, onChange }: CommandHopFormPr
               </IconButton>
             </div>
           ))}
-          <Button size="small" className="self-start" onClick={() => set({ args: [...hop.args, ""] })}>
+          <Button appearance="secondary" size="small" className="self-start" onClick={() => set({ args: [...hop.args, ""] })}>
             <Icon icon={Add} /> Add argument
           </Button>
         </div>
@@ -323,7 +323,7 @@ export function CommandHopForm({ hop, stored, next, onChange }: CommandHopFormPr
               </div>
             );
           })}
-          <Button size="small" className="self-start" onClick={() => set({ env: [...hop.env, { name: "", secret: false, value: "" }] })}>
+          <Button appearance="secondary" size="small" className="self-start" onClick={() => set({ env: [...hop.env, { name: "", secret: false, value: "" }] })}>
             <Icon icon={Add} /> Add variable
           </Button>
         </div>

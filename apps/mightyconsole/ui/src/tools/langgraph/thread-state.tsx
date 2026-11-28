@@ -136,7 +136,7 @@ export function StatePanel({ threadId, connId, client, note, version, onEdit, on
         <Button appearance="subtle" loading={state.loading} onClick={() => void state.reload()}>
           <Icon icon={ArrowClockwise} /> Refresh
         </Button>
-        <Button disabled={!s} onClick={onEdit}>
+        <Button appearance="secondary" disabled={!s} onClick={onEdit}>
           <Icon icon={Edit} /> Edit state
         </Button>
       </PageBar>
@@ -190,7 +190,7 @@ function StateSide({ state, onResume }: { state: api.ThreadState; onResume: () =
               <pre className="font-mono text-code whitespace-pre-wrap text-fg">{state.interrupts.map((i) => JSON.stringify(i.value)).join("\n")}</pre>
             </AlertDescription>
             <AlertActions>
-              <Button size="small" onClick={onResume}>
+              <Button appearance="secondary" size="small" onClick={onResume}>
                 Resume…
               </Button>
             </AlertActions>
@@ -206,7 +206,7 @@ function StateSide({ state, onResume }: { state: api.ThreadState; onResume: () =
                 <pre className="font-mono text-code whitespace-pre-wrap text-fg">{t.interrupts.map((i) => JSON.stringify(i.value)).join("\n")}</pre>
               </AlertDescription>
               <AlertActions>
-                <Button size="small" onClick={onResume}>
+                <Button appearance="secondary" size="small" onClick={onResume}>
                   Resume…
                 </Button>
               </AlertActions>
@@ -408,7 +408,7 @@ export function EditStateSheet({ at, onClose, threadId, connId, client, note, ch
             Update and continue the run
           </Button>
           <span className="flex-1" />
-          <Button onClick={onClose}>Cancel</Button>
+          <Button appearance="secondary" onClick={onClose}>Cancel</Button>
           <Button appearance="primary" loading={busy === "save"} disabled={!valid || busy !== null} onClick={() => void submit(false)}>
             <Icon icon={Save} /> Update state
           </Button>

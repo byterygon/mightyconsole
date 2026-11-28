@@ -125,7 +125,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
         </Select>
         <span className="flex-1" />
         <span className="text-caption-1 text-fg-muted">People appear after their first sign-in.</span>
-        <Button onClick={() => { users.reload(); sessions.reload(); }} loading={users.loading}>
+        <Button appearance="subtle" onClick={() => { users.reload(); sessions.reload(); }} loading={users.loading}>
           <Icon icon={ArrowClockwise} /> Refresh
         </Button>
         <Button appearance="primary" onClick={() => setDialog("create")}>
@@ -222,7 +222,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                     }} busy={busy} />
                   ))}
                 <div>
-                  <Button size="small" onClick={() => setDialog("addRole")} disabled={busy}>
+                  <Button appearance="secondary" size="small" onClick={() => setDialog("addRole")} disabled={busy}>
                     <Icon icon={Add} /> Add role…
                   </Button>
                 </div>
@@ -236,7 +236,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                     <span className="min-w-0 flex-1 text-body-1">
                       {s.client ?? "unknown address"} · {methodText(s.method, null)} · active {seenText(s.lastActivityMs)}
                     </span>
-                    <Button size="small" disabled={busy} onClick={() => void act("Signing out", () => client.admin.sessions.revoke({ sessionId: s.id }), "Session ended")}>
+                    <Button appearance="secondary" size="small" disabled={busy} onClick={() => void act("Signing out", () => client.admin.sessions.revoke({ sessionId: s.id }), "Session ended")}>
                       Sign out
                     </Button>
                   </div>
@@ -244,7 +244,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
               </section>
               <section className="flex flex-wrap items-center gap-inline-sm" aria-label="Account">
                 {user.disabled ? (
-                  <Button size="small" disabled={busy} onClick={() => void act("Turning on", () => client.admin.users.enable({ userId: user.id }), "Account turned on")}>
+                  <Button appearance="secondary" size="small" disabled={busy} onClick={() => void act("Turning on", () => client.admin.users.enable({ userId: user.id }), "Account turned on")}>
                     Turn on account
                   </Button>
                 ) : (
@@ -253,12 +253,12 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                   </Button>
                 )}
                 {user.locked ? (
-                  <Button size="small" disabled={busy} onClick={() => void act("Unlocking", () => client.admin.users.unlock({ userId: user.id }), "Account unlocked")}>
+                  <Button appearance="secondary" size="small" disabled={busy} onClick={() => void act("Unlocking", () => client.admin.users.unlock({ userId: user.id }), "Account unlocked")}>
                     Unlock
                   </Button>
                 ) : null}
                 {user.kind === "account" ? (
-                  <Button
+                  <Button appearance="secondary"
                     size="small"
                     disabled={busy}
                     onClick={() =>
@@ -359,7 +359,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
             <Code className="break-all">{link?.url}</Code>
           </DialogBody>
           <DialogFooter>
-            <Button onClick={() => void navigator.clipboard?.writeText(link?.url ?? "").then(() => toast.add({ title: "Link copied", type: "success" }), () => undefined)}>Copy link</Button>
+            <Button appearance="secondary" onClick={() => void navigator.clipboard?.writeText(link?.url ?? "").then(() => toast.add({ title: "Link copied", type: "success" }), () => undefined)}>Copy link</Button>
             <Button appearance="primary" onClick={() => setLink(null)}>
               Done
             </Button>
@@ -412,7 +412,7 @@ function AddRoleDialog({ open, onOpenChange, roles, profiles, person, onAdd }: {
           <WhereField profiles={profiles} value={where} onChange={setWhere} />
         </DialogBody>
         <DialogFooter>
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button
             appearance="primary"
             disabled={role === ""}
@@ -467,7 +467,7 @@ function NewAccountDialog({ open, onOpenChange, roles, onCreate }: { open: boole
           </Field>
         </DialogBody>
         <DialogFooter>
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button
             appearance="primary"
             disabled={username.trim() === ""}

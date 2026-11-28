@@ -198,7 +198,7 @@ export function HostEditor({ open, onOpenChange, client, host, sharedByDefault =
                     <li key={key} className="flex items-center gap-inline-sm">
                       <span className="text-body-1">{key}</span>
                       <span className="text-caption-1 text-fg-muted">{draft.remove.includes(key as SshHostSecret) ? "removed on save" : "set"}</span>
-                      <Button size="small" className="ms-auto" disabled={readOnly} onClick={() => toggleRemove(key as SshHostSecret)}>
+                      <Button appearance="secondary" size="small" className="ms-auto" disabled={readOnly} onClick={() => toggleRemove(key as SshHostSecret)}>
                         {draft.remove.includes(key as SshHostSecret) ? "Keep" : "Remove"}
                       </Button>
                     </li>
@@ -284,10 +284,10 @@ export function HostEditor({ open, onOpenChange, client, host, sharedByDefault =
           }}
         />
         <SheetFooter>
-          <Button className="me-auto" loading={test.status === "running"} disabled={readOnly} onClick={() => void runTest()}>
+          <Button appearance="secondary" className="me-auto" loading={test.status === "running"} disabled={readOnly} onClick={() => void runTest()}>
             <Icon icon={PlugConnected} /> Test
           </Button>
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button appearance="primary" loading={saving} disabled={readOnly} onClick={() => void save()}>
             Save host
           </Button>

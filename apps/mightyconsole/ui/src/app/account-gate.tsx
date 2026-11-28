@@ -239,7 +239,7 @@ function NoRole({ api, me, done, signOut }: { api: GateApi; me: Me; done(): void
         <AlertTitle>Nothing here gives you a Mightyconsole role</AlertTitle>
         <AlertDescription>An administrator can give you one in Users and roles, or map one of your groups to a role. The request below has your name, user id and the time.</AlertDescription>
         <AlertActions>
-          <Button size="small" onClick={copy} autoFocus>
+          <Button appearance="primary" size="small" onClick={copy} autoFocus>
             <Icon icon={Copy} />
             {copied ? "Copied" : "Copy access request"}
           </Button>

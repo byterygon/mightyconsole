@@ -328,11 +328,11 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
               <Icon icon={ArrowClockwise} /> Refresh
             </Button>
-            <Button onClick={() => setDialog("edit")} disabled={!info || reasons.edit !== null} title={reasons.edit ?? undefined}>
+            <Button appearance="secondary" onClick={() => setDialog("edit")} disabled={!info || reasons.edit !== null} title={reasons.edit ?? undefined}>
               <Icon icon={Edit} /> Edit
             </Button>
             <Gated refusal={purgeGate}>
-              <Button onClick={() => setDialog("purge")} disabled={!info || reasons.purge !== null || info.state.messages === 0} title={reasons.purge ?? (info?.state.messages === 0 ? "No messages to purge." : undefined)}>
+              <Button appearance="secondary" onClick={() => setDialog("purge")} disabled={!info || reasons.purge !== null || info.state.messages === 0} title={reasons.purge ?? (info?.state.messages === 0 ? "No messages to purge." : undefined)}>
                 <Icon icon={Delete} /> Purge…
               </Button>
             </Gated>

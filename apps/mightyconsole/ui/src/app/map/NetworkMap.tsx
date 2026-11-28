@@ -553,15 +553,15 @@ export function NetworkMap({ client, profiles, onOpenProfile }: NetworkMapProps)
           </p>
         </div>
         <span className="text-caption-1 text-fg-muted">Add</span>
-        <Button size="small" onClick={() => setAdding("host")}>
+        <Button appearance="secondary" size="small" onClick={() => setAdding("host")}>
           <Icon icon={Add} size="sm" />
           SSH host
         </Button>
-        <Button size="small" onClick={() => setAdding("proxy")}>
+        <Button appearance="secondary" size="small" onClick={() => setAdding("proxy")}>
           <Icon icon={Add} size="sm" />
           Proxy
         </Button>
-        <Button size="small" onClick={() => setAdding("target")}>
+        <Button appearance="secondary" size="small" onClick={() => setAdding("target")}>
           <Icon icon={Add} size="sm" />
           Target
         </Button>
@@ -730,7 +730,7 @@ function ScratchTargetDialog({ open, onClose, onAdd }: { open: boolean; onClose:
           </Field>
         </DialogBody>
         <DialogFooter>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button appearance="secondary" onClick={onClose}>Cancel</Button>
           <Button appearance="primary" onClick={add}>
             Add target
           </Button>

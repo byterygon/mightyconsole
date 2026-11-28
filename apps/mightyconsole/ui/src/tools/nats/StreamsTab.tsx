@@ -94,7 +94,7 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
           </div>
         ) : null}
         {streams === null && loading ? <LoadingRows label="Loading the streams" /> : null}
-        {streams !== null && shown.length === 0 && !error ? <EmptyLine action={<Button onClick={() => setCreating(true)}>New stream</Button>}>{subject.trim() ? `No stream takes ${subject.trim()}.` : "No streams on this account yet."}</EmptyLine> : null}
+        {streams !== null && shown.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>New stream</Button>}>{subject.trim() ? `No stream takes ${subject.trim()}.` : "No streams on this account yet."}</EmptyLine> : null}
         {shown.length > 0 ? (
           <Table aria-label="Streams" className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>

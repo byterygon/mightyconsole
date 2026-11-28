@@ -124,7 +124,7 @@ export function SecretControl({ secretKey, value, onValueChange, noun = "secret"
           Set
         </span>
         <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">{info ? `Set by ${whoText(info.setBy, state.self)} on ${whenText(info.setAt)}` : ""}</span>
-        <Button size="small" disabled={disabled} onClick={() => setReplacing(true)} aria-label={`Replace the ${noun}`}>
+        <Button appearance="secondary" size="small" disabled={disabled} onClick={() => setReplacing(true)} aria-label={`Replace the ${noun}`}>
           Replace…
         </Button>
         <Popover>
@@ -133,8 +133,8 @@ export function SecretControl({ secretKey, value, onValueChange, noun = "secret"
             <PopoverTitle>Remove the {noun}?</PopoverTitle>
             <PopoverDescription>Connections stop working until it is set again. It is removed when you save.</PopoverDescription>
             <div className="flex justify-end gap-inline-sm">
-              <PopoverClose render={<Button size="small" />}>Cancel</PopoverClose>
-              <PopoverClose render={<Button size="small" appearance="primary" onClick={() => state.remove(secretKey)} />}>Remove</PopoverClose>
+              <PopoverClose render={<Button appearance="secondary" size="small" />}>Cancel</PopoverClose>
+              <PopoverClose render={<Button size="small" appearance="danger" onClick={() => state.remove(secretKey)} />}>Remove</PopoverClose>
             </div>
           </PopoverContent>
         </Popover>

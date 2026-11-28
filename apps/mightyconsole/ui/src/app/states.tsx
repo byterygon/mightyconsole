@@ -103,7 +103,7 @@ export function ErrorState({
       </AlertDescription>
       <AlertActions>
         {remedy === "retry" && onRetry ? (
-          <Button size="small" onClick={onRetry}>
+          <Button appearance="primary" size="small" onClick={onRetry}>
             Retry
           </Button>
         ) : null}
@@ -113,12 +113,12 @@ export function ErrorState({
           </Button>
         ) : null}
         {remedy === "trust" && onTrust ? (
-          <Button size="small" onClick={onTrust}>
+          <Button appearance="primary" size="small" onClick={onTrust}>
             Review the host key
           </Button>
         ) : null}
         {remedy === "refresh" && onRefresh ? (
-          <Button size="small" onClick={onRefresh}>
+          <Button appearance="primary" size="small" onClick={onRefresh}>
             Refresh
           </Button>
         ) : null}

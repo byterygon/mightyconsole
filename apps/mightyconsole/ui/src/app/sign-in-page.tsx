@@ -285,7 +285,7 @@ export function SignedInTab({ onClose }: { onClose: () => void }) {
       <Alert intent="success">
         <AlertDescription>Go back to the Mightyconsole tab you came from: it goes on with your tabs and drafts as they were. You can close this one.</AlertDescription>
         <AlertActions>
-          <Button size="small" onClick={() => window.close()}>
+          <Button appearance="secondary" size="small" onClick={() => window.close()}>
             Close this tab
           </Button>
         </AlertActions>

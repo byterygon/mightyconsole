@@ -16,7 +16,7 @@ export function DialogMinimal() {
           <DialogDescription>Version 0.1.0, standalone desktop. Nothing is sent over the network except to the databases you approve.</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button />}>Done</DialogClose>
+          <DialogClose render={<Button appearance="primary" />}>Done</DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -54,7 +54,7 @@ export function DialogRealistic() {
           </Field>
           <DialogFooter>
             <DialogClose render={<Button appearance="subtle" />}>Cancel</DialogClose>
-            <DialogClose render={<Button />}>Rename</DialogClose>
+            <DialogClose render={<Button appearance="primary" />}>Rename</DialogClose>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -85,7 +85,7 @@ export function DialogRealistic() {
           </DialogBody>
           <DialogFooter>
             <DialogClose render={<Button appearance="subtle" />}>Cancel</DialogClose>
-            <Button>Choose file…</Button>
+            <Button appearance="primary">Choose file…</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

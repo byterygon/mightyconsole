@@ -87,7 +87,7 @@ export function RolesPane({ client }: { client: MightyClient }) {
             </div>
           ))}
           <div className="pt-stack-sm">
-            <Button size="small" onClick={() => setDialog("new")}>
+            <Button appearance="secondary" size="small" onClick={() => setDialog("new")}>
               <Icon icon={Add} /> New role
             </Button>
           </div>
@@ -99,7 +99,7 @@ export function RolesPane({ client }: { client: MightyClient }) {
                 <h3 className="text-subtitle-2">{role.name}</h3>
                 <Badge variant="neutral">{role.builtIn ? "built in, read-only" : "made here"}</Badge>
                 <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">{role.description} Where it applies is set when it is given, on a person or a group.</span>
-                <Button onClick={() => setDialog("copy")}>
+                <Button appearance="secondary" onClick={() => setDialog("copy")}>
                   <Icon icon={Copy} /> Copy as a new role
                 </Button>
                 {editable ? (
@@ -183,7 +183,7 @@ export function RolesPane({ client }: { client: MightyClient }) {
               <DialogDescription>Everyone who has it loses it, and is signed out. The server asks you to type the role id to confirm.</DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button onClick={() => setDialog(null)}>Cancel</Button>
+              <Button appearance="secondary" onClick={() => setDialog(null)}>Cancel</Button>
               <Button
                 appearance="danger"
                 onClick={() => {
@@ -226,7 +226,7 @@ function NameDialog({ open, title, initial, taken, onClose, onCreate }: { open: 
           </Field>
         </DialogBody>
         <DialogFooter>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button appearance="secondary" onClick={onClose}>Cancel</Button>
           <Button
             appearance="primary"
             disabled={name.trim() === "" || problem !== null}

@@ -100,7 +100,7 @@ export function CutValue({ label, cut, load, note, className }: CutValueProps) {
         {cut.bytes > cut.preview.length ? "…" : ""}
       </code>
       <div>
-        <Button size="small" loading={loading} onClick={() => void run()}>
+        <Button appearance="secondary" size="small" loading={loading} onClick={() => void run()}>
           Load {size}
         </Button>
       </div>

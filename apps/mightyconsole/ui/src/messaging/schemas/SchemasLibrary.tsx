@@ -134,10 +134,10 @@ export function SchemasLibrary({ profile, connId, client, updateProfile, useTabA
             <Button appearance="subtle" onClick={reload} disabled={connId === null}>
               <Icon icon={ArrowClockwise} /> Refresh
             </Button>
-            <Button onClick={() => setRegistryOpen(true)}>
+            <Button appearance="secondary" onClick={() => setRegistryOpen(true)}>
               <Icon icon={PlugConnected} /> {registry ? "Registry…" : "Add registry…"}
             </Button>
-            <Button onClick={() => setMappingEdit({ mapping: blankMapping(), isNew: true })}>
+            <Button appearance="secondary" onClick={() => setMappingEdit({ mapping: blankMapping(), isNew: true })}>
               <Icon icon={Add} /> Add mapping
             </Button>
             <DropdownMenu>
@@ -169,7 +169,7 @@ export function SchemasLibrary({ profile, connId, client, updateProfile, useTabA
             Schemas <span className="text-caption-1 text-fg-muted">compiled on the server when the profile connects or a schema changes</span>
           </p>
           {schemas.length === 0 ? (
-            <EmptyLine action={<Button onClick={() => setSchemaEdit({ kind: "protobuf", schema: null })}>Add a Protobuf schema</Button>}>No schemas in this profile yet.</EmptyLine>
+            <EmptyLine action={<Button appearance="secondary" onClick={() => setSchemaEdit({ kind: "protobuf", schema: null })}>Add a Protobuf schema</Button>}>No schemas in this profile yet.</EmptyLine>
           ) : (
             <Table aria-label="Schemas" size="small" className={gutterTable}>
               <TableHeader>
@@ -219,7 +219,7 @@ export function SchemasLibrary({ profile, connId, client, updateProfile, useTabA
             Mappings <span className="text-caption-1 text-fg-muted">the first that matches wins · counts from this session</span>
           </p>
           {mappings.length === 0 ? (
-            <EmptyLine action={<Button onClick={() => setMappingEdit({ mapping: blankMapping(), isNew: true })}>Add mapping</Button>}>No mappings: values are detected (JSON, CBOR, MessagePack, text, hex).</EmptyLine>
+            <EmptyLine action={<Button appearance="secondary" onClick={() => setMappingEdit({ mapping: blankMapping(), isNew: true })}>Add mapping</Button>}>No mappings: values are detected (JSON, CBOR, MessagePack, text, hex).</EmptyLine>
           ) : (
             <Table aria-label="Mappings" size="small" className={gutterTable}>
               <TableHeader>

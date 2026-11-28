@@ -323,7 +323,7 @@ export function ConnectionList(props: ConnectionListProps) {
               Add a {tool.label} connection <TooltipShortcut>{bindingOf("addConnection")}</TooltipShortcut>
             </TooltipContent>
           </Tooltip>
-          <Button onClick={props.onImport}>
+          <Button appearance="secondary" onClick={props.onImport}>
             <Icon icon={ArrowImport} /> Import profiles
           </Button>
         </EmptyStateActions>

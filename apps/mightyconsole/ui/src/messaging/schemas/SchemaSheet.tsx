@@ -328,7 +328,7 @@ export function SchemaSheet({ open, onOpenChange, kind, schema, others, newId, c
           ) : null}
         </SheetBody>
         <SheetFooter>
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button appearance="subtle" onClick={() => void compile()} loading={compiling} disabled={sourceError !== null}>
             <Icon icon={Checkmark} /> Compile
           </Button>

@@ -536,7 +536,7 @@ function Shell({ shell }: { shell: Shell }) {
                     </EmptyStateDescription>
                     {connections.length > 0 ? (
                       <EmptyStateActions>
-                        <Button onClick={newTab}>
+                        <Button appearance="primary" onClick={newTab}>
                           <Icon icon={Add} /> New query tab
                         </Button>
                       </EmptyStateActions>

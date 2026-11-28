@@ -174,7 +174,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
               <Icon icon={paused ? Play : Pause} /> {paused ? "Resume refresh" : "Pause refresh"}
             </Button>
             <Gated refusal={deleteGate}>
-              <Button onClick={() => setDeleting(true)} disabled={!info || gone}>
+              <Button appearance="secondary" onClick={() => setDeleting(true)} disabled={!info || gone}>
                 <Icon icon={Delete} /> Delete…
               </Button>
             </Gated>

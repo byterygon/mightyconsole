@@ -127,7 +127,7 @@ export function ResumeSheet({ open, onClose, threadId, interrupts, waitingAt, no
         </SheetBody>
         <SheetFooter>
           <span className="flex-1" />
-          <Button onClick={onClose}>Cancel</Button>
+          <Button appearance="secondary" onClick={onClose}>Cancel</Button>
           <Button
             appearance="primary"
             disabled={ready === null}

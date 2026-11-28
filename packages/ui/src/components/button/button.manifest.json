@@ -4,7 +4,7 @@
   "name": "button",
   "title": "Button",
   "description": "Fluent 2's Button: primary, secondary, outline, subtle and transparent appearances (plus Byterygon's danger) in small, medium and large, with hover, pressed, focus (the double ring), disabled and loading states.",
-  "usage": "Use one primary Button per view for the main action, secondary for the others, outline where an edge without a fill reads better, subtle in toolbars and dense rows, transparent for a link-like action, danger for one that destroys data. Medium is the default size; small in dense rows, large for a main call to action. Give it a visible text label (an Icon from @/lib/icons may go before it); for an icon alone use IconButton. Set loading while the action runs instead of disabling it, and type=\"submit\" inside a form. The old variant prop (ghost is subtle) and the sm/md/lg sizes still work for one release.",
+  "usage": "Use one primary Button per view, dialog or form for the main action, and set appearance on every Button: the default is primary, so Cancel, Back and the other actions beside it need appearance=\"secondary\" (or subtle). Secondary for the others, outline where an edge without a fill reads better, subtle in toolbars and dense rows, transparent for a link-like action, danger for one that destroys data. Medium is the default size; small in dense rows, large for a main call to action. Give it a visible text label (an Icon from @/lib/icons may go before it); for an icon alone use IconButton. Set loading while the action runs instead of disabling it, and type=\"submit\" inside a form. The old variant prop (ghost is subtle) and the sm/md/lg sizes still work for one release.",
   "status": "experimental",
   "base": "@base-ui/react/button",
   "dependencies": [
@@ -131,12 +131,9 @@
     "color.accent.fg",
     "color.accent.subtle-fg",
     "color.bg.disabled",
-    "color.bg.layer",
-    "color.border.control-bottom-subtle",
-    "color.border.default",
+    "color.bg.layer-alt",
     "color.border.disabled",
     "color.border.strong",
-    "color.border.subtle",
     "color.fg.default",
     "color.fg.disabled",
     "color.fg.muted",
@@ -185,6 +182,7 @@
     "An icon-only button needs aria-label (use IconButton, whose type requires it).",
     "Disabled uses the native disabled attribute; loading keeps the button focusable (aria-disabled) so focus is not lost mid-action, and sets aria-busy.",
     "The focus ring shows for keyboard focus only (focus-visible): an outline in color.ring, which forced-colours mode keeps, around an inner stroke in color.ring-inner; color.ring meets 3:1 on every surface and layer (token pairs).",
+    "Secondary and outline are outlined in color.border.strong, at least 3:1 against every surface and layer (token pairs), so they read as controls and never as the primary.",
     "Text and fill pairs of every appearance are contrast-checked by the token build in light and dark; disabled text is exempt (WCAG 1.4.3)."
   ]
 }

@@ -1272,7 +1272,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
             </AlertTitle>
             <AlertDescription>Move {browserProfiles.length === 1 ? "it" : "them"} to the server: the secrets get encrypted there. Until then {browserProfiles.length === 1 ? "it is" : "they are"} not listed.</AlertDescription>
             <AlertActions>
-              <Button size="small" onClick={() => dispatch({ type: "dialog", dialog: { kind: "moveProfiles" } })}>
+              <Button appearance="secondary" size="small" onClick={() => dispatch({ type: "dialog", dialog: { kind: "moveProfiles" } })}>
                 Move my profiles…
               </Button>
               <Button size="small" appearance="subtle" onClick={() => setMoveBarHidden(true)}>
@@ -1664,7 +1664,7 @@ function ServerOverlay({ status, onRetry }: { status: "lost" | "versionMismatch"
         </h2>
         <p className="text-body-1 text-fg-muted">{status === "lost" ? "Your profiles and tabs are safe in this browser. Connections and live views come back when the server answers." : "Reload the page to use the new version."}</p>
         {status === "lost" ? (
-          <Button onClick={onRetry} autoFocus>
+          <Button appearance="primary" onClick={onRetry} autoFocus>
             Retry now
           </Button>
         ) : (
@@ -1734,7 +1734,7 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
         <span className="min-w-0 flex-1">
           <span className="text-fg">Preview tab.</span> The next resource you open from the {t.label} tree replaces it. Double-click the tab, or the node, to keep it.
         </span>
-        <Button size="small" onClick={keep}>
+        <Button appearance="secondary" size="small" onClick={keep}>
           <Icon icon={Pin} /> Keep open
         </Button>
       </div>
@@ -1768,7 +1768,7 @@ function ConnectingState({ name, since, onCancel }: { name: string; since: numbe
         <>
           <EmptyStateDescription>Still waiting for {name} to answer.</EmptyStateDescription>
           <EmptyStateActions>
-            <Button onClick={onCancel}>Cancel</Button>
+            <Button appearance="secondary" onClick={onCancel}>Cancel</Button>
           </EmptyStateActions>
         </>
       ) : null}

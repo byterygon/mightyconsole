@@ -25,7 +25,7 @@ export function FormMinimal() {
         )}
       </form.Field>
       <div className="flex items-center gap-inline-md">
-        <Button type="submit">Rename</Button>
+        <Button appearance="primary" type="submit">Rename</Button>
         <p role="status" className="text-caption text-fg-muted">
           {saved && `Renamed to ${saved}.`}
         </p>
@@ -150,7 +150,7 @@ export function FormRealistic() {
         )}
       </form.Field>
       <div className="flex items-center gap-inline-md">
-        <form.Subscribe selector={(state) => state.isSubmitting}>{(submitting) => <Button type="submit" loading={submitting}>Save connection</Button>}</form.Subscribe>
+        <form.Subscribe selector={(state) => state.isSubmitting}>{(submitting) => <Button appearance="primary" type="submit" loading={submitting}>Save connection</Button>}</form.Subscribe>
         <Button appearance="subtle" onClick={() => form.reset()}>
           Reset
         </Button>

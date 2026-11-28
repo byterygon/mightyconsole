@@ -180,7 +180,7 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
           ) : null}
         </SheetBody>
         <SheetFooter>
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button appearance="primary" type="submit" form="bucket-form" loading={busy}>
             <Icon icon={Add} /> Create bucket
           </Button>
@@ -242,7 +242,7 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
           </div>
         ) : null}
         {buckets === null && loading ? <LoadingRows label="Loading the buckets" /> : null}
-        {buckets !== null && buckets.length === 0 && !error ? <EmptyLine action={<Button onClick={() => setCreating(true)}>New bucket</Button>}>No KV buckets on this account yet.</EmptyLine> : null}
+        {buckets !== null && buckets.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>New bucket</Button>}>No KV buckets on this account yet.</EmptyLine> : null}
         {buckets !== null && buckets.length > 0 ? (
           <Table aria-label="Buckets" className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>

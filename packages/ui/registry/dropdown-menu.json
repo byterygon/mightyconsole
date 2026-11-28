@@ -206,10 +206,10 @@
       "tokens": [
         "color.accent.subtle-fg",
         "color.bg.disabled",
-        "color.bg.layer",
+        "color.bg.layer-alt",
         "color.bg.overlay",
-        "color.border.control-bottom-subtle",
         "color.border.disabled",
+        "color.border.strong",
         "color.border.subtle",
         "color.fg.default",
         "color.fg.disabled",

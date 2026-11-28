@@ -26,7 +26,7 @@ export function EmptyStateRealistic() {
         <EmptyStateTitle>No connections yet</EmptyStateTitle>
         <EmptyStateDescription>Add a PostgreSQL connection. You approve what it may reach before it is created.</EmptyStateDescription>
         <EmptyStateActions>
-          <Button>Add connection</Button>
+          <Button appearance="primary">Add connection</Button>
           <Button appearance="subtle">Import from file</Button>
         </EmptyStateActions>
       </EmptyState>

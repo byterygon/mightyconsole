@@ -210,10 +210,10 @@ function AuditLog({ client, save }: { client: MightyClient; save: (name: string,
             Clear filters
           </Button>
         ) : null}
-        <Button onClick={() => void first()} loading={state.loading && rows.length === 0}>
+        <Button appearance="secondary" onClick={() => void first()} loading={state.loading && rows.length === 0}>
           <Icon icon={ArrowClockwise} /> Refresh
         </Button>
-        <Button onClick={() => void exportView()} loading={exporting} aria-label="Export this view as CSV">
+        <Button appearance="secondary" onClick={() => void exportView()} loading={exporting} aria-label="Export this view as CSV">
           <Icon icon={ArrowExport} /> Export
         </Button>
       </div>
@@ -225,7 +225,7 @@ function AuditLog({ client, save }: { client: MightyClient; save: (name: string,
             {status.data ? statusText(status.data) : status.error ? "The log's status could not be read." : "Reading the log's status…"}
           </span>
           <span className="flex-1" />
-          <Button size="small" onClick={() => void runVerify()} loading={verify.running}>
+          <Button appearance="secondary" size="small" onClick={() => void runVerify()} loading={verify.running}>
             Verify chain
           </Button>
         </div>
@@ -304,7 +304,7 @@ function AuditLog({ client, save }: { client: MightyClient; save: (name: string,
               {rows.length.toLocaleString("en-GB")} {rows.length === 1 ? "entry" : "entries"} shown{next ? ", more below" : rows.length > 0 ? ": the oldest is reached" : ""}
             </span>
             {next ? (
-              <Button size="small" onClick={() => void more()} loading={state.loading}>
+              <Button appearance="secondary" size="small" onClick={() => void more()} loading={state.loading}>
                 Load more
               </Button>
             ) : null}

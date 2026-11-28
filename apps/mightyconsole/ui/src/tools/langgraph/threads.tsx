@@ -229,7 +229,7 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
         {data !== null && data.length === 0 ? (
           <EmptyLine
             action={
-              <Button size="small" onClick={() => void create()}>
+              <Button appearance="secondary" size="small" onClick={() => void create()}>
                 New thread
               </Button>
             }

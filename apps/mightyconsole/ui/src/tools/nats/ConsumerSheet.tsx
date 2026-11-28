@@ -322,7 +322,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
           ) : null}
         </SheetBody>
         <SheetFooter>
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button appearance="primary" type="submit" form="consumer-form" loading={busy}>
             <Icon icon={Add} /> Create consumer
           </Button>

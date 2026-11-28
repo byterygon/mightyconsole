@@ -3,20 +3,24 @@ import { cn } from "@/lib/cn";
 import { controlAppearance, controlSize, focusRing, type ControlSizeProp } from "@/lib/control";
 
 // Fluent 2's Button on Base UI's Button: appearance primary, secondary, outline, subtle or
-// transparent (plus Byterygon's danger), sizes small, medium and large. The look is the layered
-// one: secondary is a translucent layer with a hairline and a slightly darker bottom edge, focus is
-// the double ring of @/lib/control, disabled takes Fluent's disabled fill and text. IconButton,
-// ToggleButton and SplitButton reuse these classes.
+// transparent (plus Byterygon's danger), sizes small, medium and large. Primary is the accent
+// solid; secondary an opaque control fill inside a 3:1 outline (TSK-164: a faint hairline let it
+// pass for a label), focus is the double ring of @/lib/control, disabled takes Fluent's disabled
+// fill and text. IconButton, ToggleButton and SplitButton reuse these classes.
 
 /** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */
 export const buttonVariants = {
   appearance: {
     /** The one main action of a view: the accent solid. */
     primary: "border-transparent bg-accent-solid text-accent-solid-fg hover:bg-accent-solid-hover active:bg-accent-solid-active data-disabled:border-transparent data-disabled:bg-disabled",
-    /** Every other action: a translucent layer with a hairline and a darker bottom edge. */
-    secondary: "border-border-subtle border-b-border-control-bottom-subtle bg-layer text-fg hover:bg-hover active:bg-pressed active:text-fg-muted data-disabled:border-border-disabled data-disabled:bg-disabled",
-    /** An action that needs an edge but no fill: on busy backgrounds, beside a primary in a card. */
-    outline: "border-border bg-transparent text-fg hover:border-border-strong active:border-border-strong active:bg-pressed data-disabled:border-border-disabled data-disabled:bg-transparent",
+    /**
+     * Every other action (Cancel, Back, a second action beside the primary): an opaque control fill
+     * with the outline that identifies a control (color.border.strong, at least 3:1 on every
+     * surface and layer, TSK-164), so it never reads as a primary and never fades into a card.
+     */
+    secondary: "border-border-strong bg-layer-alt text-fg hover:bg-hover active:bg-pressed active:text-fg-muted data-disabled:border-border-disabled data-disabled:bg-disabled",
+    /** An action that needs an edge but no fill: on busy backgrounds; the same 3:1 outline as secondary. */
+    outline: "border-border-strong bg-transparent text-fg hover:bg-hover active:bg-pressed data-disabled:border-border-disabled data-disabled:bg-transparent",
     /** A quiet action in toolbars, tables and dense rows: a wash on hover, the icon in the accent. */
     subtle: "border-transparent bg-transparent text-fg-muted hover:bg-hover hover:text-fg hover:[&_svg]:text-accent-subtle-fg active:bg-pressed active:text-fg data-disabled:bg-transparent",
     /** The quietest action, link-like: no fill ever, the text turns accent on hover. */

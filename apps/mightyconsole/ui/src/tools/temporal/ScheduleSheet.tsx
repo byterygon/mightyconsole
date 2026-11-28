@@ -430,7 +430,7 @@ export function ScheduleSheet({ open, onOpenChange, client, connId, profile, nam
                 <AlertDescription>Someone saved it after this sheet opened. Reload it to edit the stored version; your edits here are dropped.</AlertDescription>
                 {onReload ? (
                   <AlertActions>
-                    <Button size="small" onClick={() => void reload()}>
+                    <Button appearance="secondary" size="small" onClick={() => void reload()}>
                       Reload
                     </Button>
                   </AlertActions>

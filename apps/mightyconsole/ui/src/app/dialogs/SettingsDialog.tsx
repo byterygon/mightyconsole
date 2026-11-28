@@ -130,12 +130,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
             </TabsContent>
             <TabsContent value="profiles" className="flex flex-col gap-stack-sm">
               <SettingRow icon={ArrowExport} label="Export all profiles" description={`${props.profileCount} profiles in this browser${used !== null ? `, ${Math.ceil(used / 1024)} KiB stored` : ""}.`}>
-                <Button onClick={props.onExportAll} disabled={props.profileCount === 0}>
+                <Button appearance="secondary" onClick={props.onExportAll} disabled={props.profileCount === 0}>
                   Export…
                 </Button>
               </SettingRow>
               <SettingRow icon={ArrowImport} label="Import profiles" description="From a file another browser exported.">
-                <Button onClick={props.onImport}>Import…</Button>
+                <Button appearance="secondary" onClick={props.onImport}>Import…</Button>
               </SettingRow>
             </TabsContent>
             {props.client ? (

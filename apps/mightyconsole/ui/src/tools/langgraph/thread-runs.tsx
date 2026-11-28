@@ -131,11 +131,11 @@ export function RunsPanel({ threadId, connId, client, note, first, checkpoints, 
                 </TableCell>
                 <TableCell className="text-end">
                   {r === runs[0] && waitsAtInterrupt(r, lasts.get(r.runId)) ? (
-                    <Button size="small" onClick={onResume}>
+                    <Button appearance="secondary" size="small" onClick={onResume}>
                       Resume…
                     </Button>
                   ) : r.status === "running" || r.status === "pending" ? (
-                    <Button size="small" onClick={() => setCancelling(r)}>
+                    <Button appearance="secondary" size="small" onClick={() => setCancelling(r)}>
                       Cancel…
                     </Button>
                   ) : null}
@@ -147,7 +147,7 @@ export function RunsPanel({ threadId, connId, client, note, first, checkpoints, 
       ) : null}
       {next !== null ? (
         <div className="px-inset-lg py-stack-sm">
-          <Button size="small" loading={loadingMore} onClick={() => void loadMore()}>
+          <Button appearance="secondary" size="small" loading={loadingMore} onClick={() => void loadMore()}>
             Load more runs
           </Button>
         </div>

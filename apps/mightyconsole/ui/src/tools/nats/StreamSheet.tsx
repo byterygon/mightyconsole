@@ -244,7 +244,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
             <Icon icon={Code} /> {asJson ? "Show the form" : "Show as JSON"}
           </Button>
           <span className="flex-1" />
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button appearance="primary" type="submit" form="stream-form" loading={busy} disabled={asJson}>
             <Icon icon={Save} /> {editing ? "Update stream" : "Create stream"}
           </Button>

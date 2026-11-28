@@ -31,7 +31,7 @@ export function CardRealistic() {
           <p className="text-caption text-fg-muted">db.internal:5432 · TLS verified · user analyst</p>
         </CardContent>
         <CardFooter>
-          <Button size="small">Connect</Button>
+          <Button appearance="primary" size="small">Connect</Button>
           <Button appearance="secondary" size="small">
             New query
           </Button>

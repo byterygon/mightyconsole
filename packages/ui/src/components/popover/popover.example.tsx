@@ -43,7 +43,7 @@ export function PopoverRealistic() {
           </Field>
           <div className="flex justify-end gap-inline-sm">
             <PopoverClose render={<Button appearance="subtle" size="small" />}>Cancel</PopoverClose>
-            <PopoverClose render={<Button size="small" />}>Apply</PopoverClose>
+            <PopoverClose render={<Button appearance="primary" size="small" />}>Apply</PopoverClose>
           </div>
         </PopoverContent>
       </Popover>
