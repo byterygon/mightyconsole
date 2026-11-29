@@ -1,5 +1,6 @@
-//! The shared procedures of spec §2.7: `app.info`, `app.events` and `term.*`; `app.me` and a
-//! built-in account's own `app.account.*` (DOC-25 §3.2.6). Each tool's own
+//! The shared procedures of spec §2.7: `app.info`, `app.events` and `term.*`; `app.me`, a
+//! built-in account's own `app.account.*` (DOC-25 §3.2.6) and everyone's own
+//! `app.preferences.*` (DOC-26 §3.6.1). Each tool's own
 //! procedures (`<tool>.connect`, `<tool>.disconnect`, ...) are in [`crate::tools`].
 
 use std::sync::Arc;
@@ -258,6 +259,22 @@ pub struct Me {
     /// What those roles grant, and where, for the UI to adapt. `app.self` is implied and not
     /// listed. On their own personal profiles a person holds every permission of the tool.
     pub permissions: Vec<crate::admin_api::PermissionGrant>,
+    /// The language this person chose for the UI (`en`, `vi`), kept on the server
+    /// (`app.preferences.set`, DOC-26 §3.6); `null` follows the browser.
+    pub locale: Option<String>,
+}
+
+/// The languages the UI speaks, the values `app.preferences.set` accepts (DOC-26 §3.6.1).
+pub const LOCALES: [&str; 2] = ["en", "vi"];
+
+/// Input of `app.preferences.set`.
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PreferencesSetInput {
+    /// `en` or `vi`; `null` (or left out) clears it, so the UI follows the browser.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub locale: Option<String>,
 }
 
 /// Input of `app.account.changePassword`.
@@ -370,6 +387,21 @@ impl MeApi {
             }
             _ => None,
         };
+        // The person's own language; a store that cannot be read leaves it to the browser rather
+        // than refusing `app.me`, which the UI needs to start.
+        let locale = match &self.0.management {
+            Some(m) => {
+                let store = Arc::clone(&m.store);
+                let id = user.clone();
+                tokio::task::spawn_blocking(move || store.preferences(&id))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .flatten()
+                    .and_then(|p| p.locale)
+            }
+            None => None,
+        };
         let (roles, permissions, email) = match &self.0.management {
             Some(m) => {
                 let policy = m.policy.current();
@@ -410,7 +442,42 @@ impl MeApi {
             must_enrol_totp: session.must_enrol_totp,
             idle_expires_ms: session.idle_expires_ms,
             absolute_expires_ms: session.absolute_expires_ms,
+            locale,
         })
+    }
+}
+
+/// `app.preferences.*`: a person's own preferences (DOC-26 §3.6.1). Every signed-in human may
+/// call it (`app.self`), and it only ever writes the caller's own row: no input names a user.
+pub struct PreferencesApi(pub Arc<AppState>);
+
+#[rpc::router(namespace = "app.preferences")]
+impl PreferencesApi {
+    /// Sets the caller's UI language (`en`, `vi`), or clears it with `null`. Audited as a Write;
+    /// the value is not in the log (only the input's digest).
+    #[rpc::mutation(perm = "app.self", risk = Risk::Write)]
+    async fn set(&self, ctx: Ctx, input: PreferencesSetInput) -> ToolResult<Empty> {
+        let locale = match input.locale.as_deref() {
+            None => None,
+            Some(l) if LOCALES.contains(&l) => Some(l.to_owned()),
+            Some(_) => {
+                return Err(
+                    ToolError::invalid(ACCOUNT, "locale", "the language must be en or vi").into(),
+                );
+            }
+        };
+        let store = self
+            .0
+            .management
+            .as_ref()
+            .map(|m| Arc::clone(&m.store))
+            .ok_or_else(|| store_failed("the store is not open"))?;
+        let user = ctx.principal().id.clone();
+        tokio::task::spawn_blocking(move || store.set_locale(&user, locale.as_deref()))
+            .await
+            .map_err(store_failed)?
+            .map_err(|e| store_failed(e.0))?;
+        Ok(Empty {})
     }
 }
 

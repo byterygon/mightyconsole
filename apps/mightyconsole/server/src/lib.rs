@@ -63,7 +63,8 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use crate::api::{
-    AccountApi, AppApi, AppState, ConfirmationsApi, MeApi, ServerFacts, TermApi, TotpApi,
+    AccountApi, AppApi, AppState, ConfirmationsApi, MeApi, PreferencesApi, ServerFacts, TermApi,
+    TotpApi,
 };
 use crate::audit::{
     AuditSettings, Event, EventLog, LineWriter, McAuditSink, SensitiveTable, Stderr,
@@ -127,6 +128,9 @@ fn mount(router: &Router, state: &Arc<AppState>) {
     router
         .mount(ConfirmationsApi(Arc::clone(state)))
         .expect("app.confirmations API registers");
+    router
+        .mount(PreferencesApi(Arc::clone(state)))
+        .expect("app.preferences API registers");
     let m = state.management.clone();
     router
         .mount(admin_api::OwnSessionsApi(m.clone()))

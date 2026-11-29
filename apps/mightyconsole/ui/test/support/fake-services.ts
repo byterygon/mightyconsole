@@ -447,6 +447,7 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
       totp: false,
       mustChangePassword: false,
       mustEnrolTotp: false,
+      locale: null,
       idleExpiresMs: Date.now() + 60 * 60_000,
       absoluteExpiresMs: Date.now() + 12 * 60 * 60_000,
       email: "uy.son@corp.example",

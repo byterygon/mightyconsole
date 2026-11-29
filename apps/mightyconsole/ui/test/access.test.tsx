@@ -29,6 +29,7 @@ const ME: Me = {
   totp: false,
   mustChangePassword: false,
   mustEnrolTotp: false,
+  locale: null,
   idleExpiresMs: Date.now() + 3_600_000,
   absoluteExpiresMs: Date.now() + 12 * 3_600_000,
   email: "bao.tran@corp.example",

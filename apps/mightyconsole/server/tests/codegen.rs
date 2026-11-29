@@ -278,6 +278,14 @@ fn the_procedures_of_the_spec() {
         ),
         ("app.info", Query, "app.read", Risk::Read, defaults),
         ("app.me", Query, "app.self", Risk::Read, defaults),
+        // A person's own language (DOC-26 §3.6.1, TSK-171).
+        (
+            "app.preferences.set",
+            Mutation,
+            "app.self",
+            Risk::Write,
+            defaults,
+        ),
         ("app.sessions.list", Query, "app.self", Risk::Read, defaults),
         (
             "app.sessions.revoke",
