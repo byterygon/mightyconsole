@@ -20,7 +20,8 @@
 //     it with a wrong one (the payloads stay as stored) and removes it.
 //  4. Bob (viewer) connects with the shared profile: Terminate is off with its reason. On a
 //     personal profile of his own he may destroy: Terminate asks him to type the name (cancelled).
-//     Carol, with Temporal's read and no personal profiles, lists the shared profile and connects.
+//     Carol, with Temporal's read and no personal profiles, lists the shared profile and connects;
+//     Add connection and Import are off for her, with the reason (TSK-173).
 //  5. Alice takes Carol's role away (Carol's session ends) and turns Bob's account off (his ends).
 //  6. The Audit log: filtered by who, an entry with its digests, Verify chain, the CSV export.
 //  7. A profile kept in Alice's browser (IndexedDB, seeded here and never read back) moves to the
@@ -412,6 +413,15 @@ async function main(server: string, evidence: string): Promise<number> {
     // Carol (Temporal readers: temporal.read, no profiles.personal) lists the shared profile her
     // role covers and connects with it (TSK-172, DOC-25 §3.4.7).
     await temporalPane(carol);
+    // TSK-173: she can create no profile (neither profiles.personal nor profiles.manage), so every
+    // Add connection and Import on the pane is off and says why; her shared profile still connects.
+    const createButtons = `[...document.querySelectorAll("button")].filter((b) => b.checkVisibility() && ["Add connection", "Import profiles"].some((l) => (b.textContent || "").trim().endsWith(l) || b.getAttribute("aria-label") === l))`;
+    const createState = await run<string[]>(carol, `${createButtons}.map((b) => (b.getAttribute("aria-label") || b.textContent.trim()) + "=" + (b.dataset.denied ?? "on") + ":" + (document.getElementById(b.getAttribute("aria-describedby") || "")?.textContent ?? ""))`);
+    check(
+      createState.length >= 2 && createState.every((s) => /=profiles\.personal:(Adding a connection|Importing profiles) needs profiles\.personal/.test(s)),
+      `Carol's Temporal pane: Add connection and Import are off with the reason (${JSON.stringify(createState)})`,
+    );
+    await shot(carol, "carol-cannot-create");
     must(await connect(carol, SHARED), `Carol (${ROLE}) connects with the shared ${SHARED}`);
     // The pane listed it, so the profiles were read: no toast says otherwise.
     check(!(await run<boolean>(carol, `__mc.has("Could not read the profiles")`)), "Carol's Temporal pane read the profiles with no Could not read the profiles toast");
