@@ -25,12 +25,21 @@ use crate::sessions::McAccounts;
 use crate::store::Store;
 
 /// Why a change was refused.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum ChangeError {
     /// It would leave no administrator.
     LastAdministrator,
     /// The store did not take it.
     Store(String),
+    /// A rule of the change refused it (checked under the lock, against the policy in force or
+    /// in the store's transaction): the caller's answer as it is.
+    Refused(Box<ambidex::RpcError<crate::core::ToolError>>),
+}
+
+impl From<String> for ChangeError {
+    fn from(e: String) -> ChangeError {
+        ChangeError::Store(e)
+    }
 }
 
 impl std::fmt::Display for ChangeError {
@@ -40,6 +49,7 @@ impl std::fmt::Display for ChangeError {
                 f.write_str("this would remove the last administrator")
             }
             ChangeError::Store(e) => write!(f, "the store: {e}"),
+            ChangeError::Refused(e) => f.write_str(&e.message),
         }
     }
 }
@@ -51,6 +61,8 @@ pub struct Management {
     pub sessions: Arc<LoginSessions>,
     /// The built-in accounts (`None` when the server has none mounted, in tests).
     pub accounts: Option<McAccounts>,
+    /// Where the management procedures leave the detail of their audit entries.
+    pub notes: crate::audit::AuditNotes,
     changes: Mutex<()>,
 }
 
@@ -86,8 +98,16 @@ impl Management {
             policy,
             sessions,
             accounts,
+            notes: crate::audit::AuditNotes::default(),
             changes: Mutex::new(()),
         }
+    }
+
+    /// Leaves the audit detail in `notes` (the sink's, [`crate::audit::McAuditSink::with_notes`]).
+    #[must_use]
+    pub fn with_notes(mut self, notes: crate::audit::AuditNotes) -> Management {
+        self.notes = notes;
+        self
     }
 
     /// Whether `policy` leaves an administrator: a pinned unscoped `admin` mapping, or an enabled
@@ -132,15 +152,35 @@ impl Management {
         change: impl FnOnce(&mut PolicyParts),
         persist: impl FnOnce(&Store) -> Result<T, String>,
     ) -> Result<T, ChangeError> {
+        self.try_change(
+            by,
+            |p| {
+                change(p);
+                Ok(())
+            },
+            |store| persist(store).map_err(ChangeError::Store),
+        )
+        .await
+    }
+
+    /// [`Management::change`] whose steps may refuse it: `change` sees the policy in force under
+    /// the lock (so a check there cannot race another change), and `persist` may refuse in the
+    /// store's transaction. Nothing is put in force unless both succeed.
+    pub async fn try_change<T>(
+        &self,
+        by: &str,
+        change: impl FnOnce(&mut PolicyParts) -> Result<(), ChangeError>,
+        persist: impl FnOnce(&Store) -> Result<T, ChangeError>,
+    ) -> Result<T, ChangeError> {
         let _guard = self.changes.lock().await;
         let before = self.policy.current();
         let mut parts = before.parts().clone();
-        change(&mut parts);
+        change(&mut parts)?;
         let after = Policy::new(parts);
         if self.has_administrator(&before)? && !self.has_administrator(&after)? {
             return Err(ChangeError::LastAdministrator);
         }
-        let out = persist(&self.store).map_err(ChangeError::Store)?;
+        let out = persist(&self.store)?;
         self.policy.replace(after);
         let after = self.policy.current();
         self.revoke_losers(&before, &after, by);

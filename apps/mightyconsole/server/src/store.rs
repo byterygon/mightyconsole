@@ -14,7 +14,8 @@
 //! - `roles`: role id → a custom role as JSON ([`CustomRole`]); built-in roles are not stored.
 //! - `assignments`: principal id → the user's direct assignments as JSON (`[{ role, scope }]`).
 //! - `group_roles`: `mappings` → the editable group mappings with their etag as JSON.
-//! - `groups`: local group name → its members (principal ids) as JSON.
+//! - `groups`: group (`local:<name>`, `idp:<name>`) → its record as JSON ([`GroupRecord`], DOC-27
+//!   §3.1); rows of older stores (bare local name → members) read as local groups ([`groups`]).
 //! - `preferences`: principal id → the person's own preferences as JSON ([`Preferences`], DOC-26
 //!   §3.6.1): the UI's language. Only the person reads and sets it; a row with nothing set is
 //!   removed, and an account's row goes with the account.
@@ -52,9 +53,12 @@ use redb::{
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use crate::authz::policy::{Assignment, CustomRole, GroupMapping, PolicyParts};
+
+pub mod groups;
+pub use groups::{GroupError, GroupRecord};
 
 /// The store's file in the data directory.
 pub const STORE_FILE: &str = "store.redb";
@@ -757,30 +761,6 @@ impl Store {
             .unwrap_or_default())
     }
 
-    /// Sets a local group's members (an empty set keeps the group; [`Store::delete_group`]
-    /// removes it).
-    pub fn put_group(&self, name: &str, members: &BTreeSet<String>) -> Result<(), StoreError> {
-        let write = self.db.begin_write().map_err(err)?;
-        write
-            .open_table(GROUPS)
-            .map_err(err)?
-            .insert(name, json(members)?.as_slice())
-            .map_err(err)?;
-        write.commit().map_err(err)
-    }
-
-    pub fn delete_group(&self, name: &str) -> Result<bool, StoreError> {
-        let write = self.db.begin_write().map_err(err)?;
-        let removed = write
-            .open_table(GROUPS)
-            .map_err(err)?
-            .remove(name)
-            .map_err(err)?
-            .is_some();
-        write.commit().map_err(err)?;
-        Ok(removed)
-    }
-
     /// Everything the policy needs from the store (DOC-25 §3.3.5): custom roles, direct
     /// assignments, editable mappings, local groups, and the disabled accounts and OIDC users.
     /// The configuration adds the rest ([`PolicyParts::default_role`], the pinned mappings, the
@@ -815,15 +795,13 @@ impl Store {
             .transpose()?
             .unwrap_or_default()
             .mappings;
-        let mut groups = BTreeMap::new();
-        for row in read.open_table(GROUPS).map_err(err)?.iter().map_err(err)? {
-            let (k, v) = row.map_err(err)?;
-            groups.insert(
-                k.value().to_owned(),
-                read_json::<BTreeSet<String>>(v.value(), "a group")?,
-            );
-        }
-        parts.local_groups = groups;
+        parts.local_groups = groups::read_all(&read.open_table(GROUPS).map_err(err)?)?
+            .into_iter()
+            .filter_map(|(group, record)| {
+                let name = group.strip_prefix("local:")?.to_owned();
+                Some((name, record.members))
+            })
+            .collect();
         for row in read
             .open_table(ACCOUNTS)
             .map_err(err)?
@@ -1614,13 +1592,20 @@ mod tests {
             std::slice::from_ref(&mapping)
         );
         store
-            .put_group("team", &["human:account:01B".to_owned()].into())
+            .create_group(
+                "local:team",
+                &GroupRecord {
+                    members: ["human:account:01B".to_owned()].into(),
+                    ..GroupRecord::default()
+                },
+                5,
+            )
             .unwrap();
 
         let parts = store.policy_parts().unwrap();
         assert_eq!(parts.custom_roles.len(), 1);
         assert_eq!(parts.direct["human:account:01B"][0].scope, scoped);
-        assert_eq!(parts.mappings, [mapping]);
+        assert_eq!(parts.mappings, std::slice::from_ref(&mapping));
         assert!(parts.local_groups["team"].contains("human:account:01B"));
         assert_eq!(
             parts.disabled,
@@ -1636,7 +1621,7 @@ mod tests {
         store.set_assignments("human:account:01B", &[]).unwrap();
         assert!(store.delete_role("deployer").unwrap());
         assert!(!store.delete_role("deployer").unwrap());
-        assert!(store.delete_group("team").unwrap());
+        assert_eq!(store.delete_group("local:team", 6).unwrap(), [mapping]);
         drop(store);
         let store = Store::open_for_tests(dir.path());
         let parts = store.policy_parts().unwrap();

@@ -4189,6 +4189,14 @@
     },
     "GroupCreateInput": {
       "properties": {
+        "description": {
+          "default": null,
+          "description": "At most 500 characters, shown only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "members": {
           "default": null,
           "items": {
@@ -4200,7 +4208,7 @@
           ]
         },
         "name": {
-          "description": "Without `local:`; 1 to 256 characters.",
+          "description": "Without `local:`; 1 to 256 bytes.",
           "type": "string"
         }
       },
@@ -4240,6 +4248,34 @@
       ],
       "type": "object"
     },
+    "GroupUpdateInput": {
+      "properties": {
+        "description": {
+          "default": null,
+          "description": "At most 500 characters, shown only; `\"\"` removes it. An IdP group gets a record with it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "group": {
+          "description": "`local:<name>` or `idp:<name>`.",
+          "type": "string"
+        },
+        "newName": {
+          "default": null,
+          "description": "A local group's new name, without `local:`; its editable mappings follow.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "group"
+      ],
+      "type": "object"
+    },
     "GroupsListOutput": {
       "properties": {
         "etag": {
@@ -4247,6 +4283,12 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "idpGroups": {
+          "items": {
+            "$ref": "#/$defs/IdpGroup"
+          },
+          "type": "array"
         },
         "localGroups": {
           "items": {
@@ -4272,7 +4314,8 @@
         "etag",
         "mappings",
         "pinned",
-        "localGroups"
+        "localGroups",
+        "idpGroups"
       ],
       "type": "object"
     },
@@ -4955,6 +4998,59 @@
         "rejectDuplicate"
       ],
       "type": "string"
+    },
+    "IdpGroup": {
+      "description": "An IdP group: a name seen in OIDC users' last sign-ins, or one with a record (DOC-27 §3.1).",
+      "properties": {
+        "createdBy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "members": {
+          "description": "The OIDC users whose last sign-in carried it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Without `idp:`.",
+          "type": "string"
+        },
+        "updatedMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "members",
+        "description",
+        "createdMs",
+        "createdBy",
+        "updatedMs"
+      ],
+      "type": "object"
     },
     "ImageRefInput": {
       "properties": {
@@ -5679,7 +5775,29 @@
       "type": "object"
     },
     "LocalGroup": {
+      "description": "A local group and its record (DOC-27 §3.1).",
       "properties": {
+        "createdBy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdMs": {
+          "description": "When and by whom it was made; `null` for a group made before group records.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "members": {
           "items": {
             "type": "string"
@@ -5687,12 +5805,25 @@
           "type": "array"
         },
         "name": {
+          "description": "Without `local:`.",
           "type": "string"
+        },
+        "updatedMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
         "name",
-        "members"
+        "members",
+        "description",
+        "createdMs",
+        "createdBy",
+        "updatedMs"
       ],
       "type": "object"
     },
@@ -5780,6 +5911,13 @@
           "description": "`idp:<name>` or `local:<name>`.",
           "type": "string"
         },
+        "missingGroup": {
+          "description": "In `admin.groups.list`: true when it names a `local:` group that does not exist (kept from\nbefore, or pinned in the configuration). Ignored by `admin.groups.set`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "role": {
           "type": "string"
         },
@@ -5806,6 +5944,13 @@
         "group": {
           "description": "`idp:<name>` or `local:<name>`.",
           "type": "string"
+        },
+        "missingGroup": {
+          "description": "In `admin.groups.list`: true when it names a `local:` group that does not exist (kept from\nbefore, or pinned in the configuration). Ignored by `admin.groups.set`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "role": {
           "type": "string"
@@ -6073,6 +6218,13 @@
             "null"
           ]
         },
+        "groups": {
+          "description": "The person's groups (DOC-27 §3.4): their local groups and the IdP groups of this session,\nas `local:<name>` and `idp:<name>`, sorted.",
+          "items": {
+            "$ref": "#/$defs/MyGroup"
+          },
+          "type": "array"
+        },
         "idleExpiresMs": {
           "description": "When the session ends without activity, and at the latest (Unix ms).",
           "format": "uint64",
@@ -6152,7 +6304,8 @@
         "tenant",
         "roles",
         "permissions",
-        "locale"
+        "locale",
+        "groups"
       ],
       "type": "object"
     },
@@ -6319,6 +6472,24 @@
           "type": "string"
         }
       ]
+    },
+    "MyGroup": {
+      "description": "A group the person is in.",
+      "properties": {
+        "admin": {
+          "description": "Whether they are one of its group admins (DOC-27 §3.2).",
+          "type": "boolean"
+        },
+        "group": {
+          "description": "`local:<name>` or `idp:<name>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "group",
+        "admin"
+      ],
+      "type": "object"
     },
     "NamedIdInput": {
       "additionalProperties": false,
@@ -17345,6 +17516,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/GroupUpdateInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "admin.groups.update",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "admin.roles.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/TransferInput"
       },
       "kind": "mutation",
@@ -22707,5 +22899,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:72f4c4f496ded7561904395a667da76e0f77da3ea565fe19f563e8bbb01b65f0"
+  "schema_hash": "sha256:f8857654aa042ad12c31fa04d587dea4187517b8d151e8c5923415067ba8bf2a"
 }

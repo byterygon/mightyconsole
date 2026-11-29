@@ -27,6 +27,7 @@ mod docker;
 mod docker_lab;
 mod e2e;
 mod filter_throughput;
+mod groups;
 mod headers;
 mod langgraph;
 mod langgraph_budget;
