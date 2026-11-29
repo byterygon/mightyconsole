@@ -10,9 +10,10 @@ import { defineConfig } from "i18next-cli";
  * task removes its own lines when it converts its area.
  */
 const NOT_CONVERTED = [
-  // TSK-171 batch 2: sign-in, the account gate, the shell, Settings → Appearance.
+  // TSK-171 batch 2: sign-in, the account gate, the shell, Settings → Appearance. (states.tsx,
+  // the states every screen shows, was converted in batch 1 with Echo.)
   "src/main.tsx",
-  "src/app/*.{ts,tsx}",
+  "src/app/!(states).{ts,tsx}",
   "src/app/nav/**",
   "src/app/sidebar/**",
   // TSK-176 shared dialogs, TSK-177 Settings sections.

@@ -61,6 +61,7 @@
       "subject": "Subject",
       "timestamp": "Thời điểm"
     },
+    "moreTabs": "Thêm tab",
     "noHeaders": "Không có header.",
     "noSchema": "Không có schema: giải mã bằng {{codec}}.",
     "notDecoded": "Không giải mã được theo lựa chọn",

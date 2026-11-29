@@ -192,6 +192,7 @@ export default interface Resources {
         "subject": "Subject",
         "timestamp": "Timestamp"
       },
+      "moreTabs": "More tabs",
       "noHeaders": "No headers.",
       "noSchema": "No schema: decoded as {{codec}}.",
       "noValue": "No value.",

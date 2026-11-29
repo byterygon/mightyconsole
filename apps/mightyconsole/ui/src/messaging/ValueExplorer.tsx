@@ -194,7 +194,7 @@ export function ValueExplorer({ text, label, query, modeKey, className }: ValueE
   const results = shown.kind === "results" ? (shown.out.results.length === 1 ? shown.out.results[0] : shown.out.results) : undefined;
 
   const queryButton = (
-    <ToolbarButton aria-pressed={open} aria-expanded={open} onClick={() => setOpen((o) => !o)} title={t(($) => $.explorer.queryTitle)}>
+    <ToolbarButton data-testid="value-query" aria-pressed={open} aria-expanded={open} onClick={() => setOpen((o) => !o)} title={t(($) => $.explorer.queryTitle)}>
       <Icon icon={Code} /> {t(($) => $.explorer.query)}
     </ToolbarButton>
   );

@@ -9,12 +9,12 @@ import { App } from "@/app/App";
 import { ServicesContext } from "@/app/client";
 import { loadPersisted, StoreProvider } from "@/app/store";
 import { i18n } from "@/i18n/i18n";
-import { outsidePseudo } from "@/i18n/pseudo";
 import type { ProfileRecord } from "@/profiles/record";
 import { ipcChunks } from "../../../../packages/data-grid/test/support.ts";
 import { createFakeServices } from "./support/fake-services";
 import { messageTable } from "./support/messages";
 import { axeViolations, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
+import { DATA, NOT_YET, leftovers } from "./support/pseudo";
 
 afterEach(cleanup);
 
@@ -136,43 +136,6 @@ describe("Echo and the messaging core in Vietnamese", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 });
-
-/**
- * Words on a screen that are not in a message: its text and accessible names with the bracketed
- * messages taken out, less the fixture data and the words the screen shows from parts not yet
- * converted (each listed with the task that converts it).
- */
-function leftovers(root: Element, allowed: readonly string[]): string[] {
-  // Text node by node, so words of two elements do not run together; the grid's cells and column
-  // headers are the records' data.
-  const texts: string[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement?.closest('[role=gridcell], [role=columnheader]:not(.bdg-corner)')) continue;
-    texts.push(node.textContent ?? "");
-  }
-  const parts = [texts.join("\n")];
-  for (const el of [root, ...root.querySelectorAll("*")]) {
-    if (el.closest("[role=columnheader]:not(.bdg-corner)")) continue;
-    for (const name of ["aria-label", "title", "placeholder", "alt"]) {
-      const value = el.getAttribute(name);
-      if (value) parts.push(value);
-    }
-  }
-  const words = new Set<string>();
-  for (const part of parts) for (const word of outsidePseudo(part).match(/[\p{L}][\p{L}\p{N}_.-]*/gu) ?? []) if (!allowed.includes(word)) words.add(word);
-  return [...words].sort();
-}
-
-/** Fixture data and machine words every screen may show: the profile, the payloads, codec names, keys. */
-/**
- * Words the screens show from parts other tasks convert. Each follow-up removes its own entries.
- * - "editor": CodeEditor's built-in name of the jq field's Monaco ("jq editor"), packages/ui (TSK-175).
- * - "None": KeyValueEditor's empty list of headers, packages/ui (TSK-175).
- */
-const NOT_YET = ["editor", "None"];
-
-const DATA = ["lab", "hello", "from", "echo", "id", "o-1", "o-2", "json", "JSON", "utf8", "Hex", "Base64", "MessagePack", "CBOR", "Avro", "Protobuf", "Schema", "jq", "Ctrl", "Enter", "Alt", "Shift", "D", "n", "orders.", "created", "value.total", "T00", "Z"];
 
 describe("Echo and the messaging core in the pseudo-language", () => {
   test("Ping and Ticks have no text outside a message", async () => {

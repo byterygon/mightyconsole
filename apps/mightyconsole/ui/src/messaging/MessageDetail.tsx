@@ -148,7 +148,7 @@ export function MessageDetail({ message: m, words, onCompose, onLoadFull, loadSc
         </div>
       ) : null}
       <Tabs defaultValue="value" className="flex min-h-0 flex-1 flex-col">
-        <TabsList>
+        <TabsList moreLabel={t(($) => $.detail.moreTabs)}>
           <TabsTrigger value="value">{t(($) => $.detail.tab.value)}</TabsTrigger>
           {m.keyRaw !== null ? <TabsTrigger value="key">{words.key}</TabsTrigger> : null}
           <TabsTrigger value="headers">{t(($) => $.detail.tab.headers)}</TabsTrigger>

@@ -62,6 +62,7 @@
       "subject": "Subject",
       "timestamp": "Timestamp"
     },
+    "moreTabs": "More tabs",
     "noHeaders": "No headers.",
     "noSchema": "No schema: decoded as {{codec}}.",
     "notDecoded": "Not decoded as chosen",
