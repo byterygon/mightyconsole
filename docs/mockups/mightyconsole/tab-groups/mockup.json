@@ -12,7 +12,7 @@
   "approved": "2026-11-23",
   "approvedVersion": "artifact AzDxqXGbKQAU9hyorvaANY",
   "artifact": "https://claude.ai/artifact/AzDxqXGbKQAU9hyorvaANY",
-  "frameLinks": "?f=<frame>&t=light|dark&d=comfortable|compact",
+  "frameLinks": "no query parameters; sections by anchor: #h-strip, #h-preview, #h-ovf, #h-follow, #h-rules, #h-choices",
   "fonts": "files",
   "source": "original page as published (claude.ai artifact export)",
   "sha256": "f2c585d7792ed69c494312092ce7a928fa9cdd482bf6dec4fa5a1ccdda563b8b",
