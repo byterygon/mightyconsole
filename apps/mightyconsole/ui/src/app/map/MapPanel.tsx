@@ -21,6 +21,7 @@ import type { LinkView } from "@/gen/api";
 import { Checkmark, Delete, Edit, Play, Warning } from "@/lib/icons";
 import { type LinkDraft, METHOD_LABELS, changesWhatRuns, draftForMethod, draftOfLink, previewOfDraft } from "@/profiles/links";
 import { type EdgeResult, type MapEdge, type MapGraph, type MapNode, type MapPath, NODE_KIND_LABELS, edgeLabel, linkTargets, methodsOf, nodeById } from "./model";
+import { HintLabel } from "@/app/form-parts";
 
 
 function Detail({ term, mono = false, children }: { term: string; mono?: boolean; children: ReactNode }) {
@@ -248,18 +249,20 @@ export function LinkPanel({ graph, edge, result, busy, onSave, onConfirm, onTest
             <Input className="font-mono" value={draft.program} disabled={!editable} onValueChange={(program) => set({ program })} placeholder="tsh" spellCheck={false} autoComplete="off" />
           </Field>
           <Field>
-            <FieldLabel>Arguments</FieldLabel>
+            <HintLabel hint={'"{host}" and "{port}" are the next address; nothing else is expanded.'}>Arguments</HintLabel>
             <Textarea className="font-mono" rows={4} value={draft.args} disabled={!editable} onValueChange={(args) => set({ args })} spellCheck={false} />
-            <FieldDescription>One per line, no shell. {"{host}"} and {"{port}"} are the next address.</FieldDescription>
+            <FieldDescription>One per line, no shell.</FieldDescription>
           </Field>
         </section>
       ) : null}
       {draft.method === "sshCommand" ? (
         <Field>
-          <FieldLabel>Command on {from.name}</FieldLabel>
+          <HintLabel about={`Command on ${from.name}`} hint="Its stdin and stdout are the stream to the next node.">
+            Command on {from.name}
+          </HintLabel>
           <Input className="font-mono" value={draft.command} disabled={!editable} onValueChange={(command) => set({ command })} placeholder="nc {host} {port}" spellCheck={false} autoComplete="off" />
           <FieldDescription>
-            Runs as {from.user ?? "the host's user"} on {from.address.replace(/:22$/, "")}; its stdin and stdout are the stream. Use it when forwarding is off.
+            Runs as {from.user ?? "the host's user"} on {from.address.replace(/:22$/, "")}, when forwarding is off.
           </FieldDescription>
         </Field>
       ) : null}

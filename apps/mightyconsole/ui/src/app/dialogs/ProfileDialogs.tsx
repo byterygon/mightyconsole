@@ -7,7 +7,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { ServicesContext } from "@/app/client";
 import { useSheetGuard } from "@/app/leave-guard";
 import { SecretsProvider, useSecretsState, useShownSecrets, whenText, whoText } from "@/app/secret-control";
-import { audienceText } from "@/app/sharing";
+import { audienceHint, audienceText } from "@/app/sharing";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +32,8 @@ import { ErrorState } from "@/app/states";
 import { Icon } from "@/components/ui/icon";
 import { PlugConnected } from "@/lib/icons";
 import { HostKeyDialog } from "./HostKeyDialog";
+import { HintLabel } from "@/app/form-parts";
+import { InfoHint } from "@/components/ui/info-hint";
 
 /** Label colours: the eight categorical colour roles of the tokens (spec §4.2), so every theme has them. */
 export const PROFILE_COLORS = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "chart-6", "chart-7", "chart-8"] as const;
@@ -192,7 +194,10 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
               </Badge>
             ) : null}
           </SheetTitle>
-          <SheetDescription>Profiles are kept on the server. Secrets are write-only: the server stores them encrypted and never shows them again; type a new value to replace one.</SheetDescription>
+          <SheetDescription>
+            Secrets are write-only: type to replace one.{" "}
+            <InfoHint label="About profiles and secrets">Profiles are kept on the server. It stores secrets encrypted and never shows them again.</InfoHint>
+          </SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
@@ -265,8 +270,8 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
             ) : null}
             {hidden.length > 0 ? (
               <Field>
-                <FieldLabel>Other stored secrets</FieldLabel>
-                <FieldDescription>Set on the server for a setting this form does not show now; their values are never shown. Remove one to stop sending it.</FieldDescription>
+                <HintLabel hint="Set on the server for a setting this form does not show now. Remove one to stop sending it.">Other stored secrets</HintLabel>
+                <FieldDescription>Their values are never shown.</FieldDescription>
                 <ul className="flex flex-col gap-stack-xs">
                   {hidden.map((key) => (
                     <li key={key} className="flex items-center gap-inline-sm" data-secret-other={key}>
@@ -284,13 +289,15 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
             ) : null}
             {mode === "add" && canShare ? (
               <fieldset className="flex flex-col gap-stack-sm" data-testid="who-can-use">
-                <legend className="text-body-1-strong">Who can use it</legend>
+                <legend className="flex items-center gap-inline-xs text-body-1-strong">
+                  Who can use it <InfoHint label="About who can use it">{audienceHint(audience, draft.name)}</InfoHint>
+                </legend>
                 <RadioGroup aria-label="Who can use it" value={shared ? "shared" : "personal"} onValueChange={(v) => setShared(v === "shared")} disabled={readOnly}>
                   <label className="flex items-start gap-inline-sm">
                     <RadioGroupItem value="personal" />
                     <span className="flex flex-col">
                       <span className="text-body-1">Only me (personal)</span>
-                      <span className="text-caption-1 text-fg-muted">Nobody else sees it or connects with it. Administrators see its name and where it connects.</span>
+                      <span className="text-caption-1 text-fg-muted">Only you connect; administrators see its name and target.</span>
                     </span>
                   </label>
                   <label className="flex items-start gap-inline-sm">
@@ -298,7 +305,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
                     <span className="flex flex-col">
                       <span className="text-body-1">Everyone whose role covers it (shared)</span>
                       <span className="text-caption-1 text-fg-muted" data-testid="audience">
-                        {audienceText(audience, draft.name)}
+                        {audienceText(audience)}
                       </span>
                     </span>
                   </label>
@@ -420,7 +427,10 @@ export function ExportDialog({ open, onOpenChange, count, onExport, withSecrets 
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Export {count === 1 ? "1 profile" : `${count} profiles`}</DialogTitle>
-          <DialogDescription>Writes a JSON file another server can import. Secrets stay on this server: they are write-only and never in an export.</DialogDescription>
+          <DialogDescription>
+            A JSON file another server can import.{" "}
+            <InfoHint label="About exports">Secrets stay on this server: they are write-only and never in an export.</InfoHint>
+          </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">
           {withSecrets ? (
@@ -494,9 +504,9 @@ export function ImportDialog({ open, onOpenChange, plan: makePlan, onImport, too
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">
           <Field>
-            <FieldLabel>Profiles file</FieldLabel>
+            <HintLabel hint="A file exported by Mightyconsole, named mightyconsole-profiles-….json.">Profiles file</HintLabel>
             <FileInput accept=".json,application/json" onFilesChange={(files) => void read(files)} />
-            <FieldDescription>A file exported by Mightyconsole (mightyconsole-profiles-….json). You can also drop it here.</FieldDescription>
+            <FieldDescription>A Mightyconsole export; you can also drop it here.</FieldDescription>
           </Field>
           {error ? (
             <Alert intent="danger">

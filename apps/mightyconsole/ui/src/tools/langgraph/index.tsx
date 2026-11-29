@@ -19,6 +19,7 @@ import { StoreTab } from "./store";
 import { THREAD_VIEWS, ThreadTab } from "./thread";
 import { ThreadsTab } from "./threads";
 import { LangGraphMark } from "../marks";
+import { HintLabel } from "@/app/form-parts";
 
 export const DEFAULT_URL = "http://127.0.0.1:2024";
 
@@ -98,9 +99,9 @@ function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, disabled
   return (
     <>
       <Field invalid={errors["url"] !== undefined}>
-        <FieldLabel>Server URL</FieldLabel>
+        <HintLabel hint="Mightyconsole's server calls it; the browser never does.">Server URL</HintLabel>
         <Input value={url} onValueChange={(v) => onFields({ url: v })} placeholder={DEFAULT_URL} disabled={disabled} />
-        <FieldDescription>The LangGraph (Agent) Server: `langgraph dev` listens on {DEFAULT_URL}. Mightyconsole's server calls it; the browser never does.</FieldDescription>
+        <FieldDescription>The LangGraph (Agent) Server; `langgraph dev` uses {DEFAULT_URL}.</FieldDescription>
         {errors["url"] ? <FieldError match>{errors["url"]}</FieldError> : null}
       </Field>
       <Field>
@@ -111,7 +112,7 @@ function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, disabled
       <Field invalid={errors["headerLines"] !== undefined}>
         <FieldLabel>Extra headers</FieldLabel>
         <SecretControl secretKey="headerLines" noun="headers" multiline rows={2} value={text(secrets["headerLines"])} onValueChange={(v) => onSecrets({ headerLines: v })} placeholder="Authorization: Bearer …" disabled={disabled} />
-        <FieldDescription>One "Name: value" per line, for custom auth. Kept with the secrets.</FieldDescription>
+        <FieldDescription>One "Name: value" per line; kept with the secrets.</FieldDescription>
         {errors["headerLines"] ? <FieldError match>{errors["headerLines"]}</FieldError> : null}
       </Field>
       {https ? (
@@ -119,7 +120,7 @@ function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, disabled
           <Field>
             <FieldLabel>CA certificate (PEM)</FieldLabel>
             <Textarea value={text(tls["caPem"])} onValueChange={(v) => setTls({ caPem: v, enabled: true })} rows={3} placeholder="-----BEGIN CERTIFICATE-----" disabled={disabled} />
-            <FieldDescription>Trust only this CA instead of the system's. Certificates are always verified.</FieldDescription>
+            <FieldDescription>Only this CA is trusted, not the system's.</FieldDescription>
           </Field>
           <Field>
             <FieldLabel>Expected server name</FieldLabel>

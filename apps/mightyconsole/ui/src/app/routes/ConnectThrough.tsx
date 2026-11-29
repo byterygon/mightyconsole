@@ -16,6 +16,8 @@ import { useRoutes } from "@/profiles/routes";
 import type { MightyClient } from "../client";
 import { PathFigure } from "./PathFigure";
 import { RouteEditor } from "./RouteEditor";
+import { HintLabel } from "@/app/form-parts";
+import { InfoHint } from "@/components/ui/info-hint";
 
 const DIRECT = "__direct__";
 const NEW = "__new__";
@@ -85,7 +87,7 @@ export function ConnectThrough({ client, tool, fields, shared, disabled = false,
   }
   return (
     <Field>
-      <FieldLabel>Connect through</FieldLabel>
+      <HintLabel hint="Direct: the server connects to the target itself. A route reaches it through proxies, jump hosts or an access agent; one route per profile.">Connect through</HintLabel>
       {missing ? (
         <Alert intent="danger">
           <AlertTitle>Route missing</AlertTitle>
@@ -120,7 +122,7 @@ export function ConnectThrough({ client, tool, fields, shared, disabled = false,
       {current ? (
         <div className="flex flex-col gap-stack-xs">
           {current.kind === "system" ? (
-            <FieldDescription>The server's HTTPS_PROXY, ALL_PROXY and NO_PROXY, read at each connection.</FieldDescription>
+            <FieldDescription>The server's HTTPS_PROXY, ALL_PROXY and NO_PROXY.</FieldDescription>
           ) : (
             <div className="overflow-x-auto">
               <PathFigure size="small" hops={current.hops.map((h) => ({ kind: h.kind, label: h.label, name: h.nodeName }))} target={address ?? null} />
@@ -131,7 +133,7 @@ export function ConnectThrough({ client, tool, fields, shared, disabled = false,
           </Button>
         </div>
       ) : !missing ? (
-        <FieldDescription>Direct: the server connects to the target itself. A route reaches it through proxies, jump hosts or an access agent; one route per profile.</FieldDescription>
+        <FieldDescription>Direct: the server connects to the target itself.</FieldDescription>
       ) : null}
       {making || editing ? (
         <RouteEditor
@@ -155,7 +157,10 @@ export function ConnectThrough({ client, tool, fields, shared, disabled = false,
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Connect Direct?</AlertDialogTitle>
-            <AlertDialogDescription>The server will connect to {address ?? "the target"} itself, around any proxy or jump host the deleted route went through. Do this only if the target is reachable and allowed from the server.</AlertDialogDescription>
+            <AlertDialogDescription>
+              The server will connect to {address ?? "the target"} itself, around the deleted route's proxies and jump hosts.{" "}
+              <InfoHint label="About connecting Direct">Do this only if the target is reachable and allowed from the server.</InfoHint>
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

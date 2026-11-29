@@ -7,6 +7,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { Me } from "@/gen/api";
 import { scopeText, viaText } from "./session";
+import { InfoHint } from "@/components/ui/info-hint";
 
 /** "everywhere", or the entries it holds in. */
 function whereText(grant: Me["permissions"][number]): string {
@@ -21,7 +22,10 @@ export function MyAccessDialog({ open, onOpenChange, me }: { open: boolean; onOp
       <DialogContent data-testid="my-access" className="max-w-panel-md">
         <DialogHeader>
           <DialogTitle>My access</DialogTitle>
-          <DialogDescription>What your roles let you do on this server. An administrator changes them in Users and roles; the server checks every call whatever this page says.</DialogDescription>
+          <DialogDescription>
+            What your roles let you do on this server.{" "}
+            <InfoHint label="About your access">An administrator changes them in Users and roles; the server checks every call whatever this page says.</InfoHint>
+          </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-lg">
           <section aria-labelledby="my-access-roles" className="flex flex-col gap-stack-sm">

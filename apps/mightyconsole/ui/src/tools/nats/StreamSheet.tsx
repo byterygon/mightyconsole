@@ -22,6 +22,7 @@ import { describeError } from "@/messaging/compose-helpers";
 import { Code, LockClosed, Save } from "@/lib/icons";
 import { SubjectsInput } from "./SubjectsInput";
 import { EMPTY_STREAM, FIXED_AFTER_CREATE, configOf, draftField, draftOf, streamErrors, type StreamDraft, type StreamField } from "./stream-form";
+import { HintLabel } from "@/app/form-parts";
 
 export interface StreamSheetProps {
   open: boolean;
@@ -161,7 +162,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                   {errorOf("storage") ? <FieldError match>{errorOf("storage")}</FieldError> : null}
                 </Field>
                 <Field invalid={errorOf("retention") !== null}>
-                  <FieldLabel>Retention</FieldLabel>
+                  <HintLabel hint="Limits keeps messages up to the limits; interest while a consumer wants them; work queue until one acknowledges.">Retention</HintLabel>
                   <div className="flex items-center gap-inline-sm">
                     <ToggleGroup aria-label="Retention" value={[d.retention]} onValueChange={(v) => v[0] && set({ retention: v[0] as StreamDraft["retention"] })} disabled={fixed("retention")}>
                       <ToggleGroupItem value="limits">Limits</ToggleGroupItem>
@@ -170,7 +171,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                     </ToggleGroup>
                     <Locked on={fixed("retention")} />
                   </div>
-                  <FieldDescription>{fixed("retention") ? "Fixed after creation." : "Limits keeps messages up to the limits; interest while a consumer wants them; work queue until one acknowledges."}</FieldDescription>
+                  <FieldDescription>{fixed("retention") ? "Fixed after creation." : "How long messages stay."}</FieldDescription>
                   {errorOf("retention") ? <FieldError match>{errorOf("retention")}</FieldError> : null}
                 </Field>
               </div>

@@ -124,7 +124,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               <SettingRow icon={Server} label="Time limit of a jq query, in seconds" description="The server stops a query that runs longer (0.5 to 30 s).">
                 <NumberInput aria-label="Time limit of a jq query, in seconds" value={settings.jqTimeoutMs / 1000} min={0.5} max={30} step={0.5} onValueChange={(v) => v !== null && onChange({ jqTimeoutMs: Math.round(Math.min(30, Math.max(0.5, v)) * 1000) })} className="w-panel-xs" />
               </SettingRow>
-              <SettingRow icon={Filter} label="Time limit of the filter's jq on one message, in seconds" description="A live view's filter is stopped on a message it runs on longer; the message counts as a decode error (0.5 to 30 s).">
+              <SettingRow icon={Filter} label="Time limit of the filter's jq on one message, in seconds" description="Past it, the message counts as a decode error. 0.5 to 30 s.">
                 <NumberInput aria-label="Time limit of the filter's jq on one message, in seconds" value={settings.jqFilterTimeoutMs / 1000} min={0.5} max={30} step={0.5} onValueChange={(v) => v !== null && onChange({ jqFilterTimeoutMs: Math.round(Math.min(30, Math.max(0.5, v)) * 1000) })} className="w-panel-xs" />
               </SettingRow>
             </TabsContent>
@@ -162,11 +162,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   <Icon icon={Delete} size="lg" tone="danger" />
                   <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
                     <FieldLabel>Forget everything in this browser</FieldLabel>
-                    <FieldDescription>Deletes every profile, secret, tab and setting stored here. Type FORGET to confirm.</FieldDescription>
+                    <FieldDescription>Deletes every profile, secret, tab and setting here.</FieldDescription>
                   </div>
                 </div>
                 <div className="flex items-center gap-inline-sm">
-                  <Input aria-label="Type FORGET to confirm" value={confirm} onValueChange={setConfirm} autoComplete="off" />
+                  <Input aria-label="Type FORGET to confirm" placeholder="Type FORGET to confirm" value={confirm} onValueChange={setConfirm} autoComplete="off" />
                   <Button
                     appearance="danger"
                     disabled={confirm !== "FORGET"}

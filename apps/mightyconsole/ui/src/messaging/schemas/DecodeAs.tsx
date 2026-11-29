@@ -12,6 +12,7 @@ import type { CodecChoice, DecodeOutput, MappingTarget, Target } from "@/gen/api
 import { Save } from "@/lib/icons";
 import type { MessageRow } from "../arrow";
 import { type DecodeChoice, type SchemaChoice, decodeChoices } from "./model";
+import { HintLabel } from "@/app/form-parts";
 
 /** Where a message lives, for the mapping "Decode as…" keeps. */
 export interface DecodePlace {
@@ -92,7 +93,7 @@ export function DecodeAsPanel({ message, decodeAs }: { message: MessageRow; deco
   return (
     <section aria-label="Decode as" data-slot="decode-as" className="flex flex-col gap-stack-xs rounded-md border border-border-subtle p-inset-sm">
       <Field>
-        <FieldLabel>Decode as</FieldLabel>
+        <HintLabel hint="A mapping kept from here goes above the one that applies now, so it wins.">Decode as</HintLabel>
         <Select<string> size="small" items={options.map((o) => ({ value: o.key, label: o.label }))} value={picked?.key ?? null} onValueChange={pick} placeholder="Choose a codec or a schema">
           <SelectGroup>
             <SelectGroupLabel>No schema</SelectGroupLabel>
@@ -117,7 +118,7 @@ export function DecodeAsPanel({ message, decodeAs }: { message: MessageRow; deco
           ) : null}
         </Select>
         <FieldDescription>
-          {place ? `Try it on this message, then keep it as a mapping for ${place.label}, above the one that applies now.` : "Try it on this message."}
+          {place ? `Try it here, then keep it as a mapping for ${place.label}.` : "Try it on this message."}
         </FieldDescription>
       </Field>
       {failure ? (

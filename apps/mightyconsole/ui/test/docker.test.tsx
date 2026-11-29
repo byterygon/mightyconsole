@@ -131,7 +131,7 @@ describe("trust on first use in the shell", () => {
     await waitFor(() => dialogWith("Trust build-host?") !== null, "the trust dialog");
     expect(connects(fake)).toHaveLength(1);
     expect(connects(fake)[0]!["hostKey"]).toBeNull();
-    expect(byText(/first connection to build-host.lan:22/)).not.toBeNull();
+    expect(byText(/First connection to build-host.lan:22/)).not.toBeNull();
     await click(byRole("button", /Trust and connect/));
     await waitFor(() => connects(fake).length === 2, "the second connect");
     expect(connects(fake)[1]!["hostKey"]).toEqual(FAKE_HOST_KEY);

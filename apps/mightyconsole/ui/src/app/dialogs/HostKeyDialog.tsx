@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/icon";
 import type { HostKeyDetails, HostKeyFingerprint } from "@/gen/api";
 import { LockClosed, Warning } from "@/lib/icons";
 import { CopyButton } from "../page";
+import { InfoHint } from "@/components/ui/info-hint";
 
 /** "ED25519", "ECDSA-P256", "RSA" for an SSH algorithm name. */
 export function keyTypeLabel(algorithm: string): string {
@@ -73,7 +74,12 @@ export function HostKeyDialog({ open, name, target, details, onCancel, onTrust }
           <AlertDialogDescription>
             {changed
               ? `The key ${target} presented is not the one this profile trusts.`
-              : `This is the first connection to ${target}. Compare the fingerprint with the one the host's owner gives you. Nothing has been sent to the host yet.`}
+              : (
+                <>
+                  First connection to {target}: compare the fingerprint with the one its owner gives you.{" "}
+                  <InfoHint label="About trusting a host key">Nothing has been sent to the host yet. Once trusted, a different key stops the connection.</InfoHint>
+                </>
+              )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="flex flex-col gap-stack-md">

@@ -20,6 +20,7 @@ import { describeError } from "../messages";
 import { ErrorState } from "../states";
 import type { DescribedError } from "@/tools/types";
 import { RouteEditor } from "./RouteEditor";
+import { InfoHint } from "@/components/ui/info-hint";
 
 export interface RoutesSectionProps {
   client: MightyClient;
@@ -85,7 +86,7 @@ export function RoutesSection({ client, onOpenProfile }: RoutesSectionProps) {
         <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
           <h3 className="text-subtitle-2">Routes</h3>
           <p className="text-body-1 text-fg-muted">
-            {routes.length} route{routes.length === 1 ? "" : "s"} · {depending} profile{depending === 1 ? "" : "s"} connect through one; every other profile connects Direct, the default.
+            {routes.length} route{routes.length === 1 ? "" : "s"} · {depending} profile{depending === 1 ? "" : "s"} use one; the others connect Direct.
           </p>
         </div>
         <DropdownMenu>
@@ -166,7 +167,10 @@ export function RoutesSection({ client, onOpenProfile }: RoutesSectionProps) {
           )}
         </TableBody>
       </Table>
-      <p className="text-caption-1 text-fg-muted">Proxy passwords and command secrets are write-only. Export carries routes but never a secret; an imported route with a command arrives not confirmed.</p>
+      <p className="text-caption-1 text-fg-muted">
+        Proxy passwords and command secrets are write-only.{" "}
+        <InfoHint label="About exporting routes">Export carries routes but never a secret; an imported route with a command arrives not confirmed.</InfoHint>
+      </p>
       {editing ? (
         <RouteEditor
           open
@@ -184,8 +188,14 @@ export function RoutesSection({ client, onOpenProfile }: RoutesSectionProps) {
             <AlertDialogTitle>Delete route {deleting?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               {deleting && deleting.usedBy.length + deleting.usedByHidden > 0
-                ? "These profiles connect through it. Afterwards they show Route missing and wait for a choice; none is turned into Direct, which would send its connection around the route."
-                : "No profile uses it. Its proxies and SSH hosts stay; only the route and the secrets of its commands go."}
+                ? (
+                  <>
+                    These profiles then show Route missing until someone picks another route.{" "}
+                    <InfoHint label="About deleting a route in use">None is turned into Direct, which would send its connection around the route.</InfoHint>
+                  </>
+                ) : (
+                  "No profile uses it. Its proxies and SSH hosts stay; only the route and its commands' secrets go."
+                )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleting && deleting.usedBy.length + deleting.usedByHidden > 0 ? (

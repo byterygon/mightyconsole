@@ -161,7 +161,7 @@ export function SecretControl({ secretKey, value, onValueChange, noun = "secret"
           },
         })}
         <div className="flex items-center gap-inline-md">
-          <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">Stored encrypted on the server when you save. Nobody can read it back, you included.</span>
+          <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">Stored encrypted when you save; nobody can read it back.</span>
           <Button size="small" appearance="subtle" onClick={cancel}>
             Cancel
           </Button>

@@ -19,6 +19,7 @@ import type { MightyClient } from "../client";
 import { describeError } from "../messages";
 import { COLUMNS, copyId, idFromName, matrixOf, permLabel, toggled, validRoleId } from "./admin";
 import { Failure, useLoad } from "./parts";
+import { InfoHint } from "@/components/ui/info-hint";
 
 const TOOL_LABELS: Record<string, string> = { ...Object.fromEntries(TOOLS.map((t) => [t.id, t.label])), k8s: "Kubernetes", kafka: "Kafka" };
 const toolLabel = (id: string) => TOOL_LABELS[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
@@ -98,7 +99,9 @@ export function RolesPane({ client }: { client: MightyClient }) {
               <div className="flex flex-wrap items-center gap-inline-md">
                 <h3 className="text-subtitle-2">{role.name}</h3>
                 <Badge variant="neutral">{role.builtIn ? "built in, read-only" : "made here"}</Badge>
-                <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">{role.description} Where it applies is set when it is given, on a person or a group.</span>
+                <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">
+                  {role.description} <InfoHint label="About where a role applies">Where it applies is set when it is given, on a person or a group.</InfoHint>
+                </span>
                 <Button appearance="secondary" onClick={() => setDialog("copy")}>
                   <Icon icon={Copy} /> Copy as a new role
                 </Button>
@@ -180,7 +183,7 @@ export function RolesPane({ client }: { client: MightyClient }) {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Delete {role.name}?</DialogTitle>
-              <DialogDescription>Everyone who has it loses it, and is signed out. The server asks you to type the role id to confirm.</DialogDescription>
+              <DialogDescription>Everyone who has it loses it and is signed out. You type its id next.</DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button appearance="secondary" onClick={() => setDialog(null)}>Cancel</Button>

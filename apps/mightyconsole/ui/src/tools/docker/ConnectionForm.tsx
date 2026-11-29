@@ -33,6 +33,7 @@ import { Add, ChevronDown, Edit, Globe, HardDrive, LockClosed } from "@/lib/icon
 import { AUTH_LABELS, addressOf, authOf, sshHostById, usedByText, useSshHosts } from "@/profiles/ssh-hosts";
 import type { ConnectionFormProps } from "../types";
 import { DEFAULT_SOCKET, DEFAULT_TCP_PORT, DEFAULT_TLS_PORT, type DockerTransport, TRANSPORTS, TRANSPORT_LABELS, USUAL_SOCKETS, acceptanceOf, hostIdOf, tlsOf, transportFields, transportOf, unencryptedAccepted, withTransport } from "./profile";
+import { HintLabel } from "@/app/form-parts";
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
@@ -89,7 +90,7 @@ function SshFields({ fields, errors, onFields, disabled, client, profileId }: Co
   return (
     <>
       <Field invalid={errors["sshHostId"] !== undefined}>
-        <FieldLabel>SSH host</FieldLabel>
+        <HintLabel hint="Address, user, key and host key live in Settings → SSH hosts, not here.">SSH host</HintLabel>
         <Select<string>
           aria-label="SSH host"
           value={hostId === "" ? null : hostId}
@@ -117,7 +118,7 @@ function SshFields({ fields, errors, onFields, disabled, client, profileId }: Co
             </SelectItem>
           ) : null}
         </Select>
-        <FieldDescription>Saved in Settings → SSH hosts. Address, user, key and host key live there, not here.</FieldDescription>
+        <FieldDescription>Saved in Settings → SSH hosts.</FieldDescription>
         {errors["sshHostId"] ? <FieldError match>{errors["sshHostId"]}</FieldError> : null}
       </Field>
       {host ? (
@@ -149,12 +150,12 @@ function SshFields({ fields, errors, onFields, disabled, client, profileId }: Co
           </Button>
         </div>
       ) : null}
-      {host ? <p className="text-caption-1 text-fg-muted">Changing the host's user, key or trusted host key changes every Docker host that uses it.</p> : null}
+      {host ? <p className="text-caption-1 text-fg-muted">A change to the host applies to every Docker host using it.</p> : null}
       <Field invalid={errors["socketPath"] !== undefined}>
-        <FieldLabel>Docker socket on the host</FieldLabel>
+        <HintLabel hint="The host's sshd must forward Unix sockets.">Docker socket on the host</HintLabel>
         <Input value={str(fields["socketPath"])} onValueChange={(v) => onFields({ socketPath: v })} placeholder={DEFAULT_SOCKET} disabled={disabled} autoComplete="off" spellCheck={false} />
         <FieldDescription>
-          Rootless Docker: <Code>/run/user/&lt;uid&gt;/docker.sock</Code>. The host's sshd must forward Unix sockets.
+          Rootless Docker: <Code>/run/user/&lt;uid&gt;/docker.sock</Code>
         </FieldDescription>
         {errors["socketPath"] ? <FieldError match>{errors["socketPath"]}</FieldError> : null}
       </Field>
@@ -177,7 +178,7 @@ function SocketFields({ fields, errors, onFields, disabled }: ConnectionFormProp
   return (
     <>
       <Field invalid={errors["socketPath"] !== undefined}>
-        <FieldLabel>Socket</FieldLabel>
+        <HintLabel hint="~ is the home of the user running mightyconsole-server, in this field only.">Socket</HintLabel>
         <div className="flex gap-inline-sm">
           <Input className="min-w-0 flex-1 font-mono" value={str(fields["socketPath"])} onValueChange={(v) => onFields({ socketPath: v })} placeholder={DEFAULT_SOCKET} disabled={disabled} autoComplete="off" spellCheck={false} required />
           <DropdownMenu>
@@ -199,7 +200,7 @@ function SocketFields({ fields, errors, onFields, disabled }: ConnectionFormProp
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        <FieldDescription>A Unix socket, or on Windows a named pipe. ~ is the home of the user running mightyconsole-server, in this field only.</FieldDescription>
+        <FieldDescription>A Unix socket, or on Windows a named pipe.</FieldDescription>
         {errors["socketPath"] ? <FieldError match>{errors["socketPath"]}</FieldError> : null}
       </Field>
       <Alert intent="warning">
@@ -239,10 +240,10 @@ function TcpFields({ fields, secrets, storedSecrets, errors, onFields, onSecrets
         </Field>
       </div>
       <Field>
-        <FieldLabel>
+        <HintLabel about="Use TLS" hint="Verifies the daemon against the pinned CA and signs in with a client certificate (dockerd --tlsverify).">
           <Switch checked={tls.enabled} onCheckedChange={(enabled) => setTls({ enabled })} disabled={disabled} /> Use TLS
-        </FieldLabel>
-        <FieldDescription>{tls.enabled ? "Verify the daemon against the pinned CA and sign in with a client certificate (dockerd --tlsverify)." : "Off: everything travels in clear text."}</FieldDescription>
+        </HintLabel>
+        <FieldDescription>{tls.enabled ? "Pinned CA and a client certificate (--tlsverify)." : "Off: everything travels in clear text."}</FieldDescription>
       </Field>
       {tls.enabled ? (
         <>
@@ -271,9 +272,9 @@ function TcpFields({ fields, secrets, storedSecrets, errors, onFields, onSecrets
             {error("tls.clientKeyPem")}
           </Field>
           <Field>
-            <FieldLabel>Server name</FieldLabel>
+            <HintLabel hint="There is no option to skip verification.">Server name</HintLabel>
             <Input className="font-mono" value={tls.serverName} onValueChange={(v) => setTls({ serverName: v })} placeholder="The host" disabled={disabled} autoComplete="off" spellCheck={false} />
-            <FieldDescription>Only when the certificate names another host than the address. There is no option to skip verification.</FieldDescription>
+            <FieldDescription>Only when the certificate names another host.</FieldDescription>
           </Field>
         </>
       ) : (

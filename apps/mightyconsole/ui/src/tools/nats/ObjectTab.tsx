@@ -154,7 +154,7 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
                 autoComplete="off"
                 spellCheck={false}
               />
-              {existing.has(name) ? <FieldDescription>An object by this name exists: the upload replaces it once every part is in.</FieldDescription> : null}
+              {existing.has(name) ? <FieldDescription>An object by this name exists: the upload replaces it.</FieldDescription> : null}
               {showName ? <FieldError match>{showName}</FieldError> : null}
             </Field>
             <Field>

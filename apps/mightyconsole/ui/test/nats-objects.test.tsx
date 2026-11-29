@@ -226,7 +226,7 @@ describe("an object store (spec §6.3)", () => {
     await waitFor(() => byText("files is sealed: it takes no new objects") !== null, "the error");
     fail = false;
     await type(byRole("textbox", "Object name") as HTMLInputElement, "readme.txt");
-    await waitFor(() => byText(/replaces it once every part is in/) !== null, "the replace note");
+    await waitFor(() => byText(/the upload replaces it/) !== null, "the replace note");
     await click(submit());
     await waitFor(() => c.nats.obj.uploadFinish.mock.calls.length === 1, "the upload");
     expect(uploadStart).toHaveBeenLastCalledWith({ connId: "conn-1", bucket: "files", name: "readme.txt", description: null, size: 5 }, expect.anything());

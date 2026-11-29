@@ -16,11 +16,16 @@ export function audienceOf(users: readonly Pick<UserSummary, "disabled" | "roles
 }
 
 /** What the shared option says it reaches. */
-export function audienceText(count: number | null, name: string): string {
+export function audienceText(count: number | null): string {
+  if (count === null) return "Everyone whose role covers it connects with it.";
+  return `Today that is ${count === 1 ? "1 person whose role applies everywhere" : `${count} people whose roles apply everywhere`}.`;
+}
+
+/** The rest of the audience, behind the info icon of "Who can use it" (TSK-163). */
+export function audienceHint(count: number | null, name: string): string {
   const base = "Administrators edit it and set its secrets; the others connect with it and never see them.";
-  if (count === null) return `Everyone whose role covers it connects with it. ${base}`;
-  const who = count === 1 ? "1 person whose role applies everywhere" : `${count} people whose roles apply everywhere`;
-  return `Today that is ${who}; others once an administrator adds ${name.trim() || "it"} to where their role applies. ${base}`;
+  if (count === null) return base;
+  return `Others once an administrator adds ${name.trim() || "it"} to where their role applies. ${base}`;
 }
 
 /** The audience of a shared profile of `tool`, for an administrator; null while unknown or without the right to ask. */

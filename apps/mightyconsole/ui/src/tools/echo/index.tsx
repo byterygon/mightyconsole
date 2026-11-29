@@ -19,6 +19,7 @@ import * as api from "@/gen/api";
 import { ArrowUp as Send, Braces, Edit, Flash, List, Pause, Play, Stop, Subtract } from "@/lib/icons";
 import { ComposeTab, MessagesTab } from "./messages";
 import type { ConnectionFormProps, DescribedError, LiveState, ProfileSchema, TabProps, ToolModule } from "../types";
+import { HintLabel } from "@/app/form-parts";
 
 const profile: ProfileSchema = {
   version: 1,
@@ -38,15 +39,15 @@ function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, disabled
   return (
     <>
       <Field invalid={errors["greeting"] !== undefined}>
-        <FieldLabel>Greeting</FieldLabel>
+        <HintLabel hint={'Empty means "hello from" and the profile\'s name.'}>Greeting</HintLabel>
         <Input value={typeof fields["greeting"] === "string" ? fields["greeting"] : ""} onValueChange={(v) => onFields({ greeting: v })} disabled={disabled} />
-        <FieldDescription>What the server answers with. Empty means "hello from" and the profile's name.</FieldDescription>
+        <FieldDescription>What the server answers with.</FieldDescription>
         {errors["greeting"] ? <FieldError match>{errors["greeting"]}</FieldError> : null}
       </Field>
       <Field>
-        <FieldLabel>Token</FieldLabel>
+        <HintLabel hint={'The server refuses the token "wrong", as a real system rejects credentials.'}>Token</HintLabel>
         <SecretControl secretKey="token" noun="token" value={typeof token === "string" ? token : ""} onValueChange={(v) => onSecrets({ token: v })} disabled={disabled} />
-        <FieldDescription>A stand-in secret: the server refuses the token "wrong", as a real system rejects credentials.</FieldDescription>
+        <FieldDescription>A stand-in secret.</FieldDescription>
       </Field>
     </>
   );

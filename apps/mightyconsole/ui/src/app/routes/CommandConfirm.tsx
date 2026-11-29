@@ -37,7 +37,7 @@ export function CommandConfirm({ route, hops, before, busy = false, onConfirm, o
         <AlertDialogHeader>
           <AlertDialogTitle>Read the commands of {route?.name} before they run</AlertDialogTitle>
           <AlertDialogDescription>
-            This route runs {hops.length === 1 ? "a command" : `${hops.length} commands`} that nobody confirmed yet{before?.some(Boolean) ? " since they changed" : ""}. Until you confirm, the route cannot be tested, chosen or used.
+            {hops.length === 1 ? "A command" : `${hops.length} commands`} nobody confirmed yet{before?.some(Boolean) ? " since they changed" : ""}. Until you do, the route cannot be tested, chosen or used.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogBody className="flex flex-col gap-stack-md">
