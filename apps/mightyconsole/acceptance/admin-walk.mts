@@ -416,6 +416,8 @@ async function main(server: string, evidence: string): Promise<number> {
     // TSK-173: she can create no profile (neither profiles.personal nor profiles.manage), so every
     // Add connection and Import on the pane is off and says why; her shared profile still connects.
     const createButtons = `[...document.querySelectorAll("button")].filter((b) => b.checkVisibility() && ["Add connection", "Import profiles"].some((l) => (b.textContent || "").trim().endsWith(l) || b.getAttribute("aria-label") === l))`;
+    // The pane was just loaded: until app.me answers nothing is off (the server decides), so wait for it.
+    await until(carol, `${createButtons}.length >= 2 && ${createButtons}.every((b) => b.dataset.denied === "profiles.personal")`, 10_000);
     const createState = await run<string[]>(carol, `${createButtons}.map((b) => (b.getAttribute("aria-label") || b.textContent.trim()) + "=" + (b.dataset.denied ?? "on") + ":" + (document.getElementById(b.getAttribute("aria-describedby") || "")?.textContent ?? ""))`);
     check(
       createState.length >= 2 && createState.every((s) => /=profiles\.personal:(Adding a connection|Importing profiles) needs profiles\.personal/.test(s)),
