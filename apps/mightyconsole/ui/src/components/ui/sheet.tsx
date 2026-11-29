@@ -1,6 +1,6 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { createContext, useContext, type ComponentProps, type ReactNode, type Ref } from "react";
-import { dialogClasses, ScopeAnchor, useDialogScope, XIcon } from "@/components/ui/dialog";
+import { dialogClasses, ScopeAnchor, useDialogScope, useInitialFocus, XIcon } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/cn";
 import type { ThemeScope } from "@/lib/theme-scope";
@@ -104,15 +104,16 @@ export interface SheetContentProps extends Omit<DialogPrimitive.Popup.Props, "cl
 }
 
 /** The portal with the scrim and the sheet (role="dialog"), sliding in from its side. */
-export function SheetContent({ showClose = true, closeLabel = "Close", className, children, ...props }: SheetContentProps) {
+export function SheetContent({ showClose = true, closeLabel = "Close", className, children, initialFocus, ref, ...props }: SheetContentProps) {
   const { side, size, scope, anchorRef } = useContext(SheetContext);
+  const focus = useInitialFocus<HTMLDivElement>(initialFocus, ref);
   const sized = side === "left" || side === "right" ? sheetVariants.size[size] : undefined;
   return (
     <>
       <ScopeAnchor anchorRef={anchorRef} />
       <DialogPrimitive.Portal>
         <SheetBackdrop />
-        <DialogPrimitive.Popup {...scope} data-slot="sheet-content" data-side={side} data-size={size} className={cn(popupClasses, sheetVariants.side[side], sized, className)} {...props}>
+        <DialogPrimitive.Popup {...scope} ref={focus.ref} initialFocus={focus.initialFocus} data-slot="sheet-content" data-side={side} data-size={size} className={cn(popupClasses, sheetVariants.side[side], sized, className)} {...props}>
           {children}
           {showClose ? (
             <DialogPrimitive.Close render={<IconButton aria-label={closeLabel} size="small" />} className={cn(dialogClasses.close)}>

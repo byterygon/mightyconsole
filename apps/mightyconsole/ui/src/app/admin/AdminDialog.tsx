@@ -8,6 +8,7 @@ import { GroupsPane } from "./GroupsPane";
 import { RolesPane } from "./RolesPane";
 import { UsersPane } from "./UsersPane";
 import { useProfileChoices } from "./parts";
+import { InfoHint } from "@/components/ui/info-hint";
 
 export interface AdminDialogProps {
   open: boolean;
@@ -24,7 +25,10 @@ export function AdminDialog({ open, onOpenChange, client, selfId }: AdminDialogP
       <DialogContent data-testid="admin-dialog" className="min-h-panel-lg">
         <DialogHeader>
           <DialogTitle>Users and roles</DialogTitle>
-          <DialogDescription>Who can use this server and what each role allows. People come from the identity provider; changes apply to the next call.</DialogDescription>
+          <DialogDescription>
+            Who can use this server and what each role allows.{" "}
+            <InfoHint label="About users and roles">People come from the identity provider or are built-in accounts; a change applies to the next call.</InfoHint>
+          </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex min-h-0 flex-1 flex-col">
           <Tabs defaultValue="users" className="flex min-h-0 flex-1 flex-col gap-stack-md">

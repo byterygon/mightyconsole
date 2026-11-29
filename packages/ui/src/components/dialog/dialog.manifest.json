@@ -54,7 +54,7 @@
     {
       "name": "initialFocus",
       "type": "RefObject<HTMLElement> | boolean",
-      "description": "DialogContent: the element focused on open (default: the first focusable element)."
+      "description": "DialogContent: the element focused on open (default: the first focusable element, skipping an info icon beside the title or description)."
     },
     {
       "name": "finalFocus",
@@ -226,7 +226,7 @@
   },
   "accessibility": [
     "The popup is role=\"dialog\", named by DialogTitle (aria-labelledby) and described by DialogDescription (aria-describedby); every dialog has a title. While it is open the rest of the page is hidden from assistive technology and inert (Base UI marks it, rather than setting aria-modal).",
-    "Opening moves focus into the popup (the first focusable element, or initialFocus); Tab and Shift+Tab stay inside; closing returns focus to the trigger (or finalFocus).",
+    "Opening moves focus into the popup (the first focusable element that is not an info icon, or initialFocus); Tab and Shift+Tab stay inside; closing returns focus to the trigger (or finalFocus).",
     "Escape closes the dialog, and so does a press on the scrim unless disablePointerDismissal is set; the page behind does not scroll and ignores the pointer while it is open.",
     "The close button is an IconButton with an accessible name (closeLabel, \"Close\" by default) and a visible focus ring.",
     "prefers-reduced-motion: reduce turns the scale and fade transitions off (motion-reduce:transition-none).",

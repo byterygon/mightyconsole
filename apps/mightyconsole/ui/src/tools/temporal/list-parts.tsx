@@ -155,7 +155,7 @@ export function SaveQueryButton({ query, saved, onSave, onRemove, disabled }: { 
           <Field>
             <FieldLabel>Name</FieldLabel>
             <Input value={name} onValueChange={setName} placeholder="Failed today" autoComplete="off" autoFocus />
-            <FieldDescription>{clash ? `Replaces the saved query "${clash.name}".` : "It shows under Workflows in the tree and in the query's suggestions."}</FieldDescription>
+            <FieldDescription>{clash ? `Replaces the saved query "${clash.name}".` : "Shows under Workflows in the tree and in suggestions."}</FieldDescription>
           </Field>
           <div className="flex items-center gap-inline-sm">
             <Button type="submit" size="small" appearance="primary" disabled={name.trim() === ""} loading={busy}>

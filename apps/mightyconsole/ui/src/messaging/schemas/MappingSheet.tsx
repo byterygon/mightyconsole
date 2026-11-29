@@ -21,6 +21,7 @@ import type { CodecId, LocalSchema, MappingTarget, MappingTestOutput, Part, Sche
 import { CheckmarkCircle, ErrorCircle, Play, Save } from "@/lib/icons";
 import { CODEC_LABELS, PLAIN_CODECS, SCHEMA_CODECS, TARGET_LABELS, codecOfType, mappingCodec, needsSchema, targetProblem, targetText, withTargetText } from "./model";
 import { issueText } from "./SchemaSheet";
+import { HintLabel } from "@/app/form-parts";
 
 /** How the Where select names each target. */
 export const WHERE_LABELS: Record<MappingTarget["kind"], string> = {
@@ -314,7 +315,7 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
             </Field>
             {needsSchema(codec) && sources.length > 1 ? (
               <Field className="col-span-2">
-                <FieldLabel>Schema from</FieldLabel>
+                <HintLabel hint="From message, in the Confluent wire format: each message starts with a schema id; for Protobuf, its message indexes name the type.">Schema from</HintLabel>
                 <ToggleGroup
                   aria-label="Schema from"
                   value={[source]}
@@ -332,7 +333,7 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
-                {source === "message" ? <FieldDescription>The Confluent wire format: the registry's schema for the id each message starts with; for Protobuf, its message indexes name the type.</FieldDescription> : null}
+                {source === "message" ? <FieldDescription>The registry's schema for the id each message starts with.</FieldDescription> : null}
               </Field>
             ) : null}
             {needsSchema(codec) && source === "local" ? (
@@ -431,7 +432,7 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
             ) : null}
             {codec === "protobuf" && source === "subject" && wire !== "confluent" ? (
               <Field className="col-span-2">
-                <FieldLabel>Message type</FieldLabel>
+                <HintLabel hint="Raw bytes name no type, so the schema's first message is used unless you give another.">Message type</HintLabel>
                 <Input
                   value={messageType ?? ""}
                   onValueChange={(v) => {
@@ -443,16 +444,16 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <FieldDescription>Raw bytes name no type: give its full name when it is not the first.</FieldDescription>
+                <FieldDescription>Its full name, when it is not the schema's first.</FieldDescription>
               </Field>
             ) : null}
             <Field className="col-span-2">
-              <FieldLabel>Wire format</FieldLabel>
+              <HintLabel hint="Confluent: the magic byte, the schema id and, for Protobuf, the message indexes come first and are skipped.">Wire format</HintLabel>
               <ToggleGroup aria-label="Wire format" value={[wire]} disabled={needsSchema(codec) && source === "message"} onValueChange={(v) => v[0] && (setWire(v[0] as WireFormat), changed())}>
                 <ToggleGroupItem value="none">None (raw bytes)</ToggleGroupItem>
                 <ToggleGroupItem value="confluent">Confluent (magic byte + id)</ToggleGroupItem>
               </ToggleGroup>
-              <FieldDescription>Confluent: the magic byte, the schema id and, for Protobuf, the message indexes come first and are skipped.</FieldDescription>
+              <FieldDescription>Confluent: the leading header is skipped.</FieldDescription>
             </Field>
           </form>
 

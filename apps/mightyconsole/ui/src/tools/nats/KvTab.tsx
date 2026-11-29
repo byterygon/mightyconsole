@@ -229,7 +229,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
         open={dialog?.kind === "delete"}
         onOpenChange={(o) => !o && (setDialog(null), action.clear())}
         title={`Delete ${keyName} from ${bucket} on ${profile.name}?`}
-        description="A delete marker is written: the key reads as deleted, and its earlier revisions stay until they age out or the key is purged."
+        description="The key reads as deleted; its earlier revisions stay until they age out or the key is purged."
         confirm="Delete key"
         disabled={false}
         busy={action.busy}

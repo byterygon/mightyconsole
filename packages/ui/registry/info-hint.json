@@ -1,0 +1,160 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "info-hint",
+  "type": "registry:ui",
+  "title": "InfoHint",
+  "description": "An info icon beside a label or a short line that shows the longer explanation on hover, press or Enter (Fluent 2's InfoButton), on Base UI's Popover, with the text also kept in the DOM for aria-describedby.",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "registryDependencies": [
+    "@byterygon/cn",
+    "@byterygon/icon",
+    "@byterygon/icon-button",
+    "@byterygon/icons",
+    "@byterygon/popover"
+  ],
+  "files": [
+    {
+      "path": "ui/info-hint.tsx",
+      "type": "registry:ui",
+      "content": "import { useLabelableContext } from \"@base-ui/react/internals/labelable-provider\";\nimport { useId, useLayoutEffect, type ReactNode } from \"react\";\nimport { Icon } from \"@/components/ui/icon\";\nimport { IconButton } from \"@/components/ui/icon-button\";\nimport { Popover, PopoverContent, PopoverTrigger } from \"@/components/ui/popover\";\nimport { cn } from \"@/lib/cn\";\nimport { Info } from \"@/lib/icons\";\n\n// The rest of a hint behind an info icon, as Fluent 2's InfoButton: a form or a dialog keeps one\n// short line of sub-text and puts the longer explanation here. The icon is a Popover trigger that\n// also opens on hover, so a mouse shows it on hover, a tap or a click shows it on touch, and Enter\n// or Space shows it from the keyboard (Escape closes it and focus returns to the icon). The popup is\n// mounted only while open, so the text is also kept in the DOM, visually hidden: the icon names it\n// in aria-describedby, and inside a Field it joins the field's descriptions as Field.Description\n// does (Base UI's labelable context; Field.Description itself throws outside a Field), so the\n// field's control names it too and a screen reader hears it there as it heard the old sub-text.\n\n/** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */\nexport const infoHintVariants = {} as const;\n\nconst classes = {\n  // Beside a label or a line of text: the trigger sits on the line without growing it.\n  // Open, it takes the accent, as Fluent's InfoButton does.\n  trigger: \"-my-inset-xs shrink-0 align-middle text-fg-muted data-popup-open:text-accent-subtle-fg\",\n  popup: \"max-w-panel-xs text-body-1 text-fg\",\n  hidden: \"sr-only\",\n} as const;\n\nexport interface InfoHintProps {\n  /** The hint: one or a few sentences (inline content; links and code are fine). */\n  children: ReactNode;\n  /**\n   * The icon's accessible name, required and whole (\"About Host key\", \"More on routes\"): screen\n   * readers announce it, and a translated app passes its own words.\n   */\n  label: string;\n  /** The side of the icon the hint opens on; it flips when there is no room. */\n  side?: \"top\" | \"right\" | \"bottom\" | \"left\" | \"inline-start\" | \"inline-end\" | undefined;\n  /** How the hint lines up with the icon along that side. */\n  align?: \"start\" | \"center\" | \"end\" | undefined;\n  /** Milliseconds of hover before it opens. */\n  delay?: number | undefined;\n  /** Milliseconds before a hint opened by hover closes once the pointer leaves (time to move into it). */\n  closeDelay?: number | undefined;\n  /** Controlled open state; leave it out to let the icon open and close it. */\n  open?: boolean | undefined;\n  /** Open when it first renders (uncontrolled). */\n  defaultOpen?: boolean | undefined;\n  /** Called when hover, a press, Escape or a press outside opens or closes it. */\n  onOpenChange?: ((open: boolean) => void) | undefined;\n  /** Extra classes for the icon button, merged after the component's own so they win. */\n  className?: string;\n}\n\n/**\n * An info icon that shows a longer hint on hover, press or Enter, on Base UI's Popover. Put it after\n * a FieldLabel (beside it, never inside the `<label>`), or after the short line of a dialog. The\n * ref-less root renders the icon button and the hidden copy of the text.\n */\nexport function InfoHint({ children, label, side = \"top\", align = \"start\", delay = 250, closeDelay = 200, open, defaultOpen, onOpenChange, className }: InfoHintProps) {\n  const id = `${useId()}-hint`;\n  // Outside a Field the context's setter does nothing.\n  const { setMessageIds } = useLabelableContext();\n  useLayoutEffect(() => {\n    setMessageIds((ids) => [...ids, id]);\n    return () => setMessageIds((ids) => ids.filter((other) => other !== id));\n  }, [id, setMessageIds]);\n  return (\n    <>\n      <Popover {...(open === undefined ? {} : { open })} {...(defaultOpen === undefined ? {} : { defaultOpen })} {...(onOpenChange ? { onOpenChange: (next: boolean) => onOpenChange(next) } : {})}>\n        <PopoverTrigger\n          openOnHover\n          delay={delay}\n          closeDelay={closeDelay}\n          data-slot=\"info-hint\"\n          aria-describedby={id}\n          render={\n            <IconButton aria-label={label} appearance=\"subtle\" size=\"small\" className={cn(classes.trigger, className)}>\n              <Icon icon={Info} />\n            </IconButton>\n          }\n        />\n        <PopoverContent side={side} align={align} data-slot=\"info-hint-content\" className={classes.popup}>\n          {children}\n        </PopoverContent>\n      </Popover>\n      <span id={id} data-slot=\"info-hint-text\" className={classes.hidden}>\n        {children}\n      </span>\n    </>\n  );\n}\n"
+    }
+  ],
+  "meta": {
+    "manifest": {
+      "schemaVersion": 1,
+      "name": "info-hint",
+      "title": "InfoHint",
+      "description": "An info icon beside a label or a short line that shows the longer explanation on hover, press or Enter (Fluent 2's InfoButton), on Base UI's Popover, with the text also kept in the DOM for aria-describedby.",
+      "usage": "Use InfoHint when a form field or a dialog would otherwise carry more than one short line of sub-text: keep the one line (FieldDescription, DialogDescription) and put the rest in InfoHint's children. Place it beside a FieldLabel in a row (`<div className=\"flex items-center gap-inline-xs\"><FieldLabel/><InfoHint/></div>`), never inside the <label>, or after a dialog's short line. Give it a whole accessible name in `label` (\"About Host key\"). Keep what a person must see to act safely visible (validation, live state, what cannot be undone); only the why goes behind the icon. For an icon button's name use Tooltip; for a panel with controls, Popover.",
+      "status": "experimental",
+      "base": null,
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "description": "The hint: one or a few sentences, inline content (links and code are fine)."
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "description": "The icon's accessible name, required and whole (\"About Host key\")."
+        },
+        {
+          "name": "side",
+          "type": "\"top\" | \"right\" | \"bottom\" | \"left\" | \"inline-start\" | \"inline-end\"",
+          "default": "top",
+          "description": "The side of the icon the hint opens on; it flips when there is no room."
+        },
+        {
+          "name": "align",
+          "type": "\"start\" | \"center\" | \"end\"",
+          "default": "start",
+          "description": "How the hint lines up with the icon along that side."
+        },
+        {
+          "name": "delay",
+          "type": "number",
+          "default": 250,
+          "description": "Milliseconds of hover before it opens."
+        },
+        {
+          "name": "closeDelay",
+          "type": "number",
+          "default": 200,
+          "description": "Milliseconds before a hint opened by hover closes once the pointer leaves, so the pointer can move into it."
+        },
+        {
+          "name": "open",
+          "type": "boolean",
+          "description": "Controlled open state; defaultOpen when uncontrolled."
+        },
+        {
+          "name": "onOpenChange",
+          "type": "(open: boolean) => void",
+          "description": "Called when hover, a press, Escape or a press outside opens or closes it."
+        },
+        {
+          "name": "className",
+          "type": "string",
+          "description": "Extra classes for the icon button, merged after the component's own."
+        }
+      ],
+      "variants": {},
+      "slots": [
+        {
+          "name": "trigger",
+          "element": "button",
+          "description": "The info icon: a small subtle IconButton (type=button) in color.fg.muted, pulled into the line with a negative space.inset.xs margin; data-slot=\"info-hint\", aria-haspopup, aria-expanded, aria-describedby."
+        },
+        {
+          "name": "popup",
+          "element": "div",
+          "description": "The hint: Popover's flyout surface, size.panel.xs wide at most, body-1 in color.fg.default; data-slot=\"info-hint-content\", in a portal at z.popover."
+        },
+        {
+          "name": "text",
+          "element": "span",
+          "description": "The same text, visually hidden (sr-only) and always in the DOM: the icon names it, and inside a Field it joins the field's descriptions as a FieldDescription does, so the control names it too in aria-describedby; data-slot=\"info-hint-text\"."
+        }
+      ],
+      "states": [
+        {
+          "name": "hover",
+          "variant": "hover",
+          "description": "Pointer over the icon: color.interactive.hover; after delay the hint opens."
+        },
+        {
+          "name": "focus-visible",
+          "variant": "focus-visible",
+          "description": "Keyboard focus on the icon: Fluent's double ring."
+        },
+        {
+          "name": "open",
+          "variant": "data-popup-open",
+          "description": "The hint is shown: the icon turns color.accent.subtle-fg and has aria-expanded=true; Popover's slide and fade, off with reduced motion."
+        }
+      ],
+      "tokens": [
+        "color.accent.subtle-fg",
+        "color.fg.default",
+        "color.fg.disabled",
+        "color.fg.muted",
+        "color.interactive.active",
+        "color.interactive.hover",
+        "color.ring",
+        "color.ring-inner",
+        "font.sans",
+        "motion.duration.faster",
+        "motion.easing.easy-ease",
+        "radius.md",
+        "ring.inner-width",
+        "ring.width",
+        "size.control.sm",
+        "size.icon.md",
+        "space.inline.sm",
+        "space.inset.xs"
+      ],
+      "examples": {
+        "minimal": "InfoHintMinimal",
+        "realistic": "InfoHintRealistic"
+      },
+      "accessibility": [
+        "The icon is a <button type=\"button\"> named by `label`; it never submits the surrounding form. Tab reaches it after the label it sits beside.",
+        "Hover opens the hint after delay; a click or a tap toggles it, so touch screens reach it; Enter or Space opens it and moves focus into it; Escape or a press outside closes it and focus returns to the icon.",
+        "The text is kept in the DOM, visually hidden: the icon names it in aria-describedby, and inside a Field it joins the field's descriptions, so the field's control is described by it as it was by the old sub-text.",
+        "prefers-reduced-motion: reduce turns the slide and fade transitions off; the hint takes the icon's theme and density and sits at z.popover, above dialogs.",
+        "Focus shows the double ring: ring.width in color.ring around ring.inner-width in color.ring-inner (3:1 on every surface)."
+      ],
+      "parts": []
+    },
+    "example": "import { Field, FieldDescription, FieldLabel } from \"@/components/field/field\";\nimport { InfoHint } from \"@/components/info-hint/info-hint\";\nimport { Input } from \"@/components/input/input\";\n\n/** The smallest useful InfoHint: a field's label with the longer explanation behind the icon. */\nexport function InfoHintMinimal() {\n  return (\n    <Field className=\"w-panel-xs\">\n      <div className=\"flex items-center gap-inline-xs\">\n        <FieldLabel>Endpoint</FieldLabel>\n        <InfoHint label=\"About Endpoint\">The frontend's host:port. Temporal Cloud: your-namespace.a1b2c.tmprl.cloud:7233.</InfoHint>\n      </div>\n      <Input placeholder=\"localhost:7233\" />\n    </Field>\n  );\n}\n\n/** A field keeps one short line under the control and the rest behind the icon (open from the start, so the gallery shows it). */\nexport function InfoHintRealistic() {\n  return (\n    <Field className=\"w-panel-xs pt-stack-xl\">\n      <div className=\"flex items-center gap-inline-xs\">\n        <FieldLabel>Host key</FieldLabel>\n        <InfoHint label=\"About Host key\" defaultOpen>\n          Checked every time anything connects to this host. A different key stops the connection; there is no option to skip the check.\n        </InfoHint>\n      </div>\n      <Input readOnly value=\"SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8\" className=\"font-mono\" />\n      <FieldDescription>Trusted. A different key stops the connection.</FieldDescription>\n    </Field>\n  );\n}\n",
+    "dependencyVersions": {
+      "@base-ui/react": "1.9.0"
+    }
+  }
+}

@@ -22,6 +22,7 @@ import type { MightyClient } from "../client";
 import { describeError } from "../messages";
 import { Failure, useLoad } from "../admin/parts";
 import { EXPORT_LIMIT, type Filters, NO_FILTERS, PERIODS, auditTools, durationText, filterOf, isFiltered, outcomeText, riskText, shortHash, statusText, timeText, toCsv, verdict } from "./audit";
+import { InfoHint } from "@/components/ui/info-hint";
 
 /** Hands a text file to the browser; replaced in tests. */
 export function saveText(name: string, text: string): void {
@@ -61,7 +62,10 @@ export function AuditDialog({ open, onOpenChange, client, save = saveText }: Aud
       <DialogContent data-testid="audit-dialog" className="min-h-panel-lg">
         <DialogHeader>
           <DialogTitle>Audit log</DialogTitle>
-          <DialogDescription>Who did what on this server, newest first. Entries hold digests, never the values; reading this log is recorded too.</DialogDescription>
+          <DialogDescription>
+            Who did what, newest first; reading this log is recorded too.{" "}
+            <InfoHint label="About the audit log">Entries hold digests, never the values.</InfoHint>
+          </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex min-h-0 flex-1 flex-col">{open ? <AuditLog client={client} save={save} /> : null}</DialogBody>
       </DialogContent>
@@ -367,7 +371,10 @@ function EntryDetail({ client, row }: { client: MightyClient; row: AuditRow }) {
           </DescriptionList>
           <section aria-label="Digests" className="flex flex-col gap-stack-sm">
             <h4 className="text-body-1-strong">Digests and chain</h4>
-            <p className="text-caption-1 text-fg-muted">The log keeps a digest of the input, never the input. Each entry's hash covers the one before it.</p>
+            <p className="text-caption-1 text-fg-muted">
+              A digest of the input, never the input.{" "}
+              <InfoHint label="About the chain">Each entry's hash covers the one before it, so a changed or removed entry breaks the chain.</InfoHint>
+            </p>
             <DescriptionList divided layout="stacked" aria-label="Digests">
               <Fact term="Input digest">
                 <span className="break-all font-mono text-caption-1">{view.inputDigest}</span>

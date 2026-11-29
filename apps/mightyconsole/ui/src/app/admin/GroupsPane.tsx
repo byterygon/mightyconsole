@@ -18,6 +18,7 @@ import type { MightyClient } from "../client";
 import { describeError } from "../messages";
 import { whereText } from "./admin";
 import { EVERYWHERE, Failure, type ProfileChoice, type WhereValue, WhereField, scopeFrom, useLoad } from "./parts";
+import { InfoHint } from "@/components/ui/info-hint";
 
 const groupName = (g: string) => g.replace(/^(idp|local):/, "");
 
@@ -73,7 +74,12 @@ export function GroupsPane({ client, profiles }: { client: MightyClient; profile
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-stack-md" data-testid="admin-groups">
       <div className="flex flex-wrap items-center gap-inline-md">
-        <p className="min-w-0 flex-1 text-caption-1 text-fg-muted">A person gets every role their identity-provider groups map to, plus roles given to them directly. Groups are read at sign-in from the claim set in the server's configuration. Someone whose groups map to nothing signs in with no role. A change applies to the next call; people who lose access are signed out.</p>
+        <p className="min-w-0 flex-1 text-caption-1 text-fg-muted">
+          A person gets the roles their groups map to, plus direct ones.{" "}
+          <InfoHint label="About group mapping">
+            Groups are read at sign-in from the claim set in the server's configuration. Someone whose groups map to nothing signs in with no role. A change applies to the next call; people who lose access are signed out.
+          </InfoHint>
+        </p>
         <Button appearance="primary" disabled={!data} onClick={() => setEditing({ index: null })}>
           <Icon icon={Add} /> Add mapping
         </Button>
@@ -104,7 +110,10 @@ export function GroupsPane({ client, profiles }: { client: MightyClient; profile
             ) : null}
           </TableBody>
         </Table>
-        <p className="px-inset-sm py-stack-md text-caption-1 text-fg-muted">Pinned mappings come from the configuration file. They cannot be changed or removed here, and they keep an administrator in place if everything else is removed.</p>
+        <p className="px-inset-sm py-stack-md text-caption-1 text-fg-muted">
+          Pinned mappings come from the configuration file.{" "}
+          <InfoHint label="About pinned mappings">They cannot be changed or removed here, and they keep an administrator in place if everything else is removed.</InfoHint>
+        </p>
       </div>
       <MappingDialog
         key={editing === null ? "none" : String(editing.index)}
@@ -145,7 +154,7 @@ function MappingDialog({ open, initial, roles, profiles, onClose, onSave }: { op
             <FieldLabel>Group</FieldLabel>
             <Input value={group} onValueChange={setGroup} className="font-mono" autoComplete="off" spellCheck={false} placeholder="platform-oncall" />
             <FieldDescription>
-              {local ? "A group kept on this server." : "A group of the identity provider, as its groups claim names it."}{" "}
+              {local ? "A group kept on this server." : "As the identity provider's groups claim names it."}{" "}
               <button type="button" className="underline" onClick={() => setLocal(!local)}>
                 {local ? "Use an identity-provider group" : "Use a local group"}
               </button>

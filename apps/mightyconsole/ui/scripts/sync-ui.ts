@@ -33,6 +33,8 @@ export const ITEMS = [
   "breadcrumb",
   // TSK-81 (Docker): a container's logs, its stats, its exec terminal.
   "log-viewer", "chart", "stat", "terminal",
+  // TSK-163 (shorter sub-texts): the rest of a hint behind an info icon.
+  "info-hint",
 ];
 
 interface Item {

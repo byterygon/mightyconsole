@@ -18,6 +18,7 @@ import { Copy, SignOut } from "@/lib/icons";
 import { AuthShell } from "./auth-shell";
 import type { MightyClient } from "./client";
 import { accessRequest, initialsOf, nameOf } from "./session";
+import { InfoHint } from "@/components/ui/info-hint";
 
 /** The calls the gate makes (the typed client in the app, a stub in tests). */
 export interface GateApi {
@@ -96,7 +97,10 @@ function ChangePassword({ api, done }: { api: GateApi; done(): void }) {
   };
   return (
     <AuthShell title="Choose a new password">
-      <p className="text-body-1 text-fg-muted">This password was set for you. Choose your own before you go on; the other sessions of this account end.</p>
+      <p className="text-body-1 text-fg-muted">
+        This password was set for you: choose your own to go on.{" "}
+        <InfoHint label="About changing the password">The other sessions of this account end when you change it.</InfoHint>
+      </p>
       {error ? (
         <Alert intent="danger">
           <AlertDescription>{error}</AlertDescription>
@@ -110,7 +114,7 @@ function ChangePassword({ api, done }: { api: GateApi; done(): void }) {
         <Field>
           <FieldLabel>New password</FieldLabel>
           <PasswordInput size="large" name="new" autoComplete="new-password" required value={next} onValueChange={setNext} />
-          <FieldDescription>At least 12 characters, not your user name, not a common password.</FieldDescription>
+          <FieldDescription>At least 12 characters; not your user name or a common one.</FieldDescription>
         </Field>
         <Field>
           <FieldLabel>New password again</FieldLabel>
@@ -134,7 +138,10 @@ function EnrolTotp({ api, done }: { api: GateApi; done(): void }) {
   if (codes !== null) {
     return (
       <AuthShell title="Keep these recovery codes">
-        <p className="text-body-1 text-fg-muted">Each code signs you in once if you lose the app. They are shown only now: write them down or store them somewhere safe.</p>
+        <p className="text-body-1 text-fg-muted">
+          Shown only now: write them down or store them somewhere safe.{" "}
+          <InfoHint label="About recovery codes">Each code signs you in once if you lose the authenticator app.</InfoHint>
+        </p>
         <ul className="grid grid-cols-2 gap-stack-xs font-mono text-body-1" aria-label="Recovery codes">
           {codes.map((c) => (
             <li key={c}>{c}</li>
@@ -174,7 +181,10 @@ function EnrolTotp({ api, done }: { api: GateApi; done(): void }) {
   };
   return (
     <AuthShell title="Set up two-step sign-in">
-      <p className="text-body-1 text-fg-muted">This server asks for a code from an authenticator app at every sign-in. Scan the image, or enter the link, in the app; then type the code it shows.</p>
+      <p className="text-body-1 text-fg-muted">
+        Scan the image in an authenticator app, then type its code.{" "}
+        <InfoHint label="About the second step">This server asks for a code from an authenticator app at every sign-in. Instead of scanning, you can enter the link in the app.</InfoHint>
+      </p>
       {error ? (
         <Alert intent="danger">
           <AlertDescription>{error}</AlertDescription>

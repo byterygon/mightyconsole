@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ProfileSheet } from "@/app/dialogs/ProfileDialogs";
 import { ConnectionList } from "@/app/sidebar/ConnectionList";
-import { audienceOf, audienceText, pane } from "@/app/sharing";
+import { audienceHint, audienceOf, audienceText, pane } from "@/app/sharing";
 import { Toast } from "@/components/ui/toast";
 import type { ProfileRecord } from "@/profiles/record";
 import { echoTool } from "@/tools/echo";
@@ -35,10 +35,13 @@ describe("who a shared profile reaches", () => {
     expect(audienceOf(users, roles, "temporal")).toBe(0);
   });
   test("the words say it in the singular and the plural, and when it is not known", () => {
-    expect(audienceText(1, "x")).toContain("Today that is 1 person whose role applies everywhere");
-    expect(audienceText(3, "nats-loadtest")).toContain("3 people whose roles apply everywhere; others once an administrator adds nats-loadtest to where their role applies");
-    expect(audienceText(0, "")).toContain("adds it to where");
-    expect(audienceText(null, "x")).toBe("Everyone whose role covers it connects with it. Administrators edit it and set its secrets; the others connect with it and never see them.");
+    expect(audienceText(1)).toBe("Today that is 1 person whose role applies everywhere.");
+    expect(audienceText(3)).toBe("Today that is 3 people whose roles apply everywhere.");
+    expect(audienceText(null)).toBe("Everyone whose role covers it connects with it.");
+    // The rest is behind the info icon of "Who can use it" (TSK-163).
+    expect(audienceHint(3, "nats-loadtest")).toContain("Others once an administrator adds nats-loadtest to where their role applies");
+    expect(audienceHint(0, "")).toContain("adds it to where");
+    expect(audienceHint(null, "x")).toBe("Administrators edit it and set its secrets; the others connect with it and never see them.");
   });
   test("the pane lists shared profiles first, then personal ones, each by name", () => {
     const list = [record({ id: "1", name: "b" }), record({ id: "2", name: "z", owner: { kind: "shared" } }), record({ id: "3", name: "a" }), record({ id: "4", name: "m", owner: { kind: "shared" } })];

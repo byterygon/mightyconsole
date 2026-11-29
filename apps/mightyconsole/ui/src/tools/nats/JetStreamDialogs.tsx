@@ -207,7 +207,7 @@ export function PurgeDialog({ open, onOpenChange, info, profileName, busy, error
         <Field>
           <FieldLabel>Sequence</FieldLabel>
           <Input value={sequence} onValueChange={setSequence} inputMode="numeric" className="font-mono" placeholder={String(info.state.lastSequence)} />
-          <FieldDescription>Messages before this sequence go; this one and the later ones stay.</FieldDescription>
+          <FieldDescription>Earlier messages go; this one and later ones stay.</FieldDescription>
         </Field>
       ) : null}
       {choice === "all" ? (
@@ -275,7 +275,7 @@ export function DeleteConsumerDialog({ open, onOpenChange, stream, name, profile
       open={open}
       onOpenChange={onOpenChange}
       title={`Delete consumer ${name} of ${stream} on ${profileName}?`}
-      description="Its position and its pending acknowledgements are lost; clients reading through it stop getting messages. The stream's messages stay."
+      description="Its position and pending acknowledgements are lost; its clients stop getting messages. The stream's messages stay."
       confirm="Delete consumer"
       disabled={false}
       busy={busy}

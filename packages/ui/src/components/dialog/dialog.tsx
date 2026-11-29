@@ -1,10 +1,10 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { createContext, useContext, useEffect, type ComponentProps, type ReactNode, type Ref } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, type ComponentProps, type ReactNode, type Ref } from "react";
 import { Icon } from "@/components/icon/icon";
 import { IconButton } from "@/components/icon-button/icon-button";
 import { cn } from "@/lib/cn";
 import { Dismiss } from "@/lib/icons";
-import { useThemeScope, type ThemeScope } from "@/lib/theme-scope";
+import { useMergedRef, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
 
 // A modal dialog on Base UI's Dialog: `Dialog` is the root (no element of its own) and the parts
 // compose it as shadcn's do: DialogTrigger, DialogContent (portal, scrim, centred popup and a
@@ -73,6 +73,39 @@ export function useDialogScope(open: boolean | undefined) {
     if (open) refresh();
   }, [open, refresh]);
   return { anchorRef: ref, scope, refresh };
+}
+
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]';
+
+/**
+ * Where focus goes when a dialog-like popup opens (TSK-163). The caller's `initialFocus` wins;
+ * otherwise Base UI's default (the first focusable element), unless that element is an info icon
+ * (InfoHint) beside the title or the description: the icon explains the dialog and is not where
+ * the work starts, so focus goes to the next focusable element instead. Returns the ref to put on
+ * the popup (merged with the caller's) and the `initialFocus` to pass to it.
+ */
+export function useInitialFocus<T extends HTMLElement>(
+  initialFocus: DialogPrimitive.Popup.Props["initialFocus"],
+  ref: Ref<T> | undefined,
+): { ref: (element: T | null) => void; initialFocus: DialogPrimitive.Popup.Props["initialFocus"] } {
+  const popup = useRef<T | null>(null);
+  const own = useCallback((element: T | null) => {
+    popup.current = element;
+  }, []);
+  const merged = useMergedRef<T>(own, ref);
+  const skipHints = useCallback((): HTMLElement | boolean => {
+    // Focus the popup already holds (a control its own code focused, such as Stop once a run
+    // starts) stays where it is.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== popup.current && popup.current?.contains(active)) return active;
+    const focusable = [...(popup.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter(
+      (element) => element.tabIndex >= 0 && !element.matches(":disabled") && !element.closest("[inert], [hidden]"),
+    );
+    const isHint = (element: HTMLElement) => element.dataset["slot"] === "info-hint";
+    if (focusable[0] === undefined || !isHint(focusable[0])) return true;
+    return focusable.find((element) => !isHint(element)) ?? true;
+  }, []);
+  return { ref: merged, initialFocus: initialFocus ?? skipHints };
 }
 
 /** The hidden element DialogContent, AlertDialogContent and SheetContent anchor their scope to. */
@@ -151,15 +184,16 @@ export interface DialogContentProps extends Omit<DialogPrimitive.Popup.Props, "c
  * The dialog itself: a portal with the scrim, the viewport and the popup (role="dialog", named by
  * its DialogTitle and described by its DialogDescription; the page behind is made inert).
  */
-export function DialogContent({ showClose = true, closeLabel = "Close", className, children, ...props }: DialogContentProps) {
+export function DialogContent({ showClose = true, closeLabel = "Close", className, children, initialFocus, ref, ...props }: DialogContentProps) {
   const { size, anchorRef } = useContext(DialogContext);
+  const focus = useInitialFocus<HTMLDivElement>(initialFocus, ref);
   return (
     <>
       <ScopeAnchor anchorRef={anchorRef} />
       <DialogPrimitive.Portal>
         <DialogBackdrop />
         <DialogViewport>
-          <DialogPrimitive.Popup data-slot="dialog-content" data-size={size} className={cn(dialogClasses.popup, dialogVariants.size[size], className)} {...props}>
+          <DialogPrimitive.Popup ref={focus.ref} initialFocus={focus.initialFocus} data-slot="dialog-content" data-size={size} className={cn(dialogClasses.popup, dialogVariants.size[size], className)} {...props}>
             {children}
             {showClose ? (
               <DialogPrimitive.Close render={<IconButton aria-label={closeLabel} size="small" />} className={cn(dialogClasses.close)}>

@@ -59,6 +59,7 @@ import {
   whyNot,
   wireNode,
 } from "./model";
+import { InfoHint } from "@/components/ui/info-hint";
 
 export interface NetworkMapProps {
   client: MightyClient;
@@ -549,7 +550,8 @@ export function NetworkMap({ client, profiles, onOpenProfile }: NetworkMapProps)
         <div className="min-w-0 flex-1 basis-panel-xs">
           <h3 className="text-subtitle-2">Network map</h3>
           <p className="text-caption-1 text-fg-muted">
-            {graph.nodes.length} nodes · {graph.edges.length} links · machines are nodes, the way one reaches the next is the link
+            {graph.nodes.length} nodes · {graph.edges.length} links{" "}
+            <InfoHint label="About the network map">Machines are nodes; the way one reaches the next is the link. A route is a path of links from this server.</InfoHint>
           </p>
         </div>
         <span className="text-caption-1 text-fg-muted">Add</span>
@@ -631,7 +633,10 @@ export function NetworkMap({ client, profiles, onOpenProfile }: NetworkMapProps)
         <DialogContent>
           <DialogHeader>
             <DialogTitle>New proxy</DialogTitle>
-            <DialogDescription>A proxy is a node: a link from this server reaches it, and it opens the next stream with a CONNECT request.</DialogDescription>
+            <DialogDescription>
+              A proxy is a node, like a host.{" "}
+              <InfoHint label="About proxies on the map">A link from this server reaches it, and it opens the next stream with a CONNECT request.</InfoHint>
+            </DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col gap-stack-sm">
             <Field>
@@ -674,7 +679,12 @@ export function NetworkMap({ client, profiles, onOpenProfile }: NetworkMapProps)
             <AlertDialogDescription>
               {removing?.scratch
                 ? "The target and the links drawn to it are forgotten."
-                : `The ${removing ? NODE_KIND_LABELS[removing.kind].toLowerCase() : "node"} and the links drawn to and from it are deleted, with its stored secrets. A node a route or a profile uses is refused, and the refusal lists them.`}
+                : (
+                  <>
+                    The {removing ? NODE_KIND_LABELS[removing.kind].toLowerCase() : "node"}, its links and its stored secrets are deleted.{" "}
+                    <InfoHint label="About removing a node">A node a route or a profile uses is refused, and the refusal lists them.</InfoHint>
+                  </>
+                )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogBody />
@@ -716,7 +726,10 @@ function ScratchTargetDialog({ open, onClose, onAdd }: { open: boolean; onClose:
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add a target</DialogTitle>
-          <DialogDescription>A place to test a path to, and to save a route from. Profiles' own targets are drawn from their routes. This one stays in this browser.</DialogDescription>
+          <DialogDescription>
+            A place to test a path to; it stays in this browser.{" "}
+            <InfoHint label="About targets">You can save a route from it. Profiles' own targets are drawn from their routes.</InfoHint>
+          </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-sm">
           <Field>

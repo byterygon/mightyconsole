@@ -47,6 +47,7 @@ import type { DescribedError } from "@/tools/types";
 import { CommandConfirm } from "./CommandConfirm";
 import { CommandHopForm, ProxyHopForm, SshHopForm } from "./HopForms";
 import { type PathNode, PathFigure, resultsOf } from "./PathFigure";
+import { InfoHint } from "@/components/ui/info-hint";
 
 export interface RouteEditorProps {
   open: boolean;
@@ -263,9 +264,17 @@ export function RouteEditor({ open, onOpenChange, client, route, kind = "path", 
         <SheetHeader>
           <SheetTitle>{route ? `Edit ${route.name}` : system ? "New System proxy route" : "New route"}</SheetTitle>
           <SheetDescription>
-            {system
-              ? "Reads HTTPS_PROXY, ALL_PROXY and NO_PROXY of the server's environment at each connection; chosen by hand only."
-              : "An ordered path from this server to a profile's target: the first hop is the one the server contacts, every next hop is reached through the one before."}
+            {system ? (
+              <>
+                The server's HTTPS_PROXY, ALL_PROXY and NO_PROXY.{" "}
+                <InfoHint label="About the System proxy route">Read from the server's environment at each connection; a profile gets it only when chosen by hand.</InfoHint>
+              </>
+            ) : (
+              <>
+                A path of hops from this server to a profile's target.{" "}
+                <InfoHint label="About routes">The first hop is the one the server contacts; every next hop is reached through the one before.</InfoHint>
+              </>
+            )}
           </SheetDescription>
         </SheetHeader>
         <SheetBody>
@@ -392,7 +401,8 @@ export function RouteEditor({ open, onOpenChange, client, route, kind = "path", 
             {!route ? (
               <Field orientation="horizontal">
                 <Checkbox checked={draft.shared} onCheckedChange={(v) => setDraft((d) => ({ ...d, shared: v === true }))} />
-                <FieldLabel>Shared: for shared profiles (needs profiles.manage), through shared proxies and SSH hosts</FieldLabel>
+                <FieldLabel>Shared: for shared profiles</FieldLabel>
+                <InfoHint label="About shared routes">Needs profiles.manage. A shared route goes only through shared proxies and SSH hosts.</InfoHint>
               </Field>
             ) : null}
             <fieldset className="flex flex-col gap-stack-sm rounded-md border border-border-subtle p-inset-sm" aria-label="Test">
@@ -410,7 +420,10 @@ export function RouteEditor({ open, onOpenChange, client, route, kind = "path", 
                   <Icon icon={PlugConnected} /> Test
                 </Button>
               </div>
-              <p className="text-caption-1 text-fg-muted">Each hop in order, then TCP to the target (not the tool's own protocol); the test stops at the first failure. Up to 60 s.</p>
+              <p className="text-caption-1 text-fg-muted">
+                Each hop in order, then TCP to the target.{" "}
+                <InfoHint label="About the route test">Not the tool's own protocol: the test stops at the first failure, and takes up to 60 s.</InfoHint>
+              </p>
               {test.status === "done" ? (
                 <ol className="flex flex-col gap-stack-xs" aria-label="Test result">
                   {Array.from({ length: test.out.hops + 1 }, (_, i) => {

@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import * as api from "@/gen/api";
 import type { AppInfo } from "@/gen/api";
 import { ACTIONS, LOCAL_KEYS, displayKeys } from "../shortcuts";
+import { InfoHint } from "@/components/ui/info-hint";
 
 export interface AboutDialogProps {
   open: boolean;
@@ -65,7 +66,10 @@ export function AboutDialog({ open, onOpenChange, info, diagnostics }: AboutDial
           </DescriptionList>
           <div>
             <h3 className="text-body-1-strong text-fg">Diagnostics</h3>
-            <p className="text-caption-1 text-fg-muted">Correlation ids of this session's errors, newest first; the server log has the matching lines. No secrets.</p>
+            <p className="text-caption-1 text-fg-muted">
+              This session's errors, newest first. No secrets.{" "}
+              <InfoHint label="About diagnostics">Correlation ids: the server log has the matching lines.</InfoHint>
+            </p>
             <CodeBlock code={diagnostics.length ? diagnostics.join("\n") : "No errors this session."} language="text" aria-label="Diagnostics" className="max-h-panel-sm" />
           </div>
         </DialogBody>
@@ -96,7 +100,10 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <DialogDescription>Keys the browser owns use Alt+Shift instead. Every action is also in the command palette.</DialogDescription>
+          <DialogDescription>
+            Every action is also in the command palette.{" "}
+            <InfoHint label="About browser keys">Keys the browser owns use Alt+Shift instead.</InfoHint>
+          </DialogDescription>
         </DialogHeader>
         <DialogBody>
           <Table aria-label="Shortcuts">

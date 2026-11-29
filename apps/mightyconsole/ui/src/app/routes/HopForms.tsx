@@ -25,6 +25,7 @@ import { describeError } from "../messages";
 import { ErrorState } from "../states";
 import type { DescribedError } from "@/tools/types";
 import { HostEditor } from "../ssh-hosts/HostEditor";
+import { HintLabel } from "@/app/form-parts";
 
 const NEW = "__new__";
 
@@ -46,7 +47,11 @@ export function ProxyHopForm({ client, kind, proxyId, shared, onChange }: ProxyH
   return (
     <div className="flex flex-col gap-stack-sm">
       <Field>
-        <FieldLabel>Proxy</FieldLabel>
+        <HintLabel
+          hint={kind === "socks5" ? "The proxy resolves the target's name (socks5h). SOCKS4 and GSSAPI are not offered." : "Always CONNECT, also for the HTTP tools: TLS runs end to end and the proxy never sees the request."}
+        >
+          Proxy
+        </HintLabel>
         <Select
           aria-label="Proxy"
           value={proxyId === "" ? NEW : proxyId}
@@ -66,11 +71,7 @@ export function ProxyHopForm({ client, kind, proxyId, shared, onChange }: ProxyH
           ))}
           <SelectItem value={NEW}>New {kind === "socks5" ? "SOCKS5" : "HTTP"} proxy…</SelectItem>
         </Select>
-        <FieldDescription>
-          {kind === "socks5"
-            ? "The target's name goes to the proxy, which resolves it (socks5h). SOCKS4 and GSSAPI are not offered."
-            : "Always CONNECT, also for the HTTP tools: TLS runs end to end and the proxy never sees the request. The name goes to the proxy (no local DNS)."}
-        </FieldDescription>
+        <FieldDescription>The target's name goes to the proxy (no local DNS).</FieldDescription>
       </Field>
       {current && !editing ? (
         <div className="flex items-center gap-inline-sm text-body-1">
@@ -165,16 +166,16 @@ export function ProxyForm({ client, kind, shared, base, onSaved, onCancel }: Pro
           {errors.username ? <FieldError match>{errors.username}</FieldError> : null}
         </Field>
         <Field>
-          <FieldLabel>Password</FieldLabel>
+          <HintLabel hint="It stays with the proxy, and every route through it uses it.">Password</HintLabel>
           <PasswordInput value={draft.password} onValueChange={(password) => set({ password })} placeholder={stored ? "Set (type to replace)" : "Not set"} autoComplete="off" />
-          <FieldDescription>Write-only; it stays with the proxy and every route through it uses it.</FieldDescription>
+          <FieldDescription>Write-only.</FieldDescription>
         </Field>
       </div>
       {draft.kind === "httpConnect" && draft.tls ? (
         <Field invalid={errors.caPem !== undefined}>
           <FieldLabel>Pinned CA (PEM)</FieldLabel>
           <Textarea value={draft.caPem} onValueChange={(caPem) => set({ caPem })} rows={3} spellCheck={false} placeholder="-----BEGIN CERTIFICATE----- (the system's roots when empty)" />
-          <FieldDescription>The proxy's certificate is checked against its own name, {draft.host.trim() || "the host"}.</FieldDescription>
+          <FieldDescription>Checked against the proxy's name, {draft.host.trim() || "the host"}.</FieldDescription>
           {errors.caPem ? <FieldError match>{errors.caPem}</FieldError> : null}
         </Field>
       ) : null}
@@ -211,7 +212,7 @@ export function SshHopForm({ client, hop, shared, onChange }: SshHopFormProps) {
   return (
     <div className="flex flex-col gap-stack-sm">
       <Field>
-        <FieldLabel>SSH host</FieldLabel>
+        <HintLabel hint="The address, user, key and trusted host key are the SSH host's (Settings → SSH hosts): a machine is declared once.">SSH host</HintLabel>
         <Select
           aria-label="SSH host"
           value={hop.sshHostId === "" ? null : hop.sshHostId}
@@ -231,16 +232,22 @@ export function SshHopForm({ client, hop, shared, onChange }: SshHopFormProps) {
         <FieldDescription>
           {current
             ? `Logs in as ${current.fields.username} with ${current.fields.auth ?? "privateKey"}; ${current.fields.hostKey ? "host key trusted" : "host key not trusted yet (Test shows it)"}${others > 0 ? `; also used by ${others}` : ""}.`
-            : "The address, user, key and trusted host key are the SSH host's (Settings → SSH hosts): a machine is declared once."}
+            : "Saved in Settings → SSH hosts."}
         </FieldDescription>
       </Field>
       {hop.kind === "sshCommand" ? (
         <Field>
-          <FieldLabel>Command run on the host</FieldLabel>
+          <HintLabel
+            hint={
+              <>
+                Only <Code>{"{host}"}</Code> and <Code>{"{port}"}</Code> are replaced (by a valid name or address and digits); the host's login shell reads the line. It runs as {current ? current.fields.username : "the host's user"} on {current ? current.name : "the host"}, so it is confirmed before its first run.
+              </>
+            }
+          >
+            Command run on the host
+          </HintLabel>
           <Input value={hop.command} onValueChange={(command) => onChange({ ...hop, command })} placeholder="nc {host} {port}" spellCheck={false} className="font-mono" />
-          <FieldDescription>
-            Its stdin and stdout are the stream to the next address. Only <Code>{"{host}"}</Code> and <Code>{"{port}"}</Code> are replaced (by a valid name or address and digits); the host's login shell reads the line. It runs as {current ? current.fields.username : "the host's user"} on {current ? current.name : "the host"}, so it is confirmed before its first run.
-          </FieldDescription>
+          <FieldDescription>Its stdin and stdout are the stream to the next address.</FieldDescription>
         </Field>
       ) : null}
       {making ? (
@@ -276,12 +283,20 @@ export function CommandHopForm({ hop, stored, next, onChange }: CommandHopFormPr
   return (
     <div className="flex flex-col gap-stack-sm">
       <Field>
-        <FieldLabel>Program</FieldLabel>
+        <HintLabel hint="Recipes (Teleport, Cloudflare Access, AWS SSM, GCP IAP) are in the guide, unverified until someone runs them.">Program</HintLabel>
         <Input value={hop.program} onValueChange={(program) => set({ program })} placeholder="/usr/local/bin/tsh or ssh" spellCheck={false} className="font-mono" />
-        <FieldDescription>An absolute path, or a name found on the server's PATH. Recipes (Teleport, Cloudflare Access, AWS SSM, GCP IAP) are in the guide, unverified until someone runs them.</FieldDescription>
+        <FieldDescription>An absolute path, or a name on the server's PATH.</FieldDescription>
       </Field>
       <Field>
-        <FieldLabel>Arguments, one per row</FieldLabel>
+        <HintLabel
+          hint={
+            <>
+              <Code>{"{host}"}</Code> and <Code>{"{port}"}</Code> are the next address; nothing else is expanded.
+            </>
+          }
+        >
+          Arguments, one per row
+        </HintLabel>
         <div className="flex flex-col gap-stack-xs">
           {hop.args.map((a, i) => (
             <div key={i} className="flex items-center gap-inline-xs">
@@ -295,12 +310,10 @@ export function CommandHopForm({ hop, stored, next, onChange }: CommandHopFormPr
             <Icon icon={Add} /> Add argument
           </Button>
         </div>
-        <FieldDescription>
-          No shell and no splitting: each row is one argument. <Code>{"{host}"}</Code> and <Code>{"{port}"}</Code> are the next address; nothing else is expanded.
-        </FieldDescription>
+        <FieldDescription>No shell and no splitting: each row is one argument.</FieldDescription>
       </Field>
       <Field>
-        <FieldLabel>Environment</FieldLabel>
+        <HintLabel hint="The program starts with a clean environment (PATH, HOME, USER, LANG, TMPDIR) plus these.">Environment</HintLabel>
         <div className="flex flex-col gap-stack-xs">
           {hop.env.map((v, i) => {
             const isSet = stored?.find((s) => s.name === v.name)?.set ?? false;
@@ -327,16 +340,16 @@ export function CommandHopForm({ hop, stored, next, onChange }: CommandHopFormPr
             <Icon icon={Add} /> Add variable
           </Button>
         </div>
-        <FieldDescription>The program starts with a clean environment (PATH, HOME, USER, LANG, TMPDIR) plus these; a secret's value never appears in an error or the log.</FieldDescription>
+        <FieldDescription>A secret's value never appears in an error or the log.</FieldDescription>
       </Field>
       <Field>
         <FieldLabel>Working directory</FieldLabel>
         <Input value={hop.cwd ?? ""} onValueChange={(cwd) => set({ cwd: cwd === "" ? null : cwd })} placeholder="The server's own" spellCheck={false} className="font-mono" />
       </Field>
       <Field>
-        <FieldLabel>What will run</FieldLabel>
+        <HintLabel hint="As the user running mightyconsole-server; confirmed before its first run.">What will run</HintLabel>
         <Code className="break-all">{preview}</Code>
-        <FieldDescription>On the server's own machine, as the user running mightyconsole-server; confirmed before its first run.</FieldDescription>
+        <FieldDescription>On the server's own machine.</FieldDescription>
       </Field>
     </div>
   );

@@ -17,6 +17,8 @@ import { testDraft } from "@/profiles/server";
 import { readRouterConfig } from "@/app/router";
 import type { ConnectionFormProps } from "../types";
 import { DEFAULT_ADDRESS, DEFAULT_CODEC_ORIGINS, payloadCodecOf, profile, DEFAULT_NAMESPACE, DEFAULT_PAGE_SIZE, DEFAULT_THRESHOLD_BYTES, codecEndpointOf, codecServerOf, externalStorageOf, tlsOf } from "./profile";
+import { HintLabel } from "@/app/form-parts";
+import { InfoHint } from "@/components/ui/info-hint";
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
@@ -50,15 +52,15 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
   return (
     <>
       <Field invalid={errors["address"] !== undefined}>
-        <FieldLabel>Address</FieldLabel>
+        <HintLabel hint="Temporal Cloud: your-namespace.a1b2c.tmprl.cloud:7233.">Address</HintLabel>
         <Input value={str(fields["address"])} onValueChange={(v) => onFields({ address: v })} placeholder={DEFAULT_ADDRESS} disabled={disabled} autoComplete="off" spellCheck={false} />
-        <FieldDescription>The frontend's host:port. Temporal Cloud: your-namespace.a1b2c.tmprl.cloud:7233.</FieldDescription>
+        <FieldDescription>The frontend's host:port.</FieldDescription>
         {errors["address"] ? <FieldError match>{errors["address"]}</FieldError> : null}
       </Field>
       <Field invalid={errors["namespace"] !== undefined}>
-        <FieldLabel>Namespace</FieldLabel>
+        <HintLabel hint="The others of the cluster are listed in the Workflows tab.">Namespace</HintLabel>
         <Input value={str(fields["namespace"])} onValueChange={(v) => onFields({ namespace: v })} placeholder={DEFAULT_NAMESPACE} disabled={disabled} autoComplete="off" spellCheck={false} />
-        <FieldDescription>The namespace opened first; the others of the cluster are listed in the Workflows tab.</FieldDescription>
+        <FieldDescription>The namespace opened first.</FieldDescription>
         {errors["namespace"] ? <FieldError match>{errors["namespace"]}</FieldError> : null}
       </Field>
       <Field invalid={errors["pageSize"] !== undefined}>
@@ -73,10 +75,10 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
         {errors["pageSize"] ? <FieldError match>{errors["pageSize"]}</FieldError> : null}
       </Field>
       <Field invalid={errors["tls"] !== undefined}>
-        <FieldLabel>
+        <HintLabel about="Use TLS" hint="There is no option to skip verification.">
           <Switch checked={tls.enabled} onCheckedChange={(enabled) => setTls({ enabled })} disabled={disabled} /> Use TLS
-        </FieldLabel>
-        <FieldDescription>Trusts the operating system's roots and the CA below. There is no option to skip verification.</FieldDescription>
+        </HintLabel>
+        <FieldDescription>Trusts the system's roots and the CA below.</FieldDescription>
         {errors["tls"] ? <FieldError match>{errors["tls"]}</FieldError> : null}
       </Field>
       {tls.enabled ? (
@@ -98,17 +100,17 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
           <Field>
             <FieldLabel>Server name</FieldLabel>
             <Input value={tls.serverName ?? ""} onValueChange={(v) => setTls({ serverName: v })} placeholder="The address's host" disabled={disabled} autoComplete="off" spellCheck={false} />
-            <FieldDescription>Only when the certificate names a different host than the address.</FieldDescription>
+            <FieldDescription>Only when the certificate names another host.</FieldDescription>
           </Field>
         </>
       ) : null}
       <Field>
         <FieldLabel>API key</FieldLabel>
         <SecretControl secretKey="apiKey" noun="API key" value={str(secrets["apiKey"])} onValueChange={(v) => onSecrets({ apiKey: v })} disabled={disabled} />
-        <FieldDescription>Temporal Cloud API key, sent as a bearer token over TLS only.</FieldDescription>
+        <FieldDescription>Temporal Cloud; a bearer token, over TLS only.</FieldDescription>
       </Field>
       <Field>
-        <FieldLabel>Payload codec</FieldLabel>
+        <HintLabel hint="Decrypts and decompresses payloads for display, through your own codec server.">Payload codec</HintLabel>
         <RadioGroup aria-label="Payload codec" value={pc.enabled ? "server" : "none"} onValueChange={(v) => setPc({ enabled: v === "server" })} className="flex-row gap-inline-xl" disabled={disabled}>
           <label className="flex items-center gap-inline-md text-body-1">
             <RadioGroupItem value="none" /> None, show payloads as stored
@@ -117,14 +119,12 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
             <RadioGroupItem value="server" /> Codec server
           </label>
         </RadioGroup>
-        <FieldDescription>Decrypt and decompress payloads for display, through your own codec server.</FieldDescription>
       </Field>
       {pc.enabled ? (
         <>
           <Field invalid={errors["codec.endpoint"] !== undefined}>
-            <FieldLabel>Endpoint</FieldLabel>
+            <HintLabel hint="Mightyconsole calls POST /decode and /encode on it, in Temporal's codec server format.">Endpoint</HintLabel>
             <Input value={pc.endpoint} onValueChange={(v) => setPc({ endpoint: v })} placeholder="https://codec.internal:8888" disabled={disabled} autoComplete="off" spellCheck={false} />
-            <FieldDescription>Mightyconsole calls POST /decode and /encode on it, in Temporal's codec server format.</FieldDescription>
             {errors["codec.endpoint"] ? <FieldError match>{errors["codec.endpoint"]}</FieldError> : null}
           </Field>
           <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
@@ -136,7 +136,7 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
             <Field invalid={errors["codec.caPem"] !== undefined}>
               <FieldLabel>CA certificate (PEM)</FieldLabel>
               <Textarea value={pc.caPem} onValueChange={(v) => setPc({ caPem: v })} rows={2} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" disabled={disabled} />
-              <FieldDescription>No system roots, as for registries (Open question 31).</FieldDescription>
+              <FieldDescription>Only this CA is trusted, not the system's.</FieldDescription>
               {errors["codec.caPem"] ? <FieldError match>{errors["codec.caPem"]}</FieldError> : null}
             </Field>
           </div>
@@ -155,9 +155,9 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
             <FieldLabel>Encode inputs I send (start, signal, schedule, query) with /encode</FieldLabel>
           </Field>
           <Field invalid={errors["codec.timeoutMs"] !== undefined}>
-            <FieldLabel>Timeout (ms)</FieldLabel>
+            <HintLabel hint="When the codec fails, payloads show as stored, with the reason.">Timeout (ms)</HintLabel>
             <Input inputMode="numeric" value={pc.timeoutMs === undefined ? "" : String(pc.timeoutMs)} onValueChange={(v) => setPc({ timeoutMs: /^\d+$/.test(v.trim()) ? Number(v.trim()) : undefined })} placeholder="10000" disabled={disabled} />
-            <FieldDescription>Per call, up to 100 payloads each. When the codec fails, payloads show as stored with the reason.</FieldDescription>
+            <FieldDescription>Per call, up to 100 payloads each.</FieldDescription>
             {errors["codec.timeoutMs"] ? <FieldError match>{errors["codec.timeoutMs"]}</FieldError> : null}
           </Field>
           {client && draft ? (
@@ -181,23 +181,23 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
         </>
       ) : null}
       <Field>
-        <FieldLabel>
+        <HintLabel about="External Storage on S3" hint="Where your workers' S3 storage driver keeps payloads of 256 KiB or more. Mightyconsole reads them with these credentials, and stores large inputs when they may write.">
           <Switch checked={ext.enabled} onCheckedChange={(enabled) => setExt({ enabled })} disabled={disabled} /> External Storage on S3
-        </FieldLabel>
-        <FieldDescription>Where your workers' S3 storage driver keeps payloads of 256 KiB or more. Mightyconsole reads them with these credentials, and stores large inputs when they may write.</FieldDescription>
+        </HintLabel>
+        <FieldDescription>Payloads of 256 KiB or more, kept in S3.</FieldDescription>
       </Field>
       {ext.enabled ? (
         <>
           <Field invalid={errors["externalStorage.bucket"] !== undefined}>
-            <FieldLabel>Bucket</FieldLabel>
+            <HintLabel hint="Large inputs Mightyconsole sends are written here too.">Bucket</HintLabel>
             <Input value={ext.bucket} onValueChange={(v) => setExt({ bucket: v })} placeholder="temporal-payloads" disabled={disabled} autoComplete="off" spellCheck={false} />
-            <FieldDescription>The bucket of your workers' driver; large inputs are written here.</FieldDescription>
+            <FieldDescription>The bucket of your workers' driver.</FieldDescription>
             {errors["externalStorage.bucket"] ? <FieldError match>{errors["externalStorage.bucket"]}</FieldError> : null}
           </Field>
           <Field invalid={errors["externalStorage.endpoint"] !== undefined}>
             <FieldLabel>Endpoint</FieldLabel>
             <Input value={ext.endpoint} onValueChange={(v) => setExt({ endpoint: v })} placeholder="https://s3.<region>.amazonaws.com" disabled={disabled} autoComplete="off" spellCheck={false} />
-            <FieldDescription>Only for an S3-compatible store (MinIO, SeaweedFS, Ceph and others).</FieldDescription>
+            <FieldDescription>Only for an S3-compatible store, such as MinIO.</FieldDescription>
             {errors["externalStorage.endpoint"] ? <FieldError match>{errors["externalStorage.endpoint"]}</FieldError> : null}
           </Field>
           <Field>
@@ -205,19 +205,19 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
             <Input value={ext.region} onValueChange={(v) => setExt({ region: v })} placeholder="us-east-1" disabled={disabled} autoComplete="off" spellCheck={false} />
           </Field>
           <Field>
-            <FieldLabel>
+            <HintLabel about="Path-style addressing" hint="endpoint/bucket/key instead of bucket.endpoint/key.">
               <Switch checked={ext.pathStyle} onCheckedChange={(pathStyle) => setExt({ pathStyle })} disabled={disabled} /> Path-style addressing
-            </FieldLabel>
-            <FieldDescription>endpoint/bucket/key instead of bucket.endpoint/key; most S3-compatible stores need it.</FieldDescription>
+            </HintLabel>
+            <FieldDescription>Most S3-compatible stores need it.</FieldDescription>
           </Field>
           <Field>
             <FieldLabel>Access key ID</FieldLabel>
             <SecretControl secretKey="s3AccessKeyId" noun="access key ID" value={str(secrets["s3AccessKeyId"])} onValueChange={(v) => onSecrets({ s3AccessKeyId: v })} disabled={disabled} />
           </Field>
           <Field>
-            <FieldLabel>Secret access key</FieldLabel>
+            <HintLabel hint="Writing large inputs needs write access to the bucket.">Secret access key</HintLabel>
             <SecretControl secretKey="s3SecretAccessKey" noun="secret access key" value={str(secrets["s3SecretAccessKey"])} onValueChange={(v) => onSecrets({ s3SecretAccessKey: v })} disabled={disabled} />
-            <FieldDescription>Read-only keys are enough to read payloads; writing large inputs needs write access to the bucket.</FieldDescription>
+            <FieldDescription>Read-only keys are enough to read payloads.</FieldDescription>
           </Field>
           <Field>
             <FieldLabel>Session token</FieldLabel>
@@ -227,15 +227,15 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
           <Field>
             <FieldLabel>Other buckets to read</FieldLabel>
             <Input value={ext.readBuckets} onValueChange={(v) => setExt({ readBuckets: v })} placeholder="None" disabled={disabled} autoComplete="off" spellCheck={false} />
-            <FieldDescription>When workers write to more than one bucket; comma separated.</FieldDescription>
+            <FieldDescription>Comma separated, when workers use several.</FieldDescription>
           </Field>
           <Field>
             <FieldLabel>CA certificate (PEM)</FieldLabel>
             <Textarea value={ext.caPem} onValueChange={(v) => setExt({ caPem: v })} rows={3} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" disabled={disabled} />
-            <FieldDescription>Only for a store with a private CA; without one, the operating system's roots are trusted.</FieldDescription>
+            <FieldDescription>Only for a private CA; otherwise the system's roots.</FieldDescription>
           </Field>
           <Field invalid={errors["externalStorage.thresholdBytes"] !== undefined}>
-            <FieldLabel>Store inputs from (bytes)</FieldLabel>
+            <HintLabel hint="The size from which an input Mightyconsole sends is stored outside. The SDKs' default is 262144.">Store inputs from (bytes)</HintLabel>
             <Input
               inputMode="numeric"
               value={ext.thresholdBytes === undefined ? "" : String(ext.thresholdBytes)}
@@ -243,29 +243,28 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
               placeholder={String(DEFAULT_THRESHOLD_BYTES)}
               disabled={disabled}
             />
-            <FieldDescription>The size from which an input Mightyconsole sends is stored outside; the SDKs' default is 262144.</FieldDescription>
             {errors["externalStorage.thresholdBytes"] ? <FieldError match>{errors["externalStorage.thresholdBytes"]}</FieldError> : null}
           </Field>
           <Field invalid={errors["codecServer"] !== undefined}>
-            <FieldLabel>
+            <HintLabel about="Serve as a codec endpoint" hint="While this profile is connected. Temporal decides who may: the caller's token must be allowed to read the namespace, and a caller without a token is refused.">
               <Switch checked={codec.enabled} onCheckedChange={(enabled) => setCodec({ enabled })} disabled={disabled} /> Serve as a codec endpoint
-            </FieldLabel>
-            <FieldDescription>The Temporal Web UI and the temporal CLI read payloads stored outside through this server, while this profile is connected. Temporal decides who may: the caller's token must be allowed to read the namespace, and a caller without a token is refused.</FieldDescription>
+            </HintLabel>
+            <FieldDescription>The Web UI and the CLI read stored payloads here.</FieldDescription>
             {errors["codecServer"] ? <FieldError match>{errors["codecServer"]}</FieldError> : null}
           </Field>
           {codec.enabled ? (
             <>
               <Field invalid={errors["codecServer.allowedOrigins"] !== undefined}>
-                <FieldLabel>Allowed origins</FieldLabel>
+                <HintLabel hint="The CLI sends no origin and is accepted.">Allowed origins</HintLabel>
                 <Input value={codec.allowedOrigins} onValueChange={(v) => setCodec({ allowedOrigins: v })} placeholder={DEFAULT_CODEC_ORIGINS} disabled={disabled} autoComplete="off" spellCheck={false} />
-                <FieldDescription>The Web UI's address; other web pages are refused. The CLI sends no origin and is accepted.</FieldDescription>
+                <FieldDescription>The Web UI's address; other pages are refused.</FieldDescription>
                 {errors["codecServer.allowedOrigins"] ? <FieldError match>{errors["codecServer.allowedOrigins"]}</FieldError> : null}
               </Field>
               <Field>
-                <FieldLabel>
+                <HintLabel about="Allow callers without a token" hint="Only for a Temporal without authentication.">
                   <Switch checked={codec.allowAnonymous} onCheckedChange={(allowAnonymous) => setCodec({ allowAnonymous })} disabled={disabled} /> Allow callers without a token
-                </FieldLabel>
-                <FieldDescription>Only for a Temporal without authentication: anyone who can reach this server could then read the namespace's stored payloads.</FieldDescription>
+                </HintLabel>
+                <FieldDescription>Anyone who reaches this server can read the payloads.</FieldDescription>
               </Field>
               {endpoint && loopbackEndpoint ? (
                 <div aria-label="Codec endpoint" className="flex flex-col gap-stack-xs rounded-md bg-inset p-inset-sm text-caption-1 text-fg-muted">
@@ -276,8 +275,10 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
                   <span className="flex items-center gap-inline-xs">
                     <span className="text-caption-1-strong text-fg">CLI</span> <span className="min-w-0 truncate font-mono text-fg">temporal workflow show -n {namespace} -w ID --codec-endpoint {loopbackEndpoint}</span>
                     <CopyButton value={`temporal workflow show -n ${namespace} -w ID --codec-endpoint ${loopbackEndpoint}`} what="the command" />
+                    <InfoHint label="About the CLI address">
+                      The CLI does not trust this server's own certificate: start the server with --codec-listen 127.0.0.1:7444 for the plain loopback address above, or give it a certificate the system trusts (--tls-cert, --tls-key).
+                    </InfoHint>
                   </span>
-                  <span>The CLI does not trust this server's own certificate: start the server with --codec-listen 127.0.0.1:7444 for the plain loopback address above, or give it a certificate the system trusts (--tls-cert, --tls-key).</span>
                 </div>
               ) : (
                 <p className="text-caption-1 text-fg-muted">The endpoint's address shows once the profile is saved.</p>

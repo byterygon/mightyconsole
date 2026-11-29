@@ -23,6 +23,8 @@ import { Delete, PlugConnected, Save } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import { REGISTRY_AUTH_LABELS, REGISTRY_SECRETS, type RegistryAuthKind, type RegistryFields, registryOf, registryProblems, registrySecretSet, splitPatterns, withRegistry } from "./registry";
 import { testDraft } from "@/profiles/server";
+import { HintLabel } from "@/app/form-parts";
+import { InfoHint } from "@/components/ui/info-hint";
 
 const AUTHS = Object.keys(REGISTRY_AUTH_LABELS) as RegistryAuthKind[];
 
@@ -228,7 +230,7 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
               </Field>
             ) : null}
             <Field className="col-span-2" invalid={tried && problems["caPem"] !== undefined}>
-              <FieldLabel>CA certificate (PEM)</FieldLabel>
+              <HintLabel hint="No system roots are trusted: only this CA.">CA certificate (PEM)</HintLabel>
               <Textarea
                 value={caPem}
                 onValueChange={(v) => {
@@ -240,7 +242,7 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
                 placeholder="-----BEGIN CERTIFICATE-----"
                 className="font-mono"
               />
-              <FieldDescription>Needed for https: no system roots are trusted (Open question 31).</FieldDescription>
+              <FieldDescription>Needed for https.</FieldDescription>
               {error("caPem")}
             </Field>
             <div className="col-span-2">
@@ -263,9 +265,12 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
             {wireFormatSubjects ? (
               <section aria-label="For NATS messages" className="col-span-2 flex flex-col gap-stack-sm border-t border-border-subtle pt-stack-md">
                 <h3 className="text-body-1-strong text-fg">For NATS messages</h3>
-                <p className="text-caption-1 text-fg-muted">Kafka finds the schema from the id in each record. NATS messages carry it only when the producer wrote the Confluent wire format; otherwise map a subject to a registry subject and version.</p>
+                <p className="text-caption-1 text-fg-muted">
+                  NATS messages carry a schema id only in the Confluent wire format.{" "}
+                  <InfoHint label="About NATS and the registry">Kafka finds the schema from the id in each record. A NATS producer that does not write the Confluent wire format needs a mapping from its subject to a registry subject and version.</InfoHint>
+                </p>
                 <Field invalid={tried && problems["wireFormatSubjects"] !== undefined}>
-                  <FieldLabel>Detect the wire format on</FieldLabel>
+                  <HintLabel hint="Elsewhere a leading zero byte is not taken for a schema id.">Detect the wire format on</HintLabel>
                   <Input
                     value={subjects}
                     onValueChange={(v) => {
@@ -277,7 +282,7 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <FieldDescription>Subject patterns, separated by commas. Elsewhere a leading zero byte is not taken for a schema id.</FieldDescription>
+                  <FieldDescription>Subject patterns, separated by commas.</FieldDescription>
                   {error("wireFormatSubjects")}
                 </Field>
               </section>

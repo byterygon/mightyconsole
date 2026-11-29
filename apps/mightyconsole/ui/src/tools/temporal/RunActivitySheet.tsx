@@ -212,7 +212,7 @@ export function RunActivitySheet({ open, onOpenChange, client, connId, profile, 
                   <Required />
                 </FieldLabel>
                 <SuggestInput value={d.activityType} onValueChange={(activityType) => set({ activityType })} items={suggestions?.types ?? []} />
-                <FieldDescription>Suggested from the activity types listed here; any name is accepted.</FieldDescription>
+                <FieldDescription>Suggested from the types listed here; any name works.</FieldDescription>
                 {missing(d.activityType) ? <FieldError match>Name the activity type.</FieldError> : null}
               </Field>
               <Field invalid={missing(d.taskQueue)}>

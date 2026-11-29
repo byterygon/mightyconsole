@@ -125,7 +125,7 @@ export function ArgsField({ value, onChange, label = "Arguments", onSubmit, hide
         {label}
       </FieldLabel>
       <CodeEditor value={value} onValueChange={onChange} language="json" aria-labelledby={labelId} placeholder='["approver", 42]' invalid={bad !== null} lineNumbers={compact} onSubmit={onSubmit ? () => onSubmit() : undefined} className={compact ? "h-[calc(var(--by-size-control-md)*3)]" : "h-panel-xs"} />
-      {description === null ? null : <FieldDescription>{description ?? "A JSON array sends one argument per item; any other JSON value is one argument. Each goes as json/plain."}</FieldDescription>}
+      {description === null ? null : <FieldDescription>{description ?? "An array is one argument per item; other JSON is one."}</FieldDescription>}
       {bad ? <FieldError match>{bad}</FieldError> : null}
     </Field>
   );

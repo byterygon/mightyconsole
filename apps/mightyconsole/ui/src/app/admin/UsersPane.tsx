@@ -24,6 +24,7 @@ import { describeError } from "../messages";
 import { methodText, viaText } from "../session";
 import { badgeRole, directOf, fromText, hasNoRole, seenText, whereText, withoutDirect } from "./admin";
 import { EVERYWHERE, Failure, type ProfileChoice, type WhereValue, WhereField, scopeFrom, useLoad } from "./parts";
+import { InfoHint } from "@/components/ui/info-hint";
 
 const initials = (name: string) =>
   name
@@ -226,7 +227,10 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                     <Icon icon={Add} /> Add role…
                   </Button>
                 </div>
-                <p className="text-caption-1 text-fg-muted">A role from a group changes in the identity provider or in Group mapping. Taking a role away signs the person out of every session.</p>
+                <p className="text-caption-1 text-fg-muted">
+                  Taking a role away signs the person out of every session.{" "}
+                  <InfoHint label="About roles from groups">A role from a group changes in the identity provider or in Group mapping.</InfoHint>
+                </p>
               </section>
               <section className="flex flex-col gap-stack-sm" aria-label="Sessions">
                 <h4 className="text-body-1-strong">Sessions</h4>
@@ -353,7 +357,10 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
         <DialogContent data-testid="setup-link">
           <DialogHeader>
             <DialogTitle>Setup link</DialogTitle>
-            <DialogDescription>Hand this link to the person. It sets the account's password and works once, until {link ? new Date(link.expiresMs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : ""}.</DialogDescription>
+            <DialogDescription>
+              Works once, until {link ? new Date(link.expiresMs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : ""}.{" "}
+              <InfoHint label="About setup links">Hand this link to the person: it sets the account's password.</InfoHint>
+            </DialogDescription>
           </DialogHeader>
           <DialogBody>
             <Code className="break-all">{link?.url}</Code>
@@ -444,7 +451,10 @@ function NewAccountDialog({ open, onOpenChange, roles, onCreate }: { open: boole
       <DialogContent data-testid="new-account">
         <DialogHeader>
           <DialogTitle>New account</DialogTitle>
-          <DialogDescription>A built-in account with a password, for someone who does not sign in through the identity provider. You get a setup link to hand over.</DialogDescription>
+          <DialogDescription>
+            For someone without an identity-provider sign-in.{" "}
+            <InfoHint label="About built-in accounts">A built-in account with a password. You get a setup link to hand over.</InfoHint>
+          </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">
           <Field>

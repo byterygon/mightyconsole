@@ -15,6 +15,7 @@ import type { MightyClient } from "./client";
 import { RETURN_CHANNEL } from "./sign-in";
 import { type Expiry, TOUCH_EVERY_MS, clock, endCause, expiryOf, minutesLeft, nameOf, refreshCsrf, signInAgainUrl } from "./session";
 import type { ServerStatus } from "./supervisor";
+import { InfoHint } from "@/components/ui/info-hint";
 
 export interface SessionState {
   /** `app.me`; `null` until the first answer (or on a server that has no `app.me`). */
@@ -198,7 +199,10 @@ export function SessionEndedDialog({ open, me, replacedBy, waiting, onSignInAgai
           <AlertDialogHeader>
             <AlertDialogTitle>Someone else signed in</AlertDialogTitle>
             <AlertDialogDescription>
-              This page was open for {me ? nameOf(me) : "another person"}, and {nameOf(replacedBy)} signed in at the other tab. Reload the page to go on as {nameOf(replacedBy)}. Unsent text in this page is not carried over, so it never reaches the wrong person.
+              {nameOf(replacedBy)} signed in at another tab. Reload the page to go on as {nameOf(replacedBy)}.{" "}
+              <InfoHint label="About reloading">
+                This page was open for {me ? nameOf(me) : "another person"}. Unsent text in this page is not carried over, so it never reaches the wrong person.
+              </InfoHint>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -22,6 +22,7 @@ import type { ProfileRecord } from "@/profiles/record";
 import { describeError } from "@/app/messages";
 import { ErrorState } from "@/app/states";
 import type { DescribedError } from "@/tools/types";
+import { InfoHint } from "@/components/ui/info-hint";
 
 /** What the person chose in step 2. */
 export interface MovePlan {
@@ -146,7 +147,8 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
         <DialogHeader>
           <DialogTitle>Move my profiles to the server</DialogTitle>
           <DialogDescription>
-            {records.length === 1 ? "1 profile is" : `${records.length} profiles are`} kept in this browser. On the server their secrets are stored encrypted and never shown again; this browser then keeps none.
+            {records.length === 1 ? "1 profile is" : `${records.length} profiles are`} kept in this browser.{" "}
+            <InfoHint label="About moving profiles">On the server their secrets are stored encrypted and never shown again; this browser then keeps none.</InfoHint>
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">
@@ -166,7 +168,10 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
 
           {step === "choose" ? (
             <>
-              <p className="text-body-1 text-fg-muted">Each becomes your personal profile{canShare ? "; as an administrator you may share some instead" : ""}. Secrets travel once over TLS and are encrypted on arrival.</p>
+              <p className="text-body-1 text-fg-muted">
+                Each becomes your personal profile{canShare ? "; you may share some instead" : ""}.{" "}
+                <InfoHint label="About the move">Secrets travel once over TLS and are encrypted on arrival.{canShare ? " As an administrator you may share a profile instead of keeping it personal." : ""}</InfoHint>
+              </p>
               <Table aria-label="Profiles to move">
                 <TableHeader>
                   <TableRow>
@@ -248,7 +253,10 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
                 </span>
               </div>
               <Progress aria-label="Moving profiles" value={Math.round((progress.index / Math.max(progress.total, 1)) * 100)} />
-              <span className="text-caption-1 text-fg-muted">Each profile's secrets leave this browser only after the server confirms they are set. If this stops, the rest stay here untouched; start again to go on where it stopped.</span>
+              <span className="text-caption-1 text-fg-muted">
+                If this stops, start again to go on where it stopped.{" "}
+                <InfoHint label="About an interrupted move">Each profile's secrets leave this browser only after the server confirms they are set; the rest stay here untouched.</InfoHint>
+              </span>
             </div>
           ) : null}
 

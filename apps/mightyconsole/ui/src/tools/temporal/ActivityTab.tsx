@@ -177,7 +177,7 @@ export function ActivityTab(props: TabProps) {
         open={dialog === "cancel"}
         onOpenChange={(open) => !open && setDialog(null)}
         workflowId={activityId}
-        description="The activity is asked to cancel. Its worker sees the request at its next heartbeat and may clean up, finish anyway or never heartbeat at all. To end it at once, terminate it."
+        description="The activity is asked to cancel at its next heartbeat and may still finish. To end it at once, terminate it."
         busy={action.busy}
         error={action.error}
         onCancelWorkflow={(reason) => void action.run(() => client.temporal.activities.cancel({ ...ref, reason: reason || null }).then(() => undefined), done)}
@@ -186,7 +186,7 @@ export function ActivityTab(props: TabProps) {
         open={dialog === "terminate"}
         onOpenChange={(open) => !open && setDialog(null)}
         workflowId={activityId}
-        description="The activity ends at once: its worker is not told and its result, if it still sends one, is dropped. This cannot be undone."
+        description="The activity ends at once; its worker is not told and a late result is dropped. This cannot be undone."
         reasonNote="It is kept with the activity."
         busy={action.busy}
         error={action.error}

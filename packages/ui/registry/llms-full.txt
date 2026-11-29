@@ -167,7 +167,7 @@ Usage: Use AlertDialog to confirm an action that destroys data or cannot be undo
 - Props: size ("sm" | "md" | "lg" | "xl", default "md"); open (boolean); onOpenChange ((open: boolean, details) => void); appearance ("primary" | "secondary" | "outline" | "subtle" | "transparent" | "danger"); variant ("primary" | "secondary" | "ghost" | "danger", deprecated: use appearance (ghost is subtle)); loading (boolean, default false); initialFocus (RefObject<HTMLElement> | boolean); className (string)
 - States: open (data-starting-style), closing (data-ending-style), loading (data-loading)
 - Tokens: color.accent.bg, color.accent.bg-active, color.accent.bg-hover, color.accent.fg, color.bg.disabled, color.bg.inset, color.bg.layer-alt, color.bg.overlay, color.bg.scrim, color.border.disabled, color.border.strong, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, color.interactive.active, color.interactive.hover, color.ring, color.ring-inner, color.status.danger.solid, color.status.danger.solid-fg, color.status.danger.solid-hover, elevation.dialog.shadow, font.mono, font.sans, motion.duration.fast, motion.duration.faster, motion.duration.gentle, motion.easing.accelerate-mid, motion.easing.decelerate-mid, motion.easing.easy-ease, radius.lg, radius.md, ring.inner-width, ring.width, size.control.md, size.icon.lg, size.panel.lg, size.panel.md, size.panel.sm, space.control.x, space.inline.md, space.inline.sm, space.inset.lg, space.inset.sm, space.stack.md, space.stack.xs, text.body-1-strong.leading, text.body-1-strong.size, text.body-1-strong.tracking, text.body-1-strong.weight, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.body.leading, text.body.size, text.body.tracking, text.body.weight, text.code.leading, text.code.size, text.code.tracking, text.code.weight, text.subtitle-1.leading, text.subtitle-1.size, text.subtitle-1.tracking, text.subtitle-1.weight, z.modal, z.overlay
-- Accessibility: The popup is role="alertdialog", named by AlertDialogTitle and described by AlertDialogDescription; while it is open the rest of the page is inert and hidden from assistive technology. Opening moves focus to the first focusable element (Cancel in the usual footer order, so Enter does not confirm by accident); Tab stays inside; closing returns focus to the trigger. Escape closes it (as Cancel); a press outside does not. The action names what it does; a destructive one uses the danger appearance and its text, so the meaning does not rest on colour. prefers-reduced-motion: reduce turns the scale and fade transitions off.
+- Accessibility: The popup is role="alertdialog", named by AlertDialogTitle and described by AlertDialogDescription; while it is open the rest of the page is inert and hidden from assistive technology. Opening moves focus to the first focusable element that is not an info icon (InfoHint) (Cancel in the usual footer order, so Enter does not confirm by accident); Tab stays inside; closing returns focus to the trigger. Escape closes it (as Cancel); a press outside does not. The action names what it does; a destructive one uses the danger appearance and its text, so the meaning does not rest on colour. prefers-reduced-motion: reduce turns the scale and fade transitions off.
 
 Examples (AlertDialogMinimal, AlertDialogRealistic):
 
@@ -1629,7 +1629,7 @@ Usage: Use Dialog for a short task the user must finish or cancel before going o
 - Props: size ("sm" | "md" | "lg" | "xl", default "md"); open (boolean); onOpenChange ((open: boolean, details) => void); modal (boolean | "trap-focus", default true); disablePointerDismissal (boolean, default false); showClose (boolean, default true); closeLabel (string, default "Close"); initialFocus (RefObject<HTMLElement> | boolean); finalFocus (RefObject<HTMLElement> | boolean); className (string)
 - States: open (data-starting-style), closing (data-ending-style)
 - Tokens: color.accent.bg, color.accent.bg-active, color.accent.bg-hover, color.accent.fg, color.accent.subtle-fg, color.bg.disabled, color.bg.layer-alt, color.bg.overlay, color.bg.scrim, color.border.disabled, color.border.strong, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, color.interactive.active, color.interactive.hover, color.ring, color.ring-inner, elevation.dialog.shadow, font.sans, motion.duration.fast, motion.duration.faster, motion.duration.gentle, motion.easing.accelerate-mid, motion.easing.decelerate-mid, motion.easing.easy-ease, radius.lg, radius.md, ring.inner-width, ring.width, size.control.md, size.icon.lg, size.panel.lg, size.panel.md, size.panel.sm, size.panel.xl, space.control.x, space.inline.sm, space.inline.xs, space.inset.lg, space.stack.md, space.stack.sm, space.stack.xs, text.body-1-strong.leading, text.body-1-strong.size, text.body-1-strong.tracking, text.body-1-strong.weight, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.body.leading, text.body.size, text.body.tracking, text.body.weight, text.subtitle-1.leading, text.subtitle-1.size, text.subtitle-1.tracking, text.subtitle-1.weight, z.modal, z.overlay
-- Accessibility: The popup is role="dialog", named by DialogTitle (aria-labelledby) and described by DialogDescription (aria-describedby); every dialog has a title. While it is open the rest of the page is hidden from assistive technology and inert (Base UI marks it, rather than setting aria-modal). Opening moves focus into the popup (the first focusable element, or initialFocus); Tab and Shift+Tab stay inside; closing returns focus to the trigger (or finalFocus). Escape closes the dialog, and so does a press on the scrim unless disablePointerDismissal is set; the page behind does not scroll and ignores the pointer while it is open. The close button is an IconButton with an accessible name (closeLabel, "Close" by default) and a visible focus ring. prefers-reduced-motion: reduce turns the scale and fade transitions off (motion-reduce:transition-none). The popup takes the theme and density of the region it is declared in, not only of <html>, so its contrast matches the page that opened it.
+- Accessibility: The popup is role="dialog", named by DialogTitle (aria-labelledby) and described by DialogDescription (aria-describedby); every dialog has a title. While it is open the rest of the page is hidden from assistive technology and inert (Base UI marks it, rather than setting aria-modal). Opening moves focus into the popup (the first focusable element that is not an info icon, or initialFocus); Tab and Shift+Tab stay inside; closing returns focus to the trigger (or finalFocus). Escape closes the dialog, and so does a press on the scrim unless disablePointerDismissal is set; the page behind does not scroll and ignores the pointer while it is open. The close button is an IconButton with an accessible name (closeLabel, "Close" by default) and a visible focus ring. prefers-reduced-motion: reduce turns the scale and fade transitions off (motion-reduce:transition-none). The popup takes the theme and density of the region it is declared in, not only of <html>, so its contrast matches the page that opened it.
 
 Examples (DialogMinimal, DialogRealistic):
 
@@ -2585,6 +2585,55 @@ export function IconButtonRealistic() {
         </IconButton>
       </div>
     </div>
+  );
+}
+```
+
+### InfoHint
+
+[info-hint.json](info-hint.json): An info icon beside a label or a short line that shows the longer explanation on hover, press or Enter (Fluent 2's InfoButton), on Base UI's Popover, with the text also kept in the DOM for aria-describedby.
+
+Usage: Use InfoHint when a form field or a dialog would otherwise carry more than one short line of sub-text: keep the one line (FieldDescription, DialogDescription) and put the rest in InfoHint's children. Place it beside a FieldLabel in a row (`<div className="flex items-center gap-inline-xs"><FieldLabel/><InfoHint/></div>`), never inside the <label>, or after a dialog's short line. Give it a whole accessible name in `label` ("About Host key"). Keep what a person must see to act safely visible (validation, live state, what cannot be undone); only the why goes behind the icon. For an icon button's name use Tooltip; for a panel with controls, Popover.
+
+- Wraps: no Base UI part
+- Props: children (ReactNode); label (string); side ("top" | "right" | "bottom" | "left" | "inline-start" | "inline-end", default "top"); align ("start" | "center" | "end", default "start"); delay (number, default 250); closeDelay (number, default 200); open (boolean); onOpenChange ((open: boolean) => void); className (string)
+- States: hover (hover), focus-visible (focus-visible), open (data-popup-open)
+- Tokens: color.accent.subtle-fg, color.fg.default, color.fg.disabled, color.fg.muted, color.interactive.active, color.interactive.hover, color.ring, color.ring-inner, font.sans, motion.duration.faster, motion.easing.easy-ease, radius.md, ring.inner-width, ring.width, size.control.sm, size.icon.md, space.inline.sm, space.inset.xs
+- Accessibility: The icon is a <button type="button"> named by `label`; it never submits the surrounding form. Tab reaches it after the label it sits beside. Hover opens the hint after delay; a click or a tap toggles it, so touch screens reach it; Enter or Space opens it and moves focus into it; Escape or a press outside closes it and focus returns to the icon. The text is kept in the DOM, visually hidden: the icon names it in aria-describedby, and inside a Field it joins the field's descriptions, so the field's control is described by it as it was by the old sub-text. prefers-reduced-motion: reduce turns the slide and fade transitions off; the hint takes the icon's theme and density and sits at z.popover, above dialogs. Focus shows the double ring: ring.width in color.ring around ring.inner-width in color.ring-inner (3:1 on every surface).
+
+Examples (InfoHintMinimal, InfoHintRealistic):
+
+```tsx
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { InfoHint } from "@/components/ui/info-hint";
+import { Input } from "@/components/ui/input";
+
+/** The smallest useful InfoHint: a field's label with the longer explanation behind the icon. */
+export function InfoHintMinimal() {
+  return (
+    <Field className="w-panel-xs">
+      <div className="flex items-center gap-inline-xs">
+        <FieldLabel>Endpoint</FieldLabel>
+        <InfoHint label="About Endpoint">The frontend's host:port. Temporal Cloud: your-namespace.a1b2c.tmprl.cloud:7233.</InfoHint>
+      </div>
+      <Input placeholder="localhost:7233" />
+    </Field>
+  );
+}
+
+/** A field keeps one short line under the control and the rest behind the icon (open from the start, so the gallery shows it). */
+export function InfoHintRealistic() {
+  return (
+    <Field className="w-panel-xs pt-stack-xl">
+      <div className="flex items-center gap-inline-xs">
+        <FieldLabel>Host key</FieldLabel>
+        <InfoHint label="About Host key" defaultOpen>
+          Checked every time anything connects to this host. A different key stops the connection; there is no option to skip the check.
+        </InfoHint>
+      </div>
+      <Input readOnly value="SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8" className="font-mono" />
+      <FieldDescription>Trusted. A different key stops the connection.</FieldDescription>
+    </Field>
   );
 }
 ```
@@ -4111,7 +4160,7 @@ Usage: Use Sheet for a form or a detail view that belongs beside the page rather
 - Props: side ("right" | "left" | "top" | "bottom", default "right"); size ("sm" | "md" | "lg", default "md"); open (boolean); onOpenChange ((open: boolean, details) => void); disablePointerDismissal (boolean, default false); showClose (boolean, default true); closeLabel (string, default "Close"); className (string)
 - States: open (data-starting-style), closing (data-ending-style)
 - Tokens: color.accent.bg, color.accent.bg-active, color.accent.bg-hover, color.accent.fg, color.accent.subtle-fg, color.bg.disabled, color.bg.layer-alt, color.bg.overlay, color.bg.scrim, color.border.disabled, color.border.strong, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, color.interactive.active, color.interactive.hover, color.ring, color.ring-inner, elevation.dialog.shadow, font.mono, font.sans, motion.duration.fast, motion.duration.faster, motion.duration.gentle, motion.duration.normal, motion.easing.accelerate-mid, motion.easing.decelerate-mid, motion.easing.easy-ease, radius.md, ring.inner-width, ring.width, size.control.md, size.icon.lg, size.panel.lg, size.panel.md, size.panel.sm, space.control.x, space.inline.md, space.inline.sm, space.inset.lg, space.inset.md, space.stack.md, space.stack.xs, text.body-1-strong.leading, text.body-1-strong.size, text.body-1-strong.tracking, text.body-1-strong.weight, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.body.leading, text.body.size, text.body.tracking, text.body.weight, text.code.leading, text.code.size, text.code.tracking, text.code.weight, text.subtitle-1.leading, text.subtitle-1.size, text.subtitle-1.tracking, text.subtitle-1.weight, z.modal, z.overlay
-- Accessibility: The sheet is role="dialog", named by SheetTitle and described by SheetDescription; while it is open the page behind is inert and hidden from assistive technology. Opening moves focus into the sheet; Tab stays inside; Escape or a press on the scrim closes it and focus returns to the trigger. The close button is an IconButton with an accessible name and a visible focus ring. prefers-reduced-motion: reduce turns the slide off (motion-reduce:transition-none); the sheet appears in place. The sheet takes the theme and density of the region it is declared in.
+- Accessibility: The sheet is role="dialog", named by SheetTitle and described by SheetDescription; while it is open the page behind is inert and hidden from assistive technology. Opening moves focus into the sheet (its first focusable element that is not an info icon, or initialFocus); Tab stays inside; Escape or a press on the scrim closes it and focus returns to the trigger. The close button is an IconButton with an accessible name and a visible focus ring. prefers-reduced-motion: reduce turns the slide off (motion-reduce:transition-none); the sheet appears in place. The sheet takes the theme and density of the region it is declared in.
 
 Examples (SheetMinimal, SheetRealistic):
 

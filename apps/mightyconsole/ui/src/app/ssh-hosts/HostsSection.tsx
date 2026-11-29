@@ -19,6 +19,7 @@ import { describeError } from "../messages";
 import { ErrorState } from "../states";
 import type { DescribedError } from "@/tools/types";
 import { HostEditor } from "./HostEditor";
+import { InfoHint } from "@/components/ui/info-hint";
 
 export interface HostsSectionProps {
   client: MightyClient;
@@ -126,7 +127,10 @@ export function HostsSection({ client, onOpenProfile }: HostsSectionProps) {
           )}
         </TableBody>
       </Table>
-      <p className="text-caption-1 text-fg-muted">Keys and passphrases are write-only. The host key is trusted once, here, for everything that uses the host; a host in use cannot be deleted.</p>
+      <p className="text-caption-1 text-fg-muted">
+        Keys and passphrases are write-only.{" "}
+        <InfoHint label="About SSH hosts">The host key is trusted once, here, for everything that uses the host; a host in use cannot be deleted.</InfoHint>
+      </p>
       {editing ? (
         <HostEditor
           open
@@ -150,7 +154,10 @@ export function HostsSection({ client, onOpenProfile }: HostsSectionProps) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{inUse?.name} is in use</AlertDialogTitle>
-            <AlertDialogDescription>It cannot be deleted while a Docker host or a route uses it, because they would lose their login. Choose another host in each of them first (a route in Settings → Routes).</AlertDialogDescription>
+            <AlertDialogDescription>
+              Choose another host in each of these first, or they would lose their login.{" "}
+              <InfoHint label="About hosts in use">A host cannot be deleted while a Docker host or a route uses it. A route's host is chosen in Settings → Routes.</InfoHint>
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogBody>
             <ul className="flex flex-col gap-stack-xs" aria-label="Used by">

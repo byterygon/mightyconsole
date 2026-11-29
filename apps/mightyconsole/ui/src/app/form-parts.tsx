@@ -1,9 +1,11 @@
 // Parts the tools' Write sheets share (Temporal's Start workflow and schedule sheets, TSK-92; NATS's
 // stream and consumer sheets, TSK-85): the required mark, a folded section that shows its value,
-// and a duration field read as the servers read durations.
+// a duration field read as the servers read durations, and a label with the rest of the field's
+// hint behind an info icon (TSK-163).
 import type { ReactNode } from "react";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
+import { InfoHint } from "@/components/ui/info-hint";
 import { Input } from "@/components/ui/input";
 import { ChevronRight } from "@/lib/icons";
 import { parseDuration } from "./duration";
@@ -14,6 +16,21 @@ export function Required() {
     <span aria-hidden="true" className="ps-inline-xs text-danger-fg">
       *
     </span>
+  );
+}
+
+/**
+ * A FieldLabel with the rest of the field's hint behind an info icon beside it (never inside the
+ * `<label>`). A field shows one short line of sub-text at most (TSK-163); what does not fit goes
+ * here. `about` names the icon ("About <about>"), the label's text by default.
+ */
+export function HintLabel({ hint, about, children, className }: { hint: ReactNode; about?: string; children: ReactNode; className?: string }) {
+  const name = about ?? (typeof children === "string" ? children : undefined);
+  return (
+    <div className={className ?? "flex items-center gap-inline-xs"}>
+      <FieldLabel>{children}</FieldLabel>
+      <InfoHint label={name ? `About ${name}` : "More about this field"}>{hint}</InfoHint>
+    </div>
   );
 }
 

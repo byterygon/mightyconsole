@@ -24,6 +24,8 @@ import { HostKeyDialog, keyTypeLabel } from "../dialogs/HostKeyDialog";
 import { describeError } from "../messages";
 import { ErrorState } from "../states";
 import type { DescribedError } from "@/tools/types";
+import { HintLabel } from "@/app/form-parts";
+import { InfoHint } from "@/components/ui/info-hint";
 
 /** Private keys are small; anything bigger is not one. */
 const MAX_KEY_FILE = 64 * 1024;
@@ -116,7 +118,7 @@ export function HostEditor({ open, onOpenChange, client, host, sharedByDefault =
         <SheetHeader>
           <SheetTitle>{title}</SheetTitle>
           <SheetDescription>
-            {host ? `${host.name} · ${users === 0 ? "not used yet" : `used by ${users}`}` : "A login to one machine, saved once: Docker hosts over SSH choose it."}
+            {host ? `${host.name} · ${users === 0 ? "not used yet" : `used by ${users}`}` : "A login to one machine, saved once for Docker hosts."}
           </SheetDescription>
         </SheetHeader>
         <SheetBody>
@@ -147,9 +149,9 @@ export function HostEditor({ open, onOpenChange, client, host, sharedByDefault =
               </Field>
             </div>
             <Field invalid={errors.username !== undefined}>
-              <FieldLabel>Username</FieldLabel>
+              <HintLabel hint="Nothing is installed on the host.">Username</HintLabel>
               <Input value={draft.username} onValueChange={(v) => set({ username: v })} placeholder="deploy" disabled={readOnly} autoComplete="off" spellCheck={false} required />
-              <FieldDescription>For Docker: a user in the host's docker group. Nothing is installed on the host.</FieldDescription>
+              <FieldDescription>For Docker: a user in the host's docker group.</FieldDescription>
               {errors.username ? <FieldError match>{errors.username}</FieldError> : null}
             </Field>
             <Field>
@@ -166,9 +168,9 @@ export function HostEditor({ open, onOpenChange, client, host, sharedByDefault =
             {draft.auth === "privateKey" ? (
               <>
                 <Field invalid={errors.privateKey !== undefined}>
-                  <FieldLabel>Private key</FieldLabel>
+                  <HintLabel hint="Every Docker host that uses this host shares it.">Private key</HintLabel>
                   <Textarea value={draft.secrets.privateKey ?? ""} onValueChange={(v) => setSecret("privateKey", v)} rows={4} spellCheck={false} placeholder={placeholder("privateKey", "-----BEGIN OPENSSH PRIVATE KEY-----")} disabled={readOnly} />
-                  <FieldDescription>A secret of this host: write-only, and every Docker host that uses the host shares it.</FieldDescription>
+                  <FieldDescription>A secret of this host: write-only.</FieldDescription>
                   {errors.privateKey ? <FieldError match>{errors.privateKey}</FieldError> : null}
                 </Field>
                 {/* Outside the Field: a Field labels one control, and the key's text area is the one to name. */}
@@ -186,7 +188,10 @@ export function HostEditor({ open, onOpenChange, client, host, sharedByDefault =
               </Field>
             ) : (
               <p className="text-body-1 text-fg-muted">
-                Uses the ssh-agent of the user running mightyconsole-server (<Code>SSH_AUTH_SOCK</Code>), on Linux and macOS.
+                Uses the server user's ssh-agent.{" "}
+                <InfoHint label="About the ssh-agent">
+                  The agent of the user running mightyconsole-server (<Code>SSH_AUTH_SOCK</Code>), on Linux and macOS.
+                </InfoHint>
               </p>
             )}
             {host && stored.size > 0 ? (
@@ -213,7 +218,7 @@ export function HostEditor({ open, onOpenChange, client, host, sharedByDefault =
               {errors.keepaliveSec ? <FieldError match>{errors.keepaliveSec}</FieldError> : null}
             </Field>
             <Field>
-              <FieldLabel>Host key</FieldLabel>
+              {draft.hostKey ? <HintLabel hint="Checked every time anything connects to this host. A different key stops the connection; there is no option to skip the check.">Host key</HintLabel> : <FieldLabel>Host key</FieldLabel>}
               {draft.hostKey ? (
                 <div className="flex items-center gap-inline-md">
                   <Code className="min-w-0 break-all">
@@ -226,20 +231,21 @@ export function HostEditor({ open, onOpenChange, client, host, sharedByDefault =
               ) : null}
               <FieldDescription>
                 {draft.hostKey
-                  ? "Checked every time anything connects to this host. A different key stops the connection; there is no option to skip the check. Forgetting or replacing a trusted key removes the stored secrets."
-                  : "Not trusted yet: Test or the first connection shows its fingerprint."}
+                  ? "Forgetting or replacing it removes the stored secrets."
+                  : "Not trusted yet: Test shows its fingerprint."}
               </FieldDescription>
             </Field>
             {!host ? (
               <Field orientation="horizontal">
                 <Checkbox checked={draft.shared} onCheckedChange={(v) => set({ shared: v === true })} />
-                <FieldLabel>Shared: for shared Docker profiles (needs profiles.manage); a personal host serves only your own profiles</FieldLabel>
+                <FieldLabel>Shared: for shared Docker profiles</FieldLabel>
+                <InfoHint label="About shared hosts">Needs profiles.manage. A personal host serves only your own profiles.</InfoHint>
               </Field>
             ) : null}
             {host && host.usedBy.length > 0 ? (
               <Field>
                 <FieldLabel>Used by</FieldLabel>
-                <FieldDescription>A change applies to all of these at their next connect.</FieldDescription>
+                <FieldDescription>A change applies to them at their next connect.</FieldDescription>
                 <ul className="flex flex-col gap-stack-xs">
                   {host.usedBy.map((u) => (
                     <li key={u.id} className="flex items-center gap-inline-sm text-body-1">

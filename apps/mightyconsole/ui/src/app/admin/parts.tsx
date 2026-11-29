@@ -97,7 +97,7 @@ export function WhereField({ profiles, value, onChange }: { profiles: readonly P
         <Field>
           <FieldLabel>Namespaces (optional)</FieldLabel>
           <Input value={value.namespace} onValueChange={(namespace) => onChange({ ...value, namespace })} className="font-mono" placeholder="orders-*" autoComplete="off" spellCheck={false} />
-          <FieldDescription>A name, or a prefix ending in *. Leave empty for the whole profile.</FieldDescription>
+          <FieldDescription>A name, or a prefix ending in *; empty for all.</FieldDescription>
         </Field>
       ) : null}
     </fieldset>

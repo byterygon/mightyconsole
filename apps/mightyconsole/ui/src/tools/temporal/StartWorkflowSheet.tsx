@@ -255,7 +255,7 @@ export function StartWorkflowSheet({ open, onOpenChange, client, connId, profile
                   <Required />
                 </FieldLabel>
                 <SuggestInput value={d.workflowType} onValueChange={(workflowType) => set({ workflowType })} items={suggestions?.types ?? []} />
-                <FieldDescription>Suggested from types seen in this namespace; any name is accepted.</FieldDescription>
+                <FieldDescription>Suggested from this namespace; any name works.</FieldDescription>
                 {missing(d.workflowType) ? <FieldError match>Name the workflow type.</FieldError> : null}
               </Field>
               <Field invalid={missing(d.taskQueue)}>

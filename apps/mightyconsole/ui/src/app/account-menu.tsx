@@ -18,6 +18,7 @@ import type { Me, SessionRow } from "@/gen/api";
 import { Globe, History, Person, Shield, SignOut, Settings as SettingsIcon } from "@/lib/icons";
 import type { MightyClient } from "./client";
 import { clock, initialsOf, methodText, nameOf, scopeText, viaText } from "./session";
+import { InfoHint } from "@/components/ui/info-hint";
 
 export interface AccountMenuProps {
   me: Me;
@@ -166,7 +167,10 @@ export function SessionsDialog({ open, onOpenChange, client, currentId, onLoaded
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Your sessions</DialogTitle>
-          <DialogDescription>Each place you are signed in. Signing one out ends it at once: its live views stop and its tabs show the sign-in.</DialogDescription>
+          <DialogDescription>
+            Each place you are signed in; signing one out ends it at once.{" "}
+            <InfoHint label="About signing a session out">Its live views stop and its tabs show the sign-in.</InfoHint>
+          </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">
           {error ? (
@@ -219,7 +223,10 @@ export function SessionsDialog({ open, onOpenChange, client, currentId, onLoaded
               </TableBody>
             </Table>
           ) : null}
-          <p className="text-caption-1 text-fg-muted">A session ends after the server's idle limit without activity, at its time limit, and when the server restarts.</p>
+          <p className="text-caption-1 text-fg-muted">
+            Sessions end on their own.{" "}
+            <InfoHint label="About when sessions end">A session ends after the server's idle limit without activity, at its time limit, and when the server restarts.</InfoHint>
+          </p>
         </DialogBody>
         <DialogFooter>
           <Button appearance="danger" disabled={others.length === 0} loading={busy === "others"} onClick={() => void revoke(others.map((r) => r.id), "others")}>

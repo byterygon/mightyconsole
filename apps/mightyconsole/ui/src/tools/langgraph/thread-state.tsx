@@ -26,6 +26,8 @@ import { CutValue, cutOf, loadCut } from "./cut-value";
 import { DiffView } from "./diff-view";
 import { appendKeys, stepNodes, stepOf, updatePreview } from "./state-diff";
 import { JsonField, parseJson, partialSchema, preview, shortId, useLoad } from "./shared";
+import { HintLabel } from "@/app/form-parts";
+import { InfoHint } from "@/components/ui/info-hint";
 
 interface PanelProps extends TabProps {
   threadId: string;
@@ -351,7 +353,7 @@ export function EditStateSheet({ at, onClose, threadId, connId, client, note, ch
           {error ? <ErrorState error={error} onRetry={() => setError(null)} /> : null}
           <div className="grid grid-cols-2 gap-inline-lg">
             <Field>
-              <FieldLabel>As node</FieldLabel>
+              <HintLabel hint="The graph continues from what follows that node.">As node</HintLabel>
               <Select aria-label="As node" value={asNode} onValueChange={(v) => setAsNode((v as string | null) ?? null)} items={nodeItems} placeholder="The graph decides">
                 {nodes.map((n) => (
                   <SelectItem key={n} value={n}>
@@ -359,7 +361,7 @@ export function EditStateSheet({ at, onClose, threadId, connId, client, note, ch
                   </SelectItem>
                 ))}
               </Select>
-              <FieldDescription>The update counts as written by this node; the graph continues from what follows it.</FieldDescription>
+              <FieldDescription>The update counts as written by this node.</FieldDescription>
             </Field>
             <Field>
               <FieldLabel>Checkpoint</FieldLabel>
@@ -373,7 +375,7 @@ export function EditStateSheet({ at, onClose, threadId, connId, client, note, ch
               <FieldDescription>An older one forks a new branch.</FieldDescription>
             </Field>
           </div>
-          <JsonField label="Values to write" value={text} onChange={setText} rows={7} schema={partialSchema(stateSchema)} schemaLabel="the state schema" onSubmit={() => void submit(false)} description="Completion and validation from the assistant's state schema; reducers apply as the graph defines them (messages are appended, not replaced)." />
+          <JsonField label="Values to write" value={text} onChange={setText} rows={7} schema={partialSchema(stateSchema)} schemaLabel="the state schema" onSubmit={() => void submit(false)} description="Checked against the state schema; messages are appended." />
           {parsed.ok && parsed.value !== undefined && !valid ? <p className="text-body-1 text-danger-fg">The values to write are a JSON object: {"{ \"key\": value }"}.</p> : null}
           <section aria-label="What changes" className="flex flex-col gap-stack-sm border-t border-border-subtle pt-stack-md">
             <button type="button" aria-expanded={showChanges} onClick={() => setShowChanges((s) => !s)} className="flex items-center gap-inline-sm text-start text-body-1-strong text-fg">
@@ -397,7 +399,10 @@ export function EditStateSheet({ at, onClose, threadId, connId, client, note, ch
               ) : (
                 <>
                   <DiffView label="The change" lines={changes.lines} />
-                  <p className="text-caption-1 text-fg-muted">The preview appends to {[...appended].join(", ")} and replaces the other keys; a graph with other reducers may write differently.</p>
+                  <p className="text-caption-1 text-fg-muted">
+                    The preview appends to {[...appended].join(", ")} and replaces the other keys.{" "}
+                    <InfoHint label="About the preview">A graph with other reducers may write differently.</InfoHint>
+                  </p>
                 </>
               )
             ) : null}
