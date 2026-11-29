@@ -63,19 +63,45 @@ async fn a_session_leaves_the_calls_the_spec_lists_and_never_a_value() {
     let names: Vec<&str> = seen.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names.first(), Some(&"server.start"));
     assert_eq!(names.last(), Some(&"server.stop"));
-    let calls: Vec<(&str, &Outcome)> = seen
+    // Each recorded call has its admission, then its completion, under one correlation id. Only
+    // the admission is written before the call runs (DOC-25 §3.5.2); the completion is written
+    // once the answer frame is sent (Ambidex §8, Open question 26 item 11), so the next call's
+    // admission may come before it: the test compares each call's own pair, not the interleaving.
+    let calls: Vec<(usize, &AuditRecord)> = records
         .iter()
-        .filter(|(n, _)| n.starts_with("echo."))
-        .map(|(n, o)| (n.as_str(), o))
+        .enumerate()
+        .filter(|(_, r)| r.entry.action.name.starts_with("echo."))
         .collect();
+    let mut recorded: Vec<&str> = Vec::new();
+    for (i, started) in calls
+        .iter()
+        .filter(|(_, r)| r.entry.outcome == Outcome::Started)
+    {
+        let name = started.entry.action.name.as_str();
+        let done: Vec<usize> = calls
+            .iter()
+            .filter(|(_, r)| {
+                r.entry.correlation_id == started.entry.correlation_id
+                    && r.entry.outcome != Outcome::Started
+            })
+            .map(|(j, _)| *j)
+            .collect();
+        assert_eq!(done.len(), 1, "{name} has one completion");
+        assert!(done[0] > *i, "{name}: Started before its completion");
+        assert_eq!(records[done[0]].entry.outcome, Outcome::Success, "{name}");
+        assert_eq!(records[done[0]].entry.action.name, name);
+        recorded.push(name);
+    }
     assert_eq!(
-        calls,
-        [
-            ("echo.connect", &Outcome::Started),
-            ("echo.connect", &Outcome::Success),
-            ("echo.messages.produce", &Outcome::Started),
-            ("echo.messages.produce", &Outcome::Success),
-        ]
+        calls.len(),
+        2 * recorded.len(),
+        "every entry belongs to a pair"
+    );
+    // Admissions are written in the order the calls arrive: produce was sent after connect answered.
+    assert_eq!(
+        recorded,
+        ["echo.connect", "echo.messages.produce"],
+        "only the sensitive read and the Write are recorded, not echo.ping"
     );
     assert!(
         !names.contains(&"app.info"),
