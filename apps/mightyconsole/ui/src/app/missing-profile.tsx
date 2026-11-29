@@ -3,6 +3,7 @@
 // profile with that name, import profiles, or open the place with another profile of the tool.
 // Nothing connects until the person chooses.
 import type { ReactNode } from "react";
+import { Gated, type Refusal } from "@/app/access-ui";
 import { Button } from "@/components/ui/button";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -20,12 +21,15 @@ export interface MissingProfilePageProps {
   others: readonly { id: string; name: string }[];
   onCreate: () => void;
   onImport: () => void;
+  /** Why the person cannot create or import a profile (TSK-173): the buttons stay, off, and say why. */
+  createRefusal?: Refusal | null;
+  importRefusal?: Refusal | null;
   onOpenWith: (profileId: string) => void;
   /** The navigation row above the page. */
   nav: ReactNode;
 }
 
-export function MissingProfilePage({ toolLabel, profileName, where, others, onCreate, onImport, onOpenWith, nav }: MissingProfilePageProps) {
+export function MissingProfilePage({ toolLabel, profileName, where, others, onCreate, onImport, createRefusal = null, importRefusal = null, onOpenWith, nav }: MissingProfilePageProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {nav}
@@ -40,12 +44,16 @@ export function MissingProfilePage({ toolLabel, profileName, where, others, onCr
           Profiles live in each browser, so a link opens only where a profile with that name exists. Nothing was sent anywhere. Create the profile, or import the colleague's export, and the link opens where it points.
         </EmptyStateDescription>
         <EmptyStateActions>
-          <Button appearance="primary" onClick={onCreate}>
-            <Icon icon={Add} /> Create profile {profileName}
-          </Button>
-          <Button appearance="secondary" onClick={onImport}>
-            <Icon icon={ArrowImport} /> Import profiles…
-          </Button>
+          <Gated refusal={createRefusal}>
+            <Button appearance="primary" onClick={onCreate}>
+              <Icon icon={Add} /> Create profile {profileName}
+            </Button>
+          </Gated>
+          <Gated refusal={importRefusal}>
+            <Button appearance="secondary" onClick={onImport}>
+              <Icon icon={ArrowImport} /> Import profiles…
+            </Button>
+          </Gated>
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button appearance="subtle" disabled={others.length === 0} />}>Open with another profile…</DropdownMenuTrigger>
             <DropdownMenuContent aria-label={`${toolLabel} profiles`}>

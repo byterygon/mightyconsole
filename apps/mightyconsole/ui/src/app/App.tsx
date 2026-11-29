@@ -29,7 +29,7 @@ import type { ProfileRecord } from "@/profiles/record";
 import { applyImport, exportFile, exportFileName, type ImportPlan, planImport, remapHop } from "@/profiles/transfer";
 import { TOOLS, toolById, toolCategory, toolIcon } from "@/tools/registry";
 import type { DescribedError, LiveState, ResourceNode, TabActionHandlers, TabPlace, TabProps, TabRecord, ToolModule } from "@/tools/types";
-import { AccessPage, AccessProvider, type AccessValue, DeniedTab, Gated } from "./access-ui";
+import { AccessPage, AccessProvider, type AccessValue, DeniedTab, Gated, deniedItem, refusalToast } from "./access-ui";
 import { type Refusal, headline, holdsAnywhere, refusalBefore, toolOpen, toolPerm } from "./access";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AccountMenu, SessionsDialog } from "./account-menu";
@@ -866,6 +866,17 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
 
   const exportIds = (ids: string[] | null) => dispatch({ type: "dialog", dialog: { kind: "export", ids } });
 
+  // Whether the person may create any profile (TSK-173): their own needs profiles.personal, a shared
+  // one profiles.manage. Without either, every Add connection and Import is off and says why; the
+  // server refuses the call anyway (profiles.create carries profiles.personal).
+  const createRefusal = (what: string): Refusal | null =>
+    session.me && !holdsAnywhere(session.me, "profiles.personal") && !holdsAnywhere(session.me, "profiles.manage")
+      ? refusalBefore(session.me, "profiles.personal", what)
+      : null;
+  const addRefusal = createRefusal("Adding a connection");
+  const importRefusal = createRefusal("Importing profiles");
+  const duplicateRefusal = createRefusal("Duplicating a profile");
+
   const perform = (id: ActionId) => {
     const handlers = state.activeTab ? tabActions.current.get(state.activeTab)?.() : undefined;
     switch (id) {
@@ -892,13 +903,16 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         requestAnimationFrame(() => (document.getElementById(FIND_TOOL_ID) ?? document.querySelector<HTMLElement>("[data-pane='rail'] [data-nav-item][tabindex='0']"))?.focus());
         break;
       case "addConnection":
-        dispatch({ type: "dialog", dialog: { kind: "profile", tool: tool.id } });
+        // The shortcut of a person who cannot create a profile says why, as the off buttons do.
+        if (addRefusal) toast.add(refusalToast(addRefusal, session.me, null));
+        else dispatch({ type: "dialog", dialog: { kind: "profile", tool: tool.id } });
         break;
       case "exportProfiles":
         exportIds(null);
         break;
       case "importProfiles":
-        dispatch({ type: "dialog", dialog: { kind: "import" } });
+        if (importRefusal) toast.add(refusalToast(importRefusal, session.me, null));
+        else dispatch({ type: "dialog", dialog: { kind: "import" } });
         break;
       case "moveProfiles":
         dispatch({ type: "dialog", dialog: { kind: "moveProfiles" } });
@@ -1033,7 +1047,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
           (toolIndex >= 0 && !nav[toolIndex]) ||
           ((a.group === "Live views" || a.id === "primary" || a.id === "closeTab") && !state.activeTab) ||
           ((a.id === "back" || a.id === "forward") && !(activeTab && canGo(activeTab, a.id === "back" ? -1 : 1))) ||
-          (a.id === "parent" && !(activeTab && navOf(activeTab, profileById(activeTab.profileId))?.crumbs.slice(0, -1).some((c) => c.open))),
+          (a.id === "parent" && !(activeTab && navOf(activeTab, profileById(activeTab.profileId))?.crumbs.slice(0, -1).some((c) => c.open))) ||
+          (a.id === "addConnection" && addRefusal !== null) ||
+          (a.id === "importProfiles" && importRefusal !== null),
         onSelect: () => perform(a.id),
       };
       if (a.group === "App") app.push(item);
@@ -1050,7 +1066,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         for (const ta of t.actions) actions.push({ id: `action:${p.id}:${ta.id}`, label: `${ta.label} (${p.name})`, ...(ta.keywords ? { keywords: ta.keywords } : {}), onSelect: () => void ta.run({ client, profile: p, connId: conn.connId!, openTab: (open) => openResource(p.id, { id: "", label: open.title, open }) }) });
       }
     }
-    for (const t of tools) connections.push({ id: `add:${t.id}`, label: `Add ${t.label} connection`, onSelect: () => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.id } }) });
+    for (const t of tools) connections.push({ id: `add:${t.id}`, label: `Add ${t.label} connection`, disabled: addRefusal !== null, onSelect: () => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.id } }) });
     if (signedIn) {
       if (session.me && holdsAnywhere(session.me, "admin.users.read")) app.push({ id: "account:admin", label: "Users and roles", keywords: ["administration", "people", "roles", "groups"], onSelect: () => setAdminOpen(true) });
       if (session.me && holdsAnywhere(session.me, "audit.read")) app.push({ id: "account:audit", label: "Audit log", keywords: ["audit", "who did what", "history", "security"], onSelect: () => setAuditOpen(true) });
@@ -1064,7 +1080,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       { label: "App", items: app },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tools, nav, profiles, state.conns, state.tabs, state.activeTab, client, navCollapsed, width, signedIn]);
+  }, [tools, nav, profiles, state.conns, state.tabs, state.activeTab, client, navCollapsed, width, signedIn, addRefusal !== null, importRefusal !== null]);
 
   // --- Dialog helpers ---------------------------------------------------------------------------
 
@@ -1209,6 +1225,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         others={profiles.filter((p) => p.tool === link.tool)}
         onCreate={() => dispatch({ type: "dialog", dialog: { kind: "profile", tool: link.tool, name: link.profileName } })}
         onImport={() => perform("importProfiles")}
+        createRefusal={addRefusal}
+        importRefusal={importRefusal}
         onOpenWith={openLinkWith}
         nav={
           <NavRow
@@ -1377,15 +1395,25 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                     ) : null}
                   </span>
                   <span className="flex items-center gap-inline-md">
-                    <Tooltip>
-                      <TooltipTrigger render={<IconButton aria-label="Import profiles" onClick={() => perform("importProfiles")} />}>
-                        <Icon icon={ArrowImport} />
-                      </TooltipTrigger>
-                      <TooltipContent>Import profiles</TooltipContent>
-                    </Tooltip>
-                    {toolRefusal ? (
-                      // A locked tool (TSK-172): the button stays, off, and says why.
-                      <Gated refusal={toolRefusal}>
+                    {importRefusal ? (
+                      // No profile may be created (TSK-173): the button stays, off, and says why.
+                      <Gated refusal={importRefusal}>
+                        <IconButton aria-label="Import profiles">
+                          <Icon icon={ArrowImport} />
+                        </IconButton>
+                      </Gated>
+                    ) : (
+                      <Tooltip>
+                        <TooltipTrigger render={<IconButton aria-label="Import profiles" onClick={() => perform("importProfiles")} />}>
+                          <Icon icon={ArrowImport} />
+                        </TooltipTrigger>
+                        <TooltipContent>Import profiles</TooltipContent>
+                      </Tooltip>
+                    )}
+                    {toolRefusal || addRefusal ? (
+                      // A locked tool (TSK-172), or no profile may be created (TSK-173): the button
+                      // stays, off, and says why.
+                      <Gated refusal={toolRefusal ?? addRefusal}>
                         <IconButton aria-label="Add connection">
                           <Icon icon={Add} />
                         </IconButton>
@@ -1419,6 +1447,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                     onOpenResource={openResource}
                     onAdd={() => perform("addConnection")}
                     onImport={() => perform("importProfiles")}
+                    addRefusal={addRefusal}
+                    importRefusal={importRefusal}
+                    duplicateRefusal={duplicateRefusal}
                     onEdit={(id) => dispatch({ type: "dialog", dialog: { kind: "profile", tool: tool.id, editId: id } })}
                     onDuplicate={(id) => dispatch({ type: "dialog", dialog: { kind: "profile", tool: tool.id, duplicateOf: id } })}
                     onExport={(id) => exportIds([id])}
@@ -1457,15 +1488,20 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                       <EmptyStateIcon className="size-auto bg-accent-subtle p-inset-md text-accent-subtle-fg [&_svg]:size-inset-xl!">
                         <Icon icon={toolIcon(tool)} />
                       </EmptyStateIcon>
-                      <EmptyStateTitle className="text-subtitle-1">{profiles.some((p) => p.tool === tool.id) ? "No tabs open" : `Add a ${tool.label} connection`}</EmptyStateTitle>
+                      <EmptyStateTitle className="text-subtitle-1">
+                        {profiles.some((p) => p.tool === tool.id) ? "No tabs open" : addRefusal ? `No ${tool.label} connections yet` : `Add a ${tool.label} connection`}
+                      </EmptyStateTitle>
                       <EmptyStateDescription>Connect a profile on the left, then open what you need from its tree or the command palette.</EmptyStateDescription>
                       <EmptyStateActions>
-                        <Button appearance="primary" onClick={() => perform("addConnection")}>
-                          <Icon icon={Add} /> Add connection
-                        </Button>
+                        {/* No profile may be created (TSK-173): the button stays, off, and says why. */}
+                        <Gated refusal={addRefusal}>
+                          <Button appearance="primary" onClick={() => perform("addConnection")}>
+                            <Icon icon={Add} /> Add connection
+                          </Button>
+                        </Gated>
                       </EmptyStateActions>
                       <dl className="mt-stack-md flex flex-col gap-stack-sm text-start">
-                        {(["palette", "addConnection", "settings", "shortcuts"] as const).map((id) => (
+                        {(addRefusal ? (["palette", "settings", "shortcuts"] as const) : (["palette", "addConnection", "settings", "shortcuts"] as const)).map((id) => (
                           <div key={id} className="flex items-center gap-inline-lg">
                             <dt className="flex w-panel-xs justify-end">
                               <Kbd>{bindingOf(id)}</Kbd>
@@ -1629,6 +1665,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         storageUsed={() => storage.estimate()}
         onExportAll={() => exportIds(null)}
         onImport={() => perform("importProfiles")}
+        importRefusal={importRefusal}
         client={client}
         profiles={profiles}
         onOpenProfile={(id, tool) => dispatch({ type: "dialog", dialog: { kind: "profile", tool, editId: id } })}

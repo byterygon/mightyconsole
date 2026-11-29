@@ -269,7 +269,8 @@ beforeEach(() => {
 describe("the shell for a person with narrow roles", () => {
   test("a tool no role covers stays in the navigation, locked, with its reason; picking it shows the access page", async () => {
     const fake = createFakeServices();
-    fake.server.me = { ...ME, permissions: ME.permissions };
+    // profiles.manage creates shared profiles (so Add connection is on where a tool is open) but opens no tool.
+    fake.server.me = { ...ME, permissions: [...ME.permissions, grant("profiles.manage", "everywhere")] };
     await mount(fake);
     const docker = navItem("docker")!;
     expect(docker.getAttribute("data-locked")).toBe("docker.read");
@@ -303,6 +304,53 @@ describe("the shell for a person with narrow roles", () => {
     fake.server.me = { ...ME, permissions: [...ME.permissions, grant("profiles.personal", "everywhere")] };
     await mount(fake);
     expect(document.querySelectorAll("[data-locked]").length).toBe(0);
+  });
+
+  test("a person who can create no profile sees every Add connection and Import off, with the reason (TSK-173)", async () => {
+    const fake = createFakeServices();
+    // Neither profiles.personal nor profiles.manage: echo.read alone opens Echo, nothing creates a profile.
+    fake.server.me = ME;
+    await mount(fake);
+    await click(navItem("echo"));
+    await waitFor(() => document.querySelector('[data-pane="sidebar"] button[aria-label="Add connection"]') !== null, "the sidebar");
+    const sidebar = document.querySelector('[data-pane="sidebar"]')!;
+    const workspace = document.querySelector('[data-pane="tab"]')!;
+    const denied = (root: Element, label: string) =>
+      [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label).map((b) => b.getAttribute("data-denied"));
+    // The sidebar's two buttons, the connection list's empty state and the workspace's: shown, off, each saying why.
+    expect(denied(sidebar, "Add connection")).toEqual(["profiles.personal", "profiles.personal"]);
+    expect(denied(sidebar, "Import profiles")).toEqual(["profiles.personal", "profiles.personal"]);
+    expect(denied(workspace, "Add connection")).toEqual(["profiles.personal"]);
+    const add = sidebar.querySelector<HTMLButtonElement>('button[aria-label="Add connection"]')!;
+    expect(document.getElementById(add.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Adding a connection needs profiles.personal");
+    // Nothing invites them to add one: the workspace names no Add, and its key list leaves the binding out.
+    expect(workspace.textContent).toContain("No Echo connections yet");
+    expect(workspace.textContent).not.toContain("Add a Echo connection");
+    expect([...workspace.querySelectorAll("dd")].map((d) => d.textContent)).not.toContain("Add connection");
+    expect(await axeViolations()).toEqual([]);
+    // The shortcut says why instead of opening the sheet.
+    await key("n", { ctrlKey: true, altKey: true }, document.body);
+    await waitFor(() => byText("Refused: Adding a connection needs profiles.personal") !== null, "the refusal toast");
+    expect(document.querySelector("[role=dialog] input")).toBeNull();
+    // The command palette shows the commands, off.
+    await key("k", { ctrlKey: true }, document.body);
+    await waitFor(() => byRole("option", /Add Echo connection/) !== null, "the palette");
+    expect(byRole("option", /Add Echo connection/)!.getAttribute("aria-disabled")).toBe("true");
+    expect(byRole("option", /^Import profiles/)!.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test("profiles.personal or profiles.manage alone keeps Add connection and Import on (TSK-173)", async () => {
+    for (const perm of ["profiles.personal", "profiles.manage"]) {
+      const fake = createFakeServices();
+      fake.server.me = { ...ME, permissions: [...ME.permissions, grant(perm, "everywhere")] };
+      await mount(fake);
+      await click(navItem("echo"));
+      await waitFor(() => document.querySelector('[data-pane="sidebar"] button[aria-label="Add connection"]') !== null, "the sidebar");
+      expect(document.querySelectorAll("[data-denied]").length).toBe(0);
+      await key("n", { ctrlKey: true, altKey: true }, document.body);
+      await waitFor(() => document.querySelector("[role=dialog] input") !== null, `the Add sheet with ${perm}`);
+      cleanup();
+    }
   });
 
   test("My access lists the roles and where they hold, and the permissions with where", async () => {

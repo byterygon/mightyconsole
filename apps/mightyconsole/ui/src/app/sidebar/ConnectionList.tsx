@@ -5,6 +5,7 @@
 // query's Rename and Delete, TSK-95) and the "No profile" state.
 import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ServicesContext } from "@/app/client";
+import { Gated, type Refusal, deniedItem } from "@/app/access-ui";
 import { pane } from "@/app/sharing";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -102,6 +103,10 @@ export interface ConnectionListProps {
   onOpenResource: (profileId: string, node: ResourceNode, options?: { preview?: boolean }) => void;
   onAdd: () => void;
   onImport: () => void;
+  /** Why the person cannot create a profile (TSK-173): Add connection, Import and Duplicate stay, off, and say why. */
+  addRefusal?: Refusal | null;
+  importRefusal?: Refusal | null;
+  duplicateRefusal?: Refusal | null;
   onEdit: (profileId: string) => void;
   onDuplicate: (profileId: string) => void;
   onExport: (profileId: string) => void;
@@ -315,17 +320,27 @@ export function ConnectionList(props: ConnectionListProps) {
         <EmptyStateDescription className="text-caption-1">Connections are kept on the server; your own are only yours. {tool.description}</EmptyStateDescription>
         <EmptyStateActions>
           {/* No key hint drawn by the button (DOC-21 §3.4): the binding is in its tooltip and the palette. */}
-          <Tooltip>
-            <TooltipTrigger render={<Button appearance="primary" onClick={props.onAdd} aria-keyshortcuts={ariaBindingOf("addConnection")} />}>
-              <Icon icon={Add} /> Add connection
-            </TooltipTrigger>
-            <TooltipContent>
-              Add a {tool.label} connection <TooltipShortcut>{bindingOf("addConnection")}</TooltipShortcut>
-            </TooltipContent>
-          </Tooltip>
-          <Button appearance="secondary" onClick={props.onImport}>
-            <Icon icon={ArrowImport} /> Import profiles
-          </Button>
+          {props.addRefusal ? (
+            <Gated refusal={props.addRefusal}>
+              <Button appearance="primary">
+                <Icon icon={Add} /> Add connection
+              </Button>
+            </Gated>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger render={<Button appearance="primary" onClick={props.onAdd} aria-keyshortcuts={ariaBindingOf("addConnection")} />}>
+                <Icon icon={Add} /> Add connection
+              </TooltipTrigger>
+              <TooltipContent>
+                Add a {tool.label} connection <TooltipShortcut>{bindingOf("addConnection")}</TooltipShortcut>
+              </TooltipContent>
+            </Tooltip>
+          )}
+          <Gated refusal={props.importRefusal ?? null}>
+            <Button appearance="secondary" onClick={props.onImport}>
+              <Icon icon={ArrowImport} /> Import profiles
+            </Button>
+          </Gated>
         </EmptyStateActions>
       </EmptyState>
     );
@@ -383,7 +398,7 @@ export function ConnectionList(props: ConnectionListProps) {
           <ContextMenuItem disabled={!profile} onClick={() => profile && props.onEdit(profile.id)}>
             Edit
           </ContextMenuItem>
-          <ContextMenuItem disabled={!profile} onClick={() => profile && props.onDuplicate(profile.id)}>
+          <ContextMenuItem disabled={!profile} onClick={() => profile && props.onDuplicate(profile.id)} {...deniedItem(props.duplicateRefusal ?? null)}>
             Duplicate
           </ContextMenuItem>
           <ContextMenuItem disabled={!profile} onClick={() => profile && props.onExport(profile.id)}>

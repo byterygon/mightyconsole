@@ -268,27 +268,30 @@ function whereOf(details: DeniedDetails, profileName: AccessValue["profileName"]
   return { place, profile: name, ...(below ? { below } : {}) };
 }
 
+/**
+ * The toast of a refusal: its headline, why, who can grant it, and Copy access request. For a
+ * caller above the `AccessProvider` (the shell's own shortcuts); others use `useRefusalToast`.
+ */
+export function refusalToast(refusal: Refusal, me: Me | null, admins: readonly string[] | null) {
+  return {
+    title: `Refused: ${headline(refusal)}`,
+    description: `${becauseText(refusal)} ${grantersText(admins)}`,
+    type: "danger",
+    timeout: 0,
+    actionProps: {
+      children: "Copy access request",
+      onClick: () => {
+        if (me !== null) void copy(requestOf(me, refusal));
+      },
+    },
+  } as const;
+}
+
 /** A toast for a refusal from a menu or a toolbar: the same words, the same two actions. */
 export function useRefusalToast(): (refusal: Refusal) => void {
   const toast = useToast();
   const { me, admins } = useAccess();
-  return useCallback(
-    (refusal) => {
-      toast.add({
-        title: `Refused: ${headline(refusal)}`,
-        description: `${becauseText(refusal)} ${grantersText(admins)}`,
-        type: "danger",
-        timeout: 0,
-        actionProps: {
-          children: "Copy access request",
-          onClick: () => {
-            if (me !== null) void copy(requestOf(me, refusal));
-          },
-        },
-      });
-    },
-    [toast, me, admins],
-  );
+  return useCallback((refusal) => void toast.add(refusalToast(refusal, me, admins)), [toast, me, admins]);
 }
 
 export type { Place, Refusal, Where };

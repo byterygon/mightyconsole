@@ -13,6 +13,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ArrowExport, ArrowImport, Delete, Filter, Flash, type IconDefinition, List, Server, Star, TextT, Window } from "@/lib/icons";
+import { Gated, type Refusal } from "../access-ui";
 import { PRESETS, PRESET_LABELS, type Preset } from "../presets";
 import type { MightyClient } from "../client";
 import { NetworkMap } from "../map/NetworkMap";
@@ -31,6 +32,8 @@ export interface SettingsDialogProps {
   storageUsed: () => Promise<number | null>;
   onExportAll: () => void;
   onImport: () => void;
+  /** Why the person cannot import profiles (TSK-173): Import… stays, off, and says why. */
+  importRefusal?: Refusal | null;
   onForgetEverything: () => Promise<void>;
   /** The server, for Settings → SSH hosts. */
   client?: MightyClient;
@@ -135,7 +138,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 </Button>
               </SettingRow>
               <SettingRow icon={ArrowImport} label="Import profiles" description="From a file another browser exported.">
-                <Button appearance="secondary" onClick={props.onImport}>Import…</Button>
+                <Gated refusal={props.importRefusal ?? null}>
+                  <Button appearance="secondary" onClick={props.onImport}>
+                    Import…
+                  </Button>
+                </Gated>
               </SettingRow>
             </TabsContent>
             {props.client ? (
