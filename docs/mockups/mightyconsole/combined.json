@@ -1,0 +1,39 @@
+{
+  "about": "The all-in-one page (artifact TMZSrZjua9pkoVGu4kpoog v21): the shell-and-tools page with the other mockups as sections 12 on, each in its own srcdoc iframe with its own controls.",
+  "host": "shell-and-tools",
+  "embeds": [
+    {
+      "id": "security",
+      "app": "security",
+      "label": "Security",
+      "eyebrow": "12 · Security (TSK-135)",
+      "heading": "People, roles, secrets and an audit log",
+      "lead": "The approved security mockup (TSK-135, follows DOC-25): sign-in and its failures, the account menu and sessions, refusals, the destroy confirmation, Users and roles, the audit log, write-only secrets, and personal and shared profiles. Embedded as it was approved, with its own theme, density and frame controls and its own questions (its section 9)."
+    },
+    {
+      "id": "tab-groups",
+      "app": "tabs",
+      "label": "Tab groups",
+      "eyebrow": "13 · Tab groups (TSK-111)",
+      "heading": "Tabs grouped by tool, preview tabs, and a tree that follows the tab",
+      "lead": "The tab groups mockup (TSK-111, DOC-21 §3.2.1, Open question 64). Its frames are live: click tabs and chips, click and double-click tree nodes, right-click a tab, drag. Embedded as it was, with its own controls and choices (its section 6)."
+    },
+    {
+      "id": "groups",
+      "app": "groups",
+      "label": "Groups",
+      "eyebrow": "14 · Groups (TSK-168)",
+      "heading": "Groups: team spaces with their own connections",
+      "lead": "The groups mockup (TSK-168, DOC-27): group admins, the group's own connections, members and roles, moving connections between owners. Embedded as it was, with its own theme and density controls and its own Decisions list."
+    }
+  ],
+  "title": {
+    "from": "<title>Mightyconsole Navigation Mockup</title>",
+    "to": "<title>Mightyconsole mockups</title>"
+  },
+  "eyebrow": {
+    "from": "from TSK-91 · connection routes added by TSK-114 · decisions in Choices</p>",
+    "to": "from TSK-91 · connection routes added by TSK-114 · decisions in Choices · security (TSK-135), tab groups (TSK-111) and groups (TSK-168) in sections 12 to 14</p>"
+  },
+  "sha256": "0ab5294537bf835fc9741a6ee76a682a82b27428404f03a4cf4ff028d9e6edfb"
+}

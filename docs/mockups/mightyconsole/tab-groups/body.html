@@ -1,0 +1,106 @@
+
+<div class="sheet">
+  <header class="intro">
+    <p class="eyebrow">TSK-111 · DOC-21 §3.2 · for Uy Son's approval</p>
+    <h1>Tabs grouped by tool, preview tabs, and a tree that follows the tab</h1>
+    <p class="lead">Ten tabs of four tools, drawn with the real Aurora tokens, Fluent icons and the tools' marks. Every frame is live: click tabs and chips, click and double-click tree nodes, right-click a tab, drag a tab inside its group or a chip between groups. The frames differ only in where they start. The choices at the end each have a default; nothing in the UI is built before you approve them.</p>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame appearance">
+    <div class="ctl"><span id="lbl-theme">Frames</span><div class="seg" role="group" aria-labelledby="lbl-theme" data-ctl="theme"><button type="button" data-v="viewer" aria-pressed="true">Your theme</button><button type="button" data-v="light" aria-pressed="false">Light</button><button type="button" data-v="dark" aria-pressed="false">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-den">Density</span><div class="seg" role="group" aria-labelledby="lbl-den" data-ctl="density"><button type="button" data-v="comfortable" aria-pressed="true">Comfortable</button><button type="button" data-v="compact" aria-pressed="false">Compact</button></div></div>
+    <nav class="toc" aria-label="Sections"><a href="#f-today">Today</a><a href="#f-grouped">Grouped</a><a href="#f-collapsed">Collapsed</a><a href="#f-preview">Preview</a><a href="#f-overflow">Overflow</a><a href="#f-follow">Tree follows</a><a href="#rules">Rules</a><a href="#choices">Choices</a></nav>
+  </div>
+
+  <section class="part" aria-labelledby="h-strip">
+    <div class="part-head"><h2 class="s" id="h-strip">1. The strip: one group per tool</h2>
+      <p class="lead">Today every tab sits in open order, so NATS and Temporal tabs interleave and ten tabs already need the overflow menu at 1440 px. Grouped, the focused tab's group is open behind its tool chip; every other tool folds into a chip with its mark and tab count. The tabs inside an open group drop their own mark, since the chip already says the tool.</p></div>
+
+    <figure class="screen" id="f-today"><div class="screen-head"><h3 class="s">Today: one flat list</h3><code>main at b8564bc</code><button class="reset" type="button" data-reset="today">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="today"></div></div>
+      <div class="notes"><div><h4>What is wrong</h4><ul><li>Tools interleave in open order: Subscribe (NATS), then a workflow (Temporal), then ORDERS (NATS).</li><li>Every resource opened from the tree adds a tab, so a few minutes of browsing gives a dozen.</li><li>Focusing a NATS tab leaves the tree on Temporal.</li></ul></div></div>
+    </figure>
+
+    <figure class="screen" id="f-grouped"><div class="screen-head"><h3 class="s">Grouped: NATS open, three tools folded</h3><code>10 tabs · 4 tools · no overflow</code><button class="reset" type="button" data-reset="grouped">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="grouped"></div></div>
+      <div class="notes">
+        <div><h4>Try</h4><ul><li>Click the Temporal chip: its group opens on the tab you used last there, NATS folds, and the tree switches to Temporal with that workflow selected.</li><li>Arrow keys move along the strip (chips and tabs are one row of stops); <kbd>Enter</kbd> on a chip opens it. <kbd>Alt+Shift+]</kbd> and <kbd>[</kbd> walk every tab, crossing groups.</li><li>Drag a tab inside its group, or a chip before another chip.</li></ul></div>
+        <div><h4>Drawn</h4><ul><li>Open group: a neutral track (<code>neutral-subtle-bg</code>) with the chip (mark, name, count) then its tabs; the selected tab keeps the accent underline.</li><li>Folded chip: mark and the count badge of TSK-110; a green dot when one of its tabs is live.</li><li>A tab's profile shows after its name (<span class="muted">· nats-prod</span>) only when two tabs of the group would read the same: see AUDIT in the overflow frame. The tooltip always names it.</li></ul></div>
+      </div>
+    </figure>
+
+    <figure class="screen" id="f-collapsed"><div class="screen-head"><h3 class="s">A folded group, hovered</h3><code>Temporal focused · NATS folded</code><button class="reset" type="button" data-reset="collapsed">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="collapsed"></div></div>
+      <div class="notes"><div><h4>Folded chip</h4><ul><li>Tooltip: the tool, its tabs and their states ("NATS · 4 tabs · 1 live").</li><li>Right-click: Open group, Close group (4 tabs), Move left, Move right. Closing asks first when a tab in it holds state (§3.2).</li><li>Its live tabs keep working in the background as TSK-107 says; folding changes nothing about them.</li></ul></div><div><h4>Accessible names</h4><ul><li>Chip: "NATS, 4 tabs, folded" (a tab whose activation opens its group). Open chip: a label, not a stop.</li><li>Each tab: "ORDERS, preview" for a preview tab; "Subscribe orders.&gt;, live" as today.</li></ul></div></div>
+    </figure>
+  </section>
+
+  <section class="part" aria-labelledby="h-preview">
+    <div class="part-head"><h2 class="s" id="h-preview">2. Fewer tabs: the preview tab</h2>
+      <p class="lead">A single click on a tree node opens the resource in the tool's preview tab, whose title is in italics. The next single click replaces it, in place. Anything you would lose turns it into a normal tab first, so a preview tab is never replaced while it holds something.</p></div>
+    <figure class="screen" id="f-preview"><div class="screen-head"><h3 class="s">ORDERS › billing in preview, its menu open</h3><code>single click on a consumer</code><button class="reset" type="button" data-reset="preview">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="preview"></div></div>
+      <div class="notes">
+        <div><h4>Try</h4><ul><li>Single-click PAYMENTS, then AUDIT, in the tree: one italic tab follows your clicks.</li><li>Double-click a node, <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>-click it, double-click the tab, or pick Keep open: the tab becomes normal (upright).</li><li>Press Pin filter or Live tail in the preview: it is kept open at once, and the toast says why.</li></ul></div>
+        <div><h4>Tab menu</h4><ul><li>Keep open (preview only), Close, Close others in group, Close tabs to the right, Close group, Copy link.</li><li><kbd>Shift+F10</kbd> or the context-menu key opens it from the keyboard.</li></ul></div>
+      </div>
+    </figure>
+    <div class="table-scroll"><table class="cmp"><caption class="eyebrow" style="text-align:start;padding:var(--by-space-3) var(--by-space-4) 0">What keeps a preview tab open (the state to lose)</caption><thead><tr><th scope="col">The tab has…</th><th scope="col">Examples</th><th scope="col">Read from</th></tr></thead><tbody>
+      <tr><td>A running stream it shows</td><td>NATS Subscribe or stream Live tail, KV Watch, Docker Logs follow or Stats, LangGraph run stream, Kafka/echo Messages live</td><td><code>onLive</code> status <code>live</code> or <code>paused</code> (paused still holds its buffer)</td></tr>
+      <tr><td>A followed workflow</td><td>Temporal workflow with Follow on</td><td>the same live state</td></tr>
+      <tr><td>Unsaved text or an open sheet with changes</td><td>Composer or Publish draft, a Create stream sheet, Edit state, a schedule's sheet</td><td><code>useSheetGuard</code> (the leave guard of §3.7) and a new <code>useKeep(reason)</code> for drafts outside a sheet</td></tr>
+      <tr><td>A pinned filter</td><td>FilterBar pin on Messages, a saved Temporal query edited</td><td><code>useKeep("filter")</code> in the FilterBar</td></tr>
+      <tr><td>A running exec terminal</td><td>Docker exec, any <code>term.*</code> session</td><td><code>useKeep("terminal")</code> while the session is open</td></tr>
+      <tr><td>A step taken inside it</td><td>a workflow clicked in a Workflows preview, a breadcrumb sibling</td><td><code>navigateTab</code> with push (choice e)</td></tr>
+    </tbody></table></div>
+  </section>
+
+  <section class="part" aria-labelledby="h-ovf">
+    <div class="part-head"><h2 class="s" id="h-ovf">3. When the open group does not fit</h2>
+      <p class="lead">Chips never hide. The open group's tabs that do not fit go into its overflow menu (TSK-90's TabList overflow, kept), the selected tab always shown. The menu lists the group's hidden tabs with their state.</p></div>
+    <figure class="screen" id="f-overflow"><div class="screen-head"><h3 class="s">Nine NATS tabs: five in the menu</h3><code>open group overflow</code><button class="reset" type="button" data-reset="overflow">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="overflow"></div></div>
+    </figure>
+  </section>
+
+  <section class="part" aria-labelledby="h-follow">
+    <div class="part-head"><h2 class="s" id="h-follow">4. The tree follows the focused tab</h2>
+      <p class="lead">Activating a tab, by click, keyboard, URL, Back and Forward, a link or the palette, selects its tool in the navigation, shows that tool's tree, expands the node's ancestors, selects it and scrolls it into view. Keyboard focus stays where it was.</p></div>
+    <figure class="screen" id="f-follow"><div class="screen-head"><h3 class="s">Before: a Temporal workflow is focused</h3><code>tree on Temporal · orders</code><button class="reset" type="button" data-reset="follow">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="follow"></div></div>
+    </figure>
+    <figure class="screen" id="f-follow2"><div class="screen-head"><h3 class="s">After: the ORDERS stream tab is clicked</h3><code>NATS selected · Streams open · ORDERS selected</code><button class="reset" type="button" data-reset="follow2">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="follow2"></div></div>
+      <div class="notes">
+        <div><h4>What moved (numbered in the frame)</h4><ul><li>1. The tab strip: NATS opened, Temporal folded.</li><li>2. The navigation: NATS selected.</li><li>3. The tree: nats-dev, Streams expanded; ORDERS selected and scrolled into view, with a brief outline.</li></ul></div>
+        <div><h4>By hand</h4><ul><li>Pick Docker in the navigation: the tree shows Docker and a note says the tree returns to the tab's tool on the next tab focus. The tabs do not move.</li><li>A node that is not loaded yet (streams still listing): its nearest ancestor is selected, then the node once it loads, if the tab is still focused and nothing else was picked.</li></ul></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="part" id="rules" aria-labelledby="h-rules">
+    <div class="part-head"><h2 class="s" id="h-rules">5. The rules, as DOC-21 §3.2.1 will state them</h2></div>
+    <div class="rules">
+      <div class="rule"><h3>Groups</h3><ul><li>A group per tool, in the order its first tab was opened; a new tool's group goes last. Chips reorder by drag (or Move left / Move right).</li><li>Tabs reorder inside their group only; a tab dropped on another group snaps back.</li><li>The focused tab's group is open, every other group is folded. Opening a folded chip focuses its last focused tab.</li><li>Closing the last tab of a group removes the group. Closing the focused tab focuses its right neighbour in the group, else its left, else the last focused tab of the next group.</li></ul></div>
+      <div class="rule"><h3>Preview tabs</h3><ul><li>At most one per tool. A tree single click, and the palette's Go to, open into it; it is replaced in place.</li><li>Kept open by: a double click on the node or the tab, <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>-click, Enter on the node, Keep open, or state to lose (table above).</li><li>Opening a resource that already has a tab focuses it (as today); a double click there also keeps it.</li><li>Links inside a page and the palette's actions open normal tabs, as today.</li></ul></div>
+      <div class="rule"><h3>Tree follows the tab</h3><ul><li><code>ToolModule.nodeOfTab(place, profile)</code>: the node's ids from the profile down, for every tab kind (required; <code>[]</code> means the profile node).</li><li>The tree's expanded nodes move to the store, per profile, saved with the workspace.</li><li>Reveal: tool, tree, ancestors, select, scroll (block nearest). Never focus. The sidebar stays closed if it is closed.</li><li>A tool picked by hand in the navigation holds until the next tab activation.</li></ul></div>
+      <div class="rule"><h3>Saved and migrated</h3><ul><li>The <code>tabs</code> document gains <code>version: 3</code>: <code>groups</code> (tool order), <code>lastActive</code> per tool, <code>preview</code> per tab.</li><li>Version 2 migrates without loss: groups in order of each tool's first tab, tabs kept in their order inside a group, nothing in preview.</li><li>A new <code>tree</code> document: expanded node ids per profile, pruned when a profile is deleted.</li></ul></div>
+    </div>
+  </section>
+
+  <section class="part" id="choices" aria-labelledby="h-choices">
+    <div class="part-head"><h2 class="s" id="h-choices">6. Choices for Uy Son (DOC-21 Open question 64)</h2><p class="lead">Each has a default; the code (batches 1 to 3) follows the defaults unless you pick otherwise.</p></div>
+    <ol class="qs" type="a">
+      <li><b>Group key.</b> <span class="def">Default: the tool</span><p>A group per tool + profile was the other option. Someone with nats-dev and nats-prod still wants their NATS tabs together, and two groups of one tool would show two identical marks. A tab's profile shows after its name only when two tabs of the group have the same name (AUDIT of nats-dev and of nats-prod, frame "Overflow"); the tooltip and the navigation row always name it.</p></li>
+      <li><b>Other groups fold, always.</b> <span class="def">Default: fold every group but the focused one</span><p>As the task asks. The alternative, folding only when the strip runs out of room, shows more at once but makes the strip move whenever width changes, and the chips stop being a stable place to click.</p></li>
+      <li><b>The open group's chip shows the tool's name.</b> <span class="def">Default: mark, name and count</span><p>Folded chips show the mark and count only (the tooltip names the tool). The name costs about 50 px and says which tool the unmarked tabs belong to.</p></li>
+      <li><b>One preview tab per tool.</b> <span class="def">Default: per tool (per group)</span><p>A single preview for the whole app would let a click in the NATS tree replace a Temporal preview; per tool matches the tree, which is per tool.</p></li>
+      <li><b>A step inside a preview tab keeps it.</b> <span class="def">Default: yes</span><p>Clicking a workflow inside a Workflows preview builds the tab's own Back history; replacing it on the next tree click would lose that history.</p></li>
+      <li><b>The palette's Go to opens a preview.</b> <span class="def">Default: yes</span><p>As VS Code's quick open. Actions that create something (Start workflow, Publish) open normal tabs.</p></li>
+      <li><b>Enter on a tree node.</b> <span class="def">Default: keeps it open</span><p>Arrow keys move the selection without opening (as today); <kbd>Enter</kbd> opens a normal tab, <kbd>Space</kbd> opens the preview. A keyboard user walking the tree then sees each node without collecting tabs.</p></li>
+      <li><b>A preview survives a reload.</b> <span class="def">Default: yes, still in italics</span><p>It is a tab like the others; only its replaceability is different.</p></li>
+      <li><b>Where the tree's expanded state lives.</b> <span class="def">Default: saved with the workspace, per profile</span><p>The task requires the store; saving it as well keeps a deep tree open across reloads. The filter text stays per session.</p></li>
+    </ol>
+  </section>
+</div>
+

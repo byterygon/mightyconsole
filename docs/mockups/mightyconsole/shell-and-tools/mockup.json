@@ -1,0 +1,48 @@
+{
+  "id": "shell-and-tools",
+  "title": "Mightyconsole: the shell and the tools' screens",
+  "tasks": [
+    "TSK-91",
+    "TSK-114"
+  ],
+  "specs": [
+    "DOC-21",
+    "DOC-23 §10"
+  ],
+  "status": "approved",
+  "approved": "2026-11-25",
+  "approvedVersion": "artifact TMZSrZjua9pkoVGu4kpoog v20",
+  "artifact": "https://claude.ai/artifact/TMZSrZjua9pkoVGu4kpoog",
+  "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact&app=<app>",
+  "fonts": "inline",
+  "source": "original page as published (claude.ai artifact export)",
+  "sha256": "26fccd59bf614b854e0e248ed668bae3a209e8da7cbb10a496be20b2603a34e5",
+  "parts": [
+    "head.html",
+    "fonts.css",
+    "tokens.snapshot.css",
+    "page.css",
+    "icons.svg.html",
+    "body.html",
+    "script/00-start.js",
+    "script/01-data.js",
+    "script/02-helpers.js",
+    "script/03-shell-parts.js",
+    "script/04-screens.js",
+    "script/05-temporal-namespaces-workers-activities-schedules.js",
+    "script/06-temporal-relations-between-workflows-schedule.js",
+    "script/07-temporal-codec-server-and-large.js",
+    "script/08-langgraph-assistants-graph-schemas-versions.js",
+    "script/09-nats-on-the-messaging-core.js",
+    "script/10-decoding-message-values-schemas-mappings.js",
+    "script/11-docker-over-ssh.js",
+    "script/12-breadcrumbs-back-and-forward-links.js",
+    "script/13-frames.js",
+    "script/14-connection-routes.js",
+    "script/15-the-route-drawn-as-a.js",
+    "script/16-ssh-hosts.js",
+    "script/17-network-map-machines-are-nodes.js",
+    "script/18-rendering-and-settings.js",
+    "tail.html"
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "id": "security",
+  "title": "Mightyconsole with people, roles, secrets and an audit log",
+  "tasks": [
+    "TSK-135"
+  ],
+  "specs": [
+    "DOC-25"
+  ],
+  "status": "approved",
+  "approved": "2026-11-23",
+  "approvedVersion": "artifact SzVrkDmZyEXFHxNkdYsRT1 v2",
+  "artifact": "https://claude.ai/artifact/SzVrkDmZyEXFHxNkdYsRT1",
+  "frameLinks": "no query parameters; sections by anchor: #h1s … #h8s, #hq (questions)",
+  "fonts": "files",
+  "source": "original page as published (claude.ai artifact export)",
+  "sha256": "b74c9dfcffc8b407a9779533eb2ab490e20eae8573dab3b0579ab2954d815dc1",
+  "parts": [
+    "head.html",
+    "fonts.css",
+    "tokens.snapshot.css",
+    "page.css",
+    "body.html",
+    "script/00-start.js",
+    "script/01-icons.json.js",
+    "script/02-marks.json.js",
+    "script/03-code.js",
+    "tail.html"
+  ]
+}

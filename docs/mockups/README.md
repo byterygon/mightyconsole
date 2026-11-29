@@ -1,0 +1,59 @@
+# Mockups
+
+Design mockups, kept in git so they outlive the chat sessions and accounts that drew them (TSK-185).
+Each mockup is a folder of plain parts that rebuild the page exactly as it was published or
+approved; `build.mjs` puts them back together.
+
+```sh
+node docs/mockups/build.mjs           # writes docs/mockups/dist/ (git-ignored)
+node docs/mockups/build.mjs --check   # rebuilds in memory, compares with the recorded sha256
+```
+
+Open `docs/mockups/dist/<product>/<id>/index.html` in a browser, or
+`docs/mockups/dist/mightyconsole/index.html` for every Mightyconsole mockup on one page. Nothing
+here is built or tested by CI (`docs/mockups/**` is in `NO_TARGETS` of
+`scripts/affected-rules.mjs`); run `--check` yourself after a change.
+
+## Mightyconsole
+
+| Folder | What | Task, spec | Status | Frame links |
+| --- | --- | --- | --- | --- |
+| `mightyconsole/shell-and-tools` | Navigation, layout, Temporal, LangGraph, NATS, decoding, Docker, routing, connection routes and SSH hosts, Choices (sections 1 to 11) | TSK-91, TSK-114; DOC-21, DOC-23 §10 | Approved 2026-11-25 (artifact v20) | `?solo=<id>&theme=&density=&app=` |
+| `mightyconsole/security` | Sign-in, account menu, refusals, destroy, Users and roles, audit log, secrets, profiles | TSK-135; DOC-25 | Approved 2026-11-23 (v2) | anchors `#h1s` … `#hq` |
+| `mightyconsole/tab-groups` | Tabs grouped by tool, preview tabs, the tree that follows the tab | TSK-111; DOC-21 §3.2.1 | Approved 2026-11-23 | anchors `#h-strip` … `#h-choices` |
+| `mightyconsole/groups` | Group admins, group-owned connections, members, moving owners | TSK-168; DOC-27 | In review | `?solo=<id>&theme=&density=` |
+| `mightyconsole/combined.json` | The all-in-one page: shell-and-tools with the other three as sections 12 to 14, each in its own iframe | TSK-185 | Rebuilds artifact v21 | |
+
+Each folder's `mockup.json` holds the same facts, the artifact it was published as, and the order of
+its parts.
+
+## A mockup's folder
+
+| File | Holds |
+| --- | --- |
+| `mockup.json` | id, title, tasks, specs, status, approval, artifact, frame-link scheme, `fonts`, `sha256`, `parts` |
+| `head.html` | The document start and `<title>` |
+| `fonts.css` | `@font-face` rules; `@@FONT:<name>@@` is filled with the base64 of `packages/design-tokens/fonts` when `fonts` is `inline` |
+| `tokens.snapshot.css` | The design tokens the mockup was approved with (see below) |
+| `page.css` | The review sheet and the frames' styles |
+| `icons.svg.html` | The SVG sprite of Fluent icons and tool marks (one long line) |
+| `body.html` | The sheet: intro, controls, sections, notes and decisions |
+| `script/NN-*.js` | The script, one file per section of it; `*.json.js` are icon path data. They are pieces of one script, not modules |
+| `tail.html` | The document end |
+
+`fonts`: `inline` (base64 in the page), `files` (copied next to the page as `fonts/`), `none`
+(installed fonts). No font is stored here; all come from `packages/design-tokens/fonts`.
+
+## Rules
+
+- **Approved mockups are records.** Change one only to fix it; the change shows up as a new
+  `sha256`, which goes into its `mockup.json` in the same commit, with the reason in the PR.
+- **Tokens.** An approved mockup keeps `tokens.snapshot.css`, the tokens it was approved with
+  (shell-and-tools differs from today's `generated/default` in four table values). A new mockup
+  links `packages/design-tokens/generated/default/tokens.css` instead of copying it.
+- **Example data only.** Hosts, people, keys and fingerprints are made up (`*.example`, `*.corp`,
+  `•••`); nothing that a secret scanner would mistake for a real secret.
+- **Publishing.** An artifact is a view of a build: publish `dist/<product>/<id>/index.html` (with
+  its `fonts/` when there are any). A Notion task cites the folder here first, the artifact second.
+- **A new mockup** gets its own folder with `mockup.json`; it may be a single part. Run the build
+  once, then record the `sha256` it reports.
