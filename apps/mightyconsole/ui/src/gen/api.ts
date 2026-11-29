@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:9df9c7c45844d035f294a170067dceb632f9e0774ec29dfa9279b66e8f5b777b";
+export const SCHEMA_HASH = "sha256:72f4c4f496ded7561904395a667da76e0f77da3ea565fe19f563e8bbb01b65f0";
 
 // ---- Types
 
@@ -1839,7 +1839,12 @@ roles: Array<RoleGrant>,
  * What those roles grant, and where, for the UI to adapt. `app.self` is implied and not
  * listed. On their own personal profiles a person holds every permission of the tool.
  */
-permissions: Array<PermissionGrant>, };
+permissions: Array<PermissionGrant>, 
+/**
+ * The language this person chose for the UI (`en`, `vi`), kept on the server
+ * (`app.preferences.set`, DOC-26 §3.6); `null` follows the browser.
+ */
+locale: string | null, };
 
 /**
  * One §5.1 row as JSON.
@@ -2830,6 +2835,15 @@ published: Array<string>, };
  * An inclusive range of offsets or sequences, as decimal strings.
  */
 export type PositionRange = { from?: string | null, to?: string | null, };
+
+/**
+ * Input of `app.preferences.set`.
+ */
+export type PreferencesSetInput = { 
+/**
+ * `en` or `vi`; `null` (or left out) clears it, so the UI follows the browser.
+ */
+locale?: string | null, };
 
 export type ProfileCreateInput = { tool: string, name: string, color?: string | null, owner: OwnerWire, fields: unknown, extras?: unknown, 
 /**
@@ -5027,6 +5041,7 @@ export interface Procedures {
   readonly "app.events": ProcedureDef<"subscription", Empty, AppEvent, never>;
   readonly "app.info": ProcedureDef<"query", Empty, AppInfo, never>;
   readonly "app.me": ProcedureDef<"query", Empty, Me, ToolError>;
+  readonly "app.preferences.set": ProcedureDef<"mutation", PreferencesSetInput, Empty, ToolError>;
   readonly "app.sessions.list": ProcedureDef<"query", Empty, SessionsOutput, ToolError>;
   readonly "app.sessions.revoke": ProcedureDef<"mutation", SessionIdInput, RevokedOutput, ToolError>;
   readonly "audit.get": ProcedureDef<"query", AuditGetInput, AuditRecordView, ToolError>;
@@ -5308,6 +5323,9 @@ export interface Api {
     readonly events: Procedures["app.events"];
     readonly info: Procedures["app.info"];
     readonly me: Procedures["app.me"];
+    readonly preferences: {
+      readonly set: Procedures["app.preferences.set"];
+    };
     readonly sessions: {
       readonly list: Procedures["app.sessions.list"];
       readonly revoke: Procedures["app.sessions.revoke"];
@@ -5995,6 +6013,18 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    preferences: {
+      set: {
+        name: "app.preferences.set",
+        kind: "mutation",
+        perm: "app.self",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     sessions: {
       list: {

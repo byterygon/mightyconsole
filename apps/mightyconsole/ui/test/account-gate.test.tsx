@@ -17,6 +17,7 @@ const ME: Me = {
   totp: false,
   mustChangePassword: false,
   mustEnrolTotp: false,
+  locale: null,
   idleExpiresMs: 0,
   absoluteExpiresMs: 0,
   email: null,

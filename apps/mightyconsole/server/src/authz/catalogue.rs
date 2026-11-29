@@ -49,7 +49,7 @@ pub const TOOL_EXTRA: [&str; 4] = [
 ];
 
 /// Implied for every signed-in human; no role holds it (`app.me`, `app.sessions.*`,
-/// `app.confirmations.*`, `app.account.*`).
+/// `app.confirmations.*`, `app.account.*`, `app.preferences.*`).
 pub const APP_SELF: &str = "app.self";
 
 /// Typing into a terminal the same connection opened; its target is the terminal's profile.

@@ -15,6 +15,9 @@
 //! - `assignments`: principal id → the user's direct assignments as JSON (`[{ role, scope }]`).
 //! - `group_roles`: `mappings` → the editable group mappings with their etag as JSON.
 //! - `groups`: local group name → its members (principal ids) as JSON.
+//! - `preferences`: principal id → the person's own preferences as JSON ([`Preferences`], DOC-26
+//!   §3.6.1): the UI's language. Only the person reads and sets it; a row with nothing set is
+//!   removed, and an account's row goes with the account.
 //!
 //! - `profiles`, `imports`: stored profiles and the browser records imported as them; `ssh_hosts`:
 //!   saved SSH hosts (DOC-23 §4.3); `profiles_backup`: profiles as they were before a migration
@@ -22,7 +25,8 @@
 //! - `secrets`: one encrypted entry per secret ([`crate::secrets::table`]); `meta` also counts
 //!   the data keys wrapped under each key (`wraps:<kekId>`).
 //!
-//! The tables of roles, groups and secrets are made on open when an older store lacks them.
+//! The tables of roles, groups, preferences and secrets are made on open when an older store lacks
+//! them.
 //! An account's TOTP key is a `secrets` entry
 //! (owner kind `account`, field `totp`), written in the transaction of its row; rows of TSK-142's
 //! stores that still hold the key are moved at start ([`Store::migrate_totp_keys`]). Reading an
@@ -66,9 +70,27 @@ const ROLES: TableDefinition<&str, &[u8]> = TableDefinition::new("roles");
 const ASSIGNMENTS: TableDefinition<&str, &[u8]> = TableDefinition::new("assignments");
 const GROUP_ROLES: TableDefinition<&str, &[u8]> = TableDefinition::new("group_roles");
 const GROUPS: TableDefinition<&str, &[u8]> = TableDefinition::new("groups");
+const PREFERENCES: TableDefinition<&str, &[u8]> = TableDefinition::new("preferences");
 
 /// The one row of `group_roles`.
 const MAPPINGS_KEY: &str = "mappings";
+
+/// A person's own preferences (DOC-26 §3.6.1), keyed by their principal id. Every field is
+/// optional and defaults when absent, so a later field needs no migration.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preferences {
+    /// The UI's language (`en`, `vi`); `None` follows the browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
+}
+
+impl Preferences {
+    /// Nothing is set: the row is removed rather than kept.
+    fn is_empty(&self) -> bool {
+        self.locale.is_none()
+    }
+}
 
 /// An OIDC user's record (DOC-25 §3.2.3): made at the first sign-in, updated at each. The name
 /// and e-mail are shown only, never used for authorization.
@@ -487,11 +509,12 @@ impl Store {
         write.commit().map_err(err)
     }
 
-    /// Makes the tables of roles, groups and secrets when the store predates them.
+    /// Makes the tables of roles, groups, preferences and secrets when the store predates them.
     fn ensure_tables(&self) -> Result<(), StoreError> {
         let write = self.db.begin_write().map_err(err)?;
         {
             write.open_table(USERS).map_err(err)?;
+            write.open_table(PREFERENCES).map_err(err)?;
             write.open_table(ROLES).map_err(err)?;
             write.open_table(ASSIGNMENTS).map_err(err)?;
             write.open_table(GROUP_ROLES).map_err(err)?;
@@ -581,6 +604,41 @@ impl Store {
             out.push(read_json(value.value(), "a user")?);
         }
         Ok(out)
+    }
+
+    /// A person's own preferences; `None` when they set nothing.
+    pub fn preferences(&self, principal: &str) -> Result<Option<Preferences>, StoreError> {
+        let read = self.db.begin_read().map_err(err)?;
+        let table = read.open_table(PREFERENCES).map_err(err)?;
+        table
+            .get(principal)
+            .map_err(err)?
+            .map(|v| read_json(v.value(), "a preferences record"))
+            .transpose()
+    }
+
+    /// Sets (or, with `None`, clears) a person's language, keeping their other preferences; a
+    /// record left with nothing set is removed. One transaction.
+    pub fn set_locale(&self, principal: &str, locale: Option<&str>) -> Result<(), StoreError> {
+        let write = self.db.begin_write().map_err(err)?;
+        {
+            let mut table = write.open_table(PREFERENCES).map_err(err)?;
+            let mut prefs: Preferences = table
+                .get(principal)
+                .map_err(err)?
+                .map(|v| read_json(v.value(), "a preferences record"))
+                .transpose()?
+                .unwrap_or_default();
+            prefs.locale = locale.map(str::to_owned);
+            if prefs.is_empty() {
+                table.remove(principal).map_err(err)?;
+            } else {
+                table
+                    .insert(principal, json(&prefs)?.as_slice())
+                    .map_err(err)?;
+            }
+        }
+        write.commit().map_err(err)
     }
 
     /// Changes an OIDC user's record; `None` when there is none.
@@ -880,6 +938,11 @@ impl Store {
                     crate::secrets::table::open_tables(&write).map_err(secret_err)?;
                 crate::secrets::table::remove_in(&mut secrets, &totp_owner(id), TOTP_FIELD)
                     .map_err(secret_err)?;
+                write
+                    .open_table(PREFERENCES)
+                    .map_err(err)?
+                    .remove(ambidex_axum::accounts::principal_id(id).as_str())
+                    .map_err(err)?;
             }
             removed.is_some()
         };
@@ -1027,7 +1090,7 @@ where
 impl Store {
     /// The tables a snapshot copies: every table the store has (a test checks that none is
     /// missing).
-    pub const TABLES: [&'static str; 17] = [
+    pub const TABLES: [&'static str; 18] = [
         "meta",
         "accounts",
         "usernames",
@@ -1037,6 +1100,7 @@ impl Store {
         "assignments",
         "group_roles",
         "groups",
+        "preferences",
         "secrets",
         "profiles",
         "imports",
@@ -1073,6 +1137,7 @@ impl Store {
         copy_table(&read, &write, ASSIGNMENTS)?;
         copy_table(&read, &write, GROUP_ROLES)?;
         copy_table(&read, &write, GROUPS)?;
+        copy_table(&read, &write, PREFERENCES)?;
         copy_table(&read, &write, crate::secrets::table::SECRETS)?;
         copy_table(&read, &write, crate::profiles::table::PROFILES)?;
         copy_table(&read, &write, crate::profiles::table::IMPORTS)?;
@@ -1659,5 +1724,58 @@ mod tests {
             Some("01A")
         );
         assert_eq!(store.take_setup_token([2; 32], 50).await.unwrap(), None);
+    }
+
+    #[test]
+    fn a_language_is_kept_per_person_and_an_empty_record_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        assert_eq!(store.preferences("human:oidc:mia").unwrap(), None);
+        store.set_locale("human:oidc:mia", Some("vi")).unwrap();
+        store.set_locale("human:oidc:bob", Some("en")).unwrap();
+        assert_eq!(
+            store.preferences("human:oidc:mia").unwrap(),
+            Some(Preferences {
+                locale: Some("vi".into())
+            })
+        );
+        assert_eq!(
+            store.preferences("human:oidc:bob").unwrap().unwrap().locale,
+            Some("en".into())
+        );
+        // Clearing removes the row rather than keeping an empty one.
+        store.set_locale("human:oidc:mia", None).unwrap();
+        assert_eq!(store.preferences("human:oidc:mia").unwrap(), None);
+        let rows = {
+            let read = store.db.begin_read().unwrap();
+            read.open_table(PREFERENCES).unwrap().len().unwrap()
+        };
+        assert_eq!(rows, 1, "only bob's row is left");
+        // A record written by a later version, with a field this one does not know, still reads.
+        {
+            let write = store.db.begin_write().unwrap();
+            write
+                .open_table(PREFERENCES)
+                .unwrap()
+                .insert("human:oidc:new", br#"{"locale":"en","later":1}"#.as_slice())
+                .unwrap();
+            write.commit().unwrap();
+        }
+        assert_eq!(
+            store.preferences("human:oidc:new").unwrap().unwrap().locale,
+            Some("en".into())
+        );
+    }
+
+    #[test]
+    fn deleting_an_account_removes_its_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        store.create_account(&account("01A", "mia")).unwrap();
+        store.set_locale("human:account:01A", Some("vi")).unwrap();
+        store.set_locale("human:account:01B", Some("en")).unwrap();
+        assert!(store.delete_account("01A").unwrap());
+        assert_eq!(store.preferences("human:account:01A").unwrap(), None);
+        assert!(store.preferences("human:account:01B").unwrap().is_some());
     }
 }
