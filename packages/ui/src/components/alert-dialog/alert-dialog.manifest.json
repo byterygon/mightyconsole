@@ -47,7 +47,7 @@
     {
       "name": "initialFocus",
       "type": "RefObject<HTMLElement> | boolean",
-      "description": "AlertDialogContent: the element focused on open (default: the first focusable, usually Cancel)."
+      "description": "AlertDialogContent: the element focused on open (default: the first focusable, usually Cancel, skipping an info icon in the description)."
     },
     {
       "name": "className",
@@ -231,7 +231,7 @@
   },
   "accessibility": [
     "The popup is role=\"alertdialog\", named by AlertDialogTitle and described by AlertDialogDescription; while it is open the rest of the page is inert and hidden from assistive technology.",
-    "Opening moves focus to the first focusable element (Cancel in the usual footer order, so Enter does not confirm by accident); Tab stays inside; closing returns focus to the trigger.",
+    "Opening moves focus to the first focusable element that is not an info icon (InfoHint) (Cancel in the usual footer order, so Enter does not confirm by accident); Tab stays inside; closing returns focus to the trigger.",
     "Escape closes it (as Cancel); a press outside does not.",
     "The action names what it does; a destructive one uses the danger appearance and its text, so the meaning does not rest on colour.",
     "prefers-reduced-motion: reduce turns the scale and fade transitions off."

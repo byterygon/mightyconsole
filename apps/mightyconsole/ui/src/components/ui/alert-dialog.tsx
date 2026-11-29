@@ -1,7 +1,7 @@
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 import { createContext, useContext, type ComponentProps, type ReactNode, type Ref } from "react";
 import { Button, type ButtonProps } from "@/components/ui/button";
-import { dialogClasses, dialogVariants, ScopeAnchor, useDialogScope, type DialogSize } from "@/components/ui/dialog";
+import { dialogClasses, dialogVariants, ScopeAnchor, useDialogScope, useInitialFocus, type DialogSize } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import type { ThemeScope } from "@/lib/theme-scope";
 
@@ -88,15 +88,16 @@ export interface AlertDialogContentProps extends Omit<AlertDialogPrimitive.Popup
 }
 
 /** The portal with the scrim, the viewport and the popup (role="alertdialog"). */
-export function AlertDialogContent({ className, children, ...props }: AlertDialogContentProps) {
+export function AlertDialogContent({ className, children, initialFocus, ref, ...props }: AlertDialogContentProps) {
   const { size, anchorRef } = useContext(AlertDialogContext);
+  const focus = useInitialFocus<HTMLDivElement>(initialFocus, ref);
   return (
     <>
       <ScopeAnchor anchorRef={anchorRef} />
       <AlertDialogPrimitive.Portal>
         <AlertDialogBackdrop />
         <AlertDialogViewport>
-          <AlertDialogPrimitive.Popup data-slot="alert-dialog-content" data-size={size} className={cn(dialogClasses.popup, alertDialogVariants.size[size], className)} {...props}>
+          <AlertDialogPrimitive.Popup ref={focus.ref} initialFocus={focus.initialFocus} data-slot="alert-dialog-content" data-size={size} className={cn(dialogClasses.popup, alertDialogVariants.size[size], className)} {...props}>
             {children}
           </AlertDialogPrimitive.Popup>
         </AlertDialogViewport>

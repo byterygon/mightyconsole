@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
+import { createRef, useEffect, useRef, useState } from "react";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../alert-dialog/alert-dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../dialog/dialog";
 import { Field, FieldDescription, FieldLabel } from "../field/field";
 import { Input } from "../input/input";
 import { $, $$, click, focus, honoursReducedMotion, hover, key, unhover, waitFor, zLayer } from "../../../test/interact.ts";
@@ -124,5 +127,94 @@ describe("InfoHint", () => {
     expect(positioner.getAttribute("data-density")).toBe("compact");
     expect(zLayer(positioner)).toBe(500);
     expect(honoursReducedMotion($$("[data-slot^='info-hint'], [data-slot^='popover-']"))).toEqual([]);
+  });
+});
+
+describe("a dialog whose description holds an InfoHint", () => {
+  function WithHint({ initial }: { initial?: React.RefObject<HTMLInputElement | null> }) {
+    return (
+      <Dialog open>
+        <DialogContent {...(initial ? { initialFocus: initial } : {})}>
+          <DialogHeader>
+            <DialogTitle>Add a connection</DialogTitle>
+            <DialogDescription>
+              Secrets are write-only. <InfoHint label="About secrets">{HINT}</InfoHint>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <input aria-label="Name" />
+            <input aria-label="Address" ref={initial} />
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  test("opens with focus on its first control, not on the info icon", async () => {
+    render(<WithHint />);
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Name"));
+  });
+
+  test("an explicit initialFocus still wins", async () => {
+    const address = createRef<HTMLInputElement>();
+    render(<WithHint initial={address} />);
+    await waitFor(() => expect(document.activeElement).toBe(address.current));
+  });
+
+  test("a control the dialog's own code focuses keeps the focus", async () => {
+    // As Move my profiles does: a click switches to a step whose effect focuses Stop.
+    function Steps() {
+      const [moving, setMoving] = useState(false);
+      const stop = useRef<HTMLButtonElement>(null);
+      useEffect(() => {
+        if (moving) stop.current?.focus();
+      }, [moving]);
+      return (
+        <Dialog open>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Move</DialogTitle>
+              <DialogDescription>
+                One line. <InfoHint label="About moving">{HINT}</InfoHint>
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody>
+              {moving ? (
+                <button type="button" ref={stop}>
+                  Stop
+                </button>
+              ) : (
+                <button type="button" onClick={() => setMoving(true)}>
+                  Move
+                </button>
+              )}
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      );
+    }
+    render(<Steps />);
+    await click($$("button").find((b) => b.textContent === "Move")!);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(document.activeElement?.textContent).toBe("Stop");
+  });
+
+  test("an alert dialog opens on Cancel, not on the icon", async () => {
+    render(
+      <AlertDialog open>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete the route?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its profiles then show Route missing. <InfoHint label="About deleting">{HINT}</InfoHint>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>,
+    );
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Cancel"));
   });
 });

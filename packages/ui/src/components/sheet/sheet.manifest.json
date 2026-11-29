@@ -215,7 +215,7 @@
   },
   "accessibility": [
     "The sheet is role=\"dialog\", named by SheetTitle and described by SheetDescription; while it is open the page behind is inert and hidden from assistive technology.",
-    "Opening moves focus into the sheet; Tab stays inside; Escape or a press on the scrim closes it and focus returns to the trigger.",
+    "Opening moves focus into the sheet (its first focusable element that is not an info icon, or initialFocus); Tab stays inside; Escape or a press on the scrim closes it and focus returns to the trigger.",
     "The close button is an IconButton with an accessible name and a visible focus ring.",
     "prefers-reduced-motion: reduce turns the slide off (motion-reduce:transition-none); the sheet appears in place.",
     "The sheet takes the theme and density of the region it is declared in."
