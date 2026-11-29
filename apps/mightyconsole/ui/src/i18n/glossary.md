@@ -1,0 +1,63 @@
+# Mightyconsole glossary: English → Tiếng Việt
+
+DOC-26 §3.13. Draft of TSK-171 batch 1, for Uy Son's review (OQ 6, OQ 7). Every area's conversion
+uses it. A term that is not here is added in the same pull request.
+
+Tone: short and neutral. No pronoun where the sentence works without one, "bạn" where it needs one.
+Sentence case, as in English. Keyboard keys are written as printed (Ctrl, Shift, Enter, ⌘).
+
+## Stay English inside Vietnamese sentences
+
+These are the targets' own nouns, as their docs and CLIs use them.
+
+- Kafka: record, topic, partition, offset, key, header, consumer, group
+- NATS: message, subject, stream, consumer, bucket, entry, revision, sequence, core NATS, JetStream, KV
+- Docker: container, image, volume, network, compose
+- Temporal: workflow, activity, schedule, namespace, task queue, worker, history, event
+- LangGraph: assistant, thread, run, checkpoint, state
+- Data: payload, codec, schema, JSON, Avro, Protobuf, MessagePack, CBOR, Hex, Base64, jq
+- Connections: token, secret, host key, route, hop, TLS, SSH, proxy
+- Brands and tool names: Mightyconsole, Echo, Ping, NATS, Kafka, Docker, Temporal, LangGraph
+- Support ids: correlation id
+
+## Translated
+
+| English | Tiếng Việt |
+| --- | --- |
+| account | tài khoản |
+| apply | áp dụng |
+| auto | tự động |
+| bytes | byte |
+| cancel | huỷ |
+| clear (a list) | xoá |
+| close | đóng |
+| Composer | Trình soạn |
+| connect / disconnect | kết nối / ngắt kết nối |
+| copy / copied | sao chép / đã sao chép |
+| detail (pane) | chi tiết |
+| edit | sửa |
+| export | xuất |
+| field (of a record) | trường |
+| filter | bộ lọc |
+| greeting | lời chào |
+| language | ngôn ngữ |
+| live | trực tiếp |
+| loading | đang tải |
+| pause / resume | tạm dừng / tiếp tục |
+| profile (connection) | hồ sơ |
+| query | truy vấn |
+| refresh | làm mới |
+| reset | đặt lại |
+| retry | thử lại |
+| run (a program) | chạy |
+| send | gửi |
+| server (Mightyconsole's) | máy chủ |
+| settings | cài đặt |
+| sign in / sign out | đăng nhập / đăng xuất |
+| snippet | đoạn mẫu |
+| start / restart / stop | bắt đầu / bắt đầu lại / dừng |
+| target (the system a profile connects to) | hệ thống đích |
+| template | mẫu |
+| text | văn bản |
+| validate | kiểm tra |
+| value | giá trị |

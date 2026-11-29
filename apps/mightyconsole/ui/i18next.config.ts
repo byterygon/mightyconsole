@@ -1,0 +1,100 @@
+// i18next-cli (DOC-26 §3.11): the key types, and the checks the package's `test` runs as
+// `i18n:check`: types up to date, every key in code present in en and every en key used, vi
+// complete and not copied from English, placeholders and tags matching, and no hard-coded text in
+// the converted areas. English is written by hand with the code; nothing here reaches the network
+// (no Locize command is ever used, DOC-26 OQ 22).
+import { defineConfig } from "i18next-cli";
+
+/**
+ * The areas not yet converted (DOC-26 §3.14, OQ 20): `lint` does not look at them. Each follow-up
+ * task removes its own lines when it converts its area.
+ */
+const NOT_CONVERTED = [
+  // TSK-171 batch 2: sign-in, the account gate, the shell, Settings → Appearance.
+  "src/main.tsx",
+  "src/app/*.{ts,tsx}",
+  "src/app/nav/**",
+  "src/app/sidebar/**",
+  // TSK-176 shared dialogs, TSK-177 Settings sections.
+  "src/app/dialogs/**",
+  "src/app/routes/**",
+  "src/app/ssh-hosts/**",
+  "src/app/map/**",
+  "src/profiles/**",
+  // TSK-178 admin and audit.
+  "src/app/admin/**",
+  "src/app/audit/**",
+  // TSK-179 schema library.
+  "src/messaging/schemas/**",
+  // TSK-180 to TSK-184: the tools.
+  "src/tools/nats/**",
+  "src/tools/docker/**",
+  "src/tools/langgraph/**",
+  "src/tools/temporal/**",
+  "src/tools/registry.ts",
+  "src/tools/marks.ts",
+  "src/tools/types.ts",
+  // Not text a person reads: the shared components (TSK-175 converts their words through
+  // ui-strings), the libraries, the generated API.
+  "src/components/**",
+  "src/lib/**",
+  "src/gen/**",
+];
+
+export default defineConfig({
+  locales: ["en", "vi"],
+  extract: {
+    input: ["src/**/*.{ts,tsx}"],
+    ignore: ["src/gen/**", "src/i18n/@types/**", "src/**/*.test.{ts,tsx}"],
+    output: "src/locales/{{language}}/{{namespace}}.json",
+    primaryLanguage: "en",
+    secondaryLanguages: ["vi"],
+    defaultNS: "common",
+    keySeparator: ".",
+    nsSeparator: ":",
+    functions: ["t", "*.t"],
+    transComponents: ["Trans"],
+    indentation: 2,
+    sort: true,
+    removeUnusedKeys: true,
+  },
+  types: {
+    input: ["src/locales/en/*.json"],
+    output: "src/i18n/@types/i18next.d.ts",
+    resourcesFile: "src/i18n/@types/resources.d.ts",
+    enableSelector: "optimize",
+    indentation: 2,
+  },
+  status: {
+    checkIdentical: "error",
+    // Values that stay the same in Vietnamese: the targets' own nouns, brands and placeholders-only
+    // messages the glossary keeps in English (src/i18n/glossary.md). Anything else identical to
+    // English is copied English, and fails.
+    ignoreKeys: [
+      "echo:profile.token",
+      "echo:profile.tokenNoun",
+      "echo:ticks.tick",
+      "echo:tab.ping",
+      "echo:messages.latestN",
+      "echo:compose.partitionN",
+      "messaging:composer.key",
+      "messaging:composer.codec",
+      "messaging:composer.schema",
+      "messaging:composer.payload",
+      "messaging:filter.subject",
+      "messaging:filter.header",
+      "messaging:detail.tab.schema",
+      "messaging:detail.meta.key",
+      "messaging:detail.meta.subject",
+      "messaging:detail.meta.partition",
+      "messaging:detail.meta.offset",
+      "messaging:system.*.key",
+      "messaging:system.*.position",
+      "messaging:system.*.source",
+    ],
+  },
+  lint: {
+    ignore: NOT_CONVERTED,
+    checkTranslationPlaceholders: "error",
+  },
+});

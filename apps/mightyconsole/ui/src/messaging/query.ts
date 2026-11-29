@@ -151,13 +151,14 @@ export function valueCompletion(value: unknown): CodeCompletion {
 
 /** A program for a common question, with the part to change: every occurrence of `select` is selected. */
 export interface Snippet {
-  id: string;
-  label: string;
-  description: string;
+  /** Names the question; the Query bar shows its name and description in the UI's language. */
+  id: SnippetId;
   code: string;
   /** The placeholder the cursor selects (each occurrence). */
   select: string;
 }
+
+export type SnippetId = "find" | "paths" | "key" | "count" | "distinct" | "group" | "top" | "stats";
 
 const PATH_TEXT = 'map(if type == "number" then "[\\(.)]" else ".\\(.)" end) | join("")';
 
@@ -170,17 +171,15 @@ export function snippetsFor(value: unknown): Snippet[] {
   const num = r?.numeric && /^[A-Za-z_][A-Za-z0-9_]*$/.test(r.numeric) ? r.numeric : field;
   const pipe = (path: string, rest: string) => (path === "." ? rest : `${path} | ${rest}`);
   return [
-    { id: "find", label: "Find a value", description: "Every place the value appears, anywhere in the document", code: '[.. | select(. == "VALUE")]', select: "VALUE" },
-    { id: "paths", label: "Paths to a value", description: "Where the value appears, as jq paths", code: `[paths(. == "VALUE")] | map(${PATH_TEXT})`, select: "VALUE" },
-    { id: "key", label: "Find a key", description: "Every path that ends with this key", code: `[paths | select(.[-1] == "KEY")] | map(${PATH_TEXT})`, select: "KEY" },
-    { id: "count", label: "Count", description: "How many records match a condition", code: `[${each} | select(.${field} == "VALUE")] | length`, select: "VALUE" },
-    { id: "distinct", label: "Distinct values", description: "The different values of a field", code: `[${each}.${field}] | unique`, select: field },
-    { id: "group", label: "Group by a field with counts", description: "How many records have each value, most first", code: pipe(arr, `group_by(.${field}) | map({${field}: .[0].${field}, count: length}) | sort_by(-.count)`), select: field },
-    { id: "top", label: "Top N by a field", description: "The 10 records with the largest values", code: pipe(arr, `sort_by(.${num}) | reverse | .[:10]`), select: num },
+    { id: "find", code: '[.. | select(. == "VALUE")]', select: "VALUE" },
+    { id: "paths", code: `[paths(. == "VALUE")] | map(${PATH_TEXT})`, select: "VALUE" },
+    { id: "key", code: `[paths | select(.[-1] == "KEY")] | map(${PATH_TEXT})`, select: "KEY" },
+    { id: "count", code: `[${each} | select(.${field} == "VALUE")] | length`, select: "VALUE" },
+    { id: "distinct", code: `[${each}.${field}] | unique`, select: field },
+    { id: "group", code: pipe(arr, `group_by(.${field}) | map({${field}: .[0].${field}, count: length}) | sort_by(-.count)`), select: field },
+    { id: "top", code: pipe(arr, `sort_by(.${num}) | reverse | .[:10]`), select: num },
     {
       id: "stats",
-      label: "Statistics of a numeric field",
-      description: "Count, min, max, sum and average",
       code: `[${each}.${num} | numbers] | {count: length, min: min, max: max, sum: add, average: (if length > 0 then add / length else null end)}`,
       select: num,
     },

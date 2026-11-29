@@ -3,6 +3,7 @@
 import { PathFigure, type PathNode, resultsOfError } from "./routes/PathFigure";
 import { hopTitle } from "@/profiles/routes";
 import type { ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,20 +14,24 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PlugDisconnected } from "@/lib/icons";
 import type { DescribedError, LiveState } from "@/tools/types";
 import { AccessNotice, useRefusals } from "./access-ui";
-import { formatCount, remedyOf } from "./messages";
+import { remedyOf } from "./messages";
+import { errorHeadline } from "@/i18n/errors";
+import { type Format, useFormat } from "@/i18n/format";
+import type { TFunction } from "i18next";
 
 /** "Connect to orders-dev": the tab's content is dimmed and nothing is fetched. */
 export function DisconnectedState({ name, onConnect, busy = false }: { name: string; onConnect: () => void; busy?: boolean }) {
+  const { t } = useTranslation("common");
   return (
     <EmptyState className="m-auto">
       <EmptyStateIcon>
         <Icon icon={PlugDisconnected} />
       </EmptyStateIcon>
-      <EmptyStateTitle render={<p />}>Connect to {name}</EmptyStateTitle>
-      <EmptyStateDescription>This tab shows nothing until the profile is connected.</EmptyStateDescription>
+      <EmptyStateTitle render={<p />}>{t(($) => $.disconnected.title, { name })}</EmptyStateTitle>
+      <EmptyStateDescription>{t(($) => $.disconnected.description)}</EmptyStateDescription>
       <EmptyStateActions>
         <Button appearance="primary" onClick={onConnect} loading={busy}>
-          Connect
+          {t(($) => $.action.connect)}
         </Button>
       </EmptyStateActions>
     </EmptyState>
@@ -71,55 +76,67 @@ export function ErrorState({
   /** The profile's route (DOC-23 §10, routes-error-hop): its path, with the failing hop red. */
   route?: { name: string; hops: readonly PathNode[]; target: string | null } | undefined;
 }) {
+  const { t, i18n } = useTranslation("common");
+  const { t: te } = useTranslation("errors");
   const remedy = remedyOf(error);
   const refuse = useRefusals();
   const refusal = error.denied ? refuse(error.denied) : null;
   if (refusal) return <AccessNotice refusal={refusal} className="m-inset-md" />;
+  // English shows the server's message as the headline, as it always did. Another language puts a
+  // headline from the kind or code over it and keeps the message verbatim, marked English (OQ 4); a
+  // local error (no code) is already in the UI's language.
+  const fromServer = error.code !== undefined && i18n.resolvedLanguage !== "en";
+  const description = error.code === "Unavailable" && !error.kind ? te(($) => $.unreachable) : error.description;
   return (
     <Alert intent="danger" className="m-inset-md">
-      <AlertTitle>{error.title}</AlertTitle>
+      <AlertTitle>{fromServer ? errorHeadline(te, error) : error.title}</AlertTitle>
       <AlertDescription>
-        {error.description ? <span>{error.description} </span> : null}
+        {fromServer ? (
+          <span lang="en" className="block">
+            {error.title}
+          </span>
+        ) : null}
+        {description ? <span>{description} </span> : null}
         {route && error.hop ? (
           <span className="my-stack-xs block overflow-x-auto" data-testid="error-path">
             <span className="block text-caption-1">
-              Through route <b>{route.name}</b>: {hopTitle(error.hop)} failed.
+              <Trans t={te} i18nKey={($) => $.throughRoute} values={{ route: route.name, hop: hopTitle(error.hop) }} components={{ b: <b /> }} />
             </span>
             <PathFigure size="small" hops={route.hops} target={route.target} results={resultsOfError(error.hop.index, route.hops.length)} />
           </span>
         ) : null}
         {error.remoteCode ? (
           <span>
-            Code <Code>{error.remoteCode}</Code>.{" "}
+            <Trans t={te} i18nKey={($) => $.remoteCode} values={{ code: error.remoteCode }} components={{ code: <Code /> }} />{" "}
           </span>
         ) : null}
         {error.correlationId ? (
           <details>
-            <summary>Details</summary>
+            <summary>{te(($) => $.details)}</summary>
             {error.code ? <span>{error.code} · </span> : null}
-            correlation id <Code>{error.correlationId}</Code>
+            <Trans t={te} i18nKey={($) => $.correlationId} values={{ id: error.correlationId }} components={{ code: <Code /> }} />
           </details>
         ) : null}
       </AlertDescription>
       <AlertActions>
         {remedy === "retry" && onRetry ? (
           <Button appearance="primary" size="small" onClick={onRetry}>
-            Retry
+            {t(($) => $.action.retry)}
           </Button>
         ) : null}
         {(remedy === "editProfile" || remedy === "retry") && onEditProfile ? (
           <Button size="small" appearance="secondary" onClick={onEditProfile}>
-            Edit profile
+            {t(($) => $.action.editProfile)}
           </Button>
         ) : null}
         {remedy === "trust" && onTrust ? (
           <Button appearance="primary" size="small" onClick={onTrust}>
-            Review the host key
+            {t(($) => $.action.reviewHostKey)}
           </Button>
         ) : null}
         {remedy === "refresh" && onRefresh ? (
           <Button appearance="primary" size="small" onClick={onRefresh}>
-            Refresh
+            {t(($) => $.action.refresh)}
           </Button>
         ) : null}
       </AlertActions>
@@ -127,24 +144,52 @@ export function ErrorState({
   );
 }
 
-/** The text of a live state: "Live · 1,240 msg/s · 3 dropped", "Paused · 10,000 buffered". */
-export function liveText(live: LiveState, unit = "msg/s"): string {
+/**
+ * The text of a live state: "Live · 1,240 msg/s · 3 dropped", "Paused · 10,000 buffered". `unit`
+ * is the rate's unit in the UI's language ("msg/s" when absent). An end reason the UI knows is
+ * translated; any other (a server's message) is shown as it came.
+ */
+export function liveText(t: TFunction<"common">, fmt: Format, live: LiveState, unit?: string): string {
   switch (live.status) {
-    case "live":
-      return ["Live", live.ratePerSec !== undefined ? `${formatCount(live.ratePerSec)} ${unit}` : null, live.dropped ? `${formatCount(live.dropped)} dropped` : null].filter(Boolean).join(" · ");
+    case "live": {
+      const parts: string[] = [t(($) => $.live.live)];
+      if (live.ratePerSec !== undefined) parts.push(t(($) => $.live.rate, { rate: fmt.count(live.ratePerSec), unit: unit ?? t(($) => $.live.messagesPerSecond) }));
+      if (live.dropped) parts.push(t(($) => $.live.dropped, { dropped: fmt.count(live.dropped) }));
+      return parts.join(" · ");
+    }
     case "paused":
-      return `Paused · ${formatCount(live.buffered ?? 0)} buffered`;
+      return t(($) => $.live.paused, { buffered: fmt.count(live.buffered ?? 0) });
     case "ended":
-      return `Ended: ${live.reason ?? "stopped"}`;
+      return t(($) => $.live.ended, { reason: endReason(t, live.reason) });
   }
+}
+
+function endReason(t: TFunction<"common">, reason: string | undefined): string {
+  switch (reason) {
+    case undefined:
+    case "stopped":
+      return t(($) => $.live.reason.stopped);
+    case "done":
+      return t(($) => $.live.reason.done);
+    default:
+      return reason;
+  }
+}
+
+/** `liveText` bound to the UI's language, for a component. */
+export function useLiveText(): (live: LiveState, unit?: string) => string {
+  const { t } = useTranslation("common");
+  const fmt = useFormat();
+  return (live, unit) => liveText(t, fmt, live, unit);
 }
 
 /** The Live badge of a live view. */
 export function LiveBadge({ live, unit }: { live: LiveState; unit?: string }) {
+  const text = useLiveText();
   const variant = live.status === "live" ? "success" : live.status === "paused" ? "warning" : "neutral";
   return (
     <Badge appearance="tint" variant={variant} role="status" aria-live="polite">
-      {liveText(live, unit)}
+      {text(live, unit)}
     </Badge>
   );
 }

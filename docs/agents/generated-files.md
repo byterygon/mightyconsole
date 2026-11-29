@@ -28,3 +28,14 @@ Its Byterygon UI items are copies of registry items (`src/components/ui`, `src/l
 `pnpm --filter @byterygon/dbee sync:ui` and checked by its tests; rerun it after changing
 `packages/ui`. The Rust CI job builds the UI first so `dbee-desktop` embeds it; a Rust-only build
 without `apps/dbee/ui/dist` falls back to the placeholder page (build.rs warns).
+
+Mightyconsole UI translations (TSK-171, DOC-26 §3.3, §3.11): the key types
+`apps/mightyconsole/ui/src/i18n/@types/{i18next,resources}.d.ts` are generated from the English
+catalogues (`src/locales/en/*.json`) by `pnpm --filter @byterygon/mightyconsole i18n:types` and
+committed. The package's `test` runs `i18n:check` (`i18next-cli types --ci`, `extract --ci
+--dry-run`, `status vi`, `lint`), which fails when the types are stale, when a key the code uses is
+not in English or one in English is used by no code, when Vietnamese misses, empties or copies a
+message, when a placeholder or tag differs, and on hard-coded text in a converted area. Keys are
+selector calls (`t(($) => $.ping.send)`, OQ 21); a value that goes through untranslated in
+Vietnamese goes into `status.ignoreKeys` with the glossary term (`src/i18n/glossary.md`). After
+changing `packages/ui`, also run `pnpm --filter @byterygon/mightyconsole sync:ui`, as for DBee.

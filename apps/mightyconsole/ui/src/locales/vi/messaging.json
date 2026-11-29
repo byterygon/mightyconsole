@@ -1,0 +1,256 @@
+{
+  "codec": {
+    "auto": "Tự động",
+    "key": "Codec của key",
+    "utf8": "Văn bản UTF-8",
+    "value": "Codec của giá trị"
+  },
+  "composer": {
+    "addHeader": "Thêm header",
+    "chooseSchema": "Chọn một schema",
+    "chooseTemplate": "Chọn một mẫu",
+    "codec": "Codec",
+    "encoded": "Byte đã mã hoá",
+    "headerName": "Tên",
+    "headers": "Header",
+    "hint": {
+      "base64": "Base64; Ctrl+Enter để gửi.",
+      "hex": "Byte dạng hex, có thể có dấu cách; Ctrl+Enter để gửi.",
+      "json": "JSON; Ctrl+Enter để gửi.",
+      "text": "Văn bản; Ctrl+Enter để gửi."
+    },
+    "insertExample": "Chèn ví dụ",
+    "key": "Key",
+    "keyCodec": "Codec của key",
+    "label": "Trình soạn",
+    "messageType": "Kiểu message",
+    "noKey": "Không có key",
+    "noSchema": "Không có schema cục bộ loại này",
+    "payload": "Payload",
+    "problems_other": "{{count}} lỗi: dòng {{line}}: {{message}}",
+    "saveTemplate": "Lưu thành mẫu",
+    "schema": "Schema",
+    "template": "Mẫu",
+    "templateName": "Tên mẫu",
+    "valid": {
+      "id": "Hợp lệ: {{size}} byte (id registry {{id}}).",
+      "plain": "Hợp lệ: {{size}} byte.",
+      "schema": "Hợp lệ: {{size}} byte, {{schema}}.",
+      "schemaAndId": "Hợp lệ: {{size}} byte, {{schema}} (id registry {{id}})."
+    }
+  },
+  "detail": {
+    "cannotRefetch": "Hệ thống này không lấy lại được message; đang hiện {{size}} byte đầu tiên.",
+    "cut": "Payload bị cắt",
+    "decodeAs": "Giải mã theo…",
+    "decodedWith": "Giải mã bằng <mono>{{schema}}</mono>.",
+    "decodedWithType": "Giải mã bằng <mono>{{schema}}</mono> (message {{type}}).",
+    "loadFull": "Tải đủ payload ({{size}} byte)",
+    "meta": {
+      "codecs": "Codec",
+      "codecsValue": "giá trị {{value}}",
+      "codecsWithKey": "giá trị {{value}}, key {{key}}",
+      "key": "Key",
+      "offset": "Offset",
+      "operation": "Thao tác",
+      "partition": "Partition",
+      "replyTo": "Subject trả lời",
+      "size": "Kích thước",
+      "sizeBytes": "{{size}} byte",
+      "sizeCut": "{{size}} byte ({{inline}} byte đầu kèm theo)",
+      "subject": "Subject",
+      "timestamp": "Thời điểm"
+    },
+    "noHeaders": "Không có header.",
+    "noSchema": "Không có schema: giải mã bằng {{codec}}.",
+    "notDecoded": "Không giải mã được theo lựa chọn",
+    "noValue": "Không có giá trị.",
+    "openInComposer": "Mở trong Trình soạn",
+    "rawValue": "Giá trị thô",
+    "schemaFailed": "Không tải được schema: {{error}}",
+    "showSchema": "Xem schema",
+    "tab": {
+      "headers": "Header",
+      "metadata": "Siêu dữ liệu",
+      "raw": "Thô",
+      "schema": "Schema",
+      "value": "Giá trị"
+    }
+  },
+  "explorer": {
+    "profile": {
+      "fields_other": "{{count, number}} trường",
+      "noTable": "Lệnh Hồ sơ dữ liệu không trả về bảng.",
+      "objects_other": "{{count, number}} object",
+      "others_other": "{{count, number}} phần tử khác",
+      "summary": "Hồ sơ dữ liệu của {{target}}: {{objects}}, {{fields}} · {{ms}} ms trên máy chủ",
+      "summaryMore": "Hồ sơ dữ liệu của {{target}}: {{objects}}, {{fields}} (và {{more}} trường không liệt kê) · {{ms}} ms trên máy chủ",
+      "summaryOthers": "Hồ sơ dữ liệu của {{target}}: {{objects}}, {{others}}, {{fields}} · {{ms}} ms trên máy chủ",
+      "summaryOthersMore": "Hồ sơ dữ liệu của {{target}}: {{objects}}, {{others}}, {{fields}} (và {{more}} trường không liệt kê) · {{ms}} ms trên máy chủ",
+      "theArray": "mảng"
+    },
+    "profileButton": "Hồ sơ dữ liệu",
+    "profileTitle": "Kiểu, số null, số giá trị khác nhau và khoảng số của từng trường",
+    "program": "Chương trình jq",
+    "query": "Truy vấn",
+    "queryTitle": "Truy vấn giá trị bằng jq (chạy trên máy chủ)",
+    "recent": "Gần đây",
+    "results": {
+      "deadline_other": "{{count, number}} kết quả · {{bytes}} · {{ms}} ms trên máy chủ. Dừng vì hết thời gian cho phép; chỉnh trong Cài đặt.",
+      "done_other": "{{count, number}} kết quả · {{bytes}} · {{ms}} ms trên máy chủ",
+      "output_other": "{{count, number}} kết quả · {{bytes}} · {{ms}} ms trên máy chủ. Chỉ hiện 1 MiB kết quả đầu tiên; phần còn lại bị bỏ."
+    },
+    "resultsLabel": "{{label}}: kết quả jq",
+    "runTitle": "Chạy (Enter)",
+    "showValue": "Xem giá trị",
+    "snippets": "Đoạn mẫu",
+    "table": {
+      "average": "Trung bình",
+      "distinct": "Khác nhau",
+      "field": "Trường",
+      "label": "Hồ sơ dữ liệu các trường",
+      "max": "Lớn nhất",
+      "min": "Nhỏ nhất",
+      "nulls": "Null",
+      "present": "Có mặt",
+      "presentOf": "{{present}} / {{objects}}",
+      "types": "Kiểu"
+    }
+  },
+  "filter": {
+    "errorAt": "{{message}} (dòng {{line}}, cột {{column}})",
+    "field": {
+      "headers": "các header, theo tên",
+      "key": "key đã giải mã (Kafka)",
+      "offset": "offset (Kafka)",
+      "partition": "partition (Kafka)",
+      "sequence": "sequence (JetStream)",
+      "source": "topic, stream hoặc bucket",
+      "subject": "subject (NATS)",
+      "timestamp": "thời điểm, RFC 3339",
+      "value": "payload đã giải mã (JSON, hoặc chuỗi)"
+    },
+    "from": "Từ",
+    "header": "Header",
+    "headerPlaceholder": "tên hoặc tên=giá trị",
+    "keyContains": "Key chứa",
+    "label": "Bộ lọc",
+    "offsetFrom": "Offset từ",
+    "offsetTo": "Offset đến",
+    "sequenceFrom": "Sequence từ",
+    "sequenceTo": "Sequence đến",
+    "subject": "Subject",
+    "text": "Văn bản trong giá trị",
+    "to": "Đến"
+  },
+  "snippet": {
+    "count": {
+      "description": "Bao nhiêu record khớp một điều kiện",
+      "label": "Đếm"
+    },
+    "distinct": {
+      "description": "Những giá trị khác nhau của một trường",
+      "label": "Các giá trị khác nhau"
+    },
+    "find": {
+      "description": "Mọi chỗ giá trị xuất hiện, ở bất kỳ đâu trong tài liệu",
+      "label": "Tìm một giá trị"
+    },
+    "group": {
+      "description": "Bao nhiêu record có mỗi giá trị, nhiều nhất trước",
+      "label": "Nhóm theo một trường, kèm số lượng"
+    },
+    "key": {
+      "description": "Mọi đường dẫn kết thúc bằng key này",
+      "label": "Tìm một key"
+    },
+    "paths": {
+      "description": "Giá trị xuất hiện ở đâu, dưới dạng đường dẫn jq",
+      "label": "Đường dẫn tới một giá trị"
+    },
+    "stats": {
+      "description": "Số lượng, nhỏ nhất, lớn nhất, tổng và trung bình",
+      "label": "Thống kê một trường số"
+    },
+    "top": {
+      "description": "10 record có giá trị lớn nhất",
+      "label": "N record lớn nhất theo một trường"
+    }
+  },
+  "system": {
+    "jetstream": {
+      "actions": "Thao tác message",
+      "copy": "Sao chép message",
+      "idle": "Chưa có message nào. Nhấn Bắt đầu (Ctrl+Enter).",
+      "key": "Subject",
+      "list": "Danh sách message",
+      "listAndDetail": "Danh sách message và chi tiết",
+      "noKey": "Không có subject.",
+      "position": "Sequence",
+      "rate": "message/giây",
+      "select": "Chọn một message để xem.",
+      "shown_other": "Đang hiện {{count, number}} message",
+      "source": "Stream"
+    },
+    "kafka": {
+      "actions": "Thao tác record",
+      "copy": "Sao chép record",
+      "idle": "Chưa có record nào. Nhấn Bắt đầu (Ctrl+Enter).",
+      "key": "Key",
+      "list": "Danh sách record",
+      "listAndDetail": "Danh sách record và chi tiết",
+      "noKey": "Không có key.",
+      "position": "Offset",
+      "rate": "record/giây",
+      "select": "Chọn một record để xem.",
+      "shown_other": "Đang hiện {{count, number}} record",
+      "source": "Topic"
+    },
+    "kv": {
+      "actions": "Thao tác entry",
+      "copy": "Sao chép entry",
+      "idle": "Chưa có entry nào. Nhấn Bắt đầu (Ctrl+Enter).",
+      "key": "Key",
+      "list": "Danh sách entry",
+      "listAndDetail": "Danh sách entry và chi tiết",
+      "noKey": "Không có key.",
+      "position": "Revision",
+      "rate": "entry/giây",
+      "select": "Chọn một entry để xem.",
+      "shown_other": "Đang hiện {{count, number}} entry",
+      "source": "Bucket"
+    },
+    "nats": {
+      "actions": "Thao tác message",
+      "copy": "Sao chép message",
+      "idle": "Chưa có message nào. Nhấn Bắt đầu (Ctrl+Enter).",
+      "key": "Subject",
+      "list": "Danh sách message",
+      "listAndDetail": "Danh sách message và chi tiết",
+      "noKey": "Không có subject.",
+      "position": "Sequence",
+      "rate": "message/giây",
+      "select": "Chọn một message để xem.",
+      "shown_other": "Đang hiện {{count, number}} message",
+      "source": "Subject"
+    }
+  },
+  "viewer": {
+    "end": {
+      "cancelled": "đã dừng",
+      "done": "hết dữ liệu",
+      "limit": "chạm giới hạn",
+      "maxScan": "chạm giới hạn quét"
+    },
+    "ended": "Đã kết thúc ({{reason}}): quét {{scanned}}, khớp {{matched}}",
+    "filterError": "Bộ lọc: {{error}}",
+    "latest": "Chỉ hiện {{rows}} cái mới nhất",
+    "maximize": "Phóng to chi tiết",
+    "paneBelow": "Hiện chi tiết bên dưới danh sách",
+    "paneRight": "Hiện chi tiết bên phải danh sách",
+    "progress": "đã quét {{scanned}} · khớp {{matched}} · bỏ {{dropped}} · lỗi giải mã {{errors}} · {{rate}}/giây",
+    "resize": "Đổi kích thước khung chi tiết",
+    "restore": "Thu nhỏ chi tiết",
+    "withShortcut": "{{action}} ({{key}})"
+  }
+}

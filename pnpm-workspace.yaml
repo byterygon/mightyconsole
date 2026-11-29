@@ -3,3 +3,8 @@ packages:
   - "apps/*"
   - "apps/dbee/ui"
   - "apps/mightyconsole/ui"
+
+# @swc/core (i18next-cli, TSK-171): its postinstall only checks the native binding and may fetch a
+# WASM fallback over the network; the per-platform binary package is enough, so it never runs.
+allowBuilds:
+  "@swc/core": false

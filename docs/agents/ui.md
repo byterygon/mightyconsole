@@ -28,3 +28,16 @@ worker loaded with the language); CodeInput is CodeMirror 6 themed by the token 
 the real editor in Chromium over CDP and reports bundle size and time to first keystroke (CI: the
 runner's Chrome, network namespace, `BYTERYGON_REQUIRE_BROWSER=1`; locally it skips without a
 browser, `BYTERYGON_BROWSER` names one).
+
+Translations (TSK-171, DOC-26): Mightyconsole's UI speaks English and Vietnamese through i18next in
+`apps/mightyconsole/ui/src/i18n/` (never in `packages/ui` or `packages/data-grid`, which take
+words through the `ui-strings` lib and the grid's `labels`/`locale` props). Catalogues are
+`src/locales/{en,vi}/<area>.json`, one i18next namespace per area; keys are selector calls
+(`t(($) => $.ping.send)`), literal, one per meaning; a sentence with a value is one message with a
+placeholder, never joined text; plurals are `_one`/`_other` keys with `count`; no translated text
+at module level (call `i18n.t` inside the function, or take `t`). Numbers and dates go through
+`useFormat()` (en-GB for English, vi-VN for Vietnamese); ids, offsets and revisions are printed
+raw. Vietnamese words follow `src/i18n/glossary.md`. A converted area gets a Vietnamese test and a
+pseudo-language test (`useLanguage("vi" | "pseudo")` from `test/support/render.tsx`, as
+`test/i18n-echo.test.tsx`) and its line removed from `lint.ignore` in `i18next.config.ts`. The
+browser walks start in English (`openPage` sets `mightyconsole.locale`, Chrome gets `--lang=en-GB`).

@@ -14,7 +14,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyLine } from "@/app/states";
 import type { MessageRow } from "./arrow";
 import { timestampText } from "./arrow";
-import type { MessageLabels } from "./columns";
+import type { SystemWords } from "./words";
+import { Trans, useTranslation } from "react-i18next";
+import { useFormat } from "@/i18n/format";
 import { parseSchemaRef } from "./schema-ref";
 import type { ValueQuery } from "./query";
 import { type DecodeAs, DecodeAsPanel } from "./schemas/DecodeAs";
@@ -27,6 +29,7 @@ const JSON_CODECS = new Set(["json", "cbor", "msgpack", "avro", "protobuf", "jso
 
 /** A schema's text: a JSON value (JSON Schema, Avro) in the JSON view, anything else (Protobuf) as plain text. */
 function SchemaText({ text }: { text: string }) {
+  const { t } = useTranslation("messaging");
   const json = useMemo(() => {
     try {
       return { value: JSON.parse(text) as unknown };
@@ -34,7 +37,7 @@ function SchemaText({ text }: { text: string }) {
       return null;
     }
   }, [text]);
-  return json ? <JsonView modeKey="messaging.message.schema" defaultMode="text" value={json.value} aria-label="Schema" className="max-h-panel-md" /> : <CodeBlock code={text} language="text" aria-label="Schema" />;
+  return json ? <JsonView modeKey="messaging.message.schema" defaultMode="text" value={json.value} aria-label={t(($) => $.detail.tab.schema)} className="max-h-panel-md" /> : <CodeBlock code={text} language="text" aria-label={t(($) => $.detail.tab.schema)} />;
 }
 
 /** A loaded full payload is UTF-8 text: JSON when it parses as JSON (it was cut, so it was not decoded). */
@@ -49,8 +52,8 @@ function fullCodec(text: string): string {
   }
 }
 
-function ValueView({ text, codec, raw, label, query }: { text: string | null; codec: string | null; raw: Uint8Array | null; label: string; query?: ValueQuery | undefined }) {
-  if (raw === null && text === null) return <EmptyLine>No {label.toLowerCase()}.</EmptyLine>;
+function ValueView({ text, codec, raw, label, empty, query }: { text: string | null; codec: string | null; raw: Uint8Array | null; label: string; empty: string; query?: ValueQuery | undefined }) {
+  if (raw === null && text === null) return <EmptyLine>{empty}</EmptyLine>;
   // The Query bar (TSK-113): jq on the value, run by the server.
   if (text !== null && codec !== null && JSON_CODECS.has(codec) && query) return <ValueExplorer modeKey="messaging.message.value" label={label} text={text} query={query} className="min-h-0 flex-1" />;
   if (text !== null && codec !== null && JSON_CODECS.has(codec)) return <JsonView modeKey="messaging.message.value" aria-label={label} text={text} defaultExpandDepth={2} className="min-h-0 flex-1" />;
@@ -61,7 +64,8 @@ function ValueView({ text, codec, raw, label, query }: { text: string | null; co
 
 export interface MessageDetailProps {
   message: MessageRow;
-  labels: MessageLabels;
+  /** The system's words (./words.ts): the key's, the position's and the source's names. */
+  words: SystemWords;
   onCompose?: ((message: MessageRow) => void) | undefined;
   onLoadFull?: ((message: MessageRow) => Promise<Uint8Array>) | null | undefined;
   loadSchema?: SchemaLoader | undefined;
@@ -72,7 +76,9 @@ export interface MessageDetailProps {
   query?: ValueQuery | undefined;
 }
 
-export function MessageDetail({ message: m, labels, onCompose, onLoadFull, loadSchema, rowActions, decodeAs, query }: MessageDetailProps) {
+export function MessageDetail({ message: m, words, onCompose, onLoadFull, loadSchema, rowActions, decodeAs, query }: MessageDetailProps) {
+  const { t } = useTranslation("messaging");
+  const fmt = useFormat();
   const [full, setFull] = useState<Uint8Array | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -102,7 +108,7 @@ export function MessageDetail({ message: m, labels, onCompose, onLoadFull, loadS
     try {
       setSchemaText(await loadSchema(ref));
     } catch (e) {
-      setSchemaText(`Could not load the schema: ${e instanceof Error ? e.message : String(e)}`);
+      setSchemaText(t(($) => $.detail.schemaFailed, { error: e instanceof Error ? e.message : String(e) }));
     }
   };
   const raw = full ?? m.payloadRaw;
@@ -116,7 +122,7 @@ export function MessageDetail({ message: m, labels, onCompose, onLoadFull, loadS
         <span className="min-w-0 flex-1" />
         {onCompose ? (
           <Button appearance="subtle" size="small" onClick={() => onCompose(m)}>
-            Open in Composer
+            {t(($) => $.detail.openInComposer)}
           </Button>
         ) : null}
         {rowActions?.map((a) => (
@@ -126,13 +132,13 @@ export function MessageDetail({ message: m, labels, onCompose, onLoadFull, loadS
         ))}
         {decodeAs && failed ? (
           <Button appearance={decoding ? "secondary" : "primary"} size="small" aria-expanded={decoding} onClick={() => setDecoding((d) => !d)}>
-            Decode as…
+            {t(($) => $.detail.decodeAs)}
           </Button>
         ) : null}
       </div>
       {m.decodeError ? (
         <Alert intent={m.payloadTruncated ? "info" : "warning"} className="mx-inset-sm">
-          <AlertTitle>{m.payloadTruncated ? "Payload cut" : "Not decoded as chosen"}</AlertTitle>
+          <AlertTitle>{m.payloadTruncated ? t(($) => $.detail.cut) : t(($) => $.detail.notDecoded)}</AlertTitle>
           <AlertDescription>{m.decodeError}</AlertDescription>
         </Alert>
       ) : null}
@@ -143,29 +149,29 @@ export function MessageDetail({ message: m, labels, onCompose, onLoadFull, loadS
       ) : null}
       <Tabs defaultValue="value" className="flex min-h-0 flex-1 flex-col">
         <TabsList>
-          <TabsTrigger value="value">Value</TabsTrigger>
-          {m.keyRaw !== null ? <TabsTrigger value="key">{labels.key}</TabsTrigger> : null}
-          <TabsTrigger value="headers">Headers</TabsTrigger>
-          <TabsTrigger value="raw">Raw</TabsTrigger>
-          <TabsTrigger value="schema">Schema</TabsTrigger>
-          <TabsTrigger value="metadata">Metadata</TabsTrigger>
+          <TabsTrigger value="value">{t(($) => $.detail.tab.value)}</TabsTrigger>
+          {m.keyRaw !== null ? <TabsTrigger value="key">{words.key}</TabsTrigger> : null}
+          <TabsTrigger value="headers">{t(($) => $.detail.tab.headers)}</TabsTrigger>
+          <TabsTrigger value="raw">{t(($) => $.detail.tab.raw)}</TabsTrigger>
+          <TabsTrigger value="schema">{t(($) => $.detail.tab.schema)}</TabsTrigger>
+          <TabsTrigger value="metadata">{t(($) => $.detail.tab.metadata)}</TabsTrigger>
         </TabsList>
         <TabsContent value="value" className="flex min-h-0 flex-1 flex-col gap-stack-xs overflow-auto p-inset-sm">
           {m.payloadTruncated && !full ? (
             onLoadFull ? (
               <Button appearance="secondary" size="small" loading={loading} onClick={() => void loadFull()} className="self-start">
-                Load full payload ({m.payloadSize.toLocaleString()} bytes)
+                {t(($) => $.detail.loadFull, { size: fmt.count(m.payloadSize) })}
               </Button>
             ) : (
-              <p className="text-caption-1 text-fg-muted">This system cannot fetch the message again; the first {m.payloadRaw.length.toLocaleString()} bytes are shown.</p>
+              <p className="text-caption-1 text-fg-muted">{t(($) => $.detail.cannotRefetch, { size: fmt.count(m.payloadRaw.length) })}</p>
             )
           ) : null}
           {loadError ? <p className="text-caption-1 text-danger-fg">{loadError}</p> : null}
-          <ValueView text={fullText ?? m.payloadText} codec={fullText !== null ? fullCodec(fullText) : m.payloadCodec} raw={raw} label="Value" query={query} />
+          <ValueView text={fullText ?? m.payloadText} codec={fullText !== null ? fullCodec(fullText) : m.payloadCodec} raw={raw} label={t(($) => $.detail.tab.value)} empty={t(($) => $.detail.noValue)} query={query} />
         </TabsContent>
         {m.keyRaw !== null ? (
           <TabsContent value="key" className="flex min-h-0 flex-1 flex-col overflow-auto p-inset-sm">
-            <ValueView text={m.keyText} codec={m.keyCodec} raw={m.keyRaw} label={labels.key} />
+            <ValueView text={m.keyText} codec={m.keyCodec} raw={m.keyRaw} label={words.key} empty={words.noKey} />
           </TabsContent>
         ) : null}
         <TabsContent value="headers" className="min-h-0 flex-1 overflow-auto p-inset-sm">
@@ -181,23 +187,26 @@ export function MessageDetail({ message: m, labels, onCompose, onLoadFull, loadS
               ))}
             </DescriptionList>
           ) : (
-            <EmptyLine>No headers.</EmptyLine>
+            <EmptyLine>{t(($) => $.detail.noHeaders)}</EmptyLine>
           )}
         </TabsContent>
         <TabsContent value="raw" className="flex min-h-0 flex-1 flex-col p-inset-sm">
-          <HexView aria-label="Raw value" bytes={raw} className="min-h-0 flex-1" />
+          <HexView aria-label={t(($) => $.detail.rawValue)} bytes={raw} className="min-h-0 flex-1" />
         </TabsContent>
         <TabsContent value="schema" className="flex min-h-0 flex-1 flex-col gap-stack-xs overflow-auto p-inset-sm">
           {m.schemaRef ? (
             <>
               <p className="text-body-1 text-fg">
-                Decoded with <span className="font-mono">{m.schemaRef}</span>
-                {ref?.messageType ? ` (message ${ref.messageType})` : ""}.
+                {ref?.messageType ? (
+                  <Trans t={t} i18nKey={($) => $.detail.decodedWithType} values={{ schema: m.schemaRef, type: ref.messageType }} components={{ mono: <span className="font-mono" /> }} />
+                ) : (
+                  <Trans t={t} i18nKey={($) => $.detail.decodedWith} values={{ schema: m.schemaRef }} components={{ mono: <span className="font-mono" /> }} />
+                )}
               </p>
               {loadSchema && ref ? (
                 schemaText === null ? (
                   <Button appearance="secondary" size="small" className="self-start" onClick={() => void showSchema()}>
-                    Show the schema
+                    {t(($) => $.detail.showSchema)}
                   </Button>
                 ) : (
                   <SchemaText text={schemaText} />
@@ -205,21 +214,24 @@ export function MessageDetail({ message: m, labels, onCompose, onLoadFull, loadS
               ) : null}
             </>
           ) : (
-            <EmptyLine>No schema: decoded as {m.payloadCodec}.</EmptyLine>
+            <EmptyLine>{t(($) => $.detail.noSchema, { codec: m.payloadCodec })}</EmptyLine>
           )}
         </TabsContent>
         <TabsContent value="metadata" className="min-h-0 flex-1 overflow-auto p-inset-sm">
           <DescriptionList>
-            <Meta term={labels.source} value={m.source} />
-            {m.subject !== null ? <Meta term={m.operation !== null ? "Key" : "Subject"} value={m.subject} /> : null}
-            {m.partition !== null ? <Meta term="Partition" value={String(m.partition)} /> : null}
-            {m.offset !== null ? <Meta term="Offset" value={m.offset} /> : null}
-            {m.sequence !== null ? <Meta term={labels.position} value={m.sequence} /> : null}
-            <Meta term="Timestamp" value={`${timestampText(m.timestampUs)} (${m.timestampKind})`} />
-            <Meta term="Size" value={`${m.payloadSize.toLocaleString()} bytes${m.payloadTruncated ? ` (first ${m.payloadRaw.length.toLocaleString()} inline)` : ""}`} />
-            {m.replyTo !== null ? <Meta term="Reply subject" value={m.replyTo} /> : null}
-            {m.operation !== null ? <Meta term="Operation" value={m.operation} /> : null}
-            <Meta term="Codecs" value={`value ${m.payloadCodec}${m.keyCodec ? `, key ${m.keyCodec}` : ""}`} />
+            <Meta term={words.source} value={m.source} />
+            {m.subject !== null ? <Meta term={m.operation !== null ? t(($) => $.detail.meta.key) : t(($) => $.detail.meta.subject)} value={m.subject} /> : null}
+            {m.partition !== null ? <Meta term={t(($) => $.detail.meta.partition)} value={String(m.partition)} /> : null}
+            {m.offset !== null ? <Meta term={t(($) => $.detail.meta.offset)} value={m.offset} /> : null}
+            {m.sequence !== null ? <Meta term={words.position} value={m.sequence} /> : null}
+            <Meta term={t(($) => $.detail.meta.timestamp)} value={`${timestampText(m.timestampUs)} (${m.timestampKind})`} />
+            <Meta
+              term={t(($) => $.detail.meta.size)}
+              value={m.payloadTruncated ? t(($) => $.detail.meta.sizeCut, { size: fmt.count(m.payloadSize), inline: fmt.count(m.payloadRaw.length) }) : t(($) => $.detail.meta.sizeBytes, { size: fmt.count(m.payloadSize) })}
+            />
+            {m.replyTo !== null ? <Meta term={t(($) => $.detail.meta.replyTo)} value={m.replyTo} /> : null}
+            {m.operation !== null ? <Meta term={t(($) => $.detail.meta.operation)} value={m.operation} /> : null}
+            <Meta term={t(($) => $.detail.meta.codecs)} value={m.keyCodec ? t(($) => $.detail.meta.codecsWithKey, { value: m.payloadCodec, key: m.keyCodec }) : t(($) => $.detail.meta.codecsValue, { value: m.payloadCodec })} />
           </DescriptionList>
         </TabsContent>
       </Tabs>

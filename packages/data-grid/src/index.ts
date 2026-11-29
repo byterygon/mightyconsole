@@ -1,5 +1,5 @@
 // @byterygon/data-grid: the virtualized Arrow data grid (DBee spec §6). See AGENTS.md.
-export { DataGrid, type DataGridHandle, type DataGridProps, type SelectionInfo } from "./DataGrid.tsx";
+export { DataGrid, type DataGridHandle, type DataGridProps, englishGridLabels, type GridLabels, type SelectionInfo } from "./DataGrid.tsx";
 export { type CopyFormat, serializeRange } from "./copy.ts";
 export { DEFAULT_MEMORY_BUDGET, NEAR_END_SCREENS, type ResultProgress, ResultSource, type ResultState, retain, sourceFor } from "./result-source.ts";
 export {

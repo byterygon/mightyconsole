@@ -1,0 +1,38 @@
+{
+  "action": {
+    "apply": "Áp dụng",
+    "cancel": "Huỷ",
+    "clear": "Xoá",
+    "connect": "Kết nối",
+    "editProfile": "Sửa hồ sơ",
+    "export": "Xuất",
+    "pause": "Tạm dừng",
+    "refresh": "Làm mới",
+    "reset": "Đặt lại",
+    "restart": "Bắt đầu lại",
+    "resume": "Tiếp tục",
+    "retry": "Thử lại",
+    "reviewHostKey": "Xem host key",
+    "run": "Chạy",
+    "send": "Gửi",
+    "start": "Bắt đầu",
+    "stop": "Dừng",
+    "validate": "Kiểm tra"
+  },
+  "disconnected": {
+    "description": "Tab này không hiện gì cho tới khi hồ sơ được kết nối.",
+    "title": "Kết nối tới {{name}}"
+  },
+  "live": {
+    "dropped": "{{dropped}} bị bỏ",
+    "ended": "Đã kết thúc: {{reason}}",
+    "live": "Trực tiếp",
+    "messagesPerSecond": "message/giây",
+    "paused": "Tạm dừng · {{buffered}} trong bộ đệm",
+    "rate": "{{rate}} {{unit}}",
+    "reason": {
+      "done": "xong",
+      "stopped": "đã dừng"
+    }
+  }
+}

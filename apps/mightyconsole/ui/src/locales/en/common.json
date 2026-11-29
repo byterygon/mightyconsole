@@ -1,0 +1,38 @@
+{
+  "action": {
+    "apply": "Apply",
+    "cancel": "Cancel",
+    "clear": "Clear",
+    "connect": "Connect",
+    "editProfile": "Edit profile",
+    "export": "Export",
+    "pause": "Pause",
+    "refresh": "Refresh",
+    "reset": "Reset",
+    "restart": "Restart",
+    "resume": "Resume",
+    "retry": "Retry",
+    "reviewHostKey": "Review the host key",
+    "run": "Run",
+    "send": "Send",
+    "start": "Start",
+    "stop": "Stop",
+    "validate": "Validate"
+  },
+  "disconnected": {
+    "description": "This tab shows nothing until the profile is connected.",
+    "title": "Connect to {{name}}"
+  },
+  "live": {
+    "dropped": "{{dropped}} dropped",
+    "ended": "Ended: {{reason}}",
+    "live": "Live",
+    "messagesPerSecond": "msg/s",
+    "paused": "Paused · {{buffered}} buffered",
+    "rate": "{{rate}} {{unit}}",
+    "reason": {
+      "done": "done",
+      "stopped": "stopped"
+    }
+  }
+}

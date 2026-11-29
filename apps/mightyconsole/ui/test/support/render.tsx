@@ -1,6 +1,11 @@
 // Rendering helpers: a real React root in jsdom under a theme and density, and axe (WCAG 2.x A and
-// AA; colour contrast is off in jsdom, the token build checks every pair).
+// AA; colour contrast is off in jsdom, the token build checks every pair). Everything renders under
+// the app's i18n providers in English (DOC-26 §3.12): `renderIn` switches a test to Vietnamese or
+// to the pseudo-language, and `cleanup` puts English back.
 import axe from "axe-core";
+import { I18nRoot } from "@/i18n/provider";
+import { i18n, type Language } from "@/i18n/i18n";
+import { LOCALE_KEY, applyLanguage } from "@/i18n/language";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -23,7 +28,7 @@ export function render(ui: ReactNode, { theme = "light", density = "compact" }: 
   container.style.height = "800px";
   document.body.append(container);
   const root = createRoot(container);
-  act(() => root.render(ui));
+  act(() => root.render(<I18nRoot>{ui}</I18nRoot>));
   const entry = { root, container };
   mounted.add(entry);
   return {
@@ -42,6 +47,33 @@ export function cleanup(): void {
     container.remove();
   }
   mounted.clear();
+  resetLanguage();
+}
+
+/**
+ * Switches the UI to Vietnamese or to the pseudo-language (English with every message in ⟦ ⟧,
+ * src/i18n/pseudo.ts) before a render; `cleanup` puts English back. There is no English fallback
+ * in the tests, so a Vietnamese render with a missing message throws.
+ */
+export async function useLanguage(lng: Language | "pseudo"): Promise<void> {
+  if (lng === "pseudo") {
+    i18n.options.postProcess = ["pseudo"];
+    await applyLanguage(i18n, "en");
+    return;
+  }
+  i18n.options.postProcess = false;
+  await applyLanguage(i18n, lng);
+}
+
+function resetLanguage(): void {
+  i18n.options.postProcess = false;
+  if (i18n.language !== "en") void i18n.changeLanguage("en");
+  document.documentElement.lang = "en";
+  try {
+    window.localStorage.removeItem(LOCALE_KEY);
+  } catch {
+    // Storage blocked in this test: nothing was kept.
+  }
 }
 
 export async function axeViolations(container: HTMLElement = document.body): Promise<string[]> {

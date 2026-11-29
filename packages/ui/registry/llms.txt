@@ -1111,3 +1111,4 @@ Usage: Use TypeBadge wherever a column's type is shown: the schema tree's column
 - [monaco-theme.json](monaco-theme.json): which token role colours each Monaco colour id and SQL token type; the monaco helper depends on it.
 - [icons.json](icons.json): Fluent UI System Icons as path data, one export per icon (ChevronDown, Database); the Icon component depends on it.
 - [motion.json](motion.json): looping animations through the Web Animations API, off under reduced motion; Spinner, Progress and Skeleton depend on it.
+- [ui-strings.json](ui-strings.json): the components' words in the app's language (UiStringsProvider, useUiStrings); English without a provider.

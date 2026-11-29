@@ -17,6 +17,9 @@ import { MessageViewer } from "@/messaging/MessageViewer";
 import { useLiveTail } from "@/messaging/useLiveTail";
 import { describeError, schemaChoices } from "@/messaging/compose-helpers";
 import type { TabProps } from "../types";
+import { useTranslation } from "react-i18next";
+import { useFormat } from "@/i18n/format";
+import { i18n } from "@/i18n/i18n";
 
 const TARGET: api.Target = { kind: "topic", name: "echo" };
 
@@ -24,6 +27,7 @@ type StartKind = "earliest" | "latest" | "latestN";
 
 /** `echo.messages`: the topic `echo` in a MessageViewer. */
 export function MessagesTab({ profile, connId, client, useTabActions, onLive, note, active, updateProfile }: TabProps) {
+  const { t } = useTranslation("echo");
   const query = useValueQuery({ client, profile, updateProfile });
   const services = useServices();
   const { state } = useStore();
@@ -65,7 +69,7 @@ export function MessagesTab({ profile, connId, client, useTabActions, onLive, no
   const check = useCallback((f: api.Filter) => client.messaging.filter.check({ filter: f }), [client]);
   const loadFull = useCallback(
     async (m: { partition: number | null; offset: string | null }) => {
-      if (connId === null || m.partition === null || m.offset === null) throw new Error("not connected");
+      if (connId === null || m.partition === null || m.offset === null) throw new Error(i18n.t(($) => $.messages.notConnected, { ns: "echo" }));
       const full = await client.echo.messages.get({ connId, partition: m.partition, offset: m.offset });
       const s = atob(full.payload);
       return Uint8Array.from(s, (c) => c.charCodeAt(0));
@@ -84,41 +88,41 @@ export function MessagesTab({ profile, connId, client, useTabActions, onLive, no
     <>
       <div className="flex flex-wrap items-end gap-inline-sm border-b border-border-subtle px-inset-sm py-inset-xs">
         <Field className="w-auto">
-          <FieldLabel>Start at</FieldLabel>
+          <FieldLabel>{t(($) => $.messages.startAt)}</FieldLabel>
           <Select<StartKind>
             size="small"
             disabled={running || push}
             items={[
-              { value: "latestN", label: "Latest n per partition" },
-              { value: "earliest", label: "Earliest" },
-              { value: "latest", label: "Latest (new only)" },
+              { value: "latestN", label: t(($) => $.messages.start.latestN) },
+              { value: "earliest", label: t(($) => $.messages.start.earliest) },
+              { value: "latest", label: t(($) => $.messages.start.latest) },
             ]}
             value={start}
             onValueChange={(v) => setStart(v ?? "latestN")}
           >
-            <SelectItem value="latestN">Latest n per partition</SelectItem>
-            <SelectItem value="earliest">Earliest</SelectItem>
-            <SelectItem value="latest">Latest (new only)</SelectItem>
+            <SelectItem value="latestN">{t(($) => $.messages.start.latestN)}</SelectItem>
+            <SelectItem value="earliest">{t(($) => $.messages.start.earliest)}</SelectItem>
+            <SelectItem value="latest">{t(($) => $.messages.start.latest)}</SelectItem>
           </Select>
         </Field>
         {start === "latestN" && !push ? (
           <Field className="w-auto">
-            <FieldLabel>n</FieldLabel>
+            <FieldLabel>{t(($) => $.messages.latestN)}</FieldLabel>
             <Input size="small" value={latestN} onValueChange={setLatestN} inputMode="numeric" disabled={running} />
           </Field>
         ) : null}
         <Field className="w-auto">
           <FieldLabel>
-            <Switch checked={follow} onCheckedChange={setFollow} disabled={running || push} /> Follow new {push ? "" : "records"}
+            <Switch checked={follow} onCheckedChange={setFollow} disabled={running || push} /> {push ? t(($) => $.messages.followNew) : t(($) => $.messages.followNewRecords)}
           </FieldLabel>
         </Field>
         <Field className="w-auto">
           <FieldLabel>
-            <Switch checked={push} onCheckedChange={setPush} disabled={running} /> Push-only (as core NATS)
+            <Switch checked={push} onCheckedChange={setPush} disabled={running} /> {t(($) => $.messages.pushOnly)}
           </FieldLabel>
         </Field>
-        <CodecSelect label="Key codec" value={decode.key ?? { codec: "auto" }} onChange={(key) => setDecode((d) => ({ ...d, key }))} />
-        <CodecSelect label="Value codec" value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} />
+        <CodecSelect label={t(($) => $.codec.key, { ns: "messaging" })} value={decode.key ?? { codec: "auto" }} onChange={(key) => setDecode((d) => ({ ...d, key }))} />
+        <CodecSelect label={t(($) => $.codec.value, { ns: "messaging" })} value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} />
       </div>
       <FilterBar system="kafka" applied={filter} onApply={setFilter} check={check} />
     </>
@@ -139,13 +143,15 @@ export function MessagesTab({ profile, connId, client, useTabActions, onLive, no
 
 /** `echo.compose`: the Composer writing to the topic `echo`. */
 export function ComposeTab({ profile, connId, client, useTabActions, updateProfile }: TabProps) {
+  const { t } = useTranslation("echo");
+  const fmt = useFormat();
   const [draft, setDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
   const [partition, setPartition] = useState<string>("auto");
   const templates = (Array.isArray(profile.extras["templates"]) ? profile.extras["templates"] : []) as ComposerTemplate[];
   const encode = useCallback((payload: api.ComposePayload) => client.messaging.encode({ connId, target: TARGET, part: "value", payload }), [client, connId]);
   const inspect = useCallback((schema: api.SchemaRef, messageType: string | null) => client.messaging.schemas.inspect({ connId, schema, messageType }), [client, connId]);
   const send = async (d: ComposerDraft) => {
-    if (connId === null) throw new Error("Connect the profile first.");
+    if (connId === null) throw new Error(t(($) => $.compose.notConnected));
     const out = await client.echo.messages.produce({
       connId,
       partition: partition === "auto" ? null : Number(partition),
@@ -153,23 +159,26 @@ export function ComposeTab({ profile, connId, client, useTabActions, updateProfi
       headers: headerInputs(d.headers),
       value: d.value,
     });
-    return `Written to partition ${out.partition} at offset ${out.offset}, ${out.size.toLocaleString()} bytes${out.schemaRef ? ` (${out.schemaRef})` : ""}.`;
+    // The partition and the offset are identifiers: raw, never grouped.
+    const written = String(out.partition);
+    const size = fmt.count(out.size);
+    return out.schemaRef ? t(($) => $.compose.writtenWithSchema, { partition: written, offset: out.offset, size, schema: out.schemaRef }) : t(($) => $.compose.written, { partition: written, offset: out.offset, size });
   };
   useTabActions({ primary: () => document.querySelector<HTMLFormElement>("[data-slot=composer]")?.requestSubmit() });
   return (
     <Composer
       target={
         <Field className="w-auto">
-          <FieldLabel>Partition of echo</FieldLabel>
+          <FieldLabel>{t(($) => $.compose.partition)}</FieldLabel>
           <Select<string>
-            items={[{ value: "auto", label: "By key, or round robin" }, ...[0, 1, 2].map((p) => ({ value: String(p), label: `Partition ${p}` }))]}
+            items={[{ value: "auto", label: t(($) => $.compose.byKey) }, ...[0, 1, 2].map((p) => ({ value: String(p), label: t(($) => $.compose.partitionN, { partition: p }) }))]}
             value={partition}
             onValueChange={(v) => setPartition(v ?? "auto")}
           >
-            <SelectItem value="auto">By key, or round robin</SelectItem>
+            <SelectItem value="auto">{t(($) => $.compose.byKey)}</SelectItem>
             {[0, 1, 2].map((p) => (
               <SelectItem key={p} value={String(p)}>
-                Partition {p}
+                {t(($) => $.compose.partitionN, { partition: p })}
               </SelectItem>
             ))}
           </Select>
