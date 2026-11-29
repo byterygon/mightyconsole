@@ -1,0 +1,184 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · from TSK-91 · connection routes added by TSK-114 · decisions in Choices</p>
+    <h1>Mightyconsole: the shell and the tools' screens</h1>
+    <p class="lead">The shell (navigation between tools, layout rules, breadcrumbs and links) and the screens of Temporal, LangGraph, NATS with decoding, Docker, and connection routes. Pick an app in the bar below to see only its screens and its contents; switch theme, density and mark colour for every frame. Every frame uses only the Aurora token roles. The choices and what was approved are at the end.</p>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-app">App</span><div class="seg" data-ctl="app" aria-labelledby="lbl-app"><button type="button" data-v="all">All</button><button type="button" data-v="shell">Shell</button><button type="button" data-v="temporal">Temporal</button><button type="button" data-v="langgraph">LangGraph</button><button type="button" data-v="nats">NATS</button><button type="button" data-v="docker">Docker</button><button type="button" data-v="routes">Routes</button></div></div>
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-marks">Tool marks</span><div class="seg" data-ctl="marks" aria-labelledby="lbl-marks"><button type="button" data-v="mono">Monochrome</button><button type="button" data-v="brand">Brand colour</button></div></div>
+    <nav class="toc" id="toc" aria-label="Screens"></nav>
+  </div>
+
+  <section class="part" data-app="shell" aria-labelledby="h-nav">
+    <div class="part-head">
+      <p class="eyebrow">1 · Navigation</p>
+      <h2 class="s" id="h-nav">Moving between tools when there are six, and when there are twenty</h2>
+      <p class="lead">Today a 48 px rail shows one generic icon per tool, and Alt+Shift+1…6 stop at six. Each option below keeps the tabs, the command palette and the selected tool's connections. They differ in where tools live and what happens when the list grows.</p>
+    </div>
+
+    <div class="table-scroll">
+      <table class="cmp">
+        <thead><tr><th scope="col"></th><th scope="col" class="pick">A · Nav drawer by category (recommended)</th><th scope="col">B · Connections first</th><th scope="col">C · Pinned rail and "More tools"</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Where tools are</th><td class="pick">A Fluent nav drawer grouped by category (Messaging, Infrastructure, Workflows and agents). Collapses to a 48 px rail. Pinned tools first; a search field appears from 9 tools.</td><td>No tool list. One tree holds every connection, grouped by tool. New connection asks for the tool.</td><td>A rail of pinned tools (all six by default). The rest are in a "More tools" flyout with search, grouped by category.</td></tr>
+          <tr><th scope="row">Connections</th><td class="pick">Pane beside the drawer, for the selected tool (as today).</td><td>In the same tree, under each tool's group.</td><td>Pane beside the rail, for the selected tool (as today).</td></tr>
+          <tr><th scope="row">Tool shortcuts</th><td class="pick"><kbd>Alt+Shift+1</kbd>…<kbd>9</kbd> follow the drawer's order (pinned first). Beyond nine: palette <kbd>:</kbd>. <kbd>Alt+Shift+B</kbd> collapses the drawer to the rail.</td><td><kbd>Alt+Shift+1</kbd>…<kbd>9</kbd> move focus to the nth tool group in the tree and expand it.</td><td><kbd>Alt+Shift+1</kbd>…<kbd>9</kbd> follow the rail. Unpinned tools: palette <kbd>:</kbd> or the flyout.</td></tr>
+          <tr><th scope="row">Focus order</th><td class="pick">Title area → drawer (one stop, arrows inside, type-ahead) → connections → tab → status bar. <kbd>F6</kbd> cycles.</td><td>Title area → tree → tab → status bar.</td><td>Title area → rail → connections → tab → status bar; the flyout traps focus until Escape.</td></tr>
+          <tr><th scope="row">Connected state</th><td class="pick">Count of connected profiles beside the tool, a danger dot on failure. On the rail: a dot on the mark.</td><td>Per profile in the tree; "2 of 3 connected" on each tool group.</td><td>A dot on the rail mark; in the flyout, the count.</td></tr>
+          <tr><th scope="row">Sidebar closed</th><td class="pick"><kbd>Mod+B</kbd> hides the connections pane; the rail (or drawer) stays, so tools and their state stay visible.</td><td><kbd>Mod+B</kbd> hides everything; only tabs, the status bar and the palette remain.</td><td>The rail stays; the pane hides.</td></tr>
+          <tr><th scope="row">At 20+ tools</th><td class="pick">Categories collapse, search filters, pinned stay on top. Scales without new concepts.</td><td>The tree grows with every connection; tools without a connection are found only through New connection.</td><td>The rail stays short; most tools are two clicks away in the flyout.</td></tr>
+          <tr><th scope="row">Cost</th><td class="pick">New NavDrawer pattern on Byterygon UI's Sidebar parts; ToolModule gains <code>category</code>, <code>order</code>, <code>mark</code>.</td><td>Rewrite of ConnectionList; tools stop being a place, which changes §3.1 and §3.5 ("No profile" per tool).</td><td>Smallest change to today's rail; pinning and the flyout are new.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <div id="frames-nav" style="display:contents"></div>
+
+  <section class="part" data-app="temporal langgraph" aria-labelledby="h-layout">
+    <div class="part-head">
+      <p class="eyebrow">2 · Layout pass</p>
+      <h2 class="s" id="h-layout">Temporal and LangGraph with room to breathe</h2>
+      <p class="lead">Today a tab stacks a toolbar, a filter form and a Table card with 8–12 px gaps and a border between each, and the Table draws its own card inside the tab's layer. The rules below replace that. Values are comfortable / compact.</p>
+    </div>
+    <div class="rules">
+      <div class="rule"><h3 class="s">One surface per region</h3><p>The tab is one layer. Tables, lists, split panes and forms sit directly on it and are separated by 1 px dividers, never by a card with its own border, radius and shadow.</p></div>
+      <div class="rule"><h3 class="s">Page header</h3><p>Title (subtitle-1) and one muted subtitle line with the context: profile, namespace, count. Actions on the title row's end, primary last.</p><span class="vals">padding inset-lg 24 / 16 · title→subtitle stack-xs 4 / 2</span></div>
+      <div class="rule"><h3 class="s">Toolbar apart from content</h3><p>Filters in one row under the header; anything rarely used goes behind "Advanced". The content region starts with a divider.</p><span class="vals">header→bar stack-md 16 / 12 · bar→content stack-md 16 / 12 · controls inline-md 8 / 6</span></div>
+      <div class="rule"><h3 class="s">Tables</h3><p>TSK-90's Fluent Table: semibold header, 40 / 34 px rows, row dividers only. The first and last cells line up with the page gutter.</p><span class="vals">row control-lg 40 / 34 · cell padding control-x 12 / 8</span></div>
+      <div class="rule"><h3 class="s">4 px grid</h3><p>Every gap and padding comes from a spacing role. Comfortable values are multiples of 4; compact uses the 2 px half steps the tokens define.</p><span class="vals">sections stack-lg 24 / 16 · side pane inset-lg</span></div>
+      <div class="rule"><h3 class="s">Sections inside a tab</h3><p>Section tabs (Timeline, History…) sit on a divider line with the indicator on it. A detail pane is a split with a divider, not a box.</p><span class="vals">tab row control-lg · pane padding inset-md / inset-lg</span></div>
+    </div>
+  </section>
+  <div id="frames-layout" style="display:contents"></div>
+
+  <section class="part" data-app="shell temporal langgraph" aria-labelledby="h-ux">
+    <div class="part-head">
+      <p class="eyebrow">3 · Everyday UX</p>
+      <h2 class="s" id="h-ux">Copy, suggestions and paging, everywhere the same</h2>
+      <p class="lead">Shown in the frames above; the same rules apply to every tool.</p>
+    </div>
+    <div class="rules">
+      <div class="rule"><h3 class="s">Copy any ID</h3><p>Every identifier (workflow, run, activity, thread, checkpoint, worker, namespace) has a copy button: on hover in tables, always beside a page title. <kbd>Ctrl+C</kbd> on a focused row copies its ID. A toast says what was copied. Row menus add Copy as JSON.</p></div>
+      <div class="rule"><h3 class="s">Monaco for code</h3><p>Every query, JSON and jq input, and the Text view of a payload, is a Monaco editor through <code>packages/ui/src/lib/monaco.ts</code> (lazy, workers bundled, no CDN, themed from the tokens), as DBee's SqlEditor is. One-line inputs use Monaco's single-line mode inside the Fluent input frame.</p></div>
+      <div class="rule"><h3 class="s">Suggestions while typing</h3><p>Monaco's suggest widget with details: a <code>temporal-visibility</code> language (highlighting, search attributes with types, operators, values, recent and saved queries, server errors as markers); JSON with a schema (LangGraph input, config) for completion, hover and validation; jq with its functions. <kbd>Ctrl+Space</kbd> opens it.</p></div>
+      <div class="rule"><h3 class="s">Paging that fits the API</h3><p>Token APIs (Temporal lists): First, Previous, Next and "1–50 of 1,284". Offset APIs with a count (LangGraph threads): numbered pages. Streams and long histories: a virtual table that loads as you scroll, with "Events 1–20 of 214". Rows per page in the footer, remembered per tab kind.</p></div>
+      <div class="rule"><h3 class="s">Columns</h3><p>Wide tables get a Columns button (show, hide, reorder), kept per tab kind, so the useful columns fit when the drawer and the pane are open.</p></div>
+    </div>
+  </section>
+
+  <section class="part" data-app="temporal" aria-labelledby="h-temporal">
+    <div class="part-head">
+      <p class="eyebrow">4 · Temporal, more of the tool</p>
+      <h2 class="s" id="h-temporal">Namespaces, workers, and creating things</h2>
+      <p class="lead">Asked for in the review and not in DOC-21 §9 yet. Proposed as additions to Temporal for v0.1; each is a Write action with the confirmations of §2.4.</p>
+    </div>
+  </section>
+  <div id="frames-temporal" style="display:contents"></div>
+
+  <section class="part" data-app="langgraph" aria-labelledby="h-langgraph">
+    <div class="part-head">
+      <p class="eyebrow">5 · LangGraph, the rest of the tool</p>
+      <h2 class="s" id="h-langgraph">Assistants, graphs, state, history, runs and the store</h2>
+      <p class="lead">The screens of DOC-21 §11.2 that the mockup did not show yet, on the same layout rules. Frames marked "new" go beyond §11.2 and are choices (n).</p>
+    </div>
+  </section>
+  <div id="frames-langgraph" style="display:contents"></div>
+
+  <section class="part" data-app="nats" aria-labelledby="h-nats">
+    <div class="part-head">
+      <p class="eyebrow">6 · NATS</p>
+      <h2 class="s" id="h-nats">Subjects, streams, consumers, KV, objects and services</h2>
+      <p class="lead">The screens of DOC-21 §6 (TSK-85) on the messaging core of §5 as TSK-80 built it: the MessageViewer's live controls, codec choice and filter above a dense grid, the detail pane below. The tree under a profile: Server, Subjects, Streams with their consumers, Key-Value, Object Store, Services.</p>
+    </div>
+  </section>
+  <div id="frames-nats" style="display:contents"></div>
+
+  <section class="part" data-app="nats" aria-labelledby="h-codecs">
+    <div class="part-head">
+      <p class="eyebrow">7 · Decoding message values</p>
+      <h2 class="s" id="h-codecs">Protobuf, Avro, JSON Schema, CBOR and a schema registry</h2>
+      <p class="lead">How a person adds what the messaging core needs to read a value (§5.2, §5.3), for NATS and Kafka alike: schemas kept in the profile, mappings from where a message lives to a codec and a type, a registry, and the codec choice in the viewer. The server already compiles schemas and applies mappings (TSK-80); these screens are the missing UI, plus a CBOR codec and two helpers.</p>
+    </div>
+  </section>
+  <div id="frames-codecs" style="display:contents"></div>
+
+  <section class="part" data-app="docker" aria-labelledby="h-docker">
+    <div class="part-head">
+      <p class="eyebrow">8 · Docker over SSH</p>
+      <h2 class="s" id="h-docker">Hosts, containers, logs, stats, a terminal, images and volumes</h2>
+      <p class="lead">The screens of DOC-21 §10 (TSK-81): an SSH host profile with the host key trusted on first use, then everything through <code>docker.sock</code> over that session with no agent on the host. The tree under a host: Containers grouped by Compose project, Images, Volumes, Networks, Host. Frames marked "New" are proposals (Open question q). Docker's icon is Fluent's <i>box-multiple</i>.</p>
+    </div>
+  </section>
+  <div id="frames-docker" style="display:contents"></div>
+
+  <section class="part" data-app="shell" aria-labelledby="h-routing">
+    <div class="part-head">
+      <p class="eyebrow">9 · Breadcrumbs, back and forward, links</p>
+      <h2 class="s" id="h-routing">Where am I, how did I get here, and a link to come back</h2>
+      <p class="lead">One navigation row on every page, a history per tab, and a URL for every place, on TanStack Router. It runs on one of three histories, chosen by how Mightyconsole is served:</p>
+      <ul class="lead">
+        <li><b>Browser</b> (<code>createBrowserHistory</code>, default): real paths, <code>/temporal/prod-cluster/orders/workflows/order-48213/history</code>. mightyconsole-server already answers every path without an extension with the page and its session, so a reload or a pasted link works. Every route ends with a view word (<code>/history</code>, <code>/messages</code>) so a name with a dot (<code>orders.created</code>) never looks like a file.</li>
+        <li><b>Hash</b> (<code>createHashHistory</code>): <code>/#/temporal/prod-cluster/…</code>, for a server or proxy that cannot send the page for every path (a sub-path behind a reverse proxy, a static host). Set with <code>serve --router hash</code>, which the page reads from a <code>&lt;meta&gt;</code>; <code>--base-path</code> serves it under a prefix.</li>
+        <li><b>Memory</b> (<code>createMemoryHistory</code>): no URL changes; Back, Forward and the breadcrumb still work inside the app. For the tests (jsdom), a future desktop shell, and pages embedded in another page.</li>
+      </ul>
+    </div>
+  </section>
+  <div id="frames-routing" style="display:contents"></div>
+
+  <section class="part" data-app="routes" aria-labelledby="h-routes">
+    <div class="part-head">
+      <p class="eyebrow">10 · Connection routes and SSH hosts</p>
+      <h2 class="s" id="h-routes">Reaching a target through a proxy, a jump host or an access agent, with SSH hosts declared once</h2>
+      <p class="lead">The screens of DOC-23 §10 (TSK-114): Settings → Routes, the route editor with a form for each kind of hop, Test with a result per hop, the trust flow for an SSH hop, the confirmation of a command hop, Connect through in a profile (Temporal as the example), errors that name the hop, and Docker's Transport control with its local socket and TCP. A route is saved once and chosen by any profile of any tool; the default stays Direct. Every route is also drawn as a path from the server to the target. An SSH host (a saved login to one machine) is a layer under both routes and Docker over SSH, so a machine is declared once and its key and trusted host key are kept in one place. Frames use example hosts only and no secret.</p>
+    </div>
+  </section>
+  <div id="frames-routes" style="display:contents"></div>
+
+  <section class="part" id="questions" aria-labelledby="h-q">
+    <div class="part-head">
+      <p class="eyebrow">11 · Choices for Uy Son</p>
+      <h2 class="s" id="h-q">What to approve before any shell code</h2>
+      <p class="lead">These go into DOC-21 Open questions with Needs human ticked. Each has a default; batch 2 (marks) can start on the defaults, batch 3 (shell) waits for (a) to (d).</p>
+    </div>
+    <ol class="qs" type="a">
+      <li><b>Navigation:</b> A (nav drawer by category, collapsible to a rail), B or C. Default A.</li>
+      <li><b>Tool shortcuts:</b> Alt+Shift+1…9 follow the visible order with pinned tools first, replacing §3.4's "tool 1 to 6"; tools past nine through the palette's <code>:</code> prefix. New: Alt+Shift+B collapses the drawer to the rail.</li>
+      <li><b>Drawer state:</b> expanded by default when the window is at least 1280 px wide, the rail below that; the choice is remembered in the browser.</li>
+      <li><b>Mark colour:</b> monochrome marks that follow the text colour (default), or brand colour. Brand colour drops to the text colour where a mark fails 3:1 against its surface (Temporal and Kafka in dark, LangGraph in light), so it is not consistent across themes.</li>
+      <li><b>Marks' source</b> (decided: four marks; Docker and Kafka keep Fluent's box-multiple and stream until their owners approve)<b>:</b> Simple Icons 16.38.0 (CC0 data) for all six: LangGraph, Temporal, NATS, Apache Kafka, Kubernetes, Docker. Each trademark stays its owner's; NOTICE lists the source and guideline per mark, shapes unchanged.</li>
+      <li><b>Temporal status chips</b> become a "Status" menu in the query row so the filter fits on one row; picking a status still edits the query's <code>ExecutionStatus</code> clause, as the chips do.</li>
+      <li><b>ToolModule additions</b> (all optional with defaults, so TSK-80, 81, 82, 85 and 86 keep merging): <code>category</code> ("Other"), <code>order</code> (registry order), <code>mark</code> (falls back to <code>icon</code>).</li>
+      <li><b>Temporal scope for v0.1:</b> add Namespaces (read only), Workers (from task queue pollers), Start workflow, Create and edit schedule, and standalone activities (list and Run, only when the server supports them). Default: all five, as a new Temporal task after TSK-83, since §9.4 and DOC-20 had schedule create and edit as "Later".</li>
+      <li><b>Paging:</b> token pager for Temporal lists (replaces "Load more"), numbered pages for LangGraph threads, a virtual table for history and live views; rows per page 25 / 50 / 100 (200 for Temporal).</li>
+      <li><b>Copy and suggestions</b> as shared rules for every tool: copy on every ID with a toast, <kbd>Ctrl+C</kbd> on a row, CodeInput completion for query and JSON inputs. The CodeInput completion source and the Table's hover actions and Columns menu may need <code>packages/ui</code> changes, which belong to TSK-90.</li>
+      <li><b>Codec server</b> (answers Open question 13 now instead of later): an optional codec in the Temporal profile, a default endpoint plus per-namespace endpoints, Authorization header as a secret, a pinned CA. Called by mightyconsole-server only, for decode and for encoding inputs you send. On failure the stored payload shows with the reason.</li>
+      <li><b>Large payloads:</b> decoded and kept on the server, the browser gets a 64 KiB preview and asks for nodes, pages of 50 array entries, and jq results; sizes per node, a size breakdown, Temporal's limits, downloads of decoded JSON and stored bytes. Replaces the flat 1 MiB inline cap of Open question 9 for Temporal.</li>
+      <li><b>Monaco</b> for every query, JSON and jq input and a payload's Text view (approved; its own task).</li>
+      <li><b>LangGraph additions</b> (approved by Uy Son on 2026-11-19, in TSK-96): a Runs tab per thread (<code>/threads/{id}/runs</code>: status, duration, error, resume, run again); the diff of a checkpoint against its parent in History, and of an Edit state before it is sent; an assistant's Versions tab, read only, with a diff of config between versions; node statistics over the last 50 runs in the Graph tab; the lazy tree of large payloads for big states. Default: all, as a LangGraph task after the Monaco task; editing assistants and crons stay "Later" (DOC-20).</li>
+      <li><b>NATS additions</b> (approved by Uy Son on 2026-11-19, in TSK-85; the rest is §6 as written): a send history in Publish (the tab's last 20, kept in the tab); a consumer's position drawn as a bar of the stream (acked, delivered, not yet delivered); a KV key's revisions compared, and "Put revision n back" with the expected revision. Default: all three, inside TSK-85.</li>
+      <li><b>Decoding</b> (approved by Uy Son on 2026-11-19, in TSK-85): the Schemas tab per NATS and Kafka connection (the UI for the profile's schemas, mappings and registry, which the server already supports); a CBOR codec (<code>ciborium</code>, Apache-2.0, detected after JSON); testing a mapping on the last 20 matching messages before saving; "Decode as…" on a failed message that keeps the choice as a mapping; a registry on NATS profiles for messages that carry the Confluent wire format. Default: all, as a messaging task after the Monaco task, before NATS (TSK-85) and Kafka (TSK-86) build their screens.</li>
+      <li><b>Docker additions</b> (approved by Uy Son on 2026-11-19, in TSK-81; the rest is §10 as written): a Compose project's logs merged by time with a service column; Processes (<code>/containers/{id}/top</code>) in the Stats tab; a read-only Files tab (browse and download through <code>/containers/{id}/archive</code>, text preview in Monaco); on the Host page, disk usage from <code>/system/df</code> and the live events. Default: all four, inside TSK-81 as a last batch; pull, prune, Compose up and down stay "Later" (DOC-20).</li>
+      <li><b>Temporal feedback</b> (Uy Son, 2026-11-19; approved, in TSK-100 after TSK-92): no key hints on buttons anywhere; an open fold in History shows its events indented; a timeline item's details open beside the chart instead of a strip and a jump to History; a Relations tab (parent, children, signals and cancels between workflows, runs); a schedule detail screen.</li>
+      <li><b>Navigation and routing</b> (approved by Uy Son on 2026-11-19, on TanStack Router, in TSK-101): a row on every page with Back, Forward, the breadcrumb (segments with siblings get a menu; overflow folds into …) and Copy link; a history per tab (50 steps, saved with the workspace) driven by Alt+Left/Right, the mouse buttons and the browser's buttons; links open in the same tab, Mod+click or middle-click in a new one; one URL scheme <code>/&lt;tool&gt;/&lt;profile name&gt;/&lt;place&gt;/&lt;view&gt;</code> with no secrets or payloads; a router with three modes (browser by default, hash with <code>serve --router hash</code>, memory for tests and embedding). Library: TanStack Router (MIT, the TanStack family the app already uses for forms): one <code>createRouter</code> with <code>createBrowserHistory</code>, <code>createHashHistory</code> or <code>createMemoryHistory</code> and <code>basepath</code>; code-based routes, each tool adding its subtree from its <code>ToolModule</code>; typed path and search params (<code>validateSearch</code>); the breadcrumb from the matched routes (<code>useMatches</code>, a label per route); <code>useBlocker</code> before leaving a sheet with unsaved changes. The tab model stays the source of truth: the router carries the active tab's place. Default: all, as one Mightyconsole shell task before the per-tool screens add their routes.</li>
+      <li><b>Where routes live</b> (TSK-114; decided by Claude on 2026-11-24 under Uy Son's session authorization, he can overrule any of t to ac): <b>Settings → Routes</b>, a page with a section list (General, Appearance, Profiles, SSH hosts, Routes, About); a route is also created from a profile's Connect through ("New route…", the editor opens over the sheet and returns with it chosen). Alternative: routes inside each tool's profile sheet only.</li>
+      <li><b>The editor</b>: a 760 px sheet (full width under 1024 px); hops are rows that open in place, one open at a time; reorder by drag, by Space and the arrows, or by the Move up and Move down buttons; 1 to 8 hops, Add hop off at 8.</li>
+      <li><b>Test</b>: stops at the first failing hop, later hops say Not tried; each step shows its time; a failure names the hop, the kind of failure (Auth, Connect, Forbidden, Timeout, HostKey) and what to check, with Open hop.</li>
+      <li><b>Host keys on a jump host</b>: Trust inline under the hop's line in the editor's Test; in a profile's Test or connect the shell's host key dialog names the hop ("Jump host 2 (bastion.prod:22)"); both save the key into the route. A changed key is danger-coloured, the safe button is the default, and there is no way to skip the check.</li>
+      <li><b>Command hops</b> (answers DOC-23 Open question j: yes): a command hop that arrived by import, or whose program, arguments or environment names changed, shows a confirmation with the program, where it was found, who it runs as, the environment (secrets hidden) and every argument in full (a diff after a change); until then the route is "Not confirmed" and cannot be tested or chosen. The button says what it allows.</li>
+      <li><b>Docker's local socket</b>: no Connect through; a note says why (the socket is on the machine running Mightyconsole), instead of a disabled field (Open question l). The sheet says in plain words that whoever can open the page is root on the machine.</li>
+      <li><b>Plain TCP</b>: turning TLS off shows the risk in red and Save stays off until the person ticks that they accept it for this profile (recorded with who and when). The profile then carries an <b>Unencrypted</b> badge in the tree, the profile list and the Host page, and the Host page keeps a banner that cannot be dismissed.</li>
+      <li><b>Deleting a route</b>: asks first and lists the profiles; they then show "Route missing" and never fall back to Direct on their own; "Connect Direct…" is a separate choice with its own confirmation. The route's secrets are deleted with it.</li>
+      <li><b>Duplicate</b> copies the hops with their secrets (a copy on the server, nothing is shown); the copy opens in the editor with the name "<i>name</i> copy". Alternative: ask for the secrets again.</li>
+      <li><b>System proxy route</b> (not drawn; decision 3 of DOC-23): its editor shows, read only, what HTTPS_PROXY, ALL_PROXY and NO_PROXY hold on the server now, credentials in a URL masked, and the same Test.</li>
+      <li><b>SSH hosts are a layer of their own</b> (follow-up to TSK-114, 24 Nov; decided by Claude on Uy Son's request): a saved login to one machine (address, user, key or agent, passphrase, keepalive, trusted host key) in Settings → SSH hosts. A route's SSH hop and a Docker SSH profile only choose a host, so a machine is declared once; changing its key or user, or trusting its host key, applies to everything that uses it. A host in use cannot be deleted. Existing Docker SSH profiles migrate to one SSH host each (identical logins merge). Alternative: SSH settings inside each hop and Docker profile, as first drawn.</li>
+      <li><b>SSH command hop</b>: logs into a saved SSH host and runs a command there, its stdin and stdout being the stream (<span class="mono">nc {host} {port}</span>), for hosts that forbid port forwarding or reach the next machine only through a tool they have. Confirmed after an import or a change, like a local command hop.</li>
+      <li><b>The route as a path</b> (TSK-114, 25 Nov; decided by Claude on Uy Son's request): one figure, drawn the same way in three places: above the hop list in the route editor (colours and times show the last Test), in the error state (the failing arrow in red, later hops dashed) and, small, under Connect through in a profile and in Docker's SSH sheet. It shows the order, how each hop opens the stream to the next, what runs on the server's own machine, where the target's name is resolved, and that TLS runs end to end. Past five nodes it wraps to a second row. A sheet scrolls; frames show the part that matters.</li>
+      <li><b>The network map</b> (TSK-114, 25 Nov; decided by Claude on Uy Son's request): Settings gains a map where every machine is a node and every way of reaching it is a link (SSH channel, SSH command, proxy CONNECT, a local proxy command). A route is a path of links from this server; the route editor stays as the ordered view of one path, and both edit the same links. You can drag nodes, link two nodes by dragging from the dot on a node, click a link to set its method or a proxy command, click a node to see and test its route, and add or remove nodes. Alternative: keep only the route editor. Default: both, the map for building and understanding, the editor for reading one route.</li>
+    </ol>
+  </section>
+</div>
+

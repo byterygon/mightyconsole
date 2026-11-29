@@ -96,6 +96,8 @@ export const LAB_TOOL_EXTRA = [
  */
 export const NO_TARGETS = [
   "**/*.md",
+  // TSK-185: design mockups and their build; node docs/mockups/build.mjs --check runs by hand.
+  "docs/mockups/**",
   "LICENSE-*",
   "apps/*/LICENSE",
   ".gitignore",

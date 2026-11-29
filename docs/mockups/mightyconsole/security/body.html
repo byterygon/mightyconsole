@@ -1,0 +1,203 @@
+<div class="sheet">
+  <header class="intro">
+    <p class="eyebrow">TSK-135 · security mockup · for Uy Son's approval</p>
+    <h1>Mightyconsole with people, roles, secrets and an audit log</h1>
+    <p class="lead">These are the screens that sign-in, roles, server-side secrets and the audit log add to Mightyconsole. They use the real Aurora tokens, Fluent icons and the shell from TSK-91 and TSK-111. The unhappy paths get as much room as the happy one, because most of what a person sees of security is a refusal, an expiry or a confirmation. The frames follow the security spec <b>DOC-25</b> (TSK-134, in review) and cite its sections. Where the spec leaves the screen open, a yellow note says what the drawing assumes, and section 9 lists each of those choices with its default. No UI code starts before you approve.</p>
+    <p class="legend"><span><span class="fk"></span>Where keyboard focus lands when the frame opens</span><span>Example people: Uy Son (admin, from a pinned group), Minh Le (admin), Bao Tran (operator on some profiles), Quynh Vo (viewer), Lan Pham (no role yet). Identity provider: Keycloak at sso.corp.example.</span></p>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame appearance">
+    <div class="ctl"><span id="lbl-theme">Frames</span><div class="seg" role="group" aria-labelledby="lbl-theme" data-ctl="theme"><button type="button" data-v="viewer" aria-pressed="true">Your theme</button><button type="button" data-v="light" aria-pressed="false">Light</button><button type="button" data-v="dark" aria-pressed="false">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-den">Density</span><div class="seg" role="group" aria-labelledby="lbl-den" data-ctl="density"><button type="button" data-v="comfortable" aria-pressed="true">Comfortable</button><button type="button" data-v="compact" aria-pressed="false">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-var">Show</span><div class="seg" role="group" aria-labelledby="lbl-var" data-ctl="variants"><button type="button" data-v="one" aria-pressed="true">One frame</button><button type="button" data-v="four" aria-pressed="false">All four</button></div></div>
+    <nav class="toc" aria-label="Sections"><a href="#s-signin">Sign in</a><a href="#s-you">You</a><a href="#s-cant">No permission</a><a href="#s-destroy">Destroy</a><a href="#s-admin">Users and roles</a><a href="#s-audit">Audit</a><a href="#s-secrets">Secrets</a><a href="#s-share">Profiles</a><a href="#choices">Questions</a></nav>
+  </div>
+
+  <!-- 1 -->
+  <section class="part" id="s-signin" aria-labelledby="h1s">
+    <div class="part-head"><h2 class="s" id="h1s">1. Signing in</h2>
+      <p class="lead">One identity provider per server, over OpenID Connect (DOC-25 §3.2). A failed sign-in comes back to this page with a code (<code>unreachable</code>, <code>denied</code>, <code>invalid</code>, <code>disabled</code>, <code>expired</code>, <code>busy</code>). The reason goes to the audit log, never to the browser, so each message says what to do and whom to ask.</p></div>
+    <figure class="screen" data-fig="signin"><div class="screen-head"><h3 class="s">The sign-in page and every way it can go wrong</h3><code>before any session · DOC-25 §3.2.2, §3.2.4, §3.2.6</code></div>
+      <div class="fig-states" data-states></div>
+      <div data-frames></div>
+      <p class="assume"><b>Assumes:</b> the page waits for a click and never sends you to the provider by itself (question d). "Session ended" can't name its cause, because the browser only learns that the session is gone. <code>busy</code> (too many sessions on the server) and <code>expired</code> (a sign-in left open for more than 10 minutes) reuse the "invalid" layout with their own sentence.</p>
+      <div class="notes">
+        <div><h4>Words</h4><ul><li>Every error says whether the person's account is the problem, and who can fix it.</li><li>"No role yet" names the person's groups, so the administrator knows what to map. Copy access request copies their name, email, subject and groups as text.</li><li>The time on each error matches its audit entry.</li><li>Local mode has no sign-in: the page says where the launch link is.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>Focus starts on the one primary action (Continue, Try again, Copy access request). <kbd>Tab</kbd> then reaches Sign out where it is shown.</li><li>Errors are <code>role="alert"</code>; the redirect line is <code>role="status"</code>, so screen readers hear both without focus moving.</li><li><kbd>Esc</kbd> while redirecting cancels.</li></ul></div>
+        <div><h4>Contrast (both themes)</h4><ul class="a11y"><li>Error text on its tint: 6.8:1 light, 8.3:1 dark. Warning 6.5 and 8.3, info 6.3 and 8.4.</li><li>Muted text on the card: 7.1 and 9.2. Button text on the accent: 5.1.</li></ul></div>
+      </div>
+    </figure>
+
+    <figure class="screen" data-fig="bootstrap"><div class="screen-head"><h3 class="s">First start: becoming the first administrator</h3><code>/auth/bootstrap · DOC-25 §3.2.7</code></div>
+      <div data-frames></div>
+      <div class="notes"><div><h4>From the spec</h4><ul><li>Shown only when no administrator exists, either by direct assignment or through a pinned group in the configuration. With a pinned admin group the first administrator simply signs in.</li><li>The code is 6 groups of 5 characters, in <code>DATA/bootstrap-code</code>. It works once; five wrong tries delete it.</li><li>Step 3 opens Group mapping (section 5).</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>Focus starts in the code field, which accepts the code with or without dashes. <kbd>Enter</kbd> submits.</li><li>The steps are text as well as colour: a finished step shows a check mark.</li></ul></div></div>
+    </figure>
+
+    <figure class="screen" data-fig="breakglass"><div class="screen-head"><h3 class="s">Break-glass: when the identity provider is down</h3><code>mightyconsole-server breakglass · DOC-25 §3.2.7, OQ 8</code></div>
+      <div class="fig-states" data-states></div>
+      <div data-frames></div>
+      <div class="notes"><div><h4>From the spec</h4><ul><li>Someone on the server's machine runs <code>mightyconsole-server breakglass --ttl 15m</code>. It prints a one-time link. Opening it signs in <code>human:breakglass:&lt;os user&gt;</code> as an administrator for one hour, with no extension.</li><li>The sign-in page has no break-glass link: knowing about it is the point of having the machine.</li><li>The red bar replaces the account menu on every screen of that session.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>The bar is <code>role="status"</code>, and its Sign out is the first stop after the title area.</li></ul></div>
+        <div><h4>Contrast</h4><ul class="a11y"><li>White on the danger bar: 5.4:1 light, 4.5:1 dark. The dark value only just passes, so the bar's text is semibold.</li></ul></div></div>
+    </figure>
+  </section>
+
+  <!-- 2 -->
+  <section class="part" id="s-you" aria-labelledby="h2s">
+    <div class="part-head"><h2 class="s" id="h2s">2. Who you are: the account menu, sessions and expiry</h2>
+      <p class="lead">The title area gains one button at its end, with the person's initials. It is fed by <code>app.me</code>: who you are, your roles and where they apply, how long the session lasts. Its menu holds Sessions and Sign out.</p></div>
+    <figure class="screen" data-fig="usermenu"><div class="screen-head"><h3 class="s">The account menu</h3><code>title area · end</code></div>
+      <div data-frames></div>
+      <p class="assume"><b>Assumes:</b> the account button sits at the end of the title area, and the status bar also shows the name and the main role, so a screenshot says who was signed in (question p).</p>
+      <div class="notes"><div><h4>Drawn</h4><ul><li>Each role shows where it applies and where it comes from (direct, a group, or pinned), as <code>app.me</code> returns it.</li><li>My access opens a read-only page listing every tool, what your roles allow on it, and on which profiles and namespaces.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>The button comes after Keyboard shortcuts in <kbd>Tab</kbd> order. <kbd>Enter</kbd>, <kbd>Space</kbd> or <kbd>↓</kbd> opens the menu with focus on Sessions; <kbd>Esc</kbd> closes it and returns focus to the button.</li><li>The command palette gains "Sign out", "Sessions" and "My access".</li></ul></div></div>
+    </figure>
+    <figure class="screen" data-fig="sessions"><div class="screen-head"><h3 class="s">Your sessions</h3><code>app.sessions.list / revoke</code></div>
+      <div data-frames></div>
+      <div class="notes"><div><h4>Drawn</h4><ul><li>Browser, address, sign-in time, last activity. This browser is marked and has no Sign out button here; the menu has one.</li><li>A session that ends gets Goaway at once: its live views stop and its tabs show "You were signed out" (section 1).</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>Focus starts on Close. <kbd>Tab</kbd> walks each row's Sign out, then Sign out of other sessions, then Close.</li></ul></div></div>
+    </figure>
+    <figure class="screen" data-fig="expiry"><div class="screen-head"><h3 class="s">Before a session ends</h3><code>5 minutes before either limit · DOC-25 §3.2.4</code></div>
+      <div class="fig-states" data-states></div>
+      <div data-frames></div>
+      <div class="notes"><div><h4>From the spec</h4><ul><li>Idle limit 60 minutes, absolute limit 12 hours; both warn 5 minutes ahead. Only things you do count as activity; events and running streams don't.</li><li>Stay signed in calls <code>app.me</code>. Sign in again goes to the provider and back: your tabs return, and live views wait for Start, as after a reload (DOC-21 §3.2).</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>The bar is announced once as an alert when it appears; it doesn't count down aloud.</li><li>Focus doesn't move to it; <kbd>F6</kbd> reaches it as a region.</li></ul></div></div>
+    </figure>
+  </section>
+
+  <!-- 3 -->
+  <section class="part" id="s-cant" aria-labelledby="h3s">
+    <div class="part-head"><h2 class="s" id="h3s">3. When you're not allowed</h2>
+      <p class="lead">Never a bare 403. A refusal arrives as <code>PermissionDenied { perm, target, reason }</code> (DOC-25 §3.3.4). The UI adds your roles from <code>app.me</code> and who can grant access. These frames are seen as Bao Tran, an operator on nats-prod, nats-staging, build-host and the orders-* namespaces of orders-temporal.</p></div>
+    <figure class="screen" data-fig="navlocked"><div class="screen-head"><h3 class="s">A tool you can't use</h3><code>tool navigation</code></div>
+      <div class="fig-states" data-states></div>
+      <div data-frames></div>
+      <p class="assume"><b>Assumes:</b> a tool none of your roles covers is shown locked with its reason, not hidden, so people learn it exists and whom to ask (question a). Administration is hidden without <code>admin.users.read</code> or <code>audit.read</code>.</p>
+      <div class="notes"><div><h4>Drawn</h4><ul><li>Locked: the mark faded and a lock in place of the connection count. A tooltip names the permission, the administrators, and Copy access request.</li><li>Clicking a locked tool opens the access page (two frames down) instead of the tool.</li><li>Hidden, the alternative: a category heading disappears when every tool under it is hidden.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>The locked item stays in the tab order with <code>aria-disabled="true"</code> and its reason as the accessible description.</li><li>The tooltip opens on focus as well as on hover.</li></ul></div>
+        <div><h4>Contrast</h4><ul class="a11y"><li>A locked item's label is muted text (7.1 and 9.2), not disabled grey, so the reason stays readable.</li></ul></div></div>
+    </figure>
+    <figure class="screen" data-fig="disabled"><div class="screen-head"><h3 class="s">An action you can't take</h3><code>ORDERS on nats-prod · Delete focused</code></div>
+      <div data-frames></div>
+      <div class="notes"><div><h4>Drawn</h4><ul><li>Purge and Delete are disabled but still shown. The tooltip names <code>nats.destroy</code>, the profile, the role that applies there, and who can grant it.</li><li>The UI decides from <code>app.me</code>; the server still checks every call (next frame).</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>Disabled actions use <code>aria-disabled</code> rather than <code>disabled</code>, so they can be focused and their tooltip read.</li></ul></div>
+        <div><h4>Contrast</h4><ul class="a11y"><li>Disabled button text is 3.0:1 light and 3.9:1 dark, which WCAG exempts. The reason is never only in that grey: the tooltip carries it at full contrast.</li></ul></div></div>
+    </figure>
+    <figure class="screen" data-fig="refused"><div class="screen-head"><h3 class="s">A call the server refused</h3><code>reason: scope · a namespace typed in the form</code></div>
+      <div data-frames></div>
+      <div class="notes"><div><h4>Drawn</h4><ul><li>The namespace comes from the form, so the server checks it when the call arrives (<code>Ctx::authorize</code>). The refusal shows in place, the dialog stays open, and it says nothing happened.</li><li>Refusals from a toolbar or a tree menu use the same words in a Toast with the same actions.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>The error is <code>role="alert"</code>. Focus moves to Close; Start stays enabled, because another namespace may be allowed.</li></ul></div></div>
+    </figure>
+    <figure class="screen" data-fig="page403"><div class="screen-head"><h3 class="s">A link you can't open</h3><code>the access page</code></div>
+      <div data-frames></div>
+      <div class="notes"><div><h4>Drawn</h4><ul><li>The tab keeps its place (navigation row, link), so it works as soon as access is granted; Refresh tries again.</li><li>The box gives what is missing, who can grant it, and the time of the refused entry in the audit log.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>Focus starts on Copy access request, then Go back. The heading is the tab's <code>h2</code>.</li></ul></div></div>
+    </figure>
+  </section>
+
+  <!-- 4 -->
+  <section class="part" id="s-destroy" aria-labelledby="h4s">
+    <div class="part-head"><h2 class="s" id="h4s">4. Destroying something</h2>
+      <p class="lead">Every Destructive call gets an answer from the server: <code>ApprovalRequired</code>. The UI reads the challenge (<code>app.confirmations.get</code>: tool, profile, namespace, resource and the phrase to type) and shows this one dialog in every tool. The person types the name, the server checks it, and the same call goes through once (DOC-25 §3.3.6).</p></div>
+    <figure class="screen" data-fig="destroy"><div class="screen-head"><h3 class="s">Delete stream ORDERS on nats-prod</h3><code>alertdialog · challenge valid 2 minutes</code></div>
+      <div class="fig-states" data-states></div>
+      <div data-frames></div>
+      <p class="assume"><b>Assumes:</b> the dialog adds what the tool knows: the server, the account and what will happen, in numbers. Fresh sign-in before a destroy is off by default (DOC-25 OQ 12); the last state shows it turned on.</p>
+      <div class="notes"><div><h4>Drawn</h4><ul><li>Account is the tool's own identity: the NATS account and user, the Kubernetes context, the Docker host and SSH user, the Temporal namespace.</li><li>The button names the action. It is enabled only when the typed name matches exactly, capitals included. Five wrong answers in a minute pause the session's confirmations.</li><li>Expired: after 2 minutes the challenge lapses; Ask again sends the call again for a new one.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>Focus starts in the name field, never on the danger button. <kbd>Enter</kbd> confirms only when the name matches; <kbd>Esc</kbd> cancels.</li></ul></div>
+        <div><h4>Contrast</h4><ul class="a11y"><li>The danger button: 5.4:1 light, 4.5:1 dark.</li></ul></div></div>
+    </figure>
+  </section>
+
+  <!-- 5 -->
+  <section class="part" id="s-admin" aria-labelledby="h5s">
+    <div class="part-head"><h2 class="s" id="h5s">5. Users and roles</h2>
+      <p class="lead">Three built-in roles (viewer, operator, admin) plus roles made here. A role is given to a person or to an identity-provider group, together with where it applies: everywhere, some profiles, or some namespaces of a profile (DOC-25 §3.3.2, §3.3.3). Both screens sit in a new Administration group at the bottom of the tool navigation and open as tabs.</p></div>
+    <figure class="screen" data-fig="users"><div class="screen-head"><h3 class="s">Users</h3><code>Administration › Users and roles › Users</code></div>
+      <div data-frames></div>
+      <p class="assume"><b>Assumes:</b> administration lives in the tool navigation as tabs, not in the Settings dialog (question o).</p>
+      <div class="notes"><div><h4>Drawn</h4><ul><li>Each person, with their roles, where those come from, their last sign-in and live sessions. Lan Pham waits with No role, and the navigation counts such people.</li><li>Detail: each assignment with where it applies; remove a direct one, add one (role and where), end a session, or turn the account off. Roles that come from a group change in the provider or in Group mapping.</li><li>The last administrator can't be removed (the server refuses with "this would remove the last administrator").</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li><kbd>↑</kbd> <kbd>↓</kbd> move the selection in the table and the detail follows; <kbd>Tab</kbd> goes into the detail.</li><li>Turn off account asks first, as a plain confirmation.</li></ul></div></div>
+    </figure>
+    <figure class="screen" data-fig="roles"><div class="screen-head"><h3 class="s">A role: tools × risks, then everything else</h3><code>Users and roles › Roles › operator</code></div>
+      <div data-frames></div>
+      <div class="notes"><div><h4>From the spec</h4><ul><li>Columns are the risks and the sensitive permissions, each with its name: Exec (<code>docker.exec</code>, <code>k8s.exec</code>), Container files (<code>docker.files.read</code>), Reveal Secrets (<code>k8s.secrets.read</code>). A dash means the tool has no such permission.</li><li>Built-in roles are read-only. "Copy as a new role" makes an editable one; a role with Exec gets <code>term.write</code> added.</li><li>No "where" here: that belongs to an assignment, not to the role.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>In a custom role each cell is a checkbox named like "release-manager, Temporal, Write". Arrow keys move between cells and <kbd>Space</kbd> toggles.</li></ul></div></div>
+    </figure>
+    <figure class="screen" data-fig="groups"><div class="screen-head"><h3 class="s">Identity-provider groups to roles</h3><code>Users and roles › Group mapping</code></div>
+      <div data-frames></div>
+      <div class="notes"><div><h4>From the spec</h4><ul><li>A mapping is a group, a role and where it applies. Pinned ones come from <code>[[auth.group_roles]]</code> in the configuration and are read-only.</li><li>The groups claim is set in the configuration, not here. Someone whose groups map to nothing has no role.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>Each row's menu (<kbd>Shift+F10</kbd>) has Edit, People with this group and Remove. Pinned rows have none.</li></ul></div></div>
+    </figure>
+  </section>
+
+  <!-- 6 -->
+  <section class="part" id="s-audit" aria-labelledby="h6s">
+    <div class="part-head"><h2 class="s" id="h6s">6. The audit log</h2>
+      <p class="lead">Writes, destroys and their confirmations, sensitive reads, sign-ins, refusals and administration (DOC-25 §3.5.1). Ordinary reads aren't recorded; reading the log is. Entries hold identifiers and digests, never inputs, values or secrets. The chain's state sits beside the title, and Verify checks it on the server.</p></div>
+    <figure class="screen" data-fig="audit"><div class="screen-head"><h3 class="s">The log, an entry, and the chain</h3><code>Administration › Audit log · audit.read (admin)</code></div>
+      <div class="fig-states" data-states></div>
+      <div data-frames></div>
+      <div class="notes"><div><h4>Drawn</h4><ul><li>A sensitive read has an amber edge and a "Read · sensitive" badge with an eye, so it doesn't rely on colour alone.</li><li>Refused and Failed each have their own icon and word. A break-glass sign-in shows the red avatar.</li><li>The entry is split under the list: who (subject, roles in force), session, action and permission, risk, target, decision, the <code>detail</code> keys, the input digest (over the redacted input), the hashes and the file.</li><li>Broken: where the chain breaks, the kind (edited, deleted, reordered, gap, truncated tail), what that means and what to do.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>Filters, then the table, then the entry. <kbd>↑</kbd> <kbd>↓</kbd> move through entries.</li><li>Verify reports progress every 10% (<code>role="status"</code>) and its result as an alert.</li></ul></div>
+        <div><h4>Contrast</h4><ul class="a11y"><li>Badges: warning 6.5 and 8.3, danger 6.8 and 8.3, neutral (muted text on inset) 6.3 and 11.4. Refused text is 7.8 and 8.8.</li></ul></div></div>
+    </figure>
+  </section>
+
+  <!-- 7 -->
+  <section class="part" id="s-secrets" aria-labelledby="h7s">
+    <div class="part-head"><h2 class="s" id="h7s">7. Secrets: written, never read back</h2>
+      <p class="lead">Every secret field in every tool's profile (DOC-25 §3.4.1) becomes this one control. It shows Set or Not set, who set it and when, and offers Replace and Remove. The value never returns to a browser. Test connection runs on the server, with the stored value if you may edit the profile and haven't changed where it connects.</p></div>
+    <figure class="screen" data-fig="secrets"><div class="screen-head"><h3 class="s">nats-prod's password</h3><code>profile sheet · secrets.status / set / remove</code></div>
+      <div class="fig-states" data-states></div>
+      <div data-frames></div>
+      <div class="notes"><div><h4>Drawn</h4><ul><li>Set: a lock, the word Set and the last change, with no dots that pretend to be a value.</li><li>Replacing: an empty field. Save stores it; Cancel keeps the old one. Test connection before Save uses the typed value and doesn't store it.</li><li>Server changed (DOC-25 §3.4.8, OQ 4): the form warns before saving that the stored password will be removed unless it is entered again.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li><kbd>Tab</kbd> reaches Replace, then Remove. Replace moves focus into the new field; <kbd>Esc</kbd> there cancels the replacement, not the sheet.</li><li>Remove asks in a small popover: "Remove the password? Connections stop working until it is set again."</li></ul></div>
+        <div><h4>Contrast</h4><ul class="a11y"><li>"Set" is default text beside a success-coloured lock (6.7 and 9.5 on the field). "Not set" is muted text (7.1 and 9.2).</li></ul></div></div>
+    </figure>
+  </section>
+
+  <!-- 8 -->
+  <section class="part" id="s-share" aria-labelledby="h8s">
+    <div class="part-head"><h2 class="s" id="h8s">8. Personal and shared profiles, and moving them out of the browser</h2>
+      <p class="lead">Profiles move to the server (DOC-25 §3.4.2). A personal profile belongs to one person. A shared one belongs to the server: everyone whose role covers it connects with it, and administrators edit it. The connections pane shows the two apart. The profiles in today's browser storage move up once, through one dialog (§3.4.9).</p></div>
+    <figure class="screen" data-fig="sharing"><div class="screen-head"><h3 class="s">A new connection: personal or shared</h3><code>Add connection · profiles.create</code></div>
+      <div data-frames></div>
+      <p class="assume"><b>Assumes:</b> the choice is made when the profile is created, because the spec has no procedure that turns a personal profile into a shared one (question m). The count of people who would see it comes from the roles in force.</p>
+      <div class="notes"><div><h4>Drawn</h4><ul><li>The pane: Shared first, then Personal; a person icon marks your own.</li><li>The shared option says who that is today, so sharing is never a guess.</li><li>Only people with <code>profiles.manage</code> (admin) see the shared option; everyone else creates personal profiles.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>The two options are a radio group. Focus starts on Create once the form is valid, otherwise on the first field with an error.</li></ul></div></div>
+    </figure>
+    <figure class="screen" data-fig="migrate"><div class="screen-head"><h3 class="s">Move my profiles to the server</h3><code>profiles.import · DOC-25 §3.4.9</code></div>
+      <div class="fig-states" data-states></div>
+      <div data-frames></div>
+      <p class="assume"><b>Assumes:</b> a bar offers the move after sign-in while this browser still holds profiles. A name that clashes with a shared profile is renamed in the list before moving, because the server refuses duplicates (question n).</p>
+      <div class="notes"><div><h4>From the spec</h4><ul><li>The backup comes first: the old export with secrets, saved or explicitly skipped.</li><li>Each profile becomes personal; an administrator may mark some as shared.</li><li>A profile's secrets leave the browser only after the server reports them as set. A stop part-way leaves the rest untouched, and starting again resumes.</li></ul></div>
+        <div><h4>Focus and keyboard</h4><ul class="a11y"><li>The table's checkboxes and menus follow reading order; the header checkbox selects all.</li><li>Progress is <code>role="status"</code>, and Stop has focus while profiles are moving.</li></ul></div></div>
+    </figure>
+  </section>
+
+  <!-- Questions -->
+  <section class="part" id="choices" aria-labelledby="hq">
+    <div class="part-head"><h2 class="s" id="hq">9. What the frames assume where DOC-25 leaves the screen open</h2>
+      <p class="lead">Each has a default that the frames draw. The spec's own open questions (local mode, built-in roles, secrets bound to their target, break-glass, fresh sign-in before destroy) are in DOC-25 §7; the frames follow its defaults and change if you decide otherwise. The same list is on the task page.</p></div>
+    <ol class="qs" type="a">
+      <li><b>A tool none of your roles covers is shown locked, with why and whom to ask.</b> <span class="def">Default: shown, locked</span><span class="who">Uy Son</span><p>Hiding it is tidier for a big team with narrow roles. But then people don't know the tool exists, or whom to ask.</p></li>
+      <li><b>"Who can grant it" names the administrators.</b> <span class="def">Default: up to three admins by name</span><span class="who">Uy Son</span><p>The alternative is a contact set in the configuration, such as a team channel. Naming people shows every signed-in person who the admins are, which seems fine inside a company. There is no request workflow in the app: Copy access request copies a text to paste anywhere.</p></li>
+      <li><b>The UI hides or disables what <code>app.me</code> says you can't do.</b> <span class="def">Default: disabled with a reason, never hidden (actions)</span><span class="who">Claude</span><p>Only tools in the navigation follow (a). Actions stay visible, so the same screen looks the same to everyone.</p></li>
+      <li><b>The sign-in page waits for a click.</b> <span class="def">Default: one button, no automatic redirect</span><span class="who">Uy Son</span><p>An automatic redirect saves a click, but it hides errors and sends a person who just signed out straight back to the provider.</p></li>
+      <li><b>Session-ended messages don't name the cause.</b> <span class="def">Default: one message listing the possible causes</span><span class="who">spec</span><p>The browser only gets Goaway. If the server sent the reason (idle, absolute, revoked, roles changed), the page could say which one: a small addition to TSK-136.</p></li>
+      <li><b>Copy access request.</b> <span class="def">Default: name, email, subject, groups, the permission and target, and the time</span><span class="who">Claude</span><p>Plain text, for a chat or a ticket.</p></li>
+      <li><b>The destroy dialog shows more than the challenge.</b> <span class="def">Default: server, account and the numbers of what will go, from the tool's own data</span><span class="who">Claude</span><p>The challenge carries tool, profile, context, namespace, resource and phrase. The rest is what the tab already knows; where a tool knows nothing more, the dialog shows the challenge alone.</p></li>
+      <li><b>Expired confirmation.</b> <span class="def">Default: "Ask again" re-sends the call</span><span class="who">Claude</span><p>The dialog keeps what was typed. The new challenge needs the name typed again only if it changed.</p></li>
+      <li><b>Fresh sign-in before destroy, when it is turned on.</b> <span class="def">Default: a full trip to the provider; then press Delete again</span><span class="who">spec</span><p>The old session ends at sign-in (a new cookie), so its challenge and live views end with it. A popup could keep the tab, but not the streams.</p></li>
+      <li><b>The role screen shows risks as columns and sensitive permissions beside them.</b> <span class="def">Default: Read, Write, Destroy, Exec, Container files, Reveal Secrets; app-wide permissions below</span><span class="who">Claude</span><p>It follows DOC-25 §3.3.2 one to one.</p></li>
+      <li><b>Where a role applies is edited on the assignment.</b> <span class="def">Default: a picker of profiles, then namespaces with a trailing <code>*</code></span><span class="who">spec</span><p>The spec's scope entries are profile ids, not name patterns, so "nats-*" isn't possible. A team gets a list of profiles.</p></li>
+      <li><b>The audit viewer's entry sits under the list.</b> <span class="def">Default: below, in two columns</span><span class="who">Claude</span><p>At 1440 px the six columns and a side pane don't fit together; a bottom pane keeps every column readable.</p></li>
+      <li><b>Personal or shared is chosen at creation.</b> <span class="def">Default: chosen once; only an admin hands a personal profile to someone else</span><span class="who">Uy Son and spec</span><p>Turning an existing personal profile into a shared one would need a new procedure (its secrets move from a person to the server).</p></li>
+      <li><b>A name clash during the move is renamed in the list.</b> <span class="def">Default: the row asks for a new name; "-mine" is suggested</span><span class="who">Claude</span><p>The server refuses duplicate names among the profiles a person sees.</p></li>
+      <li><b>Administration sits in the tool navigation, as tabs.</b> <span class="def">Default: an Administration group at the bottom</span><span class="who">Uy Son</span><p>The other place is the Settings dialog. Tabs suit tables this wide, and they can be linked.</p></li>
+      <li><b>The account button.</b> <span class="def">Default: initials at the end of the title area</span><span class="who">Uy Son</span><p>The status bar shows the name and role too.</p></li>
+    </ol>
+  </section>
+</div>
