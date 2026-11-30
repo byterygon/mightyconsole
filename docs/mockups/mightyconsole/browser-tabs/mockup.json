@@ -12,7 +12,7 @@
   "approved": null,
   "approvedVersion": null,
   "supersedes": "tab-groups",
-  "artifact": null,
+  "artifact": "https://claude.ai/artifact/YEkjLuydLqwZQ6vW6cQTcK",
   "frameLinks": "no query parameters; frames by anchor: #f-strip, #f-tree, #f-link, #f-node, #f-palette, #f-tabmenu, #f-dup, #f-newtab, #f-windows, #f-themes, #rules, #choices",
   "fonts": "files",
   "tokens": "linked: packages/design-tokens/generated/default/tokens.css (a snapshot is taken when the mockup is approved)",
