@@ -21,7 +21,7 @@ here is built or tested by CI (`docs/mockups/**` is in `NO_TARGETS` of
 | `mightyconsole/shell-and-tools` | Navigation, layout, Temporal, LangGraph, NATS, decoding, Docker, routing, connection routes and SSH hosts, Choices (sections 1 to 11) | TSK-91, TSK-114; DOC-21, DOC-23 §10 | Approved 2026-11-25 (artifact v20) | `?solo=<id>&theme=&density=&app=` |
 | `mightyconsole/security` | Sign-in, account menu, refusals, destroy, Users and roles, audit log, secrets, profiles | TSK-135; DOC-25 | Approved 2026-11-23 (v2) | anchors `#h1s` … `#hq` |
 | `mightyconsole/tab-groups` | Tabs grouped by tool, preview tabs, the tree that follows the tab | TSK-111; DOC-21 §3.2.1 | Approved 2026-11-23; superseded by `browser-tabs` (TSK-194) except the tree that follows the tab | anchors `#h-strip` … `#h-choices` |
-| `mightyconsole/browser-tabs` | Browser-style tabs: one flat strip, Open in new tab everywhere, Duplicate, the New tab page, a tab set per browser window | TSK-194; DOC-21 §3.2.1, Open question 68 | In review | anchors `#f-strip` … `#choices` |
+| `mightyconsole/browser-tabs` | Browser-style tabs: one flat strip, Open in new tab everywhere, Duplicate, the New tab page, a tab set per browser window | TSK-194; DOC-21 §3.2.1, Open question 68 | Approved 2026-11-30 (artifact v4) | anchors `#f-strip` … `#choices` |
 | `mightyconsole/groups` | Group admins, group-owned connections, members, moving owners | TSK-168; DOC-27 | In review | `?solo=<id>&theme=&density=` |
 | `mightyconsole/combined.json` | The all-in-one page: shell-and-tools with the other three as sections 12 to 14, each in its own iframe | TSK-185 | Rebuilds artifact v21 | |
 
