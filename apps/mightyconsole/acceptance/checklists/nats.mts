@@ -275,7 +275,7 @@ export default {
           await run(`__mc.click([...document.querySelectorAll('[aria-label="Browse from"] button')].find((b) => (b.textContent || "").trim() === "First"))`);
           await run(`__mc.type(${vfield("Subject filter")}, "orders.large")`);
           await run(`__mc.click(${vbutton("Browse")})`);
-          await until(`/(^|\\D)1 messages shown/.test(document.body.innerText) && __mc.has("Ended")`, "the large message");
+          await until(`/(^|\\D)1 message shown/.test(document.body.innerText) && __mc.has("Ended")`, "the large message");
           await run(press(firstCell));
           await until(`[...document.querySelectorAll("button")].find((b) => /Load full payload/.test(b.textContent || ""))`, "Load full payload");
           await shot("a message over 1 MiB, cut");
