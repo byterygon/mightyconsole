@@ -467,9 +467,10 @@ async function main(): Promise<number> {
     await run(page, press(menuItem("smoke")));
     await until(page, `location.pathname === "/echo/smoke/ticks" && ${selected("Ticks")}`, "the link opened with smoke");
 
-    // 3d. Tab groups (DOC-21 §3.2.1, TSK-111): ten tabs of four tools, at 1440 px, in groups with
-    // no "More tabs"; a folded group's chip opens it on its last focused tab; a reload keeps the
-    // groups, their order and the focused tab. NATS and LangGraph profiles that never connect (port 9).
+    // 3d. Browser-style tabs (DOC-21 §3.2.1, TSK-194 batch 1): ten tabs of four tools, at 1440 px, in
+    // one flat strip, each with its tool's mark, each new one right of the tab it came from; the
+    // strip, its order and the focused tab survive a reload, saved as version 4; a tree click is a
+    // step in the tab one is in, and Back returns. NATS and LangGraph profiles that never connect (port 9).
     for (const [tool, name, field, value] of [
       ["NATS", "edge", "Servers", "nats://127.0.0.1:9"],
       ["LangGraph", "agents", "URL", "http://127.0.0.1:9"],
@@ -498,33 +499,40 @@ async function main(): Promise<number> {
       await savedTab(page, title, 15_000);
     }
     const stripItems = `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [data-slot=tabs-item]")]`;
-    const tabCount = await run(page, `${stripItems}.length`);
-    const savedTabs = await page.evaluate<number>(`new Promise((resolve) => { const o = indexedDB.open("mightyconsole"); o.onsuccess = () => { const g = o.result.transaction("workspace").objectStore("workspace").get("tabs"); g.onsuccess = () => { resolve(g.result?.tabs?.length ?? 0); o.result.close(); }; }; })`);
-    check(savedTabs >= 10, `tab groups: ${savedTabs} tabs saved, the walk needs ten`);
-    const groupValues = `${stripItems}.map((i) => i.dataset.value).filter((v) => v.startsWith("group:"))`;
-    await until(page, `${groupValues}.join() === "group:echo,group:temporal,group:nats,group:langgraph"`, "four groups in the order of each tool's first tab");
-    const moreHidden = `(() => { const more = document.querySelector("[data-slot=tabs-strip] [data-slot=dropdown-menu-trigger]"); return !more || more.hidden || !more.checkVisibility(); })()`;
-    check((await run(page, moreHidden)) === true, `tab groups: ten tabs of four tools need "More tabs" at 1440 px (${String(tabCount)} items)`);
-    if (process.env["MIGHTYCONSOLE_SHOTS"]) await page.screenshot(join(process.env["MIGHTYCONSOLE_SHOTS"], "tab-groups-echo.png"));
-    // The Temporal chip opens Temporal on order-1, focused there last.
-    const chip = (label: string) => `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].find((t) => t.closest("[data-keep]") && t.querySelector(".sr-only")?.textContent === ${JSON.stringify(label)})`;
-    await pressUntil(page, chip("Temporal"), `${selected("order-1")} && location.pathname === "/temporal/lab/orders/workflows/order-1/history"`, "the Temporal group open on its last focused tab");
-    if (process.env["MIGHTYCONSOLE_SHOTS"]) await page.screenshot(join(process.env["MIGHTYCONSOLE_SHOTS"], "tab-groups-temporal.png"));
+    const savedDoc = () => page.evaluate<{ version?: number; tabs?: unknown[]; groups?: unknown } | null>(`new Promise((resolve) => { const o = indexedDB.open("mightyconsole"); o.onsuccess = () => { const g = o.result.transaction("workspace").objectStore("workspace").get("tabs"); g.onsuccess = () => { resolve(g.result ?? null); o.result.close(); }; }; })`);
+    const doc = await savedDoc();
+    check((doc?.tabs?.length ?? 0) >= 10, `browser tabs: ${String(doc?.tabs?.length ?? 0)} tabs saved, the walk needs ten`);
+    check(doc?.version === 4 && doc.groups === undefined, `browser tabs: the tabs document is version 4 without groups (${JSON.stringify({ version: doc?.version, groups: doc?.groups })})`);
+    // One flat strip: no group chips or headings, every tab with its tool's mark.
+    const flat = `${stripItems}.every((i) => !String(i.dataset.value).startsWith("group:") && i.querySelector("[role=tab] svg"))`;
+    check((await run(page, flat)) === true, "browser tabs: a group item, or a tab without its tool's mark");
+    // Each URL opened its tab right of the focused one: the seven in the order they came.
+    const titles = `${stripItems}.map((i) => i.textContent.trim())`;
+    const order = groupTabs.map(([, title]) => title);
+    const inOrder = `(() => { const t = ${titles}; let at = -1; return ${JSON.stringify(order)}.every((title) => { const i = t.findIndex((x, k) => k > at && x.includes(title)); if (i < 0) return false; at = i; return true; }); })()`;
+    check((await run(page, inOrder)) === true, `browser tabs: the tabs not in the order they opened (${String(await run(page, titles))})`);
+    if (process.env["MIGHTYCONSOLE_SHOTS"]) await page.screenshot(join(process.env["MIGHTYCONSOLE_SHOTS"], "browser-tabs-strip.png"));
+    // A reload keeps the strip, its order and the focused tab.
+    const before = await run(page, `${stripItems}.map((i) => i.dataset.value).join()`);
     await sleep(600);
     await page.navigate(`${origin}/`);
-    await until(page, `${selected("order-1")} && ${groupValues}.join() === "group:echo,group:temporal,group:nats,group:langgraph"`, "the groups and the focused tab after a reload");
-    // The tree follows the focused tab (TSK-111 batch 3): Temporal's navigation and tree after the
-    // reload; the Echo chip brings Echo's tree back with its last focused tab's node selected, once
-    // smoke has connected again (its resources show after the connect).
+    await until(page, `${selected("Messages")} && ${stripItems}.map((i) => i.dataset.value).join() === ${JSON.stringify(before)}`, "the strip and the focused tab after a reload");
+    // The tree follows the focused tab (TSK-111 batch 3): Echo's navigation and tree with Messages
+    // selected, once smoke has connected again (its resources show after the connect).
     const navOn = (tool: string) => `document.querySelector("[data-nav-item][aria-current=page]")?.dataset.tool === ${JSON.stringify(tool)}`;
     const rowSelected = (label: string) => `[...document.querySelectorAll("[role=treeitem][aria-selected=true]")].some((r) => r.textContent.includes(${JSON.stringify(label)}))`;
-    await until(page, navOn("temporal"), "the navigation on Temporal after the reload");
-    await pressUntil(page, chip("Echo"), `${navOn("echo")} && ${rowSelected("Messages")}`, "Echo's tree with Messages selected");
-    if (process.env["MIGHTYCONSOLE_SHOTS"]) await page.screenshot(join(process.env["MIGHTYCONSOLE_SHOTS"], "tree-follows-echo.png"));
+    await until(page, `${navOn("echo")} && ${rowSelected("Messages")}`, "Echo's tree with Messages selected");
+    // A tree click is a step in the tab one is in (Open question 68 (e)), even with a Ping tab
+    // open elsewhere: the Messages tab moves to Ping, the strip keeps its count, Back returns.
+    const count = await run(page, `${stripItems}.length`);
+    await run(page, `__mc.click(__mc.item("Ping"))`);
+    await until(page, `location.pathname === "/echo/smoke/ping" && ${selected("Ping")} && ${stripItems}.length === ${String(count)}`, "a tree click as a step in the focused tab");
+    if (process.env["MIGHTYCONSOLE_SHOTS"]) await page.screenshot(join(process.env["MIGHTYCONSOLE_SHOTS"], "browser-tabs-step.png"));
+    await run(page, `__mc.click(document.querySelector("[role=tabpanel]:not([hidden]) button[aria-label=Back]"))`);
+    await until(page, `location.pathname === "/echo/smoke/messages" && ${selected("Messages")}`, "Back in the tab to Messages");
     await page.send("Emulation.clearDeviceMetricsOverride", {});
-    // The Messages tab focused again, as the cold loads below expect.
-    await page.navigate(`${origin}/echo/smoke/messages`);
-    await until(page, selected("Messages"), "the Messages tab again");
+    // The Messages tab focused, saved, as the cold loads below expect.
+    await savedTab(page, "Messages", 15_000);
     await sleep(600);
 
 

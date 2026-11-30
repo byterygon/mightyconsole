@@ -275,10 +275,6 @@
     "switchTo": "Chuyển sang {{tool}}",
     "tab": "Tab: {{title}}"
   },
-  "preview": {
-    "keep": "Giữ lại",
-    "note": "<strong>Tab xem trước.</strong> Tài nguyên tiếp theo bạn mở từ cây {{tool}} sẽ thay nó. Nhấp đúp vào tab, hoặc vào nút, để giữ lại."
-  },
   "resizeSidebar": "Đổi kích thước thanh bên",
   "searchCommands": "Tìm lệnh",
   "session": {
@@ -390,28 +386,16 @@
   "strip": {
     "background": "Trực tiếp, tạm dừng khi ở nền (cập nhật bù khi được hiện)",
     "close": "Đóng",
-    "closeGroup_other": "Đóng nhóm ({{count, number}} tab)",
-    "closeOthers": "Đóng các tab khác trong nhóm",
+    "closeOthers": "Đóng các tab khác",
     "closeRight": "Đóng các tab bên phải",
     "closeTab": "Đóng tab",
     "connecting": "Đang kết nối",
     "copyLink": "Sao chép đường dẫn",
-    "doubleClick": "Nhấp đúp",
     "error": "lỗi",
-    "group": "Nhóm {{tool}}",
     "label": "Các tab",
     "live": "trực tiếp",
-    "liveCount": "{{live}} trực tiếp",
     "liveTitle": "Trực tiếp",
     "more": "Thêm tab",
-    "moveLeft": "Chuyển sang trái",
-    "moveRight": "Chuyển sang phải",
-    "openGroup": "Mở nhóm",
-    "preview": ", xem trước",
-    "previewTitle": "{{title}} · {{profile}} · xem trước (nhấp đúp để giữ lại)",
-    "tabNoun": "tab",
-    "tabs_other": "{{count, number}} tab",
-    "tabsNoun": "tab",
     "tabTitle": "{{title}} · {{profile}}"
   },
   "tab": {

@@ -1,0 +1,246 @@
+// Browser-style tabs, batch 1 (DOC-21 §3.2.1, TSK-194): one flat strip without groups or preview
+// tabs, each tab with its tool's mark; a plain click in the tree is a step in the tab one is in,
+// whatever tool or profile it showed (Open question 68 (e)); Ctrl or Cmd + click opens a new tab,
+// never merged, right of the focused one; a tab holding a draft asks before a step leaves it; the
+// tabs document version 4 reads versions 1 to 3 without losing a tab.
+import { createMemoryHistory } from "@tanstack/react-router";
+import { useState } from "react";
+import { afterEach, describe, expect, test } from "vitest";
+import { App } from "@/app/App";
+import { ServicesContext } from "@/app/client";
+import { useKeepTab } from "@/app/leave-guard";
+import { DEFAULT_SETTINGS, type Layout, type State, StoreProvider, TABS_VERSION, inGroupOrder, initialState, loadPersisted, reducer } from "@/app/store";
+import { initialHistory } from "@/app/tab-history";
+import type { ProfileRecord } from "@/profiles/record";
+import { MemoryStorage } from "@/profiles/storage";
+import { echoTool } from "@/tools/echo";
+import type { TabProps, TabRecord, ToolModule } from "@/tools/types";
+import { createFakeServices } from "./support/fake-services";
+import { act, axeViolations, byRole, cleanup, click, render, settle, tabName, waitFor } from "./support/render";
+
+afterEach(() => cleanup());
+
+const LAYOUT: Layout = { sidebarOpen: true, shellSizes: [25, 75], tool: "nats", navCollapsed: null, pinnedTools: [], closedCategories: [] };
+
+function tab(id: string, tool = "nats", profileId = "p"): TabRecord {
+  const place = { kind: `${tool}.page`, params: { id }, title: id };
+  return { id, tool, profileId, ...place, pinned: false, history: initialHistory(place) };
+}
+const stateOf = (tabs: TabRecord[], active = tabs[0]?.id ?? null): State => initialState({ tabs, activeTab: active, layout: LAYOUT, settings: DEFAULT_SETTINGS }, "memory");
+const ids = (s: State) => s.tabs.map((t) => t.id);
+
+describe("the store's flat strip (DOC-21 §3.2.1)", () => {
+  test("a new tab opens right of the focused one; a tab showing the place is focused unless merge is off", () => {
+    let s = stateOf([tab("a"), tab("b", "temporal"), tab("c")], "a");
+    s = reducer(s, { type: "openTab", tab: tab("d") });
+    expect(ids(s)).toEqual(["a", "d", "b", "c"]);
+    expect(s.activeTab).toBe("d");
+    s = reducer(s, { type: "activateTab", id: "c" });
+    s = reducer(s, { type: "openTab", tab: tab("a") });
+    expect(s.activeTab).toBe("a");
+    expect(ids(s)).toEqual(["a", "d", "b", "c"]);
+    // Open in new tab: never merged (Open question 68 (f)), in the background here.
+    s = reducer(s, { type: "openTab", tab: tab("a"), merge: false, background: true });
+    expect(ids(s)).toEqual(["a", "a#2", "d", "b", "c"]);
+    expect(s.activeTab).toBe("a");
+  });
+
+  test("a tab moves anywhere, across tools; closing the focused tab focuses its right neighbour, else its left", () => {
+    let s = stateOf([tab("a"), tab("b", "temporal"), tab("c")], "b");
+    s = reducer(s, { type: "moveTab", id: "c", index: 0 });
+    expect(ids(s)).toEqual(["c", "a", "b"]);
+    s = reducer(s, { type: "closeTab", id: "b" });
+    expect(s.activeTab).toBe("a");
+    s = reducer(s, { type: "closeTab", id: "a" });
+    expect(s.activeTab).toBe("c");
+  });
+
+  test("a step may cross tools and profiles; Back returns; the old screen's live state goes", () => {
+    let s = stateOf([tab("a")], "a");
+    s = reducer(s, { type: "live", id: "a", live: { status: "live" } });
+    s = reducer(s, { type: "navigateTab", id: "a", place: { tool: "temporal", profileId: "q", kind: "temporal.page", params: { id: "w" }, title: "w" } });
+    const t = s.tabs[0]!;
+    expect([t.tool, t.profileId, t.kind, t.title]).toEqual(["temporal", "q", "temporal.page", "w"]);
+    expect(s.live["a"]).toBeUndefined();
+    s = reducer(s, { type: "tabGo", id: "a", delta: -1 });
+    expect([s.tabs[0]!.tool, s.tabs[0]!.profileId, s.tabs[0]!.title]).toEqual(["nats", "p", "a"]);
+    // A step without a tool or profile stays on the tab's own.
+    s = reducer(s, { type: "navigateTab", id: "a", place: { kind: "nats.page", params: { id: "b" }, title: "b" } });
+    expect(s.tabs[0]!.history.entries.map((e) => `${e.tool}/${e.profileId}/${e.title}`)).toEqual(["nats/p/a", "nats/p/b"]);
+  });
+
+  test("a profile moved to the server takes its steps along, in open and closed tabs", () => {
+    let s = stateOf([tab("a"), tab("b")], "a");
+    s = reducer(s, { type: "navigateTab", id: "b", place: { tool: "nats", profileId: "old", kind: "nats.page", params: { id: "x" }, title: "x" } });
+    s = reducer(s, { type: "tabGo", id: "b", delta: -1 });
+    s = reducer(s, { type: "remapProfile", from: "old", to: "new" });
+    expect(s.tabs[1]!.history.entries.map((e) => e.profileId)).toEqual(["p", "new"]);
+  });
+});
+
+describe("the tabs document, version 4 (Open question 68 (r))", () => {
+  test("version 3 flattens in the order it showed: groups in their order, each tool's tabs in theirs; previews become normal tabs", async () => {
+    const storage = new MemoryStorage();
+    await storage.putWorkspace("tabs", {
+      version: 3,
+      tabs: [tab("n1", "nats"), { ...tab("t1", "temporal"), preview: true }, tab("n2", "nats"), tab("t2", "temporal")],
+      activeTab: "t1",
+      groups: ["gone", "temporal", "nats"],
+      lastActive: { nats: "n2" },
+    });
+    const p = await loadPersisted(storage, ["nats", "temporal"]);
+    expect(p.tabs.map((t) => t.id)).toEqual(["t1", "t2", "n1", "n2"]);
+    expect(p.tabs.some((t) => "preview" in t)).toBe(false);
+    expect(p.activeTab).toBe("t1");
+    expect(p).not.toHaveProperty("groups");
+    // Every step names its tool and profile.
+    expect(p.tabs.every((t) => t.history.entries.every((e) => e.tool === t.tool && e.profileId === t.profileId))).toBe(true);
+    expect(TABS_VERSION).toBe(4);
+  });
+
+  test("versions 2 and 4 keep their order; no tab is lost", async () => {
+    const storage = new MemoryStorage();
+    await storage.putWorkspace("tabs", { version: 2, tabs: [tab("n1"), tab("t1", "temporal"), tab("n2")], activeTab: "n2" });
+    expect((await loadPersisted(storage, ["nats", "temporal"])).tabs.map((t) => t.id)).toEqual(["n1", "t1", "n2"]);
+    await storage.putWorkspace("tabs", { version: 4, tabs: [tab("t1", "temporal"), tab("n1")], activeTab: "n1" });
+    expect((await loadPersisted(storage, ["nats", "temporal"])).tabs.map((t) => t.id)).toEqual(["t1", "n1"]);
+  });
+
+  test("inGroupOrder puts a tool the groups do not name last", () => {
+    expect(inGroupOrder([tab("a", "x"), tab("b", "y"), tab("c", "x")], ["y"]).map((t) => t.id)).toEqual(["b", "a", "c"]);
+  });
+});
+
+// --- In the shell ----------------------------------------------------------------------------------
+
+/** A page whose button starts a draft (useKeepTab with "draft"), as a Composer with typed text does. */
+function PageTab({ tab: t }: TabProps) {
+  const [draft, setDraft] = useState(false);
+  useKeepTab(draft, "draft");
+  return (
+    <div>
+      <p>On {t.title}</p>
+      <button type="button" onClick={() => setDraft(true)}>
+        Start a draft
+      </button>
+    </div>
+  );
+}
+
+const walkTool: ToolModule = {
+  ...echoTool,
+  id: "walk",
+  label: "Walk",
+  order: 1,
+  sidebarTree: ({ profile: p }) =>
+    ["First", "Second", "Third"].map((name, i) => ({ id: `${p.id}/${i}`, label: `${name} page`, open: { kind: "walk.page", params: { n: String(i) }, title: `${name} page` } })),
+  tabKinds: { "walk.page": { title: (p) => `Page ${String(p["n"])}`, Component: PageTab } },
+};
+const tools = [walkTool, echoTool];
+
+function profile(tool = "walk"): ProfileRecord {
+  return { id: `01P${tool.toUpperCase()}`, tool, version: 1, name: "lab", createdAt: "2026-11-23T10:00:00.000Z", updatedAt: "2026-11-23T10:00:00.000Z", fields: { greeting: "" }, secrets: {}, extras: {} };
+}
+
+async function mount(fake: ReturnType<typeof createFakeServices>) {
+  const persisted = await loadPersisted(fake.storage, tools.map((t) => t.id));
+  const view = render(
+    <ServicesContext.Provider value={fake.services}>
+      <StoreProvider persisted={persisted} storage={fake.storage} saveDelayMs={0}>
+        <App tools={tools} history={createMemoryHistory({ initialEntries: ["/"] })} />
+      </StoreProvider>
+    </ServicesContext.Provider>,
+  );
+  await waitFor(() => fake.server.calls.some((c) => c.procedure === "app.events"), "the events subscription");
+  return view;
+}
+
+const treeItem = (label: string) => Array.from(document.querySelectorAll<HTMLElement>("[role=treeitem]")).find((el) => el.textContent?.includes(label)) ?? null;
+const stripTabs = () => Array.from(document.querySelectorAll<HTMLElement>('[role="tablist"][aria-label="Tabs"] [role="tab"]')).map((t) => tabName(t).replace(/\s+/g, " ").trim());
+const selectedTab = () => document.querySelector<HTMLElement>('[role="tablist"][aria-label="Tabs"] [role="tab"][aria-selected="true"]');
+const dblclick = async (el: Element) => {
+  await act(async () => void el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true })));
+  await settle(2);
+};
+const modClick = async (el: Element, init: MouseEventInit) => {
+  await act(async () => void el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init })));
+  await settle(2);
+};
+
+async function connected() {
+  const fake = createFakeServices();
+  await fake.storage.putProfile(profile());
+  const view = await mount(fake);
+  await waitFor(() => treeItem("lab") !== null, "the profile");
+  await dblclick(treeItem("lab")!);
+  await waitFor(() => treeItem("First page") !== null, "the resource tree");
+  return { fake, view };
+}
+
+describe("tabs in the shell (DOC-21 §3.2.1)", () => {
+  test("a tree click is a step in the tab one is in; Back returns; no preview, no italics", async () => {
+    const { view } = await connected();
+    await click(treeItem("First page"));
+    await waitFor(() => stripTabs().join() === "First page", "the first tab");
+    await click(treeItem("Second page"));
+    await waitFor(() => stripTabs().join() === "Second page", "the same tab, a step on");
+    expect(document.querySelector("[data-preview], .italic, [data-testid=preview-note]")).toBeNull();
+    // Each tab carries its tool's mark.
+    expect(selectedTab()?.querySelector("svg")).not.toBeNull();
+    expect(await axeViolations(view.container)).toEqual([]);
+    await click(byRole("button", /^Back/));
+    await waitFor(() => stripTabs().join() === "First page", "Back in the tab");
+  });
+
+  test("Ctrl or Cmd + click opens a new tab right of the focused one, in the background; with Shift in front", async () => {
+    await connected();
+    await click(treeItem("First page"));
+    await waitFor(() => stripTabs().join() === "First page", "the first tab");
+    await modClick(treeItem("Second page")!, { ctrlKey: true });
+    await waitFor(() => stripTabs().join() === "First page,Second page", "a second tab");
+    expect(tabName(selectedTab()!)).toContain("First page");
+    await modClick(treeItem("First page")!, { metaKey: true, shiftKey: true });
+    // Never merged with the tab already showing it; right of the focused tab, and focused.
+    await waitFor(() => stripTabs().join() === "First page,First page,Second page", "a third tab");
+    expect(Array.from(document.querySelectorAll('[role="tablist"][aria-label="Tabs"] [role="tab"]')).indexOf(selectedTab()!)).toBe(1);
+  });
+
+  test("a tab holding a draft asks before a tree click moves it on", async () => {
+    await connected();
+    await click(treeItem("First page"));
+    await waitFor(() => stripTabs().join() === "First page", "the first tab");
+    await click(byRole("button", "Start a draft"));
+    await click(treeItem("Second page"));
+    await waitFor(() => byRole("alertdialog") !== null || byRole("dialog") !== null, "Discard changes?");
+    expect(stripTabs().join()).toBe("First page");
+    await click(byRole("button", /Discard/));
+    await waitFor(() => stripTabs().join() === "Second page", "moved on after Discard");
+  });
+
+  test("the strip is saved as version 4 and comes back in its order", async () => {
+    const { fake } = await connected();
+    await click(treeItem("First page"));
+    await waitFor(() => stripTabs().join() === "First page", "the first tab");
+    await modClick(treeItem("Third page")!, { ctrlKey: true });
+    await waitFor(() => stripTabs().join() === "First page,Third page", "two tabs");
+    await settle(4);
+    const saved = await fake.storage.getWorkspace<{ version: number; tabs: TabRecord[]; groups?: unknown }>("tabs");
+    expect(saved?.version).toBe(4);
+    expect(saved).not.toHaveProperty("groups");
+    expect(saved!.tabs.map((t) => t.title)).toEqual(["First page", "Third page"]);
+  });
+
+  test("a tab's menu closes the others and those to the right", async () => {
+    await connected();
+    await click(treeItem("First page"));
+    await waitFor(() => stripTabs().join() === "First page", "the first tab");
+    await modClick(treeItem("Second page")!, { ctrlKey: true });
+    await modClick(treeItem("Third page")!, { ctrlKey: true });
+    await waitFor(() => stripTabs().length === 3, "three tabs");
+    await act(async () => void byRole("tab", /Third page/)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
+    await settle(2);
+    expect(byRole("menuitem", /Close group|Keep open/)).toBeNull();
+    await click(byRole("menuitem", "Close tabs to the right")!);
+    await waitFor(() => stripTabs().join() === "First page,Third page", "Second page closed");
+  });
+});

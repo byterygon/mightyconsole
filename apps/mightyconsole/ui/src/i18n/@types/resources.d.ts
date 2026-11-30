@@ -745,10 +745,6 @@ export default interface Resources {
       "switchTo": "Switch to {{tool}}",
       "tab": "Tab: {{title}}"
     },
-    "preview": {
-      "keep": "Keep open",
-      "note": "<strong>Preview tab.</strong> The next resource you open from the {{tool}} tree replaces it. Double-click the tab, or the node, to keep it."
-    },
     "resizeSidebar": "Resize sidebar",
     "searchCommands": "Search commands",
     "session": {
@@ -860,29 +856,17 @@ export default interface Resources {
     "strip": {
       "background": "Live, paused in the background (catches up when shown)",
       "close": "Close",
-      "closeGroup": "Close group ({{count, number}} tab)" | "Close group ({{count, number}} tabs)",
-      "closeOthers": "Close others in group",
+      "closeOthers": "Close others",
       "closeRight": "Close tabs to the right",
       "closeTab": "Close tab",
       "connecting": "Connecting",
       "copyLink": "Copy link",
-      "doubleClick": "Double-click",
       "error": "error",
-      "group": "{{tool}} group",
       "label": "Tabs",
       "live": "live",
-      "liveCount": "{{live}} live",
       "liveTitle": "Live",
       "more": "More tabs",
-      "moveLeft": "Move left",
-      "moveRight": "Move right",
-      "openGroup": "Open group",
-      "preview": ", preview",
-      "previewTitle": "{{title}} · {{profile}} · preview (double-click to keep it open)",
-      "tabNoun": "tab",
-      "tabTitle": "{{title}} · {{profile}}",
-      "tabs": "{{count, number}} tab" | "{{count, number}} tabs",
-      "tabsNoun": "tabs"
+      "tabTitle": "{{title}} · {{profile}}"
     },
     "tab": {
       "closeIt": "Close the tab.",

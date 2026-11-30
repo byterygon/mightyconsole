@@ -52,18 +52,25 @@ export function useSheetGuard(open: boolean, draft: unknown): () => void {
 }
 
 /**
- * Keeps the tab open (DOC-21 §3.2.1, TSK-111): a preview tab that comes to hold something the
- * person would lose (a draft, an applied filter, a running terminal) becomes a normal tab, so the
- * next resource opened from the tree does not replace it. The shell gives each tab a
- * KeepTabContext; outside the shell nothing happens. Live streams and guarded sheets keep their tab
- * through the shell already (the tab's live state, useLeaveGuard).
+ * The tab holds something the person would lose by moving it on (DOC-21 §3.2.1, TSK-194): an
+ * unsent draft or a running terminal. While it does, a step the shell takes in the tab (a tree
+ * click, a palette pick, a link, Back) asks "Discard changes?" first; a stream or an applied filter
+ * does not ask (the stream stops, Back returns to it). The shell gives each tab a KeepTabContext;
+ * outside the shell nothing happens. `key` is the holding component's own object.
  */
-export const KeepTabContext = createContext<(() => void) | null>(null);
+export const KeepTabContext = createContext<((key: object, holds: boolean) => void) | null>(null);
 
-/** Keeps the tab once `holds` is true. Calling it again changes nothing: a kept tab stays kept. */
-export function useKeepTab(holds: boolean): void {
-  const keep = useContext(KeepTabContext);
+/**
+ * Says whether the tab holds state, and of which kind. Without a `reason` (an applied filter) it
+ * only marks the tab; `"draft"` and `"terminal"` make the shell ask before a step leaves it.
+ */
+export function useKeepTab(holds: boolean, reason?: "draft" | "terminal"): void {
+  const set = useContext(KeepTabContext);
+  const key = useRef({});
+  const asks = holds && reason !== undefined;
   useEffect(() => {
-    if (holds) keep?.();
-  }, [keep, holds]);
+    if (!set) return;
+    set(key.current, asks);
+    return () => set(key.current, false);
+  }, [set, asks]);
 }

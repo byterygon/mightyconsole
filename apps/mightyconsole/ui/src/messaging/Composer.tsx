@@ -75,8 +75,8 @@ export interface ComposerProps {
 }
 
 export function Composer({ target, withKey = false, withHeaders = true, schemas, draft, onDraftChange, encode, inspect, onSend, templates, onSaveTemplate, describe }: ComposerProps) {
-  // A draft changed since the tab showed it is state to lose: a preview tab is kept (DOC-21 §3.2.1).
-  useKeepTab(useDraftChanged(true, draft));
+  // A draft changed since the tab showed it is state to lose: a step away from the tab asks first (DOC-21 §3.2.1).
+  useKeepTab(useDraftChanged(true, draft), "draft");
   const { t } = useTranslation("messaging");
   const fmt = useFormat();
   const [inspection, setInspection] = useState<Inspection | null>(null);

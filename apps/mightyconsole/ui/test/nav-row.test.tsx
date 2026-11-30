@@ -19,7 +19,7 @@ import { echoTool } from "@/tools/echo";
 import { TOOLS } from "@/tools/registry";
 import type { TabProps, ToolModule } from "@/tools/types";
 import { createFakeServices } from "./support/fake-services";
-import { act, byRole, byText, cleanup, click, key, render, type, waitFor } from "./support/render";
+import { act, byRole, byText, cleanup, click, key, render, type, waitFor, settle } from "./support/render";
 
 afterEach(() => cleanup());
 
@@ -263,7 +263,7 @@ describe("the navigation row (DOC-21 §3.7)", () => {
 });
 
 describe("links and unsaved changes (DOC-21 §3.7)", () => {
-  test("a link steps in the same tab; Mod+click and middle-click open another", async () => {
+  test("a link steps in the same tab; Mod+click and middle-click open another, in the background, never merged", async () => {
     const fake = createFakeServices();
     await fake.storage.putProfile(profile());
     const { history } = await mount(fake, "/walk/lab/pages");
@@ -274,15 +274,15 @@ describe("links and unsaved changes (DOC-21 §3.7)", () => {
     expect(history.location.href).toBe("/walk/lab/pages/5/view");
     await click(byRole("button", "Back", row()!));
     await waitFor(() => shown("All pages"), "back to the list");
+    // DOC-21 §3.2.1, Open question 68 (f), (l): a new tab behind the focused one, as a browser's.
     await act(async () => byRole("button", "Open page 5")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })));
     await waitFor(() => document.querySelectorAll("[role=tab]").length === 2, "Mod+click: another tab");
-    await waitFor(() => shown("On page 5"), "the new tab active");
-    await click(byRole("tab", "Pages"));
-    await waitFor(() => shown("All pages"), "the list again");
+    await settle(2);
+    expect(shown("All pages")).toBe(true);
     await act(async () => byRole("button", "Open page 5")!.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 })));
-    // The middle button opens or focuses: the tab of page 5 is there already.
-    await waitFor(() => shown("On page 5"), "middle-click: the other tab focused");
-    expect(document.querySelectorAll("[role=tab]")).toHaveLength(2);
+    // Never merged with the tab of page 5 already there.
+    await waitFor(() => document.querySelectorAll("[role=tab]").length === 3, "middle-click: a third tab");
+    expect(shown("All pages")).toBe(true);
   });
 
   test("a changed sheet asks before the tab moves, by the row, the keys or the mouse", async () => {

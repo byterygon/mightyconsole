@@ -1,6 +1,7 @@
 // A tab's own back and forward history (DOC-21 §3.7): the places it has been, at most 50, as a
-// browser tab keeps its own. The tab's kind, params and title are always its current entry's.
-import type { TabHistory, TabPlace, TabRecord } from "@/tools/types";
+// browser tab keeps its own. The tab's tool, profile, kind, params and title are always its current
+// entry's: a step may cross tools and profiles (DOC-21 §3.2.1, Open question 68 (e)).
+import type { TabEntry, TabHistory, TabPlace, TabRecord } from "@/tools/types";
 
 export const TAB_HISTORY_LIMIT = 50;
 
@@ -18,6 +19,16 @@ export function placeOf(tab: TabRecord): TabPlace {
   return { kind: tab.kind, params: tab.params, title: tab.title };
 }
 
+/** Every step of the tab names its tool and profile; a step without them takes the tab's. */
+export function fillEntries(tab: TabRecord): TabRecord {
+  if (tab.history.entries.every((e) => e.tool !== undefined && e.profileId !== undefined)) return tab;
+  const entries = tab.history.entries.map((e) => ({ ...e, tool: e.tool ?? tab.tool, profileId: e.profileId ?? tab.profileId }));
+  return { ...tab, history: { entries, index: tab.history.index } };
+}
+
+/** Whether two steps show the same tool and profile. */
+const sameSite = (tab: TabRecord, entry: TabEntry) => (entry.tool ?? tab.tool) === tab.tool && (entry.profileId ?? tab.profileId) === tab.profileId;
+
 /** Whether `place` shows what `wanted` asks for: the same kind, and every param it gives equal. */
 export function placeHas(place: Pick<TabPlace, "kind" | "params">, wanted: Pick<TabPlace, "kind" | "params">): boolean {
   return place.kind === wanted.kind && Object.entries(wanted.params).every(([k, v]) => sameValue(place.params[k], v));
@@ -25,25 +36,28 @@ export function placeHas(place: Pick<TabPlace, "kind" | "params">, wanted: Pick<
 
 function at(tab: TabRecord, history: TabHistory): TabRecord {
   const entry = history.entries[history.index]!;
-  return { ...tab, kind: entry.kind, params: entry.params, title: entry.title, history };
+  return { ...tab, tool: entry.tool ?? tab.tool, profileId: entry.profileId ?? tab.profileId, kind: entry.kind, params: entry.params, title: entry.title, history };
 }
 
+/** The step as the tab keeps it: with the tool and profile it shows. */
+const entryOf = (tab: TabRecord, place: TabEntry): TabEntry => ({ ...place, tool: place.tool ?? tab.tool, profileId: place.profileId ?? tab.profileId });
+
 /** A tab's first history: its one place. */
-export function initialHistory(place: TabPlace): TabHistory {
+export function initialHistory(place: TabEntry): TabHistory {
   return { entries: [place], index: 0 };
 }
 
 /** A new step: the steps ahead are dropped, the oldest beyond 50 too. */
-export function pushPlace(tab: TabRecord, place: TabPlace): TabRecord {
-  if (placeHas(placeOf(tab), place) && Object.keys(place.params).length === Object.keys(tab.params).length) return replacePlace(tab, place);
-  const entries = [...tab.history.entries.slice(0, tab.history.index + 1), place].slice(-TAB_HISTORY_LIMIT);
+export function pushPlace(tab: TabRecord, place: TabEntry): TabRecord {
+  if (sameSite(tab, place) && placeHas(placeOf(tab), place) && Object.keys(place.params).length === Object.keys(tab.params).length) return replacePlace(tab, place);
+  const entries = [...tab.history.entries.slice(0, tab.history.index + 1), entryOf(tab, place)].slice(-TAB_HISTORY_LIMIT);
   return at(tab, { entries, index: entries.length - 1 });
 }
 
 /** The current step changed in place (a section shown, a title). */
-export function replacePlace(tab: TabRecord, place: TabPlace): TabRecord {
+export function replacePlace(tab: TabRecord, place: TabEntry): TabRecord {
   const entries = tab.history.entries.slice();
-  entries[tab.history.index] = place;
+  entries[tab.history.index] = entryOf(tab, place);
   return at(tab, { entries, index: tab.history.index });
 }
 
@@ -63,23 +77,33 @@ export function stepTab(tab: TabRecord, index: number): TabRecord {
   return clamped === tab.history.index ? tab : at(tab, { entries: tab.history.entries, index: clamped });
 }
 
-const isPlace = (v: unknown): v is TabPlace => {
-  const p = v as Partial<TabPlace> | null;
-  return typeof p?.kind === "string" && typeof p.title === "string" && typeof p.params === "object" && p.params !== null && !Array.isArray(p.params);
+const isPlace = (v: unknown): v is TabEntry => {
+  const p = v as Partial<TabEntry> | null;
+  return (
+    typeof p?.kind === "string" &&
+    typeof p.title === "string" &&
+    typeof p.params === "object" &&
+    p.params !== null &&
+    !Array.isArray(p.params) &&
+    (p.tool === undefined || typeof p.tool === "string") &&
+    (p.profileId === undefined || typeof p.profileId === "string")
+  );
 };
 
 /**
  * A stored tab as this version keeps it: version 2 tabs bring their history, version 1 tabs (no
  * history) get one step; a history that does not hold together is dropped for the tab's place.
+ * Steps stored before version 4 name no tool or profile: they are the tab's, which a tab could not
+ * leave then. A version 3 preview mark is dropped: no tab is a preview any more (TSK-194).
  */
-export function migrateTab(record: Omit<TabRecord, "history"> & { history?: unknown }): TabRecord {
-  const { history, ...tab } = record;
+export function migrateTab(record: Omit<TabRecord, "history"> & { history?: unknown; preview?: unknown }): TabRecord {
+  const { history, preview: _preview, ...tab } = record;
   const place: TabPlace = { kind: tab.kind, params: tab.params, title: tab.title };
   const h = history as Partial<TabHistory> | undefined;
   if (h && Array.isArray(h.entries) && h.entries.length > 0 && h.entries.every(isPlace) && Number.isInteger(h.index) && h.index! >= 0 && h.index! < h.entries.length) {
     const entries = h.entries.slice(-TAB_HISTORY_LIMIT);
     const index = Math.max(0, h.index! - (h.entries.length - entries.length));
-    return at({ ...tab, history: { entries, index } }, { entries, index });
+    return fillEntries(at({ ...tab, history: { entries, index } }, { entries, index }));
   }
-  return { ...tab, history: initialHistory(place) };
+  return fillEntries({ ...tab, history: initialHistory(place) });
 }

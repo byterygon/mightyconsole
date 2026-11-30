@@ -194,13 +194,26 @@ export interface TabKind {
   href?(params: Record<string, unknown>): PlaceHref | null;
 }
 
+/**
+ * A step of a tab's history: its place, and the tool and profile it shows. A tab steps across
+ * tools and profiles as a browser tab across sites (DOC-21 §3.2.1, Open question 68 (e)). A step
+ * made without them takes the tab's own; the store fills them on every tab it holds.
+ */
+export interface TabEntry extends TabPlace {
+  tool?: string;
+  profileId?: string;
+}
+
 /** A tab's own back and forward history (DOC-21 §3.7): at most 50 places. */
 export interface TabHistory {
-  entries: TabPlace[];
+  entries: TabEntry[];
   index: number;
 }
 
-/** A persisted tab (spec §3.2, §3.7): `kind`, `params` and `title` are `history.entries[history.index]`. */
+/**
+ * A persisted tab (spec §3.2, §3.7): `tool`, `profileId`, `kind`, `params` and `title` are
+ * `history.entries[history.index]`'s.
+ */
 export interface TabRecord {
   id: string;
   tool: string;
@@ -210,11 +223,6 @@ export interface TabRecord {
   params: Record<string, unknown>;
   title: string;
   pinned: boolean;
-  /**
-   * A preview tab (DOC-21 §3.2.1): opened by a single click in the tree and replaced by the next
-   * one, its title in italics, until something keeps it (a double click, Keep open, state to lose).
-   */
-  preview?: boolean;
   history: TabHistory;
 }
 
