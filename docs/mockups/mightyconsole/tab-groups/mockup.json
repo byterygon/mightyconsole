@@ -8,7 +8,8 @@
     "DOC-21 §3.2.1",
     "DOC-21 Open question 64"
   ],
-  "status": "approved",
+  "status": "superseded",
+  "supersededBy": "browser-tabs (TSK-194, 2026-11-30): no tab groups, no preview tabs",
   "approved": "2026-11-23",
   "approvedVersion": "artifact AzDxqXGbKQAU9hyorvaANY",
   "artifact": "https://claude.ai/artifact/AzDxqXGbKQAU9hyorvaANY",

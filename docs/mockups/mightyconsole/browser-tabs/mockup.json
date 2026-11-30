@@ -1,0 +1,35 @@
+{
+  "id": "browser-tabs",
+  "title": "Browser-style tabs: one flat strip, Open in new tab everywhere, Duplicate, a set per browser window",
+  "tasks": [
+    "TSK-194"
+  ],
+  "specs": [
+    "DOC-21 §3.2.1",
+    "DOC-21 Open question 68"
+  ],
+  "status": "in review",
+  "approved": null,
+  "approvedVersion": null,
+  "supersedes": "tab-groups",
+  "artifact": null,
+  "frameLinks": "no query parameters; frames by anchor: #f-strip, #f-tree, #f-link, #f-node, #f-palette, #f-tabmenu, #f-dup, #f-newtab, #f-windows, #f-themes, #rules, #choices",
+  "fonts": "files",
+  "tokens": "linked: packages/design-tokens/generated/default/tokens.css (a snapshot is taken when the mockup is approved)",
+  "source": "written in the repository (TSK-194 batch 0); the data and the frame engine start from tab-groups",
+  "sha256": "58f773ef87af58cc6a42ceaa20a6c8505a3c8b5b6c8d9d01a1abab24a566e834",
+  "parts": [
+    "head.html",
+    "fonts.css",
+    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "tokens.close.html",
+    "page.css",
+    "body.html",
+    "script/00-start.js",
+    "script/01-icons.json.js",
+    "script/02-icons-added.json.js",
+    "script/03-marks.json.js",
+    "script/04-code.js",
+    "tail.html"
+  ]
+}
