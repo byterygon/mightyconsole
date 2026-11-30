@@ -10,12 +10,9 @@ import { defineConfig } from "i18next-cli";
  * task removes its own lines when it converts its area.
  */
 const NOT_CONVERTED = [
-  // TSK-171 batch 2: sign-in, the account gate, the shell, Settings → Appearance. (states.tsx,
-  // the states every screen shows, was converted in batch 1 with Echo.)
-  "src/main.tsx",
-  "src/app/!(states).{ts,tsx}",
-  "src/app/nav/**",
-  "src/app/sidebar/**",
+  // TSK-171 batch 2 converts the shell file by file; the ones not yet converted:
+  "src/app/!(states|sign-in|sign-in-page|auth-shell|account-gate|App|tab-strip|shortcuts|nav-row|conn-status|access|access-ui|my-access|session|session-ui|account-menu|confirmations|missing-profile|page|form-parts).{ts,tsx}",
+  "src/app/sidebar/ResourceActionDialog.tsx",
   // TSK-176 shared dialogs, TSK-177 Settings sections.
   "src/app/dialogs/**",
   "src/app/routes/**",
@@ -92,6 +89,18 @@ export default defineConfig({
       "messaging:system.*.key",
       "messaging:system.*.position",
       "messaging:system.*.source",
+      // A theme's name.
+      "settings:theme.preset.terminal",
+      // "tab" stays as it is in Vietnamese UIs.
+      "shell:palette.tab",
+      "shell:strip.tabNoun",
+      // Kubernetes and Temporal's own nouns with a name.
+      "shell:access.below.*",
+      "shell:confirm.context",
+      "shell:confirm.namespace",
+      // A title and a button made of the server's verb, noun and name only.
+      "shell:confirm.title",
+      "shell:confirm.button",
     ],
   },
   lint: {

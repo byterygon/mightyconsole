@@ -9,6 +9,9 @@ import { ensureLanguage, isLanguage, type Language } from "./i18n";
 
 export type LanguagePreference = "system" | Language;
 
+/** Each language's name, always written in that language (DOC-26 §3.6). */
+export const LANGUAGE_NAMES: Record<Language, string> = { en: "English", vi: "Tiếng Việt" };
+
 /** The localStorage key of this browser's choice. Absent means "system". */
 export const LOCALE_KEY = "mightyconsole.locale";
 

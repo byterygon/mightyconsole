@@ -158,7 +158,7 @@ describe("moving", () => {
     await click(byRole("button", "Move 3 profiles"));
     await waitFor(() => (document.querySelector('[data-testid="move-progress"]')?.textContent ?? "").includes("Moving 2 of 3: nats-dev"), "the progress");
     const stop = byRole("button", "Stop")!;
-    expect(document.activeElement).toBe(stop);
+    await waitFor(() => document.activeElement === stop, "focus on Stop");
     expect(document.querySelector('[data-testid="move-progress"]')?.getAttribute("role")).toBe("status");
     await click(stop);
     await waitFor(() => document.querySelector('[data-testid="move-stopped"]') !== null, "the stop");

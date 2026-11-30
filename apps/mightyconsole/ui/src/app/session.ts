@@ -4,6 +4,9 @@
 // `account-menu.tsx` and `session-ended.tsx` the screens. Nothing about the person or the session
 // is kept in the browser: the server is the only place that knows (`app.me`).
 import type { Me, RoleGrant } from "@/gen/api";
+import type { TFunction } from "i18next";
+import { formatFor } from "@/i18n/format";
+import { formatLocaleOf, i18n } from "@/i18n/i18n";
 import { AUTH_META, CSRF_HEADER, RETURN_PARAM } from "./sign-in";
 import { CSRF_META, readCsrf } from "./client";
 
@@ -89,16 +92,19 @@ export function endCause(me: Pick<Me, "idleExpiresMs" | "absoluteExpiresMs"> | n
   return "unknown";
 }
 
-/** "08:14" in the person's locale. */
+/** The shell's words in the UI's language (the default of the helpers below). */
+const shellWords = (): TFunction<"shell"> => i18n.getFixedT(null, "shell");
+
+/** "08:14" in the format locale. */
 export function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return formatFor(formatLocaleOf(i18n.language)).time(new Date(ms)).slice(0, 5);
 }
 
 /** "in 4 minutes", "in less than a minute". */
-export function minutesLeft(ms: number): string {
+export function minutesLeft(ms: number, t: TFunction<"shell"> = shellWords()): string {
   const minutes = Math.ceil(ms / 60_000);
-  if (minutes <= 0) return "in less than a minute";
-  return `in ${minutes} minute${minutes === 1 ? "" : "s"}`;
+  if (minutes <= 0) return t(($) => $.session.lessThanMinute);
+  return t(($) => $.session.inMinutes, { count: minutes });
 }
 
 /** The name to show: the display name, else the user name, else the e-mail (an OIDC user without a name claim), else the id. */
@@ -117,16 +123,18 @@ export function initialsOf(name: string): string {
 }
 
 /** Where a role applies: "everywhere", or the scope entries. */
-export function scopeText(scope: readonly string[] | null): string {
-  return scope === null ? "everywhere" : scope.length === 0 ? "nowhere" : scope.map((s) => s.replace(/^profile:/, "profile ")).join(", ");
+export function scopeText(scope: readonly string[] | null, t: TFunction<"shell"> = shellWords()): string {
+  if (scope === null) return t(($) => $.session.everywhere);
+  if (scope.length === 0) return t(($) => $.session.nowhere);
+  return scope.map((s) => (s.startsWith("profile:") ? t(($) => $.session.scopeProfile, { profile: s.slice("profile:".length) }) : s)).join(", ");
 }
 
 /** How a role reached the person, from `RoleGrant.via`. */
-export function viaText(via: string): string {
-  if (via === "direct") return "assigned to you";
-  if (via === "pinned") return "pinned in the configuration";
-  if (via === "default") return "everyone gets it";
-  if (via.startsWith("group:")) return `from group ${via.slice("group:".length).replace(/^(idp|local):/, "")}`;
+export function viaText(via: string, t: TFunction<"shell"> = shellWords()): string {
+  if (via === "direct") return t(($) => $.session.via.direct);
+  if (via === "pinned") return t(($) => $.session.via.pinned);
+  if (via === "default") return t(($) => $.session.via.default);
+  if (via.startsWith("group:")) return t(($) => $.session.via.group, { group: via.slice("group:".length).replace(/^(idp|local):/, "") });
   return via;
 }
 
@@ -137,12 +145,15 @@ export function mainRole(roles: readonly RoleGrant[]): string | null {
 }
 
 /** How the person signed in, in words. */
-export function methodText(method: string, idpName: string | null): string {
-  if (method === "oidc") return idpName ?? "the identity provider";
-  return method === "totp" ? "a password and a code" : "a password";
+export function methodText(method: string, idpName: string | null, t: TFunction<"shell"> = shellWords()): string {
+  if (method === "oidc") return idpName ?? t(($) => $.session.method.idp);
+  return method === "totp" ? t(($) => $.session.method.totp) : t(($) => $.session.method.password);
 }
 
-/** The plain text a person pastes to whoever can grant access (DOC-25 §3.3.4 details). */
+/**
+ * The plain text a person pastes to whoever can grant access (DOC-25 §3.3.4 details). English in
+ * every UI language: it goes to administrators and into tickets, like the audit log (DOC-26 §3.12).
+ */
 export function accessRequest(me: Pick<Me, "displayName" | "username" | "user" | "email" | "tenant">, what: { permission?: string; target?: string } | null, now: Date = new Date()): string {
   const lines = [`Access request for Mightyconsole (${me.tenant})`, `Name: ${nameOf(me)}`, ...(me.email ? [`Email: ${me.email}`] : []), `User: ${me.user}`];
   if (what?.permission) lines.push(`Needs: ${what.permission}${what.target ? ` on ${what.target}` : ""}`);

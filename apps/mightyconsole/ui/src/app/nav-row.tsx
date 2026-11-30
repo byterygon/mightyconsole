@@ -13,6 +13,7 @@ import { Toolbar, ToolbarButton } from "@/components/ui/toolbar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { ArrowLeft, ArrowRight, Checkmark, ChevronDown, type IconDefinition, Link, List } from "@/lib/icons";
+import { useTranslation } from "react-i18next";
 
 /** Room the link text needs beside the whole breadcrumb before it shows (DOC-21 §3.7). */
 export const LINK_ROOM = 120;
@@ -76,11 +77,12 @@ export function NavRow({ crumbs, link, onCopyLink, canBack, canForward, onBack, 
   const overflow = useBreadcrumbOverflow({ count: crumbs.length, signature, available: room });
   const showLink = link !== null && overflow.width !== null && room !== undefined && overflow.width + LINK_ROOM <= room;
   const hidden = new Set(overflow.hidden);
+  const { t } = useTranslation("shell");
 
   return (
-    <Toolbar variant="plain" aria-label="Location" className="min-h-control-lg shrink-0 gap-inline-xs overflow-x-visible border-b border-border-subtle ps-inset-md pe-inset-lg" data-nav-row="">
+    <Toolbar variant="plain" aria-label={t(($) => $.navRow.label)} className="min-h-control-lg shrink-0 gap-inline-xs overflow-x-visible border-b border-border-subtle ps-inset-md pe-inset-lg" data-nav-row="">
       <BackButton canBack={canBack} onBack={onBack} stepCount={stepCount} steps={steps} onStep={onStep} />
-      <RowButton label="Forward" tip="Forward (Alt+Right)" icon={ArrowRight} disabled={!canForward} onClick={onForward} />
+      <RowButton label={t(($) => $.navRow.forward)} tip={t(($) => $.withKey, { action: t(($) => $.navRow.forward), key: "Alt+Right" })} icon={ArrowRight} disabled={!canForward} onClick={onForward} />
       <div ref={middle} className="ms-inline-md flex min-w-0 flex-1 items-center gap-inline-md">
         <Breadcrumb className={showLink ? "shrink-0" : "min-w-0 flex-1"}>
           <BreadcrumbList ref={overflow.ref} className="flex-nowrap gap-inline-xs">
@@ -107,7 +109,7 @@ export function NavRow({ crumbs, link, onCopyLink, canBack, canForward, onBack, 
           </span>
         ) : null}
       </div>
-      <RowButton label="Copy link" tip="Copy link" icon={Link} disabled={link === null} onClick={onCopyLink} />
+      <RowButton label={t(($) => $.strip.copyLink)} tip={t(($) => $.strip.copyLink)} icon={Link} disabled={link === null} onClick={onCopyLink} />
     </Toolbar>
   );
 }
@@ -137,6 +139,7 @@ function RowButton({ label, tip, icon, disabled, onClick }: { label: string; tip
 
 /** Back: a click steps; right-click, a hold or the context menu key opens this tab's list. */
 function BackButton({ canBack, onBack, stepCount, steps, onStep }: Pick<NavRowProps, "canBack" | "onBack" | "stepCount" | "steps" | "onStep">) {
+  const { t } = useTranslation("shell");
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -154,7 +157,7 @@ function BackButton({ canBack, onBack, stepCount, steps, onStep }: Pick<NavRowPr
           ref={button}
           render={
             <ToolbarButton
-              aria-label="Back"
+              aria-label={t(($) => $.navRow.back)}
               disabled={!canBack && stepCount < 2}
               className={cn("w-control-sm px-0", open && "bg-selected")}
               onClick={() => {
@@ -184,13 +187,13 @@ function BackButton({ canBack, onBack, stepCount, steps, onStep }: Pick<NavRowPr
         >
           <Icon icon={ArrowLeft} />
         </TooltipTrigger>
-        <TooltipContent>Back (Alt+Left)</TooltipContent>
+        <TooltipContent>{t(($) => $.withKey, { action: t(($) => $.navRow.back), key: "Alt+Left" })}</TooltipContent>
       </Tooltip>
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger aria-hidden="true" tabIndex={-1} nativeButton={false} render={<span />} className="pointer-events-none absolute inset-0" />
         <DropdownMenuContent aria-label="Back history of this tab" finalFocus={button} className="w-panel-pane overflow-x-hidden">
           <DropdownMenuGroup>
-            <DropdownMenuLabel>This tab</DropdownMenuLabel>
+            <DropdownMenuLabel>{t(($) => $.navRow.thisTab)}</DropdownMenuLabel>
             {list.map((step) => (
               <DropdownMenuItem key={step.index} onClick={() => onStep(step.index)} className={step.current ? "text-body-1-strong" : ""}>
                 <span className="flex w-icon-md shrink-0 justify-center">{step.current ? <Icon icon={Checkmark} /> : null}</span>
@@ -200,7 +203,7 @@ function BackButton({ canBack, onBack, stepCount, steps, onStep }: Pick<NavRowPr
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <p className="px-inset-sm py-stack-xs text-caption-1 text-fg-muted">
-            Back and Forward move inside this tab, as in a browser tab: Alt+Left and Alt+Right, the mouse's back and forward buttons, and the browser's own buttons. Right-click or hold Back for this list.
+            {t(($) => $.navRow.history)}
           </p>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -224,6 +227,7 @@ function CrumbLabel({ crumb }: { crumb: NavCrumb }) {
 
 /** A segment: the current page, a link up, a menu of siblings, or both a link and a chevron. */
 function CrumbControl({ crumb, current }: { crumb: NavCrumb; current: boolean }) {
+  const { t } = useTranslation("shell");
   const link =
     !current && crumb.open ? (
       <ToolbarButton
@@ -244,7 +248,7 @@ function CrumbControl({ crumb, current }: { crumb: NavCrumb; current: boolean })
       return (
         <span className="inline-flex items-center">
           {link}
-          <SiblingsMenu crumb={crumb} trigger={<Icon icon={ChevronDown} />} label={`Places beside ${crumb.label}`} narrow />
+          <SiblingsMenu crumb={crumb} trigger={<Icon icon={ChevronDown} />} label={t(($) => $.navRow.beside, { place: crumb.label })} narrow />
         </span>
       );
     }
@@ -279,6 +283,7 @@ function CrumbControl({ crumb, current }: { crumb: NavCrumb; current: boolean })
 type Load = { state: "loading" } | { state: "ready"; menu: SiblingMenu } | { state: "failed"; message: string };
 
 function SiblingsMenu({ crumb, trigger, label, narrow = false, current = false }: { crumb: NavCrumb; trigger: ReactNode; label?: string; narrow?: boolean; current?: boolean }) {
+  const { t } = useTranslation("shell");
   const [open, setOpen] = useState(false);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const asked = useRef(0);
@@ -314,7 +319,7 @@ function SiblingsMenu({ crumb, trigger, label, narrow = false, current = false }
       <DropdownMenuContent className="w-panel-sm overflow-x-hidden">
         {load.state === "loading" ? (
           <div className="flex items-center gap-inline-md px-inset-sm py-stack-sm text-body-1 text-fg-muted">
-            <Spinner size="sm" label="Loading" /> Loading…
+            <Spinner size="sm" label={t(($) => $.navRow.loading)} /> {t(($) => $.navRow.loadingText)}
           </div>
         ) : load.state === "failed" ? (
           <p className="px-inset-sm py-stack-sm text-body-1 text-fg-muted">{load.message}</p>
@@ -322,7 +327,7 @@ function SiblingsMenu({ crumb, trigger, label, narrow = false, current = false }
           <>
             <DropdownMenuGroup>
               <DropdownMenuLabel>{load.menu.heading}</DropdownMenuLabel>
-              {load.menu.items.length === 0 ? <p className="px-inset-sm py-stack-xs text-body-1 text-fg-muted">Nothing else here.</p> : null}
+              {load.menu.items.length === 0 ? <p className="px-inset-sm py-stack-xs text-body-1 text-fg-muted">{t(($) => $.navRow.nothingElse)}</p> : null}
               {load.menu.items.map((item) => (
                 <DropdownMenuItem key={item.key} onClick={item.select} className={item.current ? "text-body-1-strong" : ""}>
                   <span className="flex w-icon-md shrink-0 justify-center">{item.current ? <Icon icon={Checkmark} /> : null}</span>
@@ -340,7 +345,7 @@ function SiblingsMenu({ crumb, trigger, label, narrow = false, current = false }
                 </DropdownMenuItem>
               </>
             ) : null}
-            <p className="px-inset-sm py-stack-xs text-caption-1 text-fg-muted">Switching keeps the view where it can.</p>
+            <p className="px-inset-sm py-stack-xs text-caption-1 text-fg-muted">{t(($) => $.navRow.keepsView)}</p>
           </>
         )}
       </DropdownMenuContent>
@@ -350,12 +355,13 @@ function SiblingsMenu({ crumb, trigger, label, narrow = false, current = false }
 
 /** The folded first segments, as a menu under "…". */
 function FoldedMenu({ crumbs }: { crumbs: readonly NavCrumb[] }) {
+  const { t } = useTranslation("shell");
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<ToolbarButton aria-label="Show the hidden path" className={cn(crumbButton, "px-inline-xs")} />}>
         <BreadcrumbEllipsis />
       </DropdownMenuTrigger>
-      <DropdownMenuContent aria-label="Hidden path">
+      <DropdownMenuContent aria-label={t(($) => $.navRow.hiddenPath)}>
         {crumbs.map((crumb) => (
           <DropdownMenuItem key={crumb.key} disabled={!crumb.open} onClick={(e: ReactMouseEvent) => crumb.open?.(wantsNewTab(e))}>
             {crumb.icon ? <Icon icon={crumb.icon} /> : null}

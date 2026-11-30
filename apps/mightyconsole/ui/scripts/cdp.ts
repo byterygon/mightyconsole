@@ -103,8 +103,10 @@ export interface Page {
  */
 export const WALK_LOCALE = "en";
 
-export async function openPage(cdp: Cdp, { locale = WALK_LOCALE }: { locale?: string | null } = {}): Promise<Page> {
-  const { targetId } = (await cdp.send("Target.createTarget", { url: "about:blank" })) as { targetId: string };
+export async function openPage(cdp: Cdp, { locale = WALK_LOCALE, isolated = false }: { locale?: string | null; isolated?: boolean } = {}): Promise<Page> {
+  // `isolated`: a browser context of its own, without the run's session cookie (the sign-in page).
+  const context = isolated ? ((await cdp.send("Target.createBrowserContext", {})) as { browserContextId: string }).browserContextId : undefined;
+  const { targetId } = (await cdp.send("Target.createTarget", { url: "about:blank", ...(context ? { browserContextId: context } : {}) })) as { targetId: string };
   const { sessionId } = (await cdp.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
   const send = (method: string, params: Params = {}) => cdp.send(method, params, sessionId);
   const requests: string[] = [];

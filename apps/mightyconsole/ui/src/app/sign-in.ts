@@ -7,6 +7,7 @@
 // and the Origin). The page never sends the person to the IdP by itself (TSK-135, question d): it
 // waits for a click, so an error stays on screen and a person who just signed out is not sent
 // straight back.
+import { i18n } from "@/i18n/i18n";
 import { readRouterConfig } from "./router";
 
 export const AUTH_META = "mightyconsole-auth";
@@ -23,6 +24,8 @@ export const RETURN_CHANNEL = "mightyconsole-signed-in";
 /** One failed OIDC sign-in, as the page says it (DOC-25 §3.2.2): what happened, what to do. */
 export interface LoginFailure {
   readonly code: string;
+  /** The IdP's name, which the words name. */
+  readonly idp: string;
   readonly title: string;
   readonly detail: string;
   /** The label of the one primary action, when the person can try again. */
@@ -30,49 +33,73 @@ export interface LoginFailure {
 }
 
 /**
- * What a failed OIDC sign-in's code means. The reason never reaches the browser (it is in the
- * audit log), so each message says whose account is the problem and who can fix it.
+ * What a failed OIDC sign-in's code means, in the UI's language when it is asked (the page asks
+ * at render, so a language change re-words it). The reason never reaches the browser (it is in
+ * the audit log), so each message says whose account is the problem and who can fix it.
  */
 export function loginFailure(code: string, idp: string): LoginFailure {
   switch (code) {
     case "unreachable":
-      return { code, title: `Mightyconsole can't reach ${idp}`, detail: `The server got no answer from ${idp}. Your account is fine; the server keeps trying. If this goes on, ask whoever runs Mightyconsole to check its connection to ${idp}.`, retry: "Try again" };
+      return { code, idp, title: i18n.t(($) => $.failure.unreachable.title, { ns: "signIn", idp }), detail: i18n.t(($) => $.failure.unreachable.detail, { ns: "signIn", idp }), retry: i18n.t(($) => $.failure.tryAgain, { ns: "signIn" }) };
     case "denied":
-      return { code, title: `${idp} didn't sign you in`, detail: `It refused the sign-in. If you should have access, ask your identity administrator to let you use Mightyconsole in ${idp}.`, retry: "Try again" };
+      return { code, idp, title: i18n.t(($) => $.failure.denied.title, { ns: "signIn", idp }), detail: i18n.t(($) => $.failure.denied.detail, { ns: "signIn", idp }), retry: i18n.t(($) => $.failure.tryAgain, { ns: "signIn" }) };
     case "disabled":
-      return { code, title: "Your Mightyconsole account is turned off", detail: `An administrator turned it off here; ${idp} still knows you. Ask an administrator if you think this is a mistake.`, retry: null };
+      return { code, idp, title: i18n.t(($) => $.failure.disabled.title, { ns: "signIn" }), detail: i18n.t(($) => $.failure.disabled.detail, { ns: "signIn", idp }), retry: null };
     case "expired":
-      return { code, title: "The sign-in took too long", detail: "A sign-in must be finished within 10 minutes. Start again from this page, in this browser.", retry: "Start again" };
+      return { code, idp, title: i18n.t(($) => $.failure.expired.title, { ns: "signIn" }), detail: i18n.t(($) => $.failure.expired.detail, { ns: "signIn" }), retry: i18n.t(($) => $.failure.startAgain, { ns: "signIn" }) };
     case "busy":
-      return { code, title: "Too many people are signed in", detail: "The server holds as many sessions as it allows. Try again in a few minutes, or ask an administrator to end idle sessions.", retry: "Try again" };
+      return { code, idp, title: i18n.t(($) => $.failure.busy.title, { ns: "signIn" }), detail: i18n.t(($) => $.failure.busy.detail, { ns: "signIn" }), retry: i18n.t(($) => $.failure.tryAgain, { ns: "signIn" }) };
     default:
       // `invalid` and anything unknown: the page does not guess.
-      return { code: "invalid", title: "The sign-in couldn't be checked", detail: "Start again from this page, in this browser. If it fails again, tell an administrator the time below; the reason is in the audit log.", retry: "Start again" };
+      return { code: "invalid", idp, title: i18n.t(($) => $.failure.invalid.title, { ns: "signIn" }), detail: i18n.t(($) => $.failure.invalid.detail, { ns: "signIn" }), retry: i18n.t(($) => $.failure.startAgain, { ns: "signIn" }) };
   }
 }
 
-/** What the account routes' error codes mean. */
-export const ACCOUNT_ERRORS: Readonly<Record<string, string>> = {
-  invalid: "Wrong user name or password.",
-  disabled: "This account is disabled.",
-  too_many: "Too many attempts. Try again later.",
-  busy: "Too many people are signed in. Try again later.",
-  expired: "The sign-in took too long. Sign in again.",
-  invalid_link: "This link was used already or has expired. Ask an administrator for a new one.",
-  invalid_username: "A user name is 3 to 64 characters: a-z, 0-9, dot, underscore, dash.",
-  invalid_display_name: "A display name is 1 to 128 characters.",
-  username_taken: "This user name is taken.",
-  signup_off: "Sign-up is turned off on this server. Ask an administrator for an account.",
-  forbidden: "The page is out of date. Reload it and try again.",
-};
+/** What an account route's error code means; null for a code this build does not know. */
+export function accountError(code: string): string | null {
+  switch (code) {
+    case "invalid":
+      return i18n.t(($) => $.error.invalid, { ns: "signIn" });
+    case "disabled":
+      return i18n.t(($) => $.error.disabled, { ns: "signIn" });
+    case "too_many":
+      return i18n.t(($) => $.error.tooMany, { ns: "signIn" });
+    case "busy":
+      return i18n.t(($) => $.error.busy, { ns: "signIn" });
+    case "expired":
+      return i18n.t(($) => $.error.expired, { ns: "signIn" });
+    case "invalid_link":
+      return i18n.t(($) => $.error.invalidLink, { ns: "signIn" });
+    case "invalid_username":
+      return i18n.t(($) => $.error.invalidUsername, { ns: "signIn" });
+    case "invalid_display_name":
+      return i18n.t(($) => $.error.invalidDisplayName, { ns: "signIn" });
+    case "username_taken":
+      return i18n.t(($) => $.error.usernameTaken, { ns: "signIn" });
+    case "signup_off":
+      return i18n.t(($) => $.error.signupOff, { ns: "signIn" });
+    case "forbidden":
+      return i18n.t(($) => $.error.forbidden, { ns: "signIn" });
+    default:
+      return null;
+  }
+}
 
-/** Why the password policy refused a new password. */
-export const PASSWORD_REASONS: Readonly<Record<string, string>> = {
-  too_short: "The password needs at least 12 characters.",
-  too_long: "The password can have at most 256 characters.",
-  contains_username: "The password must not contain the user name.",
-  common: "This password is one of the most common ones. Choose another.",
-};
+/** Why the password policy refused a new password; null for a reason this build does not know. */
+export function passwordReason(reason: string): string | null {
+  switch (reason) {
+    case "too_short":
+      return i18n.t(($) => $.password.tooShort, { ns: "signIn" });
+    case "too_long":
+      return i18n.t(($) => $.password.tooLong, { ns: "signIn" });
+    case "contains_username":
+      return i18n.t(($) => $.password.containsUsername, { ns: "signIn" });
+    case "common":
+      return i18n.t(($) => $.password.common, { ns: "signIn" });
+    default:
+      return null;
+  }
+}
 
 /** What the signed-out page shows, or `signed-in` when the app may start. */
 export type SignInState =
@@ -117,7 +144,7 @@ export function signInState(doc: Document = document, location: Location | URL =
     signup: meta(doc, SIGNUP_META) === "open",
     idp: idpName ? { name: idpName, href: login } : null,
     setupToken: setup ? setup[1]! : null,
-    failure: error === null ? null : loginFailure(error, idpName || "your identity provider"),
+    failure: error === null ? null : loginFailure(error, idpName || i18n.t(($) => $.yourIdp, { ns: "signIn" })),
   };
 }
 
@@ -148,13 +175,13 @@ export function postWith(pre: string, fetchImpl: typeof fetch = fetch): Post {
   };
 }
 
-/** The message for a refused POST. */
+/** The message for a refused POST, in the UI's language when it is asked. */
 export function refusal(answer: AuthAnswer): string {
   const error = typeof answer.body["error"] === "string" ? (answer.body["error"] as string) : "";
   if (error === "weak_password") {
     const reason = typeof answer.body["reason"] === "string" ? (answer.body["reason"] as string) : "";
-    return PASSWORD_REASONS[reason] ?? "Choose a stronger password.";
+    return passwordReason(reason) ?? i18n.t(($) => $.password.weak, { ns: "signIn" });
   }
-  if (answer.status === 429) return ACCOUNT_ERRORS["too_many"]!;
-  return ACCOUNT_ERRORS[error] ?? `The server refused (${answer.status}). Try again.`;
+  if (answer.status === 429) return accountError("too_many")!;
+  return accountError(error) ?? i18n.t(($) => $.error.refused, { ns: "signIn", status: String(answer.status) });
 }

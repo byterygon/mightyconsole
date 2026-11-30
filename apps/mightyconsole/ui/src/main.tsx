@@ -20,6 +20,7 @@ import { StoreProvider, loadPersisted } from "./app/store";
 import { openStorage } from "./profiles/storage";
 import { TOOLS, orderedTools } from "./tools/registry";
 import { i18n } from "./i18n/i18n";
+import { applyAccountLanguage } from "./i18n/account";
 import { followOtherTabs, startLanguage } from "./i18n/language";
 import { I18nRoot } from "./i18n/provider";
 
@@ -75,6 +76,8 @@ async function boot(): Promise<void> {
   // A session that must change its password, set up TOTP or has no role does that first (DOC-25 §3.2.6).
   const api = gateApi(services.client);
   const me = await api.me().catch(() => null);
+  // The account's language wins after sign-in, and is mirrored to this browser (DOC-26 §3.6).
+  if (me) await applyAccountLanguage(i18n, me.locale).catch(() => undefined);
   if (me !== null && gateDecision(me) !== "ready") {
     root.render(
       <StrictMode>

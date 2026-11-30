@@ -180,6 +180,12 @@ export interface PlaceHref {
 export interface TabKind {
   /** The tab's title from its params. */
   title(params: Record<string, unknown>): string;
+  /**
+   * The title the shell shows at render, in the UI's language, with the context the stored title
+   * carries ("Ping · lab"): a language change re-titles the open tabs (DOC-26 §3.2). A kind
+   * without it shows the title its tab was stored with.
+   */
+  renderTitle?(params: Record<string, unknown>, profile: string): string;
   Component: ComponentType<TabProps>;
   /**
    * The URL of a place of this kind, matching a route of the tool's `routes` whose

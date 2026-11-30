@@ -99,7 +99,20 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when the dialog opens, not when the records are reloaded under it
   }, [open]);
   useEffect(() => {
-    if (step === "moving") stopButton.current?.focus();
+    if (step !== "moving") return;
+    stopButton.current?.focus();
+    // The Move button left the DOM with focus on it: Base UI's dialog gives focus back to the
+    // popup now and again on the next frame. Stop takes it after that, two frames on.
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => {
+        if (document.activeElement !== stopButton.current) stopButton.current?.focus();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      cancelAnimationFrame(inner);
+    };
   }, [step]);
 
   const nameOf = (r: ProfileRecord) => edited[r.id] ?? suggested[r.id]?.name ?? r.name;

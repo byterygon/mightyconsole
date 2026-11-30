@@ -1,6 +1,7 @@
 // Profile dialogs (Mightyconsole spec §4): add, edit and duplicate in a Sheet with the tool's
 // connection form; delete; export with "Include secrets" off by default; import with a choice per
 // conflicting profile (Replace, Keep both, Skip); the confirmation for closing a busy tab.
+import { useTranslation } from "react-i18next";
 import { ConnectThrough } from "../routes/ConnectThrough";
 import { addressOf, sshHostById } from "@/profiles/ssh-hosts";
 import { useContext, useEffect, useMemo, useState } from "react";
@@ -378,17 +379,18 @@ export function DeleteProfileDialog({ name, open, onCancel, onDelete }: { name: 
 }
 
 export function CloseTabDialog({ title, open, onCancel, onClose }: { title: string; open: boolean; onCancel: () => void; onClose: () => void }) {
+  const { t } = useTranslation("shell");
   return (
     <AlertDialog open={open} onOpenChange={(o) => !o && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Close {title}?</AlertDialogTitle>
-          <AlertDialogDescription>Its live stream stops and what it shows is lost.</AlertDialogDescription>
+          <AlertDialogTitle>{t(($) => $.closeTab.title, { title })}</AlertDialogTitle>
+          <AlertDialogDescription>{t(($) => $.closeTab.detail)}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
           <AlertDialogAction appearance="primary" onClick={onClose}>
-            Close tab
+            {t(($) => $.strip.closeTab)}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

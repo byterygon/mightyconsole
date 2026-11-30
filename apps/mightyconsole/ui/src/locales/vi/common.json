@@ -3,6 +3,7 @@
     "apply": "Áp dụng",
     "cancel": "Huỷ",
     "clear": "Xoá",
+    "close": "Đóng",
     "connect": "Kết nối",
     "editProfile": "Sửa hồ sơ",
     "export": "Xuất",
@@ -22,6 +23,14 @@
   "disconnected": {
     "description": "Tab này không hiện gì cho tới khi hồ sơ được kết nối.",
     "title": "Kết nối tới {{name}}"
+  },
+  "duration": {
+    "invalid": "Một khoảng thời gian như 30s, 5m, 1h30m hoặc 2d.",
+    "serverDefault": "Mặc định của máy chủ"
+  },
+  "hint": {
+    "about": "Về {{name}}",
+    "field": "Thêm về trường này"
   },
   "live": {
     "dropped": "{{dropped}} bị bỏ",

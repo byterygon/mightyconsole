@@ -101,7 +101,8 @@ interface Run {
 }
 
 interface BrowserSession {
-  context: (item: string, record: (file: string) => void) => Promise<BrowserContext>;
+  /** A fresh page; `locale` is the language it starts in (English unless a walk asks, DOC-26 §3.12). */
+  context: (item: string, record: (file: string) => void, locale?: "en" | "vi") => Promise<BrowserContext>;
   close: () => Promise<void>;
 }
 
@@ -270,7 +271,7 @@ async function runCheck(check: Check, item: string, n: number, run: Run): Promis
       if ("skipped" in session) return done("skipped", session.skipped, []);
       const files: string[] = [];
       try {
-        const ctx = await session.context(item, (file) => files.push(relative(run.dir, file)));
+        const ctx = await session.context(item, (file) => files.push(relative(run.dir, file)), check.locale);
         await check.run(ctx);
         const errors = ctx.page.errors;
         if (errors.length > 0) {
@@ -398,16 +399,11 @@ async function openBrowser(run: Run): Promise<BrowserSession | { skipped: string
   // every page of this browser then has its session.
   await cdpModule.signIn(await cdpModule.openPage(cdp), origin);
   return {
-    async context(item, record) {
-      const page = await cdpModule.openPage(cdp);
+    async context(item, record, locale = "en") {
       let shots = 0;
-      return {
-        page,
-        origin,
-        codecOrigin,
-        lab: run.lab,
-        run: <T,>(expression: string) => cdpModule.run(page, expression) as Promise<T>,
-        async until(expression, what, timeoutMs) {
+      // A page's waits and screenshots, numbered across the item's pages.
+      const helpers = (page: Awaited<ReturnType<typeof cdpModule.openPage>>) => ({
+        async until(expression: string, what: string, timeoutMs?: number) {
           if (await cdpModule.waitUntil(page, expression, timeoutMs)) return;
           // What the page showed and a screenshot, so a timeout in CI says more than its name (TSK-121).
           const shown = await page.evaluate<string>(`location.pathname + location.search + " | " + document.body.innerText.replace(/\\s+/g, " ").slice(0, 400)`).catch(() => "");
@@ -416,13 +412,26 @@ async function openBrowser(run: Run): Promise<BrowserSession | { skipped: string
           await page.screenshot(file).then(() => record(file), () => {});
           throw new Error(`timed out waiting for ${what}; the page: ${shown}`);
         },
-        async shot(name) {
+        async shot(name: string) {
           // Let finite transitions (a theme switch, a sheet opening) settle; never wait on a spinner.
           await cdpModule.waitUntil(page, `document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity)`, 2_000);
           shots += 1;
           const file = join(run.shots, `${item}-${String(shots).padStart(2, "0")}-${slug(name)}.png`);
           await page.screenshot(file);
           record(file);
+        },
+      });
+      const page = await cdpModule.openPage(cdp, { locale });
+      return {
+        page,
+        origin,
+        codecOrigin,
+        lab: run.lab,
+        run: <T,>(expression: string) => cdpModule.run(page, expression) as Promise<T>,
+        ...helpers(page),
+        async signedOutPage(lng = locale) {
+          const other = await cdpModule.openPage(cdp, { locale: lng, isolated: true });
+          return { page: other, ...helpers(other) };
         },
       };
     },

@@ -12,6 +12,9 @@ import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, E
 import { Icon } from "@/components/ui/icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
+import { Trans, useTranslation } from "react-i18next";
+import { useFormat } from "@/i18n/format";
+import { i18n } from "@/i18n/i18n";
 import type { Me } from "@/gen/api";
 import { ArrowLeft, Copy, Shield } from "@/lib/icons";
 import { type DeniedDetails, type Place, type Refusal, type Where, becauseText, denialOf, grantersText, headline, mayCall, permOf, placeOf, placeOfProfile, refusalAfter, refusalBefore, requestOf } from "./access";
@@ -57,13 +60,25 @@ export function useGate(procedure: string, what: string | null, where?: Where): 
  * <profile name>". `what` is the phrase before "needs".
  */
 export function useGateFor(procedure: string, what: string, profile: { id: string; name: string; owner?: { kind: string; user?: string | null } | undefined }, below?: { namespace?: string | undefined; context?: string | undefined }): Refusal | null {
-  const label = below?.namespace ? `namespace ${below.namespace}` : below?.context ? `context ${below.context}` : undefined;
+  const label = belowText(below);
   return useGate(procedure, what, { place: placeOfProfile(profile, below), profile: profile.name, ...(label ? { below: label } : {}) });
+}
+
+/** "namespace orders-eu", "context prod": the place below a profile, in words. */
+function belowText(place: { namespace?: string | undefined; context?: string | undefined } | undefined): string | undefined {
+  if (place?.namespace) return i18n.t(($) => $.access.below.namespace, { ns: "shell", name: place.namespace });
+  if (place?.context) return i18n.t(($) => $.access.below.context, { ns: "shell", name: place.context });
+  return undefined;
+}
+
+/** "Deleting a stream needs nats.destroy on nats-prod. Your role there, member, does not include it." */
+function whyText(refusal: Refusal): string {
+  return i18n.t(($) => $.access.why, { ns: "shell", headline: headline(refusal), because: becauseText(refusal) });
 }
 
 /** What a menu item takes when the person's roles do not cover it: disabled, with the reason as its title. */
 export function deniedItem(refusal: Refusal | null): { disabled: true; title: string } | Record<string, never> {
-  return refusal === null ? {} : { disabled: true, title: `${headline(refusal)}. ${becauseText(refusal)}` };
+  return refusal === null ? {} : { disabled: true, title: whyText(refusal) };
 }
 
 /** Copies `text`; the clipboard can be missing (an insecure page), then it says so. */
@@ -80,6 +95,7 @@ async function copy(text: string): Promise<boolean> {
 export function CopyRequest({ refusal, size = "small", appearance = "secondary", autoFocus }: { refusal: Refusal; size?: "small" | "medium"; appearance?: "primary" | "secondary" | "subtle"; autoFocus?: boolean }) {
   const { me } = useAccess();
   const toast = useToast();
+  const { t } = useTranslation("shell");
   if (me === null) return null;
   return (
     <Button
@@ -88,19 +104,20 @@ export function CopyRequest({ refusal, size = "small", appearance = "secondary",
       {...(autoFocus ? { autoFocus: true } : {})}
       data-testid="copy-access-request"
       onClick={() =>
-        void copy(requestOf(me, refusal)).then((ok) => toast.add(ok ? { title: "Access request copied", description: "Paste it to an administrator, in a chat or a ticket.", type: "success" } : { title: "Could not copy", description: "Select the text yourself: the clipboard is not available here.", type: "warning" }))
+        void copy(requestOf(me, refusal)).then((ok) => toast.add(ok ? { title: t(($) => $.access.copied), description: t(($) => $.access.copiedDetail), type: "success" } : { title: t(($) => $.access.copyFailed), description: t(($) => $.access.copyFailedDetail), type: "warning" }))
       }
     >
-      <Icon icon={Copy} /> Copy access request
+      <Icon icon={Copy} /> {t(($) => $.access.copy)}
     </Button>
   );
 }
 
 function MyAccessButton({ size = "small" }: { size?: "small" | "medium" }) {
   const { openMyAccess } = useAccess();
+  const { t } = useTranslation("shell");
   return (
     <Button size={size} appearance="subtle" onClick={openMyAccess}>
-      My access
+      {t(($) => $.access.myAccess)}
     </Button>
   );
 }
@@ -119,18 +136,16 @@ export function RefusalLines({ refusal }: { refusal: Refusal }) {
 
 /** A refusal in place: the dialog stays open, nothing happened, and the person knows whom to ask. */
 export function AccessNotice({ refusal, onClose, className }: { refusal: Refusal; onClose?: () => void; className?: string }) {
+  const { t } = useTranslation("shell");
+  const fmt = useFormat();
   return (
     <Alert intent="danger" role="alert" {...(className ? { className } : {})} data-testid="access-notice" data-perm={refusal.perm}>
-      <AlertTitle>{`Refused: ${headline(refusal)}`}</AlertTitle>
+      <AlertTitle>{t(($) => $.access.refused, { headline: headline(refusal) })}</AlertTitle>
       <AlertDescription>
         <span className="flex flex-col gap-stack-xs">
-          <span>
-            {becauseText(refusal)} Nothing was done.
-          </span>
+          <span>{t(($) => $.access.nothingDone, { because: becauseText(refusal) })}</span>
           <AccessGranters />
-          <span className="text-caption-1 text-fg-muted">
-            {refusal.at.toLocaleTimeString()} · recorded in the audit log as refused
-          </span>
+          <span className="text-caption-1 text-fg-muted">{t(($) => $.access.recorded, { time: fmt.time(refusal.at) })}</span>
         </span>
       </AlertDescription>
       <AlertActions>
@@ -138,7 +153,7 @@ export function AccessNotice({ refusal, onClose, className }: { refusal: Refusal
         <MyAccessButton />
         {onClose ? (
           <Button size="small" appearance="subtle" onClick={onClose}>
-            Close
+            {t(($) => $.action.close, { ns: "common" })}
           </Button>
         ) : null}
       </AlertActions>
@@ -158,6 +173,8 @@ function AccessGranters() {
  */
 export function AccessPage({ refusal, title, onBack, onRefresh }: { refusal: Refusal; title: string; onBack?: () => void; onRefresh?: () => void }) {
   const { me, admins } = useAccess();
+  const { t } = useTranslation("shell");
+  const fmt = useFormat();
   return (
     <EmptyState className="m-auto" data-testid="access-page" data-perm={refusal.perm}>
       <EmptyStateIcon>
@@ -167,28 +184,35 @@ export function AccessPage({ refusal, title, onBack, onRefresh }: { refusal: Ref
       <EmptyStateDescription>{becauseText(refusal)}</EmptyStateDescription>
       <DescriptionList layout="inline" className="w-full max-w-panel-sm text-start">
         <DescriptionListItem>
-          <DescriptionListTerm>Missing</DescriptionListTerm>
+          <DescriptionListTerm>{t(($) => $.access.missing)}</DescriptionListTerm>
           <DescriptionListDetails>
-            <Code>{refusal.perm}</Code>
-            {refusal.where ? ` on ${refusal.where}` : ""}
+            {refusal.where ? (
+              <Trans t={t} i18nKey={($) => $.access.permOn} values={{ perm: refusal.perm, where: refusal.where }} components={{ code: <Code /> }} />
+            ) : (
+              <Code>{refusal.perm}</Code>
+            )}
           </DescriptionListDetails>
         </DescriptionListItem>
         <DescriptionListItem>
-          <DescriptionListTerm>Who can grant it</DescriptionListTerm>
-          <DescriptionListDetails>{admins && admins.length > 0 ? `${admins.slice(0, 3).join(", ")} (administrators)` : "An administrator"}</DescriptionListDetails>
+          <DescriptionListTerm>{t(($) => $.access.whoCanGrant)}</DescriptionListTerm>
+          <DescriptionListDetails>{admins && admins.length > 0 ? t(($) => $.access.admins, { list: fmt.list(admins.slice(0, 3), "unit") }) : t(($) => $.access.anAdmin)}</DescriptionListDetails>
         </DescriptionListItem>
         <DescriptionListItem>
-          <DescriptionListTerm>When</DescriptionListTerm>
-          <DescriptionListDetails>{refusal.at.toLocaleTimeString()} · recorded in the audit log as refused</DescriptionListDetails>
+          <DescriptionListTerm>{t(($) => $.access.when)}</DescriptionListTerm>
+          <DescriptionListDetails>{t(($) => $.access.recorded, { time: fmt.time(refusal.at) })}</DescriptionListDetails>
         </DescriptionListItem>
       </DescriptionList>
       <EmptyStateActions>
         {onBack ? (
           <Button appearance="secondary" onClick={onBack}>
-            <Icon icon={ArrowLeft} /> Go back
+            <Icon icon={ArrowLeft} /> {t(($) => $.access.goBack)}
           </Button>
         ) : null}
-        {onRefresh ? <Button appearance="secondary" onClick={onRefresh}>Refresh</Button> : null}
+        {onRefresh ? (
+          <Button appearance="secondary" onClick={onRefresh}>
+            {t(($) => $.action.refresh, { ns: "common" })}
+          </Button>
+        ) : null}
         {me ? <CopyRequest refusal={refusal} size="medium" appearance="primary" autoFocus /> : null}
       </EmptyStateActions>
     </EmptyState>
@@ -210,7 +234,7 @@ function DeniedControl({ refusal, children }: { refusal: Refusal; children: Reac
   const show = useRefusalToast();
   const { admins } = useAccess();
   const control = cloneElement(children, { disabled: true, focusableWhenDisabled: true, "aria-describedby": id, "data-denied": refusal.perm } as Record<string, unknown>);
-  const why = `${headline(refusal)}. ${becauseText(refusal)}`;
+  const why = whyText(refusal);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -264,7 +288,7 @@ function whereOf(details: DeniedDetails, profileName: AccessValue["profileName"]
   const place = placeOf(details.target.id);
   const name = place.profileId ? profileName?.(place.profileId) : undefined;
   if (!name) return { place };
-  const below = place.namespace ? `namespace ${place.namespace}` : place.context ? `context ${place.context}` : undefined;
+  const below = belowText(place);
   return { place, profile: name, ...(below ? { below } : {}) };
 }
 
@@ -274,12 +298,12 @@ function whereOf(details: DeniedDetails, profileName: AccessValue["profileName"]
  */
 export function refusalToast(refusal: Refusal, me: Me | null, admins: readonly string[] | null) {
   return {
-    title: `Refused: ${headline(refusal)}`,
-    description: `${becauseText(refusal)} ${grantersText(admins)}`,
+    title: i18n.t(($) => $.access.refused, { ns: "shell", headline: headline(refusal) }),
+    description: i18n.t(($) => $.access.becauseAndGranters, { ns: "shell", because: becauseText(refusal), granters: grantersText(admins) }),
     type: "danger",
     timeout: 0,
     actionProps: {
-      children: "Copy access request",
+      children: i18n.t(($) => $.access.copy, { ns: "shell" }),
       onClick: () => {
         if (me !== null) void copy(requestOf(me, refusal));
       },
@@ -299,9 +323,10 @@ export type { Place, Refusal, Where };
 /** A tab whose profile the person cannot connect to: the access page in the tab's place, Refresh tries again. */
 export function DeniedTab({ error, tool, profile, onRefresh, fallback }: { error: NonNullable<DescribedErrorLike>; tool: string; profile: string; onRefresh: () => void; fallback: ReactNode }) {
   const refuse = useRefusals();
-  const refusal = error.denied ? refuse(error.denied, `Connecting to ${profile}`, error.denied.target?.kind === "profile" ? { place: placeOf(error.denied.target.id), profile } : { profile }) : null;
+  const { t } = useTranslation("shell");
+  const refusal = error.denied ? refuse(error.denied, t(($) => $.access.connectingTo, { profile }), error.denied.target?.kind === "profile" ? { place: placeOf(error.denied.target.id), profile } : { profile }) : null;
   if (refusal === null) return <>{fallback}</>;
-  return <AccessPage refusal={refusal} title={`You don't have access to ${tool} on ${profile}`} onRefresh={onRefresh} />;
+  return <AccessPage refusal={refusal} title={t(($) => $.access.noAccess, { tool, profile })} onRefresh={onRefresh} />;
 }
 
 type DescribedErrorLike = { denied?: DeniedDetails | undefined };

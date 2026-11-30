@@ -19,6 +19,8 @@ import { Globe, History, Person, Shield, SignOut, Settings as SettingsIcon } fro
 import type { MightyClient } from "./client";
 import { clock, initialsOf, methodText, nameOf, scopeText, viaText } from "./session";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useTranslation } from "react-i18next";
+import { useFormat } from "@/i18n/format";
 
 export interface AccountMenuProps {
   me: Me;
@@ -41,75 +43,75 @@ export interface AccountMenuProps {
 
 /** The initials button and its menu. The button is the first stop after the title area's tools. */
 export function AccountMenu({ me, idpName, startedMs, settingsBinding, onSessions, onMyAccess, onAdmin, onAudit, onSettings, onSignOut }: AccountMenuProps) {
+  const { t } = useTranslation("shell");
   const name = nameOf(me);
+  const method = methodText(me.method, idpName, t);
+  const ends = clock(me.absoluteExpiresMs);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button appearance="subtle" aria-label={`Account: ${name}`} data-testid="account-button" className="size-control-md rounded-full border-border bg-accent-subtle p-0 text-caption-1-strong text-accent-subtle-fg hover:bg-accent-subtle-hover" />}
+        render={<Button appearance="subtle" aria-label={t(($) => $.account.button, { name })} data-testid="account-button" className="size-control-md rounded-full border-border bg-accent-subtle p-0 text-caption-1-strong text-accent-subtle-fg hover:bg-accent-subtle-hover" />}
       >
         <span aria-hidden="true">{initialsOf(name)}</span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" aria-label="Account" className="w-panel-xs">
-        <DropdownMenuGroup className="flex flex-col gap-stack-sm p-inset-xs" aria-label="Who you are" data-testid="account-summary">
+      <DropdownMenuContent align="end" aria-label={t(($) => $.account.label)} className="w-panel-xs">
+        <DropdownMenuGroup className="flex flex-col gap-stack-sm p-inset-xs" aria-label={t(($) => $.account.who)} data-testid="account-summary">
           <div className="flex flex-col">
             <span className="break-all text-body-1-strong">{name}</span>
             {me.email && me.email !== name ? <span className="break-all text-caption-1 text-fg-muted">{me.email}</span> : me.username && me.username !== name ? <span className="text-caption-1 text-fg-muted">{me.username}</span> : null}
           </div>
           <div className="flex flex-col gap-stack-xs">
-            {me.roles.length === 0 ? <span className="text-caption-1 text-fg-muted">No role yet</span> : null}
+            {me.roles.length === 0 ? <span className="text-caption-1 text-fg-muted">{t(($) => $.account.noRole)}</span> : null}
             {me.roles.map((grant) => (
               <div key={`${grant.role}|${grant.via}|${(grant.scope ?? []).join(",")}`} className="flex flex-wrap items-center gap-inline-sm">
                 <Badge variant={grant.role === "admin" ? "info" : "neutral"}>{grant.role}</Badge>
                 <span className="text-caption-1 text-fg-muted">
-                  {scopeText(grant.scope)} · {viaText(grant.via)}
+                  {scopeText(grant.scope, t)} · {viaText(grant.via, t)}
                 </span>
               </div>
             ))}
           </div>
           <p className="text-caption-1 text-fg-muted">
-            Signed in with {methodText(me.method, idpName)}
-            {startedMs !== null ? ` at ${clock(startedMs)}` : ""} · this session ends by {clock(me.absoluteExpiresMs)} at the latest
+            {startedMs !== null ? t(($) => $.account.signedInAt, { method, at: clock(startedMs), ends }) : t(($) => $.account.signedIn, { method, ends })}
           </p>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         {onMyAccess ? (
           <DropdownMenuItem onClick={onMyAccess}>
             <Icon icon={Shield} />
-            My access
+            {t(($) => $.access.myAccess)}
           </DropdownMenuItem>
         ) : null}
         {onAdmin ? (
           <DropdownMenuItem onClick={onAdmin}>
             <Icon icon={Person} />
-            Users and roles
+            {t(($) => $.palette.admin)}
           </DropdownMenuItem>
         ) : null}
         {onAudit ? (
           <DropdownMenuItem onClick={onAudit}>
             <Icon icon={History} />
-            Audit log
+            {t(($) => $.palette.audit)}
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuItem onClick={onSessions}>
           <Icon icon={Globe} />
-          Sessions
+          {t(($) => $.palette.sessions)}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onSettings}>
           <Icon icon={SettingsIcon} />
-          Settings
+          {t(($) => $.action.settings)}
           {settingsBinding ? <span className="ms-auto ps-inline-lg text-caption-1 text-fg-subtle">{settingsBinding}</span> : null}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onSignOut}>
           <Icon icon={SignOut} />
-          Sign out
+          {t(($) => $.palette.signOut)}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
-
-const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 
 function message(error: unknown): string {
   return isRpcError(error) || error instanceof Error ? error.message : String(error);
@@ -127,6 +129,10 @@ export interface SessionsDialogProps {
 
 /** Your sessions: each with its address, sign-in time and last activity; sign out of one or of all the others. */
 export function SessionsDialog({ open, onOpenChange, client, currentId, onLoaded }: SessionsDialogProps) {
+  const { t } = useTranslation("shell");
+  const fmt = useFormat();
+  // "28 Nov 2026, 14:05": a date and a time without seconds, in the format locale.
+  const when = (ms: number) => new Intl.DateTimeFormat(fmt.locale, { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" }).format(new Date(ms));
   const [rows, setRows] = useState<readonly SessionRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -166,10 +172,9 @@ export function SessionsDialog({ open, onOpenChange, client, currentId, onLoaded
     <Dialog open={open} onOpenChange={onOpenChange} size="lg">
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Your sessions</DialogTitle>
+          <DialogTitle>{t(($) => $.sessions.title)}</DialogTitle>
           <DialogDescription>
-            Each place you are signed in; signing one out ends it at once.{" "}
-            <InfoHint label="About signing a session out">Its live views stop and its tabs show the sign-in.</InfoHint>
+            {t(($) => $.sessions.lead)} <InfoHint label={t(($) => $.sessions.hintLabel)}>{t(($) => $.sessions.hint)}</InfoHint>
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">
@@ -179,21 +184,21 @@ export function SessionsDialog({ open, onOpenChange, client, currentId, onLoaded
             </Alert>
           ) : null}
           {rows === null && error === null ? (
-            <div aria-busy="true" aria-label="Loading sessions" className="flex flex-col gap-stack-sm">
+            <div aria-busy="true" aria-label={t(($) => $.sessions.loading)} className="flex flex-col gap-stack-sm">
               <Skeleton variant="text" />
               <Skeleton variant="text" />
             </div>
           ) : null}
           {rows !== null ? (
-            <Table aria-label="Your sessions">
+            <Table aria-label={t(($) => $.sessions.title)}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>From</TableHead>
-                  <TableHead>Signed in with</TableHead>
-                  <TableHead>Started</TableHead>
-                  <TableHead>Last active</TableHead>
+                  <TableHead>{t(($) => $.sessions.from)}</TableHead>
+                  <TableHead>{t(($) => $.sessions.method)}</TableHead>
+                  <TableHead>{t(($) => $.sessions.started)}</TableHead>
+                  <TableHead>{t(($) => $.sessions.lastActive)}</TableHead>
                   <TableHead>
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{t(($) => $.palette.group.actions)}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -201,20 +206,20 @@ export function SessionsDialog({ open, onOpenChange, client, currentId, onLoaded
                 {rows.map((row) => (
                   <TableRow key={row.id} data-session={row.id}>
                     <TableCell>
-                      <span className="font-mono">{row.client ?? "unknown address"}</span>
+                      <span className="font-mono">{row.client ?? t(($) => $.sessions.unknownAddress)}</span>
                       {row.id === currentId ? (
                         <Badge variant="success" className="ms-inline-sm">
-                          This browser
+                          {t(($) => $.sessions.thisBrowser)}
                         </Badge>
                       ) : null}
                     </TableCell>
-                    <TableCell>{methodText(row.method, null)}</TableCell>
+                    <TableCell>{methodText(row.method, null, t)}</TableCell>
                     <TableCell>{when(row.createdMs)}</TableCell>
                     <TableCell>{when(row.lastActivityMs)}</TableCell>
                     <TableCell align="end">
                       {row.id === currentId ? null : (
                         <Button appearance="secondary" size="small" loading={busy === row.id} onClick={() => void revoke([row.id], row.id)}>
-                          Sign out
+                          {t(($) => $.palette.signOut)}
                         </Button>
                       )}
                     </TableCell>
@@ -224,13 +229,12 @@ export function SessionsDialog({ open, onOpenChange, client, currentId, onLoaded
             </Table>
           ) : null}
           <p className="text-caption-1 text-fg-muted">
-            Sessions end on their own.{" "}
-            <InfoHint label="About when sessions end">A session ends after the server's idle limit without activity, at its time limit, and when the server restarts.</InfoHint>
+            {t(($) => $.sessions.endOwn)} <InfoHint label={t(($) => $.sessions.endHintLabel)}>{t(($) => $.sessions.endHint)}</InfoHint>
           </p>
         </DialogBody>
         <DialogFooter>
           <Button appearance="danger" disabled={others.length === 0} loading={busy === "others"} onClick={() => void revoke(others.map((r) => r.id), "others")}>
-            Sign out of other sessions
+            {t(($) => $.sessions.signOutOthers)}
           </Button>
         </DialogFooter>
       </DialogContent>

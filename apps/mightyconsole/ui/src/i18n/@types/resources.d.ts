@@ -5,6 +5,7 @@ export default interface Resources {
       "apply": "Apply",
       "cancel": "Cancel",
       "clear": "Clear",
+      "close": "Close",
       "connect": "Connect",
       "editProfile": "Edit profile",
       "export": "Export",
@@ -24,6 +25,14 @@ export default interface Resources {
     "disconnected": {
       "description": "This tab shows nothing until the profile is connected.",
       "title": "Connect to {{name}}"
+    },
+    "duration": {
+      "invalid": "A duration such as 30s, 5m, 1h30m or 2d.",
+      "serverDefault": "Server default"
+    },
+    "hint": {
+      "about": "About {{name}}",
+      "field": "More about this field"
     },
     "live": {
       "dropped": "{{dropped}} dropped",
@@ -385,6 +394,662 @@ export default interface Resources {
       "restore": "Restore the detail",
       "withShortcut": "{{action}} ({{key}})"
     }
+  },
+  "settings": {
+    "advanced": {
+      "forget": "Forget everything in this browser",
+      "forgetButton": "Forget everything",
+      "forgetDescription": "Deletes every profile, secret, tab and setting here.",
+      "inIndexedDb": "Profiles are kept in this browser's IndexedDB.",
+      "inMemory": "Profiles are kept in memory only: this browser refused IndexedDB.",
+      "server": "Server",
+      "typeForget": "Type FORGET to confirm"
+    },
+    "density": {
+      "comfortable": "Comfortable",
+      "compact": "Compact",
+      "description": "Comfortable is Fluent's default; compact fits more rows.",
+      "label": "Density"
+    },
+    "description": "Changes apply at once and are kept in this browser.",
+    "editorFontSize": "Editor font size",
+    "language": {
+      "description": "Kept on your account, so every browser you sign in from speaks it.",
+      "label": "Language",
+      "notSaved": "The language was not saved to your account",
+      "notSavedDescription": "It applies in this browser; other browsers keep the one they had.",
+      "system": "Same as the browser ({{language}})"
+    },
+    "live": {
+      "buffer": "Messages kept in a live view",
+      "bufferDescription": "Older ones are dropped from the view.",
+      "consumeLimit": "Messages a consume reads by default",
+      "filterTimeout": "Time limit of the filter's jq on one message, in seconds",
+      "filterTimeoutDescription": "Past it, the message counts as a decode error. 0.5 to 30 s.",
+      "jqTimeout": "Time limit of a jq query, in seconds",
+      "jqTimeoutDescription": "The server stops a query that runs longer (0.5 to 30 s).",
+      "logBuffer": "Lines kept in a log view"
+    },
+    "moreSections": "More sections",
+    "scheme": {
+      "dark": "Dark",
+      "label": "Colour scheme",
+      "light": "Light",
+      "system": "System"
+    },
+    "section": {
+      "advanced": "Advanced",
+      "appearance": "Appearance",
+      "live": "Live views",
+      "networkMap": "Network map",
+      "profiles": "Profiles",
+      "routes": "Routes",
+      "sshHosts": "SSH hosts"
+    },
+    "sections": "Settings sections",
+    "theme": {
+      "description": "The token preset; Aurora is the Fluent 2 look.",
+      "label": "Theme",
+      "preset": {
+        "classic": "Classic",
+        "default": "Aurora (default)",
+        "highContrast": "High contrast",
+        "midnight": "Midnight",
+        "paper": "Paper",
+        "slate": "Slate",
+        "terminal": "Terminal"
+      }
+    },
+    "title": "Settings"
+  },
+  "shell": {
+    "access": {
+      "aToolProfile": "a {{tool}} profile",
+      "admins": "{{list}} (administrators)",
+      "anAdmin": "An administrator",
+      "because": {
+        "elsewhereNotHere": "{{perm}} is granted to you elsewhere, not here.",
+        "elsewhereNotOn": "{{perm}} is granted to you elsewhere, not on {{where}}.",
+        "noneCovers": "None of your roles covers {{where}}.",
+        "noneCoversThis": "None of your roles covers this.",
+        "policy": "The server's policy refuses this for your session, whatever your roles say.",
+        "rolesHere": "Your role here, {{roles}}, does not include {{perm}}." | "Your roles here, {{roles}}, do not include {{perm}}.",
+        "rolesThere": "Your role there, {{roles}}, does not include {{perm}}." | "Your roles there, {{roles}}, do not include {{perm}}.",
+        "unknown": "{{perm}} is not a permission this server knows, so nothing grants it."
+      },
+      "becauseAndGranters": "{{because}} {{granters}}",
+      "below": {
+        "context": "context {{name}}",
+        "namespace": "namespace {{name}}"
+      },
+      "belowOf": "{{below}} of {{profile}}",
+      "connectingTo": "Connecting to {{profile}}",
+      "copied": "Access request copied",
+      "copiedDetail": "Paste it to an administrator, in a chat or a ticket.",
+      "copy": "Copy access request",
+      "copyFailed": "Could not copy",
+      "copyFailedDetail": "Select the text yourself: the clipboard is not available here.",
+      "goBack": "Go back",
+      "granters": {
+        "anyAdmin": "An administrator can grant it.",
+        "named": "Who can grant it: {{list}} (administrators).",
+        "namedMore": "Who can grant it: {{list}} and {{more}} more (administrators)."
+      },
+      "missing": "Missing",
+      "myAccess": "My access",
+      "needs": "{{what}} needs {{perm}}",
+      "needsOn": "{{what}} needs {{perm}} on {{where}}",
+      "noAccess": "You don't have access to {{tool}} on {{profile}}",
+      "nothingDone": "{{because}} Nothing was done.",
+      "permOn": "<code>{{perm}}</code> on {{where}}",
+      "recorded": "{{time}} · recorded in the audit log as refused",
+      "refused": "Refused: {{headline}}",
+      "this": "This",
+      "using": "Using {{tool}}",
+      "what": {
+        "add": "Adding a connection",
+        "duplicate": "Duplicating a profile",
+        "import": "Importing profiles"
+      },
+      "when": "When",
+      "whoCanGrant": "Who can grant it",
+      "why": "{{headline}}. {{because}}"
+    },
+    "account": {
+      "button": "Account: {{name}}",
+      "label": "Account",
+      "noRole": "No role yet",
+      "signedIn": "Signed in with {{method}} · this session ends by {{ends}} at the latest",
+      "signedInAt": "Signed in with {{method}} at {{at}} · this session ends by {{ends}} at the latest",
+      "who": "Who you are"
+    },
+    "action": {
+      "about": "About Mightyconsole",
+      "addConnection": "Add connection",
+      "back": "Back in this tab",
+      "clear": "Clear a live view",
+      "closeTab": "Close tab",
+      "exportProfiles": "Export profiles",
+      "find": "Find in view",
+      "findTool": "Find a tool",
+      "focusSidebar": "Focus sidebar",
+      "forward": "Forward in this tab",
+      "importProfiles": "Import profiles",
+      "moveProfiles": "Move my profiles to the server",
+      "nextPane": "Next pane",
+      "nextTab": "Next tab",
+      "palette": "Command palette",
+      "parent": "Go to parent",
+      "pause": "Pause or resume a live view",
+      "prevPane": "Previous pane",
+      "prevTab": "Previous tab",
+      "primary": "Primary action of the tab (Send, Apply, Run, Consume)",
+      "refresh": "Refresh the list or node",
+      "settings": "Settings",
+      "shortcuts": "Keyboard shortcuts",
+      "stop": "Stop the tab's stream",
+      "toggleSidebar": "Toggle sidebar",
+      "toggleToolNav": "Collapse or expand the tool list",
+      "tool1": "Switch to tool 1",
+      "tool2": "Switch to tool 2",
+      "tool3": "Switch to tool 3",
+      "tool4": "Switch to tool 4",
+      "tool5": "Switch to tool 5",
+      "tool6": "Switch to tool 6",
+      "tool7": "Switch to tool 7",
+      "tool8": "Switch to tool 8",
+      "tool9": "Switch to tool 9"
+    },
+    "actionGroup": {
+      "app": "App",
+      "connections": "Connections",
+      "live": "Live views",
+      "navigation": "Navigation",
+      "tabs": "Tabs",
+      "tools": "Tools"
+    },
+    "closeTab": {
+      "detail": "Its live stream stops and what it shows is lost.",
+      "title": "Close {{title}}?"
+    },
+    "confirm": {
+      "as": "As",
+      "askAgain": "Ask again",
+      "button": "{{verb}} {{kind}}",
+      "cannotUndo": "This cannot be undone.",
+      "confirm": "Confirm",
+      "context": "Context",
+      "exactly": "Exactly as shown, capitals included. The server checks it too.",
+      "expired": "This confirmation expired.",
+      "expiredDetail": "This confirmation expired after 2 minutes. Nothing was deleted. Press Ask again to get a new one.",
+      "field": "Confirmation",
+      "lasts": "This cannot be undone. This confirmation lasts {{left}} more.",
+      "loading": "Loading what this destroys…",
+      "namespace": "Namespace",
+      "paused": "Too many wrong answers. Confirmations are paused for a minute; nothing was deleted.",
+      "profile": "Profile",
+      "reauth": "This server asks for a fresh sign-in before anything is deleted. Then press {{verb}} again and type the name once more.",
+      "reauthTitle": "Confirm it's you",
+      "title": "{{verb}} {{kind}} {{name}}",
+      "titleOn": "{{verb}} {{kind}} {{name}} on {{profile}}",
+      "tool": "Tool",
+      "type": "Type <code>{{phrase}}</code> to confirm",
+      "verb": {
+        "delete": "Delete",
+        "purge": "Purge",
+        "remove": "Remove",
+        "reset": "Reset",
+        "rollback": "Roll back",
+        "terminate": "Terminate"
+      }
+    },
+    "connecting": {
+      "label": "Connecting to {{name}}",
+      "slow": "Still waiting for {{name}} to answer.",
+      "title": "Connecting to {{name}}…"
+    },
+    "connections": {
+      "copyId": "Copy id",
+      "delete": "Delete",
+      "disconnect": "Disconnect",
+      "duplicate": "Duplicate",
+      "edit": "Edit",
+      "export": "Export…",
+      "filter": "Filter",
+      "filterLabel": "Filter connections",
+      "kept": "Connections are kept on the server; your own are only yours.",
+      "loading": "Loading profiles",
+      "newer": "newer version",
+      "noMatch": "No matches",
+      "none": "No {{tool}} connections yet",
+      "open": "Open",
+      "personal": "Personal",
+      "personalTitle": "Your personal profile",
+      "shared": "Shared",
+      "sharedTitle": "Shared: everyone whose role covers it connects with it"
+    },
+    "copy": {
+      "copied": "Copied {{what}}",
+      "failed": "Could not copy {{what}}",
+      "failedDetail": "The browser refused the clipboard. Select the text instead.",
+      "label": "Copy {{what}}"
+    },
+    "localKey": {
+      "detail": "Message detail: maximize or restore (a double click on its handle does too)",
+      "terminal": "Terminal: copy, paste (Ctrl+C goes to the process)",
+      "tree": "Tree: move, collapse and expand, type-ahead"
+    },
+    "missing": {
+      "create": "Create profile {{profile}}",
+      "detail": "Profiles live in each browser, so a link opens only where a profile with that name exists. Nothing was sent anywhere. Create the profile, or import the colleague's export, and the link opens where it points.",
+      "import": "Import profiles…",
+      "openWith": "Open with another profile…",
+      "profiles": "{{tool}} profiles",
+      "title": "This link needs a {{tool}} profile named {{profile}}",
+      "titleAn": "This link needs an {{tool}} profile named {{profile}}"
+    },
+    "moveBar": {
+      "detail": "Move it to the server: the secrets get encrypted there. Until then it is not listed." | "Move them to the server: the secrets get encrypted there. Until then they are not listed.",
+      "later": "Later",
+      "move": "Move my profiles…",
+      "title": "{{count, number}} connection profile is still saved only in this browser, with its secrets in plain text." | "{{count, number}} connection profiles are still saved only in this browser, with their secrets in plain text."
+    },
+    "myAccess": {
+      "hint": "An administrator changes them in Users and roles; the server checks every call whatever this page says.",
+      "hintLabel": "About your access",
+      "how": "How you have it",
+      "lead": "What your roles let you do on this server.",
+      "noRole": "None of your groups gives you a role yet.",
+      "permission": "Permission",
+      "permissions": "Permissions",
+      "permissionsTable": "Your permissions",
+      "personal": "On your own personal profiles you hold every permission of the tool.",
+      "role": "Role",
+      "roles": "Roles",
+      "rolesTable": "Your roles",
+      "where": "Where"
+    },
+    "nav": {
+      "category": {
+        "infrastructure": "Infrastructure",
+        "messaging": "Messaging",
+        "other": "Other",
+        "workflows": "Workflows and agents"
+      },
+      "collapse": "Collapse the tool list",
+      "connected": "{{connected}} connected",
+      "expand": "Expand the tool list",
+      "failed": "a connection failed",
+      "label": "Tools",
+      "locked": "locked",
+      "lockedIcon": "Locked",
+      "noMatch": "No tool matches.",
+      "notConnected": "not connected",
+      "pin": "Pin to the top",
+      "pinned": "Pinned",
+      "tooltip": "{{tool}} · {{state}}",
+      "unpin": "Unpin",
+      "why": "{{headline}}. {{because}}"
+    },
+    "navRow": {
+      "back": "Back",
+      "beside": "Places beside {{place}}",
+      "forward": "Forward",
+      "hiddenPath": "Hidden path",
+      "history": "Back and Forward move inside this tab, as in a browser tab: Alt+Left and Alt+Right, the mouse's back and forward buttons, and the browser's own buttons. Right-click or hold Back for this list.",
+      "keepsView": "Switching keeps the view where it can.",
+      "label": "Location",
+      "loading": "Loading",
+      "loadingText": "Loading…",
+      "nothingElse": "Nothing else here.",
+      "thisTab": "This tab"
+    },
+    "overlay": {
+      "lost": "Lost the connection to mightyconsole-server, retrying…",
+      "lostDetail": "Your profiles and tabs are safe in this browser. Connections and live views come back when the server answers.",
+      "reload": "Reload",
+      "retryNow": "Retry now",
+      "retrying": "Retrying",
+      "updated": "The server was updated",
+      "updatedDetail": "Reload the page to use the new version."
+    },
+    "pager": {
+      "first": "First",
+      "next": "Next page",
+      "page": "Page {{page}}",
+      "previous": "Previous page"
+    },
+    "palette": {
+      "actionOn": "{{action}} ({{profile}})",
+      "add": "Add {{tool}} connection",
+      "admin": "Users and roles",
+      "audit": "Audit log",
+      "connect": "Connect {{tool}}: {{profile}}",
+      "disconnect": "Disconnect {{tool}}: {{profile}}",
+      "group": {
+        "actions": "Actions",
+        "app": "App",
+        "connections": "Connections",
+        "goTo": "Go to"
+      },
+      "noTool": "{{action}} (no tool)",
+      "placeholder": "Type a command, a resource or a connection",
+      "sessions": "Sessions",
+      "signOut": "Sign out",
+      "switchTo": "Switch to {{tool}}",
+      "tab": "Tab: {{title}}"
+    },
+    "preview": {
+      "keep": "Keep open",
+      "note": "<strong>Preview tab.</strong> The next resource you open from the {{tool}} tree replaces it. Double-click the tab, or the node, to keep it."
+    },
+    "resizeSidebar": "Resize sidebar",
+    "searchCommands": "Search commands",
+    "session": {
+      "ended": {
+        "absolute": "Your session reached its time limit",
+        "absoluteDetail": "A session ends at most a set number of hours after sign-in, whatever you were doing.",
+        "detail": "Your tabs, drafts and unsent text stay on this page as they are. Sign in again, and it goes on.",
+        "goOn": "{{text}} Sign in again to go on with the access you have now.",
+        "idle": "Signed out because nothing happened here for a while",
+        "idleDetail": "A session ends after the idle limit the server sets.",
+        "server": "Your session was ended on the server",
+        "serverDetail": "You signed out from another browser, an administrator ended it, your access changed, or the server restarted.",
+        "title": "Your session ended"
+      },
+      "everywhere": "everywhere",
+      "expiry": {
+        "absolute": "Your session ends at {{at}} ({{left}})",
+        "absoluteDetail": "That is the time limit of a session. Sign in again now: your tabs come back, and live views wait for Start.",
+        "idle": "You'll be signed out at {{at}} ({{left}})",
+        "idleDetail": "Nothing has happened here for a while. Live views alone don't count as activity."
+      },
+      "inMinutes": "in {{count}} minute" | "in {{count}} minutes",
+      "lessThanMinute": "in less than a minute",
+      "method": {
+        "idp": "the identity provider",
+        "password": "a password",
+        "totp": "a password and a code"
+      },
+      "nowhere": "nowhere",
+      "openSignIn": "Open the sign-in again",
+      "reloadPage": "Reload this page",
+      "replaced": {
+        "anotherPerson": "another person",
+        "detail": "{{name}} signed in at another tab. Reload the page to go on as {{name}}.",
+        "hint": "This page was open for {{name}}. Unsent text in this page is not carried over, so it never reaches the wrong person.",
+        "hintLabel": "About reloading",
+        "title": "Someone else signed in"
+      },
+      "scopeProfile": "profile {{profile}}",
+      "signInAgain": "Sign in again",
+      "stay": "Stay signed in",
+      "via": {
+        "default": "everyone gets it",
+        "direct": "assigned to you",
+        "group": "from group {{group}}",
+        "pinned": "pinned in the configuration"
+      },
+      "waiting": "Waiting for you to sign in in the other tab…",
+      "waitingLabel": "Waiting for the sign-in"
+    },
+    "sessions": {
+      "endHint": "A session ends after the server's idle limit without activity, at its time limit, and when the server restarts.",
+      "endHintLabel": "About when sessions end",
+      "endOwn": "Sessions end on their own.",
+      "from": "From",
+      "hint": "Its live views stop and its tabs show the sign-in.",
+      "hintLabel": "About signing a session out",
+      "lastActive": "Last active",
+      "lead": "Each place you are signed in; signing one out ends it at once.",
+      "loading": "Loading sessions",
+      "method": "Signed in with",
+      "signOutOthers": "Sign out of other sessions",
+      "started": "Started",
+      "thisBrowser": "This browser",
+      "title": "Your sessions",
+      "unknownAddress": "unknown address"
+    },
+    "shortcuts": {
+      "action": "Action",
+      "hint": "Keys the browser owns use Alt+Shift instead.",
+      "hintLabel": "About browser keys",
+      "keys": "Keys",
+      "lead": "Every action is also in the command palette.",
+      "table": "Shortcuts"
+    },
+    "sidebar": {
+      "byHand": "The tree returns to {{tool}} when you focus a tab.",
+      "count": "{{count, number}} connection · {{connected}} connected" | "{{count, number}} connections · {{connected}} connected",
+      "label": "{{tool}} connections",
+      "locked": "{{headline}}.",
+      "none": "No connections"
+    },
+    "sidebarAndWorkspace": "Sidebar and workspace",
+    "start": {
+      "add": "Add a {{tool}} connection",
+      "detail": "Connect a profile on the left, then open what you need from its tree or the command palette.",
+      "label": "Start",
+      "locked": "You can't use {{tool}}",
+      "noTabs": "No tabs open"
+    },
+    "status": {
+      "conn": {
+        "connected": "connected",
+        "connecting": "connecting",
+        "disconnected": "disconnected",
+        "failed": "failed",
+        "reconnecting": "reconnecting"
+      },
+      "density": "Density (Settings → Appearance)",
+      "label": "Status",
+      "scheme": "Colour scheme (Settings → Appearance)",
+      "server": {
+        "connecting": "Connecting…",
+        "lost": "Server lost",
+        "signedOut": "Signed out"
+      },
+      "systemTheme": "System theme"
+    },
+    "strip": {
+      "background": "Live, paused in the background (catches up when shown)",
+      "close": "Close",
+      "closeGroup": "Close group ({{count, number}} tab)" | "Close group ({{count, number}} tabs)",
+      "closeOthers": "Close others in group",
+      "closeRight": "Close tabs to the right",
+      "closeTab": "Close tab",
+      "connecting": "Connecting",
+      "copyLink": "Copy link",
+      "doubleClick": "Double-click",
+      "error": "error",
+      "group": "{{tool}} group",
+      "label": "Tabs",
+      "live": "live",
+      "liveCount": "{{live}} live",
+      "liveTitle": "Live",
+      "more": "More tabs",
+      "moveLeft": "Move left",
+      "moveRight": "Move right",
+      "openGroup": "Open group",
+      "preview": ", preview",
+      "previewTitle": "{{title}} · {{profile}} · preview (double-click to keep it open)",
+      "tabNoun": "tab",
+      "tabTitle": "{{title}} · {{profile}}",
+      "tabs": "{{count, number}} tab" | "{{count, number}} tabs",
+      "tabsNoun": "tabs"
+    },
+    "tab": {
+      "closeIt": "Close the tab.",
+      "profileDeleted": "This tab's profile was deleted",
+      "toolMissing": "This tab's tool is not in this version"
+    },
+    "titleArea": "Title area",
+    "toast": {
+      "aConnection": "A connection",
+      "closed": "{{name}} was closed",
+      "connectionFailed": "The connection failed",
+      "copiedLink": "Copied link",
+      "copyLinkFailed": "Could not copy the link",
+      "copyLinkFailedDetail": "The browser refused the clipboard. Select the link text instead.",
+      "exported": "Exported {{count, number}} profile" | "Exported {{count, number}} profiles",
+      "exportedNoSecrets": "Secrets were left out.",
+      "exportedSecrets": "The file holds secrets in plain text.",
+      "imported": "Imported {{count, number}} profile" | "Imported {{count, number}} profiles",
+      "noStorage": "Profiles are not saved in this browser",
+      "noStorageDetail": "IndexedDB is unavailable ({{reason}}): profiles, tabs and settings last until this page closes. Export what you add.",
+      "profilesUnreadable": "Could not read the profiles",
+      "saved": "{{name}} saved",
+      "savedDetail": "Connect when you are ready.",
+      "secretsRemoved": "{{name}}: {{secrets}} removed",
+      "secretsRemovedDetail": "The target changed: a stored secret is only sent to the target it was set for. Enter it again to keep it.",
+      "unknownReason": "unknown reason"
+    },
+    "withKey": "{{action}} ({{key}})"
+  },
+  "signIn": {
+    "backToSignIn": "Back to sign-in",
+    "button": {
+      "code": "Continue",
+      "setup": "Set password and sign in",
+      "signIn": "Sign in",
+      "signUp": "Create account"
+    },
+    "error": {
+      "busy": "Too many people are signed in. Try again later.",
+      "disabled": "This account is disabled.",
+      "expired": "The sign-in took too long. Sign in again.",
+      "forbidden": "The page is out of date. Reload it and try again.",
+      "invalid": "Wrong user name or password.",
+      "invalidDisplayName": "A display name is 1 to 128 characters.",
+      "invalidLink": "This link was used already or has expired. Ask an administrator for a new one.",
+      "invalidUsername": "A user name is 3 to 64 characters: a-z, 0-9, dot, underscore, dash.",
+      "refused": "The server refused ({{status}}). Try again.",
+      "signupOff": "Sign-up is turned off on this server. Ask an administrator for an account.",
+      "tooMany": "Too many attempts. Try again later.",
+      "usernameTaken": "This user name is taken."
+    },
+    "failure": {
+      "adminsCanSignIn": "Administrators can still sign in with a user name and password.",
+      "busy": {
+        "detail": "The server holds as many sessions as it allows. Try again in a few minutes, or ask an administrator to end idle sessions.",
+        "title": "Too many people are signed in"
+      },
+      "denied": {
+        "detail": "It refused the sign-in. If you should have access, ask your identity administrator to let you use Mightyconsole in {{idp}}.",
+        "title": "{{idp}} didn't sign you in"
+      },
+      "disabled": {
+        "detail": "An administrator turned it off here; {{idp}} still knows you. Ask an administrator if you think this is a mistake.",
+        "title": "Your Mightyconsole account is turned off"
+      },
+      "expired": {
+        "detail": "A sign-in must be finished within 10 minutes. Start again from this page, in this browser.",
+        "title": "The sign-in took too long"
+      },
+      "invalid": {
+        "detail": "Start again from this page, in this browser. If it fails again, tell an administrator the time below; the reason is in the audit log.",
+        "title": "The sign-in couldn't be checked"
+      },
+      "recorded": "{{time}} · recorded in the audit log",
+      "startAgain": "Start again",
+      "tryAgain": "Try again",
+      "unreachable": {
+        "detail": "The server got no answer from {{idp}}. Your account is fine; the server keeps trying. If this goes on, ask whoever runs Mightyconsole to check its connection to {{idp}}.",
+        "title": "Mightyconsole can't reach {{idp}}"
+      }
+    },
+    "field": {
+      "code": "Code from your authenticator app, or a recovery code",
+      "displayName": "Display name (optional)",
+      "newPassword": "New password",
+      "password": "Password",
+      "passwordRule": "At least 12 characters.",
+      "username": "User name",
+      "usernameRule": "3 to 64 characters: a-z, 0-9, dot, underscore, dash."
+    },
+    "firstStart": {
+      "detail": "The server made an administrator account named <code>{{admin}}</code> and wrote its password to the file <code>{{file}}</code> in its data directory (it printed the path when it started, never the password). In the container: <code>{{command}}</code>. You choose your own password right after signing in.",
+      "summary": "First time on this server?"
+    },
+    "gate": {
+      "codes": {
+        "done": "I have kept them; continue",
+        "hint": "Each code signs you in once if you lose the authenticator app.",
+        "hintLabel": "About recovery codes",
+        "lead": "Shown only now: write them down or store them somewhere safe.",
+        "list": "Recovery codes",
+        "title": "Keep these recovery codes"
+      },
+      "noRole": {
+        "alert": "Nothing here gives you a Mightyconsole role",
+        "check": "Check again",
+        "copied": "Copied",
+        "copy": "Copy access request",
+        "detail": "An administrator can give you one in Users and roles, or map one of your groups to a role. The request below has your name, user id and the time.",
+        "signOut": "Sign out",
+        "title": "You're signed in, but you have no role here yet"
+      },
+      "password": {
+        "again": "New password again",
+        "current": "Current password",
+        "differ": "The two new passwords differ.",
+        "hint": "The other sessions of this account end when you change it.",
+        "hintLabel": "About changing the password",
+        "lead": "This password was set for you: choose your own to go on.",
+        "rule": "At least 12 characters; not your user name or a common one.",
+        "submit": "Change password",
+        "title": "Choose a new password"
+      },
+      "totp": {
+        "code": "Code from the app",
+        "confirm": "Confirm the code",
+        "hint": "This server asks for a code from an authenticator app at every sign-in. Instead of scanning, you can enter the link in the app.",
+        "hintLabel": "About the second step",
+        "lead": "Scan the image in an authenticator app, then type its code.",
+        "qr": "QR code to scan with an authenticator app",
+        "show": "Show the code to scan",
+        "submit": "Turn on",
+        "title": "Set up two-step sign-in"
+      }
+    },
+    "idp": {
+      "continue": "Continue with {{idp}}",
+      "lead": "You sign in with your account at <strong>{{idp}}</strong>, then come back here."
+    },
+    "lead": {
+      "code": "This account asks for a second step. Each recovery code works once.",
+      "setup": "An administrator gave you this link to choose a password. It works once."
+    },
+    "noWay": {
+      "detail": "Neither built-in accounts nor an identity provider are turned on. Ask whoever runs Mightyconsole to check its configuration.",
+      "title": "This server has no way to sign in"
+    },
+    "or": "or",
+    "password": {
+      "common": "This password is one of the most common ones. Choose another.",
+      "containsUsername": "The password must not contain the user name.",
+      "tooLong": "The password can have at most 256 characters.",
+      "tooShort": "The password needs at least 12 characters.",
+      "weak": "Choose a stronger password."
+    },
+    "redirect": {
+      "label": "Taking you to {{idp}}",
+      "manual": "If nothing happens in a few seconds, <link>open {{idp}} yourself</link>.",
+      "title": "Taking you to {{idp}}…"
+    },
+    "signedIn": {
+      "close": "Close this tab",
+      "detail": "Go back to the Mightyconsole tab you came from: it goes on with your tabs and drafts as they were. You can close this one.",
+      "title": "You are signed in"
+    },
+    "title": {
+      "code": "Two-step sign-in",
+      "setup": "Choose your password",
+      "signIn": "Sign in",
+      "signUp": "Create an account"
+    },
+    "unreachable": "The server cannot be reached. Try again.",
+    "yourIdp": "your identity provider"
   },
   "ui": {
     "clear": "Clear",

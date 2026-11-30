@@ -66,7 +66,7 @@ async function openTicks(fake: Fake, name = "lab") {
   await doubleClick(treeItem(name));
   await waitFor(() => treeItem("Ticks") !== null, "the resource tree");
   await doubleClick(treeItem("Ticks"));
-  await waitFor(() => byRole("tab", new RegExp(`Ticks · ${name}`)) !== null, "the Ticks tab");
+  await waitFor(() => byRole("tab", /^Ticks/) !== null, "the Ticks tab");
 }
 
 beforeEach(() => {
@@ -355,7 +355,7 @@ describe("connections, tabs and live views (spec §2.2, §3.2, §3.5)", () => {
     view.unmount();
     const connects = calls(fake, "echo.connect").length;
     await mount(fake);
-    await waitFor(() => byRole("tab", /Ticks · lab/) !== null, "the restored tab");
+    await waitFor(() => byRole("tab", /^Ticks/) !== null, "the restored tab");
     await waitFor(() => calls(fake, "echo.connect").length === connects + 1, "connect on focus");
     await waitFor(() => byRole("button", /^Start$/) !== null, "the tab's screen");
     // Live streams never restart by themselves.

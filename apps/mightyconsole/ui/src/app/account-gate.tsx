@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import type { Me, RecoveryCodes, TotpEnrolmentOutput } from "@/gen/api";
 import { Copy, SignOut } from "@/lib/icons";
+import { useTranslation } from "react-i18next";
 import { AuthShell } from "./auth-shell";
 import type { MightyClient } from "./client";
 import { accessRequest, initialsOf, nameOf } from "./session";
@@ -50,10 +51,24 @@ export function gateDecision(me: Me): GateStep {
   return "ready";
 }
 
-/** The message of a refused call. */
-function message(e: unknown): string {
-  if (isRpcError(e)) return e.message;
-  return e instanceof Error ? e.message : String(e);
+/** A message on a gate page: the server's own (English, DOC-26 §3.7) or the page's. */
+interface GateError {
+  text: string;
+  server: boolean;
+}
+
+/** The message of a refused call: the server's words, kept as they came. */
+function message(e: unknown): GateError {
+  if (isRpcError(e)) return { text: e.message, server: true };
+  return { text: e instanceof Error ? e.message : String(e), server: true };
+}
+
+function ErrorLine({ error }: { error: GateError }) {
+  return (
+    <Alert intent="danger">
+      <AlertDescription {...(error.server ? { lang: "en" } : {})}>{error.text}</AlertDescription>
+    </Alert>
+  );
 }
 
 export interface GateProps {
@@ -77,15 +92,16 @@ export function Gate({ api, me, done, signOut }: GateProps) {
 }
 
 function ChangePassword({ api, done }: { api: GateApi; done(): void }) {
+  const { t } = useTranslation("signIn");
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<GateError | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (next !== again) {
-      setError("The two new passwords differ.");
+      setError({ text: t(($) => $.gate.password.differ), server: false });
       return;
     }
     setBusy(true);
@@ -96,32 +112,27 @@ function ChangePassword({ api, done }: { api: GateApi; done(): void }) {
     });
   };
   return (
-    <AuthShell title="Choose a new password">
+    <AuthShell title={t(($) => $.gate.password.title)}>
       <p className="text-body-1 text-fg-muted">
-        This password was set for you: choose your own to go on.{" "}
-        <InfoHint label="About changing the password">The other sessions of this account end when you change it.</InfoHint>
+        {t(($) => $.gate.password.lead)} <InfoHint label={t(($) => $.gate.password.hintLabel)}>{t(($) => $.gate.password.hint)}</InfoHint>
       </p>
-      {error ? (
-        <Alert intent="danger">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-      <form onSubmit={submit} noValidate className="flex flex-col gap-stack-md" aria-label="Choose a new password">
+      {error ? <ErrorLine error={error} /> : null}
+      <form onSubmit={submit} noValidate className="flex flex-col gap-stack-md" aria-label={t(($) => $.gate.password.title)}>
         <Field>
-          <FieldLabel>Current password</FieldLabel>
+          <FieldLabel>{t(($) => $.gate.password.current)}</FieldLabel>
           <PasswordInput size="large" name="current" autoComplete="current-password" required autoFocus value={current} onValueChange={setCurrent} />
         </Field>
         <Field>
-          <FieldLabel>New password</FieldLabel>
+          <FieldLabel>{t(($) => $.field.newPassword)}</FieldLabel>
           <PasswordInput size="large" name="new" autoComplete="new-password" required value={next} onValueChange={setNext} />
-          <FieldDescription>At least 12 characters; not your user name or a common one.</FieldDescription>
+          <FieldDescription>{t(($) => $.gate.password.rule)}</FieldDescription>
         </Field>
         <Field>
-          <FieldLabel>New password again</FieldLabel>
+          <FieldLabel>{t(($) => $.gate.password.again)}</FieldLabel>
           <PasswordInput size="large" name="again" autoComplete="new-password" required value={again} onValueChange={setAgain} />
         </Field>
         <Button type="submit" appearance="primary" size="large" loading={busy}>
-          Change password
+          {t(($) => $.gate.password.submit)}
         </Button>
       </form>
     </AuthShell>
@@ -129,26 +140,26 @@ function ChangePassword({ api, done }: { api: GateApi; done(): void }) {
 }
 
 function EnrolTotp({ api, done }: { api: GateApi; done(): void }) {
+  const { t } = useTranslation("signIn");
   const [enrolment, setEnrolment] = useState<TotpEnrolmentOutput | null>(null);
   const [codes, setCodes] = useState<readonly string[] | null>(null);
   const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<GateError | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (codes !== null) {
     return (
-      <AuthShell title="Keep these recovery codes">
+      <AuthShell title={t(($) => $.gate.codes.title)}>
         <p className="text-body-1 text-fg-muted">
-          Shown only now: write them down or store them somewhere safe.{" "}
-          <InfoHint label="About recovery codes">Each code signs you in once if you lose the authenticator app.</InfoHint>
+          {t(($) => $.gate.codes.lead)} <InfoHint label={t(($) => $.gate.codes.hintLabel)}>{t(($) => $.gate.codes.hint)}</InfoHint>
         </p>
-        <ul className="grid grid-cols-2 gap-stack-xs font-mono text-body-1" aria-label="Recovery codes">
+        <ul className="grid grid-cols-2 gap-stack-xs font-mono text-body-1" aria-label={t(($) => $.gate.codes.list)}>
           {codes.map((c) => (
             <li key={c}>{c}</li>
           ))}
         </ul>
         <Button appearance="primary" size="large" onClick={done} autoFocus>
-          I have kept them; continue
+          {t(($) => $.gate.codes.done)}
         </Button>
       </AuthShell>
     );
@@ -180,31 +191,26 @@ function EnrolTotp({ api, done }: { api: GateApi; done(): void }) {
     );
   };
   return (
-    <AuthShell title="Set up two-step sign-in">
+    <AuthShell title={t(($) => $.gate.totp.title)}>
       <p className="text-body-1 text-fg-muted">
-        Scan the image in an authenticator app, then type its code.{" "}
-        <InfoHint label="About the second step">This server asks for a code from an authenticator app at every sign-in. Instead of scanning, you can enter the link in the app.</InfoHint>
+        {t(($) => $.gate.totp.lead)} <InfoHint label={t(($) => $.gate.totp.hintLabel)}>{t(($) => $.gate.totp.hint)}</InfoHint>
       </p>
-      {error ? (
-        <Alert intent="danger">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
+      {error ? <ErrorLine error={error} /> : null}
       {enrolment === null ? (
         <Button appearance="primary" size="large" loading={busy} onClick={begin} autoFocus>
-          Show the code to scan
+          {t(($) => $.gate.totp.show)}
         </Button>
       ) : (
         <>
-          <img alt="QR code to scan with an authenticator app" width={200} height={200} className="self-center rounded-md" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(enrolment.qrSvg)}`} />
+          <img alt={t(($) => $.gate.totp.qr)} width={200} height={200} className="self-center rounded-md" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(enrolment.qrSvg)}`} />
           <Code className="break-all">{enrolment.uri}</Code>
-          <form onSubmit={confirm} noValidate className="flex flex-col gap-stack-md" aria-label="Confirm the code">
+          <form onSubmit={confirm} noValidate className="flex flex-col gap-stack-md" aria-label={t(($) => $.gate.totp.confirm)}>
             <Field>
-              <FieldLabel>Code from the app</FieldLabel>
+              <FieldLabel>{t(($) => $.gate.totp.code)}</FieldLabel>
               <Input size="large" name="code" autoComplete="one-time-code" inputMode="numeric" required autoFocus value={code} onValueChange={setCode} />
             </Field>
             <Button type="submit" appearance="primary" size="large" loading={busy}>
-              Turn on
+              {t(($) => $.gate.totp.submit)}
             </Button>
           </form>
         </>
@@ -215,6 +221,7 @@ function EnrolTotp({ api, done }: { api: GateApi; done(): void }) {
 
 /** Signed in, but no role grants anything (`auth.default_role = ""` and no group maps): who to ask. */
 function NoRole({ api, me, done, signOut }: { api: GateApi; me: Me; done(): void; signOut(): void }) {
+  const { t } = useTranslation("signIn");
   const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(false);
   useEffect(() => {
@@ -235,7 +242,7 @@ function NoRole({ api, me, done, signOut }: { api: GateApi; me: Me; done(): void
     );
   };
   return (
-    <AuthShell title="You're signed in, but you have no role here yet">
+    <AuthShell title={t(($) => $.gate.noRole.title)}>
       <div className="flex items-center gap-inline-md">
         <span aria-hidden="true" className="flex size-control-lg items-center justify-center rounded-full bg-accent-subtle text-body-1-strong text-accent-subtle-fg">
           {initialsOf(name)}
@@ -246,21 +253,21 @@ function NoRole({ api, me, done, signOut }: { api: GateApi; me: Me; done(): void
         </span>
       </div>
       <Alert intent="warning">
-        <AlertTitle>Nothing here gives you a Mightyconsole role</AlertTitle>
-        <AlertDescription>An administrator can give you one in Users and roles, or map one of your groups to a role. The request below has your name, user id and the time.</AlertDescription>
+        <AlertTitle>{t(($) => $.gate.noRole.alert)}</AlertTitle>
+        <AlertDescription>{t(($) => $.gate.noRole.detail)}</AlertDescription>
         <AlertActions>
           <Button appearance="primary" size="small" onClick={copy} autoFocus>
             <Icon icon={Copy} />
-            {copied ? "Copied" : "Copy access request"}
+            {copied ? t(($) => $.gate.noRole.copied) : t(($) => $.gate.noRole.copy)}
           </Button>
           <Button size="small" appearance="subtle" loading={checking} onClick={check}>
-            Check again
+            {t(($) => $.gate.noRole.check)}
           </Button>
         </AlertActions>
       </Alert>
       <Button appearance="secondary" size="large" onClick={signOut}>
         <Icon icon={SignOut} />
-        Sign out
+        {t(($) => $.gate.noRole.signOut)}
       </Button>
     </AuthShell>
   );

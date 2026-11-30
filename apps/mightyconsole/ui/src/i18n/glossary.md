@@ -13,11 +13,13 @@ These are the targets' own nouns, as their docs and CLIs use them.
 - Kafka: record, topic, partition, offset, key, header, consumer, group
 - NATS: message, subject, stream, consumer, bucket, entry, revision, sequence, core NATS, JetStream, KV
 - Docker: container, image, volume, network, compose
+- Kubernetes: context, namespace
 - Temporal: workflow, activity, schedule, namespace, task queue, worker, history, event
 - LangGraph: assistant, thread, run, checkpoint, state
 - Data: payload, codec, schema, JSON, Avro, Protobuf, MessagePack, CBOR, Hex, Base64, jq
 - Connections: token, secret, host key, route, hop, TLS, SSH, proxy
 - Brands and tool names: Mightyconsole, Echo, Ping, NATS, Kafka, Docker, Temporal, LangGraph
+- The UI's own: tab
 - Support ids: correlation id
 
 ## Translated
