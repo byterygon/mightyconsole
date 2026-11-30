@@ -1,0 +1,67 @@
+{
+  "advanced": {
+    "forget": "Xoá mọi thứ trong trình duyệt này",
+    "forgetButton": "Xoá mọi thứ",
+    "forgetDescription": "Xoá mọi hồ sơ, secret, tab và cài đặt ở đây.",
+    "inIndexedDb": "Hồ sơ được lưu trong IndexedDB của trình duyệt này.",
+    "inMemory": "Hồ sơ chỉ được giữ trong bộ nhớ: trình duyệt này từ chối IndexedDB.",
+    "server": "Máy chủ",
+    "typeForget": "Gõ FORGET để xác nhận"
+  },
+  "density": {
+    "comfortable": "Thoải mái",
+    "compact": "Gọn",
+    "description": "Thoải mái là mặc định của Fluent; gọn hiển thị nhiều dòng hơn.",
+    "label": "Mật độ"
+  },
+  "description": "Thay đổi có hiệu lực ngay và được lưu trong trình duyệt này.",
+  "editorFontSize": "Cỡ chữ trình soạn thảo",
+  "language": {
+    "description": "Lưu theo tài khoản, nên mọi trình duyệt bạn đăng nhập đều dùng ngôn ngữ này.",
+    "label": "Ngôn ngữ",
+    "notSaved": "Chưa lưu được ngôn ngữ vào tài khoản",
+    "notSavedDescription": "Ngôn ngữ vẫn áp dụng trong trình duyệt này; các trình duyệt khác giữ ngôn ngữ cũ.",
+    "system": "Theo trình duyệt ({{language}})"
+  },
+  "live": {
+    "buffer": "Số message giữ trong một màn hình trực tiếp",
+    "bufferDescription": "Các message cũ hơn bị bỏ khỏi màn hình.",
+    "consumeLimit": "Số message một lần consume đọc theo mặc định",
+    "filterTimeout": "Thời gian tối đa của jq trong bộ lọc cho một message, tính bằng giây",
+    "filterTimeoutDescription": "Quá thời gian này, message được tính là lỗi giải mã. 0,5 đến 30 giây.",
+    "jqTimeout": "Thời gian tối đa của một truy vấn jq, tính bằng giây",
+    "jqTimeoutDescription": "Máy chủ dừng truy vấn chạy lâu hơn (0,5 đến 30 giây).",
+    "logBuffer": "Số dòng giữ trong màn hình log"
+  },
+  "moreSections": "Thêm mục",
+  "scheme": {
+    "dark": "Tối",
+    "label": "Chế độ màu",
+    "light": "Sáng",
+    "system": "Theo hệ thống"
+  },
+  "section": {
+    "advanced": "Nâng cao",
+    "appearance": "Giao diện",
+    "live": "Xem trực tiếp",
+    "networkMap": "Sơ đồ mạng",
+    "profiles": "Hồ sơ",
+    "routes": "Route",
+    "sshHosts": "Máy SSH"
+  },
+  "sections": "Các mục cài đặt",
+  "theme": {
+    "description": "Bộ token màu; Aurora là giao diện Fluent 2.",
+    "label": "Chủ đề",
+    "preset": {
+      "classic": "Cổ điển",
+      "default": "Aurora (mặc định)",
+      "highContrast": "Tương phản cao",
+      "midnight": "Nửa đêm",
+      "paper": "Giấy",
+      "slate": "Đá phiến",
+      "terminal": "Terminal"
+    }
+  },
+  "title": "Cài đặt"
+}

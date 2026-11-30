@@ -70,6 +70,8 @@ export default {
         browser("the shell in a browser, light and dark, with a live tab", async ({ page, origin, until, run, shot }) => {
           await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
           await page.navigate(`${origin}/`);
+          // The walks run in English whatever the machine's language (DOC-26 §3.12).
+          await until(`document.documentElement.lang === "en"`, "the page in English");
           // The navigation opens on its first tool (TSK-91); the foundation's checks use Echo.
           await until(`__mc.button("Echo")`, "the tool navigation");
           await run(`__mc.click(__mc.button("Echo"))`);
@@ -95,7 +97,7 @@ export default {
           await until(`document.documentElement.dataset.theme === "dark"`, "the dark theme");
           await shot("live tab, dark");
           await page.navigate(`${origin}/`);
-          await until(`[...document.querySelectorAll("[role=tab]")].some((t) => t.textContent.includes("Ticks · acceptance"))`, "the tab restored after a reload");
+          await until(`[...document.querySelectorAll("[role=tab]")].some((t) => t.getAttribute("title")?.startsWith("Ticks · acceptance"))`, "the tab restored after a reload");
           await shot("after a reload, dark");
           await page.send("Emulation.setEmulatedMedia", { features: [] });
         }),
@@ -106,6 +108,56 @@ export default {
           cwd: "apps/mightyconsole/ui",
           env: { MIGHTYCONSOLE_SERVER: "{server}", BYTERYGON_REQUIRE_BROWSER: "1", MIGHTYCONSOLE_FAILURE_SHOTS: "{evidence}/screenshots" },
         }),
+      ],
+    },
+    {
+      id: "i18n",
+      text: "DOC-26 (TSK-171): the UI speaks English and Vietnamese. The language is the account's (app.preferences.set, Me.locale), else this browser's, else the browser's own; Settings → Language and the sign-in page's menu; the sign-in page, the account gate, the shell, Settings → Appearance and Echo with the messaging core converted, in Vietnamese with no English outside data and server messages; i18n:check keeps en and vi in step; the walks run in English.",
+      checks: [
+        cargo("preferences::a_built_in_account_keeps_its_language_and_only_en_vi_or_null_are_taken"),
+        cargo("preferences::an_oidc_user_keeps_their_own_language_and_never_another_persons"),
+        cargo("preferences::refused_while_the_password_must_change"),
+        vitest("test/i18n.test.tsx"),
+        vitest("test/i18n-check.test.ts"),
+        vitest("test/i18n-echo.test.tsx"),
+        vitest("test/i18n-detail.test.tsx"),
+        vitest("test/i18n-shell.test.tsx"),
+        browser(
+          "the sign-in page, the shell, Settings → Language and Echo in Vietnamese",
+          async ({ page, origin, until, run, shot, signedOutPage }) => {
+            // The sign-in page: a browser context without the run's session.
+            const signIn = await signedOutPage("vi");
+            await signIn.page.navigate(`${origin}/`);
+            await signIn.until(`document.documentElement.lang === "vi" && document.querySelector("h1")?.textContent === "Đăng nhập"`, "the sign-in page in Vietnamese");
+            await signIn.shot("sign-in, vi");
+            // The app, as a person whose browser speaks Vietnamese.
+            await page.navigate(`${origin}/`);
+            await until(`document.documentElement.lang === "vi"`, "the page in Vietnamese");
+            await until(`__mc.button("Echo")`, "the tool navigation");
+            await run(`__mc.click(__mc.button("Echo"))`);
+            await until(`__mc.has("Chưa có kết nối Echo nào") || __mc.item("acceptance")`, "the connection list in Vietnamese");
+            await shot("shell, vi");
+            if (!(await run<boolean>(`Boolean(__mc.item("acceptance"))`))) {
+              await run(`__mc.click(__mc.button("Thêm kết nối"))`);
+              await until(`__mc.field("Name")`, "the profile sheet");
+              await run(`__mc.type(__mc.field("Name"), "acceptance")`);
+              await run(`__mc.click(__mc.button("Save"))`);
+              await until(`__mc.item("acceptance")`, "the saved profile");
+            }
+            await run(`__mc.dblclick(__mc.item("acceptance"))`);
+            await until(`__mc.item("Tick")`, "the resource tree in Vietnamese");
+            await run(`__mc.dblclick(__mc.item("Tick"))`);
+            await until(`__mc.button("Bắt đầu")`, "the Ticks tab in Vietnamese");
+            await run(`__mc.click(__mc.button("Bắt đầu"))`);
+            await until(`__mc.has("tick 3") && __mc.has("Trực tiếp")`, "ticks streamed, the badge in Vietnamese");
+            await shot("Echo ticks, vi");
+            await run(`__mc.click(__mc.button("Cài đặt"))`);
+            await until(`document.querySelector("[data-testid=settings-appearance] [role=combobox][aria-label='Ngôn ngữ']")?.textContent.includes("Tiếng Việt")`, "Settings → Language, Tiếng Việt chosen");
+            await shot("Settings, Appearance, vi");
+          },
+          { locale: "vi" },
+        ),
+        manual("the same Vietnamese screens on Windows (Segoe UI Variable with Inter for the letters it lacks): no clipped marks, no mixed fonts in a word"),
       ],
     },
     {

@@ -242,7 +242,10 @@ function tabName(tab: EchoTab): string {
   }
 }
 
-/** "Ping · local": the title a new tab is stored with (the shell shows titles at render in batch 2). */
+/**
+ * "Ping · local": the title a new tab is stored with. The strip shows the tab's name at render
+ * (renderTitle); it adds the profile only where two tabs would read the same (DOC-21 §3.2).
+ */
 function tabTitle(tab: EchoTab, profile: string): string {
   return i18n.t(($) => $.tab.title, { ns: "echo", tab: tabName(tab), profile });
 }
@@ -269,10 +272,10 @@ export const echoTool: ToolModule = {
   // The tree that follows the tab (DOC-21 §3.2.1): each tab kind has its own node.
   nodeOfTab: ({ kind }, p) => [`${p.id}/${({ "echo.ping": "ping", "echo.ticks": "ticks", "echo.messages": "messages", "echo.compose": "compose" } as Record<string, string>)[kind] ?? "ping"}`],
   tabKinds: {
-    "echo.ping": { title: () => tabName("ping"), Component: PingTab, href: () => ({ path: "ping" }) },
-    "echo.ticks": { title: () => tabName("ticks"), Component: TicksTab, href: () => ({ path: "ticks" }) },
-    "echo.messages": { title: () => tabName("messages"), Component: MessagesTab, href: () => ({ path: "messages" }) },
-    "echo.compose": { title: () => tabName("compose"), Component: ComposeTab, href: () => ({ path: "compose" }) },
+    "echo.ping": { title: () => tabName("ping"), renderTitle: () => tabName("ping"), Component: PingTab, href: () => ({ path: "ping" }) },
+    "echo.ticks": { title: () => tabName("ticks"), renderTitle: () => tabName("ticks"), Component: TicksTab, href: () => ({ path: "ticks" }) },
+    "echo.messages": { title: () => tabName("messages"), renderTitle: () => tabName("messages"), Component: MessagesTab, href: () => ({ path: "messages" }) },
+    "echo.compose": { title: () => tabName("compose"), renderTitle: () => tabName("compose"), Component: ComposeTab, href: () => ({ path: "compose" }) },
   },
   routes: (parent) => [
     placeRoute(parent, "ping", () => tabName("ping"), () => ({ kind: "echo.ping", params: {} })),

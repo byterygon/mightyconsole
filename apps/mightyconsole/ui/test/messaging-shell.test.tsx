@@ -54,7 +54,7 @@ describe("echo's messaging tabs", () => {
   test("Messages: Start tails the topic in the MessageViewer with the decode options and the filter", async () => {
     const { fake, container } = await setup();
     await doubleClick(treeItem("Messages"));
-    await waitFor(() => byRole("tab", /Messages · lab/) !== null, "the Messages tab");
+    await waitFor(() => byRole("tab", /^Messages/) !== null, "the Messages tab");
     await waitFor(() => editorArea("jq") !== null, "the jq editor");
     await type(editorArea("jq")!, ".value.id == \"o-2\"");
     await click(byRole("button", "Apply"));
@@ -71,7 +71,7 @@ describe("echo's messaging tabs", () => {
   test("Composer: Send produces to the topic with the key, headers and payload", async () => {
     const { fake } = await setup();
     await doubleClick(treeItem("Composer"));
-    await waitFor(() => byRole("tab", /Composer · lab/) !== null, "the Composer tab");
+    await waitFor(() => byRole("tab", /^Composer/) !== null, "the Composer tab");
     const key = [...document.querySelectorAll<HTMLInputElement>("input")].find((i) => i.labels?.[0]?.textContent === "Key")!;
     await type(key, "k-9");
     await click(byRole("button", "Add header"));

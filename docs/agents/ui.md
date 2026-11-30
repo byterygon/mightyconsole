@@ -40,4 +40,10 @@ at module level (call `i18n.t` inside the function, or take `t`). Numbers and da
 raw. Vietnamese words follow `src/i18n/glossary.md`. A converted area gets a Vietnamese test and a
 pseudo-language test (`useLanguage("vi" | "pseudo")` from `test/support/render.tsx`, as
 `test/i18n-echo.test.tsx`) and its line removed from `lint.ignore` in `i18next.config.ts`. The
-browser walks start in English (`openPage` sets `mightyconsole.locale`, Chrome gets `--lang=en-GB`).
+browser walks start in English (`openPage` sets `mightyconsole.locale`, Chrome gets `--lang=en-GB`);
+a walk in another language passes `{ locale: "vi" }` to `browser(...)`, and `signedOutPage()` gives a
+page without the run's session (the sign-in page). The language is the account's (`Me.locale`,
+written by Settings → Language through `app.preferences.set`), else this browser's, else the
+browser's own (`src/i18n/account.ts`, `language.ts`). A tab kind gives `renderTitle(params,
+profile)` so its open tabs re-title on a language change; the strip shows the profile only where
+two tabs would read the same.

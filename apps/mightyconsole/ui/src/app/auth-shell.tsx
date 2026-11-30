@@ -13,6 +13,9 @@ import { cn } from "@/lib/cn";
 import { layerSurface } from "@/lib/control";
 import { Server } from "@/lib/icons";
 
+/** The product's name: a brand, the same in every language. */
+export const PRODUCT = "Mightyconsole";
+
 /** The brand row: the mark, the product, and the server the person is signing in to. */
 export function Brand({ host }: { host?: string }) {
   return (
@@ -21,7 +24,7 @@ export function Brand({ host }: { host?: string }) {
         <Icon icon={Server} filled size="lg" />
       </span>
       <span className="flex min-w-0 flex-col">
-        <span className="text-subtitle-2">Mightyconsole</span>
+        <span className="text-subtitle-2">{PRODUCT}</span>
         {host ? <span className="truncate text-caption-1 text-fg-muted">{host}</span> : null}
       </span>
     </div>
@@ -36,17 +39,20 @@ export interface AuthShellProps {
   host?: string;
   /** A wider layer, for a page with more to say. */
   wide?: boolean;
+  /** Under the card: the sign-in page's language menu. */
+  below?: ReactNode;
 }
 
 /** One centred layer on the backdrop; the title is the page's `<h1>`. */
-export function AuthShell({ title, children, host = typeof location === "undefined" ? undefined : location.host, wide = false }: AuthShellProps) {
+export function AuthShell({ title, children, host = typeof location === "undefined" ? undefined : location.host, wide = false, below }: AuthShellProps) {
   return (
-    <div className="mc-root flex min-h-full w-full items-start justify-center overflow-auto p-inset-md text-fg sm:items-center sm:p-inset-lg">
+    <div className="mc-root flex min-h-full w-full flex-col items-center justify-start gap-stack-md overflow-auto p-inset-md text-fg sm:justify-center sm:p-inset-lg">
       <main data-auth-card className={cn(layerSurface, "flex w-full flex-col gap-stack-lg p-inset-lg shadow-flyout sm:p-inset-xl", wide ? "max-w-panel-lg 2xl:max-w-panel-xl" : "max-w-panel-md 2xl:max-w-panel-lg")}>
         <Brand {...(host ? { host } : {})} />
         <h1 className="text-title-3">{title}</h1>
         {children}
       </main>
+      {below ? <div className="flex w-full justify-center">{below}</div> : null}
     </div>
   );
 }

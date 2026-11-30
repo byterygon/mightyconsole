@@ -2,6 +2,7 @@
 // Profiles live in each browser, so the page says so and offers the three ways on: create the
 // profile with that name, import profiles, or open the place with another profile of the tool.
 // Nothing connects until the person chooses.
+import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 import { Gated, type Refusal } from "@/app/access-ui";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ export interface MissingProfilePageProps {
 }
 
 export function MissingProfilePage({ toolLabel, profileName, where, others, onCreate, onImport, createRefusal = null, importRefusal = null, onOpenWith, nav }: MissingProfilePageProps) {
+  const { t } = useTranslation("shell");
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {nav}
@@ -38,25 +40,23 @@ export function MissingProfilePage({ toolLabel, profileName, where, others, onCr
           <Icon icon={PlugDisconnected} />
         </EmptyStateIcon>
         <EmptyStateTitle render={<h2 />} className="text-subtitle-1">
-          This link needs {/^[AEIOU]/.test(toolLabel) ? "an" : "a"} {toolLabel} profile named {profileName}
+          {/^[AEIOU]/.test(toolLabel) ? t(($) => $.missing.titleAn, { tool: toolLabel, profile: profileName }) : t(($) => $.missing.title, { tool: toolLabel, profile: profileName })}
         </EmptyStateTitle>
-        <EmptyStateDescription className="max-w-panel-lg">
-          Profiles live in each browser, so a link opens only where a profile with that name exists. Nothing was sent anywhere. Create the profile, or import the colleague's export, and the link opens where it points.
-        </EmptyStateDescription>
+        <EmptyStateDescription className="max-w-panel-lg">{t(($) => $.missing.detail)}</EmptyStateDescription>
         <EmptyStateActions>
           <Gated refusal={createRefusal}>
             <Button appearance="primary" onClick={onCreate}>
-              <Icon icon={Add} /> Create profile {profileName}
+              <Icon icon={Add} /> {t(($) => $.missing.create, { profile: profileName })}
             </Button>
           </Gated>
           <Gated refusal={importRefusal}>
             <Button appearance="secondary" onClick={onImport}>
-              <Icon icon={ArrowImport} /> Import profiles…
+              <Icon icon={ArrowImport} /> {t(($) => $.missing.import)}
             </Button>
           </Gated>
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button appearance="subtle" disabled={others.length === 0} />}>Open with another profile…</DropdownMenuTrigger>
-            <DropdownMenuContent aria-label={`${toolLabel} profiles`}>
+            <DropdownMenuTrigger render={<Button appearance="subtle" disabled={others.length === 0} />}>{t(($) => $.missing.openWith)}</DropdownMenuTrigger>
+            <DropdownMenuContent aria-label={t(($) => $.missing.profiles, { tool: toolLabel })}>
               {others.map((p) => (
                 <DropdownMenuItem key={p.id} onClick={() => onOpenWith(p.id)}>
                   <Icon icon={Server} />
@@ -68,16 +68,16 @@ export function MissingProfilePage({ toolLabel, profileName, where, others, onCr
         </EmptyStateActions>
         <DescriptionList layout="aligned" className="mt-stack-lg text-start">
           <DescriptionListItem>
-            <DescriptionListTerm>Tool</DescriptionListTerm>
+            <DescriptionListTerm>{t(($) => $.confirm.tool)}</DescriptionListTerm>
             <DescriptionListDetails>{toolLabel}</DescriptionListDetails>
           </DescriptionListItem>
           <DescriptionListItem>
-            <DescriptionListTerm>Profile</DescriptionListTerm>
+            <DescriptionListTerm>{t(($) => $.confirm.profile)}</DescriptionListTerm>
             <DescriptionListDetails className="font-mono">{profileName}</DescriptionListDetails>
           </DescriptionListItem>
           {where ? (
             <DescriptionListItem>
-              <DescriptionListTerm>Where</DescriptionListTerm>
+              <DescriptionListTerm>{t(($) => $.myAccess.where)}</DescriptionListTerm>
               <DescriptionListDetails className="font-mono">{where}</DescriptionListDetails>
             </DescriptionListItem>
           ) : null}

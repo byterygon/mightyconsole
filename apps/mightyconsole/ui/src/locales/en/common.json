@@ -3,6 +3,7 @@
     "apply": "Apply",
     "cancel": "Cancel",
     "clear": "Clear",
+    "close": "Close",
     "connect": "Connect",
     "editProfile": "Edit profile",
     "export": "Export",
@@ -22,6 +23,14 @@
   "disconnected": {
     "description": "This tab shows nothing until the profile is connected.",
     "title": "Connect to {{name}}"
+  },
+  "duration": {
+    "invalid": "A duration such as 30s, 5m, 1h30m or 2d.",
+    "serverDefault": "Server default"
+  },
+  "hint": {
+    "about": "About {{name}}",
+    "field": "More about this field"
   },
   "live": {
     "dropped": "{{dropped}} dropped",

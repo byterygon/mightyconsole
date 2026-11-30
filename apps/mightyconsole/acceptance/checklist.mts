@@ -16,6 +16,8 @@ export interface BrowserContext {
   run: <T = unknown>(expression: string) => Promise<T>;
   /** Saves a screenshot of the page as evidence (`screenshots/<item>-<name>.png`). */
   shot: (name: string) => Promise<void>;
+  /** Another page in a browser context of its own: no session, so it shows the sign-in page. */
+  signedOutPage: (locale?: "en" | "vi") => Promise<{ page: Page; until: BrowserContext["until"]; shot: BrowserContext["shot"] }>;
   /** Credentials and addresses of the lab (`lab/.generated/credentials.json`), when it is up. */
   lab: Record<string, unknown> | null;
 }
@@ -31,7 +33,13 @@ export type Check =
   /** Starts the server with `args` (and a fresh `--data`), waits for its startup lines, matches them. */
   | { kind: "server"; args: string[]; expect: RegExp[]; label: string }
   /** Drives the UI on the running server in a headless browser. */
-  | { kind: "browser"; label: string; run: (ctx: BrowserContext) => Promise<void> }
+  | {
+      kind: "browser";
+      label: string;
+      run: (ctx: BrowserContext) => Promise<void>;
+      /** The page's language: English by default, as every walk (DOC-26 §3.12); the vi walk asks for "vi". */
+      locale?: "en" | "vi";
+    }
   /** Something a person checks and links in the PR (a CI run, a manual flow). */
   | { kind: "manual"; label: string };
 
@@ -61,7 +69,7 @@ export const cargo = (filter: string, options: { features?: string[]; label?: st
 export const vitest = (file: string, name?: string): Check => ({ kind: "vitest", file, ...(name ? { name } : {}) });
 export const command = (label: string, argv: string[], options: { cwd?: string; env?: Record<string, string>; requires?: string[] } = {}): Check => ({ kind: "command", label, argv, ...options });
 export const server = (label: string, args: string[], expect: RegExp[]): Check => ({ kind: "server", label, args, expect });
-export const browser = (label: string, run: (ctx: BrowserContext) => Promise<void>): Check => ({ kind: "browser", label, run });
+export const browser = (label: string, run: (ctx: BrowserContext) => Promise<void>, options: { locale?: "en" | "vi" } = {}): Check => ({ kind: "browser", label, run, ...options });
 export const manual = (label: string): Check => ({ kind: "manual", label });
 
 /**

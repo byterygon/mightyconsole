@@ -22,10 +22,12 @@ import type { ProfileRecord } from "@/profiles/record";
 import { toolIcon } from "@/tools/registry";
 import type { ResourceAction, ResourceNode, ToolModule } from "@/tools/types";
 import { COLOR_CLASS } from "../dialogs/ProfileDialogs";
-import { ariaBindingOf, bindingOf } from "../shortcuts";
+import { actionLabel, ariaBindingOf, bindingOf } from "../shortcuts";
 import { LoadingRows } from "../states";
 import type { ConnState, Reveal, TreeExpanded } from "../store";
 import { ResourceActionDialog } from "./ResourceActionDialog";
+import { useTranslation } from "react-i18next";
+import { connStatusText } from "../conn-status";
 
 const GLYPH = {
   connected: { icon: CheckmarkCircle, filled: true, tone: "success" },
@@ -132,6 +134,7 @@ function pathTo(nodes: readonly TreeNode[], id: string): string[] | null {
 }
 
 export function ConnectionList(props: ConnectionListProps) {
+  const { t: ts } = useTranslation("shell");
   const { tool, profiles, conns, selected } = props;
   const [filter, setFilter] = useState("");
   // The expanded nodes of this tool's profiles live in the store, per profile (DOC-21 §3.2.1).
@@ -172,17 +175,17 @@ export function ConnectionList(props: ConnectionListProps) {
           meta: (
             // The stored profile's id (the Temporal codec endpoint's path names it).
             <span className="flex items-center gap-inline-sm" data-profile-id={p.id}>
-              <span className="sr-only">{conn.status}</span>
+              <span className="sr-only">{connStatusText(ts, conn.status)}</span>
               {p.owner?.kind === "shared" ? (
-                <Badge appearance="tint" variant="neutral" size="sm" title="Shared: everyone whose role covers it connects with it">
-                  Shared
+                <Badge appearance="tint" variant="neutral" size="sm" title={ts(($) => $.connections.sharedTitle)}>
+                  {ts(($) => $.connections.shared)}
                 </Badge>
               ) : (
-                <span title="Your personal profile" data-owner="personal">
-                  <Icon icon={Person} label="Personal" className="text-fg-muted" />
+                <span title={ts(($) => $.connections.personalTitle)} data-owner="personal">
+                  <Icon icon={Person} label={ts(($) => $.connections.personal)} className="text-fg-muted" />
                 </span>
               )}
-              {conn.status === "connecting" ? <Spinner size="sm" label="Connecting" /> : null}
+              {conn.status === "connecting" ? <Spinner size="sm" label={ts(($) => $.strip.connecting)} /> : null}
               {(tool.profileBadges?.(p) ?? []).map((badge) => (
                 <Badge key={badge.label} appearance="tint" variant={badge.tone} size="sm" {...(badge.hint ? { title: badge.hint } : {})}>
                   {badge.label}
@@ -190,7 +193,7 @@ export function ConnectionList(props: ConnectionListProps) {
               ))}
               {state?.kind === "newer" ? (
                 <span className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
-                  <Icon icon={Warning} tone="warning" /> newer version
+                  <Icon icon={Warning} tone="warning" /> {ts(($) => $.connections.newer)}
                 </span>
               ) : null}
             </span>
@@ -201,8 +204,8 @@ export function ConnectionList(props: ConnectionListProps) {
         if (conn.status === "failed" && conn.error) node.error = conn.error.title;
         return node;
       }),
-    // dataVersion: the tool's tree data changed.
-    [profiles, conns, tool, props.recordStates, dataVersion],
+    // dataVersion: the tool's tree data changed; ts: the language (the tree's words and labels).
+    [profiles, conns, tool, props.recordStates, dataVersion, ts],
   );
   // Nodes that open the first time they show (a Temporal profile's own namespace).
   const opened = useRef(new Set<string>());
@@ -307,7 +310,7 @@ export function ConnectionList(props: ConnectionListProps) {
     props.onOpenResource(p.id, resource, forGood ? {} : { preview: true });
   };
 
-  if (profiles === null) return <LoadingRows label="Loading profiles" />;
+  if (profiles === null) return <LoadingRows label={ts(($) => $.connections.loading)} />;
   if (profiles.length === 0) {
     return (
       <EmptyState className="px-inset-md py-inset-xl">
@@ -315,30 +318,32 @@ export function ConnectionList(props: ConnectionListProps) {
           <Icon icon={toolIcon(tool)} />
         </EmptyStateIcon>
         <EmptyStateTitle render={<p />} className="text-body-1-strong">
-          No {tool.label} connections yet
+          {ts(($) => $.connections.none, { tool: tool.label })}
         </EmptyStateTitle>
-        <EmptyStateDescription className="text-caption-1">Connections are kept on the server; your own are only yours. {tool.description}</EmptyStateDescription>
+        <EmptyStateDescription className="text-caption-1">
+          {ts(($) => $.connections.kept)} {tool.description}
+        </EmptyStateDescription>
         <EmptyStateActions>
           {/* No key hint drawn by the button (DOC-21 §3.4): the binding is in its tooltip and the palette. */}
           {props.addRefusal ? (
             <Gated refusal={props.addRefusal}>
               <Button appearance="primary">
-                <Icon icon={Add} /> Add connection
+                <Icon icon={Add} /> {actionLabel("addConnection")}
               </Button>
             </Gated>
           ) : (
             <Tooltip>
               <TooltipTrigger render={<Button appearance="primary" onClick={props.onAdd} aria-keyshortcuts={ariaBindingOf("addConnection")} />}>
-                <Icon icon={Add} /> Add connection
+                <Icon icon={Add} /> {actionLabel("addConnection")}
               </TooltipTrigger>
               <TooltipContent>
-                Add a {tool.label} connection <TooltipShortcut>{bindingOf("addConnection")}</TooltipShortcut>
+                {ts(($) => $.start.add, { tool: tool.label })} <TooltipShortcut>{bindingOf("addConnection")}</TooltipShortcut>
               </TooltipContent>
             </Tooltip>
           )}
           <Gated refusal={props.importRefusal ?? null}>
             <Button appearance="secondary" onClick={props.onImport}>
-              <Icon icon={ArrowImport} /> Import profiles
+              <Icon icon={ArrowImport} /> {actionLabel("importProfiles")}
             </Button>
           </Gated>
         </EmptyStateActions>
@@ -348,12 +353,12 @@ export function ConnectionList(props: ConnectionListProps) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="px-inset-md pb-stack-sm">
-        <SearchInput aria-label="Filter connections" placeholder="Filter" value={filter} onValueChange={setFilter} />
+        <SearchInput aria-label={ts(($) => $.connections.filterLabel)} placeholder={ts(($) => $.connections.filter)} value={filter} onValueChange={setFilter} />
       </div>
       <ContextMenu>
         <ContextMenuTrigger className="min-h-0 flex-1" data-pane="sidebar">
           <Tree
-            aria-label={`${tool.label} connections`}
+            aria-label={ts(($) => $.sidebar.label, { tool: tool.label })}
             size="medium"
             className="h-full"
             nodes={nodes}
@@ -371,18 +376,18 @@ export function ConnectionList(props: ConnectionListProps) {
             }}
             filter={filter}
             scrollTo={scrollTo}
-            emptyText="No matches"
+            emptyText={ts(($) => $.connections.noMatch)}
           />
         </ContextMenuTrigger>
         <ContextMenuContent>
           <ContextMenuItem disabled={!profile || status === "connected" || status === "connecting"} onClick={() => profile && void props.onConnect(profile.id)}>
-            Connect
+            {ts(($) => $.action.connect, { ns: "common" })}
           </ContextMenuItem>
           <ContextMenuItem disabled={!profile || status === "disconnected"} onClick={() => profile && props.onDisconnect(profile.id)}>
-            Disconnect
+            {ts(($) => $.connections.disconnect)}
           </ContextMenuItem>
           <ContextMenuItem disabled={!selected} onClick={() => selected && action({ id: selected, label: "" })}>
-            Open
+            {ts(($) => $.connections.open)}
           </ContextMenuItem>
           {resourceActions.length > 0 ? (
             <>
@@ -396,20 +401,20 @@ export function ConnectionList(props: ConnectionListProps) {
           ) : null}
           <ContextMenuSeparator />
           <ContextMenuItem disabled={!profile} onClick={() => profile && props.onEdit(profile.id)}>
-            Edit
+            {ts(($) => $.connections.edit)}
           </ContextMenuItem>
           <ContextMenuItem disabled={!profile} onClick={() => profile && props.onDuplicate(profile.id)} {...deniedItem(props.duplicateRefusal ?? null)}>
-            Duplicate
+            {ts(($) => $.connections.duplicate)}
           </ContextMenuItem>
           <ContextMenuItem disabled={!profile} onClick={() => profile && props.onExport(profile.id)}>
-            Export…
+            {ts(($) => $.connections.export)}
           </ContextMenuItem>
           <ContextMenuItem disabled={!profile} onClick={() => profile && void navigator.clipboard?.writeText(profile.id)}>
-            Copy id
+            {ts(($) => $.connections.copyId)}
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem danger disabled={!profile} onClick={() => profile && props.onDelete(profile.id)}>
-            Delete <ContextMenuShortcut />
+            {ts(($) => $.connections.delete)} <ContextMenuShortcut />
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>

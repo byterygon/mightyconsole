@@ -52,8 +52,10 @@ const APP_OWNED = '[data-testid="value-query"]';
  * Words the screens show from parts other tasks convert. Each follow-up removes its own entries.
  * - "editor": CodeEditor's built-in name of the jq field's Monaco ("jq editor"), packages/ui (TSK-175).
  * - "None": KeyValueEditor's empty list of headers, packages/ui (TSK-175).
+ * - "Show password": PasswordInput's toggle; "Clear search": SearchInput's clear button;
+ *   "Increase", "Decrease": NumberInput's steppers; all packages/ui (TSK-175).
  */
-export const NOT_YET = ["editor", "None"];
+export const NOT_YET = ["editor", "None", "Show", "password", "Clear", "search", "Increase", "Decrease"];
 
 /** Fixture data and machine words every screen may show: the profile, the payloads, codec names, keys. */
 export const DATA = ["lab", "hello", "from", "echo", "id", "o-1", "o-2", "json", "JSON", "utf8", "Hex", "Base64", "MessagePack", "CBOR", "Avro", "Protobuf", "Schema", "jq", "Ctrl", "Enter", "Alt", "Shift", "D", "n", "orders.", "created", "value.total", "T00", "Z"];

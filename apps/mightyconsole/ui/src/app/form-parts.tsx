@@ -9,6 +9,8 @@ import { InfoHint } from "@/components/ui/info-hint";
 import { Input } from "@/components/ui/input";
 import { ChevronRight } from "@/lib/icons";
 import { parseDuration } from "./duration";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 
 /** The mark of a required field, after its label (the control itself carries `required`). */
 export function Required() {
@@ -25,11 +27,12 @@ export function Required() {
  * here. `about` names the icon ("About <about>"), the label's text by default.
  */
 export function HintLabel({ hint, about, children, className }: { hint: ReactNode; about?: string; children: ReactNode; className?: string }) {
+  const { t } = useTranslation("common");
   const name = about ?? (typeof children === "string" ? children : undefined);
   return (
     <div className={className ?? "flex items-center gap-inline-xs"}>
       <FieldLabel>{children}</FieldLabel>
-      <InfoHint label={name ? `About ${name}` : "More about this field"}>{hint}</InfoHint>
+      <InfoHint label={name ? t(($) => $.hint.about, { name }) : t(($) => $.hint.field)}>{hint}</InfoHint>
     </div>
   );
 }
@@ -50,16 +53,17 @@ export function Fold({ title, value, children, open }: { title: string; value: s
 
 /** Why a duration text cannot be sent, or null. */
 export function durationError(text: string): string | null {
-  return parseDuration(text) === "invalid" ? "A duration such as 30s, 5m, 1h30m or 2d." : null;
+  return parseDuration(text) === "invalid" ? i18n.t(($) => $.duration.invalid, { ns: "common" }) : null;
 }
 
 /** A duration as text ("30s", "1h30m"); empty is the server's default. */
-export function DurationField({ label, value, onChange, description, placeholder = "Server default" }: { label: string; value: string; onChange(value: string): void; description?: string; placeholder?: string }) {
+export function DurationField({ label, value, onChange, description, placeholder }: { label: string; value: string; onChange(value: string): void; description?: string; placeholder?: string }) {
+  const { t } = useTranslation("common");
   const error = durationError(value);
   return (
     <Field invalid={error !== null}>
       <FieldLabel>{label}</FieldLabel>
-      <Input value={value} onValueChange={onChange} placeholder={placeholder} autoComplete="off" spellCheck={false} />
+      <Input value={value} onValueChange={onChange} placeholder={placeholder ?? t(($) => $.duration.serverDefault)} autoComplete="off" spellCheck={false} />
       {description ? <FieldDescription>{description}</FieldDescription> : null}
       {error ? <FieldError match>{error}</FieldError> : null}
     </Field>

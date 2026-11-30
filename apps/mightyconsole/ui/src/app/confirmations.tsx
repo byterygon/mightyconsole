@@ -17,6 +17,8 @@ import type { Confirmation, Me } from "@/gen/api";
 import * as api from "@/gen/api";
 import type { MightyClient } from "./client";
 import { nameOf } from "./session";
+import { Trans, useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 
 /** Asks the person to answer a challenge: `true` once it is confirmed, `"again"` to send the call for a new one. */
 export type Answer = (approvalId: string) => Promise<boolean | "again">;
@@ -93,10 +95,28 @@ interface Pending {
   resolve(answer: boolean | "again"): void;
 }
 
-/** "nats.kv.delete" → "Delete"; the verb of the title and of the confirm button. */
+/**
+ * "nats.kv.delete" → "Delete": the verb of the title and of the confirm button, in the UI's
+ * language for the destructive verbs the server has; any other is the action's own word.
+ */
 function verbOf(action: string): string {
   const last = action.split(".").pop() ?? action;
-  return last.charAt(0).toUpperCase() + last.slice(1);
+  switch (last) {
+    case "delete":
+      return i18n.t(($) => $.confirm.verb.delete, { ns: "shell" });
+    case "remove":
+      return i18n.t(($) => $.confirm.verb.remove, { ns: "shell" });
+    case "purge":
+      return i18n.t(($) => $.confirm.verb.purge, { ns: "shell" });
+    case "terminate":
+      return i18n.t(($) => $.confirm.verb.terminate, { ns: "shell" });
+    case "reset":
+      return i18n.t(($) => $.confirm.verb.reset, { ns: "shell" });
+    case "rollback":
+      return i18n.t(($) => $.confirm.verb.rollback, { ns: "shell" });
+    default:
+      return last.charAt(0).toUpperCase() + last.slice(1);
+  }
 }
 
 function message(error: unknown): string {
@@ -113,7 +133,6 @@ function paused(error: unknown): boolean {
   return isRpcError(error) && error.code === "ResourceExhausted";
 }
 
-const EXPIRED = "This confirmation expired after 2 minutes. Nothing was deleted. Press Ask again to get a new one.";
 
 /** Seconds, as the dialog counts the challenge down. */
 function secondsLeft(expiresAt: number, now: number): number {
@@ -129,6 +148,7 @@ export interface ConfirmationHostProps {
 
 /** The dialog that answers the server's challenges; mount it once under the services. */
 export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHostProps) {
+  const { t } = useTranslation("shell");
   const [pending, setPending] = useState<Pending | null>(null);
   const [challenge, setChallenge] = useState<Confirmation | null>(null);
   const [typed, setTyped] = useState("");
@@ -219,13 +239,18 @@ export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHo
     } catch (e) {
       setBusy(false);
       if (lapsed(e)) setExpired(true);
-      else setError(paused(e) ? "Too many wrong answers. Confirmations are paused for a minute; nothing was deleted." : message(e));
+      else setError(paused(e) ? i18n.t(($) => $.confirm.paused, { ns: "shell" }) : message(e));
     }
   };
 
-  const verb = challenge ? verbOf(challenge.action) : "Confirm";
-  const target = challenge ? `${challenge.resourceKind} ${challenge.resourceName}` : "";
-  const title = challenge ? `${verb} ${target}${challenge.profileName ? ` on ${challenge.profileName}` : ""}` : "Confirm";
+  const verb = challenge ? verbOf(challenge.action) : t(($) => $.confirm.confirm);
+  // The resource kind is the server's noun ("bucket"), kept as it came.
+  const title = !challenge
+    ? t(($) => $.confirm.confirm)
+    : challenge.profileName
+      ? t(($) => $.confirm.titleOn, { verb, kind: challenge.resourceKind, name: challenge.resourceName, profile: challenge.profileName })
+      : t(($) => $.confirm.title, { verb, kind: challenge.resourceKind, name: challenge.resourceName });
+  const expiredText = t(($) => $.confirm.expiredDetail);
   const reauth = challenge?.reauth === true;
   const left = challenge && expiresAt > 0 && !lapsedNow ? secondsLeft(expiresAt, now) : null;
 
@@ -239,18 +264,20 @@ export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHo
           }}
         >
           <AlertDialogHeader>
-            <AlertDialogTitle>{reauth ? "Confirm it's you" : title}</AlertDialogTitle>
+            <AlertDialogTitle>{reauth ? t(($) => $.confirm.reauthTitle) : title}</AlertDialogTitle>
             <AlertDialogDescription>
               {challenge ? (
                 reauth ? (
-                  `This server asks for a fresh sign-in before anything is deleted. Then press ${verb} again and type the name once more.`
+                  t(($) => $.confirm.reauth, { verb })
+                ) : lapsedNow || left === null ? (
+                  t(($) => $.confirm.cannotUndo)
                 ) : (
-                  <>This cannot be undone. {lapsedNow ? "" : left !== null ? `This confirmation lasts ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} more.` : ""}</>
+                  t(($) => $.confirm.lasts, { left: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })
                 )
               ) : lapsedNow ? (
-                "This confirmation expired."
+                t(($) => $.confirm.expired)
               ) : (
-                "Loading what this destroys…"
+                t(($) => $.confirm.loading)
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -259,12 +286,12 @@ export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHo
               <>
                 <DescriptionList layout="inline" data-testid="confirmation-target">
                   <DescriptionListItem>
-                    <DescriptionListTerm>Tool</DescriptionListTerm>
+                    <DescriptionListTerm>{t(($) => $.confirm.tool)}</DescriptionListTerm>
                     <DescriptionListDetails>{challenge.tool}</DescriptionListDetails>
                   </DescriptionListItem>
                   {challenge.profileName ? (
                     <DescriptionListItem>
-                      <DescriptionListTerm>Profile</DescriptionListTerm>
+                      <DescriptionListTerm>{t(($) => $.confirm.profile)}</DescriptionListTerm>
                       <DescriptionListDetails>
                         <b>{challenge.profileName}</b>
                       </DescriptionListDetails>
@@ -272,13 +299,13 @@ export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHo
                   ) : null}
                   {challenge.context ? (
                     <DescriptionListItem>
-                      <DescriptionListTerm>Context</DescriptionListTerm>
+                      <DescriptionListTerm>{t(($) => $.confirm.context)}</DescriptionListTerm>
                       <DescriptionListDetails>{challenge.context}</DescriptionListDetails>
                     </DescriptionListItem>
                   ) : null}
                   {challenge.namespace ? (
                     <DescriptionListItem>
-                      <DescriptionListTerm>Namespace</DescriptionListTerm>
+                      <DescriptionListTerm>{t(($) => $.confirm.namespace)}</DescriptionListTerm>
                       <DescriptionListDetails>{challenge.namespace}</DescriptionListDetails>
                     </DescriptionListItem>
                   ) : null}
@@ -290,7 +317,7 @@ export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHo
                   </DescriptionListItem>
                   {as ? (
                     <DescriptionListItem>
-                      <DescriptionListTerm>As</DescriptionListTerm>
+                      <DescriptionListTerm>{t(($) => $.confirm.as)}</DescriptionListTerm>
                       <DescriptionListDetails>{as}</DescriptionListDetails>
                     </DescriptionListItem>
                   ) : null}
@@ -298,15 +325,15 @@ export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHo
                 {reauth ? null : (
                   <Field invalid={lapsedNow || error !== null}>
                     <FieldLabel>
-                      Type <Code>{challenge.phrase}</Code> to confirm
+                      <Trans t={t} i18nKey={($) => $.confirm.type} values={{ phrase: challenge.phrase }} components={{ code: <Code /> }} />
                     </FieldLabel>
-                    <Input ref={field} value={typed} onValueChange={setTyped} className="font-mono" autoComplete="off" spellCheck={false} placeholder={challenge.phrase} aria-label="Confirmation" disabled={lapsedNow} />
+                    <Input ref={field} value={typed} onValueChange={setTyped} className="font-mono" autoComplete="off" spellCheck={false} placeholder={challenge.phrase} aria-label={t(($) => $.confirm.field)} disabled={lapsedNow} />
                     {lapsedNow ? (
-                      <FieldError match role="alert">{EXPIRED}</FieldError>
+                      <FieldError match role="alert">{expiredText}</FieldError>
                     ) : error ? (
                       <FieldError match role="alert">{error}</FieldError>
                     ) : (
-                      <FieldDescription>Exactly as shown, capitals included. The server checks it too.</FieldDescription>
+                      <FieldDescription>{t(($) => $.confirm.exactly)}</FieldDescription>
                     )}
                   </Field>
                 )}
@@ -314,24 +341,24 @@ export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHo
             ) : lapsedNow || error ? (
               <Field invalid>
                 <FieldError match role="alert">
-                  {lapsedNow ? EXPIRED : error}
+                  {lapsedNow ? expiredText : error}
                 </FieldError>
               </Field>
             ) : null}
           </AlertDialogBody>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             {lapsedNow ? (
               <AlertDialogAction type="button" autoFocus onClick={() => close("again")}>
-                Ask again
+                {t(($) => $.confirm.askAgain)}
               </AlertDialogAction>
             ) : reauth ? (
               <AlertDialogAction type="button" onClick={() => onSignInAgain?.()} disabled={!onSignInAgain}>
-                Sign in again
+                {t(($) => $.session.signInAgain)}
               </AlertDialogAction>
             ) : (
               <AlertDialogAction type="submit" appearance="danger" disabled={challenge === null || typed !== challenge.phrase} loading={busy}>
-                {challenge ? `${verb} ${challenge.resourceKind}` : "Confirm"}
+                {challenge ? t(($) => $.confirm.button, { verb, kind: challenge.resourceKind }) : t(($) => $.confirm.confirm)}
               </AlertDialogAction>
             )}
           </AlertDialogFooter>

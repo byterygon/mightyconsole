@@ -8,39 +8,40 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { Me } from "@/gen/api";
 import { scopeText, viaText } from "./session";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useTranslation } from "react-i18next";
 
-/** "everywhere", or the entries it holds in. */
+/** "everywhere", "nowhere", or the entries it holds in. */
 function whereText(grant: Me["permissions"][number]): string {
-  if (grant.everywhere) return "everywhere";
-  return grant.scope.length === 0 ? "nowhere" : scopeText(grant.scope);
+  return scopeText(grant.everywhere ? null : grant.scope);
 }
 
 export function MyAccessDialog({ open, onOpenChange, me }: { open: boolean; onOpenChange(open: boolean): void; me: Me }) {
-  const permissions = [...me.permissions].sort((a, b) => a.perm.localeCompare(b.perm));
+  const { t } = useTranslation("shell");
+  // Permission ids: code-point order, the same in every language (DOC-26 §3.5).
+  const permissions = [...me.permissions].sort((a, b) => (a.perm < b.perm ? -1 : a.perm > b.perm ? 1 : 0));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-testid="my-access" className="max-w-panel-md">
         <DialogHeader>
-          <DialogTitle>My access</DialogTitle>
+          <DialogTitle>{t(($) => $.access.myAccess)}</DialogTitle>
           <DialogDescription>
-            What your roles let you do on this server.{" "}
-            <InfoHint label="About your access">An administrator changes them in Users and roles; the server checks every call whatever this page says.</InfoHint>
+            {t(($) => $.myAccess.lead)} <InfoHint label={t(($) => $.myAccess.hintLabel)}>{t(($) => $.myAccess.hint)}</InfoHint>
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-lg">
           <section aria-labelledby="my-access-roles" className="flex flex-col gap-stack-sm">
             <h3 id="my-access-roles" className="text-body-1-strong">
-              Roles
+              {t(($) => $.myAccess.roles)}
             </h3>
             {me.roles.length === 0 ? (
-              <p className="text-body-1 text-fg-muted">None of your groups gives you a role yet.</p>
+              <p className="text-body-1 text-fg-muted">{t(($) => $.myAccess.noRole)}</p>
             ) : (
-              <Table aria-label="Your roles">
+              <Table aria-label={t(($) => $.myAccess.rolesTable)}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Role</TableHead>
-                    <TableHead>Where</TableHead>
-                    <TableHead>How you have it</TableHead>
+                    <TableHead>{t(($) => $.myAccess.role)}</TableHead>
+                    <TableHead>{t(($) => $.myAccess.where)}</TableHead>
+                    <TableHead>{t(($) => $.myAccess.how)}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -59,14 +60,14 @@ export function MyAccessDialog({ open, onOpenChange, me }: { open: boolean; onOp
           </section>
           <section aria-labelledby="my-access-perms" className="flex flex-col gap-stack-sm">
             <h3 id="my-access-perms" className="text-body-1-strong">
-              Permissions
+              {t(($) => $.myAccess.permissions)}
             </h3>
-            <p className="text-caption-1 text-fg-muted">On your own personal profiles you hold every permission of the tool.</p>
-            <Table aria-label="Your permissions">
+            <p className="text-caption-1 text-fg-muted">{t(($) => $.myAccess.personal)}</p>
+            <Table aria-label={t(($) => $.myAccess.permissionsTable)}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Permission</TableHead>
-                  <TableHead>Where</TableHead>
+                  <TableHead>{t(($) => $.myAccess.permission)}</TableHead>
+                  <TableHead>{t(($) => $.myAccess.where)}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -81,7 +82,9 @@ export function MyAccessDialog({ open, onOpenChange, me }: { open: boolean; onOp
           </section>
         </DialogBody>
         <DialogFooter>
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Close</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>
+            {t(($) => $.action.close, { ns: "common" })}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -10,6 +10,7 @@ import * as api from "@/gen/api";
 import type { AppInfo } from "@/gen/api";
 import { ACTIONS, LOCAL_KEYS, displayKeys } from "../shortcuts";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useTranslation } from "react-i18next";
 
 export interface AboutDialogProps {
   open: boolean;
@@ -95,22 +96,22 @@ function Keys({ binding }: { binding: string }) {
 }
 
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { t } = useTranslation("shell");
   return (
     <Dialog open={open} onOpenChange={onOpenChange} size="lg">
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Keyboard shortcuts</DialogTitle>
+          <DialogTitle>{t(($) => $.action.shortcuts)}</DialogTitle>
           <DialogDescription>
-            Every action is also in the command palette.{" "}
-            <InfoHint label="About browser keys">Keys the browser owns use Alt+Shift instead.</InfoHint>
+            {t(($) => $.shortcuts.lead)} <InfoHint label={t(($) => $.shortcuts.hintLabel)}>{t(($) => $.shortcuts.hint)}</InfoHint>
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
-          <Table aria-label="Shortcuts">
+          <Table aria-label={t(($) => $.shortcuts.table)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Action</TableHead>
-                <TableHead>Keys</TableHead>
+                <TableHead>{t(($) => $.shortcuts.action)}</TableHead>
+                <TableHead>{t(($) => $.shortcuts.keys)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -127,7 +128,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
                 </TableRow>
               ))}
               {LOCAL_KEYS.map((e) => (
-                <TableRow key={e.label}>
+                <TableRow key={e.id}>
                   <TableCell wrap>{e.label}</TableCell>
                   <TableCell>
                     <span className="flex flex-wrap gap-inline-sm">
@@ -142,7 +143,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
           </Table>
         </DialogBody>
         <DialogFooter>
-          <DialogClose render={<Button appearance="primary" />}>Close</DialogClose>
+          <DialogClose render={<Button appearance="primary" />}>{t(($) => $.action.close, { ns: "common" })}</DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>

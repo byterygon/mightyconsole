@@ -13,6 +13,8 @@ import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { ChevronDown, ChevronLeft, ChevronRight, Info, LockClosed, Pin } from "@/lib/icons";
 import { TOOL_CATEGORIES, orderedTools, toolCategory, toolIcon } from "@/tools/registry";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
 import { type Refusal, becauseText, headline } from "../access";
 import type { ToolCategory, ToolModule } from "@/tools/types";
 
@@ -100,13 +102,14 @@ export function ToolNav(props: ToolNavProps) {
     items[next]!.focus();
   };
 
+  const { t: ts } = useTranslation("shell");
   const item = (t: ToolModule, isPinned: boolean) => {
     const s = stateOf(t);
     const active = t.id === selected;
     const binding = bindingAt(indexOf(t.id));
     const locked = lockedBy?.(t) ?? null;
-    const stateText = locked ? "locked" : s.failed ? "a connection failed" : s.connected > 0 ? `${s.connected} connected` : "not connected";
-    const why = locked ? `${headline(locked)}. ${becauseText(locked)}` : null;
+    const stateText = locked ? ts(($) => $.nav.locked) : s.failed ? ts(($) => $.nav.failed) : s.connected > 0 ? ts(($) => $.nav.connected, { connected: s.connected }) : ts(($) => $.nav.notConnected);
+    const why = locked ? ts(($) => $.nav.why, { headline: headline(locked), because: becauseText(locked) }) : null;
     const button = (
       <button
         key={t.id}
@@ -125,7 +128,7 @@ export function ToolNav(props: ToolNavProps) {
       >
         <span className="relative inline-flex">
           <Icon icon={toolIcon(t)} size="lg" filled={active} {...(locked ? { className: "opacity-50" } : {})} />
-          {collapsed && locked ? <Icon icon={LockClosed} size="xs" label="Locked" className="absolute -inset-e-inline-xs -bottom-inline-xs text-fg-muted" /> : null}
+          {collapsed && locked ? <Icon icon={LockClosed} size="xs" label={ts(($) => $.nav.lockedIcon)} className="absolute -inset-e-inline-xs -bottom-inline-xs text-fg-muted" /> : null}
           {collapsed && !locked && (s.connected > 0 || s.failed) ? (
             <span role="img" aria-label={stateText} className={cn("absolute -inset-e-inline-xs -top-inline-xs size-icon-xs rounded-full border-2 border-canvas", s.failed ? "bg-danger" : "bg-success")} />
           ) : null}
@@ -134,12 +137,12 @@ export function ToolNav(props: ToolNavProps) {
           <>
             <span className={cn("min-w-0 flex-1 truncate", locked && "text-fg-muted")}>{t.label}</span>
             <span className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
-              {locked ? <Icon icon={LockClosed} size="sm" label="Locked" /> : null}
-              {!locked && s.failed ? <span role="img" aria-label="a connection failed" className="size-icon-xs rounded-full bg-danger" /> : null}
+              {locked ? <Icon icon={LockClosed} size="sm" label={ts(($) => $.nav.lockedIcon)} /> : null}
+              {!locked && s.failed ? <span role="img" aria-label={ts(($) => $.nav.failed)} className="size-icon-xs rounded-full bg-danger" /> : null}
               {!locked && s.connected > 0 ? (
                 <>
                   <span aria-hidden="true" className="size-icon-xs rounded-full bg-success" />
-                  <span aria-label={`${s.connected} connected`}>{s.connected}</span>
+                  <span aria-label={ts(($) => $.nav.connected, { connected: s.connected })}>{s.connected}</span>
                 </>
               ) : null}
             </span>
@@ -155,7 +158,7 @@ export function ToolNav(props: ToolNavProps) {
           <Tooltip>
             <TooltipTrigger render={trigger} />
             <TooltipContent side="right">
-              {locked ? why : `${t.label} · ${stateText}`}
+              {locked ? why : ts(($) => $.nav.tooltip, { tool: t.label, state: stateText })}
               {!locked && binding ? <Kbd className="ms-inline-sm">{binding}</Kbd> : null}
             </TooltipContent>
           </Tooltip>
@@ -164,7 +167,7 @@ export function ToolNav(props: ToolNavProps) {
         )}
         <ContextMenuContent>
           <ContextMenuItem onClick={() => onTogglePin(t.id)}>
-            <Icon icon={Pin} /> {isPinned ? "Unpin" : "Pin to the top"}
+            <Icon icon={Pin} /> {isPinned ? ts(($) => $.nav.unpin) : ts(($) => $.nav.pin)}
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
@@ -216,7 +219,7 @@ export function ToolNav(props: ToolNavProps) {
 
   return (
     <nav
-      aria-label="Tools"
+      aria-label={ts(($) => $.nav.label)}
       data-pane="rail"
       data-collapsed={collapsed ? "" : undefined}
       data-overlay={overlay ? "" : undefined}
@@ -226,20 +229,37 @@ export function ToolNav(props: ToolNavProps) {
         overlay && "absolute inset-y-0 inset-s-0 z-[var(--by-z-overlay)] rounded-e-lg border-e border-border-subtle bg-surface pt-inset-xs shadow-flyout",
       )}
     >
-      {!collapsed && tools.length >= FIND_FROM ? <SearchInput id={findId} aria-label="Find a tool" placeholder="Find a tool" value={query} onValueChange={setQuery} className="mb-stack-xs" /> : null}
+      {!collapsed && tools.length >= FIND_FROM ? <SearchInput id={findId} aria-label={ts(($) => $.action.findTool)} placeholder={ts(($) => $.action.findTool)} value={query} onValueChange={setQuery} className="mb-stack-xs" /> : null}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" onKeyDown={onKeyDown}>
         {finding ? (
-          matches.length > 0 ? matches.map((t) => item(t, pinned.includes(t.id))) : <p className="px-inline-md text-caption-1 text-fg-muted">No tool matches.</p>
+          matches.length > 0 ? matches.map((t) => item(t, pinned.includes(t.id))) : <p className="px-inline-md text-caption-1 text-fg-muted">{ts(($) => $.nav.noMatch)}</p>
         ) : (
           <>
-            {section("pinned", "Pinned", pins)}
-            {TOOL_CATEGORIES.map((c) => section(c, c, rest.filter((t) => toolCategory(t) === c), c))}
+            {section("pinned", ts(($) => $.nav.pinned), pins)}
+            {TOOL_CATEGORIES.map((c) => section(c, categoryLabel(ts, c), rest.filter((t) => toolCategory(t) === c), c))}
           </>
         )}
       </div>
       <span aria-hidden="true" className={cn("my-stack-sm h-px shrink-0 bg-border-subtle", collapsed ? "mx-auto w-icon-lg" : "mx-inline-md")} />
-      {footerButton(collapsed ? "Expand the tool list" : "Collapse the tool list", collapsed ? ChevronRight : ChevronLeft, onToggleCollapsed, { "aria-expanded": !collapsed })}
-      {footerButton("About Mightyconsole", Info, onAbout)}
+      {footerButton(collapsed ? ts(($) => $.nav.expand) : ts(($) => $.nav.collapse), collapsed ? ChevronRight : ChevronLeft, onToggleCollapsed, { "aria-expanded": !collapsed })}
+      {footerButton(ts(($) => $.action.about), Info, onAbout)}
     </nav>
   );
+}
+
+/**
+ * A category's name. The categories are ids (persisted in the layout as they are), named here in
+ * the UI's language (DOC-26 §3.7).
+ */
+export function categoryLabel(t: TFunction<"shell">, category: ToolCategory): string {
+  switch (category) {
+    case "Messaging":
+      return t(($) => $.nav.category.messaging);
+    case "Infrastructure":
+      return t(($) => $.nav.category.infrastructure);
+    case "Workflows and agents":
+      return t(($) => $.nav.category.workflows);
+    case "Other":
+      return t(($) => $.nav.category.other);
+  }
 }

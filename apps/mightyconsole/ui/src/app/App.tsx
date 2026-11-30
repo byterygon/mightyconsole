@@ -53,7 +53,9 @@ import { applyAppearance, followSystemScheme } from "./presets";
 import { ExpiryBar, SessionEndedDialog, useExpiry, useSession, useSignInAgain } from "./session-ui";
 import { IDP_META } from "./sign-in";
 import { mainRole, nameOf, signOut } from "./session";
-import { ACTIONS, type ActionId, actionFor, bindingOf, inTextControl } from "./shortcuts";
+import { ACTIONS, type ActionId, actionFor, actionLabel, bindingOf, inTextControl } from "./shortcuts";
+import { i18n } from "@/i18n/i18n";
+import type { TFunction } from "i18next";
 import { ToolNav, type ToolState, navOrder } from "./nav/ToolNav";
 import { type Notice, NoticeContext } from "./page";
 import { ConnectionList, parseNode, profileNodeId } from "./sidebar/ConnectionList";
@@ -62,6 +64,9 @@ import { MissingProfilePage } from "./missing-profile";
 import { type NavCrumb, NavRow, type NavRowProps, type SiblingMenu, wantsNewTab } from "./nav-row";
 import { type EntryState, type RouteCrumb, type RouterConfig, createAppRouter, crumbsOf, placeHref, segment, targetOf, targetOfHref, withParams } from "./router";
 import { DisconnectedState, ErrorState, useLiveText } from "./states";
+import { connStatusText } from "./conn-status";
+import { Trans, useTranslation } from "react-i18next";
+import { PRODUCT } from "./auth-shell";
 import { type ConnState, type MissingLink, type State, tabIdOf, useStore } from "./store";
 import { Supervisor } from "./supervisor";
 import { canGo, initialHistory } from "./tab-history";
@@ -267,6 +272,7 @@ const DISCONNECTED: ConnState = { status: "disconnected", connId: null };
 
 function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerConfig: RouterConfig }) {
   const liveText = useLiveText();
+  const { t: ts } = useTranslation("shell");
   const router = useRouter();
   const services = useServices();
   const { client, storage } = services;
@@ -284,6 +290,13 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   const navOverlay = !navCollapsed && width < NAV_OVERLAY_BELOW;
   const profiles = state.profiles ?? [];
   const profileById = (id: string) => stateRef.current.profiles?.find((p) => p.id === id);
+  // A tab's title at render (DOC-26 §3.2): its kind's, in the UI's language, when the kind gives
+  // one; else the title the tab was stored with.
+  const titleOf = (tab: TabRecord): string => {
+    const kind = toolById(tools, tab.tool)?.tabKinds[tab.kind];
+    const profile = profileById(tab.profileId);
+    return kind?.renderTitle && profile ? kind.renderTitle(tab.params, profile.name) : tab.title;
+  };
   const connOf = (id: string): ConnState => stateRef.current.conns[id] ?? DISCONNECTED;
   const activeTab = state.tabs.find((t) => t.id === state.activeTab) ?? null;
   const activeProfile = activeTab ? profiles.find((p) => p.id === activeTab.profileId) : state.selectedNode ? profiles.find((p) => p.id === parseNode(state.selectedNode!)?.profileId) : undefined;
@@ -328,7 +341,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       return records;
     } catch (e) {
       const d = note(e);
-      toast.add({ title: "Could not read the profiles", description: d.title, type: "danger", timeout: 0 });
+      toast.add({ title: i18n.t(($) => $.toast.profilesUnreadable, { ns: "shell" }), description: d.title, type: "danger", timeout: 0 });
       dispatch({ type: "profiles", profiles: [] });
       return null;
     }
@@ -350,8 +363,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     // A store opened in memory on purpose (tests) has no reason and no warning.
     if (storage.kind === "memory" && storage.fallbackReason !== null) {
       toast.add({
-        title: "Profiles are not saved in this browser",
-        description: `IndexedDB is unavailable (${storage.fallbackReason ?? "unknown reason"}): profiles, tabs and settings last until this page closes. Export what you add.`,
+        title: i18n.t(($) => $.toast.noStorage, { ns: "shell" }),
+        description: i18n.t(($) => $.toast.noStorageDetail, { ns: "shell", reason: storage.fallbackReason ?? i18n.t(($) => $.toast.unknownReason, { ns: "shell" }) }),
         type: "warning",
         timeout: 0,
         priority: "high",
@@ -466,7 +479,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     switch (event.status) {
       case "closed":
         dispatch({ type: "conn", profileId, conn: { status: "disconnected", connId: null, ...(event.message ? { message: event.message } : {}) } });
-        if (event.message) toast.add({ title: `${profileById(profileId)?.name ?? "A connection"} was closed`, description: event.message, type: "info" });
+        if (event.message) toast.add({ title: i18n.t(($) => $.toast.closed, { ns: "shell", name: profileById(profileId)?.name ?? i18n.t(($) => $.toast.aConnection, { ns: "shell" }) }), description: event.message, type: "info" });
         break;
       case "reconnecting":
         dispatch({ type: "conn", profileId, conn: { ...conn, status: "reconnecting", ...(event.message ? { message: event.message } : {}) } });
@@ -475,7 +488,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         dispatch({ type: "conn", profileId, conn: { ...conn, status: "connected" } });
         break;
       case "failed":
-        dispatch({ type: "conn", profileId, conn: { status: "failed", connId: null, error: { title: event.message ?? "The connection failed" } } });
+        dispatch({ type: "conn", profileId, conn: { status: "failed", connId: null, error: { title: event.message ?? i18n.t(($) => $.toast.connectionFailed, { ns: "shell" }) } } });
         break;
       case "connecting":
         break;
@@ -874,9 +887,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     session.me && !holdsAnywhere(session.me, "profiles.personal") && !holdsAnywhere(session.me, "profiles.manage")
       ? refusalBefore(session.me, "profiles.personal", what)
       : null;
-  const addRefusal = createRefusal("Adding a connection");
-  const importRefusal = createRefusal("Importing profiles");
-  const duplicateRefusal = createRefusal("Duplicating a profile");
+  const addRefusal = createRefusal(ts(($) => $.access.what.add));
+  const importRefusal = createRefusal(ts(($) => $.access.what.import));
+  const duplicateRefusal = createRefusal(ts(($) => $.access.what.duplicate));
 
   const perform = (id: ActionId) => {
     const handlers = state.activeTab ? tabActions.current.get(state.activeTab)?.() : undefined;
@@ -985,6 +998,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   // Global shortcuts (spec §3.4). Text controls keep Mod+F; Mod+Enter goes to the tab.
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
+      // A key pressed while an input method composes a word (Vietnamese Telex or VNI) belongs to
+      // the composition: Mod+Enter must not fire in the middle of a word (DOC-26 §3.9).
+      if (event.isComposing || event.keyCode === 229) return;
       const action = actionFor(event);
       if (!action) return;
       if (state.dialog.kind !== "none" || state.paletteOpen) return;
@@ -1034,11 +1050,11 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       };
       walk(t.sidebarTree({ profile: p, connId: conn.connId }));
     }
-    for (const tab of state.tabs) goTo.push({ id: `tab:${tab.id}`, label: `Tab: ${tab.title}`, onSelect: () => dispatch({ type: "activateTab", id: tab.id }) });
+    for (const tab of state.tabs) goTo.push({ id: `tab:${tab.id}`, label: ts(($) => $.palette.tab, { title: titleOf(tab) }), onSelect: () => dispatch({ type: "activateTab", id: tab.id }) });
     for (const a of ACTIONS) {
       if (a.id === "palette") continue;
       const toolIndex = a.id.startsWith("tool") ? Number(a.id.slice(4)) - 1 : -1;
-      const label = toolIndex >= 0 ? (nav[toolIndex] ? `Switch to ${nav[toolIndex]!.label}` : `${a.label} (no tool)`) : a.label;
+      const label = toolIndex >= 0 ? (nav[toolIndex] ? ts(($) => $.palette.switchTo, { tool: nav[toolIndex]!.label }) : ts(($) => $.palette.noTool, { action: a.label })) : a.label;
       const item: Item = {
         id: a.id,
         label,
@@ -1046,42 +1062,42 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         ...(a.keywords ? { keywords: a.keywords } : {}),
         disabled:
           (toolIndex >= 0 && !nav[toolIndex]) ||
-          ((a.group === "Live views" || a.id === "primary" || a.id === "closeTab") && !state.activeTab) ||
+          ((a.group === "live" || a.id === "primary" || a.id === "closeTab") && !state.activeTab) ||
           ((a.id === "back" || a.id === "forward") && !(activeTab && canGo(activeTab, a.id === "back" ? -1 : 1))) ||
           (a.id === "parent" && !(activeTab && navOf(activeTab, profileById(activeTab.profileId))?.crumbs.slice(0, -1).some((c) => c.open))) ||
           (a.id === "addConnection" && addRefusal !== null) ||
           (a.id === "importProfiles" && importRefusal !== null),
         onSelect: () => perform(a.id),
       };
-      if (a.group === "App") app.push(item);
-      else if (a.group === "Connections") connections.push(item);
+      if (a.group === "app") app.push(item);
+      else if (a.group === "connections") connections.push(item);
       else actions.push(item);
     }
     for (const p of profiles) {
       const t = toolById(tools, p.tool);
       if (!t) continue;
       const conn = state.conns[p.id] ?? DISCONNECTED;
-      if (conn.status === "connected" || conn.status === "connecting") connections.push({ id: `disconnect:${p.id}`, label: `Disconnect ${t.label}: ${p.name}`, onSelect: () => disconnectProfile(p.id) });
-      else connections.push({ id: `connect:${p.id}`, label: `Connect ${t.label}: ${p.name}`, keywords: [t.id], onSelect: () => void connectProfile(p.id) });
+      if (conn.status === "connected" || conn.status === "connecting") connections.push({ id: `disconnect:${p.id}`, label: ts(($) => $.palette.disconnect, { tool: t.label, profile: p.name }), onSelect: () => disconnectProfile(p.id) });
+      else connections.push({ id: `connect:${p.id}`, label: ts(($) => $.palette.connect, { tool: t.label, profile: p.name }), keywords: [t.id], onSelect: () => void connectProfile(p.id) });
       if (conn.status === "connected" && conn.connId) {
-        for (const ta of t.actions) actions.push({ id: `action:${p.id}:${ta.id}`, label: `${ta.label} (${p.name})`, ...(ta.keywords ? { keywords: ta.keywords } : {}), onSelect: () => void ta.run({ client, profile: p, connId: conn.connId!, openTab: (open) => openResource(p.id, { id: "", label: open.title, open }) }) });
+        for (const ta of t.actions) actions.push({ id: `action:${p.id}:${ta.id}`, label: ts(($) => $.palette.actionOn, { action: ta.label, profile: p.name }), ...(ta.keywords ? { keywords: ta.keywords } : {}), onSelect: () => void ta.run({ client, profile: p, connId: conn.connId!, openTab: (open) => openResource(p.id, { id: "", label: open.title, open }) }) });
       }
     }
-    for (const t of tools) connections.push({ id: `add:${t.id}`, label: `Add ${t.label} connection`, disabled: addRefusal !== null, onSelect: () => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.id } }) });
+    for (const t of tools) connections.push({ id: `add:${t.id}`, label: ts(($) => $.palette.add, { tool: t.label }), disabled: addRefusal !== null, onSelect: () => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.id } }) });
     if (signedIn) {
-      if (session.me && holdsAnywhere(session.me, "admin.users.read")) app.push({ id: "account:admin", label: "Users and roles", keywords: ["administration", "people", "roles", "groups"], onSelect: () => setAdminOpen(true) });
-      if (session.me && holdsAnywhere(session.me, "audit.read")) app.push({ id: "account:audit", label: "Audit log", keywords: ["audit", "who did what", "history", "security"], onSelect: () => setAuditOpen(true) });
-      app.push({ id: "account:sessions", label: "Sessions", keywords: ["account", "sign out"], onSelect: () => setSessionsOpen(true) });
-      app.push({ id: "account:signout", label: "Sign out", keywords: ["account", "log out"], onSelect: () => void signOut(routerConfig.basePath) });
+      if (session.me && holdsAnywhere(session.me, "admin.users.read")) app.push({ id: "account:admin", label: ts(($) => $.palette.admin), keywords: ["administration", "people", "roles", "groups"], onSelect: () => setAdminOpen(true) });
+      if (session.me && holdsAnywhere(session.me, "audit.read")) app.push({ id: "account:audit", label: ts(($) => $.palette.audit), keywords: ["audit", "who did what", "history", "security"], onSelect: () => setAuditOpen(true) });
+      app.push({ id: "account:sessions", label: ts(($) => $.palette.sessions), keywords: ["account", "sign out"], onSelect: () => setSessionsOpen(true) });
+      app.push({ id: "account:signout", label: ts(($) => $.palette.signOut), keywords: ["account", "log out"], onSelect: () => void signOut(routerConfig.basePath) });
     }
     return [
-      { label: "Go to", items: goTo },
-      { label: "Actions", items: actions },
-      { label: "Connections", items: connections },
-      { label: "App", items: app },
+      { label: ts(($) => $.palette.group.goTo), items: goTo },
+      { label: ts(($) => $.palette.group.actions), items: actions },
+      { label: ts(($) => $.palette.group.connections), items: connections },
+      { label: ts(($) => $.palette.group.app), items: app },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tools, nav, profiles, state.conns, state.tabs, state.activeTab, client, navCollapsed, width, signedIn, addRefusal !== null, importRefusal !== null]);
+  }, [tools, nav, profiles, state.conns, state.tabs, state.activeTab, client, navCollapsed, width, signedIn, addRefusal !== null, importRefusal !== null, ts]);
 
   // --- Dialog helpers ---------------------------------------------------------------------------
 
@@ -1114,7 +1130,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     closeDialog();
-    toast.add({ title: `Exported ${ids.size} profile${ids.size === 1 ? "" : "s"}`, description: includeSecrets ? "The file holds secrets in plain text." : "Secrets were left out.", type: "success" });
+    toast.add({ title: ts(($) => $.toast.exported, { count: ids.size }), description: includeSecrets ? ts(($) => $.toast.exportedSecrets) : ts(($) => $.toast.exportedNoSecrets), type: "success" });
   };
 
   const doImport = async (plan: ImportPlan) => {
@@ -1157,7 +1173,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     }
     await reloadProfiles();
     closeDialog();
-    toast.add({ title: `Imported ${writes.length} profile${writes.length === 1 ? "" : "s"}`, type: "success" });
+    toast.add({ title: ts(($) => $.toast.imported, { count: writes.length }), type: "success" });
   };
 
   /** The backup before a move: the browser's records with their secrets, in plain text. */
@@ -1209,9 +1225,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     const link = absoluteLink(href);
     try {
       await navigator.clipboard.writeText(link);
-      notify({ title: "Copied link", description: link.length > 64 ? `${link.slice(0, 61)}…` : link, type: "success" });
+      notify({ title: ts(($) => $.toast.copiedLink), description: link.length > 64 ? `${link.slice(0, 61)}…` : link, type: "success" });
     } catch {
-      notify({ title: "Could not copy the link", description: "The browser refused the clipboard. Select the link text instead.", type: "warning" });
+      notify({ title: ts(($) => $.toast.copyLinkFailed), description: ts(($) => $.toast.copyLinkFailedDetail), type: "warning" });
     }
   };
   const missingLink = state.missingLink;
@@ -1253,7 +1269,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
 
   // Why the person cannot use a tool: none of their roles holds its read permission anywhere (and they keep no personal profiles).
   const lockedBy = (t: ToolModule): Refusal | null =>
-    session.me && !toolOpen(session.me, t.id) ? refusalBefore(session.me, toolPerm(t.id), `Using ${t.label}`, { profile: `a ${t.label} profile` }) : null;
+    session.me && !toolOpen(session.me, t.id) ? refusalBefore(session.me, toolPerm(t.id), ts(($) => $.access.using, { tool: t.label }), { profile: ts(($) => $.access.aToolProfile, { tool: t.label }) }) : null;
   const toolRefusal = lockedBy(tool);
   const access: AccessValue = {
     me: session.me,
@@ -1286,25 +1302,23 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         ) : null}
         {browserProfiles.length > 0 && !moveBarHidden && dialog.kind !== "moveProfiles" ? (
           <Alert layout="banner" intent="info" data-testid="move-bar">
-            <AlertTitle>
-              {browserProfiles.length === 1 ? "1 connection profile is" : `${browserProfiles.length} connection profiles are`} still saved only in this browser, with {browserProfiles.length === 1 ? "its" : "their"} secrets in plain text.
-            </AlertTitle>
-            <AlertDescription>Move {browserProfiles.length === 1 ? "it" : "them"} to the server: the secrets get encrypted there. Until then {browserProfiles.length === 1 ? "it is" : "they are"} not listed.</AlertDescription>
+            <AlertTitle>{ts(($) => $.moveBar.title, { count: browserProfiles.length })}</AlertTitle>
+            <AlertDescription>{ts(($) => $.moveBar.detail, { count: browserProfiles.length })}</AlertDescription>
             <AlertActions>
               <Button appearance="secondary" size="small" onClick={() => dispatch({ type: "dialog", dialog: { kind: "moveProfiles" } })}>
-                Move my profiles…
+                {ts(($) => $.moveBar.move)}
               </Button>
               <Button size="small" appearance="subtle" onClick={() => setMoveBarHidden(true)}>
-                Later
+                {ts(($) => $.moveBar.later)}
               </Button>
             </AlertActions>
           </Alert>
         ) : null}
-        <header className="flex shrink-0 items-center gap-inline-md py-inset-xs ps-inset-xs pe-inset-sm" aria-label="Title area">
-          <SidebarTrigger />
+        <header className="flex shrink-0 items-center gap-inline-md py-inset-xs ps-inset-xs pe-inset-sm" aria-label={ts(($) => $.titleArea)}>
+          <SidebarTrigger aria-label={actionLabel("toggleSidebar")} />
           <span className="flex shrink-0 items-center gap-inline-md pe-inline-lg text-body-1-strong">
             <Icon icon={Server} filled size="lg" tone="accent" />
-            Mightyconsole
+            {PRODUCT}
           </span>
           {state.tabs.length > 0 || missingLink ? (
             <TabStrip
@@ -1315,6 +1329,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
               live={state.live}
               conns={state.conns}
               profileName={(id) => profileById(id)?.name ?? id}
+              titleOf={titleOf}
               missingLink={missingLink}
               linkTab={LINK_TAB}
               onCloseLink={() => dispatch({ type: "missingLink", link: null })}
@@ -1336,20 +1351,20 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
           <span className="flex-1" />
           <Button appearance="secondary" className="w-panel-xs justify-start font-normal text-fg-muted" aria-haspopup="dialog" onClick={() => dispatch({ type: "palette", open: true })}>
             <Icon icon={Search} />
-            <span className="flex-1 text-start">Search commands</span>
+            <span className="flex-1 text-start">{ts(($) => $.searchCommands)}</span>
             <Kbd>{bindingOf("palette")}</Kbd>
           </Button>
           <Tooltip>
-            <TooltipTrigger render={<IconButton aria-label="Settings" onClick={() => perform("settings")} />}>
+            <TooltipTrigger render={<IconButton aria-label={actionLabel("settings")} onClick={() => perform("settings")} />}>
               <Icon icon={SettingsIcon} />
             </TooltipTrigger>
-            <TooltipContent>Settings ({bindingOf("settings")})</TooltipContent>
+            <TooltipContent>{ts(($) => $.withKey, { action: actionLabel("settings"), key: bindingOf("settings") })}</TooltipContent>
           </Tooltip>
           <Tooltip>
-            <TooltipTrigger render={<IconButton aria-label="Keyboard shortcuts" onClick={() => perform("shortcuts")} />}>
+            <TooltipTrigger render={<IconButton aria-label={actionLabel("shortcuts")} onClick={() => perform("shortcuts")} />}>
               <Icon icon={QuestionCircle} />
             </TooltipTrigger>
-            <TooltipContent>Keyboard shortcuts ({bindingOf("shortcuts")})</TooltipContent>
+            <TooltipContent>{ts(($) => $.withKey, { action: actionLabel("shortcuts"), key: bindingOf("shortcuts") })}</TooltipContent>
           </Tooltip>
           {session.me ? (
             <AccountMenu me={session.me} idpName={idpName} startedMs={session.startedMs} settingsBinding={bindingOf("settings")} onSessions={() => setSessionsOpen(true)} onMyAccess={() => setMyAccessOpen(true)} {...(holdsAnywhere(session.me, "admin.users.read") ? { onAdmin: () => setAdminOpen(true) } : {})} {...(holdsAnywhere(session.me, "audit.read") ? { onAudit: () => setAuditOpen(true) } : {})} onSettings={() => perform("settings")} onSignOut={() => void signOut(routerConfig.basePath)} />
@@ -1376,22 +1391,22 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
             lockedBy={lockedBy}
           />
           {navOverlay ? <div aria-hidden="true" className="absolute inset-0 z-[var(--by-z-sticky)] bg-scrim" onClick={() => dispatch({ type: "layout", layout: { navCollapsed: null } })} /> : null}
-          <Resizable orientation="horizontal" sizes={state.layout.sidebarOpen ? state.layout.shellSizes : [0, 100]} onSizesChange={(sizes) => state.layout.sidebarOpen && dispatch({ type: "layout", layout: { shellSizes: sizes } })} className="min-h-0 flex-1 ps-gap-sm pe-gap-sm" aria-label="Sidebar and workspace">
+          <Resizable orientation="horizontal" sizes={state.layout.sidebarOpen ? state.layout.shellSizes : [0, 100]} onSizesChange={(sizes) => state.layout.sidebarOpen && dispatch({ type: "layout", layout: { shellSizes: sizes } })} className="min-h-0 flex-1 ps-gap-sm pe-gap-sm" aria-label={ts(($) => $.sidebarAndWorkspace)}>
             <ResizablePanel minSize={state.layout.sidebarOpen ? 12 : 0} maxSize={state.layout.sidebarOpen ? 50 : 0}>
-              <Sidebar aria-label={`${tool.label} connections`} collapsible="offcanvas" className="h-full w-full rounded-lg border shadow-layer" data-pane="sidebar">
+              <Sidebar aria-label={ts(($) => $.sidebar.label, { tool: tool.label })} collapsible="offcanvas" className="h-full w-full rounded-lg border shadow-layer" data-pane="sidebar">
                 <SidebarHeader className="flex-row items-start justify-between gap-inline-md pt-inset-md pb-stack-sm ps-inset-md pe-inset-sm">
                   <span className="flex min-w-0 flex-col gap-stack-xs">
                     <span className="text-subtitle-2">{tool.label}</span>
                     <span className="text-caption-1 text-fg-muted" data-testid="connections-summary">
                       {(() => {
                         const n = profiles.filter((p) => p.tool === tool.id).length;
-                        return n === 0 ? "No connections" : `${n} connection${n === 1 ? "" : "s"} · ${toolState(tool).connected} connected`;
+                        return n === 0 ? ts(($) => $.sidebar.none) : ts(($) => $.sidebar.count, { count: n, connected: toolState(tool).connected });
                       })()}
                     </span>
                     {focusedTab && focusedTab.tool !== tool.id ? (
                       // A tool picked by hand (DOC-21 §3.2.1): the tree goes back to the tab's tool on the next tab focus.
                       <span className="text-caption-1 text-fg-muted" data-testid="tree-by-hand">
-                        The tree returns to {toolById(tools, focusedTab.tool)?.label ?? focusedTab.tool} when you focus a tab.
+                        {ts(($) => $.sidebar.byHand, { tool: toolById(tools, focusedTab.tool)?.label ?? focusedTab.tool })}
                       </span>
                     ) : null}
                   </span>
@@ -1399,32 +1414,32 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                     {importRefusal ? (
                       // No profile may be created (TSK-173): the button stays, off, and says why.
                       <Gated refusal={importRefusal}>
-                        <IconButton aria-label="Import profiles">
+                        <IconButton aria-label={actionLabel("importProfiles")}>
                           <Icon icon={ArrowImport} />
                         </IconButton>
                       </Gated>
                     ) : (
                       <Tooltip>
-                        <TooltipTrigger render={<IconButton aria-label="Import profiles" onClick={() => perform("importProfiles")} />}>
+                        <TooltipTrigger render={<IconButton aria-label={actionLabel("importProfiles")} onClick={() => perform("importProfiles")} />}>
                           <Icon icon={ArrowImport} />
                         </TooltipTrigger>
-                        <TooltipContent>Import profiles</TooltipContent>
+                        <TooltipContent>{actionLabel("importProfiles")}</TooltipContent>
                       </Tooltip>
                     )}
                     {toolRefusal || addRefusal ? (
                       // A locked tool (TSK-172), or no profile may be created (TSK-173): the button
                       // stays, off, and says why.
                       <Gated refusal={toolRefusal ?? addRefusal}>
-                        <IconButton aria-label="Add connection">
+                        <IconButton aria-label={actionLabel("addConnection")}>
                           <Icon icon={Add} />
                         </IconButton>
                       </Gated>
                     ) : (
                       <Tooltip>
-                        <TooltipTrigger render={<IconButton aria-label="Add connection" onClick={() => perform("addConnection")} />}>
+                        <TooltipTrigger render={<IconButton aria-label={actionLabel("addConnection")} onClick={() => perform("addConnection")} />}>
                           <Icon icon={Add} />
                         </TooltipTrigger>
-                        <TooltipContent>Add connection ({bindingOf("addConnection")})</TooltipContent>
+                        <TooltipContent>{ts(($) => $.withKey, { action: actionLabel("addConnection"), key: bindingOf("addConnection") })}</TooltipContent>
                       </Tooltip>
                     )}
                   </span>
@@ -1433,7 +1448,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                   {toolRefusal ? (
                     // The workspace beside it shows the whole refusal (TSK-172).
                     <p className="m-0 p-inset-md text-caption-1 text-fg-muted" data-testid="tool-locked">
-                      {headline(toolRefusal)}.
+                      {ts(($) => $.sidebar.locked, { headline: headline(toolRefusal) })}
                     </p>
                   ) : (
                   <ConnectionList
@@ -1468,7 +1483,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                 </SidebarContent>
               </Sidebar>
             </ResizablePanel>
-            <ResizableHandle aria-label="Resize sidebar" disabled={!state.layout.sidebarOpen} withGrip className={gapHandle} />
+            <ResizableHandle aria-label={ts(($) => $.resizeSidebar)} disabled={!state.layout.sidebarOpen} withGrip className={gapHandle} />
             <ResizablePanel minSize={40}>
               <SidebarInset className="flex h-full min-h-0 flex-col" data-pane="tab">
                 {missingLink ? (
@@ -1480,24 +1495,24 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                 ) : null}
                 {state.tabs.length === 0 && !missingLink && toolRefusal ? (
                   // A locked tool says why, not "Add a connection" (TSK-172).
-                  <section aria-label="Start" className={cn(layerSurface, "flex h-full min-h-0 flex-col")}>
-                    <AccessPage refusal={toolRefusal} title={`You can't use ${tool.label}`} />
+                  <section aria-label={ts(($) => $.start.label)} className={cn(layerSurface, "flex h-full min-h-0 flex-col")}>
+                    <AccessPage refusal={toolRefusal} title={ts(($) => $.start.locked, { tool: tool.label })} />
                   </section>
                 ) : state.tabs.length === 0 && !missingLink ? (
-                  <section aria-label="Start" className={cn(layerSurface, "flex h-full min-h-0 flex-col")}>
+                  <section aria-label={ts(($) => $.start.label)} className={cn(layerSurface, "flex h-full min-h-0 flex-col")}>
                     <EmptyState className="m-auto">
                       <EmptyStateIcon className="size-auto bg-accent-subtle p-inset-md text-accent-subtle-fg [&_svg]:size-inset-xl!">
                         <Icon icon={toolIcon(tool)} />
                       </EmptyStateIcon>
                       <EmptyStateTitle className="text-subtitle-1">
-                        {profiles.some((p) => p.tool === tool.id) ? "No tabs open" : addRefusal ? `No ${tool.label} connections yet` : `Add a ${tool.label} connection`}
+                        {profiles.some((p) => p.tool === tool.id) ? ts(($) => $.start.noTabs) : addRefusal ? ts(($) => $.connections.none, { tool: tool.label }) : ts(($) => $.start.add, { tool: tool.label })}
                       </EmptyStateTitle>
-                      <EmptyStateDescription>Connect a profile on the left, then open what you need from its tree or the command palette.</EmptyStateDescription>
+                      <EmptyStateDescription>{ts(($) => $.start.detail)}</EmptyStateDescription>
                       <EmptyStateActions>
                         {/* No profile may be created (TSK-173): the button stays, off, and says why. */}
                         <Gated refusal={addRefusal}>
                           <Button appearance="primary" onClick={() => perform("addConnection")}>
-                            <Icon icon={Add} /> Add connection
+                            <Icon icon={Add} /> {actionLabel("addConnection")}
                           </Button>
                         </Gated>
                       </EmptyStateActions>
@@ -1507,7 +1522,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                             <dt className="flex w-panel-xs justify-end">
                               <Kbd>{bindingOf(id)}</Kbd>
                             </dt>
-                            <dd className="m-0 w-panel-xs text-fg-muted">{ACTIONS.find((a) => a.id === id)!.label}</dd>
+                            <dd className="m-0 w-panel-xs text-fg-muted">{actionLabel(id)}</dd>
                           </div>
                         ))}
                       </dl>
@@ -1516,7 +1531,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                 ) : (
                   state.tabs.map((t) => (
                     <TabsContent key={t.id} value={t.id} keepMounted className="min-h-0 flex-1 p-0">
-                      <section aria-label={t.title} className={cn(layerSurface, "flex h-full min-h-0 flex-col")}>
+                      <section aria-label={titleOf(t)} className={cn(layerSurface, "flex h-full min-h-0 flex-col")}>
                         <TabBody
                           tab={t}
                           tools={tools}
@@ -1558,14 +1573,14 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
             </ResizablePanel>
           </Resizable>
         </div>
-        <StatusBar aria-label="Status" className="h-auto gap-inline-md border-t-0 bg-transparent py-inline-xs ps-inset-sm pe-inset-xs">
+        <StatusBar aria-label={ts(($) => $.status.label)} className="h-auto gap-inline-md border-t-0 bg-transparent py-inline-xs ps-inset-sm pe-inset-xs">
           <StatusBarItem className="text-fg">
             <Icon icon={toolIcon(tool)} />
             <span>{activeProfile ? `${toolById(tools, activeProfile.tool)?.label ?? activeProfile.tool} · ${activeProfile.name}` : tool.label}</span>
           </StatusBarItem>
           {activeConn ? (
             <StatusBarItem>
-              <span>{activeConn.status}</span>
+              <span>{connStatusText(ts, activeConn.status)}</span>
             </StatusBarItem>
           ) : null}
           <StatusBarItem live>
@@ -1580,25 +1595,25 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
           ) : null}
           <StatusBarItem>
             <Icon icon={Server} />
-            <span>{state.server === "online" ? (state.info?.publicOrigin ?? location.host) : state.server === "connecting" ? "Connecting…" : state.server === "signedOut" ? "Signed out" : "Server lost"}</span>
+            <span>{state.server === "online" ? (state.info?.publicOrigin ?? location.host) : state.server === "connecting" ? ts(($) => $.status.server.connecting) : state.server === "signedOut" ? ts(($) => $.status.server.signedOut) : ts(($) => $.status.server.lost)}</span>
           </StatusBarItem>
-          <StatusBarButton className="h-control-sm" title="Density (Settings → Appearance)" onClick={() => dispatch({ type: "settings", settings: { density: state.settings.density === "compact" ? "comfortable" : "compact" } })}>
+          <StatusBarButton className="h-control-sm" title={ts(($) => $.status.density)} onClick={() => dispatch({ type: "settings", settings: { density: state.settings.density === "compact" ? "comfortable" : "compact" } })}>
             <Icon icon={Options} />
-            <span>{state.settings.density === "compact" ? "Compact" : "Comfortable"}</span>
+            <span>{state.settings.density === "compact" ? ts(($) => $.density.compact, { ns: "settings" }) : ts(($) => $.density.comfortable, { ns: "settings" })}</span>
           </StatusBarButton>
-          <StatusBarButton className="h-control-sm" title="Colour scheme (Settings → Appearance)" onClick={() => dispatch({ type: "settings", settings: { colorScheme: state.settings.colorScheme === "dark" ? "light" : state.settings.colorScheme === "light" ? "system" : "dark" } })}>
+          <StatusBarButton className="h-control-sm" title={ts(($) => $.status.scheme)} onClick={() => dispatch({ type: "settings", settings: { colorScheme: state.settings.colorScheme === "dark" ? "light" : state.settings.colorScheme === "light" ? "system" : "dark" } })}>
             <Icon icon={Window} />
-            <span>{state.settings.colorScheme === "system" ? "System theme" : state.settings.colorScheme === "dark" ? "Dark" : "Light"}</span>
+            <span>{state.settings.colorScheme === "system" ? ts(($) => $.status.systemTheme) : state.settings.colorScheme === "dark" ? ts(($) => $.scheme.dark, { ns: "settings" }) : ts(($) => $.scheme.light, { ns: "settings" })}</span>
           </StatusBarButton>
           {state.info ? (
             <StatusBarButton className="h-control-sm" onClick={() => perform("about")}>
-              Mightyconsole {state.info.version}
+              {PRODUCT} {state.info.version}
             </StatusBarButton>
           ) : null}
         </StatusBar>
       </Tabs>
 
-      <CommandPalette groups={paletteGroups} open={state.paletteOpen} onOpenChange={(open) => dispatch({ type: "palette", open })} hotkeys={["Mod+K", "Mod+Shift+P"]} placeholder="Type a command, a resource or a connection" />
+      <CommandPalette groups={paletteGroups} open={state.paletteOpen} onOpenChange={(open) => dispatch({ type: "palette", open })} hotkeys={["Mod+K", "Mod+Shift+P"]} placeholder={ts(($) => $.palette.placeholder)} />
 
       <LeaveGuardContext value={guardFor(SHELL_GUARD)}>
       <ProfileSheet
@@ -1618,10 +1633,10 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
           await reloadProfiles();
           closeDialog();
           if (saved.removedSecrets.length > 0) {
-            toast.add({ title: `${record.name}: ${saved.removedSecrets.join(", ")} removed`, description: "The target changed: a stored secret is only sent to the target it was set for. Enter it again to keep it.", type: "warning" });
+            toast.add({ title: ts(($) => $.toast.secretsRemoved, { name: record.name, secrets: saved.removedSecrets.join(", ") }), description: ts(($) => $.toast.secretsRemovedDetail), type: "warning" });
           }
           dispatch({ type: "select", nodeId: profileNodeId(saved.record.id) });
-          toast.add({ title: `${record.name} saved`, description: "Connect when you are ready.", type: "success" });
+          toast.add({ title: ts(($) => $.toast.saved, { name: record.name }), description: ts(($) => $.toast.savedDetail), type: "success" });
         }}
       />
       </LeaveGuardContext>
@@ -1641,7 +1656,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       })()}
       <DeleteProfileDialog open={deleting !== undefined} name={deleting?.name ?? ""} onCancel={closeDialog} onDelete={() => deleting && void doDelete(deleting.id)} />
       <DiscardChangesDialog open={leaving !== null || blocker.status === "blocked"} onKeep={keepEditing} onDiscard={discardChanges} />
-      <CloseTabDialog open={closing !== undefined} title={closing?.title ?? ""} onCancel={closeDialog} onClose={() => closing && closeTab(closing.id, true)} />
+      <CloseTabDialog open={closing !== undefined} title={closing ? ts(($) => $.strip.tabTitle, { title: titleOf(closing), profile: profileById(closing.profileId)?.name ?? "" }) : ""} onCancel={closeDialog} onClose={() => closing && closeTab(closing.id, true)} />
       <ExportDialog open={dialog.kind === "export"} onOpenChange={(open) => !open && closeDialog()} count={exportCount} onExport={doExport} />
       <MoveDialog
         open={dialog.kind === "moveProfiles"}
@@ -1670,6 +1685,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         client={client}
         profiles={profiles}
         onOpenProfile={(id, tool) => dispatch({ type: "dialog", dialog: { kind: "profile", tool, editId: id } })}
+        onLanguageNotSaved={() => toast.add({ title: i18n.t(($) => $.language.notSaved, { ns: "settings" }), description: i18n.t(($) => $.language.notSavedDescription, { ns: "settings" }), type: "warning" })}
         onForgetEverything={async () => {
           for (const [id, conn] of Object.entries(stateRef.current.conns)) if (conn.connId) disconnectProfile(id);
           await storage.forgetEverything();
@@ -1693,21 +1709,22 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
 
 /** "Lost the connection to mightyconsole-server, retrying…" over the whole shell (spec §3.5). */
 function ServerOverlay({ status, onRetry }: { status: "lost" | "versionMismatch"; onRetry: () => void }) {
+  const { t } = useTranslation("shell");
   return (
     <div className="fixed inset-0 z-[var(--by-z-modal)] flex items-center justify-center bg-overlay" data-testid="server-overlay">
       <div role="alertdialog" aria-modal="true" aria-labelledby="server-lost-title" className={cn(layerSurface, "flex max-w-panel-sm flex-col items-center gap-stack-md p-inset-lg text-center shadow-flyout")}>
-        {status === "lost" ? <Spinner size="lg" label="Retrying" /> : null}
+        {status === "lost" ? <Spinner size="lg" label={t(($) => $.overlay.retrying)} /> : null}
         <h2 id="server-lost-title" className="text-subtitle-2">
-          {status === "lost" ? "Lost the connection to mightyconsole-server, retrying…" : "The server was updated"}
+          {status === "lost" ? t(($) => $.overlay.lost) : t(($) => $.overlay.updated)}
         </h2>
-        <p className="text-body-1 text-fg-muted">{status === "lost" ? "Your profiles and tabs are safe in this browser. Connections and live views come back when the server answers." : "Reload the page to use the new version."}</p>
+        <p className="text-body-1 text-fg-muted">{status === "lost" ? t(($) => $.overlay.lostDetail) : t(($) => $.overlay.updatedDetail)}</p>
         {status === "lost" ? (
           <Button appearance="primary" onClick={onRetry} autoFocus>
-            Retry now
+            {t(($) => $.overlay.retryNow)}
           </Button>
         ) : (
           <Button appearance="primary" onClick={() => location.reload()} autoFocus>
-            Reload
+            {t(($) => $.overlay.reload)}
           </Button>
         )}
       </div>
@@ -1739,14 +1756,15 @@ interface TabBodyProps {
 /** What the dot of a live tab in the background says. */
 
 function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, keep }: TabBodyProps) {
+  const { t: ts } = useTranslation("shell");
   const t = toolById(tools, tab.tool);
   const kind = t?.tabKinds[tab.kind];
   let overlay: ReactNode = null;
   if (!profile || !t || !kind) {
     overlay = (
       <EmptyState className="m-auto">
-        <EmptyStateTitle render={<p />}>{!profile ? "This tab's profile was deleted" : "This tab's tool is not in this version"}</EmptyStateTitle>
-        <EmptyStateDescription>Close the tab.</EmptyStateDescription>
+        <EmptyStateTitle render={<p />}>{!profile ? ts(($) => $.tab.profileDeleted) : ts(($) => $.tab.toolMissing)}</EmptyStateTitle>
+        <EmptyStateDescription>{ts(($) => $.tab.closeIt)}</EmptyStateDescription>
       </EmptyState>
     );
   } else if (conn.status === "connecting" || conn.status === "reconnecting") {
@@ -1770,10 +1788,10 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
       <div role="note" data-testid="preview-note" className="mx-inset-lg mt-stack-sm flex items-center gap-inline-md rounded-md border border-border-subtle bg-inset px-inset-sm py-inset-xs text-caption-1 text-fg-muted">
         <Icon icon={Eye} />
         <span className="min-w-0 flex-1">
-          <span className="text-fg">Preview tab.</span> The next resource you open from the {t.label} tree replaces it. Double-click the tab, or the node, to keep it.
+          <Trans t={ts} i18nKey={($) => $.preview.note} values={{ tool: t.label }} components={{ strong: <span className="text-fg" /> }} />
         </span>
         <Button appearance="secondary" size="small" onClick={keep}>
-          <Icon icon={Pin} /> Keep open
+          <Icon icon={Pin} /> {ts(($) => $.preview.keep)}
         </Button>
       </div>
     ) : null}
@@ -1792,6 +1810,7 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
 }
 
 function ConnectingState({ name, since, onCancel }: { name: string; since: number; onCancel: () => void }) {
+  const { t } = useTranslation("shell");
   const [slow, setSlow] = useState(Date.now() - since >= SLOW_CONNECT_MS);
   useEffect(() => {
     if (slow) return;
@@ -1800,13 +1819,13 @@ function ConnectingState({ name, since, onCancel }: { name: string; since: numbe
   }, [since, slow]);
   return (
     <EmptyState className="m-auto" aria-busy="true">
-      <Spinner size="lg" label={`Connecting to ${name}`} />
-      <EmptyStateTitle render={<p />}>Connecting to {name}…</EmptyStateTitle>
+      <Spinner size="lg" label={t(($) => $.connecting.label, { name })} />
+      <EmptyStateTitle render={<p />}>{t(($) => $.connecting.title, { name })}</EmptyStateTitle>
       {slow ? (
         <>
-          <EmptyStateDescription>Still waiting for {name} to answer.</EmptyStateDescription>
+          <EmptyStateDescription>{t(($) => $.connecting.slow, { name })}</EmptyStateDescription>
           <EmptyStateActions>
-            <Button appearance="secondary" onClick={onCancel}>Cancel</Button>
+            <Button appearance="secondary" onClick={onCancel}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           </EmptyStateActions>
         </>
       ) : null}

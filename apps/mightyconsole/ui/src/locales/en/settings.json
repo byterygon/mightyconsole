@@ -1,0 +1,67 @@
+{
+  "advanced": {
+    "forget": "Forget everything in this browser",
+    "forgetButton": "Forget everything",
+    "forgetDescription": "Deletes every profile, secret, tab and setting here.",
+    "inIndexedDb": "Profiles are kept in this browser's IndexedDB.",
+    "inMemory": "Profiles are kept in memory only: this browser refused IndexedDB.",
+    "server": "Server",
+    "typeForget": "Type FORGET to confirm"
+  },
+  "density": {
+    "comfortable": "Comfortable",
+    "compact": "Compact",
+    "description": "Comfortable is Fluent's default; compact fits more rows.",
+    "label": "Density"
+  },
+  "description": "Changes apply at once and are kept in this browser.",
+  "editorFontSize": "Editor font size",
+  "language": {
+    "description": "Kept on your account, so every browser you sign in from speaks it.",
+    "label": "Language",
+    "notSaved": "The language was not saved to your account",
+    "notSavedDescription": "It applies in this browser; other browsers keep the one they had.",
+    "system": "Same as the browser ({{language}})"
+  },
+  "live": {
+    "buffer": "Messages kept in a live view",
+    "bufferDescription": "Older ones are dropped from the view.",
+    "consumeLimit": "Messages a consume reads by default",
+    "filterTimeout": "Time limit of the filter's jq on one message, in seconds",
+    "filterTimeoutDescription": "Past it, the message counts as a decode error. 0.5 to 30 s.",
+    "jqTimeout": "Time limit of a jq query, in seconds",
+    "jqTimeoutDescription": "The server stops a query that runs longer (0.5 to 30 s).",
+    "logBuffer": "Lines kept in a log view"
+  },
+  "moreSections": "More sections",
+  "scheme": {
+    "dark": "Dark",
+    "label": "Colour scheme",
+    "light": "Light",
+    "system": "System"
+  },
+  "section": {
+    "advanced": "Advanced",
+    "appearance": "Appearance",
+    "live": "Live views",
+    "networkMap": "Network map",
+    "profiles": "Profiles",
+    "routes": "Routes",
+    "sshHosts": "SSH hosts"
+  },
+  "sections": "Settings sections",
+  "theme": {
+    "description": "The token preset; Aurora is the Fluent 2 look.",
+    "label": "Theme",
+    "preset": {
+      "classic": "Classic",
+      "default": "Aurora (default)",
+      "highContrast": "High contrast",
+      "midnight": "Midnight",
+      "paper": "Paper",
+      "slate": "Slate",
+      "terminal": "Terminal"
+    }
+  },
+  "title": "Settings"
+}

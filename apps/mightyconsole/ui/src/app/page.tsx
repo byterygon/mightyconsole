@@ -4,6 +4,7 @@
 // that starts with a divider. Spacing comes from the token roles on the 4 px grid: the page gutter
 // is inset-lg (24 / 16), header → bar → content stack-md (16 / 12). Tables sit directly on the
 // layer (TSK-90's Table) with their first and last cells on the page gutter.
+import { useTranslation } from "react-i18next";
 import { type ComponentProps, type ReactNode, createContext, useContext } from "react";
 import { Icon } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
@@ -91,20 +92,22 @@ export const NoticeContext = createContext<(notice: Notice) => void>(() => {});
  */
 export function CopyButton({ value, what, className }: { value: string; what: string; className?: string }) {
   const notify = useContext(NoticeContext);
+  const { t } = useTranslation("shell");
+  // `what` is the caller's noun ("the workflow id"); each area words its own.
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
-      notify({ title: `Copied ${what}`, description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
+      notify({ title: t(($) => $.copy.copied, { what }), description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
     } catch {
-      notify({ title: `Could not copy ${what}`, description: "The browser refused the clipboard. Select the text instead.", type: "warning" });
+      notify({ title: t(($) => $.copy.failed, { what }), description: t(($) => $.copy.failedDetail), type: "warning" });
     }
   };
   return (
     <Tooltip>
-      <TooltipTrigger render={<IconButton size="small" appearance="subtle" aria-label={`Copy ${what}`} {...(className ? { className } : {})} onClick={(e) => (e.stopPropagation(), void copy())} />}>
+      <TooltipTrigger render={<IconButton size="small" appearance="subtle" aria-label={t(($) => $.copy.label, { what })} {...(className ? { className } : {})} onClick={(e) => (e.stopPropagation(), void copy())} />}>
         <Icon icon={Copy} />
       </TooltipTrigger>
-      <TooltipContent>Copy {what}</TooltipContent>
+      <TooltipContent>{t(($) => $.copy.label, { what })}</TooltipContent>
     </Tooltip>
   );
 }
@@ -173,20 +176,21 @@ export interface PagerProps {
  * alike; no jump to page n, which a token API cannot do.
  */
 export function Pager({ range, page, hasPrev, hasNext, onPrev, onNext, onFirst, busy = false }: PagerProps) {
+  const { t } = useTranslation("shell");
   return (
     <>
       <span className="text-fg">{range}</span>
       <span className="flex-1" />
-      <span>Page {page}</span>
+      <span>{t(($) => $.pager.page, { page })}</span>
       {onFirst ? (
         <Button size="small" appearance="subtle" disabled={!hasPrev || busy} onClick={onFirst}>
-          First
+          {t(($) => $.pager.first)}
         </Button>
       ) : null}
-      <IconButton size="small" appearance="subtle" aria-label="Previous page" disabled={!hasPrev || busy} onClick={onPrev}>
+      <IconButton size="small" appearance="subtle" aria-label={t(($) => $.pager.previous)} disabled={!hasPrev || busy} onClick={onPrev}>
         <Icon icon={ChevronLeft} />
       </IconButton>
-      <IconButton size="small" appearance="subtle" aria-label="Next page" disabled={!hasNext || busy} onClick={onNext}>
+      <IconButton size="small" appearance="subtle" aria-label={t(($) => $.pager.next)} disabled={!hasNext || busy} onClick={onNext}>
         <Icon icon={ChevronRight} />
       </IconButton>
     </>

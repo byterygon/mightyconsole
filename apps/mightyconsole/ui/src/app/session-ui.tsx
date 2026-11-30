@@ -16,6 +16,7 @@ import { RETURN_CHANNEL } from "./sign-in";
 import { type Expiry, TOUCH_EVERY_MS, clock, endCause, expiryOf, minutesLeft, nameOf, refreshCsrf, signInAgainUrl } from "./session";
 import type { ServerStatus } from "./supervisor";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useTranslation } from "react-i18next";
 
 export interface SessionState {
   /** `app.me`; `null` until the first answer (or on a server that has no `app.me`). */
@@ -135,29 +136,28 @@ export interface ExpiryBarProps {
 
 /** "You'll be signed out at 10:47": the warning of §3.2.4, announced once, focus not moved. */
 export function ExpiryBar({ expiry, onStay, onSignInAgain, onLater }: ExpiryBarProps) {
+  const { t } = useTranslation("shell");
   const idle = expiry.kind === "idle";
+  const at = clock(expiry.at);
+  const left = minutesLeft(expiry.inMs, t);
   return (
     <Alert layout="banner" intent="info" role="alert" data-testid="expiry-bar" data-limit={expiry.kind}>
       <AlertTitle>
-        {idle ? `You'll be signed out at ${clock(expiry.at)} (${minutesLeft(expiry.inMs)})` : `Your session ends at ${clock(expiry.at)} (${minutesLeft(expiry.inMs)})`}
+        {idle ? t(($) => $.session.expiry.idle, { at, left }) : t(($) => $.session.expiry.absolute, { at, left })}
       </AlertTitle>
-      <AlertDescription>
-        {idle
-          ? "Nothing has happened here for a while. Live views alone don't count as activity."
-          : "That is the time limit of a session. Sign in again now: your tabs come back, and live views wait for Start."}
-      </AlertDescription>
+      <AlertDescription>{idle ? t(($) => $.session.expiry.idleDetail) : t(($) => $.session.expiry.absoluteDetail)}</AlertDescription>
       <AlertActions>
         {idle ? (
           <Button appearance="primary" size="small" onClick={onStay}>
-            Stay signed in
+            {t(($) => $.session.stay)}
           </Button>
         ) : (
           <>
             <Button appearance="primary" size="small" onClick={onSignInAgain}>
-              Sign in again
+              {t(($) => $.session.signInAgain)}
             </Button>
             <Button size="small" appearance="subtle" onClick={onLater}>
-              Later
+              {t(($) => $.moveBar.later)}
             </Button>
           </>
         )}
@@ -192,22 +192,20 @@ export interface SessionEndedProps {
  * stays under it with its work.
  */
 export function SessionEndedDialog({ open, me, replacedBy, waiting, onSignInAgain }: SessionEndedProps) {
+  const { t } = useTranslation("shell");
   if (replacedBy !== null) {
     return (
       <AlertDialog open>
         <AlertDialogContent data-session-dialog="other-user">
           <AlertDialogHeader>
-            <AlertDialogTitle>Someone else signed in</AlertDialogTitle>
+            <AlertDialogTitle>{t(($) => $.session.replaced.title)}</AlertDialogTitle>
             <AlertDialogDescription>
-              {nameOf(replacedBy)} signed in at another tab. Reload the page to go on as {nameOf(replacedBy)}.{" "}
-              <InfoHint label="About reloading">
-                This page was open for {me ? nameOf(me) : "another person"}. Unsent text in this page is not carried over, so it never reaches the wrong person.
-              </InfoHint>
+              {t(($) => $.session.replaced.detail, { name: nameOf(replacedBy) })} <InfoHint label={t(($) => $.session.replaced.hintLabel)}>{t(($) => $.session.replaced.hint, { name: me ? nameOf(me) : t(($) => $.session.replaced.anotherPerson) })}</InfoHint>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <Button appearance="primary" autoFocus onClick={() => window.location.reload()}>
-              Reload
+              {t(($) => $.overlay.reload)}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -218,35 +216,35 @@ export function SessionEndedDialog({ open, me, replacedBy, waiting, onSignInAgai
   const cause = endCause(me, Date.now());
   const summary =
     cause === "idle"
-      ? { title: "Signed out because nothing happened here for a while", text: "A session ends after the idle limit the server sets." }
+      ? { title: t(($) => $.session.ended.idle), text: t(($) => $.session.ended.idleDetail) }
       : cause === "absolute"
-        ? { title: "Your session reached its time limit", text: "A session ends at most a set number of hours after sign-in, whatever you were doing." }
-        : { title: "Your session was ended on the server", text: "You signed out from another browser, an administrator ended it, your access changed, or the server restarted." };
+        ? { title: t(($) => $.session.ended.absolute), text: t(($) => $.session.ended.absoluteDetail) }
+        : { title: t(($) => $.session.ended.server), text: t(($) => $.session.ended.serverDetail) };
   return (
     <AlertDialog open={open}>
       <AlertDialogContent data-session-dialog={cause}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Your session ended</AlertDialogTitle>
-          <AlertDialogDescription>Your tabs, drafts and unsent text stay on this page as they are. Sign in again, and it goes on.</AlertDialogDescription>
+          <AlertDialogTitle>{t(($) => $.session.ended.title)}</AlertDialogTitle>
+          <AlertDialogDescription>{t(($) => $.session.ended.detail)}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogBody className="flex flex-col gap-stack-md">
           <Alert intent="info">
             <AlertTitle>{summary.title}</AlertTitle>
-            <AlertDescription>{summary.text} Sign in again to go on with the access you have now.</AlertDescription>
+            <AlertDescription>{t(($) => $.session.ended.goOn, { text: summary.text })}</AlertDescription>
           </Alert>
           {waiting ? (
             <p role="status" className="flex items-center gap-inline-md text-body-1 text-fg-muted">
-              <Spinner label="Waiting for the sign-in" />
-              Waiting for you to sign in in the other tab…
+              <Spinner label={t(($) => $.session.waitingLabel)} />
+              {t(($) => $.session.waiting)}
             </p>
           ) : null}
         </AlertDialogBody>
         <AlertDialogFooter>
           <Button appearance="secondary" onClick={() => window.location.reload()}>
-            Reload this page
+            {t(($) => $.session.reloadPage)}
           </Button>
           <Button appearance="primary" autoFocus onClick={onSignInAgain}>
-            {waiting ? "Open the sign-in again" : "Sign in again"}
+            {waiting ? t(($) => $.session.openSignIn) : t(($) => $.session.signInAgain)}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

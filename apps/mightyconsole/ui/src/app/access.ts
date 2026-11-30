@@ -7,6 +7,8 @@ import { isRpcError } from "@byterygon/ambidex";
 import type { Me, PermissionGrant, RoleGrant } from "@/gen/api";
 import * as api from "@/gen/api";
 import { nameOf, scopeText } from "./session";
+import { formatFor } from "@/i18n/format";
+import { formatLocaleOf, i18n } from "@/i18n/i18n";
 
 /** Where a call acts: a stored profile, and below it a Kubernetes context and a namespace. */
 export interface Place {
@@ -143,11 +145,11 @@ export function rolesAt(me: Pick<Me, "roles">, place?: Place): RoleGrant[] {
   return me.roles.filter((r) => r.scope === null || r.scope.some((entry) => covers(entry, place)));
 }
 
-/** "operator", or "operator and member", or "operator, viewer and member". */
+/** "operator", or "operator and member", or "operator, viewer and member", in the UI's language. */
 export function listRoles(roles: readonly RoleGrant[]): string {
   const names = [...new Set(roles.map((r) => r.role))];
   if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return formatFor(formatLocaleOf(i18n.language)).list(names);
 }
 
 // ── Refusals ────────────────────────────────────────────────────────────────────────────────────
@@ -195,7 +197,7 @@ export interface Where {
 }
 
 function whereText(where: Where | undefined, target: string | null): string | null {
-  if (where?.profile) return where.below ? `${where.below} of ${where.profile}` : where.profile;
+  if (where?.profile) return where.below ? i18n.t(($) => $.access.belowOf, { ns: "shell", below: where.below, profile: where.profile }) : where.profile;
   return target;
 }
 
@@ -223,30 +225,35 @@ export function refusalAfter(me: Pick<Me, "roles">, details: DeniedDetails, what
   return { perm: details.perm, what, where: whereText(where, target), target, reason: reasonOf(details.reason), roles: rolesAt(me, where?.place), at: now };
 }
 
-/** The headline: "Deleting a stream needs nats.destroy on nats-prod". */
+/**
+ * The headline: "Deleting a stream needs nats.destroy on nats-prod". `what` is the caller's phrase
+ * ("Deleting a stream"): each area words its own, in the UI's language, as it is converted.
+ */
 export function headline(r: Refusal): string {
-  return `${r.what ?? "This"} needs ${r.perm}${r.where ? ` on ${r.where}` : ""}`;
+  const what = r.what ?? i18n.t(($) => $.access.this, { ns: "shell" });
+  return r.where ? i18n.t(($) => $.access.needsOn, { ns: "shell", what, perm: r.perm, where: r.where }) : i18n.t(($) => $.access.needs, { ns: "shell", what, perm: r.perm });
 }
 
 /** The line under it: which of the person's roles apply, and why they fall short. */
 export function becauseText(r: Refusal): string {
-  if (r.reason === "unknown") return `${r.perm} is not a permission this server knows, so nothing grants it.`;
-  if (r.reason === "policy") return "The server's policy refuses this for your session, whatever your roles say.";
+  if (r.reason === "unknown") return i18n.t(($) => $.access.because.unknown, { ns: "shell", perm: r.perm });
+  if (r.reason === "policy") return i18n.t(($) => $.access.because.policy, { ns: "shell" });
   if (r.roles.length > 0) {
-    const many = new Set(r.roles.map((x) => x.role)).size > 1;
-    return `Your ${many ? "roles" : "role"} ${r.where ? "there" : "here"}, ${listRoles(r.roles)}, ${many ? "do" : "does"} not include ${r.perm}.`;
+    const count = new Set(r.roles.map((x) => x.role)).size;
+    const roles = listRoles(r.roles);
+    return r.where ? i18n.t(($) => $.access.because.rolesThere, { ns: "shell", count, roles, perm: r.perm }) : i18n.t(($) => $.access.because.rolesHere, { ns: "shell", count, roles, perm: r.perm });
   }
-  if (r.reason === "scope") return `${r.perm} is granted to you elsewhere, not ${r.where ? `on ${r.where}` : "here"}.`;
-  return `None of your roles covers ${r.where ?? "this"}.`;
+  if (r.reason === "scope") return r.where ? i18n.t(($) => $.access.because.elsewhereNotOn, { ns: "shell", perm: r.perm, where: r.where }) : i18n.t(($) => $.access.because.elsewhereNotHere, { ns: "shell", perm: r.perm });
+  return r.where ? i18n.t(($) => $.access.because.noneCovers, { ns: "shell", where: r.where }) : i18n.t(($) => $.access.because.noneCoversThis, { ns: "shell" });
 }
 
 /** "Who can grant it": the administrators by name when the server told them, else the role. */
 export function grantersText(admins: readonly string[] | null): string {
-  if (admins === null || admins.length === 0) return "An administrator can grant it.";
+  if (admins === null || admins.length === 0) return i18n.t(($) => $.access.granters.anyAdmin, { ns: "shell" });
   const shown = admins.slice(0, 3);
   const more = admins.length - shown.length;
-  const list = shown.length === 1 ? shown[0]! : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
-  return `Who can grant it: ${list}${more > 0 ? ` and ${more} more` : ""} (administrators).`;
+  const list = formatFor(formatLocaleOf(i18n.language)).list(shown);
+  return more > 0 ? i18n.t(($) => $.access.granters.namedMore, { ns: "shell", list, more }) : i18n.t(($) => $.access.granters.named, { ns: "shell", list });
 }
 
 /** The plain text of a request for access, with the permission and the place. */
@@ -258,7 +265,8 @@ export function requestOf(me: Pick<Me, "displayName" | "username" | "user" | "em
   if (groups.length > 0) lines.push(`Groups: ${[...new Set(groups)].join(", ")}`);
   lines.push(`Needs: ${r.perm}${r.where ? ` on ${r.where}` : ""}`);
   if (r.target && r.target !== r.where) lines.push(`Target: ${r.target}`);
-  lines.push(`Roles now: ${me.roles.map((x) => `${x.role} (${scopeText(x.scope)})`).join("; ") || "none"}`);
+  // English, as the rest of the request (see accessRequest in session.ts).
+  lines.push(`Roles now: ${me.roles.map((x) => `${x.role} (${scopeText(x.scope, i18n.getFixedT("en", "shell"))})`).join("; ") || "none"}`);
   lines.push(`When: ${r.at.toISOString()}`);
   return lines.join("\n");
 }

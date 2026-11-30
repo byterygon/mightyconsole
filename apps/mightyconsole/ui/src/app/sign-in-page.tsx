@@ -14,18 +14,29 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Spinner } from "@/components/ui/spinner";
 import { Person } from "@/lib/icons";
 import { AuthShell } from "./auth-shell";
-import { type AuthAnswer, type Post, type SignInState, postWith, refusal } from "./sign-in";
+import { type AuthAnswer, type Post, type SignInState, loginFailure, postWith, refusal } from "./sign-in";
+import type { TFunction } from "i18next";
+import { Trans, useTranslation } from "react-i18next";
+import { useFormat } from "@/i18n/format";
+import { LanguageMenu } from "@/i18n/LanguageMenu";
 
 type Step = "sign-in" | "sign-up" | "code" | "setup" | "redirecting";
 type PageState = Extract<SignInState, { kind: "page" }>;
 
-const TITLES: Readonly<Record<Step, string>> = {
-  "sign-in": "Sign in",
-  "sign-up": "Create an account",
-  code: "Two-step sign-in",
-  setup: "Choose your password",
-  redirecting: "Sign in",
-};
+/** Each step's heading. */
+function stepTitle(t: TFunction<"signIn">, step: Step): string {
+  switch (step) {
+    case "sign-in":
+    case "redirecting":
+      return t(($) => $.title.signIn);
+    case "sign-up":
+      return t(($) => $.title.signUp);
+    case "code":
+      return t(($) => $.title.code);
+    case "setup":
+      return t(($) => $.title.setup);
+  }
+}
 
 export interface SignInPageProps {
   state: PageState;
@@ -39,8 +50,10 @@ export interface SignInPageProps {
 
 export function SignInPage({ state, post = postWith(state.pre), go = (to) => window.location.assign(to), at = new Date() }: SignInPageProps) {
   const [step, setStep] = useState<Step>(state.setupToken !== null && state.pre !== "" ? "setup" : "sign-in");
+  const { t } = useTranslation("signIn");
   const [failure, setFailure] = useState(state.failure);
-  const [message, setMessage] = useState<string | null>(null);
+  // A refused request, worded at render so the language menu re-words it.
+  const [message, setMessage] = useState<AuthAnswer | "unreachable" | null>(null);
   const accounts = state.pre !== "";
   const idp = state.idp;
 
@@ -51,7 +64,7 @@ export function SignInPage({ state, post = postWith(state.pre), go = (to) => win
   };
 
   return (
-    <AuthShell title={TITLES[step]}>
+    <AuthShell title={stepTitle(t, step)} below={<LanguageMenu />}>
       {step === "redirecting" && idp ? (
         <Redirecting idp={idp.name} href={idp.href} onCancel={() => switchTo("sign-in")} />
       ) : (
@@ -59,27 +72,27 @@ export function SignInPage({ state, post = postWith(state.pre), go = (to) => win
           {failure ? <FailureAlert failure={failure} at={at} accounts={accounts} /> : null}
           {message ? (
             <Alert intent="danger">
-              <AlertDescription>{message}</AlertDescription>
+              <AlertDescription>{message === "unreachable" ? t(($) => $.unreachable) : refusal(message)}</AlertDescription>
             </Alert>
           ) : null}
           {step === "sign-in" && !accounts && idp === null ? (
             <Alert intent="warning">
-              <AlertTitle>This server has no way to sign in</AlertTitle>
-              <AlertDescription>Neither built-in accounts nor an identity provider are turned on. Ask whoever runs Mightyconsole to check its configuration.</AlertDescription>
+              <AlertTitle>{t(($) => $.noWay.title)}</AlertTitle>
+              <AlertDescription>{t(($) => $.noWay.detail)}</AlertDescription>
             </Alert>
           ) : null}
           {accounts ? <AccountForm key={step} step={step === "redirecting" ? "sign-in" : step} state={state} post={post} go={go} onMessage={setMessage} onStep={setStep} /> : null}
           {step === "sign-in" && idp ? (
-            <IdpButton idp={idp} primary={!accounts} retry={failure?.retry ?? null} divider={accounts} onGo={() => setStep("redirecting")} />
+            <IdpButton idp={idp} primary={!accounts} retry={failure ? loginFailure(failure.code, failure.idp).retry : null} divider={accounts} onGo={() => setStep("redirecting")} />
           ) : null}
           {step === "sign-in" && accounts && state.signup ? (
             <Button appearance="transparent" className="self-start" onClick={() => switchTo("sign-up")}>
-              Create an account
+              {t(($) => $.title.signUp)}
             </Button>
           ) : null}
           {step !== "sign-in" ? (
             <Button appearance="transparent" className="self-start" onClick={() => switchTo("sign-in")}>
-              Back to sign-in
+              {t(($) => $.backToSignIn)}
             </Button>
           ) : null}
           {step === "sign-in" && accounts ? <FirstStartHint /> : null}
@@ -89,21 +102,26 @@ export function SignInPage({ state, post = postWith(state.pre), go = (to) => win
   );
 }
 
-function FailureAlert({ failure, at, accounts }: { failure: NonNullable<PageState["failure"]>; at: Date; accounts: boolean }) {
-  const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+function FailureAlert({ failure: given, at, accounts }: { failure: NonNullable<PageState["failure"]>; at: Date; accounts: boolean }) {
+  const { t } = useTranslation("signIn");
+  const fmt = useFormat();
+  // Worded at render, in the UI's language.
+  const failure = loginFailure(given.code, given.idp);
+  const time = fmt.time(at).slice(0, 5);
   return (
     <Alert intent="danger" data-login-error={failure.code}>
       <AlertTitle>{failure.title}</AlertTitle>
       <AlertDescription>
         {failure.detail}
-        {failure.code === "unreachable" && accounts ? " Administrators can still sign in with a user name and password." : ""}
-        <span className="mt-stack-xs block text-caption-1 text-fg-muted">{time} · recorded in the audit log</span>
+        {failure.code === "unreachable" && accounts ? ` ${t(($) => $.failure.adminsCanSignIn)}` : ""}
+        <span className="mt-stack-xs block text-caption-1 text-fg-muted">{t(($) => $.failure.recorded, { time })}</span>
       </AlertDescription>
     </Alert>
   );
 }
 
 function IdpButton({ idp, primary, retry, divider, onGo }: { idp: { name: string; href: string }; primary: boolean; retry: string | null; divider: boolean; onGo: () => void }) {
+  const { t } = useTranslation("signIn");
   const link = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     if (primary) link.current?.focus();
@@ -113,23 +131,24 @@ function IdpButton({ idp, primary, retry, divider, onGo }: { idp: { name: string
       {divider ? (
         <div className="flex items-center gap-inline-md text-caption-1 text-fg-muted" aria-hidden="true">
           <span className="h-px flex-1 bg-border-subtle" />
-          or
+          {t(($) => $.or)}
           <span className="h-px flex-1 bg-border-subtle" />
         </div>
       ) : (
         <p className="text-body-1 text-fg-muted">
-          You sign in with your account at <strong>{idp.name}</strong>, then come back here.
+          <Trans t={t} i18nKey={($) => $.idp.lead} values={{ idp: idp.name }} components={{ strong: <strong /> }} />
         </p>
       )}
       <Button render={<a ref={link} href={idp.href} />} nativeButton={false} appearance={primary ? "primary" : "secondary"} size="large" onClick={onGo}>
         <Icon icon={Person} />
-        {retry ?? `Continue with ${idp.name}`}
+        {retry ?? t(($) => $.idp.continue, { idp: idp.name })}
       </Button>
     </>
   );
 }
 
 function Redirecting({ idp, href, onCancel }: { idp: string; href: string; onCancel: () => void }) {
+  const { t } = useTranslation("signIn");
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onCancel();
     window.addEventListener("keydown", onKey);
@@ -138,16 +157,16 @@ function Redirecting({ idp, href, onCancel }: { idp: string; href: string; onCan
   return (
     <>
       <div role="status" className="flex items-center gap-inline-md">
-        <Spinner size="lg" label={`Taking you to ${idp}`} />
+        <Spinner size="lg" label={t(($) => $.redirect.label, { idp })} />
         <span className="flex flex-col gap-stack-xs">
-          <span className="text-body-1-strong">Taking you to {idp}…</span>
+          <span className="text-body-1-strong">{t(($) => $.redirect.title, { idp })}</span>
           <span className="text-caption-1 text-fg-muted">
-            If nothing happens in a few seconds, <a className="text-accent-subtle-fg underline" href={href}>open {idp} yourself</a>.
+            <Trans t={t} i18nKey={($) => $.redirect.manual} values={{ idp }} components={{ link: <a className="text-accent-subtle-fg underline" href={href} /> }} />
           </span>
         </span>
       </div>
       <Button appearance="secondary" size="large" onClick={onCancel}>
-        Cancel
+        {t(($) => $.action.cancel, { ns: "common" })}
       </Button>
     </>
   );
@@ -155,11 +174,12 @@ function Redirecting({ idp, href, onCancel }: { idp: string; href: string; onCan
 
 /** The administrator the server makes on its first start: how to find its password. */
 function FirstStartHint() {
+  const { t } = useTranslation("signIn");
   return (
     <details className="text-caption-1 text-fg-muted">
-      <summary className="cursor-pointer text-fg">First time on this server?</summary>
+      <summary className="cursor-pointer text-fg">{t(($) => $.firstStart.summary)}</summary>
       <p className="mt-stack-xs">
-        The server made an administrator account named <Code>admin</Code> and wrote its password to the file <Code>admin-password</Code> in its data directory (it printed the path when it started, never the password). In the container: <Code>docker cp &lt;container&gt;:/data/admin-password -</Code>. You choose your own password right after signing in.
+        <Trans t={t} i18nKey={($) => $.firstStart.detail} values={{ admin: "admin", file: "admin-password", command: "docker cp <container>:/data/admin-password -" }} components={{ code: <Code /> }} />
       </p>
     </details>
   );
@@ -170,7 +190,7 @@ interface FormProps {
   state: PageState;
   post: Post;
   go: (to: string) => void;
-  onMessage: (message: string | null) => void;
+  onMessage: (message: AuthAnswer | "unreachable" | null) => void;
   onStep: (step: Step) => void;
 }
 
@@ -183,28 +203,43 @@ interface FieldSpec {
   description?: string;
 }
 
-const FIELDS: Readonly<Record<Exclude<Step, "redirecting">, readonly FieldSpec[]>> = {
-  "sign-in": [
-    { name: "username", label: "User name", autoComplete: "username" },
-    { name: "password", label: "Password", password: true, autoComplete: "current-password" },
-  ],
-  "sign-up": [
-    { name: "username", label: "User name", autoComplete: "username", description: "3 to 64 characters: a-z, 0-9, dot, underscore, dash." },
-    { name: "displayName", label: "Display name (optional)", autoComplete: "name", optional: true },
-    { name: "password", label: "Password", password: true, autoComplete: "new-password", description: "At least 12 characters." },
-  ],
-  code: [{ name: "code", label: "Code from your authenticator app, or a recovery code", autoComplete: "one-time-code" }],
-  setup: [{ name: "password", label: "New password", password: true, autoComplete: "new-password", description: "At least 12 characters." }],
-};
+/** Each step's fields, worded at render (no text at module level, DOC-26 §3.2). */
+function fieldsOf(t: TFunction<"signIn">, step: Exclude<Step, "redirecting">): readonly FieldSpec[] {
+  switch (step) {
+    case "sign-in":
+      return [
+        { name: "username", label: t(($) => $.field.username), autoComplete: "username" },
+        { name: "password", label: t(($) => $.field.password), password: true, autoComplete: "current-password" },
+      ];
+    case "sign-up":
+      return [
+        { name: "username", label: t(($) => $.field.username), autoComplete: "username", description: t(($) => $.field.usernameRule) },
+        { name: "displayName", label: t(($) => $.field.displayName), autoComplete: "name", optional: true },
+        { name: "password", label: t(($) => $.field.password), password: true, autoComplete: "new-password", description: t(($) => $.field.passwordRule) },
+      ];
+    case "code":
+      return [{ name: "code", label: t(($) => $.field.code), autoComplete: "one-time-code" }];
+    case "setup":
+      return [{ name: "password", label: t(($) => $.field.newPassword), password: true, autoComplete: "new-password", description: t(($) => $.field.passwordRule) }];
+  }
+}
 
-const BUTTONS: Readonly<Record<Exclude<Step, "redirecting">, string>> = {
-  "sign-in": "Sign in",
-  "sign-up": "Create account",
-  code: "Continue",
-  setup: "Set password and sign in",
-};
+/** Each step's one primary action. */
+function buttonOf(t: TFunction<"signIn">, step: Exclude<Step, "redirecting">): string {
+  switch (step) {
+    case "sign-in":
+      return t(($) => $.button.signIn);
+    case "sign-up":
+      return t(($) => $.button.signUp);
+    case "code":
+      return t(($) => $.button.code);
+    case "setup":
+      return t(($) => $.button.setup);
+  }
+}
 
 function AccountForm({ step, state, post, go, onMessage, onStep }: FormProps) {
+  const { t } = useTranslation("signIn");
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const first = useRef<HTMLInputElement>(null);
@@ -238,26 +273,26 @@ function AccountForm({ step, state, post, go, onMessage, onStep }: FormProps) {
         } else if (answer.status === 200 && answer.body["ok"] === true) {
           go(typeof answer.body["next"] === "string" ? (answer.body["next"] as string) : `${base}/`);
         } else {
-          onMessage(refusal(answer));
+          onMessage(answer);
           setBusy(false);
           // A pending two-step sign-in that timed out starts again from the password.
           if (step === "code" && answer.body["error"] === "expired") onStep("sign-in");
         }
       },
       () => {
-        onMessage("The server cannot be reached. Try again.");
+        onMessage("unreachable");
         setBusy(false);
       },
     );
   };
 
   const lead: ReactNode =
-    step === "setup" ? <p className="text-body-1 text-fg-muted">An administrator gave you this link to choose a password. It works once.</p> : step === "code" ? <p className="text-body-1 text-fg-muted">This account asks for a second step. Each recovery code works once.</p> : null;
+    step === "setup" ? <p className="text-body-1 text-fg-muted">{t(($) => $.lead.setup)}</p> : step === "code" ? <p className="text-body-1 text-fg-muted">{t(($) => $.lead.code)}</p> : null;
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-stack-md" aria-label={TITLES[step]}>
+    <form onSubmit={submit} noValidate className="flex flex-col gap-stack-md" aria-label={stepTitle(t, step)}>
       {lead}
-      {FIELDS[step].map((spec, i) => (
+      {fieldsOf(t, step).map((spec, i) => (
         <Field key={spec.name}>
           <FieldLabel>{spec.label}</FieldLabel>
           {spec.password ? (
@@ -269,7 +304,7 @@ function AccountForm({ step, state, post, go, onMessage, onStep }: FormProps) {
         </Field>
       ))}
       <Button type="submit" appearance="primary" size="large" loading={busy}>
-        {BUTTONS[step]}
+        {buttonOf(t, step)}
       </Button>
     </form>
   );
@@ -277,16 +312,17 @@ function AccountForm({ step, state, post, go, onMessage, onStep }: FormProps) {
 
 /** The page a sign-in tab shows when it was opened by a running app (see `RETURN_PARAM`). */
 export function SignedInTab({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation("signIn");
   useEffect(() => {
     onClose();
   }, [onClose]);
   return (
-    <AuthShell title="You are signed in">
+    <AuthShell title={t(($) => $.signedIn.title)}>
       <Alert intent="success">
-        <AlertDescription>Go back to the Mightyconsole tab you came from: it goes on with your tabs and drafts as they were. You can close this one.</AlertDescription>
+        <AlertDescription>{t(($) => $.signedIn.detail)}</AlertDescription>
         <AlertActions>
           <Button appearance="secondary" size="small" onClick={() => window.close()}>
-            Close this tab
+            {t(($) => $.signedIn.close)}
           </Button>
         </AlertActions>
       </Alert>

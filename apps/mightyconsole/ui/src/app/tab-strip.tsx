@@ -13,13 +13,13 @@ import { cn } from "@/lib/cn";
 import { toolById, toolIcon } from "@/tools/registry";
 import type { LiveState, TabRecord, ToolModule } from "@/tools/types";
 import type { ConnState, MissingLink } from "./store";
+import { useTranslation } from "react-i18next";
+import { useFormat } from "@/i18n/format";
 
 /** A folded group's chip and an open group's heading carry this value: `group:<tool>`. */
 export const GROUP_PREFIX = "group:";
 export const groupValue = (tool: string) => `${GROUP_PREFIX}${tool}`;
 export const groupOfValue = (value: string) => (value.startsWith(GROUP_PREFIX) ? value.slice(GROUP_PREFIX.length) : null);
-
-export const BACKGROUND_LIVE = "Live, paused in the background (catches up when shown)";
 
 export interface TabStripProps {
   tools: readonly ToolModule[];
@@ -29,6 +29,8 @@ export interface TabStripProps {
   live: Readonly<Record<string, LiveState | null>>;
   conns: Readonly<Record<string, ConnState>>;
   profileName: (profileId: string) => string;
+  /** A tab's title at render, in the UI's language (the stored one by default). */
+  titleOf?: (tab: TabRecord) => string;
   /** The missing-profile page's tab (DOC-21 §3.7), after the groups. */
   missingLink: MissingLink | null;
   linkTab: string;
@@ -81,10 +83,13 @@ export function moveOf(order: readonly string[], tabs: readonly TabRecord[], val
   return { tab: value, index: moved.slice(0, at).filter((v) => tabs.some((t) => t.id === v && t.tool === tab.tool)).length };
 }
 
-const plural = (n: number, one: string, other: string) => `${n.toLocaleString("en")} ${n === 1 ? one : other}`;
-
 export function TabStrip(props: TabStripProps) {
   const { tools, tabs, groups, activeTab, live, conns } = props;
+  const { t: ts } = useTranslation("shell");
+  const fmt = useFormat();
+  const titleOf = props.titleOf ?? ((t: TabRecord) => t.title);
+  const background = ts(($) => $.strip.background);
+  const tabCount = (count: number) => ts(($) => $.strip.tabs, { count });
   const openTool = tabs.find((t) => t.id === activeTab)?.tool ?? null;
   // The item the context menu is for: a tab id or a group value.
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -104,14 +109,14 @@ export function TabStrip(props: TabStripProps) {
   const tabState = (t: TabRecord) => {
     const conn = conns[t.profileId];
     const state = live[t.id];
-    if (conn?.status === "connecting") return <Spinner size="sm" label="Connecting" />;
-    if (conn?.status === "failed") return <span role="img" aria-label="error" className="size-inline-md shrink-0 rounded-full bg-danger" />;
+    if (conn?.status === "connecting") return <Spinner size="sm" label={ts(($) => $.strip.connecting)} />;
+    if (conn?.status === "failed") return <span role="img" aria-label={ts(($) => $.strip.error)} className="size-inline-md shrink-0 rounded-full bg-danger" />;
     // A tab that is not the active one holds its live view (DOC-21 §3.2, TSK-107): the dot stays and says so.
-    if (state?.status === "live") return <span role="img" aria-label={t.id === activeTab ? "live" : BACKGROUND_LIVE} title={t.id === activeTab ? "Live" : BACKGROUND_LIVE} className="size-inline-md shrink-0 rounded-full bg-success" />;
+    if (state?.status === "live") return <span role="img" aria-label={t.id === activeTab ? ts(($) => $.strip.live) : background} title={t.id === activeTab ? ts(($) => $.strip.liveTitle) : background} className="size-inline-md shrink-0 rounded-full bg-success" />;
     return null;
   };
   // A tab's profile shows only where two tabs of its group would read the same.
-  const ambiguous = (t: TabRecord) => tabs.some((o) => o !== t && o.tool === t.tool && o.title === t.title && o.profileId !== t.profileId);
+  const ambiguous = (t: TabRecord) => tabs.some((o) => o !== t && o.tool === t.tool && titleOf(o) === titleOf(t) && o.profileId !== t.profileId);
 
   const items = groups.flatMap((g) => {
     const tool = toolById(tools, g);
@@ -120,9 +125,9 @@ export function TabStrip(props: TabStripProps) {
     const mark = <Icon icon={toolIcon(tool)} />;
     if (g !== openTool) {
       const liveCount = mine.filter((t) => live[t.id]?.status === "live").length;
-      const summary = [tool.label, plural(mine.length, "tab", "tabs"), liveCount > 0 ? `${liveCount} live` : ""].filter(Boolean).join(" · ");
+      const summary = [tool.label, tabCount(mine.length), liveCount > 0 ? ts(($) => $.strip.liveCount, { live: fmt.count(liveCount) }) : ""].filter(Boolean).join(" · ");
       return [
-        <TabsTrigger key={groupValue(g)} value={groupValue(g)} onClick={() => (focusOpened.current = true)} keepVisible icon={mark} count={mine.length} countLabel={["tab", "tabs"]} title={`${summary}\n${mine.map((t) => t.title).join(", ")}`} className="ps-inline-md" data-group={g}>
+        <TabsTrigger key={groupValue(g)} value={groupValue(g)} onClick={() => (focusOpened.current = true)} keepVisible icon={mark} count={mine.length} countLabel={[ts(($) => $.strip.tabNoun), ts(($) => $.strip.tabsNoun)]} title={`${summary}\n${fmt.list(mine.map(titleOf), "unit")}`} className="ps-inline-md" data-group={g}>
           <span className="sr-only">{tool.label}</span>
           {liveCount > 0 ? <span aria-hidden="true" data-testid="group-live" className="size-inline-sm shrink-0 rounded-full bg-success" /> : null}
         </TabsTrigger>,
@@ -131,9 +136,9 @@ export function TabStrip(props: TabStripProps) {
     return [
       <TabsLabel key={groupValue(g)} value={groupValue(g)} icon={mark} className="rounded-s-lg bg-neutral-subtle ps-inline-md pe-inline-sm text-body-1-strong">
         {tool.label}
-        <span className="sr-only">, {plural(mine.length, "tab", "tabs")}</span>
+        <span className="sr-only">, {tabCount(mine.length)}</span>
         <Badge aria-hidden="true" className="bg-surface tabular-nums">
-          {mine.length.toLocaleString("en")}
+          {fmt.count(mine.length)}
         </Badge>
       </TabsLabel>,
       ...mine.map((t, i) => (
@@ -145,14 +150,15 @@ export function TabStrip(props: TabStripProps) {
           onClick={() => t.id === activeTab && props.onRevealAgain()}
           // A double click keeps a preview tab (DOC-21 §3.2.1).
           onDoubleClick={() => t.preview && props.onKeep(t.id)}
-          title={`${t.title} · ${props.profileName(t.profileId)}${t.preview ? " · preview (double-click to keep it open)" : ""}`}
+          closeLabel={ts(($) => $.strip.closeTab)}
+          title={t.preview ? ts(($) => $.strip.previewTitle, { title: titleOf(t), profile: props.profileName(t.profileId) }) : ts(($) => $.strip.tabTitle, { title: titleOf(t), profile: props.profileName(t.profileId) })}
           data-preview={t.preview ? "" : undefined}
           className={cn("bg-neutral-subtle ps-inline-md", i === mine.length - 1 && "rounded-e-lg")}
         >
           <span className="flex min-w-0 items-center gap-inline-sm">
             <span className={cn("truncate", t.preview && "italic")}>
-              {t.title}
-              {t.preview ? <span className="sr-only">, preview</span> : null}
+              {titleOf(t)}
+              {t.preview ? <span className="sr-only">{ts(($) => $.strip.preview)}</span> : null}
               {ambiguous(t) ? <span className="text-fg-subtle"> · {props.profileName(t.profileId)}</span> : null}
             </span>
             {tabState(t)}
@@ -186,7 +192,8 @@ export function TabStrip(props: TabStripProps) {
         }}
       >
         <TabsList
-          aria-label="Tabs"
+          aria-label={ts(($) => $.strip.label)}
+          moreLabel={ts(($) => $.strip.more)}
           onReorder={(value, index) => {
             const move = moveOf(order, tabs, String(value), index);
             if (move && "tab" in move) props.onMoveTab(move.tab, move.index);
@@ -203,6 +210,7 @@ export function TabStrip(props: TabStripProps) {
                 return t ? <Icon icon={toolIcon(t)} /> : undefined;
               })()}
               onClose={props.onCloseLink}
+              closeLabel={ts(($) => $.strip.closeTab)}
               className="ps-inline-md"
             >
               <span className="truncate">{props.missingLink.title}</span>
@@ -210,22 +218,22 @@ export function TabStrip(props: TabStripProps) {
           ) : null}
         </TabsList>
       </ContextMenuTrigger>
-      <ContextMenuContent aria-label={menuTab ? menuTab.title : menuGroup ? `${toolById(tools, menuGroup)?.label ?? menuGroup} group` : "Tabs"}>
+      <ContextMenuContent aria-label={menuTab ? titleOf(menuTab) : menuGroup ? ts(($) => $.strip.group, { tool: toolById(tools, menuGroup)?.label ?? menuGroup }) : ts(($) => $.strip.label)}>
         {menuTab ? (
           <>
             {menuTab.preview ? (
               <>
                 <ContextMenuItem onClick={() => props.onKeep(menuTab.id)}>
-                  Keep open <ContextMenuShortcut>Double-click</ContextMenuShortcut>
+                  {ts(($) => $.preview.keep)} <ContextMenuShortcut>{ts(($) => $.strip.doubleClick)}</ContextMenuShortcut>
                 </ContextMenuItem>
                 <ContextMenuSeparator />
               </>
             ) : null}
             <ContextMenuItem onClick={() => props.onClose(menuTab.id)}>
-              Close <ContextMenuShortcut>Alt+Shift+W</ContextMenuShortcut>
+              {ts(($) => $.strip.close)} <ContextMenuShortcut>Alt+Shift+W</ContextMenuShortcut>
             </ContextMenuItem>
             <ContextMenuItem disabled={mineOf(menuTab.tool).length < 2} onClick={() => props.onCloseMany(mineOf(menuTab.tool).filter((t) => t.id !== menuTab.id).map((t) => t.id))}>
-              Close others in group
+              {ts(($) => $.strip.closeOthers)}
             </ContextMenuItem>
             <ContextMenuItem
               disabled={mineOf(menuTab.tool).at(-1)?.id === menuTab.id}
@@ -234,25 +242,25 @@ export function TabStrip(props: TabStripProps) {
                 props.onCloseMany(mine.slice(mine.findIndex((t) => t.id === menuTab.id) + 1).map((t) => t.id));
               }}
             >
-              Close tabs to the right
+              {ts(($) => $.strip.closeRight)}
             </ContextMenuItem>
-            <ContextMenuItem onClick={() => props.onCloseMany(mineOf(menuTab.tool).map((t) => t.id))}>Close group ({plural(mineOf(menuTab.tool).length, "tab", "tabs")})</ContextMenuItem>
+            <ContextMenuItem onClick={() => props.onCloseMany(mineOf(menuTab.tool).map((t) => t.id))}>{ts(($) => $.strip.closeGroup, { count: mineOf(menuTab.tool).length })}</ContextMenuItem>
             <ContextMenuSeparator />
-            <ContextMenuItem onClick={() => props.onCopyLink(menuTab.id)}>Copy link</ContextMenuItem>
+            <ContextMenuItem onClick={() => props.onCopyLink(menuTab.id)}>{ts(($) => $.strip.copyLink)}</ContextMenuItem>
           </>
         ) : menuGroup ? (
           <>
             <ContextMenuItem disabled={menuGroup === openTool} onClick={() => props.onOpenGroup(menuGroup)}>
-              Open group
+              {ts(($) => $.strip.openGroup)}
             </ContextMenuItem>
             <ContextMenuItem disabled={groups.indexOf(menuGroup) <= 0} onClick={() => props.onMoveGroup(menuGroup, groups.indexOf(menuGroup) - 1)}>
-              Move left
+              {ts(($) => $.strip.moveLeft)}
             </ContextMenuItem>
             <ContextMenuItem disabled={groups.indexOf(menuGroup) >= groups.length - 1} onClick={() => props.onMoveGroup(menuGroup, groups.indexOf(menuGroup) + 1)}>
-              Move right
+              {ts(($) => $.strip.moveRight)}
             </ContextMenuItem>
             <ContextMenuSeparator />
-            <ContextMenuItem onClick={() => props.onCloseMany(mineOf(menuGroup).map((t) => t.id))}>Close group ({plural(mineOf(menuGroup).length, "tab", "tabs")})</ContextMenuItem>
+            <ContextMenuItem onClick={() => props.onCloseMany(mineOf(menuGroup).map((t) => t.id))}>{ts(($) => $.strip.closeGroup, { count: mineOf(menuGroup).length })}</ContextMenuItem>
           </>
         ) : null}
       </ContextMenuContent>

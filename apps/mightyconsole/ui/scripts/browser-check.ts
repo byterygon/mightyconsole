@@ -177,7 +177,7 @@ async function firstKeystroke(page: Page, url: string) {
   for (let i = 0; i < 3; i += 1) {
     await page.navigate(url);
     // The restored tabs come back in their order; the Messages tab may not be the one shown.
-    const tab = `[...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.includes("Messages · smoke"))`;
+    const tab = `[...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.includes("Messages"))`;
     if (!(await waitUntil(page, tab, 30_000))) {
       // Say what the page holds instead: the restored tabs, the shell's text and its errors.
       const seen = await run(page, `JSON.stringify({ tabs: [...document.querySelectorAll("[role=tab]")].map((t) => t.textContent.trim()), text: document.body.innerText.slice(0, 400) })`);
@@ -369,7 +369,7 @@ async function main(): Promise<number> {
     const saved = await savedTab(page, "Messages", 15_000);
     check(saved, "the Messages tab was not saved to the workspace within 15 s");
     await page.navigate(`${origin}/`);
-    await until(page, `[...document.querySelectorAll("[role=tab]")].some((t) => t.textContent.includes("Ticks · smoke"))`, "the restored tab");
+    await until(page, `[...document.querySelectorAll("[role=tab]")].some((t) => t.textContent.includes("Ticks"))`, "the restored tab");
     await until(page, `__mc.button("Start") && !__mc.has("Connect to smoke")`, "the restored tab to connect");
 
     // 3a. Routing (DOC-21 §3.7, browser mode): the URL follows the active tab; a deep link loads
@@ -378,17 +378,17 @@ async function main(): Promise<number> {
     const selected = (title: string) => `[...document.querySelectorAll("[role=tab][aria-selected=true]")].some((t) => t.textContent.includes(${JSON.stringify(title)}))`;
     await until(page, `location.pathname === "/echo/smoke/messages"`, "the URL of the restored active tab");
     await page.navigate(`${origin}/echo/smoke/ticks`);
-    await until(page, `${selected("Ticks · smoke")} && __mc.button("Start")`, "the deep link's tab");
+    await until(page, `${selected("Ticks")} && __mc.button("Start")`, "the deep link's tab");
     await page.navigate(`${origin}/echo/smoke/compose`);
     await until(page, selected("Composer"), "the second deep link's tab");
     await run(page, `history.back()`);
-    await until(page, `location.pathname === "/echo/smoke/ticks" && ${selected("Ticks · smoke")}`, "Back to the Ticks tab");
+    await until(page, `location.pathname === "/echo/smoke/ticks" && ${selected("Ticks")}`, "Back to the Ticks tab");
     await run(page, `history.forward()`);
     await until(page, `location.pathname === "/echo/smoke/compose" && ${selected("Composer")}`, "Forward to the Composer tab");
-    await pressUntil(page, visible("[role=tab]", "Ticks · smoke", true), `location.pathname === "/echo/smoke/ticks"`, "the URL following a clicked tab");
+    await pressUntil(page, visible("[role=tab]", "Ticks", true), `location.pathname === "/echo/smoke/ticks"`, "the URL following a clicked tab");
     await page.navigate(`${origin}/echo/smoke/ticks`);
     // Settled: the restored tab is connected again (its Start button), as after the reload of step 3.
-    await until(page, `${selected("Ticks · smoke")} && location.pathname === "/echo/smoke/ticks" && __mc.button("Start")`, "the place after a reload");
+    await until(page, `${selected("Ticks")} && location.pathname === "/echo/smoke/ticks" && __mc.button("Start")`, "the place after a reload");
     // 3b. The navigation row (TSK-105) on a Temporal profile that never connects (no Temporal here):
     // the row sits above the tab's states, so its crumbs, Back list, siblings and link all work.
     const row = `document.querySelector("[role=tabpanel]:not([hidden]) [role=toolbar][aria-label=Location]")`;
@@ -464,7 +464,7 @@ async function main(): Promise<number> {
     await run(page, press(`__mc.button("Open with another profile…")`));
     await until(page, menuItem("smoke"), "another Echo profile to open the link with");
     await run(page, press(menuItem("smoke")));
-    await until(page, `location.pathname === "/echo/smoke/ticks" && ${selected("Ticks · smoke")}`, "the link opened with smoke");
+    await until(page, `location.pathname === "/echo/smoke/ticks" && ${selected("Ticks")}`, "the link opened with smoke");
 
     // 3d. Tab groups (DOC-21 §3.2.1, TSK-111): ten tabs of four tools, at 1440 px, in groups with
     // no "More tabs"; a folded group's chip opens it on its last focused tab; a reload keeps the
@@ -523,7 +523,7 @@ async function main(): Promise<number> {
     await page.send("Emulation.clearDeviceMetricsOverride", {});
     // The Messages tab focused again, as the cold loads below expect.
     await page.navigate(`${origin}/echo/smoke/messages`);
-    await until(page, selected("Messages · smoke"), "the Messages tab again");
+    await until(page, selected("Messages"), "the Messages tab again");
     await sleep(600);
 
 
@@ -657,7 +657,7 @@ async function main(): Promise<number> {
     await until(page, `!window.__old && ${selected("Composer")} && location.hash === "#/echo/smoke/compose"`, "the place after a reload (hash mode)");
     // An edited hash opens or focuses its tab; Back shows the entry before it.
     await run(page, `(location.hash = "#/echo/smoke/ticks", true)`);
-    await until(page, `${selected("Ticks · smoke")}`, "the edited hash's tab");
+    await until(page, `${selected("Ticks")}`, "the edited hash's tab");
     await run(page, `history.back()`);
     await until(page, `location.hash === "#/echo/smoke/compose" && ${selected("Composer")}`, "Back to the Composer (hash mode)");
     const hashRequests = page.requests.filter((url) => url.startsWith(`${hashOrigin}/`) || url.startsWith(`wss://localhost:${hashPort}/`));

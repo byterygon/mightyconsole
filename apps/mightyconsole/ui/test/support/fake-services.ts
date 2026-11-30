@@ -105,6 +105,8 @@ export interface FakeServer {
   connectGate: Promise<void> | null;
   /** The next echo.connect is refused with PermissionDenied and these details (DOC-25 §3.3.4). */
   connectDenied: { perm: string; target?: { kind: string; id: string }; reason: string } | null;
+  /** The next app.preferences.set is refused (the account's language cannot be written). */
+  preferencesFail: boolean;
   /** What echo.messages.tail streams (§5.1 IPC chunks) and its summary (TSK-80). */
   messageChunks: Uint8Array[];
   produced: api.EchoProduceInput[];
@@ -462,6 +464,7 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
     ticks: 3,
     connectGate: null,
     connectDenied: null,
+    preferencesFail: false,
     messageChunks: [],
     produced: [],
     dockerProfiles: new Map(),
@@ -1138,6 +1141,15 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
         record("app.me", {});
         reachable();
         return { ...server.me };
+      },
+      preferences: {
+        set: async (input: api.PreferencesSetInput) => {
+          record("app.preferences.set", input);
+          reachable();
+          if (server.preferencesFail) throw new RpcError("Unavailable", "the store cannot be written", { correlation_id: "corr-prefs" });
+          server.me = { ...server.me, locale: input.locale ?? null };
+          return {};
+        },
       },
       sessions: {
         list: async () => {
