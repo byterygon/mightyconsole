@@ -96,7 +96,14 @@ export interface Page {
   errors: string[];
 }
 
-export async function openPage(cdp: Cdp): Promise<Page> {
+/**
+ * The language a page starts in (DOC-26 §3.12): the walks and checks run in English whatever the
+ * machine's language, so their text matches hold; `null` leaves the browser's (the vi walk sets
+ * its own). It is this browser's choice in localStorage, set before the page's scripts run.
+ */
+export const WALK_LOCALE = "en";
+
+export async function openPage(cdp: Cdp, { locale = WALK_LOCALE }: { locale?: string | null } = {}): Promise<Page> {
   const { targetId } = (await cdp.send("Target.createTarget", { url: "about:blank" })) as { targetId: string };
   const { sessionId } = (await cdp.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
   const send = (method: string, params: Params = {}) => cdp.send(method, params, sessionId);
@@ -117,6 +124,10 @@ export async function openPage(cdp: Cdp): Promise<Page> {
   });
   for (const method of ["Page.enable", "Runtime.enable", "Network.enable", "Log.enable"]) await send(method);
   await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  if (locale !== null) {
+    // about:blank has no storage of its own: the error is expected there and ignored.
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.setItem("mightyconsole.locale", ${JSON.stringify(locale)}); } catch {}` });
+  }
   return {
     async evaluate<T>(expression: string): Promise<T> {
       const result = (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true })) as { result: { value: T }; exceptionDetails?: { exception?: { description?: string }; text: string } };
@@ -216,6 +227,8 @@ export async function launchBrowser(browser: string, dir: string): Promise<{ chr
       "--password-store=basic",
       "--use-mock-keychain",
       "--window-size=1440,1000",
+      // The browser's own language, which "system" follows: English, as the walks read it.
+      "--lang=en-GB",
       ...(process.platform === "linux" ? ["--no-sandbox"] : []),
       "about:blank",
     ],

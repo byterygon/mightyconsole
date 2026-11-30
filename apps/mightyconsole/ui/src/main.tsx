@@ -2,7 +2,8 @@
 // two-step sign-in or has no role yet sees that instead of the app; then the browser storage
 // (IndexedDB, or memory with a warning), the persisted tabs, layout and settings, the router's mode
 // and base path from the page (DOC-21 §3.7), one client over the WebSocket under that base path,
-// the store, the shell.
+// the store, the shell. The language comes first (DOC-26 §3.6): this browser's choice, else the
+// browser's own, with Vietnamese's chunk loaded before the first render so no page flashes English.
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
@@ -18,6 +19,9 @@ import { SignInPage, SignedInTab } from "./app/sign-in-page";
 import { StoreProvider, loadPersisted } from "./app/store";
 import { openStorage } from "./profiles/storage";
 import { TOOLS, orderedTools } from "./tools/registry";
+import { i18n } from "./i18n/i18n";
+import { followOtherTabs, startLanguage } from "./i18n/language";
+import { I18nRoot } from "./i18n/provider";
 
 /** The sign-in tab of a running app is done: it tells the app's tab, then closes. */
 function tellOpener(): void {
@@ -33,19 +37,28 @@ async function boot(): Promise<void> {
   const root = createRoot(document.getElementById("root")!);
   // The pages before the app follow the system scheme; the person's own settings load with the app.
   applyAppearance(DEFAULT_APPEARANCE);
+  // A chunk that cannot load leaves English, which is always there.
+  await startLanguage(i18n).catch(() => undefined);
+  followOtherTabs(i18n);
   // Signed out (DOC-25 §3.2.5): the sign-in page, which waits for a click; the app needs a session.
   const signIn = signInState();
   if (signIn.kind === "page") {
     root.render(
       <StrictMode>
-        <SignInPage state={signIn} />
+        <I18nRoot>
+          <SignInPage state={signIn} />
+        </I18nRoot>
       </StrictMode>,
     );
     return;
   }
   // The tab a running app opened to sign in again: it has done its job.
   if (new URLSearchParams(window.location.search).get(RETURN_PARAM) === "1") {
-    root.render(<SignedInTab onClose={tellOpener} />);
+    root.render(
+      <I18nRoot>
+        <SignedInTab onClose={tellOpener} />
+      </I18nRoot>,
+    );
     return;
   }
   const storage = await openStorage();
@@ -65,19 +78,23 @@ async function boot(): Promise<void> {
   if (me !== null && gateDecision(me) !== "ready") {
     root.render(
       <StrictMode>
-        <Gate api={api} me={me} done={() => window.location.reload()} signOut={() => void signOut(routerConfig.basePath)} />
+        <I18nRoot>
+          <Gate api={api} me={me} done={() => window.location.reload()} signOut={() => void signOut(routerConfig.basePath)} />
+        </I18nRoot>
       </StrictMode>,
     );
     return;
   }
   root.render(
     <StrictMode>
-      <ServicesContext.Provider value={services}>
-        <StoreProvider persisted={persisted} storage={storage}>
-          <App history={history} routerConfig={routerConfig} />
-          {services.confirmations ? <ConfirmationHost gate={services.confirmations} client={services.client} onSignInAgain={() => void signOut(routerConfig.basePath)} /> : null}
-        </StoreProvider>
-      </ServicesContext.Provider>
+      <I18nRoot>
+        <ServicesContext.Provider value={services}>
+          <StoreProvider persisted={persisted} storage={storage}>
+            <App history={history} routerConfig={routerConfig} />
+            {services.confirmations ? <ConfirmationHost gate={services.confirmations} client={services.client} onSignInAgain={() => void signOut(routerConfig.basePath)} /> : null}
+          </StoreProvider>
+        </ServicesContext.Provider>
+      </I18nRoot>
     </StrictMode>,
   );
 }

@@ -1,0 +1,268 @@
+{
+  "codec": {
+    "auto": "Auto",
+    "key": "Key codec",
+    "utf8": "UTF-8 text",
+    "value": "Value codec"
+  },
+  "composer": {
+    "addHeader": "Add header",
+    "chooseSchema": "Choose a schema",
+    "chooseTemplate": "Choose a template",
+    "codec": "Codec",
+    "encoded": "Encoded bytes",
+    "headerName": "Name",
+    "headers": "Headers",
+    "hint": {
+      "base64": "Base64; Ctrl+Enter sends.",
+      "hex": "Hex bytes, spaces allowed; Ctrl+Enter sends.",
+      "json": "JSON; Ctrl+Enter sends.",
+      "text": "Text; Ctrl+Enter sends."
+    },
+    "insertExample": "Insert example",
+    "key": "Key",
+    "keyCodec": "Key codec",
+    "label": "Composer",
+    "messageType": "Message type",
+    "noKey": "No key",
+    "noSchema": "No local schema of this type",
+    "payload": "Payload",
+    "problems_one": "{{count}} problem: line {{line}}: {{message}}",
+    "problems_other": "{{count}} problems: line {{line}}: {{message}}",
+    "saveTemplate": "Save as template",
+    "schema": "Schema",
+    "template": "Template",
+    "templateName": "Template name",
+    "valid": {
+      "id": "Valid: {{size}} bytes (registry id {{id}}).",
+      "plain": "Valid: {{size}} bytes.",
+      "schema": "Valid: {{size}} bytes, {{schema}}.",
+      "schemaAndId": "Valid: {{size}} bytes, {{schema}} (registry id {{id}})."
+    }
+  },
+  "detail": {
+    "cannotRefetch": "This system cannot fetch the message again; the first {{size}} bytes are shown.",
+    "cut": "Payload cut",
+    "decodeAs": "Decode as…",
+    "decodedWith": "Decoded with <mono>{{schema}}</mono>.",
+    "decodedWithType": "Decoded with <mono>{{schema}}</mono> (message {{type}}).",
+    "loadFull": "Load full payload ({{size}} bytes)",
+    "meta": {
+      "codecs": "Codecs",
+      "codecsValue": "value {{value}}",
+      "codecsWithKey": "value {{value}}, key {{key}}",
+      "key": "Key",
+      "offset": "Offset",
+      "operation": "Operation",
+      "partition": "Partition",
+      "replyTo": "Reply subject",
+      "size": "Size",
+      "sizeBytes": "{{size}} bytes",
+      "sizeCut": "{{size}} bytes (first {{inline}} inline)",
+      "subject": "Subject",
+      "timestamp": "Timestamp"
+    },
+    "moreTabs": "More tabs",
+    "noHeaders": "No headers.",
+    "noSchema": "No schema: decoded as {{codec}}.",
+    "notDecoded": "Not decoded as chosen",
+    "noValue": "No value.",
+    "openInComposer": "Open in Composer",
+    "rawValue": "Raw value",
+    "schemaFailed": "Could not load the schema: {{error}}",
+    "showSchema": "Show the schema",
+    "tab": {
+      "headers": "Headers",
+      "metadata": "Metadata",
+      "raw": "Raw",
+      "schema": "Schema",
+      "value": "Value"
+    }
+  },
+  "explorer": {
+    "profile": {
+      "fields_one": "{{count, number}} field",
+      "fields_other": "{{count, number}} fields",
+      "noTable": "The Profile gave no table.",
+      "objects_one": "{{count, number}} object",
+      "objects_other": "{{count, number}} objects",
+      "others_one": "{{count, number}} other item",
+      "others_other": "{{count, number}} other items",
+      "summary": "Profile of {{target}}: {{objects}}, {{fields}} · {{ms}} ms on the server",
+      "summaryMore": "Profile of {{target}}: {{objects}}, {{fields}} (and {{more}} more not listed) · {{ms}} ms on the server",
+      "summaryOthers": "Profile of {{target}}: {{objects}}, {{others}}, {{fields}} · {{ms}} ms on the server",
+      "summaryOthersMore": "Profile of {{target}}: {{objects}}, {{others}}, {{fields}} (and {{more}} more not listed) · {{ms}} ms on the server",
+      "theArray": "the array"
+    },
+    "profileButton": "Profile",
+    "profileTitle": "Each field's types, nulls, distinct values and number ranges",
+    "program": "jq program",
+    "query": "Query",
+    "queryTitle": "Query the value with jq (on the server)",
+    "recent": "Recent",
+    "results": {
+      "deadline_one": "{{count, number}} result · {{bytes}} · {{ms}} ms on the server. Stopped at the time limit; it is in Settings.",
+      "deadline_other": "{{count, number}} results · {{bytes}} · {{ms}} ms on the server. Stopped at the time limit; it is in Settings.",
+      "done_one": "{{count, number}} result · {{bytes}} · {{ms}} ms on the server",
+      "done_other": "{{count, number}} results · {{bytes}} · {{ms}} ms on the server",
+      "output_one": "{{count, number}} result · {{bytes}} · {{ms}} ms on the server. Showing the first 1 MiB of results; the rest were left out.",
+      "output_other": "{{count, number}} results · {{bytes}} · {{ms}} ms on the server. Showing the first 1 MiB of results; the rest were left out."
+    },
+    "resultsLabel": "{{label}}: jq results",
+    "runTitle": "Run (Enter)",
+    "showValue": "Show value",
+    "snippets": "Snippets",
+    "table": {
+      "average": "Average",
+      "distinct": "Distinct",
+      "field": "Field",
+      "label": "Profile of the fields",
+      "max": "Max",
+      "min": "Min",
+      "nulls": "Nulls",
+      "present": "Present",
+      "presentOf": "{{present}} of {{objects}}",
+      "types": "Types"
+    }
+  },
+  "filter": {
+    "errorAt": "{{message}} (line {{line}}, column {{column}})",
+    "field": {
+      "headers": "the headers, by name",
+      "key": "the decoded key (Kafka)",
+      "offset": "the offset (Kafka)",
+      "partition": "the partition (Kafka)",
+      "sequence": "the sequence (JetStream)",
+      "source": "the topic, stream or bucket",
+      "subject": "the subject (NATS)",
+      "timestamp": "the timestamp, RFC 3339",
+      "value": "the decoded payload (JSON, or a string)"
+    },
+    "from": "From",
+    "header": "Header",
+    "headerPlaceholder": "name or name=value",
+    "keyContains": "Key contains",
+    "label": "Filter",
+    "offsetFrom": "Offset from",
+    "offsetTo": "Offset to",
+    "sequenceFrom": "Sequence from",
+    "sequenceTo": "Sequence to",
+    "subject": "Subject",
+    "text": "Text in value",
+    "to": "To"
+  },
+  "snippet": {
+    "count": {
+      "description": "How many records match a condition",
+      "label": "Count"
+    },
+    "distinct": {
+      "description": "The different values of a field",
+      "label": "Distinct values"
+    },
+    "find": {
+      "description": "Every place the value appears, anywhere in the document",
+      "label": "Find a value"
+    },
+    "group": {
+      "description": "How many records have each value, most first",
+      "label": "Group by a field with counts"
+    },
+    "key": {
+      "description": "Every path that ends with this key",
+      "label": "Find a key"
+    },
+    "paths": {
+      "description": "Where the value appears, as jq paths",
+      "label": "Paths to a value"
+    },
+    "stats": {
+      "description": "Count, min, max, sum and average",
+      "label": "Statistics of a numeric field"
+    },
+    "top": {
+      "description": "The 10 records with the largest values",
+      "label": "Top N by a field"
+    }
+  },
+  "system": {
+    "jetstream": {
+      "actions": "messages actions",
+      "copy": "Copy message",
+      "idle": "No messages yet. Press Start (Ctrl+Enter).",
+      "key": "Subject",
+      "list": "messages",
+      "listAndDetail": "messages and detail",
+      "noKey": "No subject.",
+      "position": "Sequence",
+      "rate": "messages/s",
+      "select": "Select a message to see it.",
+      "shown_one": "{{count, number}} message shown",
+      "shown_other": "{{count, number}} messages shown",
+      "source": "Stream"
+    },
+    "kafka": {
+      "actions": "records actions",
+      "copy": "Copy record",
+      "idle": "No records yet. Press Start (Ctrl+Enter).",
+      "key": "Key",
+      "list": "records",
+      "listAndDetail": "records and detail",
+      "noKey": "No key.",
+      "position": "Offset",
+      "rate": "records/s",
+      "select": "Select a record to see it.",
+      "shown_one": "{{count, number}} record shown",
+      "shown_other": "{{count, number}} records shown",
+      "source": "Topic"
+    },
+    "kv": {
+      "actions": "entries actions",
+      "copy": "Copy entry",
+      "idle": "No entries yet. Press Start (Ctrl+Enter).",
+      "key": "Key",
+      "list": "entries",
+      "listAndDetail": "entries and detail",
+      "noKey": "No key.",
+      "position": "Revision",
+      "rate": "entries/s",
+      "select": "Select an entry to see it.",
+      "shown_one": "{{count, number}} entry shown",
+      "shown_other": "{{count, number}} entries shown",
+      "source": "Bucket"
+    },
+    "nats": {
+      "actions": "messages actions",
+      "copy": "Copy message",
+      "idle": "No messages yet. Press Start (Ctrl+Enter).",
+      "key": "Subject",
+      "list": "messages",
+      "listAndDetail": "messages and detail",
+      "noKey": "No subject.",
+      "position": "Sequence",
+      "rate": "messages/s",
+      "select": "Select a message to see it.",
+      "shown_one": "{{count, number}} message shown",
+      "shown_other": "{{count, number}} messages shown",
+      "source": "Subject"
+    }
+  },
+  "viewer": {
+    "end": {
+      "cancelled": "stopped",
+      "done": "end of data",
+      "limit": "limit reached",
+      "maxScan": "scan limit reached"
+    },
+    "ended": "Ended ({{reason}}): scanned {{scanned}}, matched {{matched}}",
+    "filterError": "Filter: {{error}}",
+    "latest": "Showing the latest {{rows}}",
+    "maximize": "Maximize the detail",
+    "paneBelow": "Show the detail below the list",
+    "paneRight": "Show the detail to the right of the list",
+    "progress": "scanned {{scanned}} · matched {{matched}} · dropped {{dropped}} · decode errors {{errors}} · {{rate}}/s",
+    "resize": "Resize the detail pane",
+    "restore": "Restore the detail",
+    "withShortcut": "{{action}} ({{key}})"
+  }
+}

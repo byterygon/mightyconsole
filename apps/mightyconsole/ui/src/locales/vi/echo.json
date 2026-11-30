@@ -1,0 +1,57 @@
+{
+  "compose": {
+    "byKey": "Theo key, hoặc lần lượt từng partition",
+    "notConnected": "Hãy kết nối hồ sơ trước.",
+    "partition": "Partition của echo",
+    "partitionN": "Partition {{partition}}",
+    "written": "Đã ghi vào partition {{partition}} tại offset {{offset}}, {{size}} byte.",
+    "writtenWithSchema": "Đã ghi vào partition {{partition}} tại offset {{offset}}, {{size}} byte ({{schema}})."
+  },
+  "messages": {
+    "followNew": "Theo dõi cái mới",
+    "followNewRecords": "Theo dõi record mới",
+    "latestN": "n",
+    "notConnected": "chưa kết nối",
+    "pushOnly": "Chỉ push (như core NATS)",
+    "start": {
+      "earliest": "Sớm nhất",
+      "latest": "Mới nhất (chỉ record mới)",
+      "latestN": "n record mới nhất mỗi partition"
+    },
+    "startAt": "Bắt đầu từ"
+  },
+  "ping": {
+    "actions": "Thao tác Ping",
+    "empty": "Chưa gửi gì.",
+    "text": "Văn bản"
+  },
+  "profile": {
+    "greeting": "Lời chào",
+    "greetingDescription": "Câu máy chủ trả lời.",
+    "greetingHint": "Để trống thì máy chủ dùng \"hello from\" và tên hồ sơ.",
+    "notText": "Phải là văn bản.",
+    "token": "Token",
+    "tokenDescription": "Một secret để thử.",
+    "tokenHint": "Máy chủ từ chối token \"wrong\", như một hệ thống thật từ chối thông tin xác thực.",
+    "tokenNoun": "token",
+    "tooLong": "Tối đa {{max}} ký tự."
+  },
+  "tab": {
+    "compose": "Trình soạn",
+    "messages": "Danh sách record",
+    "ping": "Ping",
+    "ticks": "Tick",
+    "title": "{{tab}} · {{profile}}"
+  },
+  "ticks": {
+    "actions": "Thao tác {{title}}",
+    "empty": "Chưa có tick nào. Nhấn Bắt đầu (Ctrl+Enter).",
+    "list": "Các tick",
+    "rate": "tick/giây",
+    "tick": "tick {{seq}}",
+    "waiting": "Đang chờ tick đầu tiên…"
+  },
+  "tool": {
+    "description": "Công cụ mẫu: chỉ nói chuyện với máy chủ, để cho thấy mọi công cụ hoạt động thế nào."
+  }
+}

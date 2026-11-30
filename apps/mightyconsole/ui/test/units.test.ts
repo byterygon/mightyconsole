@@ -4,7 +4,9 @@ import { describe, expect, test } from "vitest";
 import { readCsrf } from "@/app/client";
 import { describeError, remedyOf } from "@/app/messages";
 import { ACTIONS, actionFor, matchesBinding } from "@/app/shortcuts";
-import { liveText } from "@/app/states";
+import { liveText as liveTextIn } from "@/app/states";
+import { formatFor } from "@/i18n/format";
+import { i18n } from "@/i18n/i18n";
 import { Supervisor, defaultBackoff, type ServerStatus } from "@/app/supervisor";
 
 const keydown = (key: string, init: KeyboardEventInit = {}) => new KeyboardEvent("keydown", { key, ...init });
@@ -88,6 +90,7 @@ describe("messages and states", () => {
   });
 
   test("live texts read as the spec's status bar", () => {
+    const liveText = (live: Parameters<typeof liveTextIn>[2]) => liveTextIn(i18n.getFixedT("en", "common"), formatFor("en-GB"), live);
     expect(liveText({ status: "live", ratePerSec: 1240, dropped: 3 })).toMatch(/^Live · 1.240 msg\/s · 3 dropped$/);
     expect(liveText({ status: "paused", buffered: 10_000 })).toMatch(/^Paused · 10.000 buffered$/);
     expect(liveText({ status: "ended", reason: "lost the connection to the server" })).toBe("Ended: lost the connection to the server");

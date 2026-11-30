@@ -1,0 +1,27 @@
+{
+  "clear": "Clear",
+  "close": "Close",
+  "copied": "Copied",
+  "copy": "Copy",
+  "grid": {
+    "cancelled_one": "Cancelled, {{count, number}} row kept",
+    "cancelled_other": "Cancelled, {{count, number}} rows kept",
+    "copied_one": "Copied {{count, number}} cell",
+    "copied_other": "Copied {{count, number}} cells",
+    "copiedWithHeaders_one": "Copied {{count, number}} cell with headers",
+    "copiedWithHeaders_other": "Copied {{count, number}} cells with headers",
+    "copyFailed": "Could not copy to the clipboard",
+    "failed_one": "The result stopped with an error after {{count, number}} row",
+    "failed_other": "The result stopped with an error after {{count, number}} rows",
+    "loaded_one": "{{count, number}} row loaded",
+    "loaded_other": "{{count, number}} rows loaded",
+    "paused_one": "Loaded {{count, number}} row, scroll for more",
+    "paused_other": "Loaded {{count, number}} rows, scroll for more",
+    "row": "Row"
+  },
+  "lines_one": "{{count, number}} line",
+  "lines_other": "{{count, number}} lines",
+  "loading": "Loading",
+  "matchOf": "{{index, number}} of {{total, number}}",
+  "noResults": "No results."
+}

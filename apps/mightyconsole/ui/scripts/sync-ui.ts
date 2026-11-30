@@ -35,6 +35,8 @@ export const ITEMS = [
   "log-viewer", "chart", "stat", "terminal",
   // TSK-163 (shorter sub-texts): the rest of a hint behind an info icon.
   "info-hint",
+  // TSK-171 (i18n): the components' words in the UI's language.
+  "ui-strings",
 ];
 
 interface Item {

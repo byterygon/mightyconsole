@@ -16,7 +16,12 @@ import { ArrowDownload, Copy, PanelBottom, PanelLeft, Pause, Play, Stop, Subtrac
 import type { LastPosition } from "@/gen/api";
 import type { ArrowBatch } from "@byterygon/ambidex/arrow";
 import { bigAt, columnIndex, dropFront, intAt, locate, type MessageRow, projectStream, readMessage, textAt } from "./arrow";
-import { COLUMNS, LABELS, type MessageLabels, type MessageSystem } from "./columns";
+import { COLUMNS, EXPORT_STEMS, type MessageSystem } from "./columns";
+import { systemWords } from "./words";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import { useFormat } from "@/i18n/format";
+import { useGridWords } from "@/i18n/provider";
 import { MessageDetail, type SchemaLoader } from "./MessageDetail";
 import type { ValueQuery } from "./query";
 import type { DecodeAs } from "./schemas/DecodeAs";
@@ -42,7 +47,6 @@ export interface RowAction {
 
 export interface MessageViewerProps {
   system: MessageSystem;
-  labels?: Partial<MessageLabels>;
   tail: LiveTail;
   maxMessages?: number;
   maxBytes?: number;
@@ -65,8 +69,11 @@ export interface MessageViewerProps {
 }
 
 /** A message list with a detail pane, on a live or finite message stream. */
-export function MessageViewer({ system, labels: labelsProp, tail, maxMessages = DEFAULT_MAX_MESSAGES, maxBytes = DEFAULT_MAX_BYTES, controls, onCompose, onLoadFull, loadSchema, rowActions, onPositions, decodeAs, paneKey, query }: MessageViewerProps) {
-  const labels = { ...LABELS[system], ...labelsProp };
+export function MessageViewer({ system, tail, maxMessages = DEFAULT_MAX_MESSAGES, maxBytes = DEFAULT_MAX_BYTES, controls, onCompose, onLoadFull, loadSchema, rowActions, onPositions, decodeAs, paneKey, query }: MessageViewerProps) {
+  const { t } = useTranslation("messaging");
+  const fmt = useFormat();
+  const words = systemWords(t, system);
+  const gridWords = useGridWords();
   const grid = useRef<DataGridHandle | null>(null);
   const view = useRef<HTMLDivElement | null>(null);
   const pane = useDetailPane(paneKey, view);
@@ -136,7 +143,7 @@ export function MessageViewer({ system, labels: labelsProp, tail, maxMessages = 
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${labels.items}-${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`;
+    a.download = `${EXPORT_STEMS[system]}-${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);
   };
@@ -161,34 +168,34 @@ export function MessageViewer({ system, labels: labelsProp, tail, maxMessages = 
   const s = tail.summary;
   return (
     <div ref={view} data-slot="message-viewer" onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col">
-      <Toolbar aria-label={`${labels.items} actions`}>
+      <Toolbar aria-label={words.actions}>
         <ToolbarGroup>
           <ToolbarButton render={<Button appearance="primary" disabled={running} />} onClick={() => tail.start(tail.status === "ended")}>
-            <Icon icon={Play} /> {tail.status === "ended" ? "Restart" : "Start"}
+            <Icon icon={Play} /> {tail.status === "ended" ? t(($) => $.action.restart, { ns: "common" }) : t(($) => $.action.start, { ns: "common" })}
           </ToolbarButton>
           <ToolbarButton render={<Button appearance="secondary" disabled={!running} />} onClick={tail.pause}>
-            <Icon icon={tail.status === "paused" ? Play : Pause} /> {tail.status === "paused" ? "Resume" : "Pause"}
+            <Icon icon={tail.status === "paused" ? Play : Pause} /> {tail.status === "paused" ? t(($) => $.action.resume, { ns: "common" }) : t(($) => $.action.pause, { ns: "common" })}
           </ToolbarButton>
           <ToolbarButton render={<Button appearance="secondary" disabled={!running} />} onClick={tail.stop}>
-            <Icon icon={Stop} /> Stop
+            <Icon icon={Stop} /> {t(($) => $.action.stop, { ns: "common" })}
           </ToolbarButton>
           <ToolbarSeparator />
           <ToolbarButton render={<Button appearance="subtle" disabled={rows === 0} />} onClick={clear}>
-            <Icon icon={Subtract} /> Clear
+            <Icon icon={Subtract} /> {t(($) => $.action.clear, { ns: "common" })}
           </ToolbarButton>
           <ToolbarButton render={<Button appearance="subtle" disabled={rows === 0} />} onClick={exportAll}>
-            <Icon icon={ArrowDownload} /> Export
+            <Icon icon={ArrowDownload} /> {t(($) => $.action.export, { ns: "common" })}
           </ToolbarButton>
           <ToolbarButton render={<Button appearance="subtle" disabled={selected === null} />} onClick={copyMessage}>
-            <Icon icon={Copy} /> Copy {labels.item}
+            <Icon icon={Copy} /> {words.copy}
           </ToolbarButton>
         </ToolbarGroup>
-        {live ? <LiveBadge live={live} unit={`${labels.items}/s`} /> : null}
+        {live ? <LiveBadge live={live} unit={words.rate} /> : null}
         <ToolbarGroup className="ms-auto">
           <ToolbarButton
             render={<Button appearance="subtle" size="small" />}
-            aria-label={pane.side === "right" ? "Show the detail below the list" : "Show the detail to the right of the list"}
-            title={pane.side === "right" ? "Show the detail below the list" : "Show the detail to the right of the list"}
+            aria-label={pane.side === "right" ? t(($) => $.viewer.paneBelow) : t(($) => $.viewer.paneRight)}
+            title={pane.side === "right" ? t(($) => $.viewer.paneBelow) : t(($) => $.viewer.paneRight)}
             disabled={pane.maximized}
             onClick={pane.toggleSide}
           >
@@ -196,10 +203,10 @@ export function MessageViewer({ system, labels: labelsProp, tail, maxMessages = 
           </ToolbarButton>
           <ToolbarButton
             render={<Button appearance="subtle" size="small" />}
-            aria-label={pane.maximized ? "Restore the detail" : "Maximize the detail"}
+            aria-label={pane.maximized ? t(($) => $.viewer.restore) : t(($) => $.viewer.maximize)}
             aria-pressed={pane.maximized}
             aria-keyshortcuts="Alt+Shift+D"
-            title={`${pane.maximized ? "Restore the detail" : "Maximize the detail"} (${displayBinding(DETAIL_KEY)})`}
+            title={t(($) => $.viewer.withShortcut, { action: pane.maximized ? t(($) => $.viewer.restore) : t(($) => $.viewer.maximize), key: displayBinding(DETAIL_KEY) })}
             onClick={pane.toggleMaximized}
           >
             <Icon icon={pane.maximized ? Subtract : Window} />
@@ -209,19 +216,19 @@ export function MessageViewer({ system, labels: labelsProp, tail, maxMessages = 
       {controls}
       {tail.error ? <ErrorState error={tail.error} onRetry={() => tail.start(true)} /> : null}
       <p data-slot="message-viewer-status" className="flex flex-wrap items-center gap-inline-sm px-inset-sm py-inset-xs text-caption-1 text-fg-muted" aria-live="polite">
-        {tail.status === "idle" ? `No ${labels.items} yet. Press Start (Ctrl+Enter).` : `${rows.toLocaleString()} ${labels.items} shown`}
-        {dropped > 0 ? <Badge appearance="tint" variant="warning">Showing the latest {rows.toLocaleString()}</Badge> : null}
-        {p ? (
-          <span>
-            scanned {p.scanned.toLocaleString()} · matched {p.matched.toLocaleString()} · dropped {p.dropped.toLocaleString()} · decode errors {p.decodeErrors.toLocaleString()} · {formatBytes(p.bytesPerSec)}/s
+        {tail.status === "idle" ? words.idle : words.shown(rows)}
+        {dropped > 0 ? <Badge appearance="tint" variant="warning">{t(($) => $.viewer.latest, { rows: fmt.count(rows) })}</Badge> : null}
+        {p ? <span>{t(($) => $.viewer.progress, { scanned: fmt.count(p.scanned), matched: fmt.count(p.matched), dropped: fmt.count(p.dropped), errors: fmt.count(p.decodeErrors), rate: fmt.bytes(p.bytesPerSec) })}</span> : null}
+        {s ? <span>{t(($) => $.viewer.ended, { reason: endText(t, s.endReason), scanned: fmt.count(s.scanned), matched: fmt.count(s.matched) })}</span> : null}
+        {s?.filterError ? (
+          <span className="min-w-0 truncate text-warning-fg" title={s.filterError}>
+            {t(($) => $.viewer.filterError, { error: s.filterError })}
           </span>
         ) : null}
-        {s ? <span>Ended ({endText(s.endReason)}): scanned {s.scanned.toLocaleString()}, matched {s.matched.toLocaleString()}</span> : null}
-        {s?.filterError ? <span className="min-w-0 truncate text-warning-fg" title={s.filterError}>Filter: {s.filterError}</span> : null}
       </p>
       {projected ? (
         <Resizable
-          aria-label={`${labels.items} and detail`}
+          aria-label={words.listAndDetail}
           orientation={pane.side === "right" ? "horizontal" : "vertical"}
           sizes={pane.maximized ? [0, 100] : [100 - pane.size, pane.size]}
           onSizesChange={(sizes) => !pane.maximized && sizes[1] !== undefined && pane.setSize(sizes[1])}
@@ -231,7 +238,9 @@ export function MessageViewer({ system, labels: labelsProp, tail, maxMessages = 
             <DataGrid
               ref={grid}
               stream={projected.grid}
-              aria-label={labels.items}
+              aria-label={words.list}
+              labels={gridWords.labels}
+              locale={gridWords.locale}
               follow
               hold={tail.hold || tail.background}
               maxRows={maxMessages}
@@ -244,7 +253,7 @@ export function MessageViewer({ system, labels: labelsProp, tail, maxMessages = 
           <ResizableHandle
             withGrip
             disabled={pane.maximized}
-            aria-label="Resize the detail pane"
+            aria-label={t(($) => $.viewer.resize)}
             onDoubleClick={pane.toggleMaximized}
             className="bg-border-default data-[orientation=horizontal]:after:-inset-x-[var(--by-size-control-xs)] data-[orientation=vertical]:after:-inset-y-[var(--by-size-control-xs)]"
           />
@@ -252,7 +261,7 @@ export function MessageViewer({ system, labels: labelsProp, tail, maxMessages = 
             {selected ? (
               <MessageDetail
                 message={selected.message}
-                labels={labels}
+                words={words}
                 onCompose={onCompose}
                 onLoadFull={onLoadFull}
                 loadSchema={loadSchema}
@@ -261,7 +270,7 @@ export function MessageViewer({ system, labels: labelsProp, tail, maxMessages = 
                 query={query}
               />
             ) : (
-              <EmptyLine>Select a {labels.item} to see it.</EmptyLine>
+              <EmptyLine>{words.select}</EmptyLine>
             )}
           </ResizablePanel>
         </Resizable>
@@ -270,14 +279,17 @@ export function MessageViewer({ system, labels: labelsProp, tail, maxMessages = 
   );
 }
 
-function endText(reason: string): string {
-  return reason === "maxScan" ? "scan limit reached" : reason === "limit" ? "limit reached" : reason === "cancelled" ? "stopped" : "end of data";
-}
-
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${Math.round(n)} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MiB`;
+function endText(t: TFunction<"messaging">, reason: string): string {
+  switch (reason) {
+    case "maxScan":
+      return t(($) => $.viewer.end.maxScan);
+    case "limit":
+      return t(($) => $.viewer.end.limit);
+    case "cancelled":
+      return t(($) => $.viewer.end.cancelled);
+    default:
+      return t(($) => $.viewer.end.done);
+  }
 }
 
 /** Updates the last message read per source and partition with a new batch (position columns only). */

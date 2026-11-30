@@ -9,7 +9,9 @@
     "build": "vite build",
     "dev": "vite",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node scripts/sync-ui.ts --check && node scripts/marks.ts --check && vitest run",
+    "test": "node scripts/sync-ui.ts --check && node scripts/marks.ts --check && pnpm run i18n:check && vitest run",
+    "i18n:check": "i18next-cli types --ci && i18next-cli extract --ci --dry-run && i18next-cli status vi && i18next-cli lint",
+    "i18n:types": "i18next-cli types",
     "sync:ui": "node scripts/sync-ui.ts",
     "sync:ui:check": "node scripts/sync-ui.ts --check",
     "marks": "node scripts/marks.ts",
@@ -39,10 +41,12 @@
     "@xterm/xterm": "6.0.0",
     "apache-arrow": "21.2.0",
     "cn": "0.5.2",
+    "i18next": "27.2.2",
     "idb": "8.0.4",
     "monaco-editor": "0.57.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-i18next": "18.0.3"
   },
   "devDependencies": {
     "@byterygon/lint": "workspace:*",
@@ -54,6 +58,7 @@
     "axe-core": "4.14.0",
     "eslint": "10.14.0",
     "fake-indexeddb": "6.2.8",
+    "i18next-cli": "1.95.7",
     "jsdom": "31.0.0",
     "stylelint": "17.16.0",
     "tailwindcss": "4.3.5",

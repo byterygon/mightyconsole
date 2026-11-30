@@ -20,6 +20,8 @@ import { ArrowUp as Send, Braces, Edit, Flash, List, Pause, Play, Stop, Subtract
 import { ComposeTab, MessagesTab } from "./messages";
 import type { ConnectionFormProps, DescribedError, LiveState, ProfileSchema, TabProps, ToolModule } from "../types";
 import { HintLabel } from "@/app/form-parts";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 
 const profile: ProfileSchema = {
   version: 1,
@@ -27,27 +29,28 @@ const profile: ProfileSchema = {
   validate(record) {
     const errors: Record<string, string> = {};
     const greeting = record.fields["greeting"];
-    if (greeting !== undefined && typeof greeting !== "string") errors["greeting"] = "Must be text.";
-    else if (typeof greeting === "string" && greeting.length > 200) errors["greeting"] = "At most 200 characters.";
+    if (greeting !== undefined && typeof greeting !== "string") errors["greeting"] = i18n.t(($) => $.profile.notText, { ns: "echo" });
+    else if (typeof greeting === "string" && greeting.length > 200) errors["greeting"] = i18n.t(($) => $.profile.tooLong, { ns: "echo", max: 200 });
     return errors;
   },
   migrations: {},
 };
 
 function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, disabled }: ConnectionFormProps) {
+  const { t } = useTranslation("echo");
   const token = secrets["token"];
   return (
     <>
       <Field invalid={errors["greeting"] !== undefined}>
-        <HintLabel hint={'Empty means "hello from" and the profile\'s name.'}>Greeting</HintLabel>
+        <HintLabel hint={t(($) => $.profile.greetingHint)}>{t(($) => $.profile.greeting)}</HintLabel>
         <Input value={typeof fields["greeting"] === "string" ? fields["greeting"] : ""} onValueChange={(v) => onFields({ greeting: v })} disabled={disabled} />
-        <FieldDescription>What the server answers with.</FieldDescription>
+        <FieldDescription>{t(($) => $.profile.greetingDescription)}</FieldDescription>
         {errors["greeting"] ? <FieldError match>{errors["greeting"]}</FieldError> : null}
       </Field>
       <Field>
-        <HintLabel hint={'The server refuses the token "wrong", as a real system rejects credentials.'}>Token</HintLabel>
-        <SecretControl secretKey="token" noun="token" value={typeof token === "string" ? token : ""} onValueChange={(v) => onSecrets({ token: v })} disabled={disabled} />
-        <FieldDescription>A stand-in secret.</FieldDescription>
+        <HintLabel hint={t(($) => $.profile.tokenHint)}>{t(($) => $.profile.token)}</HintLabel>
+        <SecretControl secretKey="token" noun={t(($) => $.profile.tokenNoun)} value={typeof token === "string" ? token : ""} onValueChange={(v) => onSecrets({ token: v })} disabled={disabled} />
+        <FieldDescription>{t(($) => $.profile.tokenDescription)}</FieldDescription>
       </Field>
     </>
   );
@@ -55,6 +58,7 @@ function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, disabled
 
 /** `echo.ping`: a text, Send (Mod+Enter), the answer. */
 function PingTab({ connId, client, useTabActions, note }: TabProps) {
+  const { t } = useTranslation("echo");
   const [text, setText] = useState("hello");
   const [answer, setAnswer] = useState<string | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
@@ -74,20 +78,20 @@ function PingTab({ connId, client, useTabActions, note }: TabProps) {
   };
   useTabActions({ primary: () => void send() });
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar aria-label="Ping actions">
+    <div data-testid="echo-ping" className="flex min-h-0 flex-1 flex-col">
+      <Toolbar aria-label={t(($) => $.ping.actions)}>
         <ToolbarGroup>
           <ToolbarButton render={<Button appearance="primary" loading={busy} />} onClick={() => void send()}>
-            <Icon icon={Send} /> Send
+            <Icon icon={Send} /> {t(($) => $.action.send, { ns: "common" })}
           </ToolbarButton>
         </ToolbarGroup>
       </Toolbar>
       <div className="flex flex-col gap-stack-md p-inset-md">
         <Field>
-          <FieldLabel>Text</FieldLabel>
+          <FieldLabel>{t(($) => $.ping.text)}</FieldLabel>
           <Input value={text} onValueChange={setText} />
         </Field>
-        {error ? <ErrorState error={error} onRetry={() => void send()} /> : answer === null ? <EmptyLine>Nothing sent yet.</EmptyLine> : <output className="text-body-1 text-fg">{answer}</output>}
+        {error ? <ErrorState error={error} onRetry={() => void send()} /> : answer === null ? <EmptyLine>{t(($) => $.ping.empty)}</EmptyLine> : <output className="text-body-1 text-fg">{answer}</output>}
       </div>
     </div>
   );
@@ -103,6 +107,7 @@ const MAX_ROWS = 200;
 
 /** `echo.ticks`: a live view. Pausing stops pulling chunks, so the server stops at its credits. */
 function TicksTab({ tab, connId, client, useTabActions, onLive, note, active }: TabProps) {
+  const { t } = useTranslation("echo");
   const gate = useActiveGate(active);
   const [rows, setRows] = useState<number[]>([]);
   const [live, setLive] = useState<LiveState | null>(null);
@@ -188,37 +193,58 @@ function TicksTab({ tab, connId, client, useTabActions, onLive, note, active }: 
 
   const running = live?.status === "live" || live?.status === "paused";
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar aria-label={`${tab.title} actions`}>
+    <div data-testid="echo-ticks" className="flex min-h-0 flex-1 flex-col">
+      <Toolbar aria-label={t(($) => $.ticks.actions, { title: tab.title })}>
         <ToolbarGroup>
           <ToolbarButton render={<Button appearance="primary" disabled={running} />} onClick={start}>
-            <Icon icon={Play} /> {live?.status === "ended" ? "Restart" : "Start"}
+            <Icon icon={Play} /> {live?.status === "ended" ? t(($) => $.action.restart, { ns: "common" }) : t(($) => $.action.start, { ns: "common" })}
           </ToolbarButton>
           <ToolbarButton render={<Button appearance="secondary" disabled={!running} />} onClick={pause}>
-            <Icon icon={live?.status === "paused" ? Play : Pause} /> {live?.status === "paused" ? "Resume" : "Pause"}
+            <Icon icon={live?.status === "paused" ? Play : Pause} /> {live?.status === "paused" ? t(($) => $.action.resume, { ns: "common" }) : t(($) => $.action.pause, { ns: "common" })}
           </ToolbarButton>
           <ToolbarButton render={<Button appearance="secondary" disabled={!running} />} onClick={stop}>
-            <Icon icon={Stop} /> Stop
+            <Icon icon={Stop} /> {t(($) => $.action.stop, { ns: "common" })}
           </ToolbarButton>
           <ToolbarSeparator />
           <ToolbarButton render={<Button appearance="subtle" />} onClick={clear}>
-            <Icon icon={Subtract} /> Clear
+            <Icon icon={Subtract} /> {t(($) => $.action.clear, { ns: "common" })}
           </ToolbarButton>
         </ToolbarGroup>
-        {live ? <LiveBadge live={live} unit="ticks/s" /> : null}
+        {live ? <LiveBadge live={live} unit={t(($) => $.ticks.rate)} /> : null}
       </Toolbar>
       {error ? <ErrorState error={error} onRetry={start} /> : null}
       {rows.length === 0 ? (
-        <EmptyLine>{running ? "Waiting for the first tick…" : "No ticks. Press Start (Ctrl+Enter)."}</EmptyLine>
+        <EmptyLine>{running ? t(($) => $.ticks.waiting) : t(($) => $.ticks.empty)}</EmptyLine>
       ) : (
-        <ol aria-label="Ticks" className="min-h-0 flex-1 overflow-auto p-inset-sm font-mono text-code text-fg">
+        <ol aria-label={t(($) => $.ticks.list)} className="min-h-0 flex-1 overflow-auto p-inset-sm font-mono text-code text-fg">
           {rows.map((seq) => (
-            <li key={seq}>tick {seq}</li>
+            <li key={seq}>{t(($) => $.ticks.tick, { seq })}</li>
           ))}
         </ol>
       )}
     </div>
   );
+}
+
+type EchoTab = "ping" | "ticks" | "messages" | "compose";
+
+/** A tab kind's name, in the UI's language when it is asked (the shell asks at render). */
+function tabName(tab: EchoTab): string {
+  switch (tab) {
+    case "ping":
+      return i18n.t(($) => $.tab.ping, { ns: "echo" });
+    case "ticks":
+      return i18n.t(($) => $.tab.ticks, { ns: "echo" });
+    case "messages":
+      return i18n.t(($) => $.tab.messages, { ns: "echo" });
+    case "compose":
+      return i18n.t(($) => $.tab.compose, { ns: "echo" });
+  }
+}
+
+/** "Ping · local": the title a new tab is stored with (the shell shows titles at render in batch 2). */
+function tabTitle(tab: EchoTab, profile: string): string {
+  return i18n.t(($) => $.tab.title, { ns: "echo", tab: tabName(tab), profile });
 }
 
 export const echoTool: ToolModule = {
@@ -228,29 +254,31 @@ export const echoTool: ToolModule = {
   // The sample tool: no mark, and last in the navigation.
   category: "Other",
   order: 1000,
-  description: "The sample tool: it talks to nothing but the server, to show how every tool works.",
+  get description() {
+    return i18n.t(($) => $.tool.description, { ns: "echo" });
+  },
   profile,
   ConnectionForm,
   sidebarTree: ({ profile: p }) => [
-    { id: `${p.id}/ping`, label: "Ping", icon: <Icon icon={Send} />, open: { kind: "echo.ping", params: {}, title: `Ping · ${p.name}` } },
-    { id: `${p.id}/ticks`, label: "Ticks", icon: <Icon icon={Flash} />, open: { kind: "echo.ticks", params: {}, title: `Ticks · ${p.name}` } },
-    { id: `${p.id}/messages`, label: "Messages", icon: <Icon icon={List} />, open: { kind: "echo.messages", params: {}, title: `Messages · ${p.name}` } },
-    { id: `${p.id}/compose`, label: "Composer", icon: <Icon icon={Edit} />, open: { kind: "echo.compose", params: {}, title: `Composer · ${p.name}` } },
+    { id: `${p.id}/ping`, label: tabName("ping"), icon: <Icon icon={Send} />, open: { kind: "echo.ping", params: {}, title: tabTitle("ping", p.name) } },
+    { id: `${p.id}/ticks`, label: tabName("ticks"), icon: <Icon icon={Flash} />, open: { kind: "echo.ticks", params: {}, title: tabTitle("ticks", p.name) } },
+    { id: `${p.id}/messages`, label: tabName("messages"), icon: <Icon icon={List} />, open: { kind: "echo.messages", params: {}, title: tabTitle("messages", p.name) } },
+    { id: `${p.id}/compose`, label: tabName("compose"), icon: <Icon icon={Edit} />, open: { kind: "echo.compose", params: {}, title: tabTitle("compose", p.name) } },
   ],
   // DOC-21 §3.7: /echo/<profile>/ping, …/ticks, …/messages, …/compose.
   // The tree that follows the tab (DOC-21 §3.2.1): each tab kind has its own node.
   nodeOfTab: ({ kind }, p) => [`${p.id}/${({ "echo.ping": "ping", "echo.ticks": "ticks", "echo.messages": "messages", "echo.compose": "compose" } as Record<string, string>)[kind] ?? "ping"}`],
   tabKinds: {
-    "echo.ping": { title: () => "Ping", Component: PingTab, href: () => ({ path: "ping" }) },
-    "echo.ticks": { title: () => "Ticks", Component: TicksTab, href: () => ({ path: "ticks" }) },
-    "echo.messages": { title: () => "Messages", Component: MessagesTab, href: () => ({ path: "messages" }) },
-    "echo.compose": { title: () => "Composer", Component: ComposeTab, href: () => ({ path: "compose" }) },
+    "echo.ping": { title: () => tabName("ping"), Component: PingTab, href: () => ({ path: "ping" }) },
+    "echo.ticks": { title: () => tabName("ticks"), Component: TicksTab, href: () => ({ path: "ticks" }) },
+    "echo.messages": { title: () => tabName("messages"), Component: MessagesTab, href: () => ({ path: "messages" }) },
+    "echo.compose": { title: () => tabName("compose"), Component: ComposeTab, href: () => ({ path: "compose" }) },
   },
   routes: (parent) => [
-    placeRoute(parent, "ping", "Ping", () => ({ kind: "echo.ping", params: {} })),
-    placeRoute(parent, "ticks", "Ticks", () => ({ kind: "echo.ticks", params: {} })),
-    placeRoute(parent, "messages", "Messages", () => ({ kind: "echo.messages", params: {} })),
-    placeRoute(parent, "compose", "Composer", () => ({ kind: "echo.compose", params: {} })),
+    placeRoute(parent, "ping", () => tabName("ping"), () => ({ kind: "echo.ping", params: {} })),
+    placeRoute(parent, "ticks", () => tabName("ticks"), () => ({ kind: "echo.ticks", params: {} })),
+    placeRoute(parent, "messages", () => tabName("messages"), () => ({ kind: "echo.messages", params: {} })),
+    placeRoute(parent, "compose", () => tabName("compose"), () => ({ kind: "echo.compose", params: {} })),
   ],
   actions: [],
   async connect(client, record) {

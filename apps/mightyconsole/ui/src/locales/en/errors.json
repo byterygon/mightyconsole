@@ -1,0 +1,34 @@
+{
+  "code": {
+    "approvalRequired": "Needs approval",
+    "cancelled": "Cancelled",
+    "deadlineExceeded": "Timed out",
+    "failedPrecondition": "Cannot be done now",
+    "internal": "Server error",
+    "invalidArgument": "Invalid input",
+    "notFound": "Not found",
+    "permissionDenied": "Not allowed",
+    "resourceExhausted": "Too much at once",
+    "unauthenticated": "Not signed in",
+    "unavailable": "Server unavailable",
+    "unimplemented": "Not supported",
+    "versionMismatch": "Version mismatch"
+  },
+  "correlationId": "correlation id <code>{{id}}</code>",
+  "details": "Details",
+  "kind": {
+    "auth": "Credentials rejected",
+    "conflict": "Conflict on the target",
+    "connect": "Could not connect",
+    "forbidden": "Refused by the target",
+    "hostKey": "Host key not trusted",
+    "invalid": "Refused as invalid",
+    "notFound": "Not found on the target",
+    "other": "Something went wrong",
+    "remote": "The target reported an error",
+    "tls": "TLS failed"
+  },
+  "remoteCode": "Code <code>{{code}}</code>.",
+  "throughRoute": "Through route <b>{{route}}</b>: {{hop}} failed.",
+  "unreachable": "The server is not reachable."
+}

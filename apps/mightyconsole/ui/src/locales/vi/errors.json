@@ -1,0 +1,34 @@
+{
+  "code": {
+    "approvalRequired": "Cần phê duyệt",
+    "cancelled": "Đã huỷ",
+    "deadlineExceeded": "Hết thời gian chờ",
+    "failedPrecondition": "Chưa thể thực hiện lúc này",
+    "internal": "Lỗi máy chủ",
+    "invalidArgument": "Dữ liệu không hợp lệ",
+    "notFound": "Không tìm thấy",
+    "permissionDenied": "Không được phép",
+    "resourceExhausted": "Quá nhiều yêu cầu cùng lúc",
+    "unauthenticated": "Chưa đăng nhập",
+    "unavailable": "Máy chủ không phản hồi",
+    "unimplemented": "Chưa được hỗ trợ",
+    "versionMismatch": "Phiên bản không khớp"
+  },
+  "correlationId": "mã correlation <code>{{id}}</code>",
+  "details": "Chi tiết",
+  "kind": {
+    "auth": "Thông tin xác thực bị từ chối",
+    "conflict": "Xung đột trên hệ thống đích",
+    "connect": "Không kết nối được",
+    "forbidden": "Bị hệ thống đích từ chối",
+    "hostKey": "Host key chưa được tin cậy",
+    "invalid": "Bị từ chối vì không hợp lệ",
+    "notFound": "Không tìm thấy trên hệ thống đích",
+    "other": "Đã xảy ra lỗi",
+    "remote": "Hệ thống đích báo lỗi",
+    "tls": "Lỗi TLS"
+  },
+  "remoteCode": "Mã <code>{{code}}</code>.",
+  "throughRoute": "Qua route <b>{{route}}</b>: {{hop}} bị lỗi.",
+  "unreachable": "Không liên lạc được với máy chủ."
+}

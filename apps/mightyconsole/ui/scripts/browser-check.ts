@@ -274,7 +274,7 @@ async function main(): Promise<number> {
     const tail = `document.querySelector('[role=toolbar][aria-label="records actions"]')`;
     await until(page, tail, "the Messages tab");
     await run(page, `__mc.click([...${tail}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Start"))`);
-    await until(page, `__mc.has("1 records shown")`, "the message decoded in the Arrow Worker");
+    await until(page, `__mc.has("1 record shown")`, "the message decoded in the Arrow Worker");
     await run(
       page,
       `(() => { const c = document.querySelector("[data-slot=message-viewer] .bdg-body [role=gridcell]"); for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) c.dispatchEvent(new (t.startsWith("pointer") ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true })); return true; })()`,

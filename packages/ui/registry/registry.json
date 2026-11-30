@@ -1754,6 +1754,19 @@
       ]
     },
     {
+      "name": "ui-strings",
+      "type": "registry:lib",
+      "title": "ui-strings",
+      "description": "The components' words in the app's language (DOC-26 §3.8): UiStringsProvider takes the app's strings and the locale its numbers and dates are formatted in, useUiStrings() reads them, and without a provider every component reads today's English. Plain strings and small functions for counted words; no translation library comes into the components. A component's label prop still wins.",
+      "dependencies": [],
+      "files": [
+        {
+          "path": "lib/ui-strings.ts",
+          "type": "registry:lib"
+        }
+      ]
+    },
+    {
       "name": "theme-default",
       "type": "registry:theme",
       "title": "Byterygon theme: default",

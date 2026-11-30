@@ -9,7 +9,8 @@ import { describeError } from "@/app/messages";
 import { NoticeContext } from "@/app/page";
 import type { Inspection, LocalSchema, MappingTestOutput, SchemaMapping, SchemasStatusOutput } from "@/gen/api";
 import type { MessageRow } from "@/messaging/arrow";
-import { LABELS } from "@/messaging/columns";
+import { systemWords } from "@/messaging/words";
+import { i18n } from "@/i18n/i18n";
 import { MessageDetail } from "@/messaging/MessageDetail";
 import type { DecodeAs } from "@/messaging/schemas/DecodeAs";
 import { choiceText, decodeChoices, firstMapping, insertAbove, mappingFromChoice, mappingMatches, mappingSchemaText, moveItem, newId, subjectMatches, targetProblem } from "@/messaging/schemas/model";
@@ -282,7 +283,7 @@ describe("Decode as… in the detail pane", () => {
     const preview = vi.fn(async () => ({ codec: "protobuf" as const, text: '{"orderId":"48231"}', json: { orderId: "48231" } }));
     const keep = vi.fn(async () => {});
     const decodeAs: DecodeAs = { choices: [{ id: "s1", name: "orders", type: "protobuf", messageTypes: ["lab.orders.Order", "lab.orders.Legacy"] }], placeOf: (m) => subjectPlace(m), preview, keep };
-    const { container } = render(<MessageDetail message={failedMessage()} labels={LABELS.nats} decodeAs={decodeAs} />);
+    const { container } = render(<MessageDetail message={failedMessage()} words={systemWords(i18n.getFixedT("en", "messaging"), "nats")} decodeAs={decodeAs} />);
     await click(byRole("button", "Decode as…"));
     const panel = container.querySelector<HTMLElement>("[data-slot=decode-as]")!;
     expect(panel.textContent).toContain("subject orders.legacy");
@@ -301,10 +302,10 @@ describe("Decode as… in the detail pane", () => {
   test("not offered on a message that decoded or was cut; a KV entry maps its bucket", () => {
     const ok = { ...failedMessage(), decodeError: null };
     const decodeAs: DecodeAs = { choices: [], placeOf: () => bucketPlace("sessions"), preview: vi.fn(), keep: vi.fn() };
-    render(<MessageDetail message={ok} labels={LABELS.kv} decodeAs={decodeAs} />);
+    render(<MessageDetail message={ok} words={systemWords(i18n.getFixedT("en", "messaging"), "kv")} decodeAs={decodeAs} />);
     expect(byRole("button", "Decode as…")).toBeNull();
     cleanup();
-    render(<MessageDetail message={{ ...failedMessage(), payloadTruncated: true }} labels={LABELS.kv} decodeAs={decodeAs} />);
+    render(<MessageDetail message={{ ...failedMessage(), payloadTruncated: true }} words={systemWords(i18n.getFixedT("en", "messaging"), "kv")} decodeAs={decodeAs} />);
     expect(byRole("button", "Decode as…")).toBeNull();
     expect(bucketPlace("sessions")).toEqual({ target: { kind: "kvBucket", bucket: "sessions" }, where: { kind: "kvBucket", bucket: "sessions" }, label: "bucket sessions" });
   });

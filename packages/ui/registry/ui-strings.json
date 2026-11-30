@@ -1,0 +1,18 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "ui-strings",
+  "type": "registry:lib",
+  "title": "ui-strings",
+  "description": "The components' words in the app's language (DOC-26 §3.8): UiStringsProvider takes the app's strings and the locale its numbers and dates are formatted in, useUiStrings() reads them, and without a provider every component reads today's English. Plain strings and small functions for counted words; no translation library comes into the components. A component's label prop still wins.",
+  "dependencies": [],
+  "files": [
+    {
+      "path": "lib/ui-strings.ts",
+      "type": "registry:lib",
+      "content": "// The words of the Byterygon components, in the app's language (DOC-26 §3.8). An app that speaks\n// more than English wraps its tree in UiStringsProvider with its own strings and the locale its\n// numbers and dates are formatted in; without a provider every component reads exactly today's\n// English. A component keeps its label props: a prop given wins, otherwise it reads `s` here.\n// Plain strings and small functions only: no translation library comes into the components.\nimport { createContext, createElement, useContext, useMemo, type ReactNode } from \"react\";\n\n/** The words the components share. Counted ones are functions of the count. */\nexport interface UiStrings {\n  /** A dialog's or a sheet's close button. */\n  close: string;\n  /** A busy indicator's name. */\n  loading: string;\n  /** An empty list of suggestions. */\n  noResults: string;\n  /** Clears a field. */\n  clear: string;\n  /** Copies a block of text. */\n  copy: string;\n  /** Said once the text was copied. */\n  copied: string;\n  /** \"12 lines\". */\n  lines(count: number): string;\n  /** \"3 of 12\": a search match among all of them. */\n  matchOf(index: number, total: number): string;\n}\n\nconst plural = (n: number, one: string, many: string) => `${n.toLocaleString(\"en-GB\")} ${n === 1 ? one : many}`;\n\n/** Today's English. */\nexport const DEFAULT_UI_STRINGS: UiStrings = {\n  close: \"Close\",\n  loading: \"Loading\",\n  noResults: \"No results.\",\n  clear: \"Clear\",\n  copy: \"Copy\",\n  copied: \"Copied\",\n  lines: (count) => plural(count, \"line\", \"lines\"),\n  matchOf: (index, total) => `${index.toLocaleString(\"en-GB\")} of ${total.toLocaleString(\"en-GB\")}`,\n};\n\nexport interface UiStringsValue {\n  /** The locale numbers and dates are formatted in; `undefined` is the browser's. */\n  locale: string | undefined;\n  s: UiStrings;\n}\n\nconst UiStringsContext = createContext<UiStringsValue>({ locale: undefined, s: DEFAULT_UI_STRINGS });\n\nexport interface UiStringsProviderProps {\n  /** The app's words; any left out stay English. */\n  strings?: Partial<UiStrings>;\n  locale?: string;\n  children?: ReactNode;\n}\n\nexport function UiStringsProvider({ strings, locale, children }: UiStringsProviderProps) {\n  const value = useMemo<UiStringsValue>(() => ({ locale, s: { ...DEFAULT_UI_STRINGS, ...strings } }), [strings, locale]);\n  return createElement(UiStringsContext.Provider, { value }, children);\n}\n\n/** The words and the format locale of the nearest provider, or English. */\nexport function useUiStrings(): UiStringsValue {\n  return useContext(UiStringsContext);\n}\n"
+    }
+  ],
+  "meta": {
+    "dependencyVersions": {}
+  }
+}

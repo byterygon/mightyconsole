@@ -16,7 +16,10 @@ import { ToolbarButton } from "@/components/ui/toolbar";
 import type { QueryOutput } from "@/gen/api";
 import { ChevronDown, Code, Dismiss, History, Play, Stop, Table as TableIcon } from "@/lib/icons";
 import type { MonacoEditor } from "@/lib/monaco";
-import { type ProfileResult, type ValueQuery, canProfile, placeholderRanges, profileProgram, recordsOf, snippetsFor, valueCompletion } from "./query";
+import { type ProfileResult, type SnippetId, type ValueQuery, canProfile, placeholderRanges, profileProgram, recordsOf, snippetsFor, valueCompletion } from "./query";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import { type Format, useFormat } from "@/i18n/format";
 
 export interface ValueExplorerProps {
   /** The value's JSON text, as shown. */
@@ -45,20 +48,55 @@ function queryError(e: unknown): QueryError {
   return { message, ...(p?.line ? { line: p.line } : {}), ...(p?.column ? { column: p.column } : {}) };
 }
 
-/** Bytes as text (MessageViewer's formatBytes, which this file cannot import without a cycle). */
-const formatBytes = (n: number) => (n < 1024 ? `${Math.round(n)} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1024 / 1024).toFixed(1)} MiB`);
+/** "3 results · 1.2 KiB · 14 ms on the server", with why a run returned early. */
+export function resultLine(t: TFunction<"messaging">, fmt: Format, out: QueryOutput): string {
+  const values = { count: out.count, bytes: fmt.bytes(out.bytes), ms: String(out.ms) };
+  if (out.stopped === "output") return t(($) => $.explorer.results.output, values);
+  if (out.stopped === "deadline") return t(($) => $.explorer.results.deadline, values);
+  return t(($) => $.explorer.results.done, values);
+}
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+/** "Profile of .orders: 120 objects, 6 fields · 3 ms on the server". */
+function profileLine(t: TFunction<"messaging">, fmt: Format, result: ProfileResult, path: string, ms: number): string {
+  const values = {
+    target: path === "." ? t(($) => $.explorer.profile.theArray) : path,
+    objects: t(($) => $.explorer.profile.objects, { count: result.objects }),
+    others: t(($) => $.explorer.profile.others, { count: result.others ?? 0 }),
+    fields: t(($) => $.explorer.profile.fields, { count: result.fields.length }),
+    more: fmt.count(result.more ?? 0),
+    ms: String(ms),
+  };
+  if (result.others && result.more) return t(($) => $.explorer.profile.summaryOthersMore, values);
+  if (result.others) return t(($) => $.explorer.profile.summaryOthers, values);
+  if (result.more) return t(($) => $.explorer.profile.summaryMore, values);
+  return t(($) => $.explorer.profile.summary, values);
+}
 
-/** "3 results · 1.2 KiB · 14 ms", with why a run returned early. */
-export function resultLine(out: QueryOutput): string {
-  const base = `${plural(out.count, "result")} · ${formatBytes(out.bytes)} · ${out.ms} ms on the server`;
-  if (out.stopped === "output") return `${base}. Showing the first 1 MiB of results; the rest were left out.`;
-  if (out.stopped === "deadline") return `${base}. Stopped at the time limit; it is in Settings.`;
-  return base;
+/** A snippet's name and what it answers. */
+function snippetText(t: TFunction<"messaging">, id: SnippetId): { label: string; description: string } {
+  switch (id) {
+    case "find":
+      return { label: t(($) => $.snippet.find.label), description: t(($) => $.snippet.find.description) };
+    case "paths":
+      return { label: t(($) => $.snippet.paths.label), description: t(($) => $.snippet.paths.description) };
+    case "key":
+      return { label: t(($) => $.snippet.key.label), description: t(($) => $.snippet.key.description) };
+    case "count":
+      return { label: t(($) => $.snippet.count.label), description: t(($) => $.snippet.count.description) };
+    case "distinct":
+      return { label: t(($) => $.snippet.distinct.label), description: t(($) => $.snippet.distinct.description) };
+    case "group":
+      return { label: t(($) => $.snippet.group.label), description: t(($) => $.snippet.group.description) };
+    case "top":
+      return { label: t(($) => $.snippet.top.label), description: t(($) => $.snippet.top.description) };
+    case "stats":
+      return { label: t(($) => $.snippet.stats.label), description: t(($) => $.snippet.stats.description) };
+  }
 }
 
 export function ValueExplorer({ text, label, query, modeKey, className }: ValueExplorerProps) {
+  const { t } = useTranslation("messaging");
+  const fmt = useFormat();
   const value = useMemo(() => {
     try {
       return JSON.parse(text) as unknown;
@@ -137,7 +175,7 @@ export function ValueExplorer({ text, label, query, modeKey, className }: ValueE
     void runProgram(profileProgram(records.path), (out) => {
       const result = out.results[0] as ProfileResult | undefined;
       if (result && Array.isArray(result.fields)) setShown({ kind: "profile", result, out, path: records.path });
-      else setError({ message: "The Profile gave no table." });
+      else setError({ message: t(($) => $.explorer.profile.noTable) });
     });
   };
 
@@ -156,8 +194,8 @@ export function ValueExplorer({ text, label, query, modeKey, className }: ValueE
   const results = shown.kind === "results" ? (shown.out.results.length === 1 ? shown.out.results[0] : shown.out.results) : undefined;
 
   const queryButton = (
-    <ToolbarButton aria-pressed={open} aria-expanded={open} onClick={() => setOpen((o) => !o)} title="Query the value with jq (on the server)">
-      <Icon icon={Code} /> Query
+    <ToolbarButton data-testid="value-query" aria-pressed={open} aria-expanded={open} onClick={() => setOpen((o) => !o)} title={t(($) => $.explorer.queryTitle)}>
+      <Icon icon={Code} /> {t(($) => $.explorer.query)}
     </ToolbarButton>
   );
 
@@ -166,7 +204,7 @@ export function ValueExplorer({ text, label, query, modeKey, className }: ValueE
       {open ? (
         <form
           data-slot="query-bar"
-          aria-label="Query"
+          aria-label={t(($) => $.explorer.query)}
           className="flex flex-wrap items-start gap-inline-sm border-b border-border-subtle px-inset-sm py-inset-xs"
           onSubmit={(e) => {
             e.preventDefault();
@@ -175,7 +213,7 @@ export function ValueExplorer({ text, label, query, modeKey, className }: ValueE
         >
           <Field invalid={error !== null} className="min-w-panel-sm flex-1">
             <FieldLabel id={labelId} className="sr-only">
-              jq program
+              {t(($) => $.explorer.program)}
             </FieldLabel>
             <CodeEditor
               singleLine
@@ -197,37 +235,37 @@ export function ValueExplorer({ text, label, query, modeKey, className }: ValueE
               }}
             />
             {error ? (
-              <FieldError match>
-                {error.message}
-                {error.line ? ` (line ${error.line}, column ${error.column})` : ""}
-              </FieldError>
+              <FieldError match>{error.line ? t(($) => $.filter.errorAt, { message: error.message, line: error.line, column: error.column ?? 1 }) : error.message}</FieldError>
             ) : null}
           </Field>
           <div className="flex items-center gap-inline-sm">
             {running ? (
               <Button type="button" size="small" appearance="secondary" onClick={cancel}>
-                <Icon icon={Stop} /> Cancel
+                <Icon icon={Stop} /> {t(($) => $.action.cancel, { ns: "common" })}
               </Button>
             ) : (
-              <Button type="submit" size="small" appearance="primary" disabled={jq.trim() === ""} title="Run (Enter)">
-                <Icon icon={Play} /> Run
+              <Button type="submit" size="small" appearance="primary" disabled={jq.trim() === ""} title={t(($) => $.explorer.runTitle)}>
+                <Icon icon={Play} /> {t(($) => $.action.run, { ns: "common" })}
               </Button>
             )}
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button type="button" size="small" appearance="subtle" />}>
-                Snippets <Icon icon={ChevronDown} />
+                {t(($) => $.explorer.snippets)} <Icon icon={ChevronDown} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {snippets.map((s) => (
-                  <DropdownMenuItem key={s.id} onClick={() => insert(s.code, s.select)} title={s.description}>
-                    {s.label}
-                  </DropdownMenuItem>
-                ))}
+                {snippets.map((s) => {
+                  const words = snippetText(t, s.id);
+                  return (
+                    <DropdownMenuItem key={s.id} onClick={() => insert(s.code, s.select)} title={words.description}>
+                      {words.label}
+                    </DropdownMenuItem>
+                  );
+                })}
               </DropdownMenuContent>
             </DropdownMenu>
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button type="button" size="small" appearance="subtle" disabled={query.recent.length === 0} />}>
-                <Icon icon={History} /> Recent
+                <Icon icon={History} /> {t(($) => $.explorer.recent)}
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {query.recent.map((q) => (
@@ -238,8 +276,8 @@ export function ValueExplorer({ text, label, query, modeKey, className }: ValueE
               </DropdownMenuContent>
             </DropdownMenu>
             {canProfile(value) ? (
-              <Button type="button" size="small" appearance="subtle" onClick={profile} disabled={running !== null} title="Each field's types, nulls, distinct values and number ranges">
-                <Icon icon={TableIcon} /> Profile
+              <Button type="button" size="small" appearance="subtle" onClick={profile} disabled={running !== null} title={t(($) => $.explorer.profileTitle)}>
+                <Icon icon={TableIcon} /> {t(($) => $.explorer.profileButton)}
               </Button>
             ) : null}
           </div>
@@ -248,17 +286,17 @@ export function ValueExplorer({ text, label, query, modeKey, className }: ValueE
       {shown.kind !== "value" ? (
         <div className="flex items-center gap-inline-sm px-inset-sm py-inset-xs text-caption-1 text-fg-muted">
           <p role="status" className="min-w-0 flex-1">
-            {shown.kind === "profile" ? `Profile of ${shown.path === "." ? "the array" : shown.path}: ${plural(shown.result.objects, "object")}${shown.result.others ? `, ${plural(shown.result.others, "other item")}` : ""}, ${plural(shown.result.fields.length, "field")}${shown.result.more ? ` (and ${shown.result.more.toLocaleString()} more not listed)` : ""} · ${shown.out.ms} ms on the server` : resultLine(shown.out)}
+            {shown.kind === "profile" ? profileLine(t, fmt, shown.result, shown.path, shown.out.ms) : resultLine(t, fmt, shown.out)}
           </p>
           <Button size="small" appearance="subtle" onClick={() => setShown({ kind: "value" })}>
-            <Icon icon={Dismiss} /> Show value
+            <Icon icon={Dismiss} /> {t(($) => $.explorer.showValue)}
           </Button>
         </div>
       ) : null}
       {shown.kind === "profile" ? (
         <ProfileTable result={shown.result} />
       ) : shown.kind === "results" ? (
-        <JsonView key={`results:${shown.jq}`} modeKey={modeKey} aria-label={`${label}: jq results`} value={results} defaultExpandDepth={2} className="min-h-0 flex-1" actions={queryButton} />
+        <JsonView key={`results:${shown.jq}`} modeKey={modeKey} aria-label={t(($) => $.explorer.resultsLabel, { label })} value={results} defaultExpandDepth={2} className="min-h-0 flex-1" actions={queryButton} />
       ) : (
         <JsonView modeKey={modeKey} aria-label={label} text={text} defaultExpandDepth={2} className="min-h-0 flex-1" actions={queryButton} />
       )}
@@ -266,36 +304,34 @@ export function ValueExplorer({ text, label, query, modeKey, className }: ValueE
   );
 }
 
-const fmt = (n: number) => (Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 4 }));
-
 /** One row per field: types (with counts when mixed), present, nulls, distinct, and number ranges. */
 function ProfileTable({ result }: { result: ProfileResult }) {
+  const { t } = useTranslation("messaging");
+  const format = useFormat();
+  const fmt = (n: number) => (Number.isInteger(n) ? format.count(n) : format.number(n, { maximumFractionDigits: 4 }));
   return (
     <div className="min-h-0 flex-1 overflow-auto">
-      <Table size="small" aria-label="Profile of the fields">
+      <Table size="small" aria-label={t(($) => $.explorer.table.label)}>
         <TableHeader>
           <TableRow>
-            <TableHead>Field</TableHead>
-            <TableHead>Types</TableHead>
-            <TableHead align="end">Present</TableHead>
-            <TableHead align="end">Nulls</TableHead>
-            <TableHead align="end">Distinct</TableHead>
-            <TableHead align="end">Min</TableHead>
-            <TableHead align="end">Max</TableHead>
-            <TableHead align="end">Average</TableHead>
+            <TableHead>{t(($) => $.explorer.table.field)}</TableHead>
+            <TableHead>{t(($) => $.explorer.table.types)}</TableHead>
+            <TableHead align="end">{t(($) => $.explorer.table.present)}</TableHead>
+            <TableHead align="end">{t(($) => $.explorer.table.nulls)}</TableHead>
+            <TableHead align="end">{t(($) => $.explorer.table.distinct)}</TableHead>
+            <TableHead align="end">{t(($) => $.explorer.table.min)}</TableHead>
+            <TableHead align="end">{t(($) => $.explorer.table.max)}</TableHead>
+            <TableHead align="end">{t(($) => $.explorer.table.average)}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {result.fields.map((f) => (
             <TableRow key={f.field}>
               <TableCell className="font-mono text-code">{f.field}</TableCell>
-              <TableCell>{f.types.length === 1 ? f.types[0]!.type : f.types.map((t) => `${t.type} ${t.count.toLocaleString()}`).join(", ")}</TableCell>
-              <TableCell align="end">
-                {f.present.toLocaleString()}
-                {f.present < result.objects ? ` of ${result.objects.toLocaleString()}` : ""}
-              </TableCell>
-              <TableCell align="end">{f.nulls.toLocaleString()}</TableCell>
-              <TableCell align="end">{f.distinct.toLocaleString()}</TableCell>
+              <TableCell>{f.types.length === 1 ? f.types[0]!.type : format.list(f.types.map((x) => `${x.type} ${format.count(x.count)}`), "unit")}</TableCell>
+              <TableCell align="end">{f.present < result.objects ? t(($) => $.explorer.table.presentOf, { present: format.count(f.present), objects: format.count(result.objects) }) : format.count(f.present)}</TableCell>
+              <TableCell align="end">{format.count(f.nulls)}</TableCell>
+              <TableCell align="end">{format.count(f.distinct)}</TableCell>
               <TableCell align="end">{f.numbers ? fmt(f.numbers.min) : ""}</TableCell>
               <TableCell align="end">{f.numbers ? fmt(f.numbers.max) : ""}</TableCell>
               <TableCell align="end">{f.numbers ? fmt(f.numbers.average) : ""}</TableCell>

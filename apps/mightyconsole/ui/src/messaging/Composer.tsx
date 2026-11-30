@@ -16,7 +16,9 @@ import { KeyValueEditor, type KeyValueEntry } from "@/components/ui/key-value-ed
 import { Select, SelectItem } from "@/components/ui/select";
 import { ArrowUp as Send } from "@/lib/icons";
 import type { CodecId, ComposePayload, EncodeOutput, HeaderInput, Inspection, SchemaRef } from "@/gen/api";
-import { CODECS } from "./CodecSelect";
+import { CODECS, codecLabel } from "./CodecSelect";
+import { useTranslation } from "react-i18next";
+import { useFormat } from "@/i18n/format";
 
 /** What the Composer holds. */
 export interface ComposerDraft {
@@ -57,7 +59,6 @@ export interface ComposerProps {
   withKey?: boolean;
   /** Whether messages carry headers; KV entries do not. */
   withHeaders?: boolean;
-  keyLabel?: string;
   schemas: readonly SchemaChoice[];
   draft: ComposerDraft;
   onDraftChange(draft: ComposerDraft): void;
@@ -73,9 +74,11 @@ export interface ComposerProps {
   describe(error: unknown): { title: string; field?: string; line?: number; column?: number };
 }
 
-export function Composer({ target, withKey = false, withHeaders = true, keyLabel = "Key", schemas, draft, onDraftChange, encode, inspect, onSend, templates, onSaveTemplate, describe }: ComposerProps) {
+export function Composer({ target, withKey = false, withHeaders = true, schemas, draft, onDraftChange, encode, inspect, onSend, templates, onSaveTemplate, describe }: ComposerProps) {
   // A draft changed since the tab showed it is state to lose: a preview tab is kept (DOC-21 §3.2.1).
   useKeepTab(useDraftChanged(true, draft));
+  const { t } = useTranslation("messaging");
+  const fmt = useFormat();
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [diagnostics, setDiagnostics] = useState<CodeDiagnostic[]>([]);
   const [validated, setValidated] = useState<EncodeOutput | null>(null);
@@ -139,11 +142,20 @@ export function Composer({ target, withKey = false, withHeaders = true, keyLabel
     [problem],
   );
   const firstBytes = validated ? base64Bytes(validated.bytes).subarray(0, 256) : null;
+  // "Valid: 120 bytes, orders-v1 (registry id 7)." The registry id is an identifier: raw.
+  const validText = (v: EncodeOutput) => {
+    const size = fmt.count(v.size);
+    const id = v.schemaId !== undefined ? String(v.schemaId) : null;
+    if (v.schemaRef && id !== null) return t(($) => $.composer.valid.schemaAndId, { size, schema: v.schemaRef, id });
+    if (v.schemaRef) return t(($) => $.composer.valid.schema, { size, schema: v.schemaRef });
+    if (id !== null) return t(($) => $.composer.valid.id, { size, id });
+    return t(($) => $.composer.valid.plain, { size });
+  };
 
   return (
     <form
       data-slot="composer"
-      aria-label="Composer"
+      aria-label={t(($) => $.composer.label)}
       className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-auto p-inset-md"
       onSubmit={(e) => {
         e.preventDefault();
@@ -152,10 +164,10 @@ export function Composer({ target, withKey = false, withHeaders = true, keyLabel
     >
       {templates && templates.length > 0 ? (
         <Field className="w-auto">
-          <FieldLabel>Template</FieldLabel>
+          <FieldLabel>{t(($) => $.composer.template)}</FieldLabel>
           <Select<string>
             size="small"
-            placeholder="Choose a template"
+            placeholder={t(($) => $.composer.chooseTemplate)}
             items={templates.map((t) => ({ value: t.id, label: t.name }))}
             onValueChange={(id) => {
               const t = templates.find((x) => x.id === id);
@@ -174,25 +186,25 @@ export function Composer({ target, withKey = false, withHeaders = true, keyLabel
       {withKey ? (
         <div className="flex flex-wrap items-end gap-inline-sm">
           <Field className="min-w-0 flex-1">
-            <FieldLabel>{keyLabel}</FieldLabel>
+            <FieldLabel>{t(($) => $.composer.key)}</FieldLabel>
             <Input
               value={draft.key?.text ?? ""}
-              placeholder="No key"
+              placeholder={t(($) => $.composer.noKey)}
               className="font-mono"
               onValueChange={(text) => onDraftChange({ ...draft, key: text === "" ? null : { codec: draft.key?.codec ?? "utf8", text } })}
             />
           </Field>
           <Field className="w-auto">
-            <FieldLabel>{keyLabel} codec</FieldLabel>
+            <FieldLabel>{t(($) => $.composer.keyCodec)}</FieldLabel>
             <Select<CodecId>
               size="medium"
-              items={VALUE_CODECS.filter((c) => !SCHEMA_CODECS.has(c.id)).map((c) => ({ value: c.id, label: c.label }))}
+              items={VALUE_CODECS.filter((c) => !SCHEMA_CODECS.has(c.id)).map((c) => ({ value: c.id, label: codecLabel(t, c) }))}
               value={draft.key?.codec ?? "utf8"}
               onValueChange={(codec) => draft.key && onDraftChange({ ...draft, key: { ...draft.key, codec: codec ?? "utf8" } })}
             >
               {VALUE_CODECS.filter((c) => !SCHEMA_CODECS.has(c.id)).map((c) => (
                 <SelectItem key={c.id} value={c.id}>
-                  {c.label}
+                  {codecLabel(t, c)}
                 </SelectItem>
               ))}
             </Select>
@@ -201,26 +213,34 @@ export function Composer({ target, withKey = false, withHeaders = true, keyLabel
       ) : null}
       {withHeaders ? (
         <Field>
-          <FieldLabel>Headers</FieldLabel>
-          <KeyValueEditor aria-label="Headers" keyLabel="Name" value={draft.headers} onChange={(headers) => onDraftChange({ ...draft, headers })} valueEncodings={["text", "base64"]} addLabel="Add header" size="small" />
+          <FieldLabel>{t(($) => $.composer.headers)}</FieldLabel>
+          <KeyValueEditor
+            aria-label={t(($) => $.composer.headers)}
+            keyLabel={t(($) => $.composer.headerName)}
+            value={draft.headers}
+            onChange={(headers) => onDraftChange({ ...draft, headers })}
+            valueEncodings={["text", "base64"]}
+            addLabel={t(($) => $.composer.addHeader)}
+            size="small"
+          />
         </Field>
       ) : null}
       <div className="flex flex-wrap items-end gap-inline-sm">
         <Field className="w-auto">
-          <FieldLabel>Codec</FieldLabel>
-          <Select<CodecId> items={VALUE_CODECS.map((c) => ({ value: c.id, label: c.label }))} value={value.codec} onValueChange={(codec) => setValue({ codec: codec ?? "json", schema: null, messageType: null })}>
+          <FieldLabel>{t(($) => $.composer.codec)}</FieldLabel>
+          <Select<CodecId> items={VALUE_CODECS.map((c) => ({ value: c.id, label: codecLabel(t, c) }))} value={value.codec} onValueChange={(codec) => setValue({ codec: codec ?? "json", schema: null, messageType: null })}>
             {VALUE_CODECS.map((c) => (
               <SelectItem key={c.id} value={c.id}>
-                {c.label}
+                {codecLabel(t, c)}
               </SelectItem>
             ))}
           </Select>
         </Field>
         {schemaCodec ? (
           <Field className="w-auto">
-            <FieldLabel>Schema</FieldLabel>
+            <FieldLabel>{t(($) => $.composer.schema)}</FieldLabel>
             <Select<string>
-              placeholder={offered.length ? "Choose a schema" : "No local schema of this type"}
+              placeholder={offered.length ? t(($) => $.composer.chooseSchema) : t(($) => $.composer.noSchema)}
               items={offered.map((s) => ({ value: s.id, label: s.name }))}
               value={schemaId || null}
               onValueChange={(id) => setValue({ schema: id ? { local: id } : null, messageType: null })}
@@ -235,7 +255,7 @@ export function Composer({ target, withKey = false, withHeaders = true, keyLabel
         ) : null}
         {value.codec === "protobuf" && inspection && inspection.messageTypes.length > 0 ? (
           <Field className="w-auto">
-            <FieldLabel>Message type</FieldLabel>
+            <FieldLabel>{t(($) => $.composer.messageType)}</FieldLabel>
             <Select<string> items={inspection.messageTypes.map((t) => ({ value: t, label: t }))} value={value.messageType ?? inspection.messageTypes[0]!} onValueChange={(t) => setValue({ messageType: t })}>
               {inspection.messageTypes.map((t) => (
                 <SelectItem key={t} value={t}>
@@ -246,13 +266,13 @@ export function Composer({ target, withKey = false, withHeaders = true, keyLabel
           </Field>
         ) : null}
         <Button type="button" appearance="subtle" disabled={!inspection} onClick={() => inspection && setValue({ text: inspection.example })}>
-          Insert example
+          {t(($) => $.composer.insertExample)}
         </Button>
       </div>
       <Field invalid={problem?.field === "value"}>
-        <FieldLabel>Payload</FieldLabel>
+        <FieldLabel>{t(($) => $.composer.payload)}</FieldLabel>
         <CodeEditor
-          aria-label="Payload"
+          aria-label={t(($) => $.composer.payload)}
           language={JSON_TEXT.has(value.codec) ? "json" : "plaintext"}
           value={value.text}
           onValueChange={(text) => setValue({ text })}
@@ -263,20 +283,28 @@ export function Composer({ target, withKey = false, withHeaders = true, keyLabel
           className="h-panel-sm"
         />
         <FieldDescription>
-          {diagnostics.length > 0 ? `${diagnostics.length} problem(s): line ${diagnostics[0]!.line}: ${diagnostics[0]!.message}` : JSON_TEXT.has(value.codec) ? "JSON; Ctrl+Enter sends." : value.codec === "hex" ? "Hex bytes, spaces allowed; Ctrl+Enter sends." : value.codec === "base64" ? "Base64; Ctrl+Enter sends." : "Text; Ctrl+Enter sends."}
+          {diagnostics.length > 0
+            ? t(($) => $.composer.problems, { count: diagnostics.length, line: diagnostics[0]!.line, message: diagnostics[0]!.message })
+            : JSON_TEXT.has(value.codec)
+              ? t(($) => $.composer.hint.json)
+              : value.codec === "hex"
+                ? t(($) => $.composer.hint.hex)
+                : value.codec === "base64"
+                  ? t(($) => $.composer.hint.base64)
+                  : t(($) => $.composer.hint.text)}
         </FieldDescription>
         {problem ? <FieldError match>{problem.title}</FieldError> : null}
       </Field>
       <div className="flex flex-wrap items-center gap-inline-sm">
         <Button type="submit" appearance="primary" loading={busy} aria-keyshortcuts="Control+Enter">
-          <Icon icon={Send} /> Send
+          <Icon icon={Send} /> {t(($) => $.action.send, { ns: "common" })}
         </Button>
         <Button type="button" appearance="secondary" onClick={() => void validate()}>
-          Validate
+          {t(($) => $.action.validate, { ns: "common" })}
         </Button>
         {onSaveTemplate ? (
           <>
-            <Input aria-label="Template name" size="small" value={templateName} placeholder="Template name" onValueChange={setTemplateName} className="w-auto" />
+            <Input aria-label={t(($) => $.composer.templateName)} size="small" value={templateName} placeholder={t(($) => $.composer.templateName)} onValueChange={setTemplateName} className="w-auto" />
             <Button
               type="button"
               appearance="subtle"
@@ -286,7 +314,7 @@ export function Composer({ target, withKey = false, withHeaders = true, keyLabel
                 setTemplateName("");
               }}
             >
-              Save as template
+              {t(($) => $.composer.saveTemplate)}
             </Button>
           </>
         ) : null}
@@ -294,10 +322,9 @@ export function Composer({ target, withKey = false, withHeaders = true, keyLabel
       {validated && firstBytes ? (
         <div data-slot="composer-validated" className="flex flex-col gap-stack-xs">
           <p className="text-body-1 text-fg" role="status">
-            Valid: {validated.size.toLocaleString()} bytes{validated.schemaRef ? `, ${validated.schemaRef}` : ""}
-            {validated.schemaId !== undefined ? ` (registry id ${validated.schemaId})` : ""}.
+            {validText(validated)}
           </p>
-          <HexView aria-label="Encoded bytes" bytes={firstBytes} className="h-panel-xs" />
+          <HexView aria-label={t(($) => $.composer.encoded)} bytes={firstBytes} className="h-panel-xs" />
         </div>
       ) : null}
       {result ? (

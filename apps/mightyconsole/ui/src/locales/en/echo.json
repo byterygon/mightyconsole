@@ -1,0 +1,57 @@
+{
+  "compose": {
+    "byKey": "By key, or round robin",
+    "notConnected": "Connect the profile first.",
+    "partition": "Partition of echo",
+    "partitionN": "Partition {{partition}}",
+    "written": "Written to partition {{partition}} at offset {{offset}}, {{size}} bytes.",
+    "writtenWithSchema": "Written to partition {{partition}} at offset {{offset}}, {{size}} bytes ({{schema}})."
+  },
+  "messages": {
+    "followNew": "Follow new",
+    "followNewRecords": "Follow new records",
+    "latestN": "n",
+    "notConnected": "not connected",
+    "pushOnly": "Push-only (as core NATS)",
+    "start": {
+      "earliest": "Earliest",
+      "latest": "Latest (new only)",
+      "latestN": "Latest n per partition"
+    },
+    "startAt": "Start at"
+  },
+  "ping": {
+    "actions": "Ping actions",
+    "empty": "Nothing sent yet.",
+    "text": "Text"
+  },
+  "profile": {
+    "greeting": "Greeting",
+    "greetingDescription": "What the server answers with.",
+    "greetingHint": "Empty means \"hello from\" and the profile's name.",
+    "notText": "Must be text.",
+    "token": "Token",
+    "tokenDescription": "A stand-in secret.",
+    "tokenHint": "The server refuses the token \"wrong\", as a real system rejects credentials.",
+    "tokenNoun": "token",
+    "tooLong": "At most {{max}} characters."
+  },
+  "tab": {
+    "compose": "Composer",
+    "messages": "Messages",
+    "ping": "Ping",
+    "ticks": "Ticks",
+    "title": "{{tab}} · {{profile}}"
+  },
+  "ticks": {
+    "actions": "{{title}} actions",
+    "empty": "No ticks. Press Start (Ctrl+Enter).",
+    "list": "Ticks",
+    "rate": "ticks/s",
+    "tick": "tick {{seq}}",
+    "waiting": "Waiting for the first tick…"
+  },
+  "tool": {
+    "description": "The sample tool: it talks to nothing but the server, to show how every tool works."
+  }
+}

@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import type { Filter, FilterCheckOutput } from "@/gen/api";
 import { JQ_BUILTINS } from "@/lib/monaco";
 import type { MessageSystem } from "./columns";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 
 /** The fields as typed; empty strings are left out of the filter. */
 export interface FilterDraft {
@@ -45,18 +47,32 @@ export function toFilter(d: FilterDraft): Filter {
   return f;
 }
 
-/** The fields of the message object jq runs on (spec §5.4), with what they hold. */
-const MESSAGE_FIELDS: readonly [string, string][] = [
-  ["value", "the decoded payload (JSON, or a string)"],
-  ["key", "the decoded key (Kafka)"],
-  ["headers", "the headers, by name"],
-  ["subject", "the subject (NATS)"],
-  ["source", "the topic, stream or bucket"],
-  ["partition", "the partition (Kafka)"],
-  ["offset", "the offset (Kafka)"],
-  ["sequence", "the sequence (JetStream)"],
-  ["timestamp", "the timestamp, RFC 3339"],
-];
+/** The fields of the message object jq runs on (spec §5.4). */
+const MESSAGE_FIELDS = ["value", "key", "headers", "subject", "source", "partition", "offset", "sequence", "timestamp"] as const;
+
+/** What a field holds, in the UI's language when the editor asks. */
+function fieldDetail(field: (typeof MESSAGE_FIELDS)[number]): string {
+  switch (field) {
+    case "value":
+      return i18n.t(($) => $.filter.field.value, { ns: "messaging" });
+    case "key":
+      return i18n.t(($) => $.filter.field.key, { ns: "messaging" });
+    case "headers":
+      return i18n.t(($) => $.filter.field.headers, { ns: "messaging" });
+    case "subject":
+      return i18n.t(($) => $.filter.field.subject, { ns: "messaging" });
+    case "source":
+      return i18n.t(($) => $.filter.field.source, { ns: "messaging" });
+    case "partition":
+      return i18n.t(($) => $.filter.field.partition, { ns: "messaging" });
+    case "offset":
+      return i18n.t(($) => $.filter.field.offset, { ns: "messaging" });
+    case "sequence":
+      return i18n.t(($) => $.filter.field.sequence, { ns: "messaging" });
+    case "timestamp":
+      return i18n.t(($) => $.filter.field.timestamp, { ns: "messaging" });
+  }
+}
 
 const JQ_KEYWORDS = ["and", "or", "not", "if", "then", "elif", "else", "end", "as", "reduce", "foreach", "try", "catch", "def"];
 
@@ -65,7 +81,7 @@ export const jqCompletion: CodeCompletion = {
   triggerCharacters: ["."],
   provide({ text, word }) {
     const before = text.slice(0, word.start);
-    const fields = MESSAGE_FIELDS.map(([name, detail]): CodeCompletionItem => ({ label: name, kind: "field", detail, sortText: `0${name}` }));
+    const fields = MESSAGE_FIELDS.map((name): CodeCompletionItem => ({ label: name, kind: "field", detail: fieldDetail(name), sortText: `0${name}` }));
     // Right after a dot at the start of a path (".", "| .", "(.") the top-level fields; deeper
     // paths (".value.") have no schema here, so nothing is offered.
     if (before.endsWith(".")) return /(^|[\s|(,=<>!+\-*/])\.$/.test(before) ? fields : [];
@@ -90,6 +106,7 @@ export interface FilterBarProps {
 
 /** Quick fields and jq; errors under the field they are about. */
 export function FilterBar({ system, applied, onApply, check, debounceMs = 300 }: FilterBarProps) {
+  const { t } = useTranslation("messaging");
   const [draft, setDraft] = useState<FilterDraft>(EMPTY_DRAFT);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [jqMarkers, setJqMarkers] = useState<CodeMarker[]>([]);
@@ -105,7 +122,7 @@ export function FilterBar({ system, applied, onApply, check, debounceMs = 300 }:
           const markers: CodeMarker[] = [];
           for (const e of out.errors) {
             const field = e.part.split(".")[0]!;
-            next[field] = `${e.message}${e.line ? ` (line ${e.line}, column ${e.column})` : ""}`;
+            next[field] = e.line ? t(($) => $.filter.errorAt, { message: e.message, line: e.line, column: e.column ?? 1 }) : e.message;
             if (field === "jq" && e.line && e.column) markers.push({ line: e.line, column: e.column, message: e.message, severity: "error" });
           }
           setErrors(next);
@@ -152,20 +169,20 @@ export function FilterBar({ system, applied, onApply, check, debounceMs = 300 }:
   return (
     <form
       data-slot="filter-bar"
-      aria-label="Filter"
+      aria-label={t(($) => $.filter.label)}
       className="flex flex-wrap items-start gap-inline-sm border-b border-border-subtle px-inset-sm py-inset-xs"
       onSubmit={(e) => {
         e.preventDefault();
         apply();
       }}
     >
-      {subjectSystem ? field("subject", "Subject", errors["subject"], "orders.*.created") : field("key", "Key contains", errors["key"])}
-      {field("header", "Header", errors["headers"], "name or name=value")}
-      {field("text", "Text in value", errors["text"])}
-      {field("from", "From", errors["time"], "2026-11-18T00:00:00Z")}
-      {field("to", "To", errors["time"])}
-      {field("positionFrom", system === "kafka" ? "Offset from" : "Sequence from", errors["position"])}
-      {field("positionTo", system === "kafka" ? "Offset to" : "Sequence to", errors["position"])}
+      {subjectSystem ? field("subject", t(($) => $.filter.subject), errors["subject"], "orders.*.created") : field("key", t(($) => $.filter.keyContains), errors["key"])}
+      {field("header", t(($) => $.filter.header), errors["headers"], t(($) => $.filter.headerPlaceholder))}
+      {field("text", t(($) => $.filter.text), errors["text"])}
+      {field("from", t(($) => $.filter.from), errors["time"], "2026-11-18T00:00:00Z")}
+      {field("to", t(($) => $.filter.to), errors["time"])}
+      {field("positionFrom", system === "kafka" ? t(($) => $.filter.offsetFrom) : t(($) => $.filter.sequenceFrom), errors["position"])}
+      {field("positionTo", system === "kafka" ? t(($) => $.filter.offsetTo) : t(($) => $.filter.sequenceTo), errors["position"])}
       <Field invalid={errors["jq"] !== undefined} className="min-w-panel-sm flex-1">
         <FieldLabel id={jqLabel}>jq</FieldLabel>
         <CodeEditor
@@ -185,7 +202,7 @@ export function FilterBar({ system, applied, onApply, check, debounceMs = 300 }:
       </Field>
       <div className="flex items-end gap-inline-sm self-end">
         <Button type="submit" size="small" appearance={changed ? "primary" : "secondary"} disabled={!ok}>
-          Apply
+          {t(($) => $.action.apply, { ns: "common" })}
         </Button>
         <Button
           type="button"
@@ -196,7 +213,7 @@ export function FilterBar({ system, applied, onApply, check, debounceMs = 300 }:
             onApply({});
           }}
         >
-          Reset
+          {t(($) => $.action.reset, { ns: "common" })}
         </Button>
       </div>
     </form>

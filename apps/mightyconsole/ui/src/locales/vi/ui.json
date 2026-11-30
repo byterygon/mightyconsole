@@ -1,0 +1,20 @@
+{
+  "clear": "Xoá",
+  "close": "Đóng",
+  "copied": "Đã sao chép",
+  "copy": "Sao chép",
+  "grid": {
+    "cancelled_other": "Đã huỷ, giữ {{count, number}} dòng",
+    "copied_other": "Đã sao chép {{count, number}} ô",
+    "copiedWithHeaders_other": "Đã sao chép {{count, number}} ô kèm tiêu đề",
+    "copyFailed": "Không sao chép được vào bộ nhớ tạm",
+    "failed_other": "Kết quả dừng vì lỗi sau {{count, number}} dòng",
+    "loaded_other": "Đã tải {{count, number}} dòng",
+    "paused_other": "Đã tải {{count, number}} dòng, cuộn để xem thêm",
+    "row": "Dòng"
+  },
+  "lines_other": "{{count, number}} dòng",
+  "loading": "Đang tải",
+  "matchOf": "{{index, number}} / {{total, number}}",
+  "noResults": "Không có kết quả."
+}

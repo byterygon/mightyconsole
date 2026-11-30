@@ -61,7 +61,7 @@ import { KeepTabContext, LeaveGuardContext, type LeaveGuardSetter } from "./leav
 import { MissingProfilePage } from "./missing-profile";
 import { type NavCrumb, NavRow, type NavRowProps, type SiblingMenu, wantsNewTab } from "./nav-row";
 import { type EntryState, type RouteCrumb, type RouterConfig, createAppRouter, crumbsOf, placeHref, segment, targetOf, targetOfHref, withParams } from "./router";
-import { DisconnectedState, ErrorState, liveText } from "./states";
+import { DisconnectedState, ErrorState, useLiveText } from "./states";
 import { type ConnState, type MissingLink, type State, tabIdOf, useStore } from "./store";
 import { Supervisor } from "./supervisor";
 import { canGo, initialHistory } from "./tab-history";
@@ -266,6 +266,7 @@ function useRouteSync(options: {
 const DISCONNECTED: ConnState = { status: "disconnected", connId: null };
 
 function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerConfig: RouterConfig }) {
+  const liveText = useLiveText();
   const router = useRouter();
   const services = useServices();
   const { client, storage } = services;

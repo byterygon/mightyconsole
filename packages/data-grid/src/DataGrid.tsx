@@ -100,8 +100,46 @@ export interface DataGridProps {
   readonly onFrameSample?: (sample: FrameSample) => void;
   /** Extra classes on the grid's outer element. */
   readonly className?: string;
+  /** The grid's words in the application's language; any left out are English (DOC-26 §3.8). */
+  readonly labels?: Partial<GridLabels>;
+  /** The locale the English words format their counts in (en-US by default). */
+  readonly locale?: string;
   readonly ref?: Ref<DataGridHandle>;
 }
+
+/** The grid's words: whole messages, so a translation orders its own words. */
+export interface GridLabels {
+  /** The row-number column's name for screen readers. */
+  readonly row: string;
+  /** Said when the clipboard refused a copy. */
+  readonly copyFailed: string;
+  /** "1,240 rows loaded". */
+  loaded(rows: number): string;
+  /** "Cancelled, 1,240 rows kept". */
+  cancelled(rows: number): string;
+  /** "The result stopped with an error after 1,240 rows". */
+  failed(rows: number): string;
+  /** "Loaded 1,240 rows, scroll for more". */
+  paused(rows: number): string;
+  /** "Copied 12 cells", "Copied 12 cells with headers". */
+  copied(cells: number, withHeaders: boolean): string;
+}
+
+/** The grid's English words, counts formatted in `locale`. */
+export function englishGridLabels(locale = "en-US"): GridLabels {
+  const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString(locale)} ${n === 1 ? one : many}`;
+  return {
+    row: "Row",
+    copyFailed: "Could not copy to the clipboard",
+    loaded: (rows) => `${plural(rows, "row")} loaded`,
+    cancelled: (rows) => `Cancelled, ${plural(rows, "row")} kept`,
+    failed: (rows) => `The result stopped with an error after ${plural(rows, "row")}`,
+    paused: (rows) => `Loaded ${plural(rows, "row")}, scroll for more`,
+    copied: (cells, withHeaders) => `Copied ${plural(cells, "cell")}${withHeaders ? " with headers" : ""}`,
+  };
+}
+
+const labelsOf = (props: DataGridProps): GridLabels => ({ ...englishGridLabels(props.locale), ...props.labels });
 
 /** Used when the probe cannot measure (jsdom): a 12 px monospace face and 8 px padding. */
 const FALLBACK_METRICS: Metrics = { charWidth: 7.25, padding: 16, rowHeight: 32 };
@@ -123,8 +161,6 @@ const EMPTY_FIELDS: readonly ArrowField[] = [];
 
 /** Width step of Alt+Shift+Left/Right, in characters of the cell font. */
 const RESIZE_STEP_CHARS = 2;
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 export function DataGrid(props: DataGridProps) {
   const { stream, fields: fieldsProp, batches: batchesProp, memoryBudget = DEFAULT_MEMORY_BUDGET, follow = false, rowHeight: rowHeightProp, columnWidths, className } = props;
@@ -291,10 +327,11 @@ export function DataGrid(props: DataGridProps) {
       if (source.state !== lastState) {
         lastState = source.state;
         const rows = source.index.rowCount;
-        if (source.state === "done") setAnnouncement(`${plural(rows, "row")} loaded`);
-        else if (source.state === "cancelled") setAnnouncement(`Cancelled, ${plural(rows, "row")} kept`);
-        else if (source.state === "error") setAnnouncement(`The result stopped with an error after ${plural(rows, "row")}`);
-        else if (source.state === "paused") setAnnouncement(`Loaded ${plural(rows, "row")}, scroll for more`);
+        const words = labelsOf(propsRef.current);
+        if (source.state === "done") setAnnouncement(words.loaded(rows));
+        else if (source.state === "cancelled") setAnnouncement(words.cancelled(rows));
+        else if (source.state === "error") setAnnouncement(words.failed(rows));
+        else if (source.state === "paused") setAnnouncement(words.paused(rows));
       }
       propsRef.current.onProgress?.(source.progress);
       if (frame === 0) {
@@ -346,12 +383,12 @@ export function DataGrid(props: DataGridProps) {
       try {
         await navigator.clipboard.writeText(text);
       } catch {
-        setAnnouncement("Could not copy to the clipboard");
+        setAnnouncement(labelsOf(propsRef.current).copyFailed);
         return 0;
       }
       const rows = Math.min(range.rowEnd, index.rowCount - 1) - range.rowStart + 1;
       const cells = rows * (range.columnEnd - range.columnStart + 1);
-      setAnnouncement(`Copied ${plural(cells, "cell")}${headers ? " with headers" : ""}`);
+      setAnnouncement(labelsOf(propsRef.current).copied(cells, headers));
       return cells;
     },
     [rangeNow, index, fields, formats],
@@ -528,7 +565,7 @@ export function DataGrid(props: DataGridProps) {
           <div role="rowgroup" className="bdg-head">
             <div role="row" aria-rowindex={1} className="bdg-header-row" style={{ width: totalWidth, height: rowHeight }}>
               <div role="columnheader" aria-colindex={1} className="bdg-corner" style={{ width: rowHeaderWidth }}>
-                <span className="bdg-sr-only">Row</span>
+                <span className="bdg-sr-only">{labelsOf(props).row}</span>
                 <span aria-hidden="true">#</span>
               </div>
               {fields.map((field, c) => {
