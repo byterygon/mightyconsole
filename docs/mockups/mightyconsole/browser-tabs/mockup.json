@@ -1,0 +1,35 @@
+{
+  "id": "browser-tabs",
+  "title": "Browser-style tabs: one flat strip, Open in new tab everywhere, Duplicate, a set per browser window",
+  "tasks": [
+    "TSK-194"
+  ],
+  "specs": [
+    "DOC-21 \u00a73.2.1",
+    "DOC-21 Open question 68"
+  ],
+  "status": "approved",
+  "approved": "2026-11-30",
+  "approvedVersion": "artifact YEkjLuydLqwZQ6vW6cQTcK v4",
+  "supersedes": "tab-groups",
+  "artifact": "https://claude.ai/artifact/YEkjLuydLqwZQ6vW6cQTcK",
+  "frameLinks": "no query parameters; frames by anchor: #f-strip, #f-tree, #f-link, #f-node, #f-palette, #f-tabmenu, #f-dup, #f-newtab, #f-windows, #f-themes, #rules, #choices",
+  "fonts": "files",
+  "tokens": "snapshot of packages/design-tokens/generated/default/tokens.css taken at approval (2026-11-30)",
+  "source": "written in the repository (TSK-194 batch 0); the data and the frame engine start from tab-groups",
+  "sha256": "d3c7477c6e9c96b2c1a1624274e10887b4bc93e330b5c079f4545e6aa3ef8fb6",
+  "parts": [
+    "head.html",
+    "fonts.css",
+    "tokens.snapshot.css",
+    "tokens.close.html",
+    "page.css",
+    "body.html",
+    "script/00-start.js",
+    "script/01-icons.json.js",
+    "script/02-icons-added.json.js",
+    "script/03-marks.json.js",
+    "script/04-code.js",
+    "tail.html"
+  ]
+}

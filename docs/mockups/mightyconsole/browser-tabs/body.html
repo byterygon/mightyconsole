@@ -1,0 +1,175 @@
+
+<div class="sheet">
+  <header class="intro">
+    <p class="eyebrow">TSK-194 · DOC-21 §3.2.1 and Open question 68 · for Uy Son's approval</p>
+    <h1>Browser-style tabs: one flat strip, Open in new tab everywhere, Duplicate, a set per browser window</h1>
+    <p class="lead">Your four decisions of 2026-11-30 drawn with today's Aurora tokens, Fluent icons and the tools' marks: no tab groups, no preview tabs, Duplicate copies where the tab is, and Open in new tab offers both an app tab and a browser tab. Every frame is live. Click tree nodes and links, Ctrl+click or middle-click them, right-click a tab, a link or a node, press <kbd>Alt+Shift+N</kbd>, drag tabs. The frames differ only in where they start. The choices at the end each have a default; no code is written before you approve them.</p>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame appearance">
+    <div class="ctl"><span id="lbl-theme">Frames</span><div class="seg" role="group" aria-labelledby="lbl-theme" data-ctl="theme"><button type="button" data-v="viewer" aria-pressed="true">Your theme</button><button type="button" data-v="light" aria-pressed="false">Light</button><button type="button" data-v="dark" aria-pressed="false">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-den">Density</span><div class="seg" role="group" aria-labelledby="lbl-den" data-ctl="density"><button type="button" data-v="comfortable" aria-pressed="true">Comfortable</button><button type="button" data-v="compact" aria-pressed="false">Compact</button></div></div>
+    <nav class="toc" aria-label="Sections"><a href="#f-strip">Strip</a><a href="#f-tree">Tree click</a><a href="#f-link">Links</a><a href="#f-node">Tree menu</a><a href="#f-palette">Palette</a><a href="#f-tabmenu">Tab menu</a><a href="#f-dup">Duplicate</a><a href="#f-newtab">New tab</a><a href="#f-windows">Two windows</a><a href="#f-themes">Light and Dark</a><a href="#rules">Rules</a><a href="#choices">Choices</a></nav>
+  </div>
+
+  <section class="part" aria-labelledby="h-strip">
+    <div class="part-head"><h2 class="s" id="h-strip">1. One flat strip</h2>
+      <p class="lead">No groups, no chips, no italics. Every tab is its own tile with its tool's mark, in the order you made: the others on a neutral fill, the selected one raised on a solid surface with a border, a shadow and the accent bar, so it reads at a glance in Light and Dark. Pinned tabs come first and show only the mark. A tab's profile shows after its title only when two tabs would read the same. The + after the last tab opens the New tab page.</p></div>
+
+    <figure class="screen" id="f-strip"><div class="screen-head"><h3 class="s">Nine tabs of four tools, one pinned</h3><code>main at 2528980 + TSK-194</code><button class="reset" type="button" data-reset="strip">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="strip"></div></div>
+      <div class="notes">
+        <div><h4>1 · Pinned</h4><p>Mark only, with its live dot. Pinned tabs stay left; Close others, Close tabs to the right and Close tabs of this connection leave them. Pin and Unpin are in the tab menu.</p></div>
+        <div><h4>2 · Each tab's mark</h4><p>The tool's mark replaces the group chip. Drag any tab anywhere among the unpinned ones, or press <kbd>Alt+Shift+←</kbd> / <kbd>→</kbd> on the focused tab.</p></div>
+        <div><h4>3 · Same title</h4><p>AUDIT on nats-dev and AUDIT on nats-prod read "AUDIT · nats-dev" and "AUDIT · nats-prod". The tooltip and the navigation row always name the profile.</p></div>
+        <div><h4>4 · New tab</h4><p>The + button and <kbd>Alt+Shift+N</kbd> add a New tab page at the end of the strip. Tabs keep their width (a long title truncates at 200 px); the ones that do not fit go into More tabs (the chevron, with their count), which ends with Recently closed. The selected tab always shows.</p></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="part" aria-labelledby="h-open">
+    <div class="part-head"><h2 class="s" id="h-open">2. Opening a place: the same four ways everywhere</h2>
+      <p class="lead">Tree nodes, rows and links in a page, breadcrumb segments, palette entries and the New tab page all open a place the same way: <b>Open</b> (click, <kbd>Enter</kbd>), <b>Open in new tab</b> (<kbd>Ctrl</kbd>+click, middle click, the row's button, <kbd>Ctrl+Enter</kbd>), <b>Open in new browser tab</b> (<kbd>Shift</kbd>+click) and <b>Copy link</b>. A right-click offers all four. Links stay real links with an <code>href</code>. As in a browser, every tab is on its own: Open always works in the tab you are in, whatever the other tabs show.</p></div>
+
+    <figure class="screen" id="f-tree"><div class="screen-head"><h3 class="s">A tree click takes a step in the tab you are in, as in a browser</h3><code>Open question 68 (e), decided</code><button class="reset" type="button" data-reset="tree">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="tree"></div></div>
+      <div class="notes">
+        <div><h4>1 · The click</h4><p>The click on Failed today moved the focused tab there, as a step, like a bookmark click in a browser. It does not matter which tool or connection the tab showed. No tab piles up.</p></div>
+        <div><h4>2 · Back</h4><p>Back returns to Workflows. A stream the tab was running stops when it moves on (Back returns, Start resumes); an unsent draft or a changed sheet asks "Discard?" first.</p></div>
+        <div><h4>Other tabs</h4><p>Never looked at: a place another tab already shows opens here too. A new tab only on purpose: <kbd>Ctrl</kbd>+click, middle click, the row's button or the menu.</p></div>
+      </div>
+    </figure>
+
+    <figure class="screen" id="f-link"><div class="screen-head"><h3 class="s">A link's menu, and the Open in new tab button on a row</h3><code>Open question 68 (l), (m)</code><button class="reset" type="button" data-reset="link">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="link"></div></div>
+      <div class="notes">
+        <div><h4>The menu</h4><p>Replaces the browser's own menu on places only: Open, Open in new tab, Open in new browser tab, Copy link. The rest of the page keeps the browser's menu. In memory mode (tests, a desktop shell) the browser item is hidden.</p></div>
+        <div><h4>The row button</h4><p>The arrow-out icon shows on hover (order-48190 here) and while the row has focus. It is for the pointer; the keyboard has <kbd>Ctrl+Enter</kbd> and the menu key on the focused row, so the row stays one tab stop.</p></div>
+        <div><h4>A plain click</h4><p>A link in a page takes a step in its tab (§3.7), as today. Breadcrumb segments in the navigation row behave the same way.</p></div>
+      </div>
+    </figure>
+
+    <figure class="screen" id="f-node"><div class="screen-head"><h3 class="s">A tree node's menu</h3><code>the node's own items follow</code><button class="reset" type="button" data-reset="node">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="node"></div></div>
+      <div class="notes">
+        <div><h4>Same four first</h4><p>Then the node's own items (Refresh, Copy name). A profile's root keeps its own menu (Connect, Disconnect, Edit, Duplicate, Export, Delete).</p></div>
+        <div><h4>Keyboard</h4><p><kbd>Enter</kbd> opens, <kbd>Ctrl+Enter</kbd> opens in a new tab, <kbd>Shift+F10</kbd> or the menu key opens this menu. Arrow keys only move the selection, as today.</p></div>
+      </div>
+    </figure>
+
+    <figure class="screen" id="f-palette"><div class="screen-head"><h3 class="s">The palette: open here, a new tab on purpose, and the open tabs</h3><code>Open question 68 (f), (z)</code><button class="reset" type="button" data-reset="palette">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="palette"></div></div>
+      <div class="notes">
+        <div><h4>Go to</h4><p><kbd>Enter</kbd> opens the place in the tab you are in, as the tree does. To go to a tab that is already open, pick it under Open tabs (Switch to tab), as in a browser's tab search.</p></div>
+        <div><h4>The footer</h4><p><kbd>Ctrl+Enter</kbd> always opens a new tab, <kbd>Shift+Enter</kbd> a new browser tab. New tab, Duplicate tab and Reopen closed tab are palette actions too.</p></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="part" aria-labelledby="h-menu">
+    <div class="part-head"><h2 class="s" id="h-menu">3. The tab menu and Duplicate</h2>
+      <p class="lead">Duplicate copies where the tab is, with its Back and Forward history and its applied filter, so you navigate on from there in the copy and the original stays put.</p></div>
+
+    <figure class="screen" id="f-tabmenu"><div class="screen-head"><h3 class="s">Right-click a tab</h3><code>Open question 68 (o)</code><button class="reset" type="button" data-reset="tabmenu">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="tabmenu"></div></div>
+      <div class="notes">
+        <div><h4>Items</h4><p>Duplicate, Pin, Reload, Copy link, Open in new browser tab; Close, Close others, Close tabs to the right, Close tabs of nats-dev; Reopen closed tab. <kbd>Shift+F10</kbd> or the menu key on a focused tab opens it.</p></div>
+        <div><h4>Closing with state</h4><p>A close that would drop a stream, a draft or a sheet asks once for the batch, naming the tabs (§3.2).</p></div>
+        <div><h4>Reload</h4><p>Remounts the tab's screen at its place. A stream it ran stops until Start, as after a page reload.</p></div>
+      </div>
+    </figure>
+
+    <figure class="screen" id="f-dup"><div class="screen-head"><h3 class="s">A duplicate, then navigating on</h3><code>Open question 68 (a), (g)</code><button class="reset" type="button" data-reset="dup">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="dup"></div></div>
+      <div class="notes">
+        <div><h4>1 · The original</h4><p>Still on Failed today, its applied filter in place.</p></div>
+        <div><h4>2 · The copy</h4><p>Right of the original and focused. It came with the original's history (Workflows, Failed today), then a click on order-48190 took a step in it.</p></div>
+        <div><h4>3 · Its Back</h4><p>Back walks the copied history: Failed today, then Workflows. A live stream, a followed workflow or a terminal starts stopped in a copy; a draft or an open sheet is not copied.</p></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="part" aria-labelledby="h-new">
+    <div class="part-head"><h2 class="s" id="h-new">4. The New tab page</h2>
+      <p class="lead">Opening a tab on purpose: the + button, <kbd>Alt+Shift+N</kbd> or the palette. Whatever you pick there makes this tab that place, as a step, so Back returns to the New tab page.</p></div>
+    <figure class="screen" id="f-newtab"><div class="screen-head"><h3 class="s">New tab</h3><code>Open question 68 (n), (z)</code><button class="reset" type="button" data-reset="newtab">Reset frame</button></div>
+      <div class="frame-wrap"><div class="frame-scale" data-frame="newtab"></div></div>
+      <div class="notes">
+        <div><h4>Search</h4><p>The palette's Go to, inline: loaded resources of connected profiles.</p></div>
+        <div><h4>Recent places, connections</h4><p>The newest places of this window's tabs; each tool's profiles (a click shows the profile in the tree).</p></div>
+        <div><h4>Recently closed, earlier windows</h4><p>This window's closed tabs, and the tab sets no open window holds, with Restore here and Forget. No set is ever lost silently.</p></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="part" aria-labelledby="h-win">
+    <div class="part-head"><h2 class="s" id="h-win">5. Two browser windows, each with its own tabs</h2>
+      <p class="lead">Because Open in new tab also means a browser tab, each browser window keeps its own set of app tabs. Below, two windows of the same browser profile; the buttons play what happens on a reload, the browser's own Duplicate tab, a new window at the app's address, a pasted link and a closed window. The table under them is what IndexedDB holds afterwards.</p></div>
+    <figure class="screen" id="f-windows"><div class="screen-head"><h3 class="s">Window 1 and window 2</h3><code>Open question 68 (h) to (k), (u), (v), (w)</code><button class="reset" type="button" data-reset="win1">Reset both</button></div>
+      <div class="pair">
+        <div class="bwin"><div class="bbar"><span class="bdots" aria-hidden="true"></span><span class="btab" data-btab></span><span class="burl" data-burl></span><span class="bid" data-bid></span></div><div class="frame-wrap"><div class="frame-scale" data-frame="win1"></div></div></div>
+        <div class="bwin"><div class="bbar"><span class="bdots" aria-hidden="true"></span><span class="btab" data-btab></span><span class="burl" data-burl></span><span class="bid" data-bid></span></div><div class="frame-wrap"><div class="frame-scale" data-frame="win2"></div></div></div>
+      </div>
+      <div class="scen" role="group" aria-label="What happens when"><button type="button" data-scen="start" aria-pressed="true">Start</button><button type="button" data-scen="reload" aria-pressed="false">Reload window 2</button><button type="button" data-scen="dup" aria-pressed="false">The browser's Duplicate tab on window 1</button><button type="button" data-scen="root" aria-pressed="false">A new window at /</button><button type="button" data-scen="link" aria-pressed="false">A link in a new window</button><button type="button" data-scen="close" aria-pressed="false">Close window 2</button></div>
+      <p class="scen-say" role="status" data-scen-say></p>
+      <div class="table-scroll" data-store></div>
+    </figure>
+  </section>
+
+  <section class="part" aria-labelledby="h-themes">
+    <div class="part-head"><h2 class="s" id="h-themes">6. Light and Dark</h2>
+      <p class="lead">The strip, the marks, the live dots and the selected tab's underline in both themes. Only <code>--by-*</code> roles inside the frames; the Frames control above switches every frame.</p></div>
+    <figure class="screen" id="f-themes"><div class="screen-head"><h3 class="s">The same window, Light and Dark</h3><button class="reset" type="button" data-reset="light">Reset Light</button><button class="reset" type="button" data-reset="dark">Reset Dark</button></div>
+      <div class="pair">
+        <div class="frame-wrap"><div class="frame-scale" data-frame="light" data-force="light"></div></div>
+        <div class="frame-wrap"><div class="frame-scale" data-frame="dark" data-force="dark"></div></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="part" aria-labelledby="rules">
+    <div class="part-head"><h2 class="s" id="rules">7. The rules in one place</h2></div>
+    <div class="rules">
+      <div class="rule"><h3>A tab holds state while</h3><ul><li>a stream is live or paused, a workflow is followed, a terminal runs;</li><li>a Composer has a draft, a filter is applied, a sheet has changes;</li><li>signalled by <code>useKeepTab(reason)</code>, the live state and <code>useSheetGuard</code>.</li></ul><p>Its close asks first; leaving it with a draft, a changed sheet or a running terminal asks first too.</p></div>
+      <div class="rule"><h3>Where a new tab goes</h3><ul><li>Open in new tab, Duplicate: right of the tab it came from, after the pinned ones;</li><li>the + button, <kbd>Alt+Shift+N</kbd>, a restored set: at the end;</li><li>Reopen closed tab: where it was.</li></ul></div>
+      <div class="rule"><h3>Never merged, never replaced</h3><ul><li>Open in new tab, Duplicate, <kbd>Ctrl</kbd>+click and middle click always add a tab;</li><li>a plain click works in the tab you are in, whatever other tabs show;</li><li>leaving an unsent draft or a changed sheet asks first; a stream stops, Back returns to it.</li></ul></div>
+      <div class="rule"><h3>Per window</h3><ul><li>the tab set, its active tab, Recently closed, the selected tool;</li><li>shared: the tree's expanded nodes (merged per profile), sizes, the navigation, settings, profiles.</li></ul></div>
+      <div class="rule"><h3>Kept from TSK-111 and TSK-101</h3><ul><li>the tree follows the focused tab (<code>nodeOfTab</code>);</li><li>each tab's Back and Forward (50 steps);</li><li>tabs in the background do no work (TSK-107).</li></ul></div>
+      <div class="rule"><h3>Keys</h3><ul><li><kbd>Alt+Shift+N</kbd> new tab; <kbd>Alt+Shift+W</kbd> close; <kbd>Alt+Shift+]</kbd> / <kbd>[</kbd> next, previous;</li><li><kbd>Alt+Shift+←</kbd> / <kbd>→</kbd> move the focused tab;</li><li>Duplicate, Pin and Reopen closed tab: palette and menus only.</li></ul></div>
+    </div>
+  </section>
+
+  <section class="part" aria-labelledby="choices">
+    <div class="part-head"><h2 class="s" id="choices">8. Your decisions and the defaults to confirm</h2>
+      <p class="lead">(a) to (e) are yours of 2026-11-30. (f) to (s) are the defaults written into Open question 68 when the task was made; (t) to (z) were settled while drawing this. Each has a default; tell me which to change.</p></div>
+    <ol class="qs" type="a">
+      <li><b>Duplicate copies where the tab is.</b> <span class="def">Decided</span></li>
+      <li><b>Open in new tab means both</b>, an app tab and a browser tab. <span class="def">Decided</span></li>
+      <li><b>No tab groups.</b> <span class="def">Decided</span></li>
+      <li><b>No preview tabs.</b> <span class="def">Decided</span></li>
+      <li><b>A plain click opens in the tab you are in, as in a browser</b>: the tree, the palette, the New tab page and links all take a step there, whatever the tab showed; tabs are independent. <span class="def">Decided (Uy Son, 2026-11-30)</span><p>Leaving an unsent draft, a changed sheet or a running terminal asks first; a stream stops and Back returns to it.</p></li>
+      <li><b>An explicit new tab is never merged.</b> <span class="def">Default</span><p>Nothing jumps to another tab by itself; the palette lists the open tabs under Open tabs to switch to one.</p></li>
+      <li><b>What Duplicate copies</b>: place, history, applied filter; not a draft or a sheet; streams start stopped. <span class="def">Default</span></li>
+      <li><b>A window's identity</b>: an id in sessionStorage; the browser's Duplicate tab is detected and takes a fresh id with a copy. <span class="def">Default</span></li>
+      <li><b>Restore</b>: a reload keeps its set; a new window at <code>/</code> takes the newest set no window holds; sets unused 30 days are dropped. <span class="def">Default</span></li>
+      <li><b>No window overwrites another's set.</b> <span class="def">Default</span></li>
+      <li><b>A window opened from a link</b> starts with that one tab. <span class="def">Default</span></li>
+      <li><b>Gestures</b>: <kbd>Ctrl</kbd>+click and middle click open in the background, <kbd>Ctrl+Shift</kbd>+click in front, <kbd>Shift</kbd>+click a browser window; the app's menu on places. <span class="def">Default</span></li>
+      <li><b>The Open in new tab button</b> on rows and nodes, on hover and focus. <span class="def">Default</span></li>
+      <li><b>The New tab page</b>: search, recent places, connections, recently closed, earlier windows. <span class="def">Default</span></li>
+      <li><b>The tab menu</b> as drawn. <span class="def">Default</span></li>
+      <li><b>Keys</b>. <span class="def">Changed, see (t)</span></li>
+      <li><b>A new tab opens right of the tab that opened it.</b> <span class="def">Default</span></li>
+      <li><b>Migration</b> v3 to v4, no tab lost. <span class="def">Default</span></li>
+      <li><b>Kept</b>: the tree follows the tab, its expanded state, each tab's history, tabs in the background. <span class="def">Default</span></li>
+      <li><b>Keys found in batch 0.</b> <span class="def">Default: New tab Alt+Shift+N; Duplicate palette and menus only</span><p><kbd>Alt+Shift+D</kbd> is already the message detail pane's key in Mightyconsole, so Duplicate gets none. <kbd>Alt+Shift+N</kbd> did not turn up as a Chrome, Edge or Firefox shortcut in a web search (ChromeOS uses it for notifications, not a target), but the official lists were not read in full and no browser was tried live. Batch 3 checks Chrome, Edge and Firefox on Windows, macOS and Linux and moves New tab to the palette only if one of them takes the key.</p></li>
+      <li><b>A new window with a place in its URL starts with that one tab</b>, even when a saved set no window holds exists. <span class="def">Default</span><p>That reconciles (i) and (k): a pasted link, Shift+click and Open in new browser tab look the same to the new window. Only a new window at <code>/</code> or <code>/&lt;tool&gt;</code> restores a set; the others wait on the New tab page under Windows closed earlier.</p></li>
+      <li><b>How a window knows its id is taken</b>: a Web Lock named after the id, held for the page's life. <span class="def">Default</span><p>The lock is released when the page goes away, crashes included, so no timeouts or heartbeats on the BroadcastChannel; the channel only tells other windows that the saved sets changed. Batch 4 checks that a reload never sees its own previous page's lock.</p></li>
+      <li><b>Shared or per window</b>: the tree's expanded nodes stay shared, merged per profile; sizes, the navigation and pins stay shared; the selected tool moves into the window's set. <span class="def">Default</span></li>
+      <li><b>The row button is for the pointer</b> (<code>tabindex=-1</code>); the keyboard has <kbd>Ctrl+Enter</kbd> and the menu key on the focused row. <span class="def">Default</span><p>On a focused row or node <kbd>Ctrl+Enter</kbd> means Open in new tab; elsewhere it stays the tab's primary action.</p></li>
+      <li><b>Pinned tabs</b>: first, mark only, no close button; Close others, Close tabs to the right and Close tabs of this connection leave them; a duplicate of a pinned tab is not pinned. <span class="def">Default</span></li>
+      <li><b>The palette's Go to and the New tab page open in the tab you are in (e)</b>; the palette has an Open tabs group to switch tabs. <span class="def">Default</span><p>Before, Go to opened a preview tab.</p></li>
+    </ol>
+  </section>
+</div>
+
