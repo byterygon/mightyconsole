@@ -83,6 +83,9 @@ const until = async (page: Page, expression: string, what: string, timeoutMs = 2
 const press = (el: string) =>
   `(() => { const t = ${el}; if (!t) throw new Error("nothing to press"); for (const k of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) t.dispatchEvent(new (k.startsWith("pointer") ? PointerEvent : MouseEvent)(k, { bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true })); return true; })()`;
 
+/** The strip's tab whose title has `title`. */
+const stripTab = (title: string) => `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].find((t) => t.textContent.includes(${JSON.stringify(title)}))`;
+
 /**
  * Presses `el` until `expression` holds, at most three times, and says on stderr when one press was
  * not enough (TSK-121). In CI a press on a tab or the tool rail right after a load or a history move
@@ -266,11 +269,11 @@ async function main(): Promise<number> {
     // (echo.messages.produce through the codecs, the payload in Monaco), then the Messages tab tails
     // it: Arrow batches over /rpc/ws, decoded in the Worker, shown in the data grid, read by the
     // detail pane.
-    await run(page, `__mc.dblclick(__mc.item("Composer"))`);
+    await run(page, `__mc.open("Composer")`);
     await until(page, `document.querySelector("[data-slot=composer] [data-slot=code-editor]:not([data-loading])")`, "the Composer and its Monaco editor");
     await run(page, `__mc.click([...document.querySelectorAll("[data-slot=composer] button")].find((b) => b.textContent.trim() === "Send"))`);
     await until(page, `__mc.has("Written to partition")`, "echo.messages.produce");
-    await run(page, `__mc.dblclick(__mc.item("Messages"))`);
+    await run(page, `__mc.open("Messages")`);
     // The view's run button, at the end of its source row (TSK-196).
     const tail = `[...document.querySelectorAll("[data-slot=message-viewer-run]")].find((b) => b.getClientRects().length > 0)`;
     await until(page, tail, "the Messages tab");
@@ -323,12 +326,12 @@ async function main(): Promise<number> {
     // them all), then a program that never ends, stopped at the 2 s time limit while the page and
     // the server stay responsive, then the Profile of the orders.
     const orders = JSON.stringify({ orders: Array.from({ length: 2000 }, (_, i) => ({ id: `ord-${String(i).padStart(5, "0")}`, status: ["paid", "open", "refunded"][i % 3], total: 10 + (i % 90) })) }, null, 1);
-    await run(page, `__mc.dblclick(__mc.item("Composer"))`);
+    await pressUntil(page, stripTab("Composer"), `${stripTab("Composer")}?.getAttribute("aria-selected") === "true"`, "the Composer tab");
     if (await pasteInEditor(page, "Payload", orders)) {
       await run(page, `__mc.click([...document.querySelectorAll("[data-slot=composer] button")].find((b) => b.textContent.trim() === "Send"))`);
       await until(page, `/Written to partition \\d+ at offset \\d+, \\d{2,3},\\d{3} bytes/.test(document.body.innerText)`, "the orders message produced", 30_000);
     }
-    await run(page, `__mc.dblclick(__mc.item("Messages"))`);
+    await pressUntil(page, stripTab("Messages"), `${stripTab("Messages")}?.getAttribute("aria-selected") === "true"`, "the Messages tab");
     // The newest row (the payload's column is off to the side, so find it by its place).
     const ordersRow = `[...document.querySelectorAll("[data-slot=message-viewer] .bdg-body [role=row]")].at(-1)?.querySelector("[role=gridcell]")`;
     if (await until(page, `__mc.has("2 records shown") && ${ordersRow}`, "the orders message in the live tail", 30_000)) {
@@ -657,7 +660,7 @@ async function main(): Promise<number> {
     await until(page, `__mc.item("Ticks")`, "echo.connect (hash mode)");
     await run(page, `__mc.dblclick(__mc.item("Ticks"))`);
     await until(page, `location.hash === "#/echo/smoke/ticks" && location.pathname === "/tools/mc/"`, "the place in the hash");
-    await run(page, `__mc.dblclick(__mc.item("Composer"))`);
+    await run(page, `__mc.open("Composer")`);
     await until(page, `location.hash === "#/echo/smoke/compose" && ${selected("Composer")}`, "the Composer's place in the hash");
     await savedTab(page, "Composer", 15_000);
     // A reload keeps the hash: the restored page opens its place (the marker tells the pages apart).

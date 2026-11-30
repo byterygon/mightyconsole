@@ -147,7 +147,8 @@ export default {
           await until(`__mc.button("Remove lab.walk.>")`, "the subject tag");
           await run(`__mc.click(__mc.button("Start"))`);
           await until(`__mc.has("Live")`, "the live tail");
-          await run(`__mc.dblclick(__mc.item("Publish"))`);
+          // Its own tab, as the walk comes back to the one before (a click would be a step in it, DOC-21 §3.2.1).
+          await run(`__mc.open("Publish")`);
           await until(pubField("Subject"), "the Publish tab");
           await run(`__mc.type(${pubField("Subject")}, "lab.walk.one")`);
           await run(`__mc.type(${pubField("Reply subject")}, "lab.walk.reply")`);
@@ -215,7 +216,8 @@ export default {
           await run(`__mc.click(${vbutton("Update stream")})`);
           await until(`__mc.has(${JSON.stringify(`Updated stream ${name}`)})`, "the updated stream");
           // Three messages through Publish, then purge all but the newest, then the rest.
-          await run(`__mc.dblclick(__mc.item("Publish"))`);
+          // Its own tab, as the walk comes back to the one before (a click would be a step in it, DOC-21 §3.2.1).
+          await run(`__mc.open("Publish")`);
           await until(pubField("Subject"), "the Publish tab");
           await run(`__mc.click([...document.querySelectorAll('[aria-label="Mode"] button')].find((b) => (b.textContent || "").trim() === "Publish"))`);
           for (const n of [1, 2, 3]) {
@@ -692,7 +694,8 @@ export default {
           await run(`__mc.click(${vbutton("Save mapping")})`);
           await until(`__mc.has("Saved the mapping for orders.proto.>")`, "the saved mapping");
           // The mapping decodes ORDERS' Protobuf messages: the Codec column says so.
-          await run(`__mc.dblclick(__mc.item("ORDERS"))`);
+          // Its own tab, as the walk comes back to the one before (a click would be a step in it, DOC-21 §3.2.1).
+          await run(`__mc.open("ORDERS")`);
           await until(`__mc.has("1,051")`, "the stream's info");
           await run(`__mc.click([...document.querySelectorAll('[aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Messages")))`);
           await until(vfield("Subject filter"), "the Messages view");
