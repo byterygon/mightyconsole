@@ -119,6 +119,7 @@
     }
   },
   "filter": {
+    "clearText": "Xoá văn bản",
     "errorAt": "{{message}} (dòng {{line}}, cột {{column}})",
     "field": {
       "headers": "các header, theo tên",
@@ -134,14 +135,19 @@
     "from": "Từ",
     "header": "Header",
     "headerPlaceholder": "tên hoặc tên=giá trị",
+    "jqPlaceholder": "jq, ví dụ .value.total > 100",
     "keyContains": "Key chứa",
     "label": "Bộ lọc",
+    "more": "Bộ lọc khác",
+    "moreErrors_other": "{{count}} lỗi",
+    "moreSet_other": "{{count}} đã đặt",
     "offsetFrom": "Offset từ",
     "offsetTo": "Offset đến",
     "sequenceFrom": "Sequence từ",
     "sequenceTo": "Sequence đến",
     "subject": "Subject",
     "text": "Văn bản trong giá trị",
+    "textPlaceholder": "Văn bản trong payload",
     "to": "Đến"
   },
   "snippet": {

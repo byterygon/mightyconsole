@@ -196,9 +196,17 @@ describe("FilterBar (spec §5.4)", () => {
     const check = vi.fn(async (f: Record<string, unknown>): Promise<FilterCheckOutput> => (f["jq"] === ".a ==" ? { ok: false, errors: [{ part: "jq", message: "expected term", line: 1, column: 5 }] } : { ok: true, errors: [] }));
     const onApply = vi.fn();
     const { container } = render(<FilterBar system="kafka" applied={{}} onApply={onApply} check={check as never} debounceMs={0} />);
-    const input = (label: string) => [...container.querySelectorAll<HTMLInputElement>("input")].find((i) => i.labels?.[0]?.textContent === label)!;
+    // Key and Header are behind More filters, in a popover portalled out of the bar.
+    const input = (label: string) => [...document.querySelectorAll<HTMLInputElement>("input")].find((i) => i.labels?.[0]?.textContent === label)!;
+    await click(byRole("button", "More filters")!);
+    await waitFor(() => input("Key contains") !== undefined, "the More filters popover");
     await type(input("Key contains"), "order");
     await type(input("Header"), "tag=eu");
+    expect(await axeViolations(document.querySelector<HTMLElement>("[data-slot=popover-content]")!)).toEqual([]);
+    await key("Escape", {}, input("Header"));
+    await waitFor(() => document.querySelector("[data-slot=popover-content]") === null, "the popover closed");
+    // The button says how many of its parts are set.
+    expect(document.querySelector("[data-slot=filter-bar-more] [data-slot=badge]")?.textContent).toBe("2");
     const jq = () => editorArea("jq")!;
     await type(jq(), ".a ==");
     await waitFor(() => byText(/expected term \(line 1, column 5\)/) !== null, "the jq error");
@@ -212,26 +220,51 @@ describe("FilterBar (spec §5.4)", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
-  // TSK-106: with min-w-0 the fields shrank below their labels ("Sequence from" over "Sequence
-  // to") and the row never wrapped. Each quick field's minimum is now its one-line label or the
-  // input's size.field, whichever is wider, so flex-wrap moves fields to a new row instead.
-  test.each(["kafka", "nats", "jetstream"] as const)("%s: fields never get narrower than their label; the row wraps", (system) => {
+  // TSK-186: one row as the mockup draws it (shell-and-tools §9): text, jq, More filters, Apply,
+  // Reset; no visible labels in the row, the other quick fields in the popover.
+  test.each([
+    ["kafka", "Key contains", "Offset from"],
+    ["nats", "Subject", "Sequence from"],
+    ["jetstream", "Subject", "Sequence from"],
+  ] as const)("%s: text, jq and More filters in one row; the rest in the popover", async (system, first, position) => {
     const { container } = render(<FilterBar system={system} applied={{}} onApply={() => {}} check={async () => ({ ok: true, errors: [] })} />);
     const bar = container.querySelector<HTMLElement>("[data-slot=filter-bar]")!;
     expect(bar.classList.contains("flex-wrap")).toBe(true);
-    const fields = [...bar.querySelectorAll<HTMLElement>("[data-slot=field]")];
-    const quick = fields.filter((f) => f.querySelector("input[data-slot=input]"));
-    expect(quick.length).toBe(7);
-    for (const f of quick) {
+    expect(bar.querySelector("[data-slot=field-label]")).toBeNull();
+    expect(bar.querySelector<HTMLInputElement>("input[type=search]")?.getAttribute("aria-label")).toBe("Text in value");
+    expect(editorArea("jq")).not.toBeNull();
+    expect([...bar.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter(Boolean)).toEqual(["More filters", "Apply", "Reset"]);
+    // No field in the row may shrink to nothing: the text box between size.field and panel.xs,
+    // jq from panel.xs (cn must know both roles, else Field's own min-w-0 stays beside them).
+    for (const f of bar.querySelectorAll<HTMLElement>("[data-slot=field]")) expect(f.classList.contains("min-w-0")).toBe(false);
+    await click(byRole("button", "More filters")!);
+    await waitFor(() => document.querySelector("[data-slot=popover-content]") !== null, "the More filters popover");
+    const popover = document.querySelector<HTMLElement>("[data-slot=popover-content]")!;
+    const labels = [...popover.querySelectorAll("[data-slot=field-label]")].map((l) => l.textContent);
+    expect(labels).toEqual([first, "Header", "From", "To", position, system === "kafka" ? "Offset to" : "Sequence to"]);
+    // TSK-106: a field there is never narrower than its one-line label or than size.field.
+    for (const f of popover.querySelectorAll<HTMLElement>("[data-slot=field]")) {
       const name = f.querySelector("[data-slot=field-label]")!.textContent;
       expect([name, f.classList.contains("min-w-min"), f.classList.contains("min-w-0")]).toEqual([name, true, false]);
       expect([name, f.querySelector("[data-slot=field-label]")!.classList.contains("whitespace-nowrap")]).toEqual([name, true]);
-      // cn must know size.field, else the Input's own min-w-0 stays beside it and may win.
       const input = f.querySelector("[data-slot=input]")!.classList;
       expect([name, input.contains("min-w-field"), input.contains("min-w-0")]).toEqual([name, true, false]);
     }
-    // The jq field has its own floor; no field may shrink to nothing.
-    for (const f of fields) expect(f.classList.contains("min-w-0")).toBe(false);
+  });
+
+  test("an error behind More filters shows on the button", async () => {
+    const check = async (f: Record<string, unknown>): Promise<FilterCheckOutput> => (f["time"] ? { ok: false, errors: [{ part: "time.from", message: "not a time" }] } : { ok: true, errors: [] });
+    render(<FilterBar system="nats" applied={{}} onApply={() => {}} check={check as never} debounceMs={0} />);
+    await click(byRole("button", "More filters")!);
+    const fromInput = () => [...document.querySelectorAll<HTMLInputElement>("input")].find((i) => i.labels?.[0]?.textContent === "From");
+    await waitFor(() => fromInput() !== undefined, "the From field");
+    const from = fromInput()!;
+    await type(from, "yesterday");
+    await waitFor(() => byText("not a time") !== null, "the error under From");
+    await key("Escape", {}, from);
+    await waitFor(() => document.querySelector("[data-slot=popover-content]") === null, "the popover closed");
+    expect(document.querySelector("[data-slot=filter-bar-more] [role=img]")?.getAttribute("aria-label")).toBe("1 error");
+    expect(byRole("button", "Apply")!.hasAttribute("disabled") || byRole("button", "Apply")!.getAttribute("aria-disabled") === "true").toBe(true);
   });
 
   test("subjects for NATS views; ranges", () => {

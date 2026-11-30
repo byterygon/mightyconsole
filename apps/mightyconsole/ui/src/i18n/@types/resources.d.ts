@@ -259,6 +259,7 @@ export default interface Resources {
       }
     },
     "filter": {
+      "clearText": "Clear text",
       "errorAt": "{{message}} (line {{line}}, column {{column}})",
       "field": {
         "headers": "the headers, by name",
@@ -274,14 +275,19 @@ export default interface Resources {
       "from": "From",
       "header": "Header",
       "headerPlaceholder": "name or name=value",
+      "jqPlaceholder": "jq, e.g. .value.total > 100",
       "keyContains": "Key contains",
       "label": "Filter",
+      "more": "More filters",
+      "moreErrors": "{{count}} error" | "{{count}} errors",
+      "moreSet": "{{count}} set" | "{{count}} set",
       "offsetFrom": "Offset from",
       "offsetTo": "Offset to",
       "sequenceFrom": "Sequence from",
       "sequenceTo": "Sequence to",
       "subject": "Subject",
       "text": "Text in value",
+      "textPlaceholder": "Text in payload",
       "to": "To"
     },
     "snippet": {
