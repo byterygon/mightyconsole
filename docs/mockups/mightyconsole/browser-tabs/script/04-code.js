@@ -154,7 +154,7 @@ function preset(name) {
     focus = byNode(s, W);
     focus.hist = [entry(W), entry(`${W}/q/failed`)]; focus.hi = 1;
     s.pins = [["tree-sel", 1], ["back", 2]];
-    s.toast = "<b>A step, not a new tab.</b> The focused tab showed orders-temporal's Workflows and held no state, so the click on Failed today moved it there. Back returns.";
+    s.toast = "<b>A step in this tab, as in a browser.</b> The click on Failed today moved the focused tab there; Back returns. Ctrl+click or middle click opens a new tab instead.";
   }
   if (name === "link") { focus = byNode(s, W); s.hoverRow = 2; }
   if (name === "dup") {
@@ -215,17 +215,13 @@ function openPlace(s, full, how, say) {
     if (how === "newfg") activate(s, t.id); else say(`Opened <b>${esc(cur(t).title)}</b> in a new tab, right of this one. Ctrl+Shift+click opens it in front.`);
     return;
   }
-  if (how === "link") { if (act) { step(act, full); activate(s, act.id); } return; }
-  const there = byNode(s, full);
-  if (there) {
-    // Switching away from a New tab page closes it, as a browser's does (68 (z)).
-    if (act && act !== there && !nodeOf(act)) { s.tabs = s.tabs.filter((t) => t !== act); }
-    activate(s, there.id); if (there !== act) say(`<b>Switched to the tab</b> that already shows ${esc(cur(there).title)}${act && !nodeOf(act) ? "; the empty New tab closed" : ""}. Ctrl+click opens a second one.`); return;
-  }
-  if (act && (!nodeOf(act) || (toolOf(act) === node.tool && profOf(act) === node.profile && !holdsState(act)))) { step(act, full); activate(s, act.id); return; }
-  const t = mkTab(full); insertRight(s, t); activate(s, t.id);
-  if (act && holdsState(act)) say(`<b>New tab.</b> ${esc(cur(act).title)} ${act.keep === "live" ? "has a live stream" : "holds " + (act.keep === "filter" ? "an applied filter" : "a draft")}, so the click did not replace it (68 (e)).`);
-  else if (act) say(`<b>New tab.</b> The focused tab shows another ${toolOf(act) === node.tool ? "connection" : "tool"}, so the click opened a tab right of it (68 (e)).`);
+  // Open, from anywhere (a link, a breadcrumb segment, the tree, the palette, the New tab page): a
+  // step in the focused tab, as a browser does. Tabs are independent: no other tab is looked at
+  // (Open question 68 (e), Uy Son 2026-11-30). Leaving a draft asks first; a stream stops.
+  if (!act) { const t = mkTab(full); s.tabs.push(t); activate(s, t.id); return; }
+  if (act.keep === "draft") say(`<b>${esc(cur(act).title)} has an unsent draft:</b> the app asks "Discard draft?" before leaving (§3.7). Discarded here for the demo.`);
+  else if (act.keep === "live") say(`<b>The stream in ${esc(cur(act).title)} stopped</b> as the tab moved on. Back returns to it; Start resumes it. Ctrl+click would have opened a new tab instead.`);
+  step(act, full); activate(s, act.id);
 }
 function closeTabs(s, ids, say) {
   const losing = s.tabs.filter((t) => ids.includes(t.id) && holdsState(t));
@@ -312,7 +308,7 @@ function pageHtml(s, act) {
 function newTabHtml(s) {
   const seen = new Set(); const recent = [];
   for (const t of s.tabs) for (const e of [...t.hist].reverse()) if (e.node && !seen.has(e.node) && recent.length < 6) { seen.add(e.node); recent.push(e); }
-  const place = (e) => { const x = NODE[e.node]; return `<button class="ntp-item" type="button" data-ntp-open="${e.node}">${toolSign(x.tool)}<span class="tt">${esc(e.title)}</span><span class="muted">${esc(TOOLS[x.tool].label)} · ${esc(x.profile)}</span>${byNode(s, e.node) ? '<span class="k">Switch to tab</span>' : ""}</button>`; };
+  const place = (e) => { const x = NODE[e.node]; return `<button class="ntp-item" type="button" data-ntp-open="${e.node}">${toolSign(x.tool)}<span class="tt">${esc(e.title)}</span><span class="muted">${esc(TOOLS[x.tool].label)} · ${esc(x.profile)}</span></button>`; };
   const conns = Object.keys(TOOLS).map((tool) => `<div class="ntp-tool">${toolSign(tool)}<span class="tt">${TOOLS[tool].label}</span>${PROFILES[tool].map((p) => `<button class="ntp-chip" type="button" data-ntp-conn="${p.id}" data-tool="${tool}"><span class="dot"></span>${esc(p.name)}</button>`).join("")}</div>`).join("");
   const closed = s.closed.length ? s.closed.slice(0, 5).map((c, i) => `<button class="ntp-item" type="button" data-reopen="${i}">${toolSign(toolOf(c.tab))}<span class="tt">${esc(cur(c.tab).title)}</span><span class="muted">${esc(profOf(c.tab))}</span><span class="k">${i === 0 ? "Reopen" : ""}</span></button>`).join("") : `<p class="muted">Nothing closed in this window yet.</p>`;
   const sets = s.unheld.length ? s.unheld.map((u, i) => `<div class="ntp-set"><div class="ntp-set-marks">${[...new Set(u.tabs.map(toolOf))].map((t) => toolSign(t)).join("")}</div><div class="tt"><span><b>${u.tabs.length} tabs</b> · saved ${esc(u.saved)}</span><span class="muted">${u.tabs.map((t) => esc(cur(t).title)).join(", ")}</span></div><button class="b sm" type="button" data-restore="${i}">${svg("WindowMultiple")}Restore here</button><button class="b sm subtle" type="button" data-forget="${i}">Forget</button></div>`).join("") : `<p class="muted">Every saved window is open.</p>`;
@@ -327,22 +323,24 @@ function newTabHtml(s) {
     </div></div></div>`;
 }
 function paletteHtml(s) {
-  const there = byNode(s, "nats-dev/streams/ORDERS");
   const item = (icon, label, sub, right, attrs, sel) => `<div class="pal-item${sel ? " sel" : ""}" role="option" aria-selected="${!!sel}" ${attrs}>${icon}<span class="tt">${label}</span><span class="muted">${sub}</span>${right}</div>`;
+  const open = s.tabs.filter((t) => /ord/i.test(cur(t).title));
   return `<div class="scrim" data-palclose></div><div class="palette" role="dialog" aria-label="Command palette">
     <div class="in val">${svg("Search")}<span class="t">ORD</span></div>
     <div class="pal-list" role="listbox">
       <div class="pal-h">Go to</div>
-      ${item(toolSign("nats"), "<b>ORD</b>ERS", "Stream · nats-dev", there ? `<span class="bdg neu">Switch to tab</span>` : "", `data-pal="nats-dev/streams/ORDERS"`, true)}
+      ${item(toolSign("nats"), "<b>ORD</b>ERS", "Stream · nats-dev", "", `data-pal="nats-dev/streams/ORDERS"`, true)}
       ${item(toolSign("nats"), "<b>ORD</b>ERS", "Stream · nats-prod", "", `data-pal="nats-prod/streams/ORDERS"`)}
-      ${item(toolSign("nats"), "<b>ord</b>ers.&gt;", "Subject · nats-dev", `<span class="bdg neu">Switch to tab</span>`, `data-pal="nats-dev/subjects/orders.>"`)}
+      ${item(toolSign("nats"), "<b>ord</b>ers.&gt;", "Subject · nats-dev", "", `data-pal="nats-dev/subjects/orders.>"`)}
       ${item(toolSign("temporal"), "<b>ord</b>ers", "Namespace · orders-temporal", "", `data-pal="${W}"`)}
+      <div class="pal-h">Open tabs</div>
+      ${open.map((t) => item(toolSign(toolOf(t)), esc(cur(t).title), `${esc(profOf(t))}`, `<span class="bdg neu">Switch to tab</span>`, `data-palswitch="${t.id}"`)).join("")}
       <div class="pal-h">Tabs</div>
       ${item(svg("TabAdd"), "New tab", "", `<span class="kbd">${KEYS.newTab}</span>`, `data-palact="new"`)}
       ${item(svg("TabDesktopCopy"), "Duplicate tab", "", "", `data-palact="dup"`)}
       ${item(svg("ArrowCounterclockwise"), "Reopen closed tab", "", "", `data-palact="reopen"`)}
     </div>
-    <div class="pal-foot"><span><span class="kbd">Enter</span> open or switch</span><span><span class="kbd">${KEYS.mod}+Enter</span> new tab</span><span><span class="kbd">Shift+Enter</span> new browser tab</span></div></div>`;
+    <div class="pal-foot"><span><span class="kbd">Enter</span> open here</span><span><span class="kbd">${KEYS.mod}+Enter</span> new tab</span><span><span class="kbd">Shift+Enter</span> new browser tab</span></div></div>`;
 }
 function frameHtml(s) {
   const act = activeTab(s);
@@ -473,7 +471,7 @@ function bind(key) {
   const say = (text) => { s().toast = text; clearTimeout(f.tt); f.tt = setTimeout(() => { s().toast = null; re(); }, 5200); };
   host.addEventListener("click", (e) => {
     const st = s(); if (st.closedWindow) return;
-    const t = e.target.closest("[data-close],[data-tab],[data-ovf],[data-add],[data-m],[data-newtab],[data-link],[data-node],[data-nav],[data-keepact],[data-back],[data-fwd],[data-ntp-open],[data-ntp-conn],[data-reopen],[data-restore],[data-forget],[data-palopen],[data-palclose],[data-pal],[data-palact]");
+    const t = e.target.closest("[data-close],[data-tab],[data-ovf],[data-add],[data-m],[data-newtab],[data-link],[data-node],[data-nav],[data-keepact],[data-back],[data-fwd],[data-ntp-open],[data-ntp-conn],[data-reopen],[data-restore],[data-forget],[data-palopen],[data-palclose],[data-pal],[data-palact],[data-palswitch]");
     if (e.target.closest("a[href]")) e.preventDefault();
     if (st.menu && !e.target.closest("[data-menu]") && !(t && t.matches("[data-ovf]"))) { st.menu = null; if (!t) return re(); }
     if (!t) return;
@@ -484,6 +482,7 @@ function bind(key) {
     if (t.matches("[data-palopen]")) { st.palette = true; return re(); }
     if (t.matches("[data-palclose]")) { st.palette = false; return re(); }
     if (t.dataset.pal) { st.palette = false; openPlace(st, t.dataset.pal, intent(e, "tree"), say); return re(); }
+    if (t.dataset.palswitch) { st.palette = false; activate(st, t.dataset.palswitch); return re(); }
     if (t.dataset.palact) { st.palette = false; const a = t.dataset.palact; if (a === "new") newTab(st); if (a === "dup") duplicate(st, st.active, say); if (a === "reopen") reopen(st); return re(); }
     if (t.dataset.m) {
       const m = t.dataset.m; if (t.getAttribute("aria-disabled") === "true") return;

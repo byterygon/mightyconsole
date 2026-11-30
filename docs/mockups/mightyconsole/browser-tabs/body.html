@@ -29,14 +29,14 @@
 
   <section class="part" aria-labelledby="h-open">
     <div class="part-head"><h2 class="s" id="h-open">2. Opening a place: the same four ways everywhere</h2>
-      <p class="lead">Tree nodes, rows and links in a page, breadcrumb segments, palette entries and the New tab page all open a place the same way: <b>Open</b> (click, <kbd>Enter</kbd>), <b>Open in new tab</b> (<kbd>Ctrl</kbd>+click, middle click, the row's button, <kbd>Ctrl+Enter</kbd>), <b>Open in new browser tab</b> (<kbd>Shift</kbd>+click) and <b>Copy link</b>. A right-click offers all four. Links stay real links with an <code>href</code>.</p></div>
+      <p class="lead">Tree nodes, rows and links in a page, breadcrumb segments, palette entries and the New tab page all open a place the same way: <b>Open</b> (click, <kbd>Enter</kbd>), <b>Open in new tab</b> (<kbd>Ctrl</kbd>+click, middle click, the row's button, <kbd>Ctrl+Enter</kbd>), <b>Open in new browser tab</b> (<kbd>Shift</kbd>+click) and <b>Copy link</b>. A right-click offers all four. Links stay real links with an <code>href</code>. As in a browser, every tab is on its own: Open always works in the tab you are in, whatever the other tabs show.</p></div>
 
-    <figure class="screen" id="f-tree"><div class="screen-head"><h3 class="s">A tree click takes a step when the focused tab can take it</h3><code>Open question 68 (e)</code><button class="reset" type="button" data-reset="tree">Reset frame</button></div>
+    <figure class="screen" id="f-tree"><div class="screen-head"><h3 class="s">A tree click takes a step in the tab you are in, as in a browser</h3><code>Open question 68 (e), decided</code><button class="reset" type="button" data-reset="tree">Reset frame</button></div>
       <div class="frame-wrap"><div class="frame-scale" data-frame="tree"></div></div>
       <div class="notes">
-        <div><h4>1 · The click</h4><p>The focused tab showed orders-temporal's Workflows and held no state, so the click on Failed today moved that tab there, as a step. No tab piles up.</p></div>
-        <div><h4>2 · Back</h4><p>Back returns to Workflows. Try it, then pick order-48213 from More tabs and click a Temporal node: that tab has a live stream, so the click opens a new tab right of it instead.</p></div>
-        <div><h4>Already open</h4><p>A place another tab of this window already shows is focused, not opened twice. <kbd>Ctrl</kbd>+click always opens a second one.</p></div>
+        <div><h4>1 · The click</h4><p>The click on Failed today moved the focused tab there, as a step, like a bookmark click in a browser. It does not matter which tool or connection the tab showed. No tab piles up.</p></div>
+        <div><h4>2 · Back</h4><p>Back returns to Workflows. A stream the tab was running stops when it moves on (Back returns, Start resumes); an unsent draft or a changed sheet asks "Discard?" first.</p></div>
+        <div><h4>Other tabs</h4><p>Never looked at: a place another tab already shows opens here too. A new tab only on purpose: <kbd>Ctrl</kbd>+click, middle click, the row's button or the menu.</p></div>
       </div>
     </figure>
 
@@ -57,10 +57,10 @@
       </div>
     </figure>
 
-    <figure class="screen" id="f-palette"><div class="screen-head"><h3 class="s">The palette: Switch to tab, and a new tab on purpose</h3><code>Open question 68 (f)</code><button class="reset" type="button" data-reset="palette">Reset frame</button></div>
+    <figure class="screen" id="f-palette"><div class="screen-head"><h3 class="s">The palette: open here, a new tab on purpose, and the open tabs</h3><code>Open question 68 (f), (z)</code><button class="reset" type="button" data-reset="palette">Reset frame</button></div>
       <div class="frame-wrap"><div class="frame-scale" data-frame="palette"></div></div>
       <div class="notes">
-        <div><h4>Switch to tab</h4><p>A place a tab of this window already shows is marked; <kbd>Enter</kbd> focuses that tab. Other places follow the tree's rule.</p></div>
+        <div><h4>Go to</h4><p><kbd>Enter</kbd> opens the place in the tab you are in, as the tree does. To go to a tab that is already open, pick it under Open tabs (Switch to tab), as in a browser's tab search.</p></div>
         <div><h4>The footer</h4><p><kbd>Ctrl+Enter</kbd> always opens a new tab, <kbd>Shift+Enter</kbd> a new browser tab. New tab, Duplicate tab and Reopen closed tab are palette actions too.</p></div>
       </div>
     </figure>
@@ -130,9 +130,9 @@
   <section class="part" aria-labelledby="rules">
     <div class="part-head"><h2 class="s" id="rules">7. The rules in one place</h2></div>
     <div class="rules">
-      <div class="rule"><h3>A tab holds state while</h3><ul><li>a stream is live or paused, a workflow is followed, a terminal runs;</li><li>a Composer has a draft, a filter is applied, a sheet has changes;</li><li>signalled by <code>useKeepTab(reason)</code>, the live state and <code>useSheetGuard</code>.</li></ul><p>Such a tab is never moved by a tree click, and its close asks first.</p></div>
+      <div class="rule"><h3>A tab holds state while</h3><ul><li>a stream is live or paused, a workflow is followed, a terminal runs;</li><li>a Composer has a draft, a filter is applied, a sheet has changes;</li><li>signalled by <code>useKeepTab(reason)</code>, the live state and <code>useSheetGuard</code>.</li></ul><p>Its close asks first; leaving it with a draft, a changed sheet or a running terminal asks first too.</p></div>
       <div class="rule"><h3>Where a new tab goes</h3><ul><li>Open in new tab, Duplicate: right of the tab it came from, after the pinned ones;</li><li>the + button, <kbd>Alt+Shift+N</kbd>, a restored set: at the end;</li><li>Reopen closed tab: where it was.</li></ul></div>
-      <div class="rule"><h3>Never merged, never replaced</h3><ul><li>Open in new tab, Duplicate, <kbd>Ctrl</kbd>+click and middle click always add a tab;</li><li>a plain click focuses a tab already showing the place;</li><li>nothing replaces a tab that holds state.</li></ul></div>
+      <div class="rule"><h3>Never merged, never replaced</h3><ul><li>Open in new tab, Duplicate, <kbd>Ctrl</kbd>+click and middle click always add a tab;</li><li>a plain click works in the tab you are in, whatever other tabs show;</li><li>leaving an unsent draft or a changed sheet asks first; a stream stops, Back returns to it.</li></ul></div>
       <div class="rule"><h3>Per window</h3><ul><li>the tab set, its active tab, Recently closed, the selected tool;</li><li>shared: the tree's expanded nodes (merged per profile), sizes, the navigation, settings, profiles.</li></ul></div>
       <div class="rule"><h3>Kept from TSK-111 and TSK-101</h3><ul><li>the tree follows the focused tab (<code>nodeOfTab</code>);</li><li>each tab's Back and Forward (50 steps);</li><li>tabs in the background do no work (TSK-107).</li></ul></div>
       <div class="rule"><h3>Keys</h3><ul><li><kbd>Alt+Shift+N</kbd> new tab; <kbd>Alt+Shift+W</kbd> close; <kbd>Alt+Shift+]</kbd> / <kbd>[</kbd> next, previous;</li><li><kbd>Alt+Shift+←</kbd> / <kbd>→</kbd> move the focused tab;</li><li>Duplicate, Pin and Reopen closed tab: palette and menus only.</li></ul></div>
@@ -141,14 +141,14 @@
 
   <section class="part" aria-labelledby="choices">
     <div class="part-head"><h2 class="s" id="choices">8. Your decisions and the defaults to confirm</h2>
-      <p class="lead">(a) to (d) are yours of 2026-11-30. (e) to (s) are the defaults written into Open question 68 when the task was made; (t) to (z) were settled while drawing this. Each has a default; tell me which to change.</p></div>
+      <p class="lead">(a) to (e) are yours of 2026-11-30. (f) to (s) are the defaults written into Open question 68 when the task was made; (t) to (z) were settled while drawing this. Each has a default; tell me which to change.</p></div>
     <ol class="qs" type="a">
       <li><b>Duplicate copies where the tab is.</b> <span class="def">Decided</span></li>
       <li><b>Open in new tab means both</b>, an app tab and a browser tab. <span class="def">Decided</span></li>
       <li><b>No tab groups.</b> <span class="def">Decided</span></li>
       <li><b>No preview tabs.</b> <span class="def">Decided</span></li>
-      <li><b>A tree click</b> takes a step in the focused tab when it shows the same tool and profile and holds no state; else it opens a new tab right of it. <span class="def">Default</span><p>Alternative: every tree click opens a new tab (simplest, but tabs pile up as before TSK-111).</p></li>
-      <li><b>An explicit new tab is never merged.</b> <span class="def">Default</span><p>A plain click and the palette's Go to still focus a tab already showing the place ("Switch to tab").</p></li>
+      <li><b>A plain click opens in the tab you are in, as in a browser</b>: the tree, the palette, the New tab page and links all take a step there, whatever the tab showed; tabs are independent. <span class="def">Decided (Uy Son, 2026-11-30)</span><p>Leaving an unsent draft, a changed sheet or a running terminal asks first; a stream stops and Back returns to it.</p></li>
+      <li><b>An explicit new tab is never merged.</b> <span class="def">Default</span><p>Nothing jumps to another tab by itself; the palette lists the open tabs under Open tabs to switch to one.</p></li>
       <li><b>What Duplicate copies</b>: place, history, applied filter; not a draft or a sheet; streams start stopped. <span class="def">Default</span></li>
       <li><b>A window's identity</b>: an id in sessionStorage; the browser's Duplicate tab is detected and takes a fresh id with a copy. <span class="def">Default</span></li>
       <li><b>Restore</b>: a reload keeps its set; a new window at <code>/</code> takes the newest set no window holds; sets unused 30 days are dropped. <span class="def">Default</span></li>
@@ -168,7 +168,7 @@
       <li><b>Shared or per window</b>: the tree's expanded nodes stay shared, merged per profile; sizes, the navigation and pins stay shared; the selected tool moves into the window's set. <span class="def">Default</span></li>
       <li><b>The row button is for the pointer</b> (<code>tabindex=-1</code>); the keyboard has <kbd>Ctrl+Enter</kbd> and the menu key on the focused row. <span class="def">Default</span><p>On a focused row or node <kbd>Ctrl+Enter</kbd> means Open in new tab; elsewhere it stays the tab's primary action.</p></li>
       <li><b>Pinned tabs</b>: first, mark only, no close button; Close others, Close tabs to the right and Close tabs of this connection leave them; a duplicate of a pinned tab is not pinned. <span class="def">Default</span></li>
-      <li><b>The palette's Go to and the New tab page follow the tree's rule (e)</b>; the New tab page itself is always replaced by what you pick. <span class="def">Default</span><p>Before, Go to opened a preview tab; with no preview tabs it behaves as a tree click.</p></li>
+      <li><b>The palette's Go to and the New tab page open in the tab you are in (e)</b>; the palette has an Open tabs group to switch tabs. <span class="def">Default</span><p>Before, Go to opened a preview tab.</p></li>
     </ol>
   </section>
 </div>

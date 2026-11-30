@@ -17,7 +17,7 @@
   "fonts": "files",
   "tokens": "linked: packages/design-tokens/generated/default/tokens.css (a snapshot is taken when the mockup is approved)",
   "source": "written in the repository (TSK-194 batch 0); the data and the frame engine start from tab-groups",
-  "sha256": "5f37099ece9947072bd11a273d0cf0da13a7b3ef30b4fa5bc312f3ecb73409a0",
+  "sha256": "d3c7477c6e9c96b2c1a1624274e10887b4bc93e330b5c079f4545e6aa3ef8fb6",
   "parts": [
     "head.html",
     "fonts.css",
