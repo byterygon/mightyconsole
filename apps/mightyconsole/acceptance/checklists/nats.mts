@@ -349,12 +349,17 @@ export default {
               }
             return bad.join("; ");
           })()`;
+          // The visible bar's button: other open tabs (ORDERS' Messages) keep their own, hidden.
+          const moreButton = `[...document.querySelectorAll("[data-slot=filter-bar-more]")].find((b) => b.getClientRects().length > 0)`;
           const moreFits = `(() => {
             const pop = document.querySelector("[data-slot=popover-content]");
             if (!pop) return "no More filters popover";
             const bad = [];
             const p = pop.getBoundingClientRect();
             if (p.right > document.documentElement.clientWidth + 0.5 || p.left < -0.5) bad.push("the popover leaves the window");
+            const t = ${moreButton}.getBoundingClientRect();
+            const below = p.top >= t.bottom - 0.5 && p.top <= t.bottom + 16, above = p.bottom <= t.top + 0.5 && p.bottom >= t.top - 16;
+            if (!(below || above) || p.left > t.right || p.right < t.left) bad.push("the popover is not beside its button");
             const labels = [...pop.querySelectorAll("[data-slot=field]")].map((f) => [f.getBoundingClientRect(), f.querySelector("[data-slot=field-label]")]);
             for (const [f, l] of labels) {
               const r = l.getBoundingClientRect();
@@ -367,7 +372,6 @@ export default {
               }
             return bad.join("; ");
           })()`;
-          const moreButton = `document.querySelector("[data-slot=filter-bar-more]")`;
           for (const d of ["Comfortable", "Compact"] as const) {
             await density(d);
             for (const width of [1280, 960, 640]) {
