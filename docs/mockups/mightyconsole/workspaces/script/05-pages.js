@@ -22,10 +22,10 @@
     const nameCtl = tenant ? `<span class="who"><b>${w.name}</b><button class="b sm">${ic("edit", "sm")}Rename…</button></span>` : `<b>${w.name}</b>`;
     const general = [
       srow("box", "Name", tenant ? "Unique on this server." : "Only tenant administrators rename it.", nameCtl),
-      srow("document", "Description", "Shown to everyone who sees the workspace.", member ? `<span class="muted" style="max-width: 420px; white-space: normal">${w.desc}</span>` : `<div class="in val" style="width: 420px"><span class="t">${w.desc}</span></div>`),
-      srow("shield", "Workspace admins", "Full rights here, and they give access.", `<span class="tagset">${w.admins.map((a) => `<span class="tag lock">${av(a)}&nbsp;${P[a].n}</span>`).join("")}</span>${member ? "" : `<button class="b sm" data-goto="access">Change…</button>`}`),
+      member ? "" : srow("document", "Description", "Shown to the workspace's admins and in Users and roles.", `<div class="in val" style="width: 420px"><span class="t">${w.desc}</span></div>`),
+      member ? "" : srow("shield", "Workspace admins", "People with full rights here; they give access.", `<span class="tagset">${w.admins.map((a) => `<span class="tag lock">${av(a)}&nbsp;${P[a].n}</span>`).join("")}</span><button class="b sm" data-goto="access">Change…</button>`),
       member ? srow("person", "Your access", "From your assignments and your groups.", `<span class="tagset"><span class="tag lock"><b>viewer</b>&nbsp;whole workspace · from payments-dev</span><span class="tag lock"><b>operator</b>&nbsp;kafka-eu</span></span>`) : "",
-      srow("clock", "Created", `By ${w.by}, ${w.created}.`, ""),
+      member ? "" : srow("clock", "Created", `By ${w.by}, ${w.created}.`, ""),
       tenant ? `<div class="sr col"><div class="row">${ic("delete", "danger")}<div class="sr-t"><span class="lb">Delete the workspace</span><span class="ds">Refused while it holds connections, SSH hosts or routes.${inf("Move or delete them first (Connections, SSH hosts, Routes). Its assignments go with it; the audit log keeps them.")}</span></div></div><div class="bar"><input class="in" id="ws-del-confirm" data-confirm="payments" placeholder="Type payments" autocomplete="off" style="width: 240px"><span data-confirm-btn>${dangerBtn("Delete workspace", true)}</span><span class="cap">${ic("warning", "sm")}payments still holds 4 connections, 1 SSH host, 1 route.</span></div></div>` : "",
     ].join("");
     const accessRows = w.access.map((a) => `<tr><td>${a.who === "group" ? grp(a.name, a.kind, a.sub) : who(a.who)}</td><td><b>${a.role}</b>${a.custom ? ' <span class="muted">custom</span>' : ""}</td><td>${a.where === "Whole workspace" ? `<span class="who">${wsIcon()}Whole workspace</span>` : `<span class="who">${mk(a.tool, "sm")}${a.where}</span>`}</td><td class="muted">${a.by}</td><td class="r">${acts(["edit", "Change the role"], ["delete", "Remove the assignment"])}</td></tr>`);
@@ -51,7 +51,7 @@
       tsm(["Name", "Hops", "Used by", ""], w.routes.map((r) => `<tr><td><b>${r[0]}</b></td><td>${r[1].map((h) => `<span class="bdg neu">${h}</span>`).join(" ")}</td><td class="muted">${r[2]}</td><td class="r">${tenant ? acts(["arrow-export", "Move…"], ["delete", "Delete"]) : acts(["edit", "Edit"], ["copy", "Duplicate (the same hops, with their secrets)"], ["delete", "Delete"])}</td></tr>`), "Routes") +
       `<p class="cap">Routes here go only through payments' SSH hosts.${inf("A shared route or jump host cannot be named by a workspace connection, so a workspace admin cannot point the tenant's jump host and its key at a target.")}</p>`;
     const tabs = member ? [["general", "General"], ["connections", "Connections"]] : [["general", "General"], ["access", "Access"], ["connections", "Connections"], ["sshHosts", "SSH hosts"], ["routes", "Routes"]];
-    const desc = member ? `Workspace · you use its connections with the roles given to you.${inf("Only payments' workspace admins change what is here. Ask Bob Nguyen.")}` : tenant ? `Workspace · you see metadata and the access; its admins run the rest.${inf("Tenant administrators rename, delete, appoint workspace admins and give access; they do not connect unless they give themselves access.")}` : `Workspace · its connections, SSH hosts, routes and who uses them.${inf("Changes apply to the next call. Someone who loses access is signed out.")}`;
+    const desc = member ? `Workspace · you use its connections with the roles given to you.${inf("Only payments' workspace admins change what is here.")}` : tenant ? `Workspace · you see metadata and the access; its admins run the rest.${inf("Tenant administrators rename, delete, appoint workspace admins and give access; they do not connect unless they give themselves access.")}` : `Workspace · its connections, SSH hosts, routes and who uses them.${inf("Changes apply to the next call. Someone who loses access is signed out.")}`;
     return sdlg(`${wsIcon("")}payments`, desc, vtabs(tabs, tab, { general, access, connections, sshHosts: hosts, routes }));
   }
 
@@ -64,7 +64,7 @@
       <div class="mi hi" role="option"><span class="av">${ic("people-queue", "sm")}</span><span>payments-ops</span>${kind("local")}<span class="d">4 people</span></div>
       <div class="mi" role="option"><span class="av">${ic("people-queue", "sm")}</span><span>payroll</span>${kind("idp")}<span class="d">12 at sign-in</span></div>
       <div class="help">Display names and group names; 2 or more letters, up to 20.</div></div>`;
-    return `<div class="scrim" style="z-index: 11"></div><div class="dlg" role="dialog" aria-label="Add assignment" style="width: 520px; top: 12%; z-index: 12">
+    return `<div class="scrim" style="z-index: 11"></div><div class="dlg" role="dialog" aria-label="Add assignment" style="top: 12%; z-index: 12">
       <h2 class="dt">Add assignment</h2><p class="dd">Who, which role, and where in payments.</p>
       ${field("Who", `<div class="anchor"><div class="in val focus">${ic("search", "sm")}<span class="t">pay<span class="caret"></span></span></div>${pick}</div>`)}
       <div style="height: 178px"></div>
@@ -84,7 +84,7 @@
     const hostsShown = owner === "all" ? HOSTS : HOSTS.filter((h) => h[6] === owner);
     const hosts = shead("SSH hosts", `${HOSTS.length} hosts · a saved login to one machine, chosen by Docker's SSH profiles`, `<button class="b primary">${ic("add")}New SSH host</button>`) +
       `<div class="bar"><div class="in w-xs"><span class="t">Filter by name, address or user</span></div>${ownerSelect(owner === "all" ? "all" : owner, open)}</div>` +
-      tsm(["Name", "Owner", "Address", "User", "Host key", "Used by", ""], hostsShown.map((h) => `<tr><td><b>${h[0]}</b></td><td>${ownerCell(h[6])}</td><td class="mono">${h[1]}</td><td class="mono">${h[2]}</td><td class="mono">${h[4]}</td><td class="muted">${h[5]}</td><td class="r">${acts(["edit", "Edit", h[6] === "Shared"], ["delete", "Delete", h[6] === "Shared"])}</td></tr>`), "SSH hosts") +
+      tsm(["Name", "Owner", "Address", "User", "Authentication", "Host key", "Used by", ""], hostsShown.map((h) => `<tr><td><b>${h[0]}</b></td><td>${ownerCell(h[6])}</td><td class="mono">${h[1]}</td><td class="mono">${h[2]}</td><td>${h[3]}</td><td class="mono">${h[4]}</td><td class="muted">${h[5]}</td><td class="r">${acts(["edit", "Edit", h[6] === "Shared"], ["delete", "Delete", h[6] === "Shared"])}</td></tr>`), "SSH hosts") +
       `<p class="cap">Keys and passphrases are write-only.${inf("The host key is trusted once, here, for everything that uses the host; a host in use cannot be deleted. A host belongs to one owner, and only that owner's connections and routes use it.")}</p>`;
     const RT = [["lab", ["SSH lab-jump"], "dev-nats (NATS)", "Personal"], ["via-bastion-pay", ["SSH bastion-pay"], "nats-prod (NATS), kafka-eu (Kafka)", "payments"], ["prod", ["HTTP proxy proxy.example:3128", "SSH bastion-prod"], "nats-staging (NATS) and 2 you do not see", "Shared"]];
     const rShown = owner === "all" ? RT : RT.filter((r) => r[3] === owner);
@@ -135,8 +135,8 @@
       <div class="sd-b"><div class="ht" role="tablist">${tabs.map((t) => `<div class="vt-i${t === tab ? " sel" : ""}" role="tab">${t}</div>`).join("")}</div>${inner}</div></div>${extra}`;
   }
   function groupsTab() {
-    return `<div class="bar"><p class="cap" style="flex: 1">A group is a list of people. Its roles apply where they say.${inf("Local groups: you keep the members. IdP groups: read at sign-in. A group owns no connection; workspace admins give groups access, never members.")}</p><button class="b primary">${ic("add")}New group</button></div>` +
-      tsm(["Group", "Members", "Roles", "Access in workspaces", ""], GROUPS.map((g) => `<tr><td>${grp(g.k, g.kind)}</td><td>${g.members ? g.members.length + (g.kind === "idp" ? " at sign-in" : "") : bdg("warn", "Not created", "A pinned mapping names local:ops; no such group exists.")}</td><td><span class="tagset">${g.roles.length ? g.roles.map(([r, w, pin]) => `<span class="tag${pin ? " lock" : ""}" title="${pin ? "Set in the configuration" : ""}">${pin ? ic("lock-closed") : ""}<b>${r}</b>&nbsp;<span class="muted">${w}</span></span>`).join("") : '<span class="muted">No role</span>'}</span></td><td class="muted">${g.ws}</td><td class="r">${acts(["edit", "Edit"], ["delete", "Delete", !g.members])}</td></tr>`), "Groups") +
+    return `<div class="bar"><p class="cap" style="flex: 1">A group is a list of people. Its roles apply where they say.${inf("Local groups: you keep the members. IdP groups: read at sign-in. A group owns no connection; workspace admins give groups access, never members. A group named by a workspace assignment is not deleted until that assignment goes.")}</p><button class="b primary">${ic("add")}New group</button></div>` +
+      tsm(["Group", "Members", "Roles", "Access in workspaces", ""], GROUPS.map((g) => `<tr><td>${grp(g.k, g.kind)}</td><td>${g.members ? g.members.length + (g.kind === "idp" ? " at sign-in" : "") : bdg("warn", "Not created", "A pinned mapping names local:ops; no such group exists.")}</td><td><span class="tagset">${g.roles.length ? g.roles.map(([r, w, pin]) => `<span class="tag${pin ? " lock" : ""}" title="${pin ? "Set in the configuration" : ""}">${pin ? ic("lock-closed") : ""}<b>${r}</b>&nbsp;<span class="muted">${w}</span></span>`).join("") : '<span class="muted">No role</span>'}</span></td><td class="muted">${g.ws}</td><td class="r">${acts(["edit", "Edit"], ["delete", g.k === "payments-dev" ? "Named by an assignment in payments: remove it first" : "Delete", !g.members || g.k === "payments-dev"])}</td></tr>`), "Groups") +
       `<p class="cap">${ic("lock-closed", "sm")}Set in the configuration: changes only there.</p>`;
   }
   function workspacesTab(hi = "") {
@@ -161,18 +161,18 @@
 
   // ---------- Move to… ----------
   function moveDlg(kindM) {
-    if (kindM === "to-ws") return `<div class="scrim"></div><div class="dlg" role="dialog" style="width: 560px; top: 16%"><h2 class="dt">Move dev-nats</h2><p class="dd">From your personal connections to</p>
+    if (kindM === "to-ws") return `<div class="scrim"></div><div class="dlg" role="dialog" style="top: 16%"><h2 class="dt">Move dev-nats</h2><p class="dd">From your personal connections to</p>
       <div class="opts" role="radiogroup">${opt("mv", `${wsIcon()}payments`, "You run it; its assignments decide who uses it.", { sel: true })}${opt("mv", `${wsIcon()}support`, "You are not its workspace admin.", { dis: true })}${opt("mv", `${ic("globe", "sm")}Shared`, "Needs profiles.manage.", { dis: true })}</div>
       ${field(`Route after the move ${inf("Its route lab is yours; a payments connection names only payments' routes.")}`, sel("via-bastion-pay"))}
       ${al("warn", "warning", "No way back to Personal", "Its password moves with it and stays write-only.")}
       <div class="df"><button class="b">Cancel</button><button class="b primary">Move to payments</button></div></div>`;
-    if (kindM === "refused") return `<div class="scrim"></div><div class="dlg" role="dialog" style="width: 560px; top: 16%"><h2 class="dt">Move nats-prod</h2><p class="dd">From payments to</p>
+    if (kindM === "refused") return `<div class="scrim"></div><div class="dlg" role="dialog" style="top: 16%"><h2 class="dt">Move nats-prod</h2><p class="dd">From payments to</p>
       <div class="opts" role="radiogroup">${opt("mv2", `${ic("person", "sm")}Personal`, "Team credentials stay with the team.", { dis: true, extra: inf("A workspace connection never becomes one person's. Duplicate it to start a personal one with the same settings and no secrets.") })}${opt("mv2", `${wsIcon()}support`, "You are not its workspace admin.", { dis: true })}${opt("mv2", `${ic("globe", "sm")}Shared`, "Needs profiles.manage.", { dis: true })}</div>
       ${al("info", "info", "Nowhere you can move it", "Duplicate it as personal: the settings come along, the secrets do not.")}
       <div class="df"><button class="b l">${ic("copy")}Duplicate as personal</button><button class="b primary">Close</button></div></div>`;
-    return `<div class="dlg" role="dialog" style="width: 600px; top: 10%; z-index: 13"><h2 class="dt">Move kafka-eu</h2><p class="dd">From payments to</p>
+    return `<div class="dlg" role="dialog" style="top: 10%; z-index: 13"><h2 class="dt">Move kafka-eu</h2><p class="dd">From payments to</p>
       <div class="opts" role="radiogroup">${opt("mv3", `${ic("globe", "sm")}Shared`, "Everyone whose role covers it.", { sel: true })}${opt("mv3", `${wsIcon()}support`, "Needs workspace admin rights in both.", { dis: true })}</div>
-      ${al("warn", "warning", "Its assignments stay in payments", "Carol Diaz and payments-dev lose it unless a tenant role covers it; their sessions end.")}
+      ${al("warn", "warning", "Its assignments are removed", "Carol Diaz's assignment on kafka-eu goes with the move; she and payments-dev lose it unless a tenant role covers it, and their sessions end.")}
       ${field(`Route after the move ${inf("via-bastion-pay stays with payments; a shared connection names only shared routes.")}`, sel("Pick a shared route"))}
       <div class="df"><button class="b">Cancel</button><button class="b primary dis" disabled>Move to Shared</button></div></div>`;
   }
@@ -187,7 +187,7 @@
       <div class="ms"></div>
       <div class="mh">Your workspaces</div>
       <div class="mi hi" role="menuitem">${wsIcon()}<span>payments</span><span class="d">Workspace admin</span></div>
-      <div class="mi" role="menuitem">${wsIcon()}<span>support</span><span class="d">viewer</span></div>
+      <div class="mi" role="menuitem">${wsIcon()}<span>support</span><span class="d">Assigned</span></div>
       <div class="ms"></div>
       <div class="mi" role="menuitem">${ic("shield", "sm")}<span>My access</span></div>
       <div class="mi" role="menuitem">${ic("globe", "sm")}<span>Sessions</span></div>

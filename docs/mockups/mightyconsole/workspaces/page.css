@@ -725,5 +725,12 @@ body.solo .frame-wrap { border: 0; border-radius: 0; box-shadow: none; }
 .mc .pk .mh { padding-top: var(--by-space-stack-sm); }
 .mc .sub { color: var(--by-color-fg-muted); font-weight: var(--by-font-weight-regular); }
 
+/* Dialog size md (dialog.tsx: max-w-panel-md), and the owner choice as Byterygon UI's RadioGroup: a radio, a label and a caption, no card (ProfileDialogs.tsx). */
+.mc .dlg { width: var(--by-size-panel-md); }
+.mc .opts { border: 0; border-radius: 0; gap: var(--by-space-stack-sm); overflow: visible; }
+.mc .opt { padding: 0; gap: var(--by-space-inline-sm); }
+.mc .opt + .opt { border-top: 0; }
+.mc .opt.sel { background: transparent; }
+.mc .opt .oh { font-weight: var(--by-font-weight-regular); }
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
