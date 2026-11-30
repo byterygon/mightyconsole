@@ -1,0 +1,42 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-168 · the Workspaces model (explainer of 2026-11-30; DOC-27 to be rewritten)</p>
+    <h1>Workspaces: one team's connections, and who uses them</h1>
+    <p class="lead">A workspace holds connections, SSH hosts, routes and their secrets, run by its workspace admins. Access is an assignment: who (a person or a group of people), which role, where (the whole workspace or one connection). Groups only list people. Roles that apply everywhere never reach a workspace. The dialogs are built as the running app builds Settings and Users and roles (main at 2528980). Theme and density apply to every frame; tabs, sections, owners, folders and the typed delete are live.</p>
+    <div class="who-key"><span><b>Alice Martin</b> tenant administrator</span><span><b>Bob Nguyen</b> workspace admin of payments, viewer in support</span><span><b>Carol Diaz</b> in payments-dev (viewer on payments), operator on kafka-eu</span><span><b>Dan Okafor</b> viewer everywhere: Shared only</span></div>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="choices" aria-labelledby="h-choices">
+    <div class="part-head">
+      <p class="eyebrow">9 · Decisions</p>
+      <h2 class="s" id="h-choices">UI choices the explainer does not settle, each drawn with a default</h2>
+      <p class="lead">Approve or change each one; the UI batch builds the default unless told otherwise.</p>
+    </div>
+    <ol class="choices">
+      <li><b>Workspace settings is a dialog like Settings</b>, opened from the gear on the workspace's sidebar header, the section menu and Your workspaces. Tabs: General, Access, Connections, SSH hosts, Routes. <span class="tagq">ws-*</span></li>
+      <li><b>Workspace admins are listed in Access</b>, under the assignments; General shows them with Change…. <span class="tagq">ws-general, ws-access</span></li>
+      <li><b>Someone with only an assignment</b> gets an info button instead of the gear, and a read-only dialog with General (including Your access) and Connections (their role on each). They do not see other people's assignments, the SSH hosts or the routes. <span class="tagq">sb-viewer, ws-readonly</span></li>
+      <li><b>Add assignment</b> has one picker for people and groups, in two sections; role defaults to viewer, custom roles without an administration permission are offered; where is Whole workspace or One connection. <span class="tagq">ws-assign</span></li>
+      <li><b>Tenant administrators</b> open the same workspace dialog from Users and roles → Workspaces: Access works as for a workspace admin, Connections, SSH hosts and Routes are metadata with Move… and Delete, and General adds Rename and Delete. <span class="tagq">adm-ws-tenant, adm-ws-delete</span></li>
+      <li><b>Delete a workspace</b> is built like Settings → Advanced → Forget everything (type the name). It is refused while the workspace holds anything, and its assignments go with it. <span class="tagq">adm-ws-delete</span></li>
+      <li><b>New workspace</b> takes a name, a description and its first workspace admins. <span class="tagq">adm-ws-new</span></li>
+      <li><b>Settings → SSH hosts and Routes</b> keep their place and gain an Owner column and an Owner select (all, Personal, each workspace you see, Shared). A Select was chosen over chips, like Users' "Role: any". <span class="tagq">set-*</span></li>
+      <li><b>Groups tab</b> shows where workspaces gave each group access, read-only, and the group dialog warns that adding someone gives them that access. <span class="tagq">adm-groups, adm-group-edit</span></li>
+      <li><b>Users detail</b> lists a person's access per workspace and where it comes from, read-only. <span class="tagq">adm-users</span></li>
+      <li><b>A move asks for a route</b> of the new owner when the current one cannot follow. <span class="tagq">move-to-ws, move-shared</span></li>
+      <li><b>Duplicate as personal</b> is offered where workspace → personal is refused (settings, no secrets). <span class="tagq">move-refused</span></li>
+      <li><b>Folders</b>: one level, inside one section; a drop on another section's folder is refused with a toast. <span class="tagq">sb-folder-drag</span></li>
+      <li><b>Owner choice</b>: Shared is hidden without <code>profiles.manage</code>; other owners' routes show greyed with the reason. <span class="tagq">add-*</span></li>
+      <li><b>Access lost</b>: today's "Your session ended" dialog, unchanged; after signing in again the tab says why from the owner it remembered. <span class="tagq">end-*</span></li>
+      <li><b>Icon</b>: workspaces use Fluent <code>box</code> and groups <code>people-queue</code> as stand-ins; the UI should vendor Fluent icons it chooses for both. <span class="tagq">all</span></li>
+    </ol>
+  </section>
+</div>

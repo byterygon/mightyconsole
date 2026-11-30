@@ -1,18 +1,17 @@
   // ---------- Review sheet ----------
   const PARTS = [
-    ["sidebar", "1 · Sidebar", "Personal, each group, Shared, and each person's own folders"],
-    ["add", "2 · Adding connections, SSH hosts and routes", "The owner choice, and why a group connection sees only its group's routes"],
-    ["group", "3 · A group's page", "For group admins and members; local and IdP"],
-    ["block", "4 · The administration block", "A group that hands out administration has no group admins"],
-    ["admin", "5 · Users and roles → Groups", "Tenant administrators: every group, create, rename, delete"],
-    ["users", "6 · Users pane", "A person's groups, the group filter, groups in New account"],
-    ["move", "7 · Moving between owners", "Personal → group, group → shared, group → personal refused"],
-    ["me", "8 · Your groups", "Account menu and the no-role page"],
-    ["ended", "9 · Removed from a group", "The session ends; the tab says why"],
+    ["sidebar", "1 · Sidebar", "Personal, each workspace, Shared, and each person's own folders"],
+    ["ws", "2 · Workspace settings", "A dialog built like Settings: General, Access, Connections, SSH hosts, Routes"],
+    ["settings", "3 · Settings → SSH hosts and Routes", "Still in Settings, with an owner filter"],
+    ["add", "4 · Adding a connection", "The owner choice, and why a workspace connection sees only its workspace's routes"],
+    ["admin", "5 · Users and roles", "Tenant administrators: Workspaces, Groups of people, Users"],
+    ["move", "6 · Moving between owners", "Personal → workspace, workspace → Shared, workspace → personal refused"],
+    ["me", "7 · Your workspaces", "Account menu and the no-role page"],
+    ["ended", "8 · Access lost", "The session ends; the tab says why"],
   ];
   const params = new URLSearchParams(location.search);
-  const read = (k, d) => { try { return localStorage.getItem("tsk168-" + k) ?? d; } catch { return d; } };
-  const write = (k, v) => { try { localStorage.setItem("tsk168-" + k, v); } catch { /* storage off */ } };
+  const read = (k, d) => { try { return localStorage.getItem("tsk168ws-" + k) ?? d; } catch { return d; } };
+  const write = (k, v) => { try { localStorage.setItem("tsk168ws-" + k, v); } catch { /* storage off */ } };
   const state = { theme: params.get("theme") ?? read("theme", "auto"), density: params.get("density") ?? read("density", "comfortable") };
   const solo = params.get("solo");
 
@@ -40,6 +39,7 @@
       f.setAttribute("data-theme", theme);
       f.setAttribute("data-density", state.density);
       f.querySelectorAll("[data-theme-label]").forEach((e) => (e.textContent = theme === "dark" ? "Dark" : "Light"));
+      f.querySelectorAll("[data-density-label]").forEach((e) => (e.textContent = state.density === "compact" ? "Compact" : "Comfortable"));
     });
     document.querySelectorAll(".seg").forEach((seg) => seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(state[seg.dataset.ctl] === b.dataset.v))));
     fit();

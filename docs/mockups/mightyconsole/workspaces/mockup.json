@@ -1,6 +1,6 @@
 {
-  "id": "groups",
-  "title": "Groups: team spaces with their own connections",
+  "id": "workspaces",
+  "title": "Workspaces: one team's connections, and who uses them",
   "tasks": [
     "TSK-168"
   ],
@@ -13,11 +13,12 @@
   "artifact": "https://claude.ai/artifact/1jVCQqcn9UYLrtVssCE3GG",
   "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact",
   "fonts": "none",
-  "source": "original page as published (claude.ai artifact export)",
-  "sha256": "f36e9e27f704387e9dc6210d79a0b212f73656106dda7c650c333dfc6bbbaad0",
+  "source": "parts edited in git (round 2, 2026-11-30: the Workspaces model; dialogs as the running app at 2528980)",
+  "sha256": "094c39c6af84f55227dcade3174e8892ed57f1d9c197b7211444edfc4ee66579",
   "parts": [
     "head.html",
-    "tokens.snapshot.css",
+    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "tokens.dark.css",
     "page.css",
     "icons.svg.html",
     "body.html",
