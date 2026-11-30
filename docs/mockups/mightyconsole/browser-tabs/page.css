@@ -372,4 +372,20 @@ table.cmp { border-collapse: collapse; width: 100%; min-width: 720px; }
 .store-t .mono { font-family: var(--by-font-mono); font-size: var(--by-text-caption-1-size); }
 .hb { display: inline-block; padding: 0 var(--by-space-2); border-radius: var(--by-radius-full); background: var(--by-color-bg-inset); color: var(--by-color-fg-muted); font-size: var(--by-text-caption-1-size); }
 .hb.on { background: var(--by-color-status-success-bg); color: var(--by-color-status-success-fg); }
+
+/* Clearer tabs (Uy Son, 2026-11-30): each tab is its own tile on a neutral fill, the selected one
+   raised on a solid surface with its accent bar, a gap between tabs and one between pinned and the rest. */
+.mc .m-tabs { gap: var(--by-space-inline-sm); padding-block: 2px; }
+.mc .m-tab { background: var(--by-color-neutral-subtle-bg); border: 1px solid transparent; color: var(--by-color-fg-default); padding-inline: var(--by-space-inline-md) var(--by-space-inline-sm); }
+.mc .m-tab:hover { background: var(--by-color-interactive-hover); }
+.mc .m-tab.sel { background: var(--by-elevation-raised-bg); border-color: var(--by-elevation-raised-border); box-shadow: var(--by-elevation-raised-shadow); }
+.mc .m-tab.sel:hover { background: var(--by-elevation-raised-bg); }
+.mc .m-tab.sel::after { inset-inline: var(--by-space-inline-md); bottom: -1px; height: 3px; }
+.mc .m-tab .x { opacity: 0.55; }
+.mc .m-tab.sel .x, .mc .m-tab:hover .x { opacity: 0.9; }
+.mc .m-tab.pin { padding-inline: var(--by-space-inline-md); }
+.mc .m-tab.pin + .m-tab:not(.pin) { margin-inline-start: var(--by-space-inline-md); }
+.mc .m-tab.pin + .m-tab:not(.pin)::before { content: ""; position: absolute; inset-inline-start: calc(-1 * var(--by-space-inline-md) - 1px); top: 6px; bottom: 6px; width: 1px; background: var(--by-color-border-default); }
+.mc .m-tab.newt { color: var(--by-color-fg-muted); }
+.mc .m-tab.newt.sel { color: var(--by-color-fg-default); }
 </style>
