@@ -33,9 +33,9 @@ import { useTabView, viewOf } from "@/app/tab-view";
 import * as api from "@/gen/api";
 import { CodecMenu } from "@/messaging/schemas/CodecMenu";
 import { FilterBar } from "@/messaging/FilterBar";
-import { MessageViewer } from "@/messaging/MessageViewer";
+import { MessageViewer, RunButton } from "@/messaging/MessageViewer";
 import { useLiveTail } from "@/messaging/useLiveTail";
-import { Add, ArrowClockwise, ArrowCounterclockwise, Delete, Edit, MoreHorizontal, Play } from "@/lib/icons";
+import { Add, ArrowClockwise, ArrowCounterclockwise, Delete, Edit, MoreHorizontal } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { ProfileRecord } from "@/profiles/record";
 import type { DescribedError, LiveState, TabProps } from "../types";
@@ -434,21 +434,19 @@ function WatchView({ bucket, connId, client, note, onLive, registerActions, deco
   const running = tail.status === "live" || tail.status === "paused";
   const controls = (
     <>
-      <div className="flex flex-wrap items-end gap-inline-sm border-b border-border-subtle px-inset-sm py-inset-xs" aria-label="Watch">
+      <div data-slot="message-source" className="flex flex-wrap items-end gap-x-inline-lg gap-y-stack-sm border-b border-border-subtle px-inset-sm py-inset-sm" aria-label="Watch">
         <Field className="w-auto" invalid={problem !== null}>
           <FieldLabel>Keys</FieldLabel>
           <Input size="small" className="font-mono" value={keys} onValueChange={setKeys} placeholder=">" disabled={running} autoComplete="off" spellCheck={false} />
         </Field>
-        <Field className="w-auto">
+        <Field className="h-control-sm w-auto justify-center">
           <FieldLabel>
             <Switch checked={history} onCheckedChange={setHistory} disabled={running} /> History first
           </FieldLabel>
         </Field>
         <CodecMenu label="Value codec" value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} schemas={decoding.choices} onManage={decoding.onManage} />
         <span className="flex-1" />
-        <Button size="small" appearance="primary" disabled={problem !== null || running} onClick={() => tail.start()}>
-          <Icon icon={Play} /> Watch
-        </Button>
+        <RunButton tail={tail} label="Watch" disabled={problem !== null} />
       </div>
       {problem ? (
         <p role="alert" className="px-inset-sm py-inset-xs text-caption-1 text-danger-fg">

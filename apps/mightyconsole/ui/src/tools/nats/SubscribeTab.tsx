@@ -16,7 +16,7 @@ import * as api from "@/gen/api";
 import { Star } from "@/lib/icons";
 import { CodecMenu } from "@/messaging/schemas/CodecMenu";
 import { FilterBar } from "@/messaging/FilterBar";
-import { MessageViewer } from "@/messaging/MessageViewer";
+import { MessageViewer, RunButton } from "@/messaging/MessageViewer";
 import { useLiveTail } from "@/messaging/useLiveTail";
 import type { TabProps } from "../types";
 import { bookmarksOf } from "./profile";
@@ -84,9 +84,14 @@ export function SubscribeTab({ tab, profile, connId, client, useTabActions, onLi
     .filter(Boolean)
     .join(" · ");
   const controls = (
-    <div className="flex flex-wrap items-end gap-inline-sm border-b border-border-subtle px-inset-sm py-inset-xs">
-      <CodecMenu label="Value codec" value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} schemas={view.choices} onManage={view.onManage} />
-    </div>
+    <>
+      <div data-slot="message-source" className="flex flex-wrap items-end gap-x-inline-lg gap-y-stack-sm border-b border-border-subtle px-inset-sm py-inset-sm">
+        <CodecMenu label="Value codec" value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} schemas={view.choices} onManage={view.onManage} />
+        <span className="flex-1" />
+        <RunButton tail={tail} disabled={subjects.length === 0} />
+      </div>
+      <FilterBar system="nats" applied={filter} onApply={setFilter} check={check} />
+    </>
   );
   return (
     <Page>
@@ -114,7 +119,6 @@ export function SubscribeTab({ tab, profile, connId, client, useTabActions, onLi
         </Field>
       </PageBar>
       <PageRegion>
-        <FilterBar system="nats" applied={filter} onApply={setFilter} check={check} />
         <MessageViewer paneKey="nats.subscribe" system="nats" tail={tail} maxMessages={state.settings.liveBuffer} controls={controls} onLoadFull={null} loadSchema={loadSchema} {...(view.decodeAs ? { decodeAs: view.decodeAs } : {})} query={view.query} />
         <p className="border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
           {subjects.length === 0 ? "Add a subject or a pattern (orders.*, orders.>), then Start." : "Core NATS cannot replay: messages before Start are not shown. For stored messages, browse a stream."}

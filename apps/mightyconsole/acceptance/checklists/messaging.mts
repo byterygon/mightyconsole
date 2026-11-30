@@ -149,9 +149,10 @@ export default {
           await run(`__mc.click([...document.querySelectorAll("[data-slot=composer] button")].find((b) => b.textContent.trim() === "Send"))`);
           await until(`__mc.has("Written to partition")`, "echo.messages.produce", 30_000);
           await run(`__mc.dblclick(__mc.item("Messages"))`);
-          const toolbar = `document.querySelector('[role=toolbar][aria-label="records actions"]')`;
-          await until(toolbar, "the Messages tab");
-          await run(`__mc.click([...${toolbar}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Start"))`);
+          // The view's run button, at the end of its source row (TSK-196).
+          const runButton = `[...document.querySelectorAll("[data-slot=message-viewer-run]")].find((b) => b.getClientRects().length > 0)`;
+          await until(runButton, "the Messages tab");
+          await run(`__mc.click(${runButton})`);
           // The orders message: the newest row (its payload's column is off to the side).
           const row = `[...document.querySelectorAll("[data-slot=message-viewer] .bdg-body [role=row]")].at(-1)?.querySelector("[role=gridcell]")`;
           await until(row, "the orders message in the list", 30_000);

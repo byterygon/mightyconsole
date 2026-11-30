@@ -76,6 +76,8 @@ async function openTab(tab: "ping" | "ticks" | "messages" | "compose"): Promise<
 }
 
 const firstButton = (root: ParentNode) => root.querySelector<HTMLButtonElement>("[role=toolbar] button, button");
+/** A message view's run button, at the end of its source row (TSK-196). */
+const runButton = (root: ParentNode) => root.querySelector<HTMLButtonElement>("[data-slot=message-viewer-run]");
 
 describe("Echo and the messaging core in Vietnamese", () => {
   test("Ping: the screen, a sent text, and a server error with a Vietnamese headline over the English message", async () => {
@@ -120,7 +122,7 @@ describe("Echo and the messaging core in Vietnamese", () => {
     const status = screen.querySelector('[data-slot="message-viewer-status"]')!;
     expect(status.textContent).toBe("Chưa có record nào. Nhấn Bắt đầu (Ctrl+Enter).");
     expect(document.querySelector('[data-slot="filter-bar"]')?.getAttribute("aria-label")).toBe("Bộ lọc");
-    await click(firstButton(screen));
+    await click(runButton(screen));
     await waitFor(() => status.textContent?.startsWith("Đang hiện 2 record") === true, "the rows");
     expect(await axeViolations(container)).toEqual([]);
   });
@@ -155,7 +157,7 @@ describe("Echo and the messaging core in the pseudo-language", () => {
     await useLanguage("pseudo");
     await setup();
     const viewer = await openTab("messages");
-    await click(firstButton(viewer));
+    await click(runButton(viewer));
     const status = viewer.querySelector('[data-slot="message-viewer-status"]')!;
     await waitFor(() => /2/.test(status.textContent ?? ""), "the rows");
     // The tab's whole screen: the controls, the filter bar and the viewer.

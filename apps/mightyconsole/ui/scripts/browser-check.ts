@@ -271,9 +271,10 @@ async function main(): Promise<number> {
     await run(page, `__mc.click([...document.querySelectorAll("[data-slot=composer] button")].find((b) => b.textContent.trim() === "Send"))`);
     await until(page, `__mc.has("Written to partition")`, "echo.messages.produce");
     await run(page, `__mc.dblclick(__mc.item("Messages"))`);
-    const tail = `document.querySelector('[role=toolbar][aria-label="records actions"]')`;
+    // The view's run button, at the end of its source row (TSK-196).
+    const tail = `[...document.querySelectorAll("[data-slot=message-viewer-run]")].find((b) => b.getClientRects().length > 0)`;
     await until(page, tail, "the Messages tab");
-    await run(page, `__mc.click([...${tail}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Start"))`);
+    await run(page, `__mc.click(${tail})`);
     await until(page, `__mc.has("1 record shown")`, "the message decoded in the Arrow Worker");
     await run(
       page,

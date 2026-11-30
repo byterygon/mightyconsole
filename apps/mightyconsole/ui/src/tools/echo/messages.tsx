@@ -13,7 +13,7 @@ import * as api from "@/gen/api";
 import { CodecSelect } from "@/messaging/CodecSelect";
 import { Composer, type ComposerDraft, type ComposerTemplate, EMPTY_DRAFT, headerInputs, type SchemaChoice } from "@/messaging/Composer";
 import { FilterBar } from "@/messaging/FilterBar";
-import { MessageViewer } from "@/messaging/MessageViewer";
+import { MessageViewer, RunButton } from "@/messaging/MessageViewer";
 import { useLiveTail } from "@/messaging/useLiveTail";
 import { describeError, schemaChoices } from "@/messaging/compose-helpers";
 import type { TabProps } from "../types";
@@ -86,7 +86,7 @@ export function MessagesTab({ profile, connId, client, useTabActions, onLive, no
   const running = tail.status === "live" || tail.status === "paused";
   const controls = (
     <>
-      <div className="flex flex-wrap items-end gap-inline-sm border-b border-border-subtle px-inset-sm py-inset-xs">
+      <div data-slot="message-source" className="flex flex-wrap items-end gap-x-inline-lg gap-y-stack-sm border-b border-border-subtle px-inset-sm py-inset-sm">
         <Field className="w-auto">
           <FieldLabel>{t(($) => $.messages.startAt)}</FieldLabel>
           <Select<StartKind>
@@ -111,18 +111,20 @@ export function MessagesTab({ profile, connId, client, useTabActions, onLive, no
             <Input size="small" value={latestN} onValueChange={setLatestN} inputMode="numeric" disabled={running} />
           </Field>
         ) : null}
-        <Field className="w-auto">
+        <Field className="h-control-sm w-auto justify-center">
           <FieldLabel>
             <Switch checked={follow} onCheckedChange={setFollow} disabled={running || push} /> {push ? t(($) => $.messages.followNew) : t(($) => $.messages.followNewRecords)}
           </FieldLabel>
         </Field>
-        <Field className="w-auto">
+        <Field className="h-control-sm w-auto justify-center">
           <FieldLabel>
             <Switch checked={push} onCheckedChange={setPush} disabled={running} /> {t(($) => $.messages.pushOnly)}
           </FieldLabel>
         </Field>
         <CodecSelect label={t(($) => $.codec.key, { ns: "messaging" })} value={decode.key ?? { codec: "auto" }} onChange={(key) => setDecode((d) => ({ ...d, key }))} />
         <CodecSelect label={t(($) => $.codec.value, { ns: "messaging" })} value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} />
+        <span className="flex-1" />
+        <RunButton tail={tail} />
       </div>
       <FilterBar system="kafka" applied={filter} onApply={setFilter} check={check} />
     </>
