@@ -1,15 +1,22 @@
-// The filter bar of a message view (Mightyconsole spec §5.4, §5.6): quick fields (key or subject,
-// a header, text, a time range, a position range) and a jq program, checked by the server as you
-// type (messaging.filter.check) and applied with Enter or Apply. The filter runs on the server.
+// The filter bar of a message view (Mightyconsole spec §5.4, §5.6): text in the value and a jq
+// program in one row, and behind More filters the other quick fields (key or subject, a header, a
+// time range, a position range), as the mockup draws it (docs/mockups/mightyconsole/shell-and-tools
+// §9, TSK-186). Checked by the server as you type (messaging.filter.check) and applied with Enter
+// or Apply. The filter runs on the server.
 // The jq program is a one-line Monaco editor (TSK-93): jq highlighting, the message's fields and
 // jq's builtins as suggestions (Ctrl+Space), and the checker's error marked where it points.
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useKeepTab } from "@/app/leave-guard";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CodeEditor, type CodeCompletion, type CodeCompletionItem, type CodeMarker } from "@/components/ui/code-editor";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import { SearchInput } from "@/components/ui/search-input";
 import type { Filter, FilterCheckOutput } from "@/gen/api";
+import { ChevronDown, ErrorCircle, Filter as FilterIcon } from "@/lib/icons";
 import { JQ_BUILTINS } from "@/lib/monaco";
 import type { MessageSystem } from "./columns";
 import { useTranslation } from "react-i18next";
@@ -104,7 +111,7 @@ export interface FilterBarProps {
   debounceMs?: number;
 }
 
-/** Quick fields and jq; errors under the field they are about. */
+/** Text and jq in one row, the other quick fields behind More filters; errors under the field they are about. */
 export function FilterBar({ system, applied, onApply, check, debounceMs = 300 }: FilterBarProps) {
   const { t } = useTranslation("messaging");
   const [draft, setDraft] = useState<FilterDraft>(EMPTY_DRAFT);
@@ -144,12 +151,26 @@ export function FilterBar({ system, applied, onApply, check, debounceMs = 300 }:
   const apply = () => {
     if (ok) onApply(filter);
   };
-  const jqLabel = useId();
-  // A quick field is never narrower than its label (kept on one line) or than size.field, so the
-  // row wraps instead of squeezing the labels over each other (TSK-106): min-w-min makes the
-  // field's minimum its content's, the label's width or the input's min-w-field.
-  const field = (name: keyof FilterDraft, label: string, error: string | undefined, placeholder?: string) => (
-    <Field invalid={error !== undefined} className="min-w-min flex-1">
+  const [moreOpen, setMoreOpen] = useState(false);
+  // The parts behind More filters: how many are set, and whether one has an error (Apply is off
+  // then, so the button says why without opening the popover).
+  const firstPart = subjectSystem ? "subject" : "key";
+  const moreParts: [boolean, string][] = [
+    [draft[firstPart].trim() !== "", firstPart],
+    [draft.header.trim() !== "", "headers"],
+    [draft.from.trim() !== "" || draft.to.trim() !== "", "time"],
+    [draft.positionFrom.trim() !== "" || draft.positionTo.trim() !== "", "position"],
+  ];
+  const moreSet = moreParts.filter(([set]) => set).length;
+  const moreErrors = moreParts.filter(([, part]) => errors[part] !== undefined).length;
+  const onEnter = (e: { key: string }) => {
+    if (e.key === "Enter") apply();
+  };
+  // A field in the More filters popover: label above, kept on one line, never narrower than it or
+  // than size.field (TSK-106), the error under it. Enter applies: the popover is portalled out of
+  // the form, so Enter there does not submit it.
+  const field = (name: keyof FilterDraft, label: string, error: string | undefined, placeholder?: string, wide = false) => (
+    <Field invalid={error !== undefined} className={wide ? "col-span-2 min-w-min" : "min-w-min"}>
       <FieldLabel className="whitespace-nowrap">{label}</FieldLabel>
       <Input
         size="small"
@@ -157,9 +178,7 @@ export function FilterBar({ system, applied, onApply, check, debounceMs = 300 }:
         value={draft[name]}
         {...(placeholder ? { placeholder } : {})}
         onValueChange={set(name)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") apply();
-        }}
+        onKeyDown={onEnter}
         spellCheck={false}
         autoComplete="off"
       />
@@ -176,31 +195,82 @@ export function FilterBar({ system, applied, onApply, check, debounceMs = 300 }:
         apply();
       }}
     >
-      {subjectSystem ? field("subject", t(($) => $.filter.subject), errors["subject"], "orders.*.created") : field("key", t(($) => $.filter.keyContains), errors["key"])}
-      {field("header", t(($) => $.filter.header), errors["headers"], t(($) => $.filter.headerPlaceholder))}
-      {field("text", t(($) => $.filter.text), errors["text"])}
-      {field("from", t(($) => $.filter.from), errors["time"], "2026-11-18T00:00:00Z")}
-      {field("to", t(($) => $.filter.to), errors["time"])}
-      {field("positionFrom", system === "kafka" ? t(($) => $.filter.offsetFrom) : t(($) => $.filter.sequenceFrom), errors["position"])}
-      {field("positionTo", system === "kafka" ? t(($) => $.filter.offsetTo) : t(($) => $.filter.sequenceTo), errors["position"])}
-      <Field invalid={errors["jq"] !== undefined} className="min-w-panel-sm flex-1">
-        <FieldLabel id={jqLabel}>jq</FieldLabel>
+      {/* One row as the mockup draws it (shell-and-tools §9): text, jq, More filters, Apply, Reset. */}
+      <Field invalid={errors["text"] !== undefined} className="min-w-field max-w-panel-xs grow basis-field">
+        <SearchInput
+          size="small"
+          aria-label={t(($) => $.filter.text)}
+          placeholder={t(($) => $.filter.textPlaceholder)}
+          clearLabel={t(($) => $.filter.clearText)}
+          value={draft.text}
+          onValueChange={set("text")}
+          onKeyDown={onEnter}
+          spellCheck={false}
+          autoComplete="off"
+        />
+        {errors["text"] ? <FieldError match>{errors["text"]}</FieldError> : null}
+      </Field>
+      <Field invalid={errors["jq"] !== undefined} className="min-w-panel-xs flex-1 basis-panel-xs">
         <CodeEditor
           singleLine
           size="small"
           language="jq"
-          aria-labelledby={jqLabel}
+          aria-label="jq"
           value={draft.jq}
           onValueChange={set("jq")}
           onSubmit={apply}
           completion={jqCompletion}
           markers={jqMarkers}
           invalid={errors["jq"] !== undefined}
-          placeholder=".value.total > 100"
+          placeholder={t(($) => $.filter.jqPlaceholder)}
         />
         {errors["jq"] ? <FieldError match>{errors["jq"]}</FieldError> : null}
       </Field>
-      <div className="flex items-end gap-inline-sm self-end">
+      <div className="flex items-center gap-inline-sm">
+        <Popover open={moreOpen} onOpenChange={setMoreOpen}>
+          <PopoverTrigger
+            data-slot="filter-bar-more"
+            render={<Button type="button" size="small" appearance="subtle" />}
+          >
+            <Icon icon={FilterIcon} />
+            {t(($) => $.filter.more)}
+            {moreSet > 0 ? (
+              <>
+                <Badge variant="accent" aria-hidden>
+                  {moreSet}
+                </Badge>
+                <span className="sr-only">{t(($) => $.filter.moreSet, { count: moreSet })}</span>
+              </>
+            ) : null}
+            {moreErrors > 0 ? <Icon icon={ErrorCircle} tone="danger" label={t(($) => $.filter.moreErrors, { count: moreErrors })} /> : null}
+            <Icon icon={ChevronDown} />
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-panel-md max-w-panel-md">
+            <PopoverTitle>{t(($) => $.filter.more)}</PopoverTitle>
+            <div className="grid grid-cols-2 gap-x-inline-sm gap-y-stack-sm">
+              {subjectSystem ? field("subject", t(($) => $.filter.subject), errors["subject"], "orders.*.created", true) : field("key", t(($) => $.filter.keyContains), errors["key"], undefined, true)}
+              {field("header", t(($) => $.filter.header), errors["headers"], t(($) => $.filter.headerPlaceholder), true)}
+              {field("from", t(($) => $.filter.from), errors["time"], "2026-11-18T00:00:00Z")}
+              {field("to", t(($) => $.filter.to), undefined)}
+              {field("positionFrom", system === "kafka" ? t(($) => $.filter.offsetFrom) : t(($) => $.filter.sequenceFrom), errors["position"])}
+              {field("positionTo", system === "kafka" ? t(($) => $.filter.offsetTo) : t(($) => $.filter.sequenceTo), undefined)}
+            </div>
+            <div className="flex justify-end gap-inline-sm">
+              <Button
+                type="button"
+                size="small"
+                appearance="primary"
+                disabled={!ok}
+                onClick={() => {
+                  apply();
+                  setMoreOpen(false);
+                }}
+              >
+                {t(($) => $.action.apply, { ns: "common" })}
+              </Button>
+            </div>
+          </PopoverContent>
+        </Popover>
         <Button type="submit" size="small" appearance={changed ? "primary" : "secondary"} disabled={!ok}>
           {t(($) => $.action.apply, { ns: "common" })}
         </Button>

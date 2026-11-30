@@ -126,6 +126,7 @@
     }
   },
   "filter": {
+    "clearText": "Clear text",
     "errorAt": "{{message}} (line {{line}}, column {{column}})",
     "field": {
       "headers": "the headers, by name",
@@ -141,14 +142,21 @@
     "from": "From",
     "header": "Header",
     "headerPlaceholder": "name or name=value",
+    "jqPlaceholder": "jq, e.g. .value.total > 100",
     "keyContains": "Key contains",
     "label": "Filter",
+    "more": "More filters",
+    "moreErrors_one": "{{count}} error",
+    "moreErrors_other": "{{count}} errors",
+    "moreSet_one": "{{count}} set",
+    "moreSet_other": "{{count}} set",
     "offsetFrom": "Offset from",
     "offsetTo": "Offset to",
     "sequenceFrom": "Sequence from",
     "sequenceTo": "Sequence to",
     "subject": "Subject",
     "text": "Text in value",
+    "textPlaceholder": "Text in payload",
     "to": "To"
   },
   "snippet": {

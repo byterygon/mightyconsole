@@ -328,16 +328,34 @@ export default {
           await page.navigate(`${origin}/nats/lab/kv/config/watch`);
           await reach("/nats/lab/kv/config/watch", "lab / Key-Value / config / Watch", "a link to a bucket's Watch", `${view("Watch")}?.getAttribute("aria-selected") === "true"`);
           await shot("a link to a KV bucket's Watch");
-          // TSK-106: the FilterBar wraps instead of squeezing its labels over each other ("Sequence
-          // from" over "Sequence to"), at every width and in both densities.
+          // TSK-106, TSK-186: the FilterBar is one row as the mockup draws it (text, jq, More
+          // filters, Apply, Reset), wrapping when narrow without anything overlapping or scrolling
+          // sideways; the quick fields behind More filters never squeeze their labels over each
+          // other ("Sequence from" over "Sequence to"). At every width and in both densities.
           const density = (want: "Compact" | "Comfortable") =>
             run(`(() => { const b = document.querySelector('[title^="Density"]'); if (b && !b.textContent.includes(${JSON.stringify(want)})) __mc.click(b); })()`);
+          const overlaps = (a: string, b: string) => `(${a}.left < ${b}.right - 0.5 && ${b}.left < ${a}.right - 0.5 && ${a}.top < ${b}.bottom - 0.5 && ${b}.top < ${a}.bottom - 0.5)`;
           const filterBarFits = `(() => {
             const bar = [...document.querySelectorAll("[data-slot=filter-bar]")].find((b) => b.getClientRects().length > 0);
             if (!bar) return "no filter bar";
             const bad = [];
             if (bar.scrollWidth > bar.clientWidth + 1) bad.push("the bar scrolls sideways");
-            const labels = [...bar.querySelectorAll("[data-slot=field]")].map((f) => [f.getBoundingClientRect(), f.querySelector("[data-slot=field-label]")]);
+            if (bar.querySelector("[data-slot=field-label]")) bad.push("the row has visible labels");
+            const parts = [...bar.children].map((c) => c.getBoundingClientRect());
+            for (let i = 0; i < parts.length; i++)
+              for (let j = i + 1; j < parts.length; j++) {
+                const a = parts[i], b = parts[j];
+                if (${overlaps("a", "b")}) bad.push("parts " + i + " and " + j + " of the row overlap");
+              }
+            return bad.join("; ");
+          })()`;
+          const moreFits = `(() => {
+            const pop = document.querySelector("[data-slot=popover-content]");
+            if (!pop) return "no More filters popover";
+            const bad = [];
+            const p = pop.getBoundingClientRect();
+            if (p.right > document.documentElement.clientWidth + 0.5 || p.left < -0.5) bad.push("the popover leaves the window");
+            const labels = [...pop.querySelectorAll("[data-slot=field]")].map((f) => [f.getBoundingClientRect(), f.querySelector("[data-slot=field-label]")]);
             for (const [f, l] of labels) {
               const r = l.getBoundingClientRect();
               if (r.right > f.right + 0.5 || r.left < f.left - 0.5) bad.push(l.textContent + " is wider than its field");
@@ -345,10 +363,11 @@ export default {
             for (let i = 0; i < labels.length; i++)
               for (let j = i + 1; j < labels.length; j++) {
                 const a = labels[i][1].getBoundingClientRect(), b = labels[j][1].getBoundingClientRect();
-                if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) bad.push(labels[i][1].textContent + " overlaps " + labels[j][1].textContent);
+                if (${overlaps("a", "b")}) bad.push(labels[i][1].textContent + " overlaps " + labels[j][1].textContent);
               }
             return bad.join("; ");
           })()`;
+          const moreButton = `document.querySelector("[data-slot=filter-bar-more]")`;
           for (const d of ["Comfortable", "Compact"] as const) {
             await density(d);
             for (const width of [1280, 960, 640]) {
@@ -357,7 +376,15 @@ export default {
               await sleep(200);
               const bad = await run<string>(filterBarFits);
               if (bad) throw new Error(`KV Watch's filter bar, ${d}, ${width} px: ${bad}`);
-              if (width !== 1280) await shot(`KV Watch filter bar, ${d.toLowerCase()}, ${width} px`);
+              await shot(`KV Watch filter bar, ${d.toLowerCase()}, ${width} px`);
+              await run(`__mc.click(${moreButton})`);
+              await until(`document.querySelector("[data-slot=popover-content]")`, `More filters, ${d}, ${width} px`);
+              await sleep(200);
+              const badMore = await run<string>(moreFits);
+              if (badMore) throw new Error(`KV Watch's More filters, ${d}, ${width} px: ${badMore}`);
+              if (width !== 960) await shot(`KV Watch More filters, ${d.toLowerCase()}, ${width} px`);
+              await run(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+              await until(`!document.querySelector("[data-slot=popover-content]")`, `More filters closed, ${d}, ${width} px`);
             }
           }
           await page.send("Emulation.clearDeviceMetricsOverride", {});
