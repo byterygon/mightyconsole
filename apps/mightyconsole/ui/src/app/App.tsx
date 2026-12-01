@@ -1700,10 +1700,10 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
           // The keys that open a place differently (Open question 68 (f)).
           <>
             <span>
-              <Kbd>Enter</Kbd> {ts(($) => $.place.open)}
+              <Kbd>{bindingOf("primary").split("+").at(-1)}</Kbd> {ts(($) => $.place.open)}
             </span>
             <span>
-              <Kbd>{isMac() ? "⌘" : "Ctrl"}+Enter</Kbd> {ts(($) => $.place.openNewTab)}
+              <Kbd>{bindingOf("primary")}</Kbd> {ts(($) => $.place.openNewTab)}
             </span>
           </>
         }
