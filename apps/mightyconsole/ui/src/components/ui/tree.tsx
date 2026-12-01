@@ -81,7 +81,7 @@ const classes = {
   icon: "flex shrink-0 text-fg-muted",
   label: "min-w-0 flex-1 truncate",
   meta: "ms-auto shrink-0 ps-inline-sm text-caption-1 text-fg-muted",
-  action: "flex shrink-0 ps-inline-xs opacity-0 group-hover/tree-item:opacity-100 in-focus-visible:group-data-active/tree-item:opacity-100 focus-within:opacity-100",
+  action: "flex shrink-0 ps-inline-xs opacity-0 in-[[data-slot=tree-item]:hover]:opacity-100 in-[[data-slot=tree]:focus-visible_[data-active]]:opacity-100 focus-within:opacity-100",
   status: "text-fg-muted",
   error: "min-w-0 truncate text-danger-fg",
   retry: "shrink-0 rounded-md px-inline-xs text-body-1 text-fg-link underline underline-offset-4 hover:text-fg",
@@ -169,7 +169,7 @@ export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, se
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
-      className={cn(classes.row, "group/tree-item", treeVariants.size[size])}
+      className={cn(classes.row, treeVariants.size[size])}
     >
       {expanded !== undefined ? (
         <span data-slot="tree-chevron" data-expanded={expanded ? "" : undefined} className={cn(classes.chevron)}>
