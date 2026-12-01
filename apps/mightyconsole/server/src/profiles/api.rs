@@ -67,6 +67,10 @@ pub enum OwnerWire {
         user: Option<String>,
     },
     Shared,
+    /// A workspace's (DOC-27 §3.1): its id. Made by the workspace's admins.
+    Workspace {
+        id: String,
+    },
 }
 
 impl OwnerWire {
@@ -76,7 +80,19 @@ impl OwnerWire {
                 user: caller.to_owned(),
             },
             OwnerWire::Shared => Ownership::Shared,
+            OwnerWire::Workspace { id } => Ownership::Workspace { id: id.clone() },
         }
+    }
+}
+
+/// An owner as the wire shows it.
+pub(crate) fn owner_wire(owner: &Ownership) -> OwnerWire {
+    match owner {
+        Ownership::Personal { user } => OwnerWire::Personal {
+            user: Some(user.clone()),
+        },
+        Ownership::Shared => OwnerWire::Shared,
+        Ownership::Workspace { id } => OwnerWire::Workspace { id: id.clone() },
     }
 }
 
@@ -167,10 +183,7 @@ fn view(
         } else {
             profile.extras
         },
-        owner: match profile.owner {
-            Ownership::Personal { user } => OwnerWire::Personal { user: Some(user) },
-            Ownership::Shared => OwnerWire::Shared,
-        },
+        owner: owner_wire(&profile.owner),
         etag: profile.etag.to_string(),
         created_at: profile.created_at,
         updated_at: profile.updated_at,
@@ -298,6 +311,24 @@ pub struct ProfileDuplicateOutput {
     pub profile: ProfileView,
     /// Whether the secrets came along (the caller may edit the source and the copy has its owner).
     pub secrets_copied: bool,
+}
+
+/// `profiles.move` (DOC-27 §3.4).
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProfileMoveInput {
+    pub id: String,
+    /// The new owner: a group (`{kind: "group", group}`) or `shared`; never personal.
+    pub owner: OwnerWire,
+    /// An SSH host of the new owner, replacing the one the profile names (needed when the new
+    /// owner does not own it).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub ssh_host_id: Option<String>,
+    /// A route of the new owner, replacing the one the profile names; `""` connects Direct.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub route_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -450,16 +481,42 @@ fn now() -> u64 {
     security_types::unix_now_ms()
 }
 
-/// Whether a read of [`crate::authz::catalogue::PROFILE_READS`] answers a row of `access`: the
-/// caller's own personal rows only when `own` ([`ProfileService::reads_own`]).
-pub(crate) fn shown(own: bool, access: Access) -> bool {
-    own || access != Access::Owner
+/// Whether a read of [`crate::authz::catalogue::PROFILE_READS`] answers a row of `owner` seen
+/// with `access`: the caller's own personal rows only when `own` ([`ProfileService::reads_own`]).
+/// A workspace's rows its admin owns are always answered.
+pub(crate) fn shown(own: bool, owner: &Ownership, access: Access) -> bool {
+    own || !(matches!(owner, Ownership::Personal { .. }) && access == Access::Owner)
 }
 
 // ---- procedures ------------------------------------------------------------------------------
 
 /// `profiles.*`. `None` only in the codegen router.
 pub struct ProfilesApi(pub Option<Arc<ProfileService>>);
+
+/// The owner of a view, as the audit detail names it (DOC-27 §3.5).
+fn note_view_owner(s: &Option<Arc<ProfileService>>, ctx: &Ctx, owner: &OwnerWire) {
+    if let Some(s) = s {
+        let owner = match owner {
+            OwnerWire::Personal { user } => Ownership::Personal {
+                user: user.clone().unwrap_or_default(),
+            },
+            other => other.ownership(""),
+        };
+        s.note_owner(ctx, &owner);
+    }
+}
+
+impl ProfilesApi {
+    fn note(&self, ctx: &Ctx, owner: &OwnerWire) {
+        note_view_owner(&self.0, ctx, owner);
+    }
+}
+
+impl SshHostsApi {
+    fn note(&self, ctx: &Ctx, owner: &OwnerWire) {
+        note_view_owner(&self.0, ctx, owner);
+    }
+}
 
 #[rpc::router(namespace = "profiles")]
 impl ProfilesApi {
@@ -476,7 +533,7 @@ impl ProfilesApi {
             let profiles = s
                 .list(&p, input.tool.as_deref())?
                 .into_iter()
-                .filter(|(_, access)| shown(own, *access))
+                .filter(|(profile, access)| shown(own, &profile.owner, *access))
                 .map(|(profile, access)| view(&s, profile, access))
                 .collect::<Result<_, _>>()?;
             Ok(ProfilesOutput { profiles })
@@ -491,7 +548,7 @@ impl ProfilesApi {
         let p = ctx.principal().clone();
         Ok(blocking(move || {
             let (profile, access) = s.get(&p, &input.id)?;
-            if !shown(s.reads_own(&p), access) {
+            if !shown(s.reads_own(&p), &profile.owner, access) {
                 return Err(ProfileError::NotFound);
             }
             view(&s, profile, access)
@@ -504,7 +561,7 @@ impl ProfilesApi {
     async fn create(&self, ctx: Ctx, input: ProfileCreateInput) -> ToolResult<ProfileView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        Ok(blocking(move || {
+        let out = blocking(move || {
             let owner = input.owner.ownership(&p.id);
             let draft = Draft {
                 name: Some(input.name),
@@ -526,7 +583,9 @@ impl ProfilesApi {
             let access = s.access(&p, &profile);
             view(&s, profile, access)
         })
-        .await?)
+        .await?;
+        self.note(&ctx, &out.owner);
+        Ok(out)
     }
 
     /// Changes the parts given, at `etag`. A changed target field removes the secrets of its
@@ -536,7 +595,7 @@ impl ProfilesApi {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
         let etag = etag_of(&input.etag)?;
-        Ok(blocking(move || {
+        let out = blocking(move || {
             let draft = Draft {
                 name: input.name,
                 color: input.color.map(|c| (!c.is_empty()).then_some(c)),
@@ -557,7 +616,9 @@ impl ProfilesApi {
                 removed_secrets: removed,
             })
         })
-        .await?)
+        .await?;
+        self.note(&ctx, &out.profile.owner);
+        Ok(out)
     }
 
     /// A copy named `name`: the caller's personal one, or shared when they edit the shared source.
@@ -570,7 +631,7 @@ impl ProfilesApi {
     ) -> ToolResult<ProfileDuplicateOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        Ok(blocking(move || {
+        let out = blocking(move || {
             let (profile, copied) = s.duplicate(&p, &input.id, &input.name, now())?;
             let access = s.access(&p, &profile);
             Ok(ProfileDuplicateOutput {
@@ -578,7 +639,9 @@ impl ProfilesApi {
                 secrets_copied: copied,
             })
         })
-        .await?)
+        .await?;
+        self.note(&ctx, &out.profile.owner);
+        Ok(out)
     }
 
     /// Deletes the profile and its secrets (confirmed by typing its name).
@@ -586,8 +649,41 @@ impl ProfilesApi {
     async fn delete(&self, ctx: Ctx, input: ProfileDeleteInput) -> ToolResult<Empty> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        blocking(move || s.delete(&p, &input.id, &input.name)).await?;
+        let owner = blocking(move || s.delete(&p, &input.id, &input.name)).await?;
+        if let Some(s) = &self.0 {
+            s.note_owner(&ctx, &owner);
+        }
         Ok(Empty {})
+    }
+
+    /// Gives the profile to a workspace or makes a workspace's shared (DOC-27 §3.4): into a
+    /// workspace needs to be its admin and to edit the profile where it is (a personal one only
+    /// by its owner); out of a workspace to shared needs `profiles.manage`; a workspace's never
+    /// becomes personal. An SSH host or route of another owner needs a replacement (`sshHostId`,
+    /// `routeId`). The assignments scoped to it go; its connections end; the people who lose it
+    /// are signed out.
+    #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write)]
+    async fn move_to(&self, ctx: Ctx, input: ProfileMoveInput) -> ToolResult<ProfileView> {
+        let s = service(&self.0)?;
+        let p = ctx.principal().clone();
+        let svc = Arc::clone(&s);
+        let (out, from) = blocking(move || {
+            let (before, _) = svc.get(&p, &input.id)?;
+            let to = input.owner.ownership(&p.id);
+            let moved = svc.move_profile(
+                &p,
+                &input.id,
+                to,
+                input.ssh_host_id.as_deref(),
+                input.route_id.as_deref(),
+                now(),
+            )?;
+            let access = svc.access(&p, &moved);
+            Ok((view(&svc, moved, access)?, before.owner))
+        })
+        .await?;
+        s.note_move(&ctx, &from, &out.owner.ownership(""));
+        Ok(out)
     }
 
     /// Imports a browser record once (DOC-25 §3.4.9): a repeated call with the same `sourceId`
@@ -596,7 +692,7 @@ impl ProfilesApi {
     async fn import(&self, ctx: Ctx, input: ProfileImportInput) -> ToolResult<ProfileImportOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        Ok(blocking(move || {
+        let out = blocking(move || {
             let owner = input.owner.ownership(&p.id);
             let record = input.record;
             let draft = Draft {
@@ -621,7 +717,9 @@ impl ProfilesApi {
                 created,
             })
         })
-        .await?)
+        .await?;
+        self.note(&ctx, &out.profile.owner);
+        Ok(out)
     }
 }
 
@@ -830,12 +928,7 @@ fn host_view(
     let hidden = users.iter().filter(|u| !u.visible).count();
     Ok(SshHostView {
         fields: SshHostFields::of(&host.fields),
-        owner: match &host.owner {
-            Ownership::Personal { user } => OwnerWire::Personal {
-                user: Some(user.clone()),
-            },
-            Ownership::Shared => OwnerWire::Shared,
-        },
+        owner: owner_wire(&host.owner),
         etag: host.etag.to_string(),
         access: access.as_str().to_owned(),
         secrets,
@@ -956,6 +1049,15 @@ pub struct SshHostDeleteInput {
     pub name: String,
 }
 
+/// `sshHosts.move` (DOC-27 §3.4).
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SshHostMoveInput {
+    pub id: String,
+    /// The new owner: a group or `shared`; never personal.
+    pub owner: OwnerWire,
+}
+
 #[derive(Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SshHostImportInput {
@@ -1042,7 +1144,7 @@ impl SshHostsApi {
             let hosts = s
                 .list_hosts(&p)?
                 .into_iter()
-                .filter(|(_, access, _)| shown(own, *access))
+                .filter(|(host, access, _)| shown(own, &host.owner, *access))
                 .map(|(host, access, users)| host_view(&s, host, access, users))
                 .collect::<Result<_, _>>()?;
             Ok(SshHostsOutput { hosts })
@@ -1057,7 +1159,7 @@ impl SshHostsApi {
         let p = ctx.principal().clone();
         Ok(blocking(move || {
             let (host, access) = s.get_host(&p, &input.id)?;
-            if !shown(s.reads_own(&p), access) {
+            if !shown(s.reads_own(&p), &host.owner, access) {
                 return Err(ProfileError::NotFound);
             }
             host_view_of(&s, &p, host)
@@ -1070,7 +1172,7 @@ impl SshHostsApi {
     async fn create(&self, ctx: Ctx, input: SshHostCreateInput) -> ToolResult<SshHostView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        Ok(blocking(move || {
+        let out = blocking(move || {
             let host = s.create_host(
                 &p,
                 input.owner.ownership(&p.id),
@@ -1082,7 +1184,9 @@ impl SshHostsApi {
             )?;
             host_view_of(&s, &p, host)
         })
-        .await?)
+        .await?;
+        self.note(&ctx, &out.owner);
+        Ok(out)
     }
 
     /// Changes the parts given, at `etag`. A changed address, port or user, or a replaced trusted
@@ -1093,7 +1197,7 @@ impl SshHostsApi {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
         let etag = etag_of(&input.etag)?;
-        Ok(blocking(move || {
+        let out = blocking(move || {
             let fields = input.fields.as_ref().map(SshHostFields::to_value);
             let (host, removed) = s.update_host(
                 &p,
@@ -1109,7 +1213,9 @@ impl SshHostsApi {
                 removed_secrets: removed,
             })
         })
-        .await?)
+        .await?;
+        self.note(&ctx, &out.host.owner);
+        Ok(out)
     }
 
     /// Deletes the host and its secrets (confirmed by typing its name); refused while a profile
@@ -1118,8 +1224,28 @@ impl SshHostsApi {
     async fn delete(&self, ctx: Ctx, input: SshHostDeleteInput) -> ToolResult<Empty> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        blocking(move || s.delete_host(&p, &input.id, &input.name)).await?;
+        let svc = Arc::clone(&s);
+        let owner = blocking(move || svc.delete_host(&p, &input.id, &input.name)).await?;
+        s.note_owner(&ctx, &owner);
         Ok(Empty {})
+    }
+
+    /// Gives the host to a workspace or makes a workspace's shared, by the rules of `profiles.move`;
+    /// refused while a profile, a route or a link of the network map names it.
+    #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write)]
+    async fn move_to(&self, ctx: Ctx, input: SshHostMoveInput) -> ToolResult<SshHostView> {
+        let s = service(&self.0)?;
+        let p = ctx.principal().clone();
+        let svc = Arc::clone(&s);
+        let (out, from) = blocking(move || {
+            let (before, _) = svc.get_host(&p, &input.id)?;
+            let to = input.owner.ownership(&p.id);
+            let moved = svc.move_host(&p, &input.id, to, now())?;
+            Ok((host_view_of(&svc, &p, moved)?, before.owner))
+        })
+        .await?;
+        s.note_move(&ctx, &from, &out.owner.ownership(""));
+        Ok(out)
     }
 
     /// Imports a host from an export file once: a repeated call with the same `sourceId` answers
@@ -1128,7 +1254,7 @@ impl SshHostsApi {
     async fn import(&self, ctx: Ctx, input: SshHostImportInput) -> ToolResult<SshHostImportOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        Ok(blocking(move || {
+        let out = blocking(move || {
             let (host, created) = s.import_host(
                 &p,
                 &input.source_id,
@@ -1143,7 +1269,9 @@ impl SshHostsApi {
                 created,
             })
         })
-        .await?)
+        .await?;
+        self.note(&ctx, &out.host.owner);
+        Ok(out)
     }
 
     /// Test of the host form: logs in over SSH with the draft and closes. The host key is checked

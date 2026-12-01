@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:f8857654aa042ad12c31fa04d587dea4187517b8d151e8c5923415067ba8bf2a";
+export const SCHEMA_HASH = "sha256:24ed45b9d12c64e57affa327dbb8461530af1f3a6637e1a0f458d9c7498e7c10";
 
 // ---- Types
 
@@ -186,6 +186,33 @@ export type AssignmentInput = { role: string,
  * `null` or left out: everywhere.
  */
 scope?: Array<string> | null, };
+
+/**
+ * An assignment on the wire (DOC-27 §3.1).
+ */
+export type AssignmentWire = { 
+/**
+ * `user:<principal id>` or `group:<local:x|idp:x>`.
+ */
+who: string, 
+/**
+ * A role holding no `admin.*` permission and at least one tool permission.
+ */
+role: string, 
+/**
+ * `workspace`, or one of its connections: `profile:<id>[/ctx:<c>][/ns:<pattern>]`.
+ */
+where: string, };
+
+export type AssignmentsSetInput = { id: string, 
+/**
+ * The `etag` a read answered.
+ */
+etag: number, 
+/**
+ * Replaces every assignment of the workspace.
+ */
+assignments: Array<AssignmentWire>, };
 
 export type Assistant = { assistantId: string, graphId: string, name: string, description?: string, version?: number, config: JsonValue, context: JsonValue, metadata: JsonValue, createdAt: string, updatedAt: string, 
 /**
@@ -829,6 +856,28 @@ export type DeleteUserInput = { userId: string,
  * The account's user name: what the person types to confirm; must match the account.
  */
 username: string, };
+
+export type DirectoryGroup = { 
+/**
+ * `local:<name>` or `idp:<name>`.
+ */
+group: string, };
+
+export type DirectoryInput = { id: string, 
+/**
+ * 2 to 100 characters, matched against ids, display names and group names (ignoring case).
+ */
+query: string, };
+
+export type DirectoryOutput = { 
+/**
+ * At most 20.
+ */
+people: Array<Person>, 
+/**
+ * At most 20.
+ */
+groups: Array<DirectoryGroup>, };
 
 /**
  * `docker.host.df`: the host's disk usage per kind.
@@ -1896,7 +1945,13 @@ locale: string | null,
  * The person's groups (DOC-27 §3.4): their local groups and the IdP groups of this session,
  * as `local:<name>` and `idp:<name>`, sorted.
  */
-groups: Array<MyGroup>, };
+groups: Array<MyGroup>, 
+/**
+ * The workspaces the person takes part in (DOC-27 §3.5): those they administer and those
+ * an assignment names them (or a group of theirs) in, by name. Not empty is enough to open
+ * the app without a tenant role (DOC-27 OQ 16).
+ */
+workspaces: Array<MyWorkspace>, };
 
 /**
  * One §5.1 row as JSON.
@@ -1944,6 +1999,17 @@ payloadText?: string, payloadCodec: CodecId, schemaRef?: string, decodeError?: s
  */
 export type Method = "tcp" | "command" | "connect" | "ssh" | "sshCommand";
 
+export type MineOutput = { workspaces: Array<MineRow>, };
+
+/**
+ * One of the caller's workspaces.
+ */
+export type MineRow = { id: string, name: string, description: string | null, 
+/**
+ * Whether the caller is one of its admins (else they are assigned in it).
+ */
+admin: boolean, connections: WorkspaceConnections, };
+
 /**
  * A group the person is in.
  */
@@ -1953,7 +2019,17 @@ export type MyGroup = {
  */
 group: string, 
 /**
- * Whether they are one of its group admins (DOC-27 §3.2).
+ * Always `false`: groups have no admins (the first draft of DOC-27 had group admins; the
+ * workspace model replaced them, and the field stays for the wire).
+ */
+admin: boolean, };
+
+/**
+ * A workspace the person takes part in.
+ */
+export type MyWorkspace = { id: string, name: string, 
+/**
+ * Whether they are one of its admins (else an assignment names them).
  */
 admin: boolean, };
 
@@ -2736,7 +2812,7 @@ runs?: number | null, };
 /**
  * Who a profile belongs to, on the wire.
  */
-export type OwnerWire = { "kind": "personal", user?: string | null, } | { "kind": "shared" };
+export type OwnerWire = { "kind": "personal", user?: string | null, } | { "kind": "shared" } | { "kind": "workspace", id: string, };
 
 /**
  * Which part of a message a codec reads or writes.
@@ -2881,6 +2957,15 @@ everywhere: boolean,
  */
 scope: Array<string>, };
 
+/**
+ * A person, as a workspace's screens show them.
+ */
+export type Person = { 
+/**
+ * The principal id.
+ */
+id: string, displayName: string, };
+
 export type Poller = { identity: string, lastAccessTime?: string, ratePerSecond: number, };
 
 /**
@@ -2951,6 +3036,24 @@ export type ProfileImportOutput = { profile: ProfileView,
  * `false` when an earlier import of the same record made it.
  */
 created: boolean, };
+
+/**
+ * `profiles.move` (DOC-27 §3.4).
+ */
+export type ProfileMoveInput = { id: string, 
+/**
+ * The new owner: a group (`{kind: "group", group}`) or `shared`; never personal.
+ */
+owner: OwnerWire, 
+/**
+ * An SSH host of the new owner, replacing the one the profile names (needed when the new
+ * owner does not own it).
+ */
+sshHostId?: string | null, 
+/**
+ * A route of the new owner, replacing the one the profile names; `""` connects Direct.
+ */
+routeId?: string | null, };
 
 export type ProfileUpdateInput = { id: string, 
 /**
@@ -3460,6 +3563,20 @@ export type RouteImportOutput = { route: RouteView, created: boolean, };
  * A route's kind.
  */
 export type RouteKind = "path" | "system";
+
+/**
+ * `routes.move` (DOC-27 §3.4).
+ */
+export type RouteMoveInput = { id: string, 
+/**
+ * The new owner: a group or `shared`; never personal.
+ */
+owner: OwnerWire, 
+/**
+ * A proxy's or SSH host's id the route goes through → one of the new owner's to go through
+ * instead (needed for each the new owner does not own).
+ */
+replacements?: { [key in string]: string } | null, };
 
 export type RouteTestInput = { 
 /**
@@ -4076,6 +4193,12 @@ current: boolean, };
 
 export type SessionsOutput = { sessions: Array<SessionRow>, };
 
+export type SetAdminsInput = { id: string, 
+/**
+ * Every admin after the call: people (principal ids).
+ */
+admins: Array<string>, };
+
 export type SetRolesInput = { userId: string, 
 /**
  * Replaces the user's direct assignments.
@@ -4157,6 +4280,15 @@ export type SshHostImportInput = {
 sourceId: string, name: string, owner: OwnerWire, fields: SshHostFields, secrets?: { [key in string]: string } | null, };
 
 export type SshHostImportOutput = { host: SshHostView, created: boolean, };
+
+/**
+ * `sshHosts.move` (DOC-27 §3.4).
+ */
+export type SshHostMoveInput = { id: string, 
+/**
+ * The new owner: a group or `shared`; never personal.
+ */
+owner: OwnerWire, };
 
 export type SshHostTestInput = { fields: SshHostFields, 
 /**
@@ -5009,6 +5141,65 @@ export type WorkflowsListOutput = { executions: Array<WorkflowRow>,
 nextPageToken?: string, };
 
 /**
+ * How many connections a workspace owns.
+ */
+export type WorkspaceConnections = { profiles: number, sshHosts: number, routes: number, };
+
+export type WorkspaceCreateInput = { 
+/**
+ * 1 to 64 characters, unique among workspaces (ignoring case).
+ */
+name: string, 
+/**
+ * At most 500 characters, shown only.
+ */
+description?: string | null, 
+/**
+ * People (principal ids).
+ */
+admins?: Array<string> | null, };
+
+export type WorkspaceDeleteInput = { id: string, 
+/**
+ * The workspace's name: what the person types to confirm.
+ */
+name: string, };
+
+export type WorkspaceDescribeInput = { id: string, 
+/**
+ * At most 500 characters; `""` removes it; left out, nothing changes.
+ */
+description?: string | null, };
+
+export type WorkspaceIdInput = { id: string, };
+
+export type WorkspaceUpdateInput = { id: string, name?: string | null, 
+/**
+ * `""` removes it.
+ */
+description?: string | null, 
+/**
+ * Every admin after the call.
+ */
+admins?: Array<string> | null, };
+
+/**
+ * A workspace as its admins and tenant administrators see it; an assigned person gets its name
+ * and description, no admins, and only the assignments that name them or their groups.
+ */
+export type WorkspaceView = { id: string, name: string, description: string | null, admins: Array<Person>, assignments: Array<AssignmentWire>, 
+/**
+ * Send it back with `workspaces.assignments.set`; a stale one is a conflict.
+ */
+etag: number, 
+/**
+ * Whether the caller is one of its admins.
+ */
+admin: boolean, createdMs: number, createdBy: string, updatedMs: number, connections: WorkspaceConnections, };
+
+export type WorkspacesOutput = { workspaces: Array<WorkspaceView>, };
+
+/**
  * How deep to draw subgraphs: `true` all the way, a number that many levels, `false` none.
  */
 export type Xray = boolean | number;
@@ -5098,6 +5289,10 @@ export interface Procedures {
   readonly "admin.users.resetPassword": ProcedureDef<"mutation", ResetPasswordInput, SetupLinkOutput, ToolError>;
   readonly "admin.users.setRoles": ProcedureDef<"mutation", SetRolesInput, Empty, ToolError>;
   readonly "admin.users.unlock": ProcedureDef<"mutation", UserIdInput, Empty, ToolError>;
+  readonly "admin.workspaces.create": ProcedureDef<"mutation", WorkspaceCreateInput, WorkspaceView, ToolError>;
+  readonly "admin.workspaces.delete": ProcedureDef<"mutation", WorkspaceDeleteInput, Empty, ToolError>;
+  readonly "admin.workspaces.list": ProcedureDef<"query", Empty, WorkspacesOutput, ToolError>;
+  readonly "admin.workspaces.update": ProcedureDef<"mutation", WorkspaceUpdateInput, WorkspaceView, ToolError>;
   readonly "app.account.changePassword": ProcedureDef<"mutation", ChangePasswordInput, Empty, ToolError>;
   readonly "app.account.totp.begin": ProcedureDef<"mutation", Empty, TotpEnrolmentOutput, ToolError>;
   readonly "app.account.totp.confirm": ProcedureDef<"mutation", TotpConfirmInput, RecoveryCodes, ToolError>;
@@ -5255,6 +5450,7 @@ export interface Procedures {
   readonly "profiles.get": ProcedureDef<"query", ProfileIdInput, ProfileView, ToolError>;
   readonly "profiles.import": ProcedureDef<"mutation", ProfileImportInput, ProfileImportOutput, ToolError>;
   readonly "profiles.list": ProcedureDef<"query", ProfilesListInput, ProfilesOutput, ToolError>;
+  readonly "profiles.move": ProcedureDef<"mutation", ProfileMoveInput, ProfileView, ToolError>;
   readonly "profiles.update": ProcedureDef<"mutation", ProfileUpdateInput, ProfileUpdateOutput, ToolError>;
   readonly "proxies.create": ProcedureDef<"mutation", ProxyCreateInput, ProxyView, ToolError>;
   readonly "proxies.delete": ProcedureDef<"mutation", NamedIdInput, Empty, ToolError>;
@@ -5269,6 +5465,7 @@ export interface Procedures {
   readonly "routes.get": ProcedureDef<"query", IdInput, RouteView, ToolError>;
   readonly "routes.import": ProcedureDef<"mutation", RouteImportInput, RouteImportOutput, ToolError>;
   readonly "routes.list": ProcedureDef<"query", Empty, RoutesOutput, ToolError>;
+  readonly "routes.move": ProcedureDef<"mutation", RouteMoveInput, RouteView, ToolError>;
   readonly "routes.test": ProcedureDef<"mutation", RouteTestInput, RouteTestOutput, ToolError>;
   readonly "routes.update": ProcedureDef<"mutation", RouteUpdateInput, RouteView, ToolError>;
   readonly "secrets.remove": ProcedureDef<"mutation", SecretFieldInput, SecretRemoveOutput, ToolError>;
@@ -5279,6 +5476,7 @@ export interface Procedures {
   readonly "sshHosts.get": ProcedureDef<"query", SshHostIdInput, SshHostView, ToolError>;
   readonly "sshHosts.import": ProcedureDef<"mutation", SshHostImportInput, SshHostImportOutput, ToolError>;
   readonly "sshHosts.list": ProcedureDef<"query", Empty, SshHostsOutput, ToolError>;
+  readonly "sshHosts.move": ProcedureDef<"mutation", SshHostMoveInput, SshHostView, ToolError>;
   readonly "sshHosts.test": ProcedureDef<"mutation", SshHostTestInput, SshHostTestOutput, ToolError>;
   readonly "sshHosts.update": ProcedureDef<"mutation", SshHostUpdateInput, SshHostUpdateOutput, ToolError>;
   readonly "temporal.activities.cancel": ProcedureDef<"mutation", ActivityReasonInput, Empty, ToolError>;
@@ -5328,6 +5526,12 @@ export interface Procedures {
   readonly "term.resize": ProcedureDef<"mutation", TermResizeInput, Empty, ToolError>;
   readonly "term.signal": ProcedureDef<"mutation", TermSignalInput, Empty, ToolError>;
   readonly "term.write": ProcedureDef<"mutation", TermWriteInput, Empty, ToolError>;
+  readonly "workspaces.assignments.set": ProcedureDef<"mutation", AssignmentsSetInput, WorkspaceView, ToolError>;
+  readonly "workspaces.directory": ProcedureDef<"query", DirectoryInput, DirectoryOutput, ToolError>;
+  readonly "workspaces.get": ProcedureDef<"query", WorkspaceIdInput, WorkspaceView, ToolError>;
+  readonly "workspaces.mine": ProcedureDef<"query", Empty, MineOutput, ToolError>;
+  readonly "workspaces.setAdmins": ProcedureDef<"mutation", SetAdminsInput, WorkspaceView, ToolError>;
+  readonly "workspaces.update": ProcedureDef<"mutation", WorkspaceDescribeInput, WorkspaceView, ToolError>;
 }
 
 /** The procedures nested by name segment, as the client exposes them. */
@@ -5372,6 +5576,12 @@ export interface Api {
       readonly resetPassword: Procedures["admin.users.resetPassword"];
       readonly setRoles: Procedures["admin.users.setRoles"];
       readonly unlock: Procedures["admin.users.unlock"];
+    };
+    readonly workspaces: {
+      readonly create: Procedures["admin.workspaces.create"];
+      readonly delete: Procedures["admin.workspaces.delete"];
+      readonly list: Procedures["admin.workspaces.list"];
+      readonly update: Procedures["admin.workspaces.update"];
     };
   };
   readonly app: {
@@ -5614,6 +5824,7 @@ export interface Api {
     readonly get: Procedures["profiles.get"];
     readonly import: Procedures["profiles.import"];
     readonly list: Procedures["profiles.list"];
+    readonly move: Procedures["profiles.move"];
     readonly update: Procedures["profiles.update"];
   };
   readonly proxies: {
@@ -5632,6 +5843,7 @@ export interface Api {
     readonly get: Procedures["routes.get"];
     readonly import: Procedures["routes.import"];
     readonly list: Procedures["routes.list"];
+    readonly move: Procedures["routes.move"];
     readonly test: Procedures["routes.test"];
     readonly update: Procedures["routes.update"];
   };
@@ -5646,6 +5858,7 @@ export interface Api {
     readonly get: Procedures["sshHosts.get"];
     readonly import: Procedures["sshHosts.import"];
     readonly list: Procedures["sshHosts.list"];
+    readonly move: Procedures["sshHosts.move"];
     readonly test: Procedures["sshHosts.test"];
     readonly update: Procedures["sshHosts.update"];
   };
@@ -5713,6 +5926,16 @@ export interface Api {
     readonly resize: Procedures["term.resize"];
     readonly signal: Procedures["term.signal"];
     readonly write: Procedures["term.write"];
+  };
+  readonly workspaces: {
+    readonly assignments: {
+      readonly set: Procedures["workspaces.assignments.set"];
+    };
+    readonly directory: Procedures["workspaces.directory"];
+    readonly get: Procedures["workspaces.get"];
+    readonly mine: Procedures["workspaces.mine"];
+    readonly setAdmins: Procedures["workspaces.setAdmins"];
+    readonly update: Procedures["workspaces.update"];
   };
 }
 
@@ -5986,6 +6209,48 @@ export const procedures: Api = {
         name: "admin.users.unlock",
         kind: "mutation",
         perm: "admin.users.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    workspaces: {
+      create: {
+        name: "admin.workspaces.create",
+        kind: "mutation",
+        perm: "admin.roles.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      delete: {
+        name: "admin.workspaces.delete",
+        kind: "mutation",
+        perm: "admin.roles.write",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "admin.workspaces.list",
+        kind: "query",
+        perm: "admin.users.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      update: {
+        name: "admin.workspaces.update",
+        kind: "mutation",
+        perm: "admin.roles.write",
         risk: "Write",
         agent: "hidden",
         deprecated: false,
@@ -7647,6 +7912,16 @@ export const procedures: Api = {
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
     },
+    move: {
+      name: "profiles.move",
+      kind: "mutation",
+      perm: "profiles.personal",
+      risk: "Write",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
     update: {
       name: "profiles.update",
       kind: "mutation",
@@ -7791,6 +8066,16 @@ export const procedures: Api = {
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
     },
+    move: {
+      name: "routes.move",
+      kind: "mutation",
+      perm: "profiles.personal",
+      risk: "Write",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
     test: {
       name: "routes.test",
       kind: "mutation",
@@ -7890,6 +8175,16 @@ export const procedures: Api = {
       kind: "query",
       perm: "profiles.personal",
       risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    move: {
+      name: "sshHosts.move",
+      kind: "mutation",
+      perm: "profiles.personal",
+      risk: "Write",
       agent: "hidden",
       deprecated: false,
       timeoutDefaultMs: 30000,
@@ -8397,6 +8692,70 @@ export const procedures: Api = {
       name: "term.write",
       kind: "mutation",
       perm: "term.write",
+      risk: "Write",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+  },
+  workspaces: {
+    assignments: {
+      set: {
+        name: "workspaces.assignments.set",
+        kind: "mutation",
+        perm: "workspaces.manage",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    directory: {
+      name: "workspaces.directory",
+      kind: "query",
+      perm: "workspaces.manage",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    get: {
+      name: "workspaces.get",
+      kind: "query",
+      perm: "app.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    mine: {
+      name: "workspaces.mine",
+      kind: "query",
+      perm: "app.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    setAdmins: {
+      name: "workspaces.setAdmins",
+      kind: "mutation",
+      perm: "workspaces.manage",
+      risk: "Write",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    update: {
+      name: "workspaces.update",
+      kind: "mutation",
+      perm: "workspaces.manage",
       risk: "Write",
       agent: "hidden",
       deprecated: false,

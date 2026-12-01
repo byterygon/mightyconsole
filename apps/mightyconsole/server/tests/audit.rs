@@ -263,6 +263,8 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
             "temporal.payload.download",
             "temporal.test",
             "temporal.workflows.downloadHistory",
+            // A workspace's directory search (DOC-27 OQ 11).
+            "workspaces.directory",
         ]
     );
     // Nothing that writes is marked (a Write is recorded by its risk), and every marked

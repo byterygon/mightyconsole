@@ -8,7 +8,16 @@
 //! - **Shared** profiles belong to the tenant. `profiles.manage` edits them and sets their
 //!   secrets; whoever holds `<tool>.read` on one sees and connects with it, never seeing its
 //!   secrets.
-//! - Names are unique per tool among the profiles a user sees. Edits name the `etag` they read.
+//! - **Workspace** profiles (DOC-27 §3.1 to §3.4) belong to one workspace. Its admins have every
+//!   right, as an owner of a personal profile; the people its assignments name (by person or
+//!   group) see and use one with the assigned roles' permissions on it (the Authorizer decides
+//!   them from the workspace alone: tenant roles never reach a workspace profile); tenant
+//!   administrators with `profiles.manage` see their metadata and move or delete them; nobody else
+//!   sees them. Their secrets are write-only. A workspace profile names only SSH hosts and routes
+//!   of the same workspace. Moving one out or deleting it removes the assignments scoped to it and
+//!   ends the sessions of the people who lose it (reason `workspace_access_removed`).
+//! - Names are unique per tool among the profiles a user sees, except that a personal row and a
+//!   workspace's (or two workspaces') never clash. Edits name the `etag` they read.
 //! - A change of a target field removes the secrets of its group unless the same call sets them
 //!   (§3.4.8, [`spec::ToolSpec::secrets_to_unbind`]).
 //! - Host-access fields need `profiles.hostAccess` to be saved.
@@ -35,6 +44,7 @@ use std::sync::Arc;
 use security_types::{PROFILE_TARGET, Principal, TargetRef};
 use serde_json::Value;
 
+use crate::authz::policy::{Policy, PolicyHandle, WorkspaceAccess};
 use crate::authz::{ProfileOwner, ProfileOwners, RoleAuthorizer};
 use crate::core::{AppEvent, Hub};
 use crate::secrets::{Owner as SecretOwner, Secret, SecretStatus, Vault, size_limit};
@@ -194,6 +204,14 @@ pub struct ProfileService {
     authorizer: RoleAuthorizer,
     hub: Arc<Hub>,
     allow_personal: bool,
+    /// The login sessions, to end those of people who lose a group connection (none in tests
+    /// that never sign anyone in).
+    sessions: Option<Arc<ambidex_axum::LoginSessions>>,
+    /// Where the procedures leave their audit detail (`owner`, DOC-27 §3.6).
+    pub notes: crate::audit::AuditNotes,
+    /// The management lock and the policy in force: a move or a delete that removes workspace
+    /// assignments changes the policy as `Management` does (none in tests without one).
+    changes: Option<(Arc<tokio::sync::Mutex<()>>, PolicyHandle)>,
 }
 
 impl std::fmt::Debug for ProfileService {
@@ -318,7 +336,152 @@ impl ProfileService {
             authorizer,
             hub,
             allow_personal,
+            sessions: None,
+            notes: crate::audit::AuditNotes::default(),
+            changes: None,
         }
+    }
+
+    /// Changes the policy under `lock` (the management lock) when a connection's workspace
+    /// assignments go with it.
+    #[must_use]
+    pub fn with_changes(
+        mut self,
+        lock: Arc<tokio::sync::Mutex<()>>,
+        policy: PolicyHandle,
+    ) -> ProfileService {
+        self.changes = Some((lock, policy));
+        self
+    }
+
+    /// Leaves the audit detail in `notes` (the sink's).
+    #[must_use]
+    pub fn with_notes(mut self, notes: crate::audit::AuditNotes) -> ProfileService {
+        self.notes = notes;
+        self
+    }
+
+    /// Records the owner a connection change touched (DOC-27 §3.5).
+    pub fn note_owner(&self, ctx: &ambidex::Ctx, owner: &Ownership) {
+        self.notes.add(ctx, vec![("owner", owner_label(owner))]);
+    }
+
+    /// Records a move's owners, before and after.
+    pub fn note_move(&self, ctx: &ambidex::Ctx, from: &Ownership, to: &Ownership) {
+        self.notes.add(
+            ctx,
+            vec![(
+                "owner",
+                format!("{} → {}", owner_label(from), owner_label(to)),
+            )],
+        );
+    }
+
+    /// Ends the sessions of people who lose a workspace connection through `sessions` (DOC-27
+    /// §3.6).
+    #[must_use]
+    pub fn with_sessions(mut self, sessions: Arc<ambidex_axum::LoginSessions>) -> ProfileService {
+        self.sessions = Some(sessions);
+        self
+    }
+
+    /// What `p` may do with a row workspace `id` owns: an admin is its owner; someone whose
+    /// assignments `used` says reach it uses it; a tenant administrator with `profiles.manage`
+    /// sees its metadata (and moves or deletes it); anyone else nothing.
+    pub(crate) fn workspace_row_access(
+        &self,
+        p: &Principal,
+        id: &str,
+        used: impl FnOnce() -> bool,
+    ) -> Access {
+        if self.authorizer.is_workspace_admin(p, id) {
+            Access::Owner
+        } else if used() {
+            Access::Use
+        } else if self.authorizer.permits(p, "profiles.manage", None) {
+            Access::Metadata
+        } else {
+            Access::None
+        }
+    }
+
+    /// Whether `p` sees the workspace `ws`'s profile `profile` (an admin, or an assignment
+    /// covering it with a permission of its tool).
+    fn sees_profile(&self, p: &Principal, ws: &str, profile: &StoredProfile) -> bool {
+        sees(
+            &self
+                .authorizer
+                .workspace_access(p, ws, Some(&target_of(&profile.id))),
+            &profile.tool,
+        )
+    }
+
+    /// Whether `p` may delete (or move out) a row of `owner` with `access`: an editor, or a
+    /// tenant administrator with `profiles.manage` for a workspace's row (DOC-27 §3.2).
+    pub(crate) fn may_remove(&self, p: &Principal, owner: &Ownership, access: Access) -> bool {
+        access.may_edit()
+            || (owner.workspace().is_some() && self.authorizer.permits(p, "profiles.manage", None))
+    }
+
+    /// Runs `write` (a store change that also removed the assignments scoped to the connection
+    /// `profile`) under the management lock, then removes them from the policy in force. Returns
+    /// what `write` returned with the policy before and after.
+    pub(crate) fn unassigning<T>(
+        &self,
+        profile: &str,
+        write: impl FnOnce() -> Result<T, ProfileError>,
+    ) -> Result<(T, Arc<Policy>, Arc<Policy>), ProfileError> {
+        let Some((lock, policy)) = &self.changes else {
+            let current = self.authorizer.policy();
+            return Ok((write()?, Arc::clone(&current), current));
+        };
+        let _guard = lock.blocking_lock();
+        let before = policy.current();
+        let out = write()?;
+        let after = policy.update(|parts| {
+            for w in parts.workspaces.values_mut() {
+                w.assignments.retain(|a| {
+                    crate::authz::policy::Where::parse(&a.at)
+                        .and_then(|at| at.profile().map(str::to_owned))
+                        .as_deref()
+                        != Some(profile)
+                });
+            }
+        });
+        Ok((out, before, after))
+    }
+
+    /// Ends the sessions of the people who reached a row and no longer do (DOC-27 §3.6, reason
+    /// `workspace_access_removed`): every live session whose user `had` reach under `before` and
+    /// not `still` under `after`, `by` (who made the change) aside. Returns how many people.
+    pub(crate) fn revoke_losers(
+        &self,
+        before: &Policy,
+        after: &Policy,
+        by: &str,
+        had: impl Fn(&Policy, &str, &[String]) -> bool,
+        still: impl Fn(&Policy, &str, &[String]) -> bool,
+    ) -> usize {
+        let Some(sessions) = &self.sessions else {
+            return 0;
+        };
+        let mut revoked = std::collections::BTreeSet::new();
+        for session in sessions.list() {
+            if session.user == by || revoked.contains(&session.user) {
+                continue;
+            }
+            if had(before, &session.user, &session.groups)
+                && !still(after, &session.user, &session.groups)
+            {
+                sessions.revoke_user_because(
+                    &session.user,
+                    ambidex_axum::EndReason::WorkspaceAccessRemoved,
+                    Some(by),
+                );
+                revoked.insert(session.user);
+            }
+        }
+        revoked.len()
     }
 
     /// Whether the reads of [`crate::authz::catalogue::PROFILE_READS`] show `p` their own
@@ -333,6 +496,9 @@ impl ProfileService {
     /// What `p` may do with `profile`.
     pub fn access(&self, p: &Principal, profile: &StoredProfile) -> Access {
         match &profile.owner {
+            Ownership::Workspace { id } => {
+                self.workspace_row_access(p, id, || self.sees_profile(p, id, profile))
+            }
             Ownership::Personal { user } if *user == p.id => Access::Owner,
             Ownership::Personal { .. } => {
                 if self.authorizer.permits(p, "profiles.manage", None) {
@@ -435,6 +601,18 @@ impl ProfileService {
                 } else {
                     Err(ProfileError::Forbidden(
                         "shared profiles are made by those who hold profiles.manage".into(),
+                    ))
+                }
+            }
+            Ownership::Workspace { id } => {
+                if !self.authorizer.policy().parts().workspaces.contains_key(id) {
+                    return Err(invalid("owner.id", "there is no such workspace"));
+                }
+                if self.authorizer.is_workspace_admin(p, id) {
+                    Ok(())
+                } else {
+                    Err(ProfileError::Forbidden(
+                        "a workspace's connections are added by its admins".into(),
                     ))
                 }
             }
@@ -705,6 +883,9 @@ impl ProfileService {
         }
         let owner = match (&source.owner, access) {
             (Ownership::Shared, Access::Edit) => Ownership::Shared,
+            // A workspace admin's copy stays the workspace's (team credentials never leave with
+            // one person, DOC-27 OQ 10); an assigned person's copy is their own, without secrets.
+            (Ownership::Workspace { .. }, Access::Owner) => source.owner.clone(),
             _ => Ownership::Personal { user: p.id.clone() },
         };
         let copy_secrets = access.may_edit() && owner == source.owner;
@@ -747,9 +928,9 @@ impl ProfileService {
 
     /// `profiles.delete`: the profile, its secrets and its import rows. `name` must be the
     /// profile's (the confirmation phrase).
-    pub fn delete(&self, p: &Principal, id: &str, name: &str) -> Result<(), ProfileError> {
+    pub fn delete(&self, p: &Principal, id: &str, name: &str) -> Result<Ownership, ProfileError> {
         let (current, access) = self.get(p, id)?;
-        if !access.may_edit() {
+        if !self.may_remove(p, &current.owner, access) {
             return Err(ProfileError::Forbidden(
                 "you may not delete this profile".into(),
             ));
@@ -757,10 +938,29 @@ impl ProfileService {
         if current.name != name {
             return Err(invalid("name", "is not the profile's name"));
         }
-        self.store.delete_profile(id)?;
+        let now = security_types::unix_now_ms();
+        let ((), before, after) = self.unassigning(id, || {
+            self.store
+                .delete_row(table::PROFILES, SecretOwner::profile(id), |write| {
+                    crate::store::workspaces::unassign_connection_in(write, id, now)
+                        .map_err(|e| WriteError::Store(e.0))?;
+                    Ok(())
+                })?;
+            Ok(())
+        })?;
         self.hub.release_profile(id, "the profile was deleted");
+        if let Some(ws) = current.owner.workspace() {
+            let tool = current.tool.clone();
+            self.revoke_losers(
+                &before,
+                &after,
+                &p.id,
+                |policy, user, groups| policy_sees(policy, user, groups, ws, &tool, id),
+                |_, _, _| false,
+            );
+        }
         self.changed(&current);
-        Ok(())
+        Ok(current.owner)
     }
 
     /// `secrets.set` on a profile the caller may edit.
@@ -866,6 +1066,184 @@ impl ProfileService {
         Ok((profile, true))
     }
 
+    /// Whether `p` may move a row of `from` (where they have `access`) to `to` (DOC-27 §3.4,
+    /// OQ 10): into a workspace W needs to be W's admin and to edit it where it is (a personal
+    /// one only by its owner, a shared one with `profiles.manage`, another workspace's as its
+    /// admin or a tenant administrator); out of a workspace to shared needs `profiles.manage`; a
+    /// workspace's never becomes personal. Secrets are bound to the row's id, not its owner, so
+    /// they move with it unchanged.
+    pub(crate) fn may_move(
+        &self,
+        p: &Principal,
+        from: &Ownership,
+        to: &Ownership,
+        access: Access,
+    ) -> Result<(), ProfileError> {
+        if from == to {
+            return Err(invalid("owner", "it has this owner already"));
+        }
+        let manage = || self.authorizer.permits(p, "profiles.manage", None);
+        match (from, to) {
+            (Ownership::Workspace { .. }, Ownership::Personal { .. }) => {
+                Err(ProfileError::Forbidden(
+                    "a workspace's connection never becomes personal: its credentials stay with \
+                     the workspace (copy its settings into a new connection of your own instead)"
+                        .into(),
+                ))
+            }
+            (_, Ownership::Personal { .. }) => Err(ProfileError::Forbidden(
+                "a connection becomes another person's only by admin.profiles.transfer".into(),
+            )),
+            (_, Ownership::Workspace { id }) => {
+                if !self.authorizer.policy().parts().workspaces.contains_key(id) {
+                    return Err(invalid("owner.id", "there is no such workspace"));
+                }
+                if !self.authorizer.is_workspace_admin(p, id) {
+                    return Err(ProfileError::Forbidden(
+                        "moving a connection into a workspace needs to be its admin".into(),
+                    ));
+                }
+                match from {
+                    Ownership::Personal { user } if *user == p.id => Ok(()),
+                    // Not even a tenant administrator: it would hand the person's credentials to
+                    // the workspace.
+                    Ownership::Personal { .. } => Err(ProfileError::Forbidden(
+                        "only its owner moves a personal connection into a workspace".into(),
+                    )),
+                    Ownership::Shared if manage() => Ok(()),
+                    Ownership::Shared => Err(ProfileError::Forbidden(
+                        "moving a shared connection needs profiles.manage".into(),
+                    )),
+                    Ownership::Workspace { .. } if self.may_remove(p, from, access) => Ok(()),
+                    Ownership::Workspace { .. } => Err(ProfileError::Forbidden(
+                        "moving a connection out of a workspace needs to be its admin".into(),
+                    )),
+                }
+            }
+            (Ownership::Workspace { .. }, Ownership::Shared) if manage() => Ok(()),
+            (Ownership::Workspace { .. }, Ownership::Shared) => Err(ProfileError::Forbidden(
+                "making a workspace's connection shared needs profiles.manage".into(),
+            )),
+            (_, Ownership::Shared) => Err(ProfileError::Forbidden(
+                "a connection moves into, out of or between workspaces (DOC-27 §3.4)".into(),
+            )),
+        }
+    }
+
+    /// Whether the person (`user`, whose session carries `groups`) reaches the profile `id` of
+    /// `tool` once `to` owns it: in a workspace, as an admin or by an assignment covering it; when
+    /// shared, through a role holding `<tool>.read` on it (or `profiles.manage`).
+    pub(crate) fn reaches(
+        policy: &Policy,
+        to: &Ownership,
+        tool: &str,
+        id: &str,
+        user: &str,
+        groups: &[String],
+    ) -> bool {
+        match to {
+            Ownership::Workspace { id: ws } => policy_sees(policy, user, groups, ws, tool, id),
+            Ownership::Shared => {
+                let in_force = policy.in_force(user, groups);
+                policy.holds_everywhere(&in_force, "profiles.manage")
+                    || policy.holds_on(&in_force, &format!("{tool}.read"), &target_of(id), false)
+            }
+            Ownership::Personal { user: owner } => owner == user,
+        }
+    }
+
+    /// `profiles.move` (DOC-27 §3.4): gives the profile to `to` by the
+    /// move rules (`may_move`). An SSH host or a route it names that `to` does not own is
+    /// refused (`sshHostId`, `routeId`) until a replacement of `to`'s is given (`""` for a route:
+    /// Direct). Its live connections end; moved out of a group, the sessions of the people who
+    /// lose it end too.
+    pub fn move_profile(
+        &self,
+        p: &Principal,
+        id: &str,
+        to: Ownership,
+        host: Option<&str>,
+        route: Option<&str>,
+        now_ms: u64,
+    ) -> Result<StoredProfile, ProfileError> {
+        let (current, access) = self.get(p, id)?;
+        self.may_move(p, &current.owner, &to, access)?;
+        let mut next = current.clone();
+        next.owner = to.clone();
+        if let Some(fields) = next.fields.as_object_mut() {
+            if let Some(h) = host {
+                fields.insert(
+                    ssh_hosts::HOST_FIELD.to_owned(),
+                    Value::String(h.to_owned()),
+                );
+            }
+            match route {
+                Some("") => {
+                    fields.remove(spec::ROUTE_FIELD);
+                }
+                Some(r) => {
+                    fields.insert(spec::ROUTE_FIELD.to_owned(), Value::String(r.to_owned()));
+                }
+                None => {}
+            }
+        }
+        if let Some(h) = ssh_hosts::host_id_of(&next.fields)
+            && let Some(row) = self.store.ssh_host(h)?
+            && row.owner != to
+        {
+            return Err(invalid(
+                "sshHostId",
+                format!(
+                    "this profile names the SSH host {}, which its new owner does not own: choose \
+                     one of theirs",
+                    row.name
+                ),
+            ));
+        }
+        if let Some(r) = routes::route_id_of(&next.fields)
+            && let Some(row) = self.store.row(table::ROUTES, r)?
+            && row.owner != to
+        {
+            return Err(invalid(
+                "routeId",
+                format!(
+                    "this profile connects through the route {}, which its new owner does not \
+                     own: choose one of theirs, or Direct",
+                    row.name
+                ),
+            ));
+        }
+        self.check_link(&next.owner, &next.fields, None)?;
+        self.check_route_link(&next.tool, &next.owner, &next.fields)?;
+        next.updated_at = now_text(now_ms);
+        next.updated_by = p.id.clone();
+        // The assignments scoped to it stay with the workspace it leaves: they go (DOC-27 §3.4).
+        let (stored, before, after) = self.unassigning(id, || {
+            Ok(self
+                .store
+                .put_profile(next, Some(current.etag), |write, _| {
+                    crate::store::workspaces::unassign_connection_in(write, id, now_ms)
+                        .map_err(|e| WriteError::Store(e.0))?;
+                    Ok(())
+                })?)
+        })?;
+        self.hub
+            .release_profile(id, "the profile moved to another owner");
+        if let Some(ws) = current.owner.workspace() {
+            let (tool, to) = (stored.tool.clone(), to.clone());
+            self.revoke_losers(
+                &before,
+                &after,
+                &p.id,
+                |policy, user, groups| policy_sees(policy, user, groups, ws, &tool, id),
+                |policy, user, groups| Self::reaches(policy, &to, &tool, id, user, groups),
+            );
+        }
+        self.changed(&current);
+        self.changed(&stored);
+        Ok(stored)
+    }
+
     /// `admin.profiles.transfer`: personal profiles change owner; their secrets stay with them.
     pub fn transfer(
         &self,
@@ -877,10 +1255,12 @@ impl ProfileService {
         let mut done = 0;
         for id in ids {
             let current = self.store.profile(id)?.ok_or(ProfileError::NotFound)?;
-            if current.owner == Ownership::Shared {
+            // Only personal profiles: a shared or a workspace's one never goes to one person (a
+            // team's credentials never leave with one person, DOC-27 OQ 10).
+            if !matches!(current.owner, Ownership::Personal { .. }) {
                 return Err(invalid(
                     "profileIds",
-                    format!("{id} is shared, not personal"),
+                    format!("{id} is not a personal profile"),
                 ));
             }
             let mut next = current.clone();
@@ -903,6 +1283,70 @@ impl ProfileService {
     }
 }
 
+/// Whether `access` lets someone see a connection of `tool`: an admin, or an assigned permission
+/// of that tool.
+pub(crate) fn sees(access: &WorkspaceAccess, tool: &str) -> bool {
+    match access {
+        WorkspaceAccess::Admin => true,
+        WorkspaceAccess::Assigned(perms) => perms
+            .iter()
+            .any(|p| crate::authz::catalogue::tool_of(p) == Some(tool)),
+        WorkspaceAccess::None => false,
+    }
+}
+
+/// [`sees`] for `user` (whose session carries `groups`) and the profile `id` of `tool` in
+/// workspace `ws`, under `policy`.
+pub(crate) fn policy_sees(
+    policy: &Policy,
+    user: &str,
+    groups: &[String],
+    ws: &str,
+    tool: &str,
+    id: &str,
+) -> bool {
+    sees(
+        &policy.workspace_access(user, groups, ws, Some(&target_of(id))),
+        tool,
+    )
+}
+
+/// Whether `user` reached a row of workspace `ws` that the profiles `users` (id, tool) name: as
+/// an admin, or by seeing one of them (DOC-27 §3.6, an SSH host or a route).
+pub(crate) fn reached_row(
+    policy: &Policy,
+    user: &str,
+    groups: &[String],
+    ws: &str,
+    users: &[(String, String)],
+) -> bool {
+    policy.is_workspace_admin(user, ws)
+        || users
+            .iter()
+            .any(|(id, tool)| policy_sees(policy, user, groups, ws, tool, id))
+}
+
+/// Whether `user` still reaches an SSH host or a route once `to` owns it: an admin of a
+/// workspace, or `profiles.manage` for a shared one.
+pub(crate) fn reaches_row(policy: &Policy, to: &Ownership, user: &str, groups: &[String]) -> bool {
+    match to {
+        Ownership::Workspace { id } => policy.is_workspace_admin(user, id),
+        Ownership::Shared => {
+            policy.holds_everywhere(&policy.in_force(user, groups), "profiles.manage")
+        }
+        Ownership::Personal { user: owner } => owner == user,
+    }
+}
+
+/// An owner as the audit detail names it: `personal:<user>`, `shared` or `workspace:<id>`.
+pub fn owner_label(owner: &Ownership) -> String {
+    match owner {
+        Ownership::Personal { user } => format!("personal:{user}"),
+        Ownership::Shared => "shared".into(),
+        Ownership::Workspace { id } => format!("workspace:{id}"),
+    }
+}
+
 /// [`ProfileOwners`] from the store, for the Authorizer.
 pub struct StoreOwners(pub Arc<Store>);
 
@@ -915,6 +1359,10 @@ impl ProfileOwners for StoreOwners {
                 tool: stored.tool,
             },
             Ownership::Shared => ProfileOwner::Shared,
+            Ownership::Workspace { id } => ProfileOwner::Workspace {
+                id,
+                tool: stored.tool,
+            },
         })
     }
 }

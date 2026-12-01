@@ -303,7 +303,22 @@ impl ProfileService {
         host: &StoredProfile,
         profiles: &[StoredProfile],
     ) -> Access {
+        let used = || {
+            profiles
+                .iter()
+                .filter(|profile| host_id_of(&profile.fields) == Some(&host.id))
+                .any(|profile| self.access(p, profile).may_use())
+                || self.graph().is_ok_and(|graph| {
+                    graph
+                        .routes_through(&Node::SshHost {
+                            id: host.id.clone(),
+                        })
+                        .iter()
+                        .any(|route| self.route_access(p, route, &graph).may_use())
+                })
+        };
         match &host.owner {
+            Ownership::Workspace { id } => self.workspace_row_access(p, id, used),
             Ownership::Personal { user } if *user == p.id => Access::Owner,
             Ownership::Personal { .. } => {
                 if self.authorizer.permits(p, "profiles.manage", None) {
@@ -315,19 +330,7 @@ impl ProfileService {
             Ownership::Shared => {
                 if self.authorizer.permits(p, "profiles.manage", None) {
                     Access::Edit
-                } else if profiles
-                    .iter()
-                    .filter(|profile| host_id_of(&profile.fields) == Some(&host.id))
-                    .any(|profile| self.access(p, profile).may_use())
-                    || self.graph().is_ok_and(|graph| {
-                        graph
-                            .routes_through(&Node::SshHost {
-                                id: host.id.clone(),
-                            })
-                            .iter()
-                            .any(|route| self.route_access(p, route, &graph).may_use())
-                    })
-                {
+                } else if used() {
                     Access::Use
                 } else {
                     Access::None
@@ -565,9 +568,14 @@ impl ProfileService {
 
     /// `sshHosts.delete`: refused while a profile names the host (the message lists them, and
     /// says how many the caller does not see). `name` must be the host's (the confirmation).
-    pub fn delete_host(&self, p: &Principal, id: &str, name: &str) -> Result<(), ProfileError> {
+    pub fn delete_host(
+        &self,
+        p: &Principal,
+        id: &str,
+        name: &str,
+    ) -> Result<Ownership, ProfileError> {
         let (current, access) = self.get_host(p, id)?;
-        if !access.may_edit() {
+        if !self.may_remove(p, &current.owner, access) {
             return Err(ProfileError::Forbidden(
                 "you may not delete this SSH host".into(),
             ));
@@ -605,8 +613,92 @@ impl ProfileService {
                 Some(users) => in_use_error(&current.name, &users),
                 None => e.into(),
             })?;
+        if let Some(ws) = current.owner.workspace() {
+            // Nothing named it (a host in use is not deleted): its admins reached it.
+            let policy = self.authorizer.policy();
+            self.revoke_losers(
+                &policy,
+                &policy,
+                &p.id,
+                |policy, user, groups| super::reached_row(policy, user, groups, ws, &[]),
+                |_, _, _| false,
+            );
+        }
         self.host_changed(&current);
-        Ok(())
+        Ok(current.owner)
+    }
+
+    /// `sshHosts.move` (DOC-27 §3.4): gives the host to `to` by
+    /// the move rules (`may_move`); refused while a profile, a route or a link of the network map
+    /// names it (each must have the host's owner), as a delete is. Its secrets are bound to its
+    /// id and move with it. Moved out of a group, the sessions of the people who lose it end.
+    pub fn move_host(
+        &self,
+        p: &Principal,
+        id: &str,
+        to: Ownership,
+        now_ms: u64,
+    ) -> Result<StoredProfile, ProfileError> {
+        let (current, access) = self.get_host(p, id)?;
+        self.may_move(p, &current.owner, &to, access)?;
+        let mut next = current.clone();
+        next.owner = to.clone();
+        next.updated_at = now_text(now_ms);
+        next.updated_by = p.id.clone();
+        let mut in_use = None;
+        let stored = self
+            .store
+            .write(|write| {
+                // Read in the write, so a profile or route saved meanwhile is counted.
+                let graph = super::routes::Graph::in_write(write)?;
+                let node = Node::SshHost { id: id.to_owned() };
+                let mut users: Vec<User> = graph
+                    .profiles
+                    .iter()
+                    .filter(|profile| host_id_of(&profile.fields) == Some(id))
+                    .map(|profile| User {
+                        id: profile.id.clone(),
+                        tool: profile.tool.clone(),
+                        name: profile.name.clone(),
+                        visible: self.access(p, profile) > Access::None,
+                    })
+                    .collect();
+                users.extend(self.node_users(p, &node, &graph));
+                for (link_id, row) in &graph.links {
+                    if super::routes::LinkFields::of(row)
+                        .is_ok_and(|l| l.from == node || l.to == node)
+                    {
+                        users.push(User {
+                            id: link_id.clone(),
+                            tool: super::routes::LINK_TOOL.into(),
+                            name: "a link of the network map".into(),
+                            visible: self.owned_access(p, &row.owner, || false) > Access::None,
+                        });
+                    }
+                }
+                if !users.is_empty() {
+                    in_use = Some(users);
+                    return Err(WriteError::Stale);
+                }
+                table::put_in(write, SSH_HOSTS, next, Some(current.etag))
+            })
+            .map_err(|e| match in_use.take() {
+                Some(users) => in_use_error(&current.name, &users),
+                None => e.into(),
+            })?;
+        if let Some(ws) = current.owner.workspace() {
+            let policy = self.authorizer.policy();
+            self.revoke_losers(
+                &policy,
+                &policy,
+                &p.id,
+                |policy, user, groups| super::reached_row(policy, user, groups, ws, &[]),
+                |policy, user, groups| super::reaches_row(policy, &to, user, groups),
+            );
+        }
+        self.host_changed(&current);
+        self.host_changed(&stored);
+        Ok(stored)
     }
 
     /// `secrets.set` on a host the caller may edit.
@@ -723,6 +815,16 @@ impl ProfileService {
             (Ownership::Personal { user }, Ownership::Personal { user: host_user })
                 if user == host_user => {}
             (Ownership::Shared, Ownership::Shared) => {}
+            (Ownership::Workspace { id }, Ownership::Workspace { id: host_ws })
+                if id == host_ws => {}
+            // Never a shared host (DOC-27 §3.4): a workspace admin could otherwise point the
+            // tenant's jump host, and its stored key, at any target.
+            (Ownership::Workspace { .. }, _) => {
+                return Err(invalid(
+                    &format!("fields.{HOST_FIELD}"),
+                    "a workspace's profile uses an SSH host of the same workspace",
+                ));
+            }
             (Ownership::Personal { .. }, _) => {
                 return Err(invalid(
                     &format!("fields.{HOST_FIELD}"),
@@ -739,23 +841,33 @@ impl ProfileService {
         Ok(Some(host))
     }
 
-    /// The host a draft (`<tool>.test` with no stored profile) may name: the caller's own, or a
-    /// shared one when they edit shared profiles.
+    /// The host a draft (`<tool>.test` with no stored profile) may name: the caller's own, a
+    /// shared one when they edit shared profiles, or a workspace's when they are its admin (an
+    /// assigned person never: a draft is the caller's own, with every right of its tool).
     pub(crate) fn check_draft_link(
         &self,
         p: &Principal,
         fields: &Value,
     ) -> Result<Option<StoredProfile>, ProfileError> {
         let owner = match host_id_of(fields).and_then(|id| self.store.ssh_host(id).ok().flatten()) {
-            Some(host)
-                if host.owner == Ownership::Shared
-                    && self.authorizer.permits(p, "profiles.manage", None) =>
-            {
-                Ownership::Shared
-            }
-            _ => Ownership::Personal { user: p.id.clone() },
+            Some(host) => self.draft_owner(p, &host.owner),
+            None => Ownership::Personal { user: p.id.clone() },
         };
         self.check_link(&owner, fields, None)
+    }
+
+    /// The owner a draft takes from a stored row it names (`owner`): shared when the caller edits
+    /// shared profiles, the workspace's when they are its admin, else the caller's own.
+    pub(crate) fn draft_owner(&self, p: &Principal, owner: &Ownership) -> Ownership {
+        match owner {
+            Ownership::Shared if self.authorizer.permits(p, "profiles.manage", None) => {
+                Ownership::Shared
+            }
+            Ownership::Workspace { id } if self.authorizer.is_workspace_admin(p, id) => {
+                owner.clone()
+            }
+            _ => Ownership::Personal { user: p.id.clone() },
+        }
     }
 
     /// The fields and secrets a tool connects with when its profile names a host: the host's

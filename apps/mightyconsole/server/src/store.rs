@@ -58,6 +58,7 @@ use std::collections::HashMap;
 use crate::authz::policy::{Assignment, CustomRole, GroupMapping, PolicyParts};
 
 pub mod groups;
+pub mod workspaces;
 pub use groups::{GroupError, GroupRecord};
 
 /// The store's file in the data directory.
@@ -523,6 +524,7 @@ impl Store {
             write.open_table(ASSIGNMENTS).map_err(err)?;
             write.open_table(GROUP_ROLES).map_err(err)?;
             write.open_table(GROUPS).map_err(err)?;
+            write.open_table(workspaces::WORKSPACES).map_err(err)?;
             write
                 .open_table(crate::secrets::table::SECRETS)
                 .map_err(err)?;
@@ -795,6 +797,11 @@ impl Store {
             .transpose()?
             .unwrap_or_default()
             .mappings;
+        parts.workspaces =
+            workspaces::read_all(&read.open_table(workspaces::WORKSPACES).map_err(err)?)?
+                .into_iter()
+                .map(|(id, record)| (id, record.grants()))
+                .collect();
         parts.local_groups = groups::read_all(&read.open_table(GROUPS).map_err(err)?)?
             .into_iter()
             .filter_map(|(group, record)| {
@@ -1068,7 +1075,7 @@ where
 impl Store {
     /// The tables a snapshot copies: every table the store has (a test checks that none is
     /// missing).
-    pub const TABLES: [&'static str; 18] = [
+    pub const TABLES: [&'static str; 19] = [
         "meta",
         "accounts",
         "usernames",
@@ -1078,6 +1085,7 @@ impl Store {
         "assignments",
         "group_roles",
         "groups",
+        "workspaces",
         "preferences",
         "secrets",
         "profiles",
@@ -1115,6 +1123,7 @@ impl Store {
         copy_table(&read, &write, ASSIGNMENTS)?;
         copy_table(&read, &write, GROUP_ROLES)?;
         copy_table(&read, &write, GROUPS)?;
+        copy_table(&read, &write, workspaces::WORKSPACES)?;
         copy_table(&read, &write, PREFERENCES)?;
         copy_table(&read, &write, crate::secrets::table::SECRETS)?;
         copy_table(&read, &write, crate::profiles::table::PROFILES)?;

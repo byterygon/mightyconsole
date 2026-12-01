@@ -455,6 +455,7 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
       email: "uy.son@corp.example",
       tenant: "default",
       groups: [],
+      workspaces: [],
       roles: [{ role: "admin", scope: null, via: "pinned" }],
       permissions: everyPermission(),
     },

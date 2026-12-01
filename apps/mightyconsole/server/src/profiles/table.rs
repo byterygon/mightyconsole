@@ -41,6 +41,19 @@ pub enum Ownership {
     Personal { user: String },
     /// The tenant's.
     Shared,
+    /// A workspace's (DOC-27 §3.1): its id. Its admins edit it; its assignments decide who uses
+    /// it and how; tenant roles never reach it.
+    Workspace { id: String },
+}
+
+impl Ownership {
+    /// The workspace that owns it, if one does.
+    pub fn workspace(&self) -> Option<&str> {
+        match self {
+            Ownership::Workspace { id } => Some(id),
+            _ => None,
+        }
+    }
 }
 
 /// A stored profile, without its secrets.
@@ -101,16 +114,46 @@ fn import_key(user: &str, source_id: &str) -> String {
     format!("{user}{SEP}{source_id}")
 }
 
-/// Whether two profiles' names clash: the same tool and name, and one of them is shared or both
-/// belong to the same user.
+/// Whether two owners' rows share a name space: one of them is shared, or both belong to the
+/// same user or the same workspace. A personal row and a workspace's, or two workspaces', never
+/// clash: a person's own names would otherwise block (and so reveal) a workspace's, and the
+/// reverse.
+pub(crate) fn same_names(a: &Ownership, b: &Ownership) -> bool {
+    match (a, b) {
+        (Ownership::Personal { user: x }, Ownership::Personal { user: y }) => x == y,
+        (Ownership::Workspace { id: x }, Ownership::Workspace { id: y }) => x == y,
+        (Ownership::Personal { .. }, Ownership::Workspace { .. })
+        | (Ownership::Workspace { .. }, Ownership::Personal { .. }) => false,
+        (Ownership::Shared, _) | (_, Ownership::Shared) => true,
+    }
+}
+
+/// Whether two profiles' names clash: the same tool and name, and owners that share a name space
+/// ([`same_names`]).
 pub(crate) fn clash(a: &StoredProfile, b: &StoredProfile) -> bool {
     a.id != b.id
         && a.tool == b.tool
         && a.name.to_lowercase() == b.name.to_lowercase()
-        && match (&a.owner, &b.owner) {
-            (Ownership::Personal { user: x }, Ownership::Personal { user: y }) => x == y,
-            _ => true,
-        }
+        && same_names(&a.owner, &b.owner)
+}
+
+/// The tables whose rows a workspace may own (DOC-27 §3.1): profiles, SSH hosts, proxies, links
+/// and routes.
+pub(crate) const OWNED: [Table; 5] = [PROFILES, SSH_HOSTS, PROXIES, LINKS, ROUTES];
+
+/// How many rows of [`OWNED`] the workspace `id` owns, as `write` sees them.
+pub(crate) fn workspace_owned_in(
+    write: &redb::WriteTransaction,
+    id: &str,
+) -> Result<usize, WriteError> {
+    let mut n = 0;
+    for def in OWNED {
+        n += rows_in(write, def)?
+            .iter()
+            .filter(|r| r.owner.workspace() == Some(id))
+            .count();
+    }
+    Ok(n)
 }
 
 impl Store {
@@ -130,6 +173,21 @@ impl Store {
 
     pub fn ssh_host(&self, id: &str) -> Result<Option<StoredProfile>, WriteError> {
         self.row(SSH_HOSTS, id)
+    }
+
+    /// How many profiles, SSH hosts and routes each workspace owns, by workspace id.
+    pub fn workspace_connections(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, [usize; 3]>, WriteError> {
+        let mut out: std::collections::BTreeMap<String, [usize; 3]> = Default::default();
+        for (i, def) in [PROFILES, SSH_HOSTS, ROUTES].into_iter().enumerate() {
+            for row in self.rows(def)? {
+                if let Some(id) = row.owner.workspace() {
+                    out.entry(id.to_owned()).or_default()[i] += 1;
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// The copy of a profile a migration kept before rewriting it (DOC-23 (z)).

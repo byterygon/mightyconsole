@@ -10,6 +10,10 @@
 //!   user's session, `local:<name>` a local group the user is a member of. Mappings from the
 //!   store can be edited; `[[auth.group_roles]]` in the configuration are pinned.
 //! - **Disabled users**: refused even with a live session.
+//! - **Workspaces** (DOC-27 §3.1, §3.3): each one's admins (people) and assignments
+//!   `{who, role, where}`. They decide its connections alone ([`Policy::workspace_access`]):
+//!   tenant assignments and group mappings never reach them, and an assignment's role holding an
+//!   `admin.*` permission (or no tool permission) grants nothing, checked at every call.
 //!
 //! A [`Policy`] is immutable. [`PolicyHandle`] swaps a new one in atomically on every change, so
 //! a call never sees a half-applied change.
@@ -17,7 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
-use security_types::{Scope, TargetRef};
+use security_types::{Scope, ScopeEntry, TargetRef};
 use serde::{Deserialize, Serialize};
 
 use super::catalogue;
@@ -98,6 +102,82 @@ pub struct InForce {
     pub via: Via,
 }
 
+/// Who a workspace assignment names (DOC-27 §3.1): `user:<principal id>` or
+/// `group:<local:x|idp:x>`.
+pub fn is_grantee(who: &str) -> bool {
+    if let Some(user) = who.strip_prefix("user:") {
+        return !user.is_empty() && user.len() <= 512 && !user.chars().any(char::is_control);
+    }
+    who.strip_prefix("group:").is_some_and(is_group)
+}
+
+/// Where a workspace assignment applies: the whole workspace, or a scope entry naming one of its
+/// connections (`profile:<id>`, with `/ctx:` and `/ns:` below).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Where {
+    Workspace,
+    Entry(ScopeEntry),
+}
+
+impl Where {
+    /// `workspace`, or a `profile:` entry; `None` for anything else.
+    pub fn parse(text: &str) -> Option<Where> {
+        if text == "workspace" {
+            return Some(Where::Workspace);
+        }
+        match text.parse::<ScopeEntry>() {
+            Ok(entry @ ScopeEntry::Profile { .. }) => Some(Where::Entry(entry)),
+            _ => None,
+        }
+    }
+
+    /// The connection an entry names.
+    pub fn profile(&self) -> Option<&str> {
+        match self {
+            Where::Entry(ScopeEntry::Profile { profile, .. }) => Some(profile),
+            _ => None,
+        }
+    }
+
+    pub fn covers(&self, target: &TargetRef) -> bool {
+        match self {
+            Where::Workspace => true,
+            Where::Entry(entry) => entry.covers(target, false),
+        }
+    }
+}
+
+/// One assignment inside a workspace (DOC-27 §3.1): `who` + `role` + `where`, kept as the wire
+/// writes them.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct WorkspaceAssignment {
+    /// `user:<principal id>` or `group:<local:x|idp:x>`.
+    pub who: String,
+    pub role: String,
+    /// `workspace` or `profile:<id>[/ctx:<c>][/ns:<pattern>]`.
+    #[serde(rename = "where")]
+    pub at: String,
+}
+
+/// What the policy keeps of a workspace: its name, admins and assignments.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkspaceGrants {
+    pub name: String,
+    pub admins: BTreeSet<String>,
+    pub assignments: Vec<WorkspaceAssignment>,
+}
+
+/// What a person may do in a workspace at this call (DOC-27 §3.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkspaceAccess {
+    /// Not an admin and no assignment of theirs (or of their groups) applies.
+    None,
+    /// The union of the permissions of the assignments that apply.
+    Assigned(BTreeSet<String>),
+    /// A workspace admin: every permission of a connection's tool.
+    Admin,
+}
+
 /// What the store and the configuration hold, before it becomes a [`Policy`].
 #[derive(Debug, Clone, Default)]
 pub struct PolicyParts {
@@ -115,6 +195,8 @@ pub struct PolicyParts {
     pub default_role: Option<String>,
     /// The default administrator's principal id, with its pinned `admin`.
     pub default_admin: Option<String>,
+    /// Workspaces by id: their names, admins and assignments (DOC-27 §3.1).
+    pub workspaces: BTreeMap<String, WorkspaceGrants>,
 }
 
 /// An immutable snapshot of the policy.
@@ -139,7 +221,7 @@ impl Policy {
             let perms = role
                 .permissions
                 .iter()
-                .filter(|p| known.contains(*p) && p.as_str() != catalogue::APP_SELF)
+                .filter(|p| known.contains(*p) && catalogue::role_may_hold(p))
                 .cloned()
                 .collect();
             roles.insert(role.id.clone(), perms);
@@ -176,6 +258,140 @@ impl Policy {
             .iter()
             .filter(|(_, members)| members.contains(user))
             .map(|(name, _)| name.as_str())
+            .collect()
+    }
+
+    /// Whether `user`, whose session carries `idp_groups`, is a member of `group` now: in a local
+    /// group's members, or carrying an IdP group's name.
+    pub fn is_member(&self, user: &str, idp_groups: &[String], group: &str) -> bool {
+        if let Some(name) = group.strip_prefix("idp:") {
+            idp_groups.iter().any(|g| g == name)
+        } else if let Some(name) = group.strip_prefix("local:") {
+            self.parts
+                .local_groups
+                .get(name)
+                .is_some_and(|members| members.contains(user))
+        } else {
+            false
+        }
+    }
+
+    /// Every group `user` is a member of (full names, sorted).
+    pub fn groups_of(&self, user: &str, idp_groups: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .local_groups_of(user)
+            .into_iter()
+            .map(|name| format!("local:{name}"))
+            .chain(idp_groups.iter().map(|name| format!("idp:{name}")))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Whether `role` holds an `admin.*` permission.
+    pub fn role_holds_admin(&self, role: &str) -> bool {
+        self.roles
+            .get(role)
+            .is_some_and(|perms| perms.iter().any(|p| catalogue::is_admin_permission(p)))
+    }
+
+    /// Whether `role` may be assigned in a workspace (DOC-27 §3.1), checked when an assignment is
+    /// made and at every call: it exists, holds no `admin.*` permission and at least one tool
+    /// permission.
+    pub fn assignable(&self, role: &str) -> bool {
+        self.roles.get(role).is_some_and(|perms| {
+            !perms.iter().any(|p| catalogue::is_admin_permission(p))
+                && perms.iter().any(|p| catalogue::tool_of(p).is_some())
+        })
+    }
+
+    /// Whether an assignment's `who` names `user` (whose session carries `idp_groups`): the
+    /// person, or a group they are in now.
+    pub fn names(&self, who: &str, user: &str, idp_groups: &[String]) -> bool {
+        match who.strip_prefix("user:") {
+            Some(id) => id == user,
+            None => who
+                .strip_prefix("group:")
+                .is_some_and(|g| self.is_member(user, idp_groups, g)),
+        }
+    }
+
+    /// Whether `user` is an admin of the workspace `id` (a disabled user is nothing).
+    pub fn is_workspace_admin(&self, user: &str, id: &str) -> bool {
+        !self.is_disabled(user)
+            && self
+                .parts
+                .workspaces
+                .get(id)
+                .is_some_and(|w| w.admins.contains(user))
+    }
+
+    /// The assignments of workspace `id` that apply to `user` (by person or group) and whose role
+    /// is assignable now.
+    pub fn assignments_of<'a>(
+        &'a self,
+        user: &'a str,
+        idp_groups: &'a [String],
+        id: &str,
+    ) -> impl Iterator<Item = &'a WorkspaceAssignment> + 'a {
+        let disabled = self.is_disabled(user);
+        self.parts
+            .workspaces
+            .get(id)
+            .into_iter()
+            .flat_map(|w| w.assignments.iter())
+            .filter(move |a| {
+                !disabled && self.names(&a.who, user, idp_groups) && self.assignable(&a.role)
+            })
+    }
+
+    /// What `user` may do in workspace `id` on `target` (DOC-27 §3.3): an admin everything; else
+    /// the union of the permissions of the assignments naming them (or their groups) whose
+    /// `where` is the workspace or covers `target` (with no target: every assignment of theirs).
+    /// Tenant roles and group mappings never count.
+    pub fn workspace_access(
+        &self,
+        user: &str,
+        idp_groups: &[String],
+        id: &str,
+        target: Option<&TargetRef>,
+    ) -> WorkspaceAccess {
+        if self.is_workspace_admin(user, id) {
+            return WorkspaceAccess::Admin;
+        }
+        let mut perms = BTreeSet::new();
+        let mut any = false;
+        for a in self.assignments_of(user, idp_groups, id) {
+            let applies = match (Where::parse(&a.at), target) {
+                (Some(_), None) => true,
+                (Some(at), Some(target)) => at.covers(target),
+                (None, _) => false,
+            };
+            if applies {
+                any = true;
+                perms.extend(self.roles.get(&a.role).into_iter().flatten().cloned());
+            }
+        }
+        if any {
+            WorkspaceAccess::Assigned(perms)
+        } else {
+            WorkspaceAccess::None
+        }
+    }
+
+    /// The workspaces `user` takes part in: as an admin (`true`) or through an assignment.
+    pub fn workspaces_of(&self, user: &str, idp_groups: &[String]) -> Vec<(String, bool)> {
+        self.parts
+            .workspaces
+            .keys()
+            .filter_map(
+                |id| match self.workspace_access(user, idp_groups, id, None) {
+                    WorkspaceAccess::Admin => Some((id.clone(), true)),
+                    WorkspaceAccess::Assigned(_) => Some((id.clone(), false)),
+                    WorkspaceAccess::None => None,
+                },
+            )
             .collect()
     }
 

@@ -522,6 +522,23 @@ async fn group_changes_are_audited_with_the_group_people_and_mappings_never_a_de
     a.confirmed(8, "admin.groups.delete", json!({ "name": "crew" }))
         .await;
     a.result(8).await;
+    // A long list names what fits in a value and counts the rest (DOC-27 OQ 15).
+    let many: Vec<String> = (0..30)
+        .map(|i| format!("human:oidc:person-{i:02}"))
+        .collect();
+    for id in &many {
+        t.server
+            .store()
+            .record_oidc_user(id, id, id, None, &[], 1)
+            .unwrap();
+    }
+    a.call(
+        9,
+        "admin.groups.create",
+        json!({ "name": "big", "members": many }),
+    )
+    .await;
+    a.result(9).await;
     // A refused change still names its group.
     a.call(
         13,
@@ -568,11 +585,20 @@ async fn group_changes_are_audited_with_the_group_people_and_mappings_never_a_de
         assert_eq!(ok.len(), 1, "{action}: {entries:#?}");
         detail(ok[0])
     };
+    let created = |group: &str| -> Vec<(String, String)> {
+        completed("admin.groups.create")
+            .iter()
+            .filter(|e| e.outcome == Outcome::Success)
+            .map(detail)
+            .find(|d| d.iter().any(|(k, v)| k == "group" && v == group))
+            .unwrap()
+    };
     assert_eq!(
-        only("admin.groups.create"),
+        created("local:team"),
         pairs(&[
             ("group", "local:team"),
-            ("members_added", "1"),
+            ("members_added", "human:oidc:ann"),
+            ("members_added_count", "1"),
             ("tool", "admin")
         ])
     );
@@ -580,7 +606,8 @@ async fn group_changes_are_audited_with_the_group_people_and_mappings_never_a_de
         only("admin.groups.addMembers"),
         pairs(&[
             ("group", "local:team"),
-            ("members_added", "1"),
+            ("members_added", "human:oidc:ben"),
+            ("members_added_count", "1"),
             ("tool", "admin")
         ])
     );
@@ -588,7 +615,8 @@ async fn group_changes_are_audited_with_the_group_people_and_mappings_never_a_de
         only("admin.groups.removeMembers"),
         pairs(&[
             ("group", "local:team"),
-            ("members_removed", "1"),
+            ("members_removed", "human:oidc:ann"),
+            ("members_removed_count", "1"),
             ("tool", "admin")
         ])
     );
@@ -597,7 +625,8 @@ async fn group_changes_are_audited_with_the_group_people_and_mappings_never_a_de
         pairs(&[
             ("group", "local:team"),
             ("groups", "1"),
-            ("mappings_added", "1"),
+            ("mappings_added", "local:team → viewer @ everywhere"),
+            ("mappings_added_count", "1"),
             ("tool", "admin")
         ])
     );
@@ -610,8 +639,10 @@ async fn group_changes_are_audited_with_the_group_people_and_mappings_never_a_de
         detail(renamed[0]),
         pairs(&[
             ("group", "local:team"),
-            ("mappings_added", "1"),
-            ("mappings_removed", "1"),
+            ("mappings_added", "local:crew → viewer @ everywhere"),
+            ("mappings_added_count", "1"),
+            ("mappings_removed", "local:team → viewer @ everywhere"),
+            ("mappings_removed_count", "1"),
             ("new_name", "local:crew"),
             ("tool", "admin")
         ])
@@ -620,15 +651,34 @@ async fn group_changes_are_audited_with_the_group_people_and_mappings_never_a_de
         only("admin.users.create"),
         pairs(&[("groups", "1"), ("tool", "admin")])
     );
+    let deleted = only("admin.groups.delete");
+    let value = |key: &str| {
+        deleted
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(value("group"), "local:crew");
     assert_eq!(
-        only("admin.groups.delete"),
-        pairs(&[
-            ("group", "local:crew"),
-            ("mappings_removed", "1"),
-            ("members_removed", "2"),
-            ("tool", "admin")
-        ])
+        value("mappings_removed"),
+        "local:crew → viewer @ everywhere"
     );
+    assert_eq!(value("members_removed_count"), "2");
+    assert!(value("members_removed").contains("human:oidc:ben"));
+    // The long list: whole ids while they fit, then the total.
+    let big = created("local:big");
+    let joined = &big.iter().find(|(k, _)| k == "members_added").unwrap().1;
+    let named: Vec<&str> = joined.split(", ").collect();
+    assert!(named.len() < 30 && joined.len() <= 256, "{joined}");
+    assert_eq!(
+        named,
+        many[..named.len()]
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+    );
+    assert!(big.contains(&("members_added_count".to_owned(), "30".to_owned())));
     let refused: Vec<AuditEntry> = completed("admin.groups.update")
         .into_iter()
         .filter(|e| e.outcome != Outcome::Success)

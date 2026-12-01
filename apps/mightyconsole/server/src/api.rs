@@ -265,6 +265,20 @@ pub struct Me {
     /// The person's groups (DOC-27 §3.4): their local groups and the IdP groups of this session,
     /// as `local:<name>` and `idp:<name>`, sorted.
     pub groups: Vec<MyGroup>,
+    /// The workspaces the person takes part in (DOC-27 §3.5): those they administer and those
+    /// an assignment names them (or a group of theirs) in, by name. Not empty is enough to open
+    /// the app without a tenant role (DOC-27 OQ 16).
+    pub workspaces: Vec<MyWorkspace>,
+}
+
+/// A workspace the person takes part in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MyWorkspace {
+    pub id: String,
+    pub name: String,
+    /// Whether they are one of its admins (else an assignment names them).
+    pub admin: bool,
 }
 
 /// A group the person is in.
@@ -273,7 +287,8 @@ pub struct Me {
 pub struct MyGroup {
     /// `local:<name>` or `idp:<name>`.
     pub group: String,
-    /// Whether they are one of its group admins (DOC-27 §3.2).
+    /// Always `false`: groups have no admins (the first draft of DOC-27 had group admins; the
+    /// workspace model replaced them, and the field stays for the wire).
     pub admin: bool,
 }
 
@@ -415,6 +430,7 @@ impl MeApi {
             }
             None => None,
         };
+        let mut workspaces = Vec::new();
         let (roles, permissions, email, groups) = match &self.0.management {
             Some(m) => {
                 let policy = m.policy.current();
@@ -443,6 +459,16 @@ impl MeApi {
                     .collect();
                 groups.sort_by(|a, b| a.group.cmp(&b.group));
                 groups.dedup();
+                let parts = policy.parts();
+                workspaces = policy
+                    .workspaces_of(&user, &session.groups)
+                    .into_iter()
+                    .filter_map(|(id, admin)| {
+                        let name = parts.workspaces.get(&id)?.name.clone();
+                        Some(MyWorkspace { id, name, admin })
+                    })
+                    .collect();
+                workspaces.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
                 (
                     crate::admin_api::role_grants(&in_force),
                     crate::admin_api::permission_grants(&policy, &in_force),
@@ -455,6 +481,7 @@ impl MeApi {
         Ok(Me {
             tenant: ctx.principal().tenant.to_string(),
             groups,
+            workspaces,
             roles,
             permissions,
             email,

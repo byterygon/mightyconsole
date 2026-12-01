@@ -10,6 +10,7 @@
 //! - `uploadId`: the handle a NATS upload runs on;
 //! - `id` of a `profiles.*` call and `owner.id` of a `secrets.*` call: the stored profile;
 //! - `profileId` (a `<tool>.connect`) and `basedOn` (a `<tool>.test`): the stored profile;
+//! - `id` of a `workspaces.*` call: the workspace (`workspace:<id>`, DOC-27 §3.5);
 //! - `draft` (a `<tool>.test` or `temporal.testCodec` with no `basedOn`): the caller's own draft,
 //!   as below;
 //! - then, for a tool with namespaces ([`catalogue::NAMESPACED_TOOLS`]), the input's
@@ -125,6 +126,11 @@ impl Targets for McTargets {
         input: &Value,
     ) -> Result<Option<TargetRef>, ErrorPayload> {
         let namespace = meta.name.split('.').next().unwrap_or_default();
+        if namespace == "workspaces"
+            && let Some(id) = text(input, "id")
+        {
+            return Ok(Some(TargetRef::new(catalogue::WORKSPACE_TARGET, id)));
+        }
         let base = if let Some(conn_id) = text(input, "connId") {
             match self.handle(&session.id, namespace, conn_id) {
                 Ok(target) => target,
