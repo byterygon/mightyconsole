@@ -18,6 +18,8 @@ import { Fold, Required } from "@/app/form-parts";
 import type { NatsAckPolicy, NatsConsumerConfig, NatsConsumerInfo, NatsDeliverFrom, NatsReplayPolicy } from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
 import { Add } from "@/lib/icons";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { SubjectsInput } from "./SubjectsInput";
 import { validateSubject } from "./profile";
 import { parseCount } from "./stream-form";
@@ -66,35 +68,56 @@ export const EMPTY_CONSUMER: ConsumerDraft = {
   headersOnly: false,
 };
 
-const DELIVER: Record<NatsDeliverFrom, string> = {
-  all: "All: from the first message",
-  last: "Last: the last message, then new ones",
-  new: "New: only messages stored from now",
-  byStartSequence: "From a sequence",
-  byStartTime: "From a time",
-  lastPerSubject: "Last per subject, then new ones",
-};
-const ACK: Record<NatsAckPolicy, string> = { explicit: "Explicit: each message", all: "All: a message and those before it", none: "None: no acknowledgements" };
+const DELIVER: readonly NatsDeliverFrom[] = ["all", "last", "new", "byStartSequence", "byStartTime", "lastPerSubject"];
+const ACK: readonly NatsAckPolicy[] = ["explicit", "all", "none"];
+
+function deliverLabel(from: NatsDeliverFrom): string {
+  switch (from) {
+    case "all":
+      return i18n.t(($) => $.consumerForm.deliver.all, { ns: "nats" });
+    case "last":
+      return i18n.t(($) => $.consumerForm.deliver.last, { ns: "nats" });
+    case "new":
+      return i18n.t(($) => $.consumerForm.deliver.new, { ns: "nats" });
+    case "byStartSequence":
+      return i18n.t(($) => $.consumerForm.deliver.byStartSequence, { ns: "nats" });
+    case "byStartTime":
+      return i18n.t(($) => $.consumerForm.deliver.byStartTime, { ns: "nats" });
+    case "lastPerSubject":
+      return i18n.t(($) => $.consumerForm.deliver.lastPerSubject, { ns: "nats" });
+  }
+}
+
+function ackLabel(policy: NatsAckPolicy): string {
+  switch (policy) {
+    case "explicit":
+      return i18n.t(($) => $.consumerForm.ack.explicit, { ns: "nats" });
+    case "all":
+      return i18n.t(($) => $.consumerForm.ack.all, { ns: "nats" });
+    case "none":
+      return i18n.t(($) => $.consumerForm.ack.none, { ns: "nats" });
+  }
+}
 
 const NAME = /^[^\s.*>/\\]+$/;
 
 export function consumerErrors(d: ConsumerDraft): Partial<Record<ConsumerField, string>> {
   const out: Partial<Record<ConsumerField, string>> = {};
-  if (d.name.trim() === "") out.name = "A consumer name is required.";
-  else if (!NAME.test(d.name.trim())) out.name = "No spaces and none of . * > / \\";
+  if (d.name.trim() === "") out.name = i18n.t(($) => $.invalid.consumerNameRequired, { ns: "nats" });
+  else if (!NAME.test(d.name.trim())) out.name = i18n.t(($) => $.invalid.nameCharacters, { ns: "nats" });
   if (d.deliver === "byStartSequence") {
     const s = parseCount(d.startSequence);
-    if (s === null || Number.isNaN(s) || s < 1) out.startSequence = "A sequence from 1.";
+    if (s === null || Number.isNaN(s) || s < 1) out.startSequence = i18n.t(($) => $.invalid.sequence, { ns: "nats" });
   }
-  if (d.deliver === "byStartTime" && (d.startTime === "" || Number.isNaN(Date.parse(d.startTime)))) out.startTime = "A date and time.";
+  if (d.deliver === "byStartTime" && (d.startTime === "" || Number.isNaN(Date.parse(d.startTime)))) out.startTime = i18n.t(($) => $.invalid.dateTime, { ns: "nats" });
   const wait = parseDuration(d.ackWait);
-  if (d.ackPolicy !== "none" && (wait === null || wait === "invalid" || wait === 0)) out.ackWait = "A duration such as 30s or 5m.";
+  if (d.ackPolicy !== "none" && (wait === null || wait === "invalid" || wait === 0)) out.ackWait = i18n.t(($) => $.invalid.ackWait, { ns: "nats" });
   for (const f of ["maxDeliver", "maxAckPending", "maxWaiting"] as const) {
     const n = parseCount(d[f]);
-    if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = "A whole number above 0, or empty for the default.";
+    if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.countOrDefault, { ns: "nats" });
   }
   if (d.kind === "push") {
-    if (d.deliverSubject.trim() === "") out.deliverSubject = "A push consumer needs a deliver subject.";
+    if (d.deliverSubject.trim() === "") out.deliverSubject = i18n.t(($) => $.invalid.deliverSubject, { ns: "nats" });
     else {
       const p = validateSubject(d.deliverSubject.trim());
       if (p) out.deliverSubject = p;
@@ -102,7 +125,7 @@ export function consumerErrors(d: ConsumerDraft): Partial<Record<ConsumerField, 
   }
   if (!d.durable) {
     const t = parseDuration(d.inactiveThreshold);
-    if (t === "invalid" || t === 0) out.inactiveThreshold = "A duration such as 5m, or empty for 5 minutes.";
+    if (t === "invalid" || t === 0) out.inactiveThreshold = i18n.t(($) => $.invalid.inactiveThreshold, { ns: "nats" });
   }
   return out;
 }
@@ -154,6 +177,7 @@ export interface ConsumerSheetProps {
 }
 
 export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId, client, onCreated }: ConsumerSheetProps) {
+  const { t } = useTranslation("nats");
   const [d, setD] = useState<ConsumerDraft>(EMPTY_CONSUMER);
   const releaseGuard = useSheetGuard(open, d);
   const [tried, setTried] = useState(false);
@@ -209,19 +233,22 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
       {errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null}
     </Field>
   );
-  const ackLine = d.ackPolicy === "none" ? "no acks" : `ack ${d.ackPolicy}, wait ${d.ackWait || "30s"}${d.maxDeliver ? `, max deliver ${d.maxDeliver}` : ""}`;
-  const deliveryLine = d.kind === "push" ? `push to ${d.deliverSubject || "…"}${d.deliverGroup ? ` (group ${d.deliverGroup})` : ""}` : `pull${d.maxWaiting ? `, ${d.maxWaiting} waiting pulls` : ""}`;
+  const ackWait = d.ackWait || "30s";
+  const ackLine = d.ackPolicy === "none" ? t(($) => $.consumer.noAcks) : d.maxDeliver ? t(($) => $.consumerForm.ackLineMax, { policy: d.ackPolicy, wait: ackWait, max: d.maxDeliver }) : t(($) => $.consumerForm.ackLine, { policy: d.ackPolicy, wait: ackWait });
+  const to = d.deliverSubject || "…";
+  const deliveryLine =
+    d.kind === "push" ? (d.deliverGroup ? t(($) => $.consumerForm.pushLineGroup, { subject: to, group: d.deliverGroup }) : t(($) => $.consumerForm.pushLine, { subject: to })) : d.maxWaiting ? t(($) => $.consumerForm.pullLineWaiting, { waiting: d.maxWaiting }) : t(($) => $.term.pull);
   return (
     <Sheet open={open} onOpenChange={onOpenChange} size="lg">
       <SheetContent className="max-w-panel-sheet">
         <SheetHeader>
-          <SheetTitle>New consumer of {stream}</SheetTitle>
+          <SheetTitle>{t(($) => $.consumerForm.title, { stream })}</SheetTitle>
           <SheetDescription>{profileName}</SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
             id="consumer-form"
-            aria-label="New consumer"
+            aria-label={t(($) => $.consumerForm.label)}
             className="flex flex-col gap-stack-lg"
             onSubmit={(e) => {
               e.preventDefault();
@@ -231,7 +258,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
             <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
               <Field invalid={errorOf("name") !== null}>
                 <FieldLabel>
-                  Name
+                  {t(($) => $.field.name)}
                   <Required />
                 </FieldLabel>
                 <Input value={d.name} onValueChange={(name) => set({ name })} autoComplete="off" spellCheck={false} className="font-mono" placeholder="billing" />
@@ -239,75 +266,75 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
               </Field>
               <Field>
                 <FieldLabel>
-                  <Switch checked={d.durable} onCheckedChange={(durable) => set({ durable })} /> Durable
+                  <Switch checked={d.durable} onCheckedChange={(durable) => set({ durable })} /> {t(($) => $.term.durableLabel)}
                 </FieldLabel>
-                <FieldDescription>{d.durable ? "It stays, with its position, until it is deleted." : "It goes once no client has used it for the inactive threshold."}</FieldDescription>
+                <FieldDescription>{d.durable ? t(($) => $.consumerForm.durableOn) : t(($) => $.consumerForm.durableOff)}</FieldDescription>
               </Field>
               <div className="col-span-2">
-                <SubjectsInput label="Filter subjects" value={d.filterSubjects} onChange={(filterSubjects) => set({ filterSubjects })} placeholder="All the stream's subjects" />
+                <SubjectsInput label={t(($) => $.consumerForm.filterSubjects)} value={d.filterSubjects} onChange={(filterSubjects) => set({ filterSubjects })} placeholder={t(($) => $.consumerForm.allSubjects)} />
               </div>
               <Field>
-                <FieldLabel>Deliver</FieldLabel>
-                <Select<NatsDeliverFrom> items={(Object.keys(DELIVER) as NatsDeliverFrom[]).map((v) => ({ value: v, label: DELIVER[v] }))} value={d.deliver} onValueChange={(deliver) => set({ deliver: deliver ?? "all" })}>
-                  {(Object.keys(DELIVER) as NatsDeliverFrom[]).map((v) => (
+                <FieldLabel>{t(($) => $.field.deliver)}</FieldLabel>
+                <Select<NatsDeliverFrom> items={DELIVER.map((v) => ({ value: v, label: deliverLabel(v) }))} value={d.deliver} onValueChange={(deliver) => set({ deliver: deliver ?? "all" })}>
+                  {DELIVER.map((v) => (
                     <SelectItem key={v} value={v}>
-                      {DELIVER[v]}
+                      {deliverLabel(v)}
                     </SelectItem>
                   ))}
                 </Select>
               </Field>
-              {d.deliver === "byStartSequence" ? text("startSequence", "Start sequence", "1", undefined, { mono: true, numeric: true }) : null}
+              {d.deliver === "byStartSequence" ? text("startSequence", t(($) => $.consumerForm.startSequence), "1", undefined, { mono: true, numeric: true }) : null}
               {d.deliver === "byStartTime" ? (
                 <Field invalid={errorOf("startTime") !== null}>
-                  <FieldLabel>Start time</FieldLabel>
+                  <FieldLabel>{t(($) => $.consumerForm.startTime)}</FieldLabel>
                   <Input type="datetime-local" step={1} value={d.startTime} onValueChange={(startTime) => set({ startTime })} />
                   {errorOf("startTime") ? <FieldError match>{errorOf("startTime")}</FieldError> : null}
                 </Field>
               ) : null}
             </div>
-            <Fold title="Acknowledgements" value={ackLine} open>
+            <Fold title={t(($) => $.consumerForm.acknowledgements)} value={ackLine} open>
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
                 <Field>
-                  <FieldLabel>Ack policy</FieldLabel>
-                  <Select<NatsAckPolicy> items={(Object.keys(ACK) as NatsAckPolicy[]).map((v) => ({ value: v, label: ACK[v] }))} value={d.ackPolicy} onValueChange={(ackPolicy) => set({ ackPolicy: ackPolicy ?? "explicit" })}>
-                    {(Object.keys(ACK) as NatsAckPolicy[]).map((v) => (
+                  <FieldLabel>{t(($) => $.term.ackPolicy)}</FieldLabel>
+                  <Select<NatsAckPolicy> items={ACK.map((v) => ({ value: v, label: ackLabel(v) }))} value={d.ackPolicy} onValueChange={(ackPolicy) => set({ ackPolicy: ackPolicy ?? "explicit" })}>
+                    {ACK.map((v) => (
                       <SelectItem key={v} value={v}>
-                        {ACK[v]}
+                        {ackLabel(v)}
                       </SelectItem>
                     ))}
                   </Select>
                 </Field>
-                {d.ackPolicy !== "none" ? text("ackWait", "Ack wait", "30s", "Unacknowledged after it, a message is delivered again.") : <span />}
-                {text("maxDeliver", "Max deliver", "No limit", "Deliveries of one message, the first included.", { numeric: true })}
-                {text("maxAckPending", "Max ack pending", "Server default", "Delivered and not acknowledged at once.", { numeric: true })}
+                {d.ackPolicy !== "none" ? text("ackWait", t(($) => $.term.ackWait), "30s", t(($) => $.consumerForm.ackWaitDescription)) : <span />}
+                {text("maxDeliver", t(($) => $.term.maxDeliver), t(($) => $.field.noLimit), t(($) => $.consumerForm.maxDeliverDescription), { numeric: true })}
+                {text("maxAckPending", t(($) => $.term.maxAckPending), t(($) => $.duration.serverDefault, { ns: "common" }), t(($) => $.consumerForm.maxAckPendingDescription), { numeric: true })}
               </div>
             </Fold>
-            <Fold title="Delivery" value={deliveryLine} open={d.kind === "push"}>
-              <ToggleGroup aria-label="Pull or push" value={[d.kind]} onValueChange={(v) => v[0] && set({ kind: v[0] as ConsumerDraft["kind"] })}>
-                <ToggleGroupItem value="pull">Pull</ToggleGroupItem>
-                <ToggleGroupItem value="push">Push</ToggleGroupItem>
+            <Fold title={t(($) => $.consumerForm.delivery)} value={deliveryLine} open={d.kind === "push"}>
+              <ToggleGroup aria-label={t(($) => $.consumerForm.pullOrPush)} value={[d.kind]} onValueChange={(v) => v[0] && set({ kind: v[0] as ConsumerDraft["kind"] })}>
+                <ToggleGroupItem value="pull">{t(($) => $.term.pullChoice)}</ToggleGroupItem>
+                <ToggleGroupItem value="push">{t(($) => $.term.pushChoice)}</ToggleGroupItem>
               </ToggleGroup>
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-                {d.kind === "pull" ? text("maxWaiting", "Max waiting pulls", "Server default", undefined, { numeric: true }) : null}
-                {d.kind === "push" ? text("deliverSubject", "Deliver subject", "deliver.billing", "Where the server sends the messages.", { mono: true }) : null}
-                {d.kind === "push" ? text("deliverGroup", "Queue group", "None", "Clients of the group share the messages.", { mono: true }) : null}
-                {!d.durable ? text("inactiveThreshold", "Inactive threshold", formatDurationText(300_000), "Deleted after this long without a client.") : null}
+                {d.kind === "pull" ? text("maxWaiting", t(($) => $.consumerForm.maxWaiting), t(($) => $.duration.serverDefault, { ns: "common" }), undefined, { numeric: true }) : null}
+                {d.kind === "push" ? text("deliverSubject", t(($) => $.field.deliverSubject), "deliver.billing", t(($) => $.consumerForm.deliverSubjectDescription), { mono: true }) : null}
+                {d.kind === "push" ? text("deliverGroup", t(($) => $.term.queueGroup), t(($) => $.connection.none), t(($) => $.consumerForm.deliverGroupDescription), { mono: true }) : null}
+                {!d.durable ? text("inactiveThreshold", t(($) => $.field.inactiveThreshold), formatDurationText(300_000), t(($) => $.consumerForm.inactiveDescription)) : null}
               </div>
             </Fold>
-            <Fold title="Options" value={`replay ${d.replay}${d.headersOnly ? " · headers only" : ""}`}>
+            <Fold title={t(($) => $.field.options)} value={d.headersOnly ? t(($) => $.consumerForm.replayLineHeaders, { replay: d.replay }) : t(($) => $.consumerForm.replayLine, { replay: d.replay })}>
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
                 <Field>
-                  <FieldLabel>Replay</FieldLabel>
-                  <ToggleGroup aria-label="Replay" value={[d.replay]} onValueChange={(v) => v[0] && set({ replay: v[0] as NatsReplayPolicy })}>
-                    <ToggleGroupItem value="instant">Instant</ToggleGroupItem>
-                    <ToggleGroupItem value="original">Original pace</ToggleGroupItem>
+                  <FieldLabel>{t(($) => $.term.replay)}</FieldLabel>
+                  <ToggleGroup aria-label={t(($) => $.term.replay)} value={[d.replay]} onValueChange={(v) => v[0] && set({ replay: v[0] as NatsReplayPolicy })}>
+                    <ToggleGroupItem value="instant">{t(($) => $.consumerForm.instant)}</ToggleGroupItem>
+                    <ToggleGroupItem value="original">{t(($) => $.consumerForm.originalPace)}</ToggleGroupItem>
                   </ToggleGroup>
                 </Field>
                 <Field>
                   <FieldLabel>
-                    <Switch checked={d.headersOnly} onCheckedChange={(headersOnly) => set({ headersOnly })} /> Headers only
+                    <Switch checked={d.headersOnly} onCheckedChange={(headersOnly) => set({ headersOnly })} /> {t(($) => $.consumerForm.headersOnly)}
                   </FieldLabel>
-                  <FieldDescription>Deliver the headers and the size, not the payload.</FieldDescription>
+                  <FieldDescription>{t(($) => $.consumerForm.headersOnlyDescription)}</FieldDescription>
                 </Field>
               </div>
             </Fold>
@@ -316,15 +343,15 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
             <Alert intent="danger" className="mt-stack-md">
               <AlertDescription>
                 {server.field ? <strong className="font-mono">{server.field}: </strong> : null}
-                {server.title}
+                <span lang="en">{server.title}</span>
               </AlertDescription>
             </Alert>
           ) : null}
         </SheetBody>
         <SheetFooter>
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           <Button appearance="primary" type="submit" form="consumer-form" loading={busy}>
-            <Icon icon={Add} /> Create consumer
+            <Icon icon={Add} /> {t(($) => $.consumerForm.create)}
           </Button>
         </SheetFooter>
       </SheetContent>

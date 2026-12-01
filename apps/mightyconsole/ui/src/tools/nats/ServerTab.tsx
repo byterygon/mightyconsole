@@ -9,16 +9,17 @@ import { DescriptionList } from "@/components/ui/description-list";
 import { Icon } from "@/components/ui/icon";
 import { CopyButton, Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
-import { formatCount } from "@/app/messages";
 import type { NatsServerInfoOutput } from "@/gen/api";
 import { ArrowClockwise } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
-import { formatSize } from "./format";
+import { fixed, formatCount, formatSize } from "./format";
+import { useTranslation } from "react-i18next";
 import { Fact, Usage } from "./parts";
 
 export { formatSize };
 
 export function ServerTab({ profile, connId, client, useTabActions, note }: TabProps) {
+  const { t } = useTranslation("nats");
   const [info, setInfo] = useState<NatsServerInfoOutput | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
@@ -48,18 +49,18 @@ export function ServerTab({ profile, connId, client, useTabActions, note }: TabP
   const s = info?.server;
   const js = info?.jetstream ?? null;
   const subtitle = s
-    ? [profile.name, `NATS ${s.version}`, s.cluster ? `cluster ${s.cluster}` : null, info.connection.tls ? "TLS" : "no TLS", `RTT ${info.rttMs.toFixed(1)} ms`].filter(Boolean).join(" · ")
+    ? [profile.name, `NATS ${s.version}`, s.cluster ? t(($) => $.value.cluster, { name: s.cluster }) : null, info.connection.tls ? "TLS" : t(($) => $.server.noTls), t(($) => $.server.rtt, { ms: fixed(info.rttMs, 1) })].filter(Boolean).join(" · ")
     : profile.name;
   return (
     <Page>
       <PageHeader
-        title={s ? s.serverName || s.serverId : "Server"}
+        title={s ? s.serverName || s.serverId : t(($) => $.server.title)}
         adornment={
           s ? (
             <>
-              <CopyButton value={s.serverId} what="server ID" />
+              <CopyButton value={s.serverId} what={t(($) => $.copy.serverId)} />
               <Badge appearance="tint" variant={js ? "success" : "neutral"}>
-                {js ? "JetStream on" : "JetStream off"}
+                {js ? t(($) => $.server.jetstreamOn) : t(($) => $.server.jetstreamOff)}
               </Badge>
             </>
           ) : null
@@ -67,71 +68,71 @@ export function ServerTab({ profile, connId, client, useTabActions, note }: TabP
         subtitle={subtitle}
         actions={
           <Button appearance="subtle" onClick={() => void load()} loading={loading}>
-            <Icon icon={ArrowClockwise} /> Refresh
+            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
           </Button>
         }
       />
       <PageRegion className="gap-stack-lg overflow-auto px-inset-lg py-inset-md">
         {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
-        {!s && loading ? <LoadingRows label="Loading the server" /> : null}
+        {!s && loading ? <LoadingRows label={t(($) => $.server.loading)} /> : null}
         {s && info ? (
           <div className="flex flex-wrap gap-inline-xl">
-            <section aria-label="Server" className="flex min-w-panel-sm flex-1 flex-col gap-stack-sm">
-              <h3 className="text-subtitle-2 text-fg">Server</h3>
+            <section aria-label={t(($) => $.server.title)} className="flex min-w-panel-sm flex-1 flex-col gap-stack-sm">
+              <h3 className="text-subtitle-2 text-fg">{t(($) => $.server.title)}</h3>
               <DescriptionList>
-                <Fact term="Server ID">
+                <Fact term={t(($) => $.server.id)}>
                   <span className="break-all font-mono">{s.serverId}</span>
                 </Fact>
-                <Fact term="Version">
+                <Fact term={t(($) => $.field.version)}>
                   {s.version}
                   {s.go ? ` · ${s.go}` : ""}
                 </Fact>
-                <Fact term="Cluster">{s.cluster ?? "none"}</Fact>
-                {s.domain ? <Fact term="Domain">{s.domain}</Fact> : null}
-                <Fact term="Max payload">{formatSize(s.maxPayload)}</Fact>
-                <Fact term="Headers">{s.headers ? "supported" : "not supported"}</Fact>
-                <Fact term="Connect URLs">
-                  <span className="font-mono">{s.connectUrls.length > 0 ? s.connectUrls.join(", ") : "none"}</span>
+                <Fact term={t(($) => $.term.clusterTitle)}>{s.cluster ?? t(($) => $.value.none)}</Fact>
+                {s.domain ? <Fact term={t(($) => $.term.domain)}>{s.domain}</Fact> : null}
+                <Fact term={t(($) => $.server.maxPayload)}>{formatSize(s.maxPayload)}</Fact>
+                <Fact term={t(($) => $.field.headers)}>{s.headers ? t(($) => $.server.supported) : t(($) => $.server.notSupported)}</Fact>
+                <Fact term={t(($) => $.server.connectUrls)}>
+                  <span className="font-mono">{s.connectUrls.length > 0 ? s.connectUrls.join(", ") : t(($) => $.value.none)}</span>
                 </Fact>
-                <Fact term="TLS">{info.connection.tls ? "on" : s.tlsRequired ? "required by the server" : "off"}</Fact>
-                <Fact term="Round trip">{`${info.rttMs.toFixed(1)} ms`}</Fact>
-                {s.lameDuckMode ? <Fact term="Lame duck">the server will close soon</Fact> : null}
+                <Fact term="TLS">{info.connection.tls ? t(($) => $.value.on) : s.tlsRequired ? t(($) => $.server.tlsRequired) : t(($) => $.value.off)}</Fact>
+                <Fact term={t(($) => $.server.roundTrip)}>{t(($) => $.time.ms, { n: fixed(info.rttMs, 1) })}</Fact>
+                {s.lameDuckMode ? <Fact term={t(($) => $.term.lameDuck)}>{t(($) => $.server.closingSoon)}</Fact> : null}
               </DescriptionList>
             </section>
-            <section aria-label="This connection" className="flex min-w-panel-sm flex-1 flex-col gap-stack-sm">
-              <h3 className="text-subtitle-2 text-fg">This connection</h3>
+            <section aria-label={t(($) => $.server.thisConnection)} className="flex min-w-panel-sm flex-1 flex-col gap-stack-sm">
+              <h3 className="text-subtitle-2 text-fg">{t(($) => $.server.thisConnection)}</h3>
               <DescriptionList>
-                <Fact term="Name">
+                <Fact term={t(($) => $.field.name)}>
                   <span className="font-mono">{info.connection.name}</span> · id {s.clientId}
                 </Fact>
-                <Fact term="Servers">
+                <Fact term={t(($) => $.connection.servers)}>
                   <span className="font-mono">{info.connection.servers.join(", ")}</span>
                 </Fact>
-                <Fact term="Authentication">{info.connection.auth}</Fact>
-                <Fact term="State">{info.connection.state}</Fact>
-                <Fact term="Messages">
-                  {formatCount(info.connection.inMessages)} in · {formatCount(info.connection.outMessages)} out
+                <Fact term={t(($) => $.connection.authentication)}>{info.connection.auth}</Fact>
+                <Fact term={t(($) => $.consumer.state)}>{info.connection.state}</Fact>
+                <Fact term={t(($) => $.term.messagesTitle)}>
+                  {t(($) => $.server.inOut, { in: formatCount(info.connection.inMessages), out: formatCount(info.connection.outMessages) })}
                 </Fact>
-                <Fact term="Bytes">
-                  {formatSize(info.connection.inBytes)} in · {formatSize(info.connection.outBytes)} out
+                <Fact term={t(($) => $.term.bytesTitle)}>
+                  {t(($) => $.server.inOut, { in: formatSize(info.connection.inBytes), out: formatSize(info.connection.outBytes) })}
                 </Fact>
-                <Fact term="Connects">{formatCount(info.connection.connects)}</Fact>
+                <Fact term={t(($) => $.server.connects)}>{formatCount(info.connection.connects)}</Fact>
               </DescriptionList>
             </section>
-            <section aria-label="JetStream account" className="flex min-w-panel-sm basis-full flex-col gap-stack-sm">
-              <h3 className="text-subtitle-2 text-fg">JetStream account</h3>
+            <section aria-label={t(($) => $.server.account)} className="flex min-w-panel-sm basis-full flex-col gap-stack-sm">
+              <h3 className="text-subtitle-2 text-fg">{t(($) => $.server.account)}</h3>
               {js ? (
                 <>
-                  <Usage label="Storage" used={js.storage} limit={js.limits.maxStorage} format={formatSize} />
-                  <Usage label="Memory" used={js.memory} limit={js.limits.maxMemory} format={formatSize} />
-                  <Usage label="Streams" used={js.streams} limit={js.limits.maxStreams} format={formatCount} />
-                  <Usage label="Consumers" used={js.consumers} limit={js.limits.maxConsumers} format={formatCount} />
+                  <Usage label={t(($) => $.field.storage)} used={js.storage} limit={js.limits.maxStorage} format={formatSize} />
+                  <Usage label={t(($) => $.field.memory)} used={js.memory} limit={js.limits.maxMemory} format={formatSize} />
+                  <Usage label={t(($) => $.term.streamsTitle)} used={js.streams} limit={js.limits.maxStreams} format={formatCount} />
+                  <Usage label={t(($) => $.term.consumersTitle)} used={js.consumers} limit={js.limits.maxConsumers} format={formatCount} />
                   <p className="text-caption-1 text-fg-muted">
-                    API: {formatCount(js.apiTotal)} calls · {formatCount(js.apiErrors)} errors · domain {js.domain ?? "none"}
+                    {t(($) => $.server.api, { calls: formatCount(js.apiTotal), errors: formatCount(js.apiErrors), domain: js.domain ?? t(($) => $.value.none) })}
                   </p>
                 </>
               ) : (
-                <p className="text-body-1 text-fg-muted">{info.jetstreamError ?? "JetStream is not enabled on this server."}</p>
+                <p className="text-body-1 text-fg-muted">{info.jetstreamError ? <span lang="en">{info.jetstreamError}</span> : t(($) => $.server.noJetstream)}</p>
               )}
             </section>
           </div>

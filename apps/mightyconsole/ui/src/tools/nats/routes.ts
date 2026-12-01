@@ -22,51 +22,50 @@ import type { PlaceHref } from "../types";
 import { KV_VIEWS } from "./KvTab";
 import { STREAM_VIEWS } from "./StreamTab";
 import { isBackingStream } from "./tree-data";
-
-const NOT_CONNECTED = "Connect the profile to list them.";
+import { i18n } from "@/i18n/i18n";
 
 /** The stream segment's siblings: the profile's streams (KV and object store backing streams left out). */
 export async function streamSiblings({ profile, client, connId }: SiblingContext): Promise<SiblingList> {
-  if (!connId) throw new Error(NOT_CONNECTED);
+  if (!connId) throw new Error(i18n.t(($) => $.routes.notConnected, { ns: "nats" }));
   const list = await client.nats.js.streams.list({ connId, subject: null });
   return {
-    heading: `Streams of ${profile.name}`,
+    heading: i18n.t(($) => $.routes.streamsOf, { ns: "nats", profile: profile.name }),
     items: list.filter((s) => !isBackingStream(s)).map((s) => ({ label: s.name, params: { stream: s.name } })),
-    all: { label: "All streams…", place: { kind: "nats.streams", params: {} } },
+    all: { label: i18n.t(($) => $.routes.allStreams, { ns: "nats" }), place: { kind: "nats.streams", params: {} } },
   };
 }
 
 /** The consumer segment's siblings: the stream's consumers. */
 export async function consumerSiblings({ params, client, connId }: SiblingContext): Promise<SiblingList> {
-  if (!connId) throw new Error(NOT_CONNECTED);
+  if (!connId) throw new Error(i18n.t(($) => $.routes.notConnected, { ns: "nats" }));
   const stream = params["stream"] ?? "";
   const list = await client.nats.js.consumers.list({ connId, stream });
   return {
-    heading: `Consumers of ${stream}`,
+    heading: i18n.t(($) => $.routes.consumersOf, { ns: "nats", stream }),
     items: list.map((c) => ({ label: c.name, params: { consumer: c.name } })),
-    all: { label: "All consumers…", place: { kind: "nats.stream", params: { stream, view: "consumers" } } },
+    all: { label: i18n.t(($) => $.routes.allConsumers, { ns: "nats" }), place: { kind: "nats.stream", params: { stream, view: "consumers" } } },
   };
 }
 
 /** A KV bucket segment's siblings: the profile's buckets. */
 export async function kvSiblings({ profile, client, connId }: SiblingContext): Promise<SiblingList> {
-  if (!connId) throw new Error(NOT_CONNECTED);
+  if (!connId) throw new Error(i18n.t(($) => $.routes.notConnected, { ns: "nats" }));
   const list = await client.nats.kv.buckets.list({ connId });
   return {
-    heading: `KV buckets of ${profile.name}`,
+    heading: i18n.t(($) => $.routes.kvBucketsOf, { ns: "nats", profile: profile.name }),
     items: list.map((b) => ({ label: b.bucket, params: { bucket: b.bucket } })),
-    all: { label: "All buckets…", place: { kind: "nats.kvs", params: {} } },
+    all: { label: i18n.t(($) => $.routes.allBuckets, { ns: "nats" }), place: { kind: "nats.kvs", params: {} } },
   };
 }
 
 /** An object store segment's siblings: the profile's object stores. */
 export async function objectStoreSiblings({ profile, client, connId }: SiblingContext): Promise<SiblingList> {
-  if (!connId) throw new Error(NOT_CONNECTED);
+  if (!connId) throw new Error(i18n.t(($) => $.routes.notConnected, { ns: "nats" }));
   const list = await client.nats.obj.buckets.list({ connId });
   return {
-    heading: `Object stores of ${profile.name}`,
+    heading: i18n.t(($) => $.routes.objectStoresOf, { ns: "nats", profile: profile.name }),
     items: list.map((b) => ({ label: b.bucket, params: { bucket: b.bucket } })),
-    all: { label: "All object stores…", place: { kind: "nats.objects", params: {} } },
+    all: { label: i18n.t(($) => $.routes.allObjectStores, { ns: "nats" }), place: { kind: "nats.objects", params: {} } },
   };
 }
 
@@ -108,19 +107,28 @@ export const natsHrefs: Record<string, (params: Record<string, unknown>) => Plac
   "nats.schemas": () => ({ path: "schemas" }),
 };
 
-const STREAM_VIEW_LABELS: Record<(typeof STREAM_VIEWS)[number], string> = { info: "Info", messages: "Messages", consumers: "Consumers" };
-const KV_VIEW_LABELS: Record<(typeof KV_VIEWS)[number], string> = { keys: "Keys", watch: "Watch" };
+function streamViewLabel(view: (typeof STREAM_VIEWS)[number]): string {
+  switch (view) {
+    case "info":
+      return i18n.t(($) => $.term.info, { ns: "nats" });
+    case "messages":
+      return i18n.t(($) => $.term.messagesTitle, { ns: "nats" });
+    case "consumers":
+      return i18n.t(($) => $.term.consumersTitle, { ns: "nats" });
+  }
+}
+const kvViewLabel = (view: (typeof KV_VIEWS)[number]) => (view === "keys" ? i18n.t(($) => $.term.keysTitle, { ns: "nats" }) : i18n.t(($) => $.term.watchTitle, { ns: "nats" }));
 
 /** The routes giving those places back. */
 export function natsRoutes(parent: AnyRoute): AnyRoute[] {
   const stream = (p: Record<string, string>) => p["stream"] ?? "";
   const bucket = (p: Record<string, string>) => p["bucket"] ?? "";
   return [
-    placeRoute(parent, "server", "Server", () => ({ kind: "nats.server", params: {} })),
+    placeRoute(parent, "server", () => i18n.t(($) => $.server.title, { ns: "nats" }), () => ({ kind: "nats.server", params: {} })),
     placeRoute(
       parent,
       "subscribe",
-      "Subscribe",
+      () => i18n.t(($) => $.subscribe.title, { ns: "nats" }),
       (_p, search) => {
         const subjects = str(search["subjects"]).split(" ").filter((s) => s !== "");
         const queue = subjects.length > 0 ? str(search["queue"]) : "";
@@ -128,9 +136,9 @@ export function natsRoutes(parent: AnyRoute): AnyRoute[] {
       },
       { validateSearch: stringSearch("subjects", "queue") },
     ),
-    placeRoute(parent, "publish", "Publish", () => ({ kind: "nats.publish", params: {} })),
-    placeRoute(parent, "request", "Request", () => ({ kind: "nats.publish", params: { mode: "request" } })),
-    placeRoute(parent, "streams", "Streams", () => ({ kind: "nats.streams", params: {} }), {
+    placeRoute(parent, "publish", () => i18n.t(($) => $.publish.title, { ns: "nats" }), () => ({ kind: "nats.publish", params: {} })),
+    placeRoute(parent, "request", () => i18n.t(($) => $.publish.request, { ns: "nats" }), () => ({ kind: "nats.publish", params: { mode: "request" } })),
+    placeRoute(parent, "streams", () => i18n.t(($) => $.term.streamsTitle, { ns: "nats" }), () => ({ kind: "nats.streams", params: {} }), {
       children: (streams) => [
         levelRoute(
           streams,
@@ -138,7 +146,7 @@ export function natsRoutes(parent: AnyRoute): AnyRoute[] {
           stream,
           (level) =>
             STREAM_VIEWS.map((view) =>
-              placeRoute(level, view, STREAM_VIEW_LABELS[view], (p) => ({ kind: "nats.stream", params: { stream: stream(p), view } }), {
+              placeRoute(level, view, () => streamViewLabel(view), (p) => ({ kind: "nats.stream", params: { stream: stream(p), view } }), {
                 ...(view === "consumers"
                   ? {
                       children: (consumers: AnyRoute) => [
@@ -146,7 +154,7 @@ export function natsRoutes(parent: AnyRoute): AnyRoute[] {
                           consumers,
                           "$consumer",
                           (p) => p["consumer"] ?? "",
-                          (consumer) => [placeRoute(consumer, "overview", "Overview", (p) => ({ kind: "nats.consumer", params: { stream: stream(p), consumer: p["consumer"] ?? "" } }))],
+                          (consumer) => [placeRoute(consumer, "overview", () => i18n.t(($) => $.routes.overview, { ns: "nats" }), (p) => ({ kind: "nats.consumer", params: { stream: stream(p), consumer: p["consumer"] ?? "" } }))],
                           consumerSiblings,
                         ),
                       ],
@@ -158,15 +166,15 @@ export function natsRoutes(parent: AnyRoute): AnyRoute[] {
         ),
       ],
     }),
-    placeRoute(parent, "kv", "Key-Value", () => ({ kind: "nats.kvs", params: {} }), {
+    placeRoute(parent, "kv", () => i18n.t(($) => $.term.keyValue, { ns: "nats" }), () => ({ kind: "nats.kvs", params: {} }), {
       children: (kv) => [
-        levelRoute(kv, "$bucket", bucket, (level) => KV_VIEWS.map((view) => placeRoute(level, view, KV_VIEW_LABELS[view], (p) => ({ kind: "nats.kv", params: { bucket: bucket(p), view } }))), kvSiblings),
+        levelRoute(kv, "$bucket", bucket, (level) => KV_VIEWS.map((view) => placeRoute(level, view, () => kvViewLabel(view), (p) => ({ kind: "nats.kv", params: { bucket: bucket(p), view } }))), kvSiblings),
       ],
     }),
-    placeRoute(parent, "objects", "Object Store", () => ({ kind: "nats.objects", params: {} }), {
-      children: (objects) => [levelRoute(objects, "$bucket", bucket, (level) => [placeRoute(level, "objects", "Objects", (p) => ({ kind: "nats.object", params: { bucket: bucket(p) } }))], objectStoreSiblings)],
+    placeRoute(parent, "objects", () => i18n.t(($) => $.term.objectStore, { ns: "nats" }), () => ({ kind: "nats.objects", params: {} }), {
+      children: (objects) => [levelRoute(objects, "$bucket", bucket, (level) => [placeRoute(level, "objects", () => i18n.t(($) => $.term.objectsTitle, { ns: "nats" }), (p) => ({ kind: "nats.object", params: { bucket: bucket(p) } }))], objectStoreSiblings)],
     }),
-    placeRoute(parent, "services", "Services", () => ({ kind: "nats.services", params: {} })),
-    placeRoute(parent, "schemas", "Schemas", () => ({ kind: "nats.schemas", params: {} })),
+    placeRoute(parent, "services", () => i18n.t(($) => $.term.servicesTitle, { ns: "nats" }), () => ({ kind: "nats.services", params: {} })),
+    placeRoute(parent, "schemas", () => i18n.t(($) => $.term.schemas, { ns: "nats" }), () => ({ kind: "nats.schemas", params: {} })),
   ];
 }

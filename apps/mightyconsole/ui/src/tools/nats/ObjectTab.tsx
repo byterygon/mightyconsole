@@ -20,7 +20,6 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { MightyClient } from "@/app/client";
-import { formatCount } from "@/app/messages";
 import { CopyButton, NoticeContext, Page, PageBar, PageHeader, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
@@ -29,7 +28,9 @@ import { ArrowClockwise, ArrowDownload, ArrowUpload, Delete, Dismiss, MoreHorizo
 import type { ProfileRecord } from "@/profiles/record";
 import type { DescribedError, TabProps } from "../types";
 import { ConfirmDialog, useAction } from "./JetStreamDialogs";
-import { formatAgo, formatDuration, formatSize, formatUs } from "./format";
+import { formatAgo, formatCount, formatDuration, formatSize, formatUs } from "./format";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { MAX_OBJECT_BYTES, downloadObject, fileNameOf, saveBlob, uploadObject, type UploadProgress } from "./objects-io";
 import { Fact } from "./parts";
 import { reloadStreams } from "./tree-data";
@@ -38,7 +39,7 @@ import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 export function objectTitle(params: Record<string, unknown>): string {
-  return text(params["bucket"]) || "Object Store";
+  return text(params["bucket"]) || i18n.t(($) => $.term.objectStore, { ns: "nats" });
 }
 
 /** "SHA-256=ab12…ef90": enough of a digest to tell two apart. */
@@ -51,13 +52,14 @@ export function shortDigest(digest: string | undefined): string {
 
 /** Why an object name cannot be used, or null. */
 export function validateObjectName(name: string): string | null {
-  if (name.trim() === "") return "A name is required.";
-  if (name.trim() !== name) return "No spaces at the start or end.";
-  if ([...name].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) return "No control characters.";
+  if (name.trim() === "") return i18n.t(($) => $.invalid.objectNameRequired, { ns: "nats" });
+  if (name.trim() !== name) return i18n.t(($) => $.invalid.edgeSpaces, { ns: "nats" });
+  if ([...name].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) return i18n.t(($) => $.invalid.controlCharacters, { ns: "nats" });
   return null;
 }
 
 function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, existing, onUploaded }: { open: boolean; onOpenChange(open: boolean): void; bucket: string; profile: ProfileRecord; connId: string; client: MightyClient; existing: ReadonlySet<string>; onUploaded(info: api.NatsObjectInfo): void }) {
+  const { t } = useTranslation("nats");
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
@@ -79,7 +81,7 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
   }, [open]);
   const busy = progress !== null;
   const nameProblem = validateObjectName(name);
-  const fileProblem = file === null ? "Choose a file or drop one here." : file.size > MAX_OBJECT_BYTES ? "The file is over 1 GiB, the largest upload." : null;
+  const fileProblem = file === null ? t(($) => $.upload.chooseFile) : file.size > MAX_OBJECT_BYTES ? t(($) => $.upload.tooLarge) : null;
   const close = (o: boolean) => {
     if (!o) abort.current?.abort();
     onOpenChange(o);
@@ -98,7 +100,7 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
       onOpenChange(false);
     } catch (e) {
       if (controller.signal.aborted) {
-        setError({ title: "Upload cancelled: nothing was kept.", field: null });
+        setError({ title: t(($) => $.upload.cancelled), field: null });
       } else {
         const d = describeError(e);
         setError({ title: d.title, field: d.field ?? null });
@@ -113,13 +115,13 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
     <Sheet open={open} onOpenChange={close} size="md">
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>Upload to {bucket}</SheetTitle>
-          <SheetDescription>{profile.name} · in parts of 4 MiB, up to 1 GiB</SheetDescription>
+          <SheetTitle>{t(($) => $.upload.title, { bucket })}</SheetTitle>
+          <SheetDescription>{t(($) => $.upload.subtitle, { profile: profile.name })}</SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
             id="upload-form"
-            aria-label="Upload an object"
+            aria-label={t(($) => $.upload.formLabel)}
             className="flex flex-col gap-stack-md"
             onSubmit={(e) => {
               e.preventDefault();
@@ -127,7 +129,7 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
             }}
           >
             <Field invalid={tried && fileProblem !== null}>
-              <FieldLabel>File</FieldLabel>
+              <FieldLabel>{t(($) => $.field.file)}</FieldLabel>
               <FileInput
                 variant="dropzone"
                 disabled={busy}
@@ -141,7 +143,7 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
               {tried && fileProblem ? <FieldError match>{fileProblem}</FieldError> : null}
             </Field>
             <Field invalid={showName !== null}>
-              <FieldLabel>Object name</FieldLabel>
+              <FieldLabel>{t(($) => $.upload.objectName)}</FieldLabel>
               <Input
                 value={name}
                 onValueChange={(v) => {
@@ -154,19 +156,19 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
                 autoComplete="off"
                 spellCheck={false}
               />
-              {existing.has(name) ? <FieldDescription>An object by this name exists: the upload replaces it.</FieldDescription> : null}
+              {existing.has(name) ? <FieldDescription>{t(($) => $.upload.replaces)}</FieldDescription> : null}
               {showName ? <FieldError match>{showName}</FieldError> : null}
             </Field>
             <Field>
-              <FieldLabel>Description</FieldLabel>
+              <FieldLabel>{t(($) => $.field.description)}</FieldLabel>
               <Input value={description} onValueChange={setDescription} disabled={busy} autoComplete="off" />
             </Field>
           </form>
           {progress ? (
             <div className="mt-stack-md flex flex-col gap-stack-xs">
-              <Progress label={`Part ${Math.min(progress.part + 1, progress.parts)} of ${progress.parts}`} value={progress.total === 0 ? null : (progress.sent / progress.total) * 100} showValue />
+              <Progress label={t(($) => $.upload.part, { part: Math.min(progress.part + 1, progress.parts), parts: progress.parts })} value={progress.total === 0 ? null : (progress.sent / progress.total) * 100} showValue />
               <p className="text-caption-1 tabular-nums text-fg-muted">
-                {formatSize(progress.sent)} of {formatSize(progress.total)} stored
+                {t(($) => $.upload.stored, { sent: formatSize(progress.sent), total: formatSize(progress.total) })}
               </p>
             </div>
           ) : null}
@@ -179,13 +181,13 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
         <SheetFooter>
           {busy ? (
             <Button appearance="secondary" onClick={() => abort.current?.abort()}>
-              <Icon icon={Dismiss} /> Cancel upload
+              <Icon icon={Dismiss} /> {t(($) => $.upload.cancel)}
             </Button>
           ) : (
-            <Button appearance="secondary" onClick={() => close(false)}>Cancel</Button>
+            <Button appearance="secondary" onClick={() => close(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           )}
           <Button appearance="primary" type="submit" form="upload-form" loading={busy}>
-            <Icon icon={ArrowUpload} /> Upload
+            <Icon icon={ArrowUpload} /> {t(($) => $.upload.action)}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -194,7 +196,8 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
 }
 
 function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }: { bucket: string; object: api.NatsObjectInfo; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; onDeleted(): void }) {
-  const deleteObjectGate = useGateFor("nats.obj.delete", "Deleting an object", profile);
+  const { t } = useTranslation("nats");
+  const deleteObjectGate = useGateFor("nats.obj.delete", t(($) => $.refusal.deleteObject), profile);
   const notify = useContext(NoticeContext);
   const [deleting, setDeleting] = useState(false);
   const [received, setReceived] = useState<number | null>(null);
@@ -210,7 +213,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
     try {
       const { blob, summary } = await downloadObject(client, { connId, bucket, name: object.name }, setReceived, controller.signal);
       saveBlob(blob, fileNameOf(object.name));
-      notify({ title: `Downloaded ${object.name}`, description: formatSize(summary.size), type: "success" });
+      notify({ title: t(($) => $.object.downloaded, { name: object.name }), description: formatSize(summary.size), type: "success" });
     } catch (e) {
       if (!controller.signal.aborted) setDownloadError(note(e));
     } finally {
@@ -220,51 +223,51 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
   };
   const link = object.link;
   return (
-    <aside aria-label={`Object ${object.name}`} className="flex w-panel-md shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">
+    <aside aria-label={t(($) => $.object.pane, { name: object.name })} className="flex w-panel-md shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">
       <div className="flex items-center gap-inline-sm">
         <h3 className="min-w-0 truncate font-mono text-body-1-strong text-fg">{object.name}</h3>
-        <CopyButton value={object.name} what="object name" />
+        <CopyButton value={object.name} what={t(($) => $.copy.objectName)} />
       </div>
       <p className="text-caption-1 text-fg-muted">
-        {formatSize(object.size)} · {formatCount(object.chunks)} {object.chunks === 1 ? "chunk" : "chunks"} · modified {formatAgo(object.modifiedUs)}
+        {t(($) => $.object.summary, { size: formatSize(object.size), chunks: t(($) => $.count.chunks, { count: object.chunks }), ago: formatAgo(object.modifiedUs) })}
       </p>
       <div className="flex flex-wrap gap-inline-sm">
         {received === null ? (
           <Button size="small" appearance="primary" onClick={() => void download()} disabled={link !== undefined && link.name === undefined}>
-            <Icon icon={ArrowDownload} /> Download
+            <Icon icon={ArrowDownload} /> {t(($) => $.object.download)}
           </Button>
         ) : (
           <Button appearance="secondary" size="small" onClick={() => abort.current?.abort()}>
-            <Icon icon={Dismiss} /> Cancel download
+            <Icon icon={Dismiss} /> {t(($) => $.object.cancelDownload)}
           </Button>
         )}
         <Gated refusal={deleteObjectGate}>
           <Button size="small" appearance="subtle" onClick={() => setDeleting(true)} disabled={received !== null}>
-            <Icon icon={Delete} /> Delete…
+            <Icon icon={Delete} /> {t(($) => $.action.delete)}
           </Button>
         </Gated>
       </div>
-      {received !== null ? <Progress label="Downloading" value={object.size > 0 ? (received / object.size) * 100 : null} showValue /> : null}
+      {received !== null ? <Progress label={t(($) => $.object.downloading)} value={object.size > 0 ? (received / object.size) * 100 : null} showValue /> : null}
       {downloadError ? <ErrorState error={downloadError} onRetry={() => void download()} /> : null}
-      <DescriptionList aria-label="Info">
-        <Fact term="Size">{`${formatSize(object.size)} (${formatCount(object.size)} bytes)`}</Fact>
-        <Fact term="Chunks">{`${formatCount(object.chunks)}${object.chunkSize ? ` of up to ${formatSize(object.chunkSize)}` : ""}`}</Fact>
-        <Fact term="Modified">{formatUs(object.modifiedUs)}</Fact>
-        {object.description ? <Fact term="Description">{object.description}</Fact> : null}
-        <Fact term="Digest">
-          <span className="break-all font-mono">{object.digest ?? "none"}</span>
+      <DescriptionList aria-label={t(($) => $.term.info)}>
+        <Fact term={t(($) => $.field.size)}>{t(($) => $.object.sizeBytes, { size: formatSize(object.size), bytes: formatCount(object.size) })}</Fact>
+        <Fact term={t(($) => $.term.chunksTitle)}>{object.chunkSize ? t(($) => $.object.chunksOfUpTo, { n: formatCount(object.chunks), size: formatSize(object.chunkSize) }) : formatCount(object.chunks)}</Fact>
+        <Fact term={t(($) => $.field.modified)}>{formatUs(object.modifiedUs)}</Fact>
+        {object.description ? <Fact term={t(($) => $.field.description)}>{object.description}</Fact> : null}
+        <Fact term={t(($) => $.term.digest)}>
+          <span className="break-all font-mono">{object.digest ?? t(($) => $.value.none)}</span>
         </Fact>
         <Fact term="NUID">
           <span className="font-mono">{object.nuid}</span>
         </Fact>
-        {link ? <Fact term="Link">{link.name ? `${link.bucket} / ${link.name}` : `the whole bucket ${link.bucket}`}</Fact> : null}
+        {link ? <Fact term={t(($) => $.object.linkTitle)}>{link.name ? `${link.bucket} / ${link.name}` : t(($) => $.object.wholeBucket, { bucket: link.bucket })}</Fact> : null}
       </DescriptionList>
-      <section aria-label="Headers" className="flex flex-col gap-stack-xs">
-        <h4 className="text-body-1-strong text-fg">Headers</h4>
+      <section aria-label={t(($) => $.field.headers)} className="flex flex-col gap-stack-xs">
+        <h4 className="text-body-1-strong text-fg">{t(($) => $.field.headers)}</h4>
         {object.headers.length === 0 ? (
-          <p className="text-body-1 text-fg-muted">No headers.</p>
+          <p className="text-body-1 text-fg-muted">{t(($) => $.object.noHeaders)}</p>
         ) : (
-          <Table aria-label="Object headers" size="small">
+          <Table aria-label={t(($) => $.object.headersTable)} size="small">
             <TableBody>
               {object.headers.map((h, i) => (
                 <TableRow key={`${h.name}:${i}`}>
@@ -277,9 +280,9 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
         )}
       </section>
       {Object.keys(object.metadata).length > 0 ? (
-        <section aria-label="Metadata" className="flex flex-col gap-stack-xs">
-          <h4 className="text-body-1-strong text-fg">Metadata</h4>
-          <Table aria-label="Object metadata" size="small">
+        <section aria-label={t(($) => $.field.metadata)} className="flex flex-col gap-stack-xs">
+          <h4 className="text-body-1-strong text-fg">{t(($) => $.field.metadata)}</h4>
+          <Table aria-label={t(($) => $.object.metadataTable)} size="small">
             <TableBody>
               {Object.entries(object.metadata).map(([k, v]) => (
                 <TableRow key={k}>
@@ -297,9 +300,9 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
           setDeleting(o);
           action.clear();
         }}
-        title={`Delete ${object.name} from ${bucket} on ${profile.name}?`}
-        description={`Its ${formatSize(object.size)} in ${formatCount(object.chunks)} ${object.chunks === 1 ? "chunk" : "chunks"} are purged. This cannot be undone.`}
-        confirm="Delete object"
+        title={t(($) => $.kv.deleteTitle, { name: object.name, bucket, profile: profile.name })}
+        description={t(($) => $.object.deleteDescription, { size: formatSize(object.size), chunks: t(($) => $.count.chunks, { count: object.chunks }) })}
+        confirm={t(($) => $.object.deleteConfirm)}
         disabled={false}
         busy={action.busy}
         error={action.error}
@@ -307,7 +310,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
           void action.run(
             async () => {
               await client.nats.obj.delete({ connId, bucket, name: object.name });
-              notify({ title: `Deleted ${object.name}`, type: "success" });
+              notify({ title: t(($) => $.toast.deleted, { name: object.name }), type: "success" });
             },
             () => {
               setDeleting(false);
@@ -321,7 +324,8 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
 }
 
 export function ObjectTab({ tab, profile, connId, client, useTabActions, note, openTab }: TabProps) {
-  const deleteBucketGate = useGateFor("nats.obj.buckets.delete", "Deleting a bucket", profile);
+  const { t } = useTranslation("nats");
+  const deleteBucketGate = useGateFor("nats.obj.buckets.delete", t(($) => $.refusal.deleteBucket), profile);
   const bucket = text(tab.params["bucket"]);
   const notify = useContext(NoticeContext);
   const [info, setInfo] = useState<api.NatsObjBucketInfo | null>(null);
@@ -364,7 +368,7 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const total = (list?.objects ?? []).reduce((n, o) => n + o.size, 0);
   const subtitle = info
-    ? [profile.name, list ? `${formatCount(list.objects.length)} ${list.objects.length === 1 ? "object" : "objects"} (${formatSize(total)})` : null, info.ttlMs !== undefined ? `TTL ${formatDuration(info.ttlMs)}` : "no TTL", `${info.storage}, ${info.replicas} ${info.replicas === 1 ? "replica" : "replicas"}`, `${formatSize(info.bytes)} stored`].filter(Boolean).join(" · ")
+    ? [profile.name, list ? t(($) => $.object.count, { objects: t(($) => $.count.objects, { count: list.objects.length }), size: formatSize(total) }) : null, info.ttlMs !== undefined ? t(($) => $.value.ttl, { ttl: formatDuration(info.ttlMs) }) : t(($) => $.value.noTtl), t(($) => $.value.storageReplicas, { storage: info.storage, replicas: t(($) => $.count.replicas, { count: info.replicas }) }), t(($) => $.object.bytesStored, { size: formatSize(info.bytes) })].filter(Boolean).join(" · ")
     : profile.name;
   const current = list?.objects.find((o) => o.name === selected) ?? null;
   return (
@@ -373,13 +377,13 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
         title={bucket}
         adornment={
           <>
-            <CopyButton value={bucket} what="bucket name" />
+            <CopyButton value={bucket} what={t(($) => $.copy.bucketName)} />
             <Badge appearance="tint" variant="neutral">
-              Object Store
+              {t(($) => $.term.objectStore)}
             </Badge>
             {info?.sealed ? (
               <Badge appearance="tint" variant="warning">
-                sealed
+                {t(($) => $.value.sealed)}
               </Badge>
             ) : null}
           </>
@@ -388,13 +392,13 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
         actions={
           <>
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
-              <Icon icon={ArrowClockwise} /> Refresh
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
             <Button appearance="primary" onClick={() => setUploading(true)} disabled={!info || info.sealed}>
-              <Icon icon={ArrowUpload} /> Upload
+              <Icon icon={ArrowUpload} /> {t(($) => $.upload.action)}
             </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label="More: Delete bucket" disabled={!info} />}>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.moreDeleteBucket)} disabled={!info} />}>
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -405,7 +409,7 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
                     setDeleting(true);
                   }}
                 >
-                  <Icon icon={Delete} /> Delete bucket…
+                  <Icon icon={Delete} /> {t(($) => $.action.deleteBucket)}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -420,26 +424,26 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
       {info && info.description ? <p className="px-inset-lg text-body-1 text-fg-muted">{info.description}</p> : null}
       {info ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <PageBar aria-label="Objects filter">
-            <SearchInput aria-label="Filter objects" value={filter} onValueChange={setFilter} placeholder="Filter by name" className="max-w-panel-md flex-1 font-mono" />
+          <PageBar aria-label={t(($) => $.object.filterBar)}>
+            <SearchInput aria-label={t(($) => $.object.filter)} value={filter} onValueChange={setFilter} placeholder={t(($) => $.object.filterPlaceholder)} className="max-w-panel-md flex-1 font-mono" />
           </PageBar>
-          {list?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">The first {formatCount(list.objects.length)} objects are shown.</p> : null}
+          {list?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.object.truncated, { n: formatCount(list.objects.length) })}</p> : null}
           <div className="mt-stack-sm flex min-h-0 flex-1 border-t border-border-subtle">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-              {list === null && !error ? <LoadingRows label="Loading the objects" /> : null}
+              {list === null && !error ? <LoadingRows label={t(($) => $.object.loading)} /> : null}
               {list !== null && objects.length === 0 ? (
-                <EmptyLine action={filter.trim() ? undefined : <Button appearance="secondary" onClick={() => setUploading(true)}>Upload</Button>}>{filter.trim() ? `No object name has ${filter.trim()}.` : "No objects in this bucket."}</EmptyLine>
+                <EmptyLine action={filter.trim() ? undefined : <Button appearance="secondary" onClick={() => setUploading(true)}>{t(($) => $.upload.action)}</Button>}>{filter.trim() ? t(($) => $.object.noMatch, { filter: filter.trim() }) : t(($) => $.object.none)}</EmptyLine>
               ) : null}
               {objects.length > 0 ? (
-                <Table aria-label="Objects" size="small" className={gutterTable}>
+                <Table aria-label={t(($) => $.term.objectsTitle)} size="small" className={gutterTable}>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead align="end">Size</TableHead>
-                      <TableHead align="end">Chunks</TableHead>
-                      <TableHead>Modified</TableHead>
-                      <TableHead>Digest</TableHead>
-                      <TableHead>Description</TableHead>
+                      <TableHead>{t(($) => $.field.name)}</TableHead>
+                      <TableHead align="end">{t(($) => $.field.size)}</TableHead>
+                      <TableHead align="end">{t(($) => $.term.chunksTitle)}</TableHead>
+                      <TableHead>{t(($) => $.field.modified)}</TableHead>
+                      <TableHead>{t(($) => $.term.digest)}</TableHead>
+                      <TableHead>{t(($) => $.field.description)}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -451,7 +455,7 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
                           </button>
                           {o.link ? (
                             <Badge appearance="tint" variant="info" className="ms-inline-xs">
-                              link
+                              {t(($) => $.object.link)}
                             </Badge>
                           ) : null}
                         </TableCell>
@@ -497,7 +501,7 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
         client={client}
         existing={names}
         onUploaded={(o) => {
-          notify({ title: `Uploaded ${o.name}`, description: `${formatSize(o.size)} in ${formatCount(o.chunks)} ${o.chunks === 1 ? "chunk" : "chunks"}`, type: "success" });
+          notify({ title: t(($) => $.upload.done, { name: o.name }), description: t(($) => $.upload.doneDescription, { size: formatSize(o.size), chunks: t(($) => $.count.chunks, { count: o.chunks }) }), type: "success" });
           setSelected(o.name);
           void load();
         }}
@@ -508,9 +512,9 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
           setDeleting(o);
           action.clear();
         }}
-        title={`Delete object store ${bucket} on ${profile.name}?`}
-        description={`Every object of ${bucket} is deleted from every replica. This cannot be undone.`}
-        confirm="Delete bucket"
+        title={t(($) => $.object.deleteStoreTitle, { bucket, profile: profile.name })}
+        description={t(($) => $.object.deleteStoreDescription, { bucket })}
+        confirm={t(($) => $.action.deleteBucketConfirm)}
         disabled={typed !== bucket}
         busy={action.busy}
         error={action.error}
@@ -518,21 +522,21 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
           void action.run(
             async () => {
               await client.nats.obj.buckets.delete({ connId, bucket });
-              notify({ title: `Deleted object store ${bucket}`, type: "success" });
+              notify({ title: t(($) => $.object.deletedStore, { bucket }), type: "success" });
             },
             () => {
               setDeleting(false);
               setInfo(null);
               setList(null);
-              setError({ title: `${bucket} was deleted.`, kind: "NotFound" });
+              setError({ title: t(($) => $.toast.wasDeleted, { name: bucket }), kind: "NotFound" });
               void reloadStreams(connId, client);
-              openTab({ kind: "nats.objects", params: {}, title: "Object Store" });
+              openTab({ kind: "nats.objects", params: {}, title: t(($) => $.term.objectStore) });
             },
           )
         }
       >
         <Field>
-          <FieldLabel>Type {bucket} to confirm</FieldLabel>
+          <FieldLabel>{t(($) => $.toast.typeToConfirm, { name: bucket })}</FieldLabel>
           <Input value={typed} onValueChange={setTyped} className="font-mono" autoComplete="off" spellCheck={false} placeholder={bucket} />
         </Field>
       </ConfirmDialog>

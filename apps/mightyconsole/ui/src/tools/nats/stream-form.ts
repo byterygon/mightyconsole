@@ -5,6 +5,7 @@
 import { formatDurationText, parseDuration } from "@/app/duration";
 import type { NatsCompression, NatsDiscard, NatsRetention, NatsStorage, NatsStreamConfig } from "@/gen/api";
 import { validatePattern } from "./profile";
+import { i18n } from "@/i18n/i18n";
 
 export interface StreamDraft {
   name: string;
@@ -119,27 +120,27 @@ const NAME = /^[^\s.*>/\\]+$/;
 /** What the form says is wrong, by field; empty when it can be sent. */
 export function streamErrors(d: StreamDraft): Partial<Record<StreamField, string>> {
   const out: Partial<Record<StreamField, string>> = {};
-  if (d.name.trim() === "") out.name = "A stream name is required.";
-  else if (!NAME.test(d.name.trim())) out.name = "No spaces and none of . * > / \\";
-  if (d.subjects.length === 0) out.subjects = "Name at least one subject.";
+  if (d.name.trim() === "") out.name = i18n.t(($) => $.invalid.streamNameRequired, { ns: "nats" });
+  else if (!NAME.test(d.name.trim())) out.name = i18n.t(($) => $.invalid.nameCharacters, { ns: "nats" });
+  if (d.subjects.length === 0) out.subjects = i18n.t(($) => $.invalid.oneSubject, { ns: "nats" });
   else {
     const bad = d.subjects.map((s) => [s, validatePattern(s)] as const).find(([, p]) => p);
     if (bad) out.subjects = `${bad[0]}: ${bad[1]}`;
   }
   for (const f of ["maxMessages", "maxMessagesPerSubject", "maxConsumers"] as const) {
     const n = parseCount(d[f]);
-    if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = "A whole number above 0, or empty for no limit.";
+    if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.countOrNoLimit, { ns: "nats" });
   }
   for (const f of ["maxBytes", "maxMessageSize"] as const) {
     const n = parseSize(d[f]);
-    if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = "A size such as 512 MiB or 1 GiB, or empty for no limit.";
+    if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.sizeOrNoLimit, { ns: "nats" });
   }
   for (const f of ["maxAge", "duplicateWindow"] as const) {
     const ms = parseDuration(d[f]);
-    if (ms === "invalid" || ms === 0) out[f] = "A duration such as 90s, 30m or 24h, or empty.";
+    if (ms === "invalid" || ms === 0) out[f] = i18n.t(($) => $.invalid.durationOrEmpty, { ns: "nats" });
   }
   const replicas = parseCount(d.replicas);
-  if (replicas === null || Number.isNaN(replicas) || replicas < 1 || replicas > 5) out.replicas = "1 to 5.";
+  if (replicas === null || Number.isNaN(replicas) || replicas < 1 || replicas > 5) out.replicas = i18n.t(($) => $.invalid.replicas, { ns: "nats" });
   return out;
 }
 
@@ -191,7 +192,7 @@ export function draftField(server: string | undefined): StreamField | null {
 
 /** Why a stream cannot be edited or purged here, or null (spec §6.3: sealed and mirror streams). */
 export function readOnlyReason(c: NatsStreamConfig): { edit: string | null; purge: string | null } {
-  if (c.sealed) return { edit: "The stream is sealed: nothing about it can change.", purge: "The stream is sealed: its messages cannot be removed." };
-  if (c.mirror) return { edit: `A mirror of ${c.mirror.name}: its settings follow the origin (editing mirrors comes later).`, purge: `A mirror of ${c.mirror.name}: purge the origin instead.` };
-  return { edit: null, purge: c.denyPurge ? "The stream denies purge." : null };
+  if (c.sealed) return { edit: i18n.t(($) => $.readOnly.sealedEdit, { ns: "nats" }), purge: i18n.t(($) => $.readOnly.sealedPurge, { ns: "nats" }) };
+  if (c.mirror) return { edit: i18n.t(($) => $.readOnly.mirrorEdit, { ns: "nats", name: c.mirror.name }), purge: i18n.t(($) => $.readOnly.mirrorPurge, { ns: "nats", name: c.mirror.name }) };
+  return { edit: null, purge: c.denyPurge ? i18n.t(($) => $.readOnly.denyPurge, { ns: "nats" }) : null };
 }

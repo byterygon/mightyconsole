@@ -2,6 +2,7 @@
 // input of `nats.connect`. Pure, so the form and the tests share it.
 import { hasSecret, type ProfileRecord } from "@/profiles/record";
 import type { FieldErrors, ProfileSchema } from "../types";
+import { i18n } from "@/i18n/i18n";
 
 export const DEFAULT_SERVER = "nats://127.0.0.1:4222";
 export const DEFAULT_CONNECTION_NAME = "mightyconsole";
@@ -11,13 +12,22 @@ export const MAX_REQUEST_TIMEOUT_MS = 300_000;
 /** How a NATS profile signs in (the server's connect profile takes the same names). */
 export type NatsAuth = "none" | "userPassword" | "token" | "nkey" | "creds";
 
-export const AUTH_LABELS: Record<NatsAuth, string> = {
-  none: "None",
-  userPassword: "User and password",
-  token: "Token",
-  nkey: "NKey seed",
-  creds: "Credentials file (.creds)",
-};
+export const AUTHS: readonly NatsAuth[] = ["none", "userPassword", "token", "nkey", "creds"];
+
+export function authLabel(auth: NatsAuth): string {
+  switch (auth) {
+    case "none":
+      return i18n.t(($) => $.auth.none, { ns: "nats" });
+    case "userPassword":
+      return i18n.t(($) => $.auth.userPassword, { ns: "nats" });
+    case "token":
+      return i18n.t(($) => $.term.token, { ns: "nats" });
+    case "nkey":
+      return i18n.t(($) => $.term.nkeySeed, { ns: "nats" });
+    case "creds":
+      return i18n.t(($) => $.auth.creds, { ns: "nats" });
+  }
+}
 
 /** The profile's TLS fields (spec §4.2; the client key is a secret). */
 export interface TlsFields {
@@ -49,7 +59,7 @@ export function serversOf(fields: Record<string, unknown>): string[] {
 
 export function authOf(fields: Record<string, unknown>): NatsAuth {
   const auth = fields["auth"];
-  return typeof auth === "string" && auth in AUTH_LABELS ? (auth as NatsAuth) : "none";
+  return AUTHS.includes(auth as NatsAuth) ? (auth as NatsAuth) : "none";
 }
 
 /** Bookmarked subjects and patterns (`extras.subjects`), shown in the tree. */
@@ -67,20 +77,20 @@ export function requestTimeoutOf(record: ProfileRecord): number {
 export function validateServer(server: string): string | null {
   const s = server.trim();
   const match = /^(?:(nats|tls):\/\/)?(?:[^@/\s]+@)?(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\d{1,5}))?$/.exec(s);
-  if (!match) return `${s}: use nats://host:port or tls://host:port.`;
+  if (!match) return i18n.t(($) => $.invalid.serverUrl, { ns: "nats", server: s });
   const port = match[4];
-  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return `${s}: the port is 1 to 65535.`;
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return i18n.t(($) => $.invalid.serverPort, { ns: "nats", server: s });
   return null;
 }
 
 /** A subject to subscribe to: tokens split by dots, `*` and `>` allowed, `>` last. */
 export function validatePattern(subject: string): string | null {
   const s = subject.trim();
-  if (s === "") return "A subject is required.";
-  if (/\s/.test(s)) return "A subject has no spaces.";
+  if (s === "") return i18n.t(($) => $.invalid.subjectRequired, { ns: "nats" });
+  if (/\s/.test(s)) return i18n.t(($) => $.invalid.subjectSpaces, { ns: "nats" });
   const tokens = s.split(".");
-  if (tokens.some((t) => t === "")) return "A subject has no empty tokens (..).";
-  if (tokens.slice(0, -1).includes(">")) return "> comes last.";
+  if (tokens.some((t) => t === "")) return i18n.t(($) => $.invalid.subjectEmptyToken, { ns: "nats" });
+  if (tokens.slice(0, -1).includes(">")) return i18n.t(($) => $.invalid.subjectTailWildcard, { ns: "nats" });
   return null;
 }
 
@@ -88,7 +98,7 @@ export function validatePattern(subject: string): string | null {
 export function validateSubject(subject: string): string | null {
   const problem = validatePattern(subject);
   if (problem) return problem;
-  if (subject.trim().split(".").some((t) => t === "*" || t === ">")) return "Wildcards (* and >) only subscribe; publish to a whole subject.";
+  if (subject.trim().split(".").some((t) => t === "*" || t === ">")) return i18n.t(($) => $.invalid.subjectWildcard, { ns: "nats" });
   return null;
 }
 
@@ -106,23 +116,23 @@ export const profile: ProfileSchema = {
     const problems = serversOf(rec.fields).map(validateServer).filter((p): p is string => p !== null);
     if (problems.length > 0) errors["servers"] = problems[0]!;
     const auth = authOf(rec.fields);
-    if (auth === "userPassword" && text(rec.fields["user"]).trim() === "") errors["user"] = "A user name is required.";
+    if (auth === "userPassword" && text(rec.fields["user"]).trim() === "") errors["user"] = i18n.t(($) => $.invalid.userRequired, { ns: "nats" });
     const secret = SECRET_OF[auth];
-    if (secret && auth !== "userPassword" && !hasSecret(rec, secret)) errors[secret] = "Required for this authentication.";
+    if (secret && auth !== "userPassword" && !hasSecret(rec, secret)) errors[secret] = i18n.t(($) => $.invalid.secretRequired, { ns: "nats" });
     if (auth === "nkey") {
       const seed = text(rec.secrets["nkeySeed"]).trim();
-      if (seed !== "" && !(seed.startsWith("SU") && seed.length === 58)) errors["nkeySeed"] = "A user nkey seed starts with SU and is 58 characters long.";
+      if (seed !== "" && !(seed.startsWith("SU") && seed.length === 58)) errors["nkeySeed"] = i18n.t(($) => $.invalid.nkeySeed, { ns: "nats" });
     }
     if (auth === "creds") {
       const creds = text(rec.secrets["creds"]);
-      if (creds.trim() !== "" && !creds.includes("BEGIN NATS USER JWT")) errors["creds"] = "Paste the whole .creds file: the user JWT and its seed.";
+      if (creds.trim() !== "" && !creds.includes("BEGIN NATS USER JWT")) errors["creds"] = i18n.t(($) => $.invalid.creds, { ns: "nats" });
     }
     const timeout = rec.fields["requestTimeoutMs"];
-    if (timeout !== undefined && (typeof timeout !== "number" || !Number.isInteger(timeout) || timeout < 1 || timeout > MAX_REQUEST_TIMEOUT_MS)) errors["requestTimeoutMs"] = `A whole number of milliseconds, 1 to ${MAX_REQUEST_TIMEOUT_MS}.`;
+    if (timeout !== undefined && (typeof timeout !== "number" || !Number.isInteger(timeout) || timeout < 1 || timeout > MAX_REQUEST_TIMEOUT_MS)) errors["requestTimeoutMs"] = i18n.t(($) => $.invalid.milliseconds, { ns: "nats", max: String(MAX_REQUEST_TIMEOUT_MS) });
     const prefix = text(rec.fields["inboxPrefix"]).trim();
-    if (/[*> ]/.test(prefix)) errors["inboxPrefix"] = "A subject without wildcards or spaces.";
+    if (/[*> ]/.test(prefix)) errors["inboxPrefix"] = i18n.t(($) => $.invalid.inboxPrefix, { ns: "nats" });
     const tls = tlsOf(rec.fields);
-    if (tls.enabled && (tls.clientCertPem !== undefined) !== hasSecret(rec, "clientKeyPem")) errors["tls"] = tls.clientCertPem === undefined ? "A client key needs its certificate." : "A client certificate needs its private key.";
+    if (tls.enabled && (tls.clientCertPem !== undefined) !== hasSecret(rec, "clientKeyPem")) errors["tls"] = tls.clientCertPem === undefined ? i18n.t(($) => $.invalid.keyNeedsCert, { ns: "nats" }) : i18n.t(($) => $.invalid.certNeedsKey, { ns: "nats" });
     return errors;
   },
   migrations: {},

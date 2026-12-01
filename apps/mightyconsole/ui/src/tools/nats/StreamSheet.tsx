@@ -23,6 +23,7 @@ import { Code, LockClosed, Save } from "@/lib/icons";
 import { SubjectsInput } from "./SubjectsInput";
 import { EMPTY_STREAM, FIXED_AFTER_CREATE, configOf, draftField, draftOf, streamErrors, type StreamDraft, type StreamField } from "./stream-form";
 import { HintLabel } from "@/app/form-parts";
+import { useTranslation } from "react-i18next";
 
 export interface StreamSheetProps {
   open: boolean;
@@ -36,10 +37,12 @@ export interface StreamSheetProps {
 }
 
 function Locked({ on }: { on: boolean }) {
-  return on ? <Icon icon={LockClosed} size="sm" className="text-fg-muted" aria-label="Fixed after creation" /> : null;
+  const { t } = useTranslation("nats");
+  return on ? <Icon icon={LockClosed} size="sm" className="text-fg-muted" aria-label={t(($) => $.streamForm.fixed)} /> : null;
 }
 
 export function StreamSheet({ open, onOpenChange, stream, profileName, connId, client, onSaved }: StreamSheetProps) {
+  const { t } = useTranslation("nats");
   const editing = stream !== undefined;
   const [d, setD] = useState<StreamDraft>(EMPTY_STREAM);
   const releaseGuard = useSheetGuard(open, d);
@@ -81,10 +84,17 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
     }
   };
 
-  const limitsLine =
-    [d.maxBytes && `bytes ${d.maxBytes}`, d.maxMessages && `messages ${d.maxMessages}`, d.maxAge && `age ${d.maxAge}`, `discard ${d.discard}`].filter(Boolean).join(" · ") || "no limits";
-  const replicationLine = `${d.replicas || "1"} ${d.replicas === "1" ? "replica" : "replicas"} · duplicate window ${d.duplicateWindow || "2m (server default)"}`;
-  const optionsLine = [`direct get ${d.allowDirect ? "on" : "off"}`, `rollup ${d.allowRollup ? "on" : "off"}`, `deny delete ${d.denyDelete ? "on" : "off"}`, `deny purge ${d.denyPurge ? "on" : "off"}`, d.compression === "s2" ? "s2 compression" : "no compression"].join(" · ");
+  const limitsLine = [d.maxBytes && t(($) => $.streamForm.line.bytes, { value: d.maxBytes }), d.maxMessages && t(($) => $.streamForm.line.messages, { value: d.maxMessages }), d.maxAge && t(($) => $.streamForm.line.age, { value: d.maxAge }), t(($) => $.streamForm.line.discard, { value: d.discard })].filter(Boolean).join(" · ");
+  const replicaCount = d.replicas || "1";
+  const replicationLine = t(($) => $.streamForm.line.replication, { replicas: t(($) => $.streamForm.line.replicas, { count: replicaCount === "1" ? 1 : 2, n: replicaCount }), window: d.duplicateWindow || t(($) => $.streamForm.line.defaultWindow) });
+  const onOff = (on: boolean) => (on ? t(($) => $.value.on) : t(($) => $.value.off));
+  const optionsLine = [
+    t(($) => $.streamForm.line.directGet, { state: onOff(d.allowDirect) }),
+    t(($) => $.streamForm.line.rollup, { state: onOff(d.allowRollup) }),
+    t(($) => $.streamForm.line.denyDelete, { state: onOff(d.denyDelete) }),
+    t(($) => $.streamForm.line.denyPurge, { state: onOff(d.denyPurge) }),
+    d.compression === "s2" ? t(($) => $.value.s2Compression) : t(($) => $.value.noCompression),
+  ].join(" · ");
 
   const text = (f: StreamField, label: string, placeholder: string, description?: string) => (
     <Field invalid={errorOf(f) !== null}>
@@ -108,16 +118,16 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
     <Sheet open={open} onOpenChange={onOpenChange} size="lg">
       <SheetContent className="max-w-panel-sheet">
         <SheetHeader>
-          <SheetTitle>{editing ? `Edit stream ${stream.name}` : "New stream"}</SheetTitle>
-          <SheetDescription>{editing ? `${profileName} · fields the server cannot change are read only` : profileName}</SheetDescription>
+          <SheetTitle>{editing ? t(($) => $.streamForm.editTitle, { name: stream.name }) : t(($) => $.streamForm.newTitle)}</SheetTitle>
+          <SheetDescription>{editing ? t(($) => $.streamForm.editSubtitle, { profile: profileName }) : profileName}</SheetDescription>
         </SheetHeader>
         <SheetBody>
           {asJson ? (
-            <JsonView modeKey="nats.stream.config" defaultMode="text" aria-label="Stream configuration as JSON" value={config} className="max-h-panel-md" />
+            <JsonView modeKey="nats.stream.config" defaultMode="text" aria-label={t(($) => $.streamForm.asJsonLabel)} value={config} className="max-h-panel-md" />
           ) : (
             <form
               id="stream-form"
-              aria-label={editing ? "Edit stream" : "New stream"}
+              aria-label={editing ? t(($) => $.streamForm.edit) : t(($) => $.streamForm.newTitle)}
               className="flex flex-col gap-stack-lg"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -127,22 +137,22 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
                 <Field invalid={errorOf("name") !== null}>
                   <FieldLabel>
-                    Name
+                    {t(($) => $.field.name)}
                     <Required />
                   </FieldLabel>
                   <div className="flex items-center gap-inline-sm">
                     <Input value={d.name} onValueChange={(name) => set({ name })} readOnly={fixed("name")} autoComplete="off" spellCheck={false} className="font-mono" placeholder="ORDERS" />
                     <Locked on={fixed("name")} />
                   </div>
-                  {fixed("name") ? <FieldDescription>Fixed after creation.</FieldDescription> : null}
+                  {fixed("name") ? <FieldDescription>{t(($) => $.streamForm.fixedDescription)}</FieldDescription> : null}
                   {errorOf("name") ? <FieldError match>{errorOf("name")}</FieldError> : null}
                 </Field>
                 <Field>
-                  <FieldLabel>Description</FieldLabel>
+                  <FieldLabel>{t(($) => $.field.description)}</FieldLabel>
                   <Input value={d.description} onValueChange={(description) => set({ description })} autoComplete="off" />
                 </Field>
                 <div className="col-span-2 flex flex-col gap-stack-xs">
-                  <SubjectsInput label="Subjects" value={d.subjects} onChange={(subjects) => set({ subjects })} placeholder="orders.>" />
+                  <SubjectsInput label={t(($) => $.term.subjectsTitle)} value={d.subjects} onChange={(subjects) => set({ subjects })} placeholder="orders.>" />
                   {errorOf("subjects") ? (
                     <p role="alert" className="text-caption-1 text-danger-fg">
                       {errorOf("subjects")}
@@ -150,83 +160,83 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                   ) : null}
                 </div>
                 <Field invalid={errorOf("storage") !== null}>
-                  <FieldLabel>Storage</FieldLabel>
+                  <FieldLabel>{t(($) => $.field.storage)}</FieldLabel>
                   <div className="flex items-center gap-inline-sm">
-                    <ToggleGroup aria-label="Storage" value={[d.storage]} onValueChange={(v) => v[0] && set({ storage: v[0] as StreamDraft["storage"] })} disabled={fixed("storage")}>
-                      <ToggleGroupItem value="file">File</ToggleGroupItem>
-                      <ToggleGroupItem value="memory">Memory</ToggleGroupItem>
+                    <ToggleGroup aria-label={t(($) => $.field.storage)} value={[d.storage]} onValueChange={(v) => v[0] && set({ storage: v[0] as StreamDraft["storage"] })} disabled={fixed("storage")}>
+                      <ToggleGroupItem value="file">{t(($) => $.field.file)}</ToggleGroupItem>
+                      <ToggleGroupItem value="memory">{t(($) => $.field.memory)}</ToggleGroupItem>
                     </ToggleGroup>
                     <Locked on={fixed("storage")} />
                   </div>
-                  {fixed("storage") ? <FieldDescription>Fixed after creation.</FieldDescription> : null}
+                  {fixed("storage") ? <FieldDescription>{t(($) => $.streamForm.fixedDescription)}</FieldDescription> : null}
                   {errorOf("storage") ? <FieldError match>{errorOf("storage")}</FieldError> : null}
                 </Field>
                 <Field invalid={errorOf("retention") !== null}>
-                  <HintLabel hint="Limits keeps messages up to the limits; interest while a consumer wants them; work queue until one acknowledges.">Retention</HintLabel>
+                  <HintLabel hint={t(($) => $.streamForm.retentionHint)}>{t(($) => $.term.retention)}</HintLabel>
                   <div className="flex items-center gap-inline-sm">
-                    <ToggleGroup aria-label="Retention" value={[d.retention]} onValueChange={(v) => v[0] && set({ retention: v[0] as StreamDraft["retention"] })} disabled={fixed("retention")}>
-                      <ToggleGroupItem value="limits">Limits</ToggleGroupItem>
-                      <ToggleGroupItem value="interest">Interest</ToggleGroupItem>
-                      <ToggleGroupItem value="workQueue">Work queue</ToggleGroupItem>
+                    <ToggleGroup aria-label={t(($) => $.term.retention)} value={[d.retention]} onValueChange={(v) => v[0] && set({ retention: v[0] as StreamDraft["retention"] })} disabled={fixed("retention")}>
+                      <ToggleGroupItem value="limits">{t(($) => $.field.limits)}</ToggleGroupItem>
+                      <ToggleGroupItem value="interest">{t(($) => $.term.interest)}</ToggleGroupItem>
+                      <ToggleGroupItem value="workQueue">{t(($) => $.term.workQueueTitle)}</ToggleGroupItem>
                     </ToggleGroup>
                     <Locked on={fixed("retention")} />
                   </div>
-                  <FieldDescription>{fixed("retention") ? "Fixed after creation." : "How long messages stay."}</FieldDescription>
+                  <FieldDescription>{fixed("retention") ? t(($) => $.streamForm.fixedDescription) : t(($) => $.streamForm.retentionDescription)}</FieldDescription>
                   {errorOf("retention") ? <FieldError match>{errorOf("retention")}</FieldError> : null}
                 </Field>
               </div>
-              <Fold title="Limits" value={`${limitsLine} · empty means no limit`} open>
+              <Fold title={t(($) => $.field.limits)} value={t(($) => $.streamForm.line.limits, { limits: limitsLine })} open>
                 <div className="grid grid-cols-3 gap-x-inline-xl gap-y-stack-md">
-                  {text("maxBytes", "Max bytes", "No limit")}
-                  {text("maxMessages", "Max messages", "No limit")}
-                  {text("maxAge", "Max age", "No limit", "Such as 24h or 7d.")}
-                  {text("maxMessageSize", "Max message size", "No limit")}
-                  {text("maxMessagesPerSubject", "Per subject", "No limit", "Messages kept per subject.")}
-                  {text("maxConsumers", "Max consumers", "No limit")}
+                  {text("maxBytes", t(($) => $.field.maxBytes), t(($) => $.field.noLimit))}
+                  {text("maxMessages", t(($) => $.streamForm.maxMessages), t(($) => $.field.noLimit))}
+                  {text("maxAge", t(($) => $.streamForm.maxAge), t(($) => $.field.noLimit), t(($) => $.streamForm.maxAgeDescription))}
+                  {text("maxMessageSize", t(($) => $.streamForm.maxMessageSize), t(($) => $.field.noLimit))}
+                  {text("maxMessagesPerSubject", t(($) => $.streamForm.perSubject), t(($) => $.field.noLimit), t(($) => $.streamForm.perSubjectDescription))}
+                  {text("maxConsumers", t(($) => $.streamForm.maxConsumers), t(($) => $.field.noLimit))}
                 </div>
                 <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
                   <Field>
-                    <FieldLabel>Discard</FieldLabel>
+                    <FieldLabel>{t(($) => $.term.discardTitle)}</FieldLabel>
                     <Select<StreamDraft["discard"]>
                       items={[
-                        { value: "old", label: "Old: drop the oldest messages" },
-                        { value: "new", label: "New: refuse new messages" },
+                        { value: "old", label: t(($) => $.streamForm.discardOld) },
+                        { value: "new", label: t(($) => $.streamForm.discardNew) },
                       ]}
                       value={d.discard}
                       onValueChange={(discard) => set({ discard: discard ?? "old" })}
                     >
-                      <SelectItem value="old">Old: drop the oldest messages</SelectItem>
-                      <SelectItem value="new">New: refuse new messages</SelectItem>
+                      <SelectItem value="old">{t(($) => $.streamForm.discardOld)}</SelectItem>
+                      <SelectItem value="new">{t(($) => $.streamForm.discardNew)}</SelectItem>
                     </Select>
-                    <FieldDescription>What happens at a limit.</FieldDescription>
+                    <FieldDescription>{t(($) => $.streamForm.discardDescription)}</FieldDescription>
                   </Field>
-                  {d.discard === "new" ? toggle("discardNewPerSubject", "Per subject too", "The per-subject limit refuses new messages as well.") : null}
+                  {d.discard === "new" ? toggle("discardNewPerSubject", t(($) => $.streamForm.perSubjectToo), t(($) => $.streamForm.perSubjectTooDescription)) : null}
                 </div>
               </Fold>
-              <Fold title="Replication" value={replicationLine}>
+              <Fold title={t(($) => $.streamForm.replication)} value={replicationLine}>
                 <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-                  {text("replicas", "Replicas", "1", "1 to 5; a cluster needs as many servers.")}
-                  {text("duplicateWindow", "Duplicate window", "2m", "Messages with the same Nats-Msg-Id inside it are stored once.")}
+                  {text("replicas", t(($) => $.field.replicas), "1", t(($) => $.streamForm.replicasDescription))}
+                  {text("duplicateWindow", t(($) => $.streamForm.duplicateWindow), "2m", t(($) => $.streamForm.duplicateWindowDescription))}
                 </div>
               </Fold>
-              <Fold title="Options" value={optionsLine}>
+              <Fold title={t(($) => $.field.options)} value={optionsLine}>
                 <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-                  {toggle("allowDirect", "Allow direct get", "Any replica answers reads of one message (Load full payload uses it).")}
-                  {toggle("allowRollup", "Allow rollup", "A message with Nats-Rollup replaces the subject's earlier ones.")}
-                  {toggle("denyDelete", "Deny delete", "Messages cannot be deleted one by one.")}
-                  {toggle("denyPurge", "Deny purge", "The stream cannot be purged.")}
+                  {toggle("allowDirect", t(($) => $.streamForm.allowDirect), t(($) => $.streamForm.allowDirectDescription))}
+                  {toggle("allowRollup", t(($) => $.streamForm.allowRollup), t(($) => $.streamForm.allowRollupDescription))}
+                  {toggle("denyDelete", t(($) => $.term.denyDelete), t(($) => $.streamForm.denyDeleteDescription))}
+                  {toggle("denyPurge", t(($) => $.term.denyPurge), t(($) => $.streamForm.denyPurgeDescription))}
                   <Field>
-                    <FieldLabel>Compression</FieldLabel>
-                    <ToggleGroup aria-label="Compression" value={[d.compression]} onValueChange={(v) => v[0] && set({ compression: v[0] as StreamDraft["compression"] })}>
-                      <ToggleGroupItem value="none">None</ToggleGroupItem>
+                    <FieldLabel>{t(($) => $.streamForm.compression)}</FieldLabel>
+                    <ToggleGroup aria-label={t(($) => $.streamForm.compression)} value={[d.compression]} onValueChange={(v) => v[0] && set({ compression: v[0] as StreamDraft["compression"] })}>
+                      <ToggleGroupItem value="none">{t(($) => $.auth.none)}</ToggleGroupItem>
                       <ToggleGroupItem value="s2">S2</ToggleGroupItem>
                     </ToggleGroup>
-                    <FieldDescription>File storage only.</FieldDescription>
+                    <FieldDescription>{t(($) => $.streamForm.fileOnly)}</FieldDescription>
                   </Field>
                 </div>
               </Fold>
               {editing && stream.sources.length > 0 ? (
-                <p className="text-body-1 text-fg-muted">Sources ({stream.sources.map((s) => s.name).join(", ")}) are kept as they are.</p>
+                <p className="text-body-1 text-fg-muted">{t(($) => $.streamForm.sourcesKept, { names: stream.sources.map((s) => s.name).join(", ") })}</p>
               ) : null}
             </form>
           )}
@@ -234,20 +244,20 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
             <Alert intent="danger" className="mt-stack-md">
               <AlertDescription>
                 {server.field ? <strong className="font-mono">{server.field}: </strong> : null}
-                {server.title}
-                {server.field ? <span className="block text-fg-muted">The field the server names is marked; the rest of the form is kept.</span> : null}
+                <span lang="en">{server.title}</span>
+                {server.field ? <span className="block text-fg-muted">{t(($) => $.streamForm.fieldMarked)}</span> : null}
               </AlertDescription>
             </Alert>
           ) : null}
         </SheetBody>
         <SheetFooter>
           <Button appearance="subtle" onClick={() => setAsJson((j) => !j)}>
-            <Icon icon={Code} /> {asJson ? "Show the form" : "Show as JSON"}
+            <Icon icon={Code} /> {asJson ? t(($) => $.streamForm.showForm) : t(($) => $.streamForm.showJson)}
           </Button>
           <span className="flex-1" />
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           <Button appearance="primary" type="submit" form="stream-form" loading={busy} disabled={asJson}>
-            <Icon icon={Save} /> {editing ? "Update stream" : "Create stream"}
+            <Icon icon={Save} /> {editing ? t(($) => $.streamForm.update) : t(($) => $.streamForm.create)}
           </Button>
         </SheetFooter>
       </SheetContent>

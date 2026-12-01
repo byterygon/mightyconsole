@@ -8,7 +8,8 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ErrorState } from "@/app/states";
-import { formatCount } from "@/app/messages";
+import { formatCount } from "./format";
+import { useTranslation } from "react-i18next";
 import type { NatsStreamInfo, NatsStreamPurgeInput } from "@/gen/api";
 import type { DescribedError } from "../types";
 import { parseCount } from "./stream-form";
@@ -50,6 +51,7 @@ export interface ConfirmDialogProps {
 
 /** An alert dialog naming what it acts on, with Cancel and the action; the server's error shows in place. */
 export function ConfirmDialog({ open, onOpenChange, title, description, confirm, disabled, busy, error, onConfirm, children, danger = true }: ConfirmDialogProps) {
+  const { t } = useTranslation("nats");
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
@@ -68,7 +70,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirm,
             {error ? <ErrorState error={error} /> : null}
           </AlertDialogBody>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             <AlertDialogAction type="submit" appearance={danger ? "danger" : "primary"} disabled={disabled} loading={busy}>
               {confirm}
             </AlertDialogAction>
@@ -118,6 +120,7 @@ export interface PurgeDialogProps {
 
 /** Purge all, only a subject, keep the newest n, or below a sequence (§6.4). */
 export function PurgeDialog({ open, onOpenChange, info, profileName, busy, error, onPurge }: PurgeDialogProps) {
+  const { t } = useTranslation("nats");
   const name = info.config.name;
   const [choice, setChoice] = useState<PurgeChoice>("all");
   const [subject, setSubject] = useState("");
@@ -136,19 +139,19 @@ export function PurgeDialog({ open, onOpenChange, info, profileName, busy, error
   const problem =
     choice === "subject"
       ? subject.trim() === ""
-        ? "Name the subject."
+        ? t(($) => $.purge.nameSubject)
         : validatePattern(subject.trim())
       : choice === "keep"
         ? keepN === null || Number.isNaN(keepN)
-          ? "How many of the newest to keep."
+          ? t(($) => $.purge.howMany)
           : null
         : choice === "sequence"
           ? seqN === null || Number.isNaN(seqN) || seqN < 1
-            ? "A sequence from 1."
+            ? t(($) => $.invalid.sequence)
             : null
           : null;
   const count = purgeCount(info, choice, subject, keepN);
-  const confirm = count === null ? "Purge messages" : `Purge ${formatCount(count)} ${count === 1 ? "message" : "messages"}`;
+  const confirm = count === null ? t(($) => $.purge.confirm) : t(($) => $.purge.confirmCount, { count });
   const disabled = (choice === "all" && typed !== name) || (choice !== "all" && problem !== null) || count === 0;
   const input = (): Omit<NatsStreamPurgeInput, "connId" | "stream"> => {
     switch (choice) {
@@ -166,55 +169,55 @@ export function PurgeDialog({ open, onOpenChange, info, profileName, busy, error
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`Purge messages from ${name} on ${profileName}?`}
-      description="Purged messages are gone from every replica. Consumers keep their positions."
+      title={t(($) => $.purge.title, { name, profile: profileName })}
+      description={t(($) => $.purge.description)}
       confirm={confirm}
       disabled={disabled}
       busy={busy}
       error={error}
       onConfirm={() => onPurge(input())}
     >
-      <RadioGroup aria-label="What to purge" value={choice} onValueChange={(v) => setChoice(v as PurgeChoice)} className="flex flex-col gap-stack-sm">
+      <RadioGroup aria-label={t(($) => $.purge.what)} value={choice} onValueChange={(v) => setChoice(v as PurgeChoice)} className="flex flex-col gap-stack-sm">
         <label className="flex items-center gap-inline-sm text-body-1">
-          <RadioGroupItem value="all" /> All messages ({formatCount(info.state.messages)})
+          <RadioGroupItem value="all" /> {t(($) => $.purge.all, { n: formatCount(info.state.messages) })}
         </label>
         <label className="flex items-center gap-inline-sm text-body-1">
-          <RadioGroupItem value="subject" /> Only a subject
+          <RadioGroupItem value="subject" /> {t(($) => $.purge.onlySubject)}
         </label>
         <label className="flex items-center gap-inline-sm text-body-1">
-          <RadioGroupItem value="keep" /> Keep the newest n
+          <RadioGroupItem value="keep" /> {t(($) => $.purge.keepNewest)}
         </label>
         <label className="flex items-center gap-inline-sm text-body-1">
-          <RadioGroupItem value="sequence" /> Up to a sequence
+          <RadioGroupItem value="sequence" /> {t(($) => $.purge.upToSequence)}
         </label>
       </RadioGroup>
       {choice === "subject" ? (
         <Field invalid={problem !== null && subject !== ""}>
-          <FieldLabel>Subject</FieldLabel>
+          <FieldLabel>{t(($) => $.term.subjectTitle)}</FieldLabel>
           <Input value={subject} onValueChange={setSubject} className="font-mono" autoComplete="off" spellCheck={false} placeholder="orders.eu.created" />
-          <FieldDescription>A subject or pattern; its messages go, the others stay.</FieldDescription>
+          <FieldDescription>{t(($) => $.purge.subjectDescription)}</FieldDescription>
           {problem && subject !== "" ? <FieldError match>{problem}</FieldError> : null}
         </Field>
       ) : null}
       {choice === "keep" ? (
         <Field>
-          <FieldLabel>Keep</FieldLabel>
+          <FieldLabel>{t(($) => $.purge.keep)}</FieldLabel>
           <Input value={keep} onValueChange={setKeep} inputMode="numeric" className="font-mono" placeholder="n" />
-          <FieldDescription>The newest n messages stay, the older ones go.</FieldDescription>
+          <FieldDescription>{t(($) => $.purge.keepDescription)}</FieldDescription>
         </Field>
       ) : null}
       {choice === "sequence" ? (
         <Field>
-          <FieldLabel>Sequence</FieldLabel>
+          <FieldLabel>{t(($) => $.term.sequenceTitle)}</FieldLabel>
           <Input value={sequence} onValueChange={setSequence} inputMode="numeric" className="font-mono" placeholder={String(info.state.lastSequence)} />
-          <FieldDescription>Earlier messages go; this one and later ones stay.</FieldDescription>
+          <FieldDescription>{t(($) => $.purge.sequenceDescription)}</FieldDescription>
         </Field>
       ) : null}
       {choice === "all" ? (
         <Field>
-          <FieldLabel>Type {name} to purge all</FieldLabel>
+          <FieldLabel>{t(($) => $.purge.typeName, { name })}</FieldLabel>
           <Input value={typed} onValueChange={setTyped} className="font-mono" autoComplete="off" spellCheck={false} placeholder={name} />
-          <FieldDescription>Asked only for "All messages".</FieldDescription>
+          <FieldDescription>{t(($) => $.purge.typeNameDescription)}</FieldDescription>
         </Field>
       ) : null}
     </ConfirmDialog>
@@ -235,22 +238,23 @@ export interface DeleteStreamDialogProps {
 
 /** Deletes a stream: its messages and consumers go with it; the name is typed. */
 export function DeleteStreamDialog({ open, onOpenChange, name, consumers, messages, profileName, busy, error, onDelete }: DeleteStreamDialogProps) {
+  const { t } = useTranslation("nats");
   const [typed, setTyped] = useState("");
   useFresh(open, () => setTyped(""));
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`Delete stream ${name} on ${profileName}?`}
-      description={`Its ${formatCount(messages)} ${messages === 1 ? "message" : "messages"} and ${consumers} ${consumers === 1 ? "consumer" : "consumers"} are deleted from every replica. This cannot be undone.`}
-      confirm="Delete stream"
+      title={t(($) => $.deleteStream.title, { name, profile: profileName })}
+      description={t(($) => $.deleteStream.description, { messages: t(($) => $.count.messages, { count: messages }), consumers: t(($) => $.count.consumers, { count: consumers }) })}
+      confirm={t(($) => $.deleteStream.confirm)}
       disabled={typed !== name}
       busy={busy}
       error={error}
       onConfirm={onDelete}
     >
       <Field>
-        <FieldLabel>Type {name} to confirm</FieldLabel>
+        <FieldLabel>{t(($) => $.toast.typeToConfirm, { name })}</FieldLabel>
         <Input value={typed} onValueChange={setTyped} className="font-mono" autoComplete="off" spellCheck={false} placeholder={name} />
       </Field>
     </ConfirmDialog>
@@ -270,13 +274,14 @@ export interface DeleteConsumerDialogProps {
 
 /** Deletes a consumer: its position in the stream goes with it. */
 export function DeleteConsumerDialog({ open, onOpenChange, stream, name, profileName, busy, error, onDelete }: DeleteConsumerDialogProps) {
+  const { t } = useTranslation("nats");
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`Delete consumer ${name} of ${stream} on ${profileName}?`}
-      description="Its position and pending acknowledgements are lost; its clients stop getting messages. The stream's messages stay."
-      confirm="Delete consumer"
+      title={t(($) => $.deleteConsumer.title, { name, stream, profile: profileName })}
+      description={t(($) => $.deleteConsumer.description)}
+      confirm={t(($) => $.deleteConsumer.confirm)}
       disabled={false}
       busy={busy}
       error={error}

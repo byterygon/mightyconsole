@@ -19,10 +19,11 @@ import { FilterBar } from "@/messaging/FilterBar";
 import { MessageViewer, RunButton } from "@/messaging/MessageViewer";
 import { useLiveTail } from "@/messaging/useLiveTail";
 import type { DescribedError, LiveState } from "../types";
-import { formatCount } from "@/app/messages";
 import { validatePattern } from "./profile";
 import { parseCount } from "./stream-form";
 import type { ViewDecoding } from "./SchemasTab";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 
 /** A browse without Follow ends by itself; 5 minutes is its default limit (§6.5). */
 export const BROWSE_TIMEOUT_MS = 5 * 60_000;
@@ -48,17 +49,17 @@ export function browseStart(d: BrowseDraft): { start: api.NatsBrowseStart } | { 
       return { start: { from: "first" } };
     case "last": {
       const n = parseCount(d.n);
-      if (n === null || Number.isNaN(n) || n < 1) return { error: "How many of the last messages: a number from 1." };
+      if (n === null || Number.isNaN(n) || n < 1) return { error: i18n.t(($) => $.browse.howMany, { ns: "nats" }) };
       return { start: { from: "last", n } };
     }
     case "sequence": {
       const s = parseCount(d.sequence);
-      if (s === null || Number.isNaN(s) || s < 1) return { error: "A sequence from 1." };
+      if (s === null || Number.isNaN(s) || s < 1) return { error: i18n.t(($) => $.invalid.sequence, { ns: "nats" }) };
       return { start: { from: "sequence", sequence: s } };
     }
     case "time": {
       const ms = Date.parse(d.time);
-      if (d.time === "" || Number.isNaN(ms)) return { error: "A date and time to start from." };
+      if (d.time === "" || Number.isNaN(ms)) return { error: i18n.t(($) => $.browse.startTime, { ns: "nats" }) };
       return { start: { from: "time", timeUs: ms * 1000 } };
     }
   }
@@ -81,6 +82,7 @@ export interface StreamMessagesProps {
 }
 
 export function StreamMessages({ stream, lastSequence, connId, client, note, onLive, subject: initialSubject, registerActions, decoding, active }: StreamMessagesProps) {
+  const { t } = useTranslation("nats");
   const services = useServices();
   const { state } = useStore();
   const jqTimeoutMs = state.settings.jqFilterTimeoutMs;
@@ -120,7 +122,7 @@ export function StreamMessages({ stream, lastSequence, connId, client, note, onL
   const check = useCallback((f: api.Filter) => client.messaging.filter.check({ filter: f }), [client]);
   const loadFull = useCallback(
     async (m: { sequence: string | null }) => {
-      if (m.sequence === null) throw new Error("This message has no sequence.");
+      if (m.sequence === null) throw new Error(t(($) => $.browse.noSequence));
       const full = await client.nats.js.streams.getMessage({ connId, stream, sequence: Number(m.sequence), decode });
       const s = atob(full.payloadRaw);
       return Uint8Array.from(s, (c) => c.charCodeAt(0));
@@ -135,50 +137,50 @@ export function StreamMessages({ stream, lastSequence, connId, client, note, onL
     [client, connId],
   );
   const running = tail.status === "live" || tail.status === "paused";
-  const problem = "error" in start ? start.error : subjectProblem ? `Subject filter: ${subjectProblem}` : null;
-  const stopsAt = lastSequence !== null && lastSequence > 0 ? `it stops at seq ${formatCount(lastSequence)} unless Follow is on` : "it ends at the last message unless Follow is on";
+  const problem = "error" in start ? start.error : subjectProblem ? t(($) => $.browse.subjectProblem, { problem: subjectProblem }) : null;
+  const footer = lastSequence !== null && lastSequence > 0 ? t(($) => $.browse.footerStopsAt, { sequence: String(lastSequence) }) : t(($) => $.browse.footerEnds);
   const controls = (
     <>
-      <div data-slot="message-source" className="flex flex-wrap items-end gap-x-inline-lg gap-y-stack-sm border-b border-border-subtle px-inset-sm py-inset-sm" aria-label="Browse">
+      <div data-slot="message-source" className="flex flex-wrap items-end gap-x-inline-lg gap-y-stack-sm border-b border-border-subtle px-inset-sm py-inset-sm" aria-label={t(($) => $.browse.title)}>
         <Field className="w-auto">
-          <FieldLabel>From</FieldLabel>
-          <ToggleGroup aria-label="Browse from" size="small" value={[draft.from]} onValueChange={(v) => v[0] && set({ from: v[0] as BrowseFrom })} disabled={running}>
-            <ToggleGroupItem value="first">First</ToggleGroupItem>
-            <ToggleGroupItem value="last">Last n</ToggleGroupItem>
-            <ToggleGroupItem value="sequence">Sequence</ToggleGroupItem>
-            <ToggleGroupItem value="time">Time</ToggleGroupItem>
+          <FieldLabel>{t(($) => $.browse.from)}</FieldLabel>
+          <ToggleGroup aria-label={t(($) => $.browse.fromLabel)} size="small" value={[draft.from]} onValueChange={(v) => v[0] && set({ from: v[0] as BrowseFrom })} disabled={running}>
+            <ToggleGroupItem value="first">{t(($) => $.field.first)}</ToggleGroupItem>
+            <ToggleGroupItem value="last">{t(($) => $.browse.lastN)}</ToggleGroupItem>
+            <ToggleGroupItem value="sequence">{t(($) => $.term.sequenceTitle)}</ToggleGroupItem>
+            <ToggleGroupItem value="time">{t(($) => $.browse.time)}</ToggleGroupItem>
           </ToggleGroup>
         </Field>
         {draft.from === "last" ? (
           <Field className="w-auto">
-            <FieldLabel>n</FieldLabel>
+            <FieldLabel>{t(($) => $.term.n)}</FieldLabel>
             <Input size="small" className="w-control-lg font-mono" value={draft.n} onValueChange={(n) => set({ n })} inputMode="numeric" disabled={running} />
           </Field>
         ) : null}
         {draft.from === "sequence" ? (
           <Field className="w-auto">
-            <FieldLabel>Sequence</FieldLabel>
+            <FieldLabel>{t(($) => $.term.sequenceTitle)}</FieldLabel>
             <Input size="small" className="font-mono" value={draft.sequence} onValueChange={(sequence) => set({ sequence })} inputMode="numeric" placeholder="1" disabled={running} />
           </Field>
         ) : null}
         {draft.from === "time" ? (
           <Field className="w-auto">
-            <FieldLabel>Stored at or after</FieldLabel>
+            <FieldLabel>{t(($) => $.browse.storedAfter)}</FieldLabel>
             <Input size="small" type="datetime-local" step={1} value={draft.time} onValueChange={(time) => set({ time })} disabled={running} />
           </Field>
         ) : null}
         <Field className="w-auto" invalid={subjectProblem !== null}>
-          <FieldLabel>Subject filter</FieldLabel>
-          <Input size="small" className="font-mono" value={draft.subject} onValueChange={(subject) => set({ subject })} placeholder="e.g. orders.paid" autoComplete="off" spellCheck={false} disabled={running} />
+          <FieldLabel>{t(($) => $.browse.subjectFilter)}</FieldLabel>
+          <Input size="small" className="font-mono" value={draft.subject} onValueChange={(subject) => set({ subject })} placeholder={t(($) => $.browse.subjectExample)} autoComplete="off" spellCheck={false} disabled={running} />
         </Field>
         <Field className="h-control-sm w-auto justify-center">
           <FieldLabel>
-            <Switch checked={draft.follow} onCheckedChange={(follow) => set({ follow })} disabled={running} /> Follow
+            <Switch checked={draft.follow} onCheckedChange={(follow) => set({ follow })} disabled={running} /> {t(($) => $.browse.follow)}
           </FieldLabel>
         </Field>
-        <CodecMenu label="Value codec" value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} schemas={decoding?.choices ?? []} onManage={decoding?.onManage} />
+        <CodecMenu label={t(($) => $.field.valueCodec)} value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} schemas={decoding?.choices ?? []} onManage={decoding?.onManage} />
         <span className="flex-1" />
-        <RunButton tail={tail} label="Browse" fresh disabled={problem !== null} />
+        <RunButton tail={tail} label={t(($) => $.browse.title)} fresh disabled={problem !== null} />
       </div>
       {problem ? (
         <p role="alert" className="px-inset-sm py-inset-xs text-caption-1 text-danger-fg">
@@ -192,7 +194,7 @@ export function StreamMessages({ stream, lastSequence, connId, client, note, onL
     <div className="flex min-h-0 flex-1 flex-col">
       <MessageViewer paneKey="nats.stream" system="jetstream" tail={tail} maxMessages={state.settings.liveBuffer} controls={controls} onLoadFull={loadFull} loadSchema={loadSchema} {...(decoding?.decodeAs ? { decodeAs: decoding.decodeAs } : {})} {...(decoding ? { query: decoding.query } : {})} />
       <PageFooter>
-        <span>Ordered consumer, no acks; {stopsAt}.</span>
+        <span>{footer}</span>
       </PageFooter>
     </div>
   );

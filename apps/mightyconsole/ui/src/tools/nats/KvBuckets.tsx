@@ -17,7 +17,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { MightyClient } from "@/app/client";
 import { parseDuration } from "@/app/duration";
 import { Required } from "@/app/form-parts";
-import { formatCount } from "@/app/messages";
 import { LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import type { NatsKvBucketInfo, NatsKvConfig, NatsStorage } from "@/gen/api";
@@ -25,10 +24,12 @@ import { describeError } from "@/messaging/compose-helpers";
 import { Add, ArrowClockwise } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
-import { formatAgo, formatDuration, formatSize } from "./format";
+import { formatAgo, formatCount, formatDuration, formatSize } from "./format";
 import { parseCount, parseSize } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { PlaceRowButton } from "@/app/place-link";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 
 export interface BucketDraft {
   bucket: string;
@@ -48,18 +49,18 @@ const BUCKET = /^[A-Za-z0-9_-]+$/;
 
 export function bucketErrors(d: BucketDraft): Partial<Record<keyof BucketDraft, string>> {
   const out: Partial<Record<keyof BucketDraft, string>> = {};
-  if (d.bucket.trim() === "") out.bucket = "A bucket name is required.";
-  else if (!BUCKET.test(d.bucket.trim())) out.bucket = "Letters, digits, _ and - only.";
+  if (d.bucket.trim() === "") out.bucket = i18n.t(($) => $.invalid.bucketRequired, { ns: "nats" });
+  else if (!BUCKET.test(d.bucket.trim())) out.bucket = i18n.t(($) => $.invalid.bucketCharacters, { ns: "nats" });
   const h = parseCount(d.history);
-  if (h === null || Number.isNaN(h) || h < 1 || h > 64) out.history = "1 to 64 revisions per key.";
+  if (h === null || Number.isNaN(h) || h < 1 || h > 64) out.history = i18n.t(($) => $.invalid.history, { ns: "nats" });
   const ttl = parseDuration(d.ttl);
-  if (ttl === "invalid" || ttl === 0) out.ttl = "A duration such as 1h or 7d, or empty for none.";
+  if (ttl === "invalid" || ttl === 0) out.ttl = i18n.t(($) => $.invalid.ttl, { ns: "nats" });
   for (const f of ["maxValueSize", "maxBytes"] as const) {
     const n = parseSize(d[f]);
-    if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = "A size such as 1 MiB, or empty for no limit.";
+    if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.valueSize, { ns: "nats" });
   }
   const r = parseCount(d.replicas);
-  if (r === null || Number.isNaN(r) || r < 1 || r > 5) out.replicas = "1 to 5.";
+  if (r === null || Number.isNaN(r) || r < 1 || r > 5) out.replicas = i18n.t(($) => $.invalid.replicas, { ns: "nats" });
   return out;
 }
 
@@ -83,6 +84,7 @@ export function bucketConfigOf(d: BucketDraft): NatsKvConfig {
 }
 
 export function BucketSheet({ open, onOpenChange, profileName, connId, client, onCreated }: { open: boolean; onOpenChange(open: boolean): void; profileName: string; connId: string; client: MightyClient; onCreated(info: NatsKvBucketInfo): void }) {
+  const { t } = useTranslation("nats");
   const [d, setD] = useState<BucketDraft>(EMPTY_BUCKET);
   const releaseGuard = useSheetGuard(open, d);
   const [tried, setTried] = useState(false);
@@ -132,58 +134,58 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
     <Sheet open={open} onOpenChange={onOpenChange} size="md">
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>New KV bucket</SheetTitle>
+          <SheetTitle>{t(($) => $.kvBucketForm.title)}</SheetTitle>
           <SheetDescription>{profileName}</SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
             id="bucket-form"
-            aria-label="New KV bucket"
+            aria-label={t(($) => $.kvBucketForm.title)}
             className="flex flex-col gap-stack-md"
             onSubmit={(e) => {
               e.preventDefault();
               void save();
             }}
           >
-            {text("bucket", "Bucket", "config", undefined, true)}
+            {text("bucket", t(($) => $.term.bucketTitle), "config", undefined, true)}
             <Field>
-              <FieldLabel>Description</FieldLabel>
+              <FieldLabel>{t(($) => $.field.description)}</FieldLabel>
               <Input value={d.description} onValueChange={(description) => set({ description })} autoComplete="off" />
             </Field>
             <div className="grid grid-cols-2 gap-inline-md">
-              {text("history", "History", "1", "Revisions kept per key, 1 to 64.")}
-              {text("ttl", "TTL", "None", "Entries older than this go, such as 24h.")}
-              {text("maxValueSize", "Max value size", "No limit")}
-              {text("maxBytes", "Max bytes", "No limit")}
-              {text("replicas", "Replicas", "1")}
+              {text("history", t(($) => $.field.history), "1", t(($) => $.kvBucketForm.historyDescription))}
+              {text("ttl", "TTL", t(($) => $.connection.none), t(($) => $.kvBucketForm.ttlDescription))}
+              {text("maxValueSize", t(($) => $.kvBucketForm.maxValueSize), t(($) => $.field.noLimit))}
+              {text("maxBytes", t(($) => $.field.maxBytes), t(($) => $.field.noLimit))}
+              {text("replicas", t(($) => $.field.replicas), "1")}
               <Field>
-                <FieldLabel>Storage</FieldLabel>
-                <ToggleGroup aria-label="Storage" value={[d.storage]} onValueChange={(v) => v[0] && set({ storage: v[0] as NatsStorage })}>
-                  <ToggleGroupItem value="file">File</ToggleGroupItem>
-                  <ToggleGroupItem value="memory">Memory</ToggleGroupItem>
+                <FieldLabel>{t(($) => $.field.storage)}</FieldLabel>
+                <ToggleGroup aria-label={t(($) => $.field.storage)} value={[d.storage]} onValueChange={(v) => v[0] && set({ storage: v[0] as NatsStorage })}>
+                  <ToggleGroupItem value="file">{t(($) => $.field.file)}</ToggleGroupItem>
+                  <ToggleGroupItem value="memory">{t(($) => $.field.memory)}</ToggleGroupItem>
                 </ToggleGroup>
               </Field>
             </div>
             <Field>
               <FieldLabel>
-                <Switch checked={d.compression} onCheckedChange={(compression) => set({ compression })} /> S2 compression
+                <Switch checked={d.compression} onCheckedChange={(compression) => set({ compression })} /> {t(($) => $.value.s2CompressionLabel)}
               </FieldLabel>
-              <FieldDescription>File storage only.</FieldDescription>
+              <FieldDescription>{t(($) => $.streamForm.fileOnly)}</FieldDescription>
             </Field>
           </form>
           {server ? (
             <Alert intent="danger" className="mt-stack-md">
               <AlertDescription>
                 {server.field ? <strong className="font-mono">{server.field}: </strong> : null}
-                {server.title}
+                <span lang="en">{server.title}</span>
               </AlertDescription>
             </Alert>
           ) : null}
         </SheetBody>
         <SheetFooter>
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           <Button appearance="primary" type="submit" form="bucket-form" loading={busy}>
-            <Icon icon={Add} /> Create bucket
+            <Icon icon={Add} /> {t(($) => $.kvBucketForm.create)}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -192,6 +194,7 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
 }
 
 export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+  const { t } = useTranslation("nats");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const notify = useContext(NoticeContext);
@@ -224,15 +227,15 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
   return (
     <Page>
       <PageHeader
-        title="Key-Value"
-        subtitle={[profile.name, buckets ? `${buckets.length} ${buckets.length === 1 ? "bucket" : "buckets"}` : null].filter(Boolean).join(" · ")}
+        title={t(($) => $.term.keyValue)}
+        subtitle={[profile.name, buckets ? t(($) => $.count.buckets, { count: buckets.length }) : null].filter(Boolean).join(" · ")}
         actions={
           <>
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
-              <Icon icon={ArrowClockwise} /> Refresh
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
             <Button appearance="primary" onClick={() => setCreating(true)}>
-              <Icon icon={Add} /> New bucket
+              <Icon icon={Add} /> {t(($) => $.kvBucketForm.new)}
             </Button>
           </>
         }
@@ -243,19 +246,19 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
             <ErrorState error={error} onRetry={() => void load()} />
           </div>
         ) : null}
-        {buckets === null && loading ? <LoadingRows label="Loading the buckets" /> : null}
-        {buckets !== null && buckets.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>New bucket</Button>}>No KV buckets on this account yet.</EmptyLine> : null}
+        {buckets === null && loading ? <LoadingRows label={t(($) => $.kv.loadingBuckets)} /> : null}
+        {buckets !== null && buckets.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>{t(($) => $.kvBucketForm.new)}</Button>}>{t(($) => $.kv.noBuckets)}</EmptyLine> : null}
         {buckets !== null && buckets.length > 0 ? (
-          <Table aria-label="Buckets" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.term.bucketsTitle)} className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Bucket</TableHead>
-                <TableHead align="end">Values</TableHead>
-                <TableHead align="end">Bytes</TableHead>
-                <TableHead align="end">History</TableHead>
+                <TableHead>{t(($) => $.term.bucketTitle)}</TableHead>
+                <TableHead align="end">{t(($) => $.kv.values)}</TableHead>
+                <TableHead align="end">{t(($) => $.term.bytesTitle)}</TableHead>
+                <TableHead align="end">{t(($) => $.field.history)}</TableHead>
                 <TableHead>TTL</TableHead>
-                <TableHead>Storage</TableHead>
-                <TableHead>Created</TableHead>
+                <TableHead>{t(($) => $.field.storage)}</TableHead>
+                <TableHead>{t(($) => $.field.created)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -278,9 +281,9 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
                   <TableCell align="end" className="tabular-nums">
                     {b.history}
                   </TableCell>
-                  <TableCell>{b.ttlMs !== undefined ? formatDuration(b.ttlMs) : "none"}</TableCell>
+                  <TableCell>{b.ttlMs !== undefined ? formatDuration(b.ttlMs) : t(($) => $.value.none)}</TableCell>
                   <TableCell>
-                    {b.storage}, {b.replicas} {b.replicas === 1 ? "replica" : "replicas"}
+                    {t(($) => $.value.storageReplicas, { storage: b.storage, replicas: t(($) => $.count.replicas, { count: b.replicas }) })}
                   </TableCell>
                   <TableCell>{formatAgo(b.createdUs)}</TableCell>
                 </TableRow>
@@ -296,7 +299,7 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
         connId={connId}
         client={client}
         onCreated={(info) => {
-          notify({ title: `Created bucket ${info.bucket}`, type: "success", action: { label: "Open bucket", onClick: () => open(info.bucket) } });
+          notify({ title: t(($) => $.toast.createdBucket, { bucket: info.bucket }), type: "success", action: { label: t(($) => $.action.openBucket), onClick: () => open(info.bucket) } });
           void load();
           void reloadStreams(connId, client);
         }}

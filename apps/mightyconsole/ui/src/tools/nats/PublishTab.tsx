@@ -20,7 +20,8 @@ import { Composer, type ComposerDraft, type ComposerTemplate, EMPTY_DRAFT, heade
 import { describeError, schemaChoices } from "@/messaging/compose-helpers";
 import type { TabProps } from "../types";
 import { bookmarksOf, requestTimeoutOf, validateSubject } from "./profile";
-import { formatSize } from "./format";
+import { fixed, fmt, formatCount, formatSize } from "./format";
+import { Trans, useTranslation } from "react-i18next";
 
 export type PublishMode = "publish" | "request";
 
@@ -71,6 +72,7 @@ const describeSend = (e: unknown): { title: string; field?: string; line?: numbe
 };
 
 export function PublishTab({ tab, profile, connId, client, useTabActions, updateProfile }: TabProps) {
+  const { t } = useTranslation("nats");
   const [mode, setMode] = useState<PublishMode>(tab.params["mode"] === "request" ? "request" : "publish");
   const [subject, setSubject] = useState(typeof tab.params["subject"] === "string" ? tab.params["subject"] : "");
   const [replyTo, setReplyTo] = useState("");
@@ -93,7 +95,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
   const timeoutMs = Number(timeout);
-  const timeoutProblem = mode === "request" && !(Number.isInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 300_000) ? "A whole number of milliseconds, 1 to 300000." : null;
+  const timeoutProblem = mode === "request" && !(Number.isInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 300_000) ? t(($) => $.invalid.milliseconds, { max: "300000" }) : null;
   const send = async (d: ComposerDraft) => {
     const s = subject.trim();
     const problem = validateSubject(s) ?? (mode === "publish" && replyTo.trim() !== "" ? validateSubject(replyTo) : null);
@@ -107,15 +109,15 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
     try {
       if (mode === "publish") {
         const out = await client.nats.core.publish({ connId, subject: s, replyTo: replyTo.trim() || null, headers: headerInputs(d.headers), payload: d.value });
-        setHistory((h) => remember(h, { ...base, outcome: `${formatSize(out.bytes)} published`, ok: true }));
-        return `Published ${out.bytes.toLocaleString()} bytes on ${s}${out.schemaRef ? ` (${out.schemaRef})` : ""}.`;
+        setHistory((h) => remember(h, { ...base, outcome: t(($) => $.publish.published, { size: formatSize(out.bytes) }), ok: true }));
+        return out.schemaRef ? t(($) => $.publish.sentWithSchema, { bytes: formatCount(out.bytes), subject: s, schema: out.schemaRef }) : t(($) => $.publish.sent, { bytes: formatCount(out.bytes), subject: s });
       }
       setReply(null);
       setFailure(null);
       const out = await client.nats.core.request({ connId, subject: s, headers: headerInputs(d.headers), payload: d.value, timeoutMs, decode: null }, { timeoutMs: timeoutMs + 5000 });
       setReply(out);
-      setHistory((h) => remember(h, { ...base, outcome: `Reply in ${out.elapsedMs.toFixed(0)} ms`, ok: true }));
-      return `Reply in ${out.elapsedMs.toFixed(1)} ms, ${formatSize(out.reply.payloadSize)}.`;
+      setHistory((h) => remember(h, { ...base, outcome: t(($) => $.publish.replyIn, { ms: fixed(out.elapsedMs, 0) }), ok: true }));
+      return t(($) => $.publish.replyInSize, { ms: fixed(out.elapsedMs, 1), size: formatSize(out.reply.payloadSize) });
     } catch (e) {
       const d2 = describeSend(e);
       if (d2.field === "subject" || d2.field === "replyTo") setFieldError({ field: d2.field, message: d2.title });
@@ -136,12 +138,12 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
   return (
     <Page>
       <PageHeader
-        title="Publish"
-        subtitle={`${profile.name} · core NATS`}
+        title={t(($) => $.publish.title)}
+        subtitle={t(($) => $.publish.subtitle, { profile: profile.name })}
         actions={
-          <ToggleGroup aria-label="Mode" value={[mode]} onValueChange={(v) => v[0] && setMode(v[0] as PublishMode)}>
-            <ToggleGroupItem value="publish">Publish</ToggleGroupItem>
-            <ToggleGroupItem value="request">Request</ToggleGroupItem>
+          <ToggleGroup aria-label={t(($) => $.publish.mode)} value={[mode]} onValueChange={(v) => v[0] && setMode(v[0] as PublishMode)}>
+            <ToggleGroupItem value="publish">{t(($) => $.publish.title)}</ToggleGroupItem>
+            <ToggleGroupItem value="request">{t(($) => $.publish.request)}</ToggleGroupItem>
           </ToggleGroup>
         }
       />
@@ -151,11 +153,11 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
             target={
               <>
                 <Field className="min-w-0 flex-1" invalid={fieldError?.field === "subject"}>
-                  <FieldLabel>Subject</FieldLabel>
+                  <FieldLabel>{t(($) => $.term.subjectTitle)}</FieldLabel>
                   <Input value={subject} onValueChange={setSubject} placeholder="orders.eu.created" className="font-mono" spellCheck={false} autoComplete="off" />
                   {suggestions.length > 0 ? (
                     <FieldDescription>
-                      Bookmarks:{" "}
+                      {t(($) => $.subjects.bookmarks)}{" "}
                       {suggestions.map((s) => (
                         <Button key={s} size="small" appearance="subtle" className="font-mono" onClick={() => setSubject(s)}>
                           {s}
@@ -163,21 +165,21 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
                       ))}
                     </FieldDescription>
                   ) : (
-                    <FieldDescription>A whole subject: wildcards only subscribe.</FieldDescription>
+                    <FieldDescription>{t(($) => $.publish.wholeSubject)}</FieldDescription>
                   )}
                   {fieldError?.field === "subject" ? <FieldError match>{fieldError.message}</FieldError> : null}
                 </Field>
                 {mode === "publish" ? (
                   <Field className="min-w-0 flex-1" invalid={fieldError?.field === "replyTo"}>
-                    <FieldLabel>Reply subject</FieldLabel>
-                    <Input value={replyTo} onValueChange={setReplyTo} placeholder="Optional" className="font-mono" spellCheck={false} autoComplete="off" />
+                    <FieldLabel>{t(($) => $.publish.replySubject)}</FieldLabel>
+                    <Input value={replyTo} onValueChange={setReplyTo} placeholder={t(($) => $.value.optional)} className="font-mono" spellCheck={false} autoComplete="off" />
                     {fieldError?.field === "replyTo" ? <FieldError match>{fieldError.message}</FieldError> : null}
                   </Field>
                 ) : (
                   <Field className="w-auto" invalid={timeoutProblem !== null}>
-                    <FieldLabel>Timeout (ms)</FieldLabel>
+                    <FieldLabel>{t(($) => $.publish.timeout)}</FieldLabel>
                     <Input inputMode="numeric" value={timeout} onValueChange={setTimeoutText} />
-                    <FieldDescription>Waits for the first reply.</FieldDescription>
+                    <FieldDescription>{t(($) => $.publish.timeoutDescription)}</FieldDescription>
                     {timeoutProblem ? <FieldError match>{timeoutProblem}</FieldError> : null}
                   </Field>
                 )}
@@ -202,22 +204,22 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
               : {})}
           />
         </div>
-        <aside aria-label={mode === "request" ? "Reply and history" : "History"} className="flex w-panel-md shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle p-inset-md">
+        <aside aria-label={mode === "request" ? t(($) => $.publish.replyAndHistory) : t(($) => $.field.history)} className="flex w-panel-md shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle p-inset-md">
           {mode === "request" ? (
-            <section aria-label="Reply" className="flex flex-col gap-stack-sm">
+            <section aria-label={t(($) => $.publish.reply)} className="flex flex-col gap-stack-sm">
               <h3 className="flex items-center gap-inline-sm text-subtitle-2 text-fg">
-                Reply {reply ? <Badge appearance="tint" variant="success">{`${reply.elapsedMs.toFixed(0)} ms`}</Badge> : null}
+                {t(($) => $.publish.reply)} {reply ? <Badge appearance="tint" variant="success">{t(($) => $.time.ms, { n: fixed(reply.elapsedMs, 0) })}</Badge> : null}
               </h3>
               {reply && shown ? (
                 <>
                   <p className="flex flex-wrap items-center gap-inline-xs text-caption-1 text-fg-muted">
-                    from <span className="font-mono">{reply.reply.subject ?? reply.reply.source}</span>
-                    <CopyButton value={reply.reply.subject ?? reply.reply.source} what="reply subject" />· {formatSize(reply.reply.payloadSize)} · {reply.reply.payloadCodec}
+                    <Trans t={t} i18nKey={($) => $.publish.from} values={{ source: reply.reply.subject ?? reply.reply.source }} components={{ code: <span className="font-mono" /> }} />
+                    <CopyButton value={reply.reply.subject ?? reply.reply.source} what={t(($) => $.copy.replySubject)} />· {formatSize(reply.reply.payloadSize)} · {reply.reply.payloadCodec}
                     {reply.reply.schemaRef ? ` · ${reply.reply.schemaRef}` : ""}
                   </p>
-                  {shown.json ? <JsonView modeKey="nats.publish.reply" defaultMode="text" text={shown.text} aria-label="Reply payload" className="max-h-panel-sm" /> : <CodeBlock aria-label="Reply payload" code={shown.text} language="text" copyable wrap className="max-h-panel-sm" />}
+                  {shown.json ? <JsonView modeKey="nats.publish.reply" defaultMode="text" text={shown.text} aria-label={t(($) => $.publish.replyPayload)} className="max-h-panel-sm" /> : <CodeBlock aria-label={t(($) => $.publish.replyPayload)} code={shown.text} language="text" copyable wrap className="max-h-panel-sm" />}
                   {reply.reply.headers && reply.reply.headers.length > 0 ? (
-                    <ul aria-label="Reply headers" className="flex flex-col gap-stack-xs text-caption-1">
+                    <ul aria-label={t(($) => $.publish.replyHeaders)} className="flex flex-col gap-stack-xs text-caption-1">
                       {reply.reply.headers.map((h, i) => (
                         <li key={`${h.name}-${i}`} className="font-mono">
                           <span className="text-fg">{h.name}</span>: <span className="text-fg-muted">{h.value}</span>
@@ -225,33 +227,33 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
                       ))}
                     </ul>
                   ) : null}
-                  {reply.reply.decodeError ? <p className="text-caption-1 text-danger-fg">{reply.reply.decodeError}</p> : null}
+                  {reply.reply.decodeError ? <p className="text-caption-1 text-danger-fg"><span lang="en">{reply.reply.decodeError}</span></p> : null}
                 </>
               ) : failure ? (
                 <p role="alert" className="text-body-1 text-danger-fg">
                   {failure}
                 </p>
               ) : (
-                <EmptyLine>Send a request to see the first reply here.</EmptyLine>
+                <EmptyLine>{t(($) => $.publish.noReply)}</EmptyLine>
               )}
             </section>
           ) : null}
-          <section aria-label="Send history" className="flex flex-col gap-stack-sm">
-            <h3 className="text-subtitle-2 text-fg">History{history.length > 0 ? ` (${history.length})` : ""}</h3>
+          <section aria-label={t(($) => $.publish.sendHistory)} className="flex flex-col gap-stack-sm">
+            <h3 className="text-subtitle-2 text-fg">{history.length > 0 ? t(($) => $.publish.historyCount, { n: history.length }) : t(($) => $.field.history)}</h3>
             {history.length === 0 ? (
-              <p className="text-caption-1 text-fg-muted">The last {HISTORY_SIZE} sends of this tab, to send again.</p>
+              <p className="text-caption-1 text-fg-muted">{t(($) => $.publish.historyEmpty, { n: HISTORY_SIZE })}</p>
             ) : (
               <ol className="flex flex-col gap-stack-xs">
                 {history.map((r) => (
                   <li key={r.id} className="flex items-center gap-inline-sm text-caption-1">
                     <Badge appearance="tint" variant={r.ok ? "neutral" : "danger"}>
-                      {r.mode === "request" ? "Request" : "Publish"}
+                      {r.mode === "request" ? t(($) => $.publish.request) : t(($) => $.publish.title)}
                     </Badge>
                     <span className="min-w-0 flex-1 truncate">
-                      <span className="font-mono text-fg">{r.subject}</span> <span className="text-fg-muted">· {r.at.toLocaleTimeString()} · {r.outcome}</span>
+                      <span className="font-mono text-fg">{r.subject}</span> <span className="text-fg-muted">· {fmt().time(r.at)} · {r.outcome}</span>
                     </span>
-                    <Button size="small" appearance="subtle" onClick={() => again(r)} aria-label={`Use again: ${r.subject} at ${r.at.toLocaleTimeString()}`}>
-                      Use again
+                    <Button size="small" appearance="subtle" onClick={() => again(r)} aria-label={t(($) => $.publish.useAgainLabel, { subject: r.subject, time: fmt().time(r.at) })}>
+                      {t(($) => $.publish.useAgain)}
                     </Button>
                   </li>
                 ))}

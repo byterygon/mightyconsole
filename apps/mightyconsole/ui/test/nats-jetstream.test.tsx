@@ -212,7 +212,7 @@ describe("Stream (spec §6.3)", () => {
     const { container } = await mountWithStore(<StreamTab {...p} />);
     await waitFor(() => byText("1,284,507") !== null, "the facts");
     expect(c.nats.js.streams.info).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", subjectCounts: true });
-    expect(byText(/seq 1,002,113/)).not.toBeNull();
+    expect(byText(/seq 1002113/)).not.toBeNull();
     expect(byRole("progressbar", "Bytes")).not.toBeNull();
     expect(byText("812 MiB / 1 GiB")).not.toBeNull();
     expect(byText("Discard old: at a limit the oldest messages go first.")).not.toBeNull();
@@ -255,7 +255,7 @@ describe("Stream (spec §6.3)", () => {
     await click(byRole("button", /Load full payload/, detail()!));
     await waitFor(() => getMessage.mock.calls.length === 1, "the full payload");
     expect(getMessage).toHaveBeenCalledWith(expect.objectContaining({ connId: "conn-1", stream: "ORDERS", sequence: 11 }));
-    expect(byText(/stops at seq 2,286,619 unless Follow is on/)).not.toBeNull();
+    expect(byText(/stops at seq 2286619 unless Follow is on/)).not.toBeNull();
   });
 
   test("the browse's start: first, last n, a sequence or a time", () => {
@@ -331,7 +331,7 @@ describe("Consumer (spec §6.3)", () => {
     await waitFor(() => byText("4,812") !== null, "the state");
     expect(byText("37")).not.toBeNull();
     expect(byText(/Consumer of ORDERS · filter orders.paid · ack explicit · ack wait 30 s · max deliver 5/)).not.toBeNull();
-    const bar = byRole("img", /Acknowledged up to stream sequence 2,281,770/)!;
+    const bar = byRole("img", /Acknowledged up to stream sequence 2281770/)!;
     const acked = bar.querySelector<HTMLElement>("[data-part=acked]")!.style.width;
     expect(Number.parseFloat(acked)).toBeGreaterThan(99);
     expect(byText("Refreshing every 2 s")).not.toBeNull();

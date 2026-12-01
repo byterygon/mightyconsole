@@ -13,18 +13,19 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
-import { formatCount } from "@/app/messages";
 import type { NatsStreamSummary } from "@/gen/api";
 import { Add, ArrowClockwise } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
 import { StreamSheet } from "./StreamSheet";
-import { formatAgo, formatSize } from "./format";
+import { formatAgo, formatCount, formatSize } from "./format";
+import { useTranslation } from "react-i18next";
 import { validatePattern } from "./profile";
 import { isBackingStream, reloadStreams } from "./tree-data";
 import { PlaceRowButton } from "@/app/place-link";
 
 export function StreamsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+  const { t } = useTranslation("nats");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const notify = useContext(NoticeContext);
@@ -66,27 +67,27 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
   return (
     <Page>
       <PageHeader
-        title="Streams"
-        subtitle={[profile.name, streams ? `${shown.length} ${shown.length === 1 ? "stream" : "streams"}${subject.trim() ? ` taking ${subject.trim()}` : ""}` : null].filter(Boolean).join(" · ")}
+        title={t(($) => $.term.streamsTitle)}
+        subtitle={[profile.name, streams ? (subject.trim() ? t(($) => $.streams.taking, { streams: t(($) => $.count.streams, { count: shown.length }), subject: subject.trim() }) : t(($) => $.count.streams, { count: shown.length })) : null].filter(Boolean).join(" · ")}
         actions={
           <>
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
-              <Icon icon={ArrowClockwise} /> Refresh
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
             <Button appearance="primary" onClick={() => setCreating(true)} disabled={error !== null && streams === null}>
-              <Icon icon={Add} /> New stream
+              <Icon icon={Add} /> {t(($) => $.streamForm.newTitle)}
             </Button>
           </>
         }
       />
       <PageRegion className="mt-stack-md">
         <div className="flex items-center gap-inline-sm px-inset-lg pb-stack-sm">
-          <SearchInput aria-label="Streams that take a subject" value={subject} onValueChange={setSubject} placeholder="Streams that take a subject, e.g. orders.eu.created" className="max-w-panel-md font-mono" />
+          <SearchInput aria-label={t(($) => $.streams.search)} value={subject} onValueChange={setSubject} placeholder={t(($) => $.streams.searchPlaceholder)} className="max-w-panel-md font-mono" />
           {subjectProblem ? <span className="text-caption-1 text-danger-fg">{subjectProblem}</span> : null}
           <span className="flex-1" />
           {hidden > 0 || backing ? (
             <label className="flex items-center gap-inline-sm text-body-1 text-fg-muted">
-              <Switch checked={backing} onCheckedChange={setBacking} /> Show the {hidden} {hidden === 1 ? "stream" : "streams"} behind KV and Object Store
+              <Switch checked={backing} onCheckedChange={setBacking} /> {t(($) => $.streams.showBacking, { count: hidden })}
             </label>
           ) : null}
         </div>
@@ -95,19 +96,19 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
             <ErrorState error={error} onRetry={() => void load()} />
           </div>
         ) : null}
-        {streams === null && loading ? <LoadingRows label="Loading the streams" /> : null}
-        {streams !== null && shown.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>New stream</Button>}>{subject.trim() ? `No stream takes ${subject.trim()}.` : "No streams on this account yet."}</EmptyLine> : null}
+        {streams === null && loading ? <LoadingRows label={t(($) => $.streams.loading)} /> : null}
+        {streams !== null && shown.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>{t(($) => $.streamForm.newTitle)}</Button>}>{subject.trim() ? t(($) => $.streams.noneTaking, { subject: subject.trim() }) : t(($) => $.streams.none)}</EmptyLine> : null}
         {shown.length > 0 ? (
-          <Table aria-label="Streams" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.term.streamsTitle)} className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Subjects</TableHead>
-                <TableHead>Storage</TableHead>
-                <TableHead align="end">Messages</TableHead>
-                <TableHead align="end">Bytes</TableHead>
-                <TableHead align="end">Consumers</TableHead>
-                <TableHead>Created</TableHead>
+                <TableHead>{t(($) => $.field.name)}</TableHead>
+                <TableHead>{t(($) => $.term.subjectsTitle)}</TableHead>
+                <TableHead>{t(($) => $.field.storage)}</TableHead>
+                <TableHead align="end">{t(($) => $.term.messagesTitle)}</TableHead>
+                <TableHead align="end">{t(($) => $.term.bytesTitle)}</TableHead>
+                <TableHead align="end">{t(($) => $.term.consumersTitle)}</TableHead>
+                <TableHead>{t(($) => $.field.created)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -121,19 +122,19 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
                       <PlaceRowButton place={streamPlace(s.name)} />
                       {s.sealed ? (
                         <Badge appearance="tint" variant="warning">
-                          sealed
+                          {t(($) => $.value.sealed)}
                         </Badge>
                       ) : null}
                       {s.mirror ? (
                         <Badge appearance="tint" variant="info">
-                          mirror of {s.mirror}
+                          {t(($) => $.value.mirrorOf, { name: s.mirror })}
                         </Badge>
                       ) : null}
                     </span>
                   </TableCell>
-                  <TableCell className="font-mono">{s.subjects.join(", ") || "none"}</TableCell>
+                  <TableCell className="font-mono">{s.subjects.join(", ") || t(($) => $.value.none)}</TableCell>
                   <TableCell>
-                    {s.storage} · {s.retention === "workQueue" ? "work queue" : s.retention}
+                    {s.storage} · {s.retention === "workQueue" ? t(($) => $.term.workQueue) : s.retention}
                   </TableCell>
                   <TableCell align="end" className="tabular-nums">
                     {formatCount(s.messages)}
@@ -158,7 +159,7 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
         connId={connId}
         client={client}
         onSaved={(info) => {
-          notify({ title: `Created stream ${info.config.name}`, type: "success", action: { label: "Open stream", onClick: () => open(info.config.name) } });
+          notify({ title: t(($) => $.streams.created, { name: info.config.name }), type: "success", action: { label: t(($) => $.streams.open), onClick: () => open(info.config.name) } });
           void load();
           void reloadStreams(connId, client);
         }}
