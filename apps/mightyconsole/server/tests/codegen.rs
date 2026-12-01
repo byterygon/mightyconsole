@@ -232,6 +232,34 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             defaults,
         ),
+        (
+            "admin.workspaces.create",
+            Mutation,
+            "admin.roles.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "admin.workspaces.delete",
+            Mutation,
+            "admin.roles.write",
+            Risk::Destructive,
+            defaults,
+        ),
+        (
+            "admin.workspaces.list",
+            Query,
+            "admin.users.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "admin.workspaces.update",
+            Mutation,
+            "admin.roles.write",
+            Risk::Write,
+            defaults,
+        ),
         // A built-in account's own password and second factor (DOC-25 §3.2.6, TSK-142).
         (
             "app.account.changePassword",
@@ -1198,6 +1226,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "profiles.move",
+            Mutation,
+            "profiles.personal",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "profiles.update",
             Mutation,
             "profiles.personal",
@@ -1297,6 +1332,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "routes.move",
+            Mutation,
+            "profiles.personal",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "routes.test",
             Mutation,
             "profiles.personal",
@@ -1365,6 +1407,13 @@ fn the_procedures_of_the_spec() {
             Query,
             "profiles.personal",
             Risk::Read,
+            defaults,
+        ),
+        (
+            "sshHosts.move",
+            Mutation,
+            "profiles.personal",
+            Risk::Write,
             defaults,
         ),
         (
@@ -1699,6 +1748,38 @@ fn the_procedures_of_the_spec() {
         ("term.resize", Mutation, "term.write", Risk::Write, defaults),
         ("term.signal", Mutation, "term.write", Risk::Write, defaults),
         ("term.write", Mutation, "term.write", Risk::Write, defaults),
+        // Workspaces (DOC-27 §3.5, TSK-168): workspaces.manage on the workspace, held by its
+        // admins and tenant administrators through the Authorizer's hook.
+        (
+            "workspaces.assignments.set",
+            Mutation,
+            "workspaces.manage",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "workspaces.directory",
+            Query,
+            "workspaces.manage",
+            Risk::Read,
+            defaults,
+        ),
+        ("workspaces.get", Query, "app.read", Risk::Read, defaults),
+        ("workspaces.mine", Query, "app.read", Risk::Read, defaults),
+        (
+            "workspaces.setAdmins",
+            Mutation,
+            "workspaces.manage",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "workspaces.update",
+            Mutation,
+            "workspaces.manage",
+            Risk::Write,
+            defaults,
+        ),
     ];
     let mut procedures = codegen_router().procedures();
     procedures.sort_by(|a, b| a.name.cmp(&b.name));

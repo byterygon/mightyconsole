@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::admin::ADMIN_USERNAME;
-use crate::audit::Note;
+use crate::audit::{Note, list_note};
 use crate::authz::catalogue::{self, TargetKind};
 use crate::authz::policy::{
     Assignment, CustomRole, GroupMapping, InForce, Policy, is_group, is_role_id,
@@ -76,6 +76,7 @@ fn group_error(e: GroupError) -> ChangeError {
         GroupError::Mapped => refused(conflict(
             "a mapping names the new name already: its role would reach the members",
         )),
+        GroupError::Assigned(_) => refused(conflict(e.to_string())),
         GroupError::Store(e) => ChangeError::Store(e),
     }
 }
@@ -568,6 +569,7 @@ fn kind_name(kind: TargetKind) -> &'static str {
         TargetKind::Any => "any",
         TargetKind::Tenant => "tenant",
         TargetKind::Profile => "profile",
+        TargetKind::Workspace => "workspace",
     }
 }
 
@@ -1013,10 +1015,19 @@ impl AdminApi {
                 for members in p.local_groups.values_mut() {
                     members.remove(&id);
                 }
+                // Their workspace seats and assignments go with the account.
+                let who = format!("user:{id}");
+                for w in p.workspaces.values_mut() {
+                    w.admins.remove(&id);
+                    w.assignments.retain(|a| a.who != who);
+                }
             },
             move |store| {
                 store
                     .remove_member_everywhere(&store_id, security_types::unix_now_ms())
+                    .map_err(|e| e.0)?;
+                store
+                    .forget_in_workspaces(&store_id, security_types::unix_now_ms())
                     .map_err(|e| e.0)?;
                 store.set_assignments(&store_id, &[]).map_err(|e| e.0)?;
                 let account = account_of(&store_id).unwrap_or_default();
@@ -1046,7 +1057,13 @@ fn custom_role(input: &RoleInput) -> Result<CustomRole, ToolError> {
     }
     let mut permissions = BTreeSet::new();
     for p in &input.permissions {
-        if catalogue::target_kind(p).is_none() || p == catalogue::APP_SELF {
+        if catalogue::HOOK_ONLY.contains(&p.as_str()) {
+            return Err(invalid(
+                "permissions",
+                format!("{p:?} comes with a workspace's record, never through a role"),
+            ));
+        }
+        if !catalogue::role_may_hold(p) {
             return Err(invalid(
                 "permissions",
                 format!("{p:?} is not in the catalogue"),
@@ -1076,7 +1093,7 @@ impl AdminRolesApi {
             roles: role_infos(&policy),
             catalogue: catalogue::all()
                 .into_iter()
-                .filter(|p| p != catalogue::APP_SELF)
+                .filter(|p| catalogue::role_may_hold(p))
                 .map(|perm| CataloguePermission {
                     target_kind: kind_name(
                         catalogue::target_kind(&perm).unwrap_or(TargetKind::Tenant),
@@ -1238,6 +1255,31 @@ fn count_note(notes: &mut Vec<Note>, key: &'static str, n: usize) {
     }
 }
 
+/// A mapping as the audit detail names it (DOC-27 OQ 15): `group → role @ scope`.
+fn mapping_entry(m: &GroupMapping) -> String {
+    let scope = match scope_to_wire(&m.scope) {
+        None => "everywhere".to_owned(),
+        Some(entries) => entries.join(" "),
+    };
+    format!("{} → {} @ {scope}", m.group, m.role)
+}
+
+/// The mappings a change added and removed, as `mappings_added` / `mappings_removed` lists.
+fn mapping_notes(notes: &mut Vec<Note>, added: &[GroupMapping], removed: &[GroupMapping]) {
+    list_note(
+        notes,
+        "mappings_added",
+        "mappings_added_count",
+        added.iter().map(mapping_entry),
+    );
+    list_note(
+        notes,
+        "mappings_removed",
+        "mappings_removed_count",
+        removed.iter().map(mapping_entry),
+    );
+}
+
 impl AdminGroupsApi {
     /// Checks that every member is a known user.
     async fn known_users(&self, m: &Arc<Management>, members: &[String]) -> Result<(), ToolError> {
@@ -1274,7 +1316,7 @@ impl AdminGroupsApi {
         let name = local_group_name("name", name)?;
         let group = format!("local:{name}");
         notes.push(("group", group.clone()));
-        let mut changed = 0;
+        let mut changed = Vec::new();
         let stored = members.clone();
         m.try_change(
             by,
@@ -1288,7 +1330,7 @@ impl AdminGroupsApi {
                     } else {
                         current.remove(id)
                     } {
-                        changed += 1;
+                        changed.push(id.clone());
                     }
                 }
                 Ok(())
@@ -1307,15 +1349,12 @@ impl AdminGroupsApi {
         )
         .await
         .map_err(change_error)?;
-        count_note(
-            notes,
-            if add {
-                "members_added"
-            } else {
-                "members_removed"
-            },
-            changed,
-        );
+        let (key, count) = if add {
+            ("members_added", "members_added_count")
+        } else {
+            ("members_removed", "members_removed_count")
+        };
+        list_note(notes, key, count, changed);
         Ok(Empty {})
     }
 
@@ -1350,7 +1389,7 @@ impl AdminGroupsApi {
             });
         }
         let (stored, etag) = (mappings.clone(), input.etag);
-        let mut delta = (0, 0, BTreeSet::new());
+        let mut delta = (Vec::new(), Vec::new(), BTreeSet::new());
         m.try_change(
             by,
             |p| {
@@ -1368,11 +1407,11 @@ impl AdminGroupsApi {
                     }
                 }
                 for added in mappings.iter().filter(|x| !p.mappings.contains(x)) {
-                    delta.0 += 1;
+                    delta.0.push(added.clone());
                     delta.2.insert(added.group.clone());
                 }
                 for removed in p.mappings.iter().filter(|x| !mappings.contains(x)) {
-                    delta.1 += 1;
+                    delta.1.push(removed.clone());
                     delta.2.insert(removed.group.clone());
                 }
                 p.mappings = mappings;
@@ -1392,8 +1431,7 @@ impl AdminGroupsApi {
             notes.push(("group", only.clone()));
         }
         count_note(notes, "groups", groups.len());
-        count_note(notes, "mappings_added", added);
-        count_note(notes, "mappings_removed", removed);
+        mapping_notes(notes, &added, &removed);
         Ok(())
     }
 
@@ -1420,7 +1458,7 @@ impl AdminGroupsApi {
             updated_ms: Some(now),
             ..GroupRecord::default()
         };
-        let added = members.len();
+        let added: Vec<String> = members.iter().cloned().collect();
         m.try_change(
             by,
             |p| {
@@ -1438,7 +1476,7 @@ impl AdminGroupsApi {
         )
         .await
         .map_err(change_error)?;
-        count_note(notes, "members_added", added);
+        list_note(notes, "members_added", "members_added_count", added);
         Ok(Empty {})
     }
 
@@ -1478,7 +1516,7 @@ impl AdminGroupsApi {
             notes.push(("new_name", new.clone()));
             let old_name = group.strip_prefix("local:").unwrap_or_default().to_owned();
             let new_name = new.strip_prefix("local:").unwrap_or_default().to_owned();
-            let mut moved = 0;
+            let mut moved = Vec::new();
             m.try_change(
                 by,
                 |p| {
@@ -1499,8 +1537,16 @@ impl AdminGroupsApi {
                     let members = p.local_groups.remove(&old_name).unwrap_or_default();
                     p.local_groups.insert(new_name, members);
                     for x in p.mappings.iter_mut().filter(|x| x.group == group) {
+                        let before = x.clone();
                         x.group = new.clone();
-                        moved += 1;
+                        moved.push((before, x.clone()));
+                    }
+                    // Workspace assignments naming the group follow (DOC-27 OQ 3).
+                    let (from, to) = (format!("group:{group}"), format!("group:{new}"));
+                    for w in p.workspaces.values_mut() {
+                        for a in w.assignments.iter_mut().filter(|a| a.who == from) {
+                            a.who = to.clone();
+                        }
                     }
                     Ok(())
                 },
@@ -1512,8 +1558,8 @@ impl AdminGroupsApi {
             )
             .await
             .map_err(change_error)?;
-            count_note(notes, "mappings_removed", moved);
-            count_note(notes, "mappings_added", moved);
+            let (removed, added): (Vec<_>, Vec<_>) = moved.into_iter().unzip();
+            mapping_notes(notes, &added, &removed);
             return Ok(Empty {});
         }
         if !describing {
@@ -1554,7 +1600,7 @@ impl AdminGroupsApi {
         let name = local_group_name("name", &input.name)?;
         let group = format!("local:{name}");
         notes.push(("group", group.clone()));
-        let (mut members, mut mappings) = (0, 0);
+        let (mut members, mut mappings) = (Vec::new(), Vec::new());
         m.try_change(
             by,
             |p| {
@@ -1564,11 +1610,26 @@ impl AdminGroupsApi {
                 if p.pinned.iter().any(|x| x.group == group) {
                     return Err(pinned_refusal());
                 }
-                members = current.len();
+                // DOC-27 OQ 2: never while a workspace assignment names it.
+                let who = format!("group:{group}");
+                let named: Vec<String> = p
+                    .workspaces
+                    .values()
+                    .filter(|w| w.assignments.iter().any(|a| a.who == who))
+                    .map(|w| w.name.clone())
+                    .collect();
+                if !named.is_empty() {
+                    return Err(group_error(GroupError::Assigned(named)));
+                }
+                members = current.iter().cloned().collect();
                 p.local_groups.remove(&name);
-                let before = p.mappings.len();
+                mappings = p
+                    .mappings
+                    .iter()
+                    .filter(|x| x.group == group)
+                    .cloned()
+                    .collect();
                 p.mappings.retain(|x| x.group != group);
-                mappings = before - p.mappings.len();
                 Ok(())
             },
             |store| {
@@ -1580,8 +1641,8 @@ impl AdminGroupsApi {
         )
         .await
         .map_err(change_error)?;
-        count_note(notes, "members_removed", members);
-        count_note(notes, "mappings_removed", mappings);
+        list_note(notes, "members_removed", "members_removed_count", members);
+        mapping_notes(notes, &[], &mappings);
         Ok(Empty {})
     }
 }

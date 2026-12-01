@@ -147,6 +147,35 @@ type NoteKey = (String, String, [u8; 32]);
 /// One field of a handler's detail: a key of DOC-25 §3.5.1 and its value.
 pub type Note = (&'static str, String);
 
+/// A list in a handler's detail (DOC-27 OQ 15): `key` holds the entries joined with `", "` while
+/// they fit in one value, `count_key` the total. Nothing when the list is empty.
+pub fn list_note(
+    notes: &mut Vec<Note>,
+    key: &'static str,
+    count_key: &'static str,
+    items: impl IntoIterator<Item = String>,
+) {
+    let mut joined = String::new();
+    let mut total = 0;
+    let mut full = false;
+    for item in items {
+        total += 1;
+        let more = if joined.is_empty() { 0 } else { 2 } + item.len();
+        if full || joined.len() + more > AuditDetail::MAX_VALUE_BYTES {
+            full = true;
+            continue;
+        }
+        if !joined.is_empty() {
+            joined.push_str(", ");
+        }
+        joined.push_str(&item);
+    }
+    if total > 0 {
+        notes.push((key, joined));
+        notes.push((count_key, total.to_string()));
+    }
+}
+
 impl AuditNotes {
     /// Calls whose notes are kept at once.
     pub const MAX: usize = 256;
@@ -845,6 +874,55 @@ pub fn open_log(
 mod tests {
     use super::*;
     use security_types::MemoryAuditLog;
+
+    /// DOC-27 OQ 15: a short list names every entry; a long one what fits in a value, and both
+    /// carry the total.
+    #[test]
+    fn a_list_names_what_fits_and_counts_the_rest() {
+        let mut notes = Vec::new();
+        list_note(
+            &mut notes,
+            "members_added",
+            "members_added_count",
+            Vec::new(),
+        );
+        assert!(notes.is_empty());
+        list_note(
+            &mut notes,
+            "members_added",
+            "members_added_count",
+            ["human:oidc:a", "human:oidc:b"].map(str::to_owned),
+        );
+        assert_eq!(
+            notes,
+            [
+                ("members_added", "human:oidc:a, human:oidc:b".to_owned()),
+                ("members_added_count", "2".to_owned()),
+            ]
+        );
+        let mut notes = Vec::new();
+        let ids: Vec<String> = (0..100)
+            .map(|i| format!("human:oidc:user-{i:03}"))
+            .collect();
+        list_note(
+            &mut notes,
+            "members_removed",
+            "members_removed_count",
+            ids.clone(),
+        );
+        let (_, joined) = &notes[0];
+        assert!(joined.len() <= security_types::AuditDetail::MAX_VALUE_BYTES);
+        let named: Vec<&str> = joined.split(", ").collect();
+        assert_eq!(
+            named,
+            ids[..named.len()]
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+        );
+        assert!(named.len() < 100);
+        assert_eq!(notes[1], ("members_removed_count", "100".to_owned()));
+    }
 
     fn entry(name: &str, risk: Risk) -> AuditEntry {
         let mut entry = Event::ServerStop.entry(&TenantId::new("t"), "c-1".into(), 1);

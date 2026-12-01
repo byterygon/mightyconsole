@@ -871,6 +871,7 @@ impl ProfileService {
         used: impl FnOnce() -> bool,
     ) -> Access {
         match owner {
+            Ownership::Workspace { id } => self.workspace_row_access(p, id, used),
             Ownership::Personal { user } if *user == p.id => Access::Owner,
             Ownership::Personal { .. } => {
                 if self.authorizer.permits(p, "profiles.manage", None) {
@@ -1161,7 +1162,7 @@ impl ProfileService {
     /// `proxies.delete`: refused while a route passes it.
     pub fn delete_proxy(&self, p: &Principal, id: &str, name: &str) -> Result<(), ProfileError> {
         let (current, access, _) = self.get_proxy(p, id)?;
-        if !access.may_edit() {
+        if !self.may_remove(p, &current.owner, access) {
             return Err(ProfileError::Forbidden(
                 "you may not delete this proxy".into(),
             ));
@@ -1335,6 +1336,11 @@ impl ProfileService {
                             format!("a personal route goes through its owner's own {what}s")
                         }
                         Ownership::Shared => format!("a shared route goes through shared {what}s"),
+                        Ownership::Workspace { .. } => {
+                            format!(
+                                "a workspace's route goes through {what}s of the same workspace"
+                            )
+                        }
                     },
                 ));
             }
@@ -1591,13 +1597,23 @@ impl ProfileService {
 
     /// `routes.delete` (confirmed by the route's name): the profiles that name it show "Route
     /// missing" from now on.
-    pub fn delete_route(&self, p: &Principal, id: &str, name: &str) -> Result<(), ProfileError> {
-        let (current, access, _) = self.get_route(p, id)?;
-        if !access.may_edit() {
+    pub fn delete_route(
+        &self,
+        p: &Principal,
+        id: &str,
+        name: &str,
+    ) -> Result<Ownership, ProfileError> {
+        let (current, access, graph) = self.get_route(p, id)?;
+        if !self.may_remove(p, &current.owner, access) {
             return Err(ProfileError::Forbidden(
                 "you may not delete this route".into(),
             ));
         }
+        let users: Vec<(String, String)> = graph
+            .profiles_of(id)
+            .iter()
+            .map(|profile| (profile.id.clone(), profile.tool.clone()))
+            .collect();
         if current.name != name {
             return Err(invalid("name", "is not the route's name"));
         }
@@ -1613,8 +1629,124 @@ impl ProfileService {
             }
             Ok(())
         })?;
+        if let Some(ws) = current.owner.workspace() {
+            let policy = self.authorizer.policy();
+            self.revoke_losers(
+                &policy,
+                &policy,
+                &p.id,
+                |policy, user, groups| super::reached_row(policy, user, groups, ws, &users),
+                |_, _, _| false,
+            );
+        }
         self.route_changed(&current);
-        Ok(())
+        Ok(current.owner)
+    }
+
+    /// `routes.move` (DOC-27 §3.4): gives the route to `to` by
+    /// the move rules (`may_move`). Refused while a profile of another owner names it; a proxy
+    /// or SSH host it goes through that `to` does not own is refused until `replacements` (its id
+    /// → one of `to`'s) names one. The route gets links of its new owner: an identical one `to`
+    /// has, else a new one (a command not confirmed, as a new command is: a confirmation is
+    /// never handed to another owner), with the secret variables of the links it had. Moved out
+    /// of a group, the sessions of the people who lose it end.
+    pub fn move_route(
+        &self,
+        p: &Principal,
+        id: &str,
+        to: Ownership,
+        replacements: &BTreeMap<String, String>,
+        now_ms: u64,
+    ) -> Result<StoredProfile, ProfileError> {
+        let (current, access, graph) = self.get_route(p, id)?;
+        self.may_move(p, &current.owner, &to, access)?;
+        let users: Vec<User> = graph
+            .profiles_of(id)
+            .into_iter()
+            .filter(|profile| profile.owner != to)
+            .map(|profile| User {
+                id: profile.id.clone(),
+                tool: profile.tool.clone(),
+                name: profile.name.clone(),
+                visible: self.access(p, profile) > Access::None,
+            })
+            .collect();
+        if !users.is_empty() {
+            return Err(in_use_error(&current.name, "route", &users));
+        }
+        let fields = RouteFields::of(&current)?;
+        let mut next = current.clone();
+        next.owner = to.clone();
+        let (mut new_links, mut set) = (Vec::new(), Vec::new());
+        match fields.kind {
+            RouteKind::System => self.may_reach_host(p)?,
+            RouteKind::Path => {
+                let links = graph.route_links(&current)?;
+                let path: Vec<LinkFields> = links.iter().map(|(_, l)| l.clone()).collect();
+                let mut hops = hops_of(&path);
+                for hop in &mut hops {
+                    let (node_id, rows, what) = match hop {
+                        HopInput::Proxy { proxy_id } => (proxy_id, &graph.proxies, "proxy"),
+                        HopInput::Ssh { ssh_host_id }
+                        | HopInput::SshCommand { ssh_host_id, .. } => {
+                            (ssh_host_id, &graph.hosts, "SSH host")
+                        }
+                        HopInput::Command { .. } => continue,
+                    };
+                    if let Some(replacement) = replacements.get(node_id.as_str()) {
+                        *node_id = replacement.clone();
+                    } else if let Some(row) = rows.get(node_id.as_str())
+                        && row.owner != to
+                    {
+                        return Err(invalid(
+                            "replacements",
+                            format!(
+                                "the route goes through the {what} {}, which its new owner does \
+                                 not own: give one of theirs to replace it",
+                                row.name
+                            ),
+                        ));
+                    }
+                }
+                if hops.iter().any(|h| matches!(h, HopInput::Command { .. })) {
+                    self.may_reach_host(p)?;
+                }
+                let carry: Vec<_> = fields
+                    .links
+                    .iter()
+                    .map(|l| self.open(&SecretOwner::link(l)).unwrap_or_default())
+                    .collect();
+                let (ids, n, s) = self.plan_links(&p.id, &to, &hops, &graph, &carry, now_ms)?;
+                next.fields = Self::route_fields_value(RouteKind::Path, ids);
+                new_links = n;
+                set = s;
+            }
+        }
+        next.updated_at = now_text(now_ms);
+        next.updated_by = p.id.clone();
+        let stored = self.write_route(
+            &p.id,
+            next,
+            Some(current.etag),
+            new_links,
+            set,
+            None,
+            now_ms,
+        )?;
+        if let Some(ws) = current.owner.workspace() {
+            // No profile of another owner names it (refused above): its admins reached it.
+            let policy = self.authorizer.policy();
+            self.revoke_losers(
+                &policy,
+                &policy,
+                &p.id,
+                |policy, user, groups| super::reached_row(policy, user, groups, ws, &[]),
+                |policy, user, groups| super::reaches_row(policy, &to, user, groups),
+            );
+        }
+        self.route_changed(&current);
+        self.route_changed(&stored);
+        Ok(stored)
     }
 
     /// `routes.confirm`: a person read the commands of `links` (as the confirmation showed
@@ -1867,25 +1999,17 @@ impl ProfileService {
         let graph = self.graph()?;
         let wanted = links_of(hops)?;
         let fields: Vec<LinkFields> = wanted.iter().map(|(f, _)| f.clone()).collect();
-        let shared = fields
-            .iter()
-            .any(|l| matches!(l.to, Node::Proxy { .. } | Node::SshHost { .. }))
-            && fields.iter().all(|l| match &l.to {
-                Node::Proxy { id } => graph
-                    .proxies
-                    .get(id)
-                    .is_some_and(|r| r.owner == Ownership::Shared),
-                Node::SshHost { id } => graph
-                    .hosts
-                    .get(id)
-                    .is_some_and(|r| r.owner == Ownership::Shared),
-                _ => true,
-            })
-            && self.authorizer.permits(p, "profiles.manage", None);
-        let owner = if shared {
-            Ownership::Shared
-        } else {
-            Ownership::Personal { user: p.id.clone() }
+        // The nodes' one owner, when every node has the same: a draft takes it when the caller
+        // may (`draft_owner`: profiles.manage for shared ones, its admin for a workspace's).
+        let mut owners = fields.iter().filter_map(|l| match &l.to {
+            Node::Proxy { id } => Some(graph.proxies.get(id).map(|r| &r.owner)),
+            Node::SshHost { id } => Some(graph.hosts.get(id).map(|r| &r.owner)),
+            _ => None,
+        });
+        let first = owners.next().flatten();
+        let owner = match first {
+            Some(first) if owners.all(|o| o == Some(first)) => self.draft_owner(p, first),
+            _ => Ownership::Personal { user: p.id.clone() },
         };
         self.check_nodes(&owner, &fields, &graph)?;
         let mut hops_out = Vec::new();
@@ -1990,6 +2114,13 @@ fn same_owner(profile: &Ownership, route: &Ownership, field: &str) -> Result<(),
     match (profile, route) {
         (Ownership::Personal { user: a }, Ownership::Personal { user: b }) if a == b => Ok(()),
         (Ownership::Shared, Ownership::Shared) => Ok(()),
+        (Ownership::Workspace { id: a }, Ownership::Workspace { id: b }) if a == b => Ok(()),
+        // Never a shared route (DOC-27 §3.4): a workspace admin could aim the tenant's hops at
+        // any target.
+        (Ownership::Workspace { .. }, _) => Err(invalid(
+            field,
+            "a workspace's profile connects through a route of the same workspace",
+        )),
         (Ownership::Personal { .. }, _) => Err(invalid(
             field,
             "a personal profile connects through one of its owner's own routes",
@@ -2015,10 +2146,7 @@ fn free_name(rows: &[StoredProfile], owner: &Ownership, tool: &str, base: &str) 
         rows.iter().any(|r| {
             r.tool == tool
                 && r.name.to_lowercase() == name.to_lowercase()
-                && match (&r.owner, owner) {
-                    (Ownership::Personal { user: x }, Ownership::Personal { user: y }) => x == y,
-                    _ => true,
-                }
+                && table::same_names(&r.owner, owner)
         })
     };
     if !taken(&base) {

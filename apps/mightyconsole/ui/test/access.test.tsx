@@ -35,6 +35,7 @@ const ME: Me = {
   email: "bao.tran@corp.example",
   tenant: "default",
   groups: [{ group: "idp:platform-ops", admin: false }],
+  workspaces: [],
   roles: [role("member", null, "default"), role("operator", ["profile:PNATS", "profile:PTEMP/ns:orders-*"], "group:idp:platform-ops")],
   permissions: [
     grant("app.read", "everywhere"),

@@ -276,6 +276,9 @@ impl ProfileService {
                         format!("a personal link joins its owner's own {what}s")
                     }
                     Ownership::Shared => format!("a shared link joins shared {what}s"),
+                    Ownership::Workspace { .. } => {
+                        format!("a workspace's link joins {what}s of the same workspace")
+                    }
                 },
             ));
         }

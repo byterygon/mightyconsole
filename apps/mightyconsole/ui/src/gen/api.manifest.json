@@ -760,6 +760,57 @@
       ],
       "type": "object"
     },
+    "AssignmentWire": {
+      "additionalProperties": false,
+      "description": "An assignment on the wire (DOC-27 §3.1).",
+      "properties": {
+        "role": {
+          "description": "A role holding no `admin.*` permission and at least one tool permission.",
+          "type": "string"
+        },
+        "where": {
+          "description": "`workspace`, or one of its connections: `profile:<id>[/ctx:<c>][/ns:<pattern>]`.",
+          "type": "string"
+        },
+        "who": {
+          "description": "`user:<principal id>` or `group:<local:x|idp:x>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "who",
+        "role",
+        "where"
+      ],
+      "type": "object"
+    },
+    "AssignmentsSetInput": {
+      "additionalProperties": false,
+      "properties": {
+        "assignments": {
+          "description": "Replaces every assignment of the workspace.",
+          "items": {
+            "$ref": "#/$defs/AssignmentWire"
+          },
+          "type": "array"
+        },
+        "etag": {
+          "description": "The `etag` a read answered.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "etag",
+        "assignments"
+      ],
+      "type": "object"
+    },
     "Assistant": {
       "properties": {
         "assistantId": {
@@ -2848,6 +2899,58 @@
       "required": [
         "userId",
         "username"
+      ],
+      "type": "object"
+    },
+    "DirectoryGroup": {
+      "properties": {
+        "group": {
+          "description": "`local:<name>` or `idp:<name>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "group"
+      ],
+      "type": "object"
+    },
+    "DirectoryInput": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "query": {
+          "description": "2 to 100 characters, matched against ids, display names and group names (ignoring case).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "query"
+      ],
+      "type": "object"
+    },
+    "DirectoryOutput": {
+      "properties": {
+        "groups": {
+          "description": "At most 20.",
+          "items": {
+            "$ref": "#/$defs/DirectoryGroup"
+          },
+          "type": "array"
+        },
+        "people": {
+          "description": "At most 20.",
+          "items": {
+            "$ref": "#/$defs/Person"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "people",
+        "groups"
       ],
       "type": "object"
     },
@@ -6286,6 +6389,13 @@
             "string",
             "null"
           ]
+        },
+        "workspaces": {
+          "description": "The workspaces the person takes part in (DOC-27 §3.5): those they administer and those\nan assignment names them (or a group of theirs) in, by name. Not empty is enough to open\nthe app without a tenant role (DOC-27 OQ 16).",
+          "items": {
+            "$ref": "#/$defs/MyWorkspace"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -6305,7 +6415,8 @@
         "roles",
         "permissions",
         "locale",
-        "groups"
+        "groups",
+        "workspaces"
       ],
       "type": "object"
     },
@@ -6473,11 +6584,57 @@
         }
       ]
     },
+    "MineOutput": {
+      "properties": {
+        "workspaces": {
+          "items": {
+            "$ref": "#/$defs/MineRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "workspaces"
+      ],
+      "type": "object"
+    },
+    "MineRow": {
+      "description": "One of the caller's workspaces.",
+      "properties": {
+        "admin": {
+          "description": "Whether the caller is one of its admins (else they are assigned in it).",
+          "type": "boolean"
+        },
+        "connections": {
+          "$ref": "#/$defs/WorkspaceConnections"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "admin",
+        "connections"
+      ],
+      "type": "object"
+    },
     "MyGroup": {
       "description": "A group the person is in.",
       "properties": {
         "admin": {
-          "description": "Whether they are one of its group admins (DOC-27 §3.2).",
+          "description": "Always `false`: groups have no admins (the first draft of DOC-27 had group admins; the\nworkspace model replaced them, and the field stays for the wire).",
           "type": "boolean"
         },
         "group": {
@@ -6487,6 +6644,27 @@
       },
       "required": [
         "group",
+        "admin"
+      ],
+      "type": "object"
+    },
+    "MyWorkspace": {
+      "description": "A workspace the person takes part in.",
+      "properties": {
+        "admin": {
+          "description": "Whether they are one of its admins (else an assignment names them).",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
         "admin"
       ],
       "type": "object"
@@ -9956,6 +10134,23 @@
             "kind"
           ],
           "type": "object"
+        },
+        {
+          "description": "A workspace's (DOC-27 §3.1): its id. Made by the workspace's admins.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "workspace",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -9992,6 +10187,23 @@
           },
           "required": [
             "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A workspace's (DOC-27 §3.1): its id. Made by the workspace's admins.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "workspace",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
           ],
           "type": "object"
         }
@@ -10379,6 +10591,23 @@
       ],
       "type": "object"
     },
+    "Person": {
+      "description": "A person, as a workspace's screens show them.",
+      "properties": {
+        "displayName": {
+          "type": "string"
+        },
+        "id": {
+          "description": "The principal id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "displayName"
+      ],
+      "type": "object"
+    },
     "Poller": {
       "properties": {
         "identity": {
@@ -10606,6 +10835,40 @@
       "required": [
         "profile",
         "created"
+      ],
+      "type": "object"
+    },
+    "ProfileMoveInput": {
+      "additionalProperties": false,
+      "description": "`profiles.move` (DOC-27 §3.4).",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "owner": {
+          "$ref": "#/$defs/OwnerWire",
+          "description": "The new owner: a group (`{kind: \"group\", group}`) or `shared`; never personal."
+        },
+        "routeId": {
+          "default": null,
+          "description": "A route of the new owner, replacing the one the profile names; `\"\"` connects Direct.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sshHostId": {
+          "default": null,
+          "description": "An SSH host of the new owner, replacing the one the profile names (needed when the new\nowner does not own it).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "owner"
       ],
       "type": "object"
     },
@@ -12178,6 +12441,35 @@
           "type": "string"
         }
       ]
+    },
+    "RouteMoveInput": {
+      "additionalProperties": false,
+      "description": "`routes.move` (DOC-27 §3.4).",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "owner": {
+          "$ref": "#/$defs/OwnerWire",
+          "description": "The new owner: a group or `shared`; never personal."
+        },
+        "replacements": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": null,
+          "description": "A proxy's or SSH host's id the route goes through → one of the new owner's to go through\ninstead (needed for each the new owner does not own).",
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "owner"
+      ],
+      "type": "object"
     },
     "RouteTestInput": {
       "additionalProperties": false,
@@ -14120,6 +14412,26 @@
       ],
       "type": "object"
     },
+    "SetAdminsInput": {
+      "additionalProperties": false,
+      "properties": {
+        "admins": {
+          "description": "Every admin after the call: people (principal ids).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "admins"
+      ],
+      "type": "object"
+    },
     "SetRolesInput": {
       "properties": {
         "assignments": {
@@ -14459,6 +14771,24 @@
       "required": [
         "host",
         "created"
+      ],
+      "type": "object"
+    },
+    "SshHostMoveInput": {
+      "additionalProperties": false,
+      "description": "`sshHosts.move` (DOC-27 §3.4).",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "owner": {
+          "$ref": "#/$defs/OwnerWire",
+          "description": "The new owner: a group or `shared`; never personal."
+        }
+      },
+      "required": [
+        "id",
+        "owner"
       ],
       "type": "object"
     },
@@ -17339,6 +17669,234 @@
       ],
       "type": "object"
     },
+    "WorkspaceConnections": {
+      "description": "How many connections a workspace owns.",
+      "properties": {
+        "profiles": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "routes": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sshHosts": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "profiles",
+        "sshHosts",
+        "routes"
+      ],
+      "type": "object"
+    },
+    "WorkspaceCreateInput": {
+      "additionalProperties": false,
+      "properties": {
+        "admins": {
+          "default": null,
+          "description": "People (principal ids).",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "description": {
+          "default": null,
+          "description": "At most 500 characters, shown only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "1 to 64 characters, unique among workspaces (ignoring case).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "WorkspaceDeleteInput": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "description": "The workspace's name: what the person types to confirm.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "WorkspaceDescribeInput": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": null,
+          "description": "At most 500 characters; `\"\"` removes it; left out, nothing changes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "WorkspaceIdInput": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "WorkspaceUpdateInput": {
+      "additionalProperties": false,
+      "properties": {
+        "admins": {
+          "default": null,
+          "description": "Every admin after the call.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "description": {
+          "default": null,
+          "description": "`\"\"` removes it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "WorkspaceView": {
+      "description": "A workspace as its admins and tenant administrators see it; an assigned person gets its name\nand description, no admins, and only the assignments that name them or their groups.",
+      "properties": {
+        "admin": {
+          "description": "Whether the caller is one of its admins.",
+          "type": "boolean"
+        },
+        "admins": {
+          "items": {
+            "$ref": "#/$defs/Person"
+          },
+          "type": "array"
+        },
+        "assignments": {
+          "items": {
+            "$ref": "#/$defs/AssignmentWire"
+          },
+          "type": "array"
+        },
+        "connections": {
+          "$ref": "#/$defs/WorkspaceConnections"
+        },
+        "createdBy": {
+          "type": "string"
+        },
+        "createdMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "etag": {
+          "description": "Send it back with `workspaces.assignments.set`; a stale one is a conflict.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "updatedMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "admins",
+        "assignments",
+        "etag",
+        "admin",
+        "createdMs",
+        "createdBy",
+        "updatedMs",
+        "connections"
+      ],
+      "type": "object"
+    },
+    "WorkspacesOutput": {
+      "properties": {
+        "workspaces": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "workspaces"
+      ],
+      "type": "object"
+    },
     "Xray": {
       "anyOf": [
         {
@@ -17903,6 +18461,90 @@
         "$ref": "#/$defs/Empty"
       },
       "perm": "admin.users.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/WorkspaceCreateInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "admin.workspaces.create",
+      "output": {
+        "$ref": "#/$defs/WorkspaceView"
+      },
+      "perm": "admin.roles.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/WorkspaceDeleteInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "admin.workspaces.delete",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "admin.roles.write",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/Empty"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "admin.workspaces.list",
+      "output": {
+        "$ref": "#/$defs/WorkspacesOutput"
+      },
+      "perm": "admin.users.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/WorkspaceUpdateInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "admin.workspaces.update",
+      "output": {
+        "$ref": "#/$defs/WorkspaceView"
+      },
+      "perm": "admin.roles.write",
       "redact": [],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -21327,6 +21969,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ProfileMoveInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "profiles.move",
+      "output": {
+        "$ref": "#/$defs/ProfileView"
+      },
+      "perm": "profiles.personal",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ProfileUpdateInput"
       },
       "kind": "mutation",
@@ -21628,6 +22291,27 @@
     },
     {
       "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RouteMoveInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "routes.move",
+      "output": {
+        "$ref": "#/$defs/RouteView"
+      },
+      "perm": "profiles.personal",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "audit": "always",
       "deprecated": false,
       "error": {
@@ -21844,6 +22528,27 @@
       "perm": "profiles.personal",
       "redact": [],
       "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/SshHostMoveInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "sshHosts.move",
+      "output": {
+        "$ref": "#/$defs/SshHostView"
+      },
+      "perm": "profiles.personal",
+      "redact": [],
+      "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -22896,8 +23601,135 @@
       "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/AssignmentsSetInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "workspaces.assignments.set",
+      "output": {
+        "$ref": "#/$defs/WorkspaceView"
+      },
+      "perm": "workspaces.manage",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DirectoryInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "workspaces.directory",
+      "output": {
+        "$ref": "#/$defs/DirectoryOutput"
+      },
+      "perm": "workspaces.manage",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/WorkspaceIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "workspaces.get",
+      "output": {
+        "$ref": "#/$defs/WorkspaceView"
+      },
+      "perm": "app.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/Empty"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "workspaces.mine",
+      "output": {
+        "$ref": "#/$defs/MineOutput"
+      },
+      "perm": "app.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/SetAdminsInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "workspaces.setAdmins",
+      "output": {
+        "$ref": "#/$defs/WorkspaceView"
+      },
+      "perm": "workspaces.manage",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/WorkspaceDescribeInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "workspaces.update",
+      "output": {
+        "$ref": "#/$defs/WorkspaceView"
+      },
+      "perm": "workspaces.manage",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:f8857654aa042ad12c31fa04d587dea4187517b8d151e8c5923415067ba8bf2a"
+  "schema_hash": "sha256:24ed45b9d12c64e57affa327dbb8461530af1f3a6637e1a0f458d9c7498e7c10"
 }

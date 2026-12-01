@@ -624,16 +624,14 @@ impl ProfileService {
     }
 
     /// The owner a draft's route must have: shared when it names a shared route and the caller
-    /// edits shared profiles, else the caller's own.
+    /// edits shared profiles, the workspace's when it names a workspace's route and the caller is
+    /// its admin, else the caller's own.
     fn draft_route_owner(&self, p: &Principal, fields: &Value) -> super::table::Ownership {
-        let shared = super::routes::route_id_of(fields)
+        match super::routes::route_id_of(fields)
             .and_then(|id| self.store.row(super::table::ROUTES, id).ok().flatten())
-            .is_some_and(|r| r.owner == super::table::Ownership::Shared)
-            && self.authorizer.permits(p, "profiles.manage", None);
-        if shared {
-            super::table::Ownership::Shared
-        } else {
-            super::table::Ownership::Personal { user: p.id.clone() }
+        {
+            Some(route) => self.draft_owner(p, &route.owner),
+            None => super::table::Ownership::Personal { user: p.id.clone() },
         }
     }
 

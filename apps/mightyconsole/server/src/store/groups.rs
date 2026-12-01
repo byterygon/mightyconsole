@@ -8,7 +8,13 @@
 //! backup copies the table as it is, so a restored store reads the same way.
 //!
 //! A rename and a delete move or remove the row and rewrite the editable mappings that name the
-//! group in one write transaction, bumping the mappings' etag when they change.
+//! group in one write transaction, bumping the mappings' etag when they change. A rename also
+//! rewrites the workspace assignments that name the group; a delete is refused while one names
+//! it (DOC-27 OQ 2, OQ 3).
+//!
+//! `admins` and `memberRole` were fields of the first draft of DOC-27 (group admins, replaced by
+//! workspaces on 2026-11-30): nothing writes or reads them any more, and a row that has them still
+//! reads (they are kept as they are).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,11 +40,12 @@ pub struct GroupRecord {
     pub members: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// The group's admins (DOC-27 §3.2). Read and kept; nothing grants by it yet.
+    /// Group admins of the first draft of DOC-27 (replaced by workspaces): kept as stored,
+    /// never read for a decision.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub admins: BTreeSet<String>,
-    /// The role members hold on the group's connections (DOC-27 §3.2; `viewer` when absent).
-    /// Read and kept; nothing grants by it yet.
+    /// The member role of the first draft of DOC-27 (replaced by workspaces): kept as stored,
+    /// never read for a decision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub member_role: Option<String>,
     /// When and by whom it was made; `None` for a group made before records.
@@ -62,6 +69,8 @@ pub enum GroupError {
     Full,
     /// An editable mapping names the new name already.
     Mapped,
+    /// Assignments of these workspaces name the group (a delete).
+    Assigned(Vec<String>),
     Store(String),
 }
 
@@ -81,6 +90,11 @@ impl std::fmt::Display for GroupError {
                 "this server keeps at most {MAX_GROUP_RECORDS} groups: delete one first"
             ),
             GroupError::Mapped => f.write_str("a mapping names this group already"),
+            GroupError::Assigned(names) => write!(
+                f,
+                "assignments of the workspace(s) {} name this group: remove them first",
+                names.join(", ")
+            ),
             GroupError::Store(e) => write!(f, "the store: {e}"),
         }
     }
@@ -305,6 +319,15 @@ impl Store {
             change(&mut record);
             record.updated_ms = Some(now);
             put(&mut table, new, &record)?;
+            let (from, to) = (format!("group:{old}"), format!("group:{new}"));
+            super::workspaces::rewrite_assignments_in(&write, now, |assignments| {
+                let mut changed = false;
+                for a in assignments.iter_mut().filter(|a| a.who == from) {
+                    a.who = to.clone();
+                    changed = true;
+                }
+                changed
+            })?;
             etag
         };
         write.commit().map_err(err)?;
@@ -316,6 +339,15 @@ impl Store {
     pub fn delete_group(&self, group: &str, now: u64) -> Result<Vec<GroupMapping>, GroupError> {
         let write = self.db.begin_write().map_err(err)?;
         let removed = {
+            let named = super::workspaces::naming_group_in(
+                &write
+                    .open_table(super::workspaces::WORKSPACES)
+                    .map_err(err)?,
+                group,
+            )?;
+            if !named.is_empty() {
+                return Err(GroupError::Assigned(named));
+            }
             let mut table = write.open_table(GROUPS).map_err(err)?;
             migrate(&mut table, now)?;
             if table.remove(group).map_err(err)?.is_none() {

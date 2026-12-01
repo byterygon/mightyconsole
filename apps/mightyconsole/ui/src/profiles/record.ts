@@ -28,7 +28,7 @@ export interface ProfileRecord {
   /** What the person may do with a server record: `owner`, `edit`, `use` or `metadata`. */
   access?: string;
   /** Whose a server record is. */
-  owner?: { kind: "personal"; user?: string | null } | { kind: "shared" };
+  owner?: { kind: "personal"; user?: string | null } | { kind: "shared" } | { kind: "workspace"; id: string };
   /** The secrets a server record holds (browser keys), set but never shown. */
   storedSecrets?: string[];
   /** Who set each stored secret (browser key) and when (Unix ms): status only, never a value. */

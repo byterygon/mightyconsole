@@ -23,6 +23,7 @@ const ME: Me = {
   email: null,
   tenant: "default",
   groups: [],
+  workspaces: [],
   roles: [{ role: "admin", scope: null, via: "pinned" }],
   permissions: [],
 };

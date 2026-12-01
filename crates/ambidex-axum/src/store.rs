@@ -73,6 +73,8 @@ pub enum EndReason {
     Limit,
     /// Signed out.
     Logout,
+    /// Revoked because its user lost access a workspace gave them (Mightyconsole, DOC-27 §3.6).
+    WorkspaceAccessRemoved,
 }
 
 impl EndReason {
@@ -84,6 +86,7 @@ impl EndReason {
             EndReason::Replaced => "replaced",
             EndReason::Limit => "limit",
             EndReason::Logout => "logout",
+            EndReason::WorkspaceAccessRemoved => "workspace_access_removed",
         }
     }
 }
@@ -509,6 +512,12 @@ impl LoginSessions {
 
     /// Ends every session of a user. Returns how many were live.
     pub fn revoke_user(&self, user: &str, by: Option<&str>) -> usize {
+        self.revoke_user_because(user, EndReason::Revoked, by)
+    }
+
+    /// [`LoginSessions::revoke_user`] with the reason the sessions end with (a revocation's
+    /// kind, such as [`EndReason::WorkspaceAccessRemoved`]).
+    pub fn revoke_user_because(&self, user: &str, reason: EndReason, by: Option<&str>) -> usize {
         let ended = {
             let mut inner = self.lock();
             let ids: Vec<String> = inner
@@ -518,7 +527,7 @@ impl LoginSessions {
                 .map(|e| e.id.clone())
                 .collect();
             ids.iter()
-                .filter_map(|id| inner.remove(id, EndReason::Revoked))
+                .filter_map(|id| inner.remove(id, reason))
                 .collect::<Vec<_>>()
         };
         let count = ended.len();

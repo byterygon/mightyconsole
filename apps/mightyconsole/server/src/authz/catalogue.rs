@@ -8,6 +8,9 @@
 //! - [`TargetKind::Profile`]: an assignment whose scope covers the call's target (a profile, a
 //!   context or namespace in it, a terminal opened on it). A call to such a procedure without a
 //!   target is refused.
+//! - [`TargetKind::Workspace`]: the call's target is a workspace (`workspace:<id>`); no role
+//!   grants it. Only [`WORKSPACES_MANAGE`] has it, held by the workspace's admins (from its
+//!   record) and by tenant administrators, never through a role (DOC-27 §3.2).
 //!
 //! The built-in roles are recomputed from this table at every start, so a new tool's
 //! permissions reach them by an upgrade: a new tool adds its name to [`TOOLS`] (and its own
@@ -22,7 +25,21 @@ pub enum TargetKind {
     Any,
     Tenant,
     Profile,
+    Workspace,
 }
+
+/// The target kind of a workspace (`workspace:<id>`, DOC-27 §3.2).
+pub const WORKSPACE_TARGET: &str = "workspace";
+
+/// Run one workspace (its description, admins and assignments): held by its admins (the
+/// workspace record) and tenant administrators through the Authorizer's workspace hook, never
+/// through a role (DOC-27 §3.2). No role may hold it: [`super::policy::Policy::new`] drops it
+/// from custom roles and `admin.roles.*` refuses it.
+pub const WORKSPACES_MANAGE: &str = "workspaces.manage";
+
+/// Permissions no role holds: the hook decides them (the completeness rule "a built-in role
+/// holds it" leaves them out).
+pub const HOOK_ONLY: [&str; 1] = [WORKSPACES_MANAGE];
 
 /// Every tool, built or planned. Each has `<tool>.read`, `<tool>.write` and `<tool>.destroy`
 /// (the sample tool `echo` has no destroy).
@@ -88,7 +105,7 @@ pub const ADMIN_ROLE: &str = "admin";
 pub const MEMBER_ROLE: &str = "member";
 
 /// Permissions with a fixed target kind (the tools' are generated from [`TOOLS`]).
-const FIXED: [(&str, TargetKind); 13] = [
+const FIXED: [(&str, TargetKind); 14] = [
     ("app.read", TargetKind::Any),
     (APP_SELF, TargetKind::Any),
     ("messaging.read", TargetKind::Any),
@@ -102,6 +119,7 @@ const FIXED: [(&str, TargetKind); 13] = [
     ("admin.sessions.revoke", TargetKind::Tenant),
     ("admin.secrets.manage", TargetKind::Tenant),
     ("audit.read", TargetKind::Tenant),
+    (WORKSPACES_MANAGE, TargetKind::Workspace),
 ];
 
 /// The tool a permission belongs to: `docker` for `docker.exec`; `None` for the rest
@@ -142,6 +160,18 @@ pub fn target_kind(perm: &str) -> Option<TargetKind> {
         .iter()
         .any(|p| p == perm)
         .then_some(TargetKind::Profile)
+}
+
+/// Whether a role may hold `perm`: every permission of the catalogue but `app.self` (implied)
+/// and [`HOOK_ONLY`].
+pub fn role_may_hold(perm: &str) -> bool {
+    perm != APP_SELF && !HOOK_ONLY.contains(&perm) && target_kind(perm).is_some()
+}
+
+/// Whether `perm` is an administration permission (`admin.*`): a workspace assignment's role may
+/// not hold one (DOC-27 §3.1).
+pub fn is_admin_permission(perm: &str) -> bool {
+    perm.starts_with("admin.")
 }
 
 /// Every permission in the catalogue, sorted.
@@ -219,11 +249,20 @@ mod tests {
     }
 
     #[test]
-    fn app_self_is_in_no_role_and_admin_holds_everything_else() {
+    fn app_self_and_the_hook_only_permissions_are_in_no_role_and_admin_holds_everything_else() {
         let admin = built_in(ADMIN_ROLE).unwrap();
         for perm in all() {
-            assert_eq!(admin.contains(&perm), perm != APP_SELF, "{perm}");
+            assert_eq!(admin.contains(&perm), role_may_hold(&perm), "{perm}");
         }
+        assert!(!role_may_hold(APP_SELF) && !role_may_hold(WORKSPACES_MANAGE));
+        assert_eq!(target_kind(WORKSPACES_MANAGE), Some(TargetKind::Workspace));
+        for role in BUILT_IN {
+            assert!(
+                !built_in(role).unwrap().contains(WORKSPACES_MANAGE),
+                "{role}"
+            );
+        }
+        assert!(is_admin_permission("admin.users.read") && !is_admin_permission("audit.read"));
     }
 
     #[test]

@@ -58,12 +58,7 @@ pub(super) fn now() -> u64 {
 }
 
 pub(super) fn owner_wire(owner: &Ownership) -> OwnerWire {
-    match owner {
-        Ownership::Personal { user } => OwnerWire::Personal {
-            user: Some(user.clone()),
-        },
-        Ownership::Shared => OwnerWire::Shared,
-    }
+    super::api::owner_wire(owner)
 }
 
 pub(super) fn users_view(users: Vec<User>) -> (Vec<SshHostUser>, u32) {
@@ -719,6 +714,30 @@ pub struct RouteTestOutput {
     pub ms: u32,
 }
 
+/// `routes.move` (DOC-27 §3.4).
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RouteMoveInput {
+    pub id: String,
+    /// The new owner: a group or `shared`; never personal.
+    pub owner: OwnerWire,
+    /// A proxy's or SSH host's id the route goes through → one of the new owner's to go through
+    /// instead (needed for each the new owner does not own).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub replacements: Option<std::collections::BTreeMap<String, String>>,
+}
+
+fn note_route(s: &ProfileService, ctx: &Ctx, owner: &OwnerWire) {
+    let owner = match owner {
+        OwnerWire::Personal { user } => Ownership::Personal {
+            user: user.clone().unwrap_or_default(),
+        },
+        other => other.ownership(""),
+    };
+    s.note_owner(ctx, &owner);
+}
+
 /// `routes.*`: named paths from this server to a profile's target (DOC-23 §8.1, §9).
 /// `None` only in the codegen router.
 pub struct RoutesApi(
@@ -741,7 +760,7 @@ impl RoutesApi {
             let (routes, graph) = s.list_routes(&p)?;
             let routes = routes
                 .into_iter()
-                .filter(|(_, access, _)| shown(own, *access))
+                .filter(|(route, access, _)| shown(own, &route.owner, *access))
                 .map(|(route, access, users)| route_view(&s, route, access, users, &graph))
                 .collect::<Result<_, _>>()?;
             Ok(RoutesOutput { routes })
@@ -756,7 +775,7 @@ impl RoutesApi {
         let p = ctx.principal().clone();
         Ok(blocking(move || {
             let (route, access, graph) = s.get_route(&p, &input.id)?;
-            if !shown(s.reads_own(&p), access) {
+            if !shown(s.reads_own(&p), &route.owner, access) {
                 return Err(ProfileError::NotFound);
             }
             let users = s.route_users(&p, &input.id, &graph);
@@ -771,8 +790,9 @@ impl RoutesApi {
     async fn create(&self, ctx: Ctx, input: RouteCreateInput) -> ToolResult<RouteView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        Ok(blocking(move || {
-            let route = s.create_route(
+        let svc = Arc::clone(&s);
+        let out = blocking(move || {
+            let route = svc.create_route(
                 &p,
                 input.owner.ownership(&p.id),
                 &input.name,
@@ -781,9 +801,11 @@ impl RoutesApi {
                 None,
                 now(),
             )?;
-            route_view_of(&s, &p, &route.id)
+            route_view_of(&svc, &p, &route.id)
         })
-        .await?)
+        .await?;
+        note_route(&s, &ctx, &out.owner);
+        Ok(out)
     }
 
     /// Changes the name or the hops, at `etag`.
@@ -792,8 +814,9 @@ impl RoutesApi {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
         let etag = etag_of(&input.etag)?;
-        Ok(blocking(move || {
-            let route = s.update_route(
+        let svc = Arc::clone(&s);
+        let out = blocking(move || {
+            let route = svc.update_route(
                 &p,
                 &input.id,
                 etag,
@@ -801,9 +824,11 @@ impl RoutesApi {
                 input.hops.as_deref(),
                 now(),
             )?;
-            route_view_of(&s, &p, &route.id)
+            route_view_of(&svc, &p, &route.id)
         })
-        .await?)
+        .await?;
+        note_route(&s, &ctx, &out.owner);
+        Ok(out)
     }
 
     /// A copy named `name` over the same hops (their secrets and confirmations with them).
@@ -811,11 +836,14 @@ impl RoutesApi {
     async fn duplicate(&self, ctx: Ctx, input: NamedIdInput) -> ToolResult<RouteView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        Ok(blocking(move || {
-            let route = s.duplicate_route(&p, &input.id, &input.name, now())?;
-            route_view_of(&s, &p, &route.id)
+        let svc = Arc::clone(&s);
+        let out = blocking(move || {
+            let route = svc.duplicate_route(&p, &input.id, &input.name, now())?;
+            route_view_of(&svc, &p, &route.id)
         })
-        .await?)
+        .await?;
+        note_route(&s, &ctx, &out.owner);
+        Ok(out)
     }
 
     /// Deletes the route (confirmed by its name). The profiles that name it show "Route
@@ -824,8 +852,36 @@ impl RoutesApi {
     async fn delete(&self, ctx: Ctx, input: NamedIdInput) -> ToolResult<Empty> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        blocking(move || s.delete_route(&p, &input.id, &input.name)).await?;
+        let svc = Arc::clone(&s);
+        let owner = blocking(move || svc.delete_route(&p, &input.id, &input.name)).await?;
+        s.note_owner(&ctx, &owner);
         Ok(Empty {})
+    }
+
+    /// Gives the route to a workspace or makes a workspace's shared, by the rules of `profiles.move`:
+    /// refused while a profile of another owner names it; each proxy and SSH host the new owner
+    /// does not own needs a replacement. Its links become the new owner's (a command not
+    /// confirmed again).
+    #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write)]
+    async fn move_to(&self, ctx: Ctx, input: RouteMoveInput) -> ToolResult<RouteView> {
+        let s = service(&self.0)?;
+        let p = ctx.principal().clone();
+        let svc = Arc::clone(&s);
+        let (out, from) = blocking(move || {
+            let (before, _, _) = svc.get_route(&p, &input.id)?;
+            let to = input.owner.ownership(&p.id);
+            let moved = svc.move_route(
+                &p,
+                &input.id,
+                to,
+                &input.replacements.unwrap_or_default(),
+                now(),
+            )?;
+            Ok((route_view_of(&svc, &p, &moved.id)?, before.owner))
+        })
+        .await?;
+        s.note_move(&ctx, &from, &out.owner.ownership(""));
+        Ok(out)
     }
 
     /// A person read the commands of `links` in full and lets the route run them (DOC-23 11.3).
@@ -846,8 +902,9 @@ impl RoutesApi {
     async fn import(&self, ctx: Ctx, input: RouteImportInput) -> ToolResult<RouteImportOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        Ok(blocking(move || {
-            let (route, created) = s.import_route(
+        let svc = Arc::clone(&s);
+        let out = blocking(move || {
+            let (route, created) = svc.import_route(
                 &p,
                 &input.source_id,
                 input.owner.ownership(&p.id),
@@ -857,11 +914,13 @@ impl RoutesApi {
                 now(),
             )?;
             Ok(RouteImportOutput {
-                route: route_view_of(&s, &p, &route.id)?,
+                route: route_view_of(&svc, &p, &route.id)?,
                 created,
             })
         })
-        .await?)
+        .await?;
+        note_route(&s, &ctx, &out.route.owner);
+        Ok(out)
     }
 
     /// Test (DOC-23 §9, (q)): each hop in order, then TCP to the target, up to the first

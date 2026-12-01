@@ -19,6 +19,21 @@
 //!    target that is the caller's own personal profile, with a permission of that profile's tool
 //!    → Allow whatever the roles (Uy Son, 2026-11-23): their own credentials limit them at the
 //!    target. Another user's personal profile → Deny, administrators included.
+//!
+//!    **Workspaces** (DOC-27 §3.2, §3.3), the workspace hook: a permission of target kind profile
+//!    on a workspace's connection (`profile:<id>`, its `/ctx:` and `/ns:`) is decided only from
+//!    the workspace, never from roles, so a tenant role or a group mapping (with no scope, or
+//!    with `profile:<id>` in it) does not reach it: a workspace admin holds every permission of
+//!    the connection's tool, anyone else the union of the workspace assignments naming them or
+//!    their groups whose `where` covers the target ([`policy::Policy::workspace_access`]), and
+//!    nothing more. `workspaces.manage` (target kind workspace, `workspace:<id>`) is held by the
+//!    workspace's admins and by tenant administrators (`admin.roles.write` unscoped).
+//!    Permissions of target kind any or tenant still come from roles, except that someone who
+//!    takes part in a workspace also holds [`WORKSPACE_IMPLIED`] and the reads of
+//!    [`catalogue::PROFILE_READS`] (DOC-27 OQ 16: a workspace assignment is enough to open the
+//!    app; the handlers answer only what each row's access allows), and a workspace admin
+//!    `profiles.personal` on the procedures of [`CONNECTION_NAMESPACES`] (the handlers decide by
+//!    each row's owner; a personal row still needs the role's `profiles.personal`).
 //! 5. The assignments in force: direct ones, the default role, the mappings of the session's IdP
 //!    groups and of the user's local groups, pinned ones ([`policy::Policy::in_force`]).
 //! 6. No assignment grants the permission → Deny `MissingPermission`; only assignments whose
@@ -54,7 +69,7 @@ use security_types::{
 use self::confirm::Confirmations;
 
 use self::catalogue::TargetKind;
-use self::policy::{InForce, Policy, PolicyHandle};
+use self::policy::{InForce, Policy, PolicyHandle, WorkspaceAccess};
 
 /// The prefixes of the principals a sign-in makes (DOC-25 §3.2.3).
 pub const PRINCIPAL_PREFIXES: [&str; 2] = ["human:oidc:", "human:account:"];
@@ -68,6 +83,24 @@ pub const WHILE_ENROLLING: [&str; 3] = [
     "app.account.totp.confirm",
 ];
 
+/// What someone who takes part in a workspace holds without a role (DOC-27 OQ 16): opening the
+/// app and decoding the messages of the workspace connections they use.
+pub const WORKSPACE_IMPLIED: [&str; 2] = ["app.read", "messaging.read"];
+
+/// The action name of [`RoleAuthorizer::permits`] (the handlers' own questions, never a
+/// procedure): what a workspace implies never answers it.
+const PERMITS_ACTION: &str = "profiles.access";
+
+/// The namespaces of the procedures on connections, which a workspace admin calls for the
+/// workspace's own (their handlers decide by each row's owner).
+pub const CONNECTION_NAMESPACES: [&str; 6] = [
+    "profiles", "secrets", "sshHosts", "routes", "proxies", "links",
+];
+
+/// The tenant administration a tenant administrator holds unscoped, which also runs every
+/// workspace (DOC-27 §3.2).
+pub const TENANT_ADMINISTRATION: &str = "admin.roles.write";
+
 /// Who a stored profile belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProfileOwner {
@@ -75,6 +108,8 @@ pub enum ProfileOwner {
     Personal { user: String, tool: String },
     /// The tenant's.
     Shared,
+    /// A workspace's (DOC-27 §3.1): its id and the profile's tool.
+    Workspace { id: String, tool: String },
 }
 
 /// Looks up the owner of a stored profile. The store of profiles comes with TSK-139; until then
@@ -98,6 +133,8 @@ enum Whose {
     Own(String),
     /// Another user's personal profile.
     Other,
+    /// A workspace's connection, of this tool.
+    Workspace { id: String, tool: String },
     /// A shared profile, or no target.
     Roles,
 }
@@ -161,7 +198,7 @@ impl RoleAuthorizer {
         perm: &str,
         target: Option<&TargetRef>,
     ) -> bool {
-        let action = security_types::Action::new("profiles.access", perm);
+        let action = security_types::Action::new(PERMITS_ACTION, perm);
         self.decide(&AuthzRequest {
             principal,
             action: &action,
@@ -170,6 +207,106 @@ impl RoleAuthorizer {
             input_digest: security_types::Digest::ZERO,
         })
         .is_allow()
+    }
+
+    /// The policy in force.
+    pub fn policy(&self) -> Arc<Policy> {
+        self.policy.current()
+    }
+
+    /// The IdP groups of `principal`'s live session, when it is live and theirs.
+    fn live_groups(&self, principal: &security_types::Principal) -> Option<Vec<String>> {
+        match self
+            .sessions
+            .get(login_session_of(principal.session.as_str()))
+        {
+            Some(session) if session.user == principal.id => Some(session.groups),
+            _ => None,
+        }
+    }
+
+    /// The IdP groups of `principal`'s live session (none without one).
+    pub fn session_groups(&self, principal: &security_types::Principal) -> Vec<String> {
+        self.live_groups(principal).unwrap_or_default()
+    }
+
+    /// What `principal` may do in workspace `id` on `target` at this call (DOC-27 §3.3), from
+    /// their live session's groups and the policy in force; nothing without a live session.
+    pub fn workspace_access(
+        &self,
+        principal: &security_types::Principal,
+        id: &str,
+        target: Option<&TargetRef>,
+    ) -> WorkspaceAccess {
+        match self.live_groups(principal) {
+            Some(groups) => {
+                self.policy
+                    .current()
+                    .workspace_access(&principal.id, &groups, id, target)
+            }
+            None => WorkspaceAccess::None,
+        }
+    }
+
+    /// Whether `principal` is an admin of workspace `id`.
+    pub fn is_workspace_admin(&self, principal: &security_types::Principal, id: &str) -> bool {
+        self.live_groups(principal).is_some()
+            && self.policy.current().is_workspace_admin(&principal.id, id)
+    }
+
+    /// Step 4 for a workspace's connection: a permission of target kind profile, from the
+    /// workspace alone.
+    fn on_workspace_connection(
+        &self,
+        policy: &Policy,
+        req: &AuthzRequest<'_>,
+        groups: &[String],
+        id: &str,
+        tool: &str,
+    ) -> Decision {
+        let perm = req.action.perm.as_str();
+        let granted = match policy.workspace_access(&req.principal.id, groups, id, req.target) {
+            WorkspaceAccess::Admin => catalogue::belongs_to(perm, tool),
+            WorkspaceAccess::Assigned(perms) => {
+                catalogue::belongs_to(perm, tool) && perms.contains(perm)
+            }
+            WorkspaceAccess::None => {
+                return deny("this connection belongs to a workspace you are not assigned to");
+            }
+        };
+        if granted {
+            self.confirmed(req)
+        } else {
+            Decision::Deny {
+                reason: Reason::MissingPermission {
+                    perm: req.action.perm.clone(),
+                },
+            }
+        }
+    }
+
+    /// Step 6 for `workspaces.manage`: the target workspace's admins, and tenant administrators.
+    fn on_workspace(
+        &self,
+        policy: &Policy,
+        in_force: &[InForce],
+        req: &AuthzRequest<'_>,
+    ) -> Decision {
+        let Some(target) = req.target.filter(|t| t.kind == catalogue::WORKSPACE_TARGET) else {
+            return deny("no target");
+        };
+        if policy.is_workspace_admin(&req.principal.id, &target.id)
+            || policy.holds_everywhere(in_force, TENANT_ADMINISTRATION)
+        {
+            self.confirmed(req)
+        } else {
+            deny("only this workspace's admins and tenant administrators run it")
+        }
+    }
+
+    /// Whether `user` takes part in a workspace (an admin, or named by an assignment).
+    fn in_a_workspace(policy: &Policy, user: &str, groups: &[String]) -> bool {
+        !policy.workspaces_of(user, groups).is_empty()
     }
 
     /// Step 7: a Destructive call needs a confirmed challenge.
@@ -230,6 +367,7 @@ impl RoleAuthorizer {
         match self.owners.owner(t.profile) {
             Some(ProfileOwner::Personal { user: owner, tool }) if owner == user => Whose::Own(tool),
             Some(ProfileOwner::Personal { .. }) => Whose::Other,
+            Some(ProfileOwner::Workspace { id, tool }) => Whose::Workspace { id, tool },
             Some(ProfileOwner::Shared) | None => Whose::Roles,
         }
     }
@@ -247,6 +385,39 @@ impl RoleAuthorizer {
             && req.risk == Risk::Read
             && catalogue::PROFILE_READS.contains(&req.action.name.as_str())
             && catalogue::tool_reads().any(|read| policy.holds_anywhere(in_force, &read))
+    }
+
+    /// What taking part in a workspace implies (DOC-27 OQ 16): [`WORKSPACE_IMPLIED`], and the
+    /// reads of [`catalogue::PROFILE_READS`] as a Read (their handlers answer only the rows each
+    /// person's access allows).
+    fn workspace_implied(
+        &self,
+        policy: &Policy,
+        groups: &[String],
+        req: &AuthzRequest<'_>,
+    ) -> bool {
+        let perm = req.action.perm.as_str();
+        let name = req.action.name.as_str();
+        let implied = WORKSPACE_IMPLIED.contains(&perm)
+            || (perm == catalogue::PROFILES_PERSONAL
+                && req.risk == Risk::Read
+                && catalogue::PROFILE_READS.contains(&name));
+        if implied && Self::in_a_workspace(policy, &req.principal.id, groups) {
+            return true;
+        }
+        // A workspace admin adds, edits and deletes the workspace's connections (DOC-27 §3.2):
+        // the procedures of connections carry `profiles.personal`, and their handlers decide by
+        // each row's owner (a personal row still needs `profiles.personal` itself, asked of the
+        // Authorizer as `profiles.access`, which this does not imply).
+        perm == catalogue::PROFILES_PERSONAL
+            && name != PERMITS_ACTION
+            && CONNECTION_NAMESPACES
+                .iter()
+                .any(|ns| name.split('.').next() == Some(*ns))
+            && policy
+                .workspaces_of(&req.principal.id, groups)
+                .iter()
+                .any(|(_, admin)| *admin)
     }
 
     fn decide(&self, req: &AuthzRequest<'_>) -> Decision {
@@ -314,7 +485,11 @@ impl RoleAuthorizer {
             Whose::Other => {
                 return deny("this is another user's personal profile");
             }
-            Whose::Roles => false,
+            // The workspace hook: never from roles (step 4).
+            Whose::Workspace { id, tool } if kind == TargetKind::Profile => {
+                return self.on_workspace_connection(&policy, req, &session.groups, &id, &tool);
+            }
+            Whose::Workspace { .. } | Whose::Roles => false,
         };
         // 6.
         let granted = match (kind, req.target) {
@@ -322,7 +497,9 @@ impl RoleAuthorizer {
             (TargetKind::Tenant, _) => policy.holds_everywhere(&in_force, perm),
             (TargetKind::Profile, None) => return deny("no target"),
             (TargetKind::Profile, Some(target)) => policy.holds_on(&in_force, perm, target, own),
-        } || self.reads_profiles(&policy, &in_force, req);
+            (TargetKind::Workspace, _) => return self.on_workspace(&policy, &in_force, req),
+        } || self.reads_profiles(&policy, &in_force, req)
+            || self.workspace_implied(&policy, &session.groups, req);
         if granted {
             // 7. and 8.
             return self.confirmed(req);
@@ -386,6 +563,20 @@ mod tests {
                 ProfileOwner::Personal {
                     user: "human:account:ALICE".into(),
                     tool: "nats".into(),
+                },
+            ),
+            (
+                "PAY",
+                ProfileOwner::Workspace {
+                    id: "W1".into(),
+                    tool: "nats".into(),
+                },
+            ),
+            (
+                "PAYK",
+                ProfileOwner::Workspace {
+                    id: "W1".into(),
+                    tool: "k8s".into(),
                 },
             ),
         ]));
@@ -1115,6 +1306,275 @@ mod tests {
             );
             let _ = other_input;
         }
+    }
+
+    /// DOC-27 §3.3: workspace W1 ("Payments", admin A) owns PAY (NATS) and PAYK (Kubernetes).
+    /// V holds admin everywhere, S an admin scoped to `profile:PAY`, and the local group `dev`
+    /// (D) is mapped to operator everywhere.
+    fn payments(assignments: &[(&str, &str, &str)]) -> PolicyParts {
+        let mut parts = direct("human:account:V", "admin", Scope::everywhere());
+        parts.direct.insert(
+            "human:account:S".into(),
+            vec![Assignment {
+                role: "admin".into(),
+                scope: scope(&["profile:PAY"]),
+            }],
+        );
+        parts
+            .local_groups
+            .insert("dev".into(), ["human:account:D".to_owned()].into());
+        parts.mappings.push(GroupMapping {
+            group: "local:dev".into(),
+            role: "operator".into(),
+            scope: Scope::everywhere(),
+        });
+        parts.workspaces.insert(
+            "W1".into(),
+            policy::WorkspaceGrants {
+                name: "Payments".into(),
+                admins: ["human:account:A".to_owned()].into(),
+                assignments: assignments
+                    .iter()
+                    .map(|(who, role, at)| policy::WorkspaceAssignment {
+                        who: (*who).into(),
+                        role: (*role).into(),
+                        at: (*at).into(),
+                    })
+                    .collect(),
+            },
+        );
+        parts
+    }
+
+    #[test]
+    fn a_workspace_connection_is_reached_only_through_its_workspace() {
+        let f = fixture(payments(&[
+            ("user:human:account:C", "operator", "profile:PAYK/ns:web"),
+            ("group:local:dev", "viewer", "profile:PAY"),
+            ("group:idp:eng", "viewer", "workspace"),
+        ]));
+        let (a, c, d, v, s) = (
+            f.user("human:account:A", &[]),
+            f.user("human:account:C", &[]),
+            f.user("human:account:D", &[]),
+            f.user("human:account:V", &[]),
+            f.user("human:account:S", &[]),
+        );
+        let pay = shared("PAY");
+        let web = shared("PAYK/ns:web");
+        let db = shared("PAYK/ns:db");
+        // A role everywhere, or scoped to the connection itself, does not reach it.
+        for p in [&v, &s] {
+            assert_eq!(
+                kind(&f.check(p, "nats.kv.get", "nats.read", Some(&pay))),
+                "policy"
+            );
+            assert!(!f.authz.permits(p, "nats.read", Some(&pay)));
+        }
+        // The admin: every permission of the tool, no other tool's, a destroy still confirmed.
+        assert_eq!(
+            kind(&f.check(&a, "nats.kv.delete", "nats.destroy", Some(&pay))),
+            "allow"
+        );
+        assert_eq!(
+            kind(&f.check(&a, "term.write", "term.write", Some(&pay))),
+            "allow"
+        );
+        assert_eq!(
+            kind(&f.check(&a, "docker.containers.list", "docker.read", Some(&pay))),
+            "missing"
+        );
+        let confirmations = Arc::new(Confirmations::new(Arc::new(SystemClock)));
+        let authz = f.authz.clone().with_confirmations(confirmations);
+        let action = Action::new("nats.kv.delete", "nats.destroy");
+        let req = AuthzRequest {
+            principal: &a,
+            action: &action,
+            target: Some(&pay),
+            risk: Risk::Destructive,
+            input_digest: Digest::ZERO,
+        };
+        assert!(matches!(authz.decide(&req), Decision::NeedsApproval { .. }));
+        // By person, on one namespace of one connection.
+        assert_eq!(
+            kind(&f.check(&c, "k8s.deployments.scale", "k8s.write", Some(&web))),
+            "allow"
+        );
+        assert_eq!(
+            kind(&f.check(&c, "k8s.pods.list", "k8s.read", Some(&db))),
+            "policy"
+        );
+        assert_eq!(
+            kind(&f.check(&c, "nats.kv.get", "nats.read", Some(&pay))),
+            "policy"
+        );
+        // By local group: the assignment's role only, not the group's tenant mapping (operator).
+        assert_eq!(
+            kind(&f.check(&d, "nats.kv.get", "nats.read", Some(&pay))),
+            "allow"
+        );
+        assert_eq!(
+            kind(&f.check(&d, "nats.kv.put", "nats.write", Some(&pay))),
+            "missing"
+        );
+        // By IdP group, on the whole workspace: every connection, those added later too.
+        let e = f.user("human:oidc:erin", &["eng"]);
+        let e_gone = f.user("human:oidc:erin", &[]);
+        let later = shared("PAYK/ctx:new");
+        assert_eq!(
+            kind(&f.check(&e, "k8s.pods.list", "k8s.read", Some(&later))),
+            "allow"
+        );
+        assert_eq!(
+            kind(&f.check(&e_gone, "k8s.pods.list", "k8s.read", Some(&later))),
+            "policy"
+        );
+        // Permissions of kind any or tenant still come from roles.
+        assert_eq!(
+            kind(&f.check(&v, "profiles.get", catalogue::PROFILES_PERSONAL, Some(&pay))),
+            "allow"
+        );
+    }
+
+    #[test]
+    fn an_assigned_role_with_administration_or_no_tool_grants_nothing() {
+        let mut parts = payments(&[
+            ("user:human:account:C", "helper", "workspace"),
+            ("user:human:account:C", "talker", "workspace"),
+        ]);
+        let helper = |extra: &[&str]| CustomRole {
+            id: "helper".into(),
+            name: "Helper".into(),
+            description: String::new(),
+            permissions: ["nats.read"]
+                .iter()
+                .chain(extra)
+                .map(|p| (*p).to_owned())
+                .collect(),
+        };
+        parts.custom_roles.push(helper(&[]));
+        parts.custom_roles.push(CustomRole {
+            id: "talker".into(),
+            name: "Talker".into(),
+            description: String::new(),
+            permissions: ["app.read", "messaging.read"].map(str::to_owned).into(),
+        });
+        let f = fixture(parts);
+        let c = f.user("human:account:C", &[]);
+        let pay = shared("PAY");
+        assert_eq!(
+            kind(&f.check(&c, "nats.kv.get", "nats.read", Some(&pay))),
+            "allow"
+        );
+        assert!(!f.policy.current().assignable("talker"));
+        // Given an administration permission later: nothing through the workspace, at once.
+        f.policy.update(|p| {
+            p.custom_roles[0] = helper(&["admin.users.read"]);
+        });
+        assert_eq!(
+            kind(&f.check(&c, "nats.kv.get", "nats.read", Some(&pay))),
+            "policy"
+        );
+    }
+
+    #[test]
+    fn workspaces_manage_is_held_by_its_admins_and_tenant_administrators() {
+        let f = fixture(payments(&[(
+            "user:human:account:C",
+            "operator",
+            "workspace",
+        )]));
+        let (a, c, v, s) = (
+            f.user("human:account:A", &[]),
+            f.user("human:account:C", &[]),
+            f.user("human:account:V", &[]),
+            f.user("human:account:S", &[]),
+        );
+        let w1 = TargetRef::new(catalogue::WORKSPACE_TARGET, "W1");
+        let w2 = TargetRef::new(catalogue::WORKSPACE_TARGET, "W2");
+        let manage = |p: &Principal, t: Option<&TargetRef>| {
+            kind(&f.check(p, "workspaces.setAdmins", catalogue::WORKSPACES_MANAGE, t))
+        };
+        assert_eq!(manage(&a, Some(&w1)), "allow");
+        assert_eq!(manage(&a, Some(&w2)), "policy", "another workspace");
+        assert_eq!(manage(&a, None), "policy", "no target");
+        assert_eq!(manage(&c, Some(&w1)), "policy", "assigned only");
+        assert_eq!(manage(&v, Some(&w1)), "allow", "a tenant administrator");
+        assert_eq!(manage(&s, Some(&w1)), "policy", "a scoped administrator");
+        // A disabled admin is nothing.
+        f.policy.update(|p| {
+            p.disabled.insert("human:account:A".into());
+        });
+        assert_eq!(manage(&a, Some(&w1)), "policy");
+    }
+
+    #[test]
+    fn taking_part_in_a_workspace_opens_the_app() {
+        // No role at all: an assignment (or being an admin) implies app.read, messaging.read and
+        // the profile reads; nothing else.
+        let mut parts = payments(&[("user:human:account:C", "viewer", "profile:PAY")]);
+        parts.direct.clear();
+        parts.default_role = None;
+        let f = fixture(parts);
+        for user in ["human:account:A", "human:account:C"] {
+            let p = f.user(user, &[]);
+            assert_eq!(kind(&f.check(&p, "app.info", "app.read", None)), "allow");
+            assert_eq!(
+                kind(&f.check(&p, "profiles.list", catalogue::PROFILES_PERSONAL, None)),
+                "allow"
+            );
+            // A workspace admin calls the connection procedures (their handlers decide by
+            // owner); an assigned person does not, and nobody keeps personal ones by it.
+            let want = if user == "human:account:A" {
+                "allow"
+            } else {
+                "missing"
+            };
+            assert_eq!(
+                kind(&f.check(&p, "profiles.create", catalogue::PROFILES_PERSONAL, None)),
+                want
+            );
+            assert!(!f.authz.permits(&p, catalogue::PROFILES_PERSONAL, None));
+            assert_eq!(
+                kind(&f.check(&p, "admin.users.list", "admin.users.read", None)),
+                "missing"
+            );
+        }
+        let nobody = f.user("human:account:N", &[]);
+        assert_eq!(
+            kind(&f.check(&nobody, "app.info", "app.read", None)),
+            "missing"
+        );
+    }
+
+    #[test]
+    fn no_role_holds_workspaces_manage() {
+        let mut parts = direct("human:account:U", "manager", Scope::everywhere());
+        parts.custom_roles.push(CustomRole {
+            id: "manager".into(),
+            name: "Manager".into(),
+            description: String::new(),
+            permissions: [catalogue::WORKSPACES_MANAGE, "app.read"]
+                .map(str::to_owned)
+                .into(),
+        });
+        let f = fixture(parts);
+        let u = f.user("human:account:U", &[]);
+        let w1 = TargetRef::new(catalogue::WORKSPACE_TARGET, "W1");
+        assert_eq!(
+            kind(&f.check(
+                &u,
+                "workspaces.setAdmins",
+                catalogue::WORKSPACES_MANAGE,
+                Some(&w1)
+            )),
+            "policy"
+        );
+        assert!(
+            !f.policy
+                .current()
+                .grants("manager", catalogue::WORKSPACES_MANAGE)
+        );
     }
 
     #[test]

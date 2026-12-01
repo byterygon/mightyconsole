@@ -45,6 +45,7 @@ pub mod static_ui;
 pub mod store;
 pub mod tls;
 pub mod tools;
+pub mod workspaces_api;
 
 use std::io;
 use std::net::SocketAddr;
@@ -145,8 +146,17 @@ fn mount(router: &Router, state: &Arc<AppState>) {
         .mount(admin_api::AdminGroupsApi(m.clone()))
         .expect("admin.groups API registers");
     router
-        .mount(admin_api::AdminSessionsApi(m))
+        .mount(admin_api::AdminSessionsApi(m.clone()))
         .expect("admin.sessions API registers");
+    router
+        .mount(workspaces_api::AdminWorkspacesApi(m.clone()))
+        .expect("admin.workspaces API registers");
+    router
+        .mount(workspaces_api::WorkspacesApi(m.clone()))
+        .expect("workspaces API registers");
+    router
+        .mount(workspaces_api::WorkspaceAssignmentsApi(m))
+        .expect("workspaces.assignments API registers");
     router
         .mount(audit_api::AuditApi(state.audit.clone()))
         .expect("audit API registers");
@@ -848,13 +858,29 @@ impl Server {
         ));
         let hub = Arc::new(Hub::new(options.clock, options.idle_timeout));
         // Profiles on the server (DOC-25 §3.4.2).
-        let profile_service = Arc::new(profiles::ProfileService::new(
-            Arc::clone(&store),
-            Arc::clone(&vault),
-            authorizer.clone(),
-            Arc::clone(&hub),
-            config.policy.allow_personal_profiles,
-        ));
+        let notes = audit::AuditNotes::default();
+        let management = Arc::new(
+            management::Management::new(
+                Arc::clone(&store),
+                policy.clone(),
+                Arc::clone(&login_sessions),
+                Some(accounts.clone()),
+            )
+            .with_notes(notes.clone()),
+        );
+        let profile_service = Arc::new(
+            profiles::ProfileService::new(
+                Arc::clone(&store),
+                Arc::clone(&vault),
+                authorizer.clone(),
+                Arc::clone(&hub),
+                config.policy.allow_personal_profiles,
+            )
+            .with_sessions(Arc::clone(&login_sessions))
+            .with_notes(notes.clone())
+            // A move or a delete takes the management lock to remove workspace assignments.
+            .with_changes(management.changes_lock(), policy.clone()),
+        );
         // Docker profiles of version 1 hold their SSH login: each becomes an SSH host (DOC-23
         // (z)), once, before anyone connects.
         {
@@ -876,7 +902,6 @@ impl Server {
         let stored: Arc<dyn core::stored::StoredProfiles> = profile_service.clone();
         hub.set_stored_profiles(&stored);
         let sensitive = SensitiveTable::default();
-        let notes = audit::AuditNotes::default();
         let state = Arc::new(AppState {
             hub: Arc::clone(&hub),
             facts: ServerFacts {
@@ -887,15 +912,7 @@ impl Server {
             sessions: Arc::clone(&login_sessions),
             accounts: Some(accounts.clone()),
             confirmations: Arc::clone(&confirmations),
-            management: Some(Arc::new(
-                management::Management::new(
-                    Arc::clone(&store),
-                    policy.clone(),
-                    Arc::clone(&login_sessions),
-                    Some(accounts.clone()),
-                )
-                .with_notes(notes.clone()),
-            )),
+            management: Some(management),
             secrets: Some(Arc::clone(&secret_service)),
             profiles: Some(Arc::clone(&profile_service)),
             audit: durable_log.as_ref().map(|sink| {

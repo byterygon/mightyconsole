@@ -5,7 +5,8 @@
 //!
 //! A procedure breaks a rule when:
 //!
-//! - its permission is not in the catalogue, or no built-in role holds it (`app.self` aside);
+//! - its permission is not in the catalogue, or no built-in role holds it (`app.self` and the
+//!   hook-only [`catalogue::HOOK_ONLY`] aside), or a built-in role holds a hook-only one;
 //! - its permission does not follow the risk rule: a tool's procedure carries `<tool>.read`,
 //!   `<tool>.write` or `<tool>.destroy` by its risk, except the procedures in [`EXCEPTIONS`];
 //!   another namespace's procedure carries one of the permissions [`NAMESPACES`] lists for it;
@@ -15,6 +16,8 @@
 //!   target kind is `profile` and it takes none of them (it could never be allowed). The shared
 //!   codec procedures (`messaging.*`) are the one exception: they work on a handle of any tool,
 //!   which needed `<tool>.read` to open, with `messaging.read` (target kind any, DOC-25 §3.3.1);
+//! - its permission's target kind is `workspace` and it takes no `id` (the workspace it runs), or
+//!   it is outside the `workspaces` namespace;
 //! - it is Destructive and declares no confirmation subject ([`confirm::SUBJECTS`]), or its
 //!   subject's field is not in its input (the person would have nothing to type);
 //! - it is exposed to agents;
@@ -41,7 +44,7 @@ pub const EXCEPTIONS: [(&str, &str); 5] = [
 ];
 
 /// The permissions the procedures of a namespace that is not a tool may carry.
-pub const NAMESPACES: [(&str, &[&str]); 12] = [
+pub const NAMESPACES: [(&str, &[&str]); 13] = [
     ("app", &["app.read", catalogue::APP_SELF]),
     ("term", &[catalogue::TERM_WRITE]),
     ("messaging", &["messaging.read"]),
@@ -93,7 +96,13 @@ pub const NAMESPACES: [(&str, &[&str]); 12] = [
         &[catalogue::PROFILES_PERSONAL, "profiles.manage"],
     ),
     ("app.account", &[catalogue::APP_SELF]),
+    // Workspace administration (DOC-27 §3.5): `workspaces.manage` on the workspace, `app.read`
+    // for the reads an assigned person makes (their handlers answer only their own workspaces).
+    ("workspaces", &[catalogue::WORKSPACES_MANAGE, "app.read"]),
 ];
+
+/// The input field that names the workspace a `workspaces.manage` call runs.
+pub const WORKSPACE_FIELD: &str = "id";
 
 /// Input fields that name what a call acts on.
 pub const TARGET_FIELDS: [&str; 7] = [
@@ -167,8 +176,14 @@ pub fn problems_with(manifest: &Value, profile_reads: &[&str]) -> Vec<String> {
             ));
             continue;
         };
-        if perm != catalogue::APP_SELF && !held.iter().any(|r| r.contains(perm)) {
+        let hook_only = catalogue::HOOK_ONLY.contains(&perm);
+        if perm != catalogue::APP_SELF && !hook_only && !held.iter().any(|r| r.contains(perm)) {
             problem(format!("no built-in role holds {perm:?}"));
+        }
+        if hook_only && held.iter().any(|r| r.contains(perm)) {
+            problem(format!(
+                "a built-in role holds {perm:?}, which only the Authorizer's hook may grant"
+            ));
         }
         let namespace = name.split('.').next().unwrap_or_default();
         if catalogue::TOOLS.contains(&namespace) {
@@ -201,6 +216,19 @@ pub fn problems_with(manifest: &Value, profile_reads: &[&str]) -> Vec<String> {
             }
         }
         let fields = input_fields(manifest, p);
+        if kind == TargetKind::Workspace {
+            if !fields.iter().any(|f| f == WORKSPACE_FIELD) {
+                problem(format!(
+                    "{perm:?} is checked against a workspace, but the input names none \
+                     ({WORKSPACE_FIELD:?})"
+                ));
+            }
+            if namespace != "workspaces" {
+                problem(format!(
+                    "{perm:?} is a workspaces permission; only workspaces.* may carry it"
+                ));
+            }
+        }
         let takes = TARGET_FIELDS
             .iter()
             .find(|f| fields.iter().any(|x| x == *f));
@@ -210,9 +238,13 @@ pub fn problems_with(manifest: &Value, profile_reads: &[&str]) -> Vec<String> {
                 "{perm:?} needs a target, but the input names no handle, terminal, upload, \
                  profile or namespace (the call could never be allowed)"
             )),
-            (TargetKind::Any | TargetKind::Tenant, Some(field)) if !codec => problem(format!(
-                "takes {field:?} but {perm:?} is not checked against a target"
-            )),
+            (TargetKind::Any | TargetKind::Tenant | TargetKind::Workspace, Some(field))
+                if !codec =>
+            {
+                problem(format!(
+                    "takes {field:?} but {perm:?} is not checked against a target"
+                ))
+            }
             _ => {}
         }
         if risk == "Destructive" {
@@ -299,6 +331,39 @@ mod tests {
         assert_eq!(
             problems_with(&m, &["profiles.list", "sshHosts.get"]),
             Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn workspaces_manage_names_its_workspace_and_stays_in_workspaces() {
+        let mut m = manifest(json!([
+            procedure(
+                "workspaces.setAdmins",
+                "workspaces.manage",
+                "Write",
+                "WsInput"
+            ),
+            procedure("workspaces.update", "workspaces.manage", "Write", "Empty"),
+            procedure(
+                "admin.workspaces.grant",
+                "workspaces.manage",
+                "Write",
+                "WsInput"
+            ),
+            procedure("workspaces.mine", "app.read", "Read", "Empty"),
+        ]));
+        m["$defs"]["WsInput"] = json!({ "properties": { "id": {}, "admins": {} } });
+        let found = problems_with(&m, &[]);
+        let names: Vec<&str> = found.iter().map(|p| p.split(':').next().unwrap()).collect();
+        // No built-in role holds it, and that is no gap (the hook grants it).
+        assert_eq!(
+            names,
+            [
+                "workspaces.update",
+                "admin.workspaces.grant",
+                "admin.workspaces.grant"
+            ],
+            "{found:#?}"
         );
     }
 
