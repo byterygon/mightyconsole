@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Button } from "@/components/ui/button";
 import { LinkButton } from "@/app/page";
-import { type PlaceLinks, PlaceLinkContext, PlaceMenu, placeButton } from "@/app/place-link";
+import { type PlaceLinks, PlaceLinkContext, PlaceMenu, PlaceRowButton, placeButton } from "@/app/place-link";
 import type { TabPlace } from "@/tools/types";
 import { act, byRole, cleanup, click, render, settle } from "./support/render";
 
@@ -31,6 +31,7 @@ function mount(value: PlaceLinks | null, onOpen = vi.fn()) {
           ORDERS
         </LinkButton>
         <Button {...placeButton(value, ORDERS, onOpen)}>Streams</Button>
+        <PlaceRowButton place={ORDERS} />
       </PlaceMenu>
     </PlaceLinkContext>,
   );
@@ -89,12 +90,27 @@ describe("a link to a place (TSK-194 batch 2)", () => {
     const menu = byRole("menu", "ORDERS");
     expect(menu).not.toBeNull();
     expect(Array.from(menu!.querySelectorAll("[role=menuitem]")).map((el) => el.textContent)).toEqual(["Open", "Open in new tab Ctrl+click", "Copy link"]);
+    // As a browser's menu does, Open in new tab leaves the new tab behind.
     await click(byRole("menuitem", /Open in new tab/)!);
-    expect(l.open).toHaveBeenCalledWith(ORDERS, "front");
+    expect(l.open).toHaveBeenCalledWith(ORDERS, "background");
 
     await mouse(byRole("link", "ORDERS")!, "contextmenu", { clientX: 10, clientY: 10 });
     await click(byRole("menuitem", "Copy link")!);
     expect(l.copy).toHaveBeenCalledWith(ORDERS);
+  });
+
+  test("the row's Open in new tab button opens behind, with Shift in front; the keyboard does not reach it", async () => {
+    const l = links();
+    mount(l);
+    const button = byRole("button", "Open ORDERS in new tab")!;
+    expect(button.getAttribute("tabindex")).toBe("-1");
+    expect(button.getAttribute("title")).toMatch(/^Open in new tab \((Ctrl|⌘)\+click\)$/);
+    await mouse(button, "click");
+    await mouse(button, "click", { shiftKey: true });
+    expect(l.open.mock.calls).toEqual([
+      [ORDERS, "background"],
+      [ORDERS, "front"],
+    ]);
   });
 
   test("outside the shell it is a button that calls onOpen", async () => {
@@ -103,5 +119,7 @@ describe("a link to a place (TSK-194 batch 2)", () => {
     await click(byRole("button", "ORDERS"));
     await click(byRole("button", "Streams"));
     expect(onOpen).toHaveBeenCalledTimes(2);
+    // No tab to open it in: no row button.
+    expect(byRole("button", "Open ORDERS in new tab")).toBeNull();
   });
 });

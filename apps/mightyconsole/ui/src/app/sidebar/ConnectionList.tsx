@@ -3,7 +3,7 @@
 // a connected profile, the tool's resource tree. A filter box, a context menu (Connect,
 // Disconnect, Open, Edit, Duplicate, Export, Delete, Copy id; a resource's own items, as a saved
 // query's Rename and Delete, TSK-95) and the "No profile" state.
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ServicesContext } from "@/app/client";
 import { Gated, type Refusal, deniedItem } from "@/app/access-ui";
 import { pane } from "@/app/sharing";
@@ -16,7 +16,7 @@ import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/search-input";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@/components/ui/tooltip";
-import { Tree, type TreeNode, type TreeSelectDetails } from "@/components/ui/tree";
+import { Tree, type TreeActionDetails, type TreeNode, type TreeSelectDetails } from "@/components/ui/tree";
 import { Add, ArrowImport, CheckmarkCircle, Circle, Clock, ErrorCircle, Folder as FolderIcon, FolderOpen, Info, Person, Settings, Warning } from "@/lib/icons";
 import type { Folder } from "@/gen/api";
 import type { RecordState } from "@/profiles/migrate";
@@ -34,7 +34,9 @@ import { LoadingRows } from "../states";
 import type { ConnState, Reveal, TreeExpanded } from "../store";
 import { ResourceActionDialog } from "./ResourceActionDialog";
 import { useTranslation } from "react-i18next";
-import { type OpenIntent, openIntent } from "../open-intent";
+import { BROWSER_TABS, type OpenIntent, openIntent } from "../open-intent";
+import { OpenInNewTabButton } from "../place-link";
+import { isMac } from "../shortcuts";
 import { connStatusText } from "../conn-status";
 
 const GLYPH = {
@@ -72,12 +74,14 @@ export function parseNode(id: string): { profileId: string; resource: string | n
   return slash < 0 ? { profileId: id.slice(2), resource: null } : { profileId: id.slice(2, slash), resource: id.slice(slash + 1) };
 }
 
-function resourceNodes(profileId: string, nodes: readonly ResourceNode[]): TreeNode[] {
+/** The tree nodes of a profile's resources; a node that opens a place gets the Open in new tab button. */
+function resourceNodes(profileId: string, nodes: readonly ResourceNode[], rowButton?: (n: ResourceNode) => ReactNode): TreeNode[] {
   return nodes.map((n) => {
     const out: TreeNode = { id: `p:${profileId}/${n.id}`, label: n.label };
     if (n.icon !== undefined) out.icon = n.icon;
     if (n.meta !== undefined) out.meta = n.meta;
-    if (n.children) out.children = resourceNodes(profileId, n.children);
+    if (n.open && rowButton) out.action = rowButton(n);
+    if (n.children) out.children = resourceNodes(profileId, n.children, rowButton);
     return out;
   });
 }
@@ -115,6 +119,8 @@ export interface ConnectionListProps {
    * Shift), Shift + click in a new browser tab (openIntent).
    */
   onOpenResource: (profileId: string, node: ResourceNode, intent?: OpenIntent) => void;
+  /** Copies the link of a resource's place. */
+  onCopyLink?: (profileId: string, node: ResourceNode) => void;
   onAdd: () => void;
   onImport: () => void;
   /** Why the person cannot create a profile (TSK-173): Add connection, Import and Duplicate stay, off, and say why. */
@@ -289,6 +295,8 @@ export function ConnectionList(props: ConnectionListProps) {
       if (c?.status === "connected" && c.connId) tool.sidebarData.load({ profile: p, connId: c.connId, client: services.client });
     }
   }, [tool, profiles, conns, services]);
+  const openRef = useRef(props.onOpenResource);
+  openRef.current = props.onOpenResource;
   const nodes = useMemo<TreeNode[]>(() => {
     const profileNode = (p: ProfileRecord): TreeNode => {
         const conn = conns[p.id] ?? { status: "disconnected" as const, connId: null };
@@ -325,7 +333,11 @@ export function ConnectionList(props: ConnectionListProps) {
           ),
           hasChildren: true,
         };
-        if (conn.status === "connected" && conn.connId) node.children = resourceNodes(p.id, tool.sidebarTree({ profile: p, connId: conn.connId }));
+        if (conn.status === "connected" && conn.connId) {
+          // The button reads the latest handler through a ref, so the nodes do not change with it.
+          const rowButton = (n: ResourceNode) => <OpenInNewTabButton title={n.open!.title} onOpen={(intent) => openRef.current(p.id, n, intent)} />;
+          node.children = resourceNodes(p.id, tool.sidebarTree({ profile: p, connId: conn.connId }), rowButton);
+        }
         if (conn.status === "failed" && conn.error) node.error = conn.error.title;
         return node;
     };
@@ -389,6 +401,8 @@ export function ConnectionList(props: ConnectionListProps) {
   const profileFolder = profile ? profileFolders.find((f) => f.profiles.includes(profile.id)) : undefined;
   // The selected resource's own menu items, and the one asking its question.
   const selectedConn = profile ? conns[profile.id] : undefined;
+  const selectedResource = profile && selectedProfile?.resource && selectedConn?.status === "connected" && selectedConn.connId ? findResource(tool.sidebarTree({ profile, connId: selectedConn.connId }), selectedProfile.resource) : undefined;
+  const placeNode = selectedResource?.open ? selectedResource : undefined;
   const resourceActions =
     profile && selectedProfile?.resource && selectedConn?.status === "connected" && selectedConn.connId ? (findResource(tool.sidebarTree({ profile, connId: selectedConn.connId }), selectedProfile.resource)?.actions ?? []) : [];
   const [asking, setAsking] = useState<{ profileId: string; action: ResourceAction } | null>(null);
@@ -419,7 +433,7 @@ export function ConnectionList(props: ConnectionListProps) {
     if (!isExpanded || !parsed || parsed.resource !== null) return;
     if ((conns[parsed.profileId]?.status ?? "disconnected") === "disconnected") void props.onConnect(parsed.profileId);
   };
-  const action = (node: TreeNode) => {
+  const action = (node: TreeNode, details?: TreeActionDetails) => {
     const parsed = parseNode(node.id);
     if (!parsed) return;
     const p = profiles?.find((x) => x.id === parsed.profileId);
@@ -435,7 +449,7 @@ export function ConnectionList(props: ConnectionListProps) {
     const conn = conns[p.id];
     if (!conn?.connId) return;
     const resource = findResource(tool.sidebarTree({ profile: p, connId: conn.connId }), parsed.resource);
-    if (resource?.open) props.onOpenResource(p.id, resource);
+    if (resource?.open) props.onOpenResource(p.id, resource, openIntent(details?.modifiers));
   };
 
   // The focused tab's node (DOC-21 §3.2.1): its deepest node the tree draws is selected and scrolled
@@ -632,15 +646,33 @@ export function ConnectionList(props: ConnectionListProps) {
             </>
           ) : (
           <>
+          {profile && placeNode ? (
+            <>
+              {/* The place items first (Open question 68 (l)), then the node's own. */}
+              <ContextMenuItem onClick={() => props.onOpenResource(profile.id, placeNode, "here")}>{ts(($) => $.place.open)}</ContextMenuItem>
+              <ContextMenuItem onClick={() => props.onOpenResource(profile.id, placeNode, "background")}>
+                {ts(($) => $.place.openNewTab)} <ContextMenuShortcut>{ts(($) => $.place.modClick, { mod: isMac() ? "⌘" : "Ctrl" })}</ContextMenuShortcut>
+              </ContextMenuItem>
+              {BROWSER_TABS ? (
+                <ContextMenuItem onClick={() => props.onOpenResource(profile.id, placeNode, "browser")}>
+                  {ts(($) => $.place.openBrowserTab)} <ContextMenuShortcut>{ts(($) => $.place.shiftClick)}</ContextMenuShortcut>
+                </ContextMenuItem>
+              ) : null}
+              {props.onCopyLink ? <ContextMenuItem onClick={() => props.onCopyLink?.(profile.id, placeNode)}>{ts(($) => $.place.copyLink)}</ContextMenuItem> : null}
+              <ContextMenuSeparator />
+            </>
+          ) : null}
           <ContextMenuItem disabled={!profile || status === "connected" || status === "connecting"} onClick={() => profile && void props.onConnect(profile.id)}>
             {ts(($) => $.action.connect, { ns: "common" })}
           </ContextMenuItem>
           <ContextMenuItem disabled={!profile || status === "disconnected"} onClick={() => profile && props.onDisconnect(profile.id)}>
             {ts(($) => $.connections.disconnect)}
           </ContextMenuItem>
-          <ContextMenuItem disabled={!selected} onClick={() => selected && action({ id: selected, label: "" })}>
-            {ts(($) => $.connections.open)}
-          </ContextMenuItem>
+          {placeNode ? null : (
+            <ContextMenuItem disabled={!selected} onClick={() => selected && action({ id: selected, label: "" })}>
+              {ts(($) => $.connections.open)}
+            </ContextMenuItem>
+          )}
           {resourceActions.length > 0 ? (
             <>
               <ContextMenuSeparator />

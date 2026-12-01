@@ -6,6 +6,9 @@
 import { type MouseEvent as ReactMouseEvent, type ReactNode, createContext, useContext, useState } from "react";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { ContextMenuItem, ContextMenuShortcut } from "@/components/ui/context-menu";
+import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
+import { Open } from "@/lib/icons";
 import { MenuScopeContext, menuClasses, menuPopupStyle } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
 import { useThemeScope } from "@/lib/theme-scope";
@@ -151,15 +154,49 @@ export function PlaceMenuItems({ links, place }: { links: PlaceLinks; place: Tab
   return (
     <>
       <ContextMenuItem onClick={() => links.open(place, "here")}>{t(($) => $.place.open)}</ContextMenuItem>
-      <ContextMenuItem onClick={() => links.open(place, "front")}>
-        {t(($) => $.place.openNewTab)} <ContextMenuShortcut>{`${mod}+click`}</ContextMenuShortcut>
+      <ContextMenuItem onClick={() => links.open(place, "background")}>
+        {t(($) => $.place.openNewTab)} <ContextMenuShortcut>{t(($) => $.place.modClick, { mod })}</ContextMenuShortcut>
       </ContextMenuItem>
       {links.browser ? (
         <ContextMenuItem onClick={() => links.open(place, "browser")}>
-          {t(($) => $.place.openBrowserTab)} <ContextMenuShortcut>Shift+click</ContextMenuShortcut>
+          {t(($) => $.place.openBrowserTab)} <ContextMenuShortcut>{t(($) => $.place.shiftClick)}</ContextMenuShortcut>
         </ContextMenuItem>
       ) : null}
       <ContextMenuItem onClick={() => links.copy(place)}>{t(($) => $.place.copyLink)}</ContextMenuItem>
     </>
   );
+}
+
+/**
+ * The Open in new tab button at a row's end (Open question 68 (m)): shown while the pointer is on
+ * the row, for the pointer only (tabIndex -1; the keyboard has Ctrl or Cmd + Enter and the menu
+ * key on the row). A click opens the place in a new tab behind, with Shift in front.
+ */
+export function OpenInNewTabButton({ title, onOpen, className }: { title: string; onOpen: (intent: OpenIntent) => void; className?: string }) {
+  const { t } = useTranslation("shell");
+  const mod = isMac() ? "⌘" : "Ctrl";
+  return (
+    <IconButton
+      size="small"
+      appearance="subtle"
+      tabIndex={-1}
+      aria-label={t(($) => $.place.openNewTabOf, { title })}
+      title={t(($) => $.place.openNewTabHint, { keys: t(($) => $.place.modClick, { mod }) })}
+      className={cn("opacity-0 focus-visible:opacity-100 in-[tr:hover]:opacity-100 in-[[role=treeitem]:hover]:opacity-100", className)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen(e.shiftKey ? "front" : "background");
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <Icon icon={Open} />
+    </IconButton>
+  );
+}
+
+/** The row button for a place inside a tab: Open in new tab through the tab's links. */
+export function PlaceRowButton({ place, className }: { place: TabPlace; className?: string }) {
+  const links = usePlaceLinks();
+  if (!links) return null;
+  return <OpenInNewTabButton title={place.title} onOpen={(intent) => links.open(place, intent)} {...(className ? { className } : {})} />;
 }

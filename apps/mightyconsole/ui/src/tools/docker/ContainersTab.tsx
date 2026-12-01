@@ -30,6 +30,7 @@ import { useDockerEvents } from "./live";
 import { setTreeContainers } from "./tree-data";
 import { Gated, useGateFor } from "@/app/access-ui";
 import { containerPlace, projectPlace } from "./places";
+import { PlaceRowButton } from "@/app/place-link";
 
 /** How long after an event the list is loaded again (a project's restart sends a burst). */
 const RELOAD_DEBOUNCE_MS = 300;
@@ -358,7 +359,10 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
                             <Checkbox aria-label={`Select ${row.name}`} checked={picked.has(row.id)} onCheckedChange={(c) => toggle([row.id], c === true)} />
                           </TableCell>
                           <TableCell>
-                            <LinkButton place={containerPlace(row.name)} onOpen={(e) => open(row, e)}>{row.name}</LinkButton>
+                            <span className="flex items-center gap-inline-xs">
+                              <LinkButton place={containerPlace(row.name)} onOpen={(e) => open(row, e)}>{row.name}</LinkButton>
+                              <PlaceRowButton place={containerPlace(row.name)} />
+                            </span>
                           </TableCell>
                           <TableCell className="max-w-panel-xs truncate font-mono text-code text-fg-muted" title={row.image}>
                             {imageLabel(row.image)}

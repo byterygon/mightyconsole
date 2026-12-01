@@ -13,7 +13,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, LinkButton, PageBar, PageHeader, gutterTable } from "@/app/page";
-import { placeButton, usePlaceLinks } from "@/app/place-link";
+import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
@@ -99,6 +99,7 @@ export function AssistantsTab({ tab, profile, connId, client, useTabActions, not
                     <TableCell>
                       <span className="flex items-center gap-inline-xs">
                         <LinkButton place={assistantPlace(a)} onOpen={(e) => open(a, e)}>{a.name}</LinkButton>
+                        <PlaceRowButton place={assistantPlace(a)} />
                         <CopyButton value={a.assistantId} what="assistant ID" />
                       </span>
                     </TableCell>

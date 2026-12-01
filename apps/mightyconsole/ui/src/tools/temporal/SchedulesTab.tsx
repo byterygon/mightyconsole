@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
-import { placeButton, usePlaceLinks } from "@/app/place-link";
+import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { cn } from "@/lib/cn";
 import { formatCount } from "@/app/messages";
@@ -120,9 +120,12 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
                 return (
                   <TableRow key={s.scheduleId}>
                     <TableCell>
-                      <Button size="small" appearance="subtle" {...placeButton(links, schedulePlace(s.scheduleId), (e) => go(schedulePlace(s.scheduleId), e))}>
-                        {s.scheduleId}
-                      </Button>
+                      <span className="flex items-center gap-inline-xs">
+                        <Button size="small" appearance="subtle" {...placeButton(links, schedulePlace(s.scheduleId), (e) => go(schedulePlace(s.scheduleId), e))}>
+                          {s.scheduleId}
+                        </Button>
+                        <PlaceRowButton place={schedulePlace(s.scheduleId)} />
+                      </span>
                     </TableCell>
                     <TableCell>{s.workflowType}</TableCell>
                     <TableCell>{s.spec}</TableCell>

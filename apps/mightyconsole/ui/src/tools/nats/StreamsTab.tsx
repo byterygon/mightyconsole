@@ -22,6 +22,7 @@ import { StreamSheet } from "./StreamSheet";
 import { formatAgo, formatSize } from "./format";
 import { validatePattern } from "./profile";
 import { isBackingStream, reloadStreams } from "./tree-data";
+import { PlaceRowButton } from "@/app/place-link";
 
 export function StreamsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
@@ -117,6 +118,7 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
                       <LinkButton className="font-mono" place={streamPlace(s.name)} onOpen={(e) => open(s.name, e)}>
                         {s.name}
                       </LinkButton>
+                      <PlaceRowButton place={streamPlace(s.name)} />
                       {s.sealed ? (
                         <Badge appearance="tint" variant="warning">
                           sealed

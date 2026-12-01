@@ -17,7 +17,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { CopyButton, Page, PageFooter, PageHeader, PageRegion, Pager, gutterTable } from "@/app/page";
-import { placeButton, usePlaceLinks } from "@/app/place-link";
+import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { cn } from "@/lib/cn";
 import type * as api from "@/gen/api";
@@ -262,6 +262,7 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
                       <Button appearance="transparent" size="small" className="font-mono text-fg-link" {...placeButton(links, threadPlace(t), (e) => open(t, e))} title={t.threadId}>
                         {shortId(t.threadId)}
                       </Button>
+                      <PlaceRowButton place={threadPlace(t)} />
                       <CopyButton value={t.threadId} what="thread ID" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
                     </span>
                   </TableCell>

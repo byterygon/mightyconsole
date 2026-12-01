@@ -29,6 +29,7 @@ import { RunActivitySheet } from "./RunActivitySheet";
 import { useSheetRequest } from "./sheet-parts";
 import { VISIBILITY_LANGUAGE, registerVisibilityLanguage } from "./visibility";
 import { taskQueuePlace } from "./places";
+import { PlaceRowButton } from "@/app/place-link";
 
 registerVisibilityLanguage();
 
@@ -316,6 +317,7 @@ export function ActivitiesTab(props: TabProps) {
                     <TableCell>
                       <span className="flex items-center gap-inline-xs">
                         <LinkButton place={activityPlace(a)} onOpen={(e) => openActivity(a, e)}>{a.activityId}</LinkButton>
+                        <PlaceRowButton place={activityPlace(a)} />
                         <CopyButton value={a.activityId} what="activity ID" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
                       </span>
                     </TableCell>

@@ -281,9 +281,13 @@
   "place": {
     "copyLink": "Sao chép liên kết",
     "menu": "Vị trí",
+    "modClick": "{{mod}}+nhấp",
     "open": "Mở",
     "openBrowserTab": "Mở trong tab trình duyệt mới",
-    "openNewTab": "Mở trong tab mới"
+    "openNewTab": "Mở trong tab mới",
+    "openNewTabHint": "Mở trong tab mới ({{keys}})",
+    "openNewTabOf": "Mở {{title}} trong tab mới",
+    "shiftClick": "Shift+nhấp"
   },
   "resizeSidebar": "Đổi kích thước thanh bên",
   "searchCommands": "Tìm lệnh",

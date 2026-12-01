@@ -56,7 +56,7 @@ import { applyAppearance, followSystemScheme } from "./presets";
 import { ExpiryBar, SessionEndedDialog, useExpiry, useSession, useSignInAgain } from "./session-ui";
 import { IDP_META } from "./sign-in";
 import { mainRole, nameOf, signOut } from "./session";
-import { ACTIONS, type ActionId, actionFor, actionLabel, bindingOf, inTextControl } from "./shortcuts";
+import { ACTIONS, type ActionId, actionFor, actionLabel, bindingOf, inTextControl, isMac } from "./shortcuts";
 import { i18n } from "@/i18n/i18n";
 import type { TFunction } from "i18next";
 import { ToolNav, type ToolState, navOrder } from "./nav/ToolNav";
@@ -1084,6 +1084,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       const action = actionFor(event);
       if (!action) return;
       if (state.dialog.kind !== "none" || state.paletteOpen) return;
+      // On a focused tree node or table row, Mod+Enter opens it in a new tab (Open question 68 (m)).
+      if (action.id === "primary" && event.target instanceof Element && (event.target.closest("[role=tree]") || event.target instanceof HTMLTableRowElement)) return;
       const inText = inTextControl(event.target);
       if (action.id === "find" && (inText || !state.activeTab)) return;
       // Alt+Left and Alt+Right move by words in a text control (macOS).
@@ -1124,7 +1126,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       if (!t || conn?.status !== "connected" || !conn.connId) continue;
       const walk = (nodes: readonly ResourceNode[]) => {
         for (const n of nodes) {
-          if (n.open) goTo.push({ id: `res:${p.id}/${n.id}`, label: n.open.title, keywords: [p.name, t.label], onSelect: () => openResource(p.id, n) });
+          if (n.open) goTo.push({ id: `res:${p.id}/${n.id}`, label: n.open.title, keywords: [p.name, t.label], onSelect: (keys) => openResource(p.id, n, openIntent(keys)) });
           if (n.children) walk(n.children);
         }
       };
@@ -1534,6 +1536,11 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                     onConnect={connectProfile}
                     onDisconnect={disconnectProfile}
                     onOpenResource={openResource}
+                    onCopyLink={(profileId, node) => {
+                      const profile = profileById(profileId);
+                      const placeTool = profile ? toolById(tools, profile.tool) : undefined;
+                      if (profile && placeTool && node.open) void copyLink(placeHref(placeTool, profile, { kind: node.open.kind, params: node.open.params }));
+                    }}
                     onAdd={() => perform("addConnection")}
                     onImport={() => perform("importProfiles")}
                     addRefusal={addRefusal}
@@ -1686,7 +1693,20 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         </StatusBar>
       </Tabs>
 
-      <CommandPalette groups={paletteGroups} open={state.paletteOpen} onOpenChange={(open) => dispatch({ type: "palette", open })} hotkeys={["Mod+K", "Mod+Shift+P"]} placeholder={ts(($) => $.palette.placeholder)} />
+      <CommandPalette groups={paletteGroups} open={state.paletteOpen} onOpenChange={(open) => dispatch({ type: "palette", open })} hotkeys={["Mod+K", "Mod+Shift+P"]}
+        placeholder={ts(($) => $.palette.placeholder)}
+        footer={
+          // The keys that open a place differently (Open question 68 (f)).
+          <>
+            <span>
+              <Kbd>Enter</Kbd> {ts(($) => $.place.open)}
+            </span>
+            <span>
+              <Kbd>{isMac() ? "⌘" : "Ctrl"}+Enter</Kbd> {ts(($) => $.place.openNewTab)}
+            </span>
+          </>
+        }
+      />
 
       <LeaveGuardContext value={guardFor(SHELL_GUARD)}>
       <ProfileSheet

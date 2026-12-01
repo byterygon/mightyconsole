@@ -33,7 +33,7 @@ import { ColumnsButton, SaveQueryButton, WORKFLOW_COLUMNS, shownColumns, useColu
 import { StartWorkflowSheet } from "./StartWorkflowSheet";
 import { VISIBILITY_LANGUAGE, collectValues, queryErrorMarker, recentQueries, registerVisibilityLanguage, rememberQuery, visibilityCompletion } from "./visibility";
 import { taskQueuePlace } from "./places";
-import { PlaceMenuItems, usePlaceLinks } from "@/app/place-link";
+import { PlaceRowButton, PlaceMenuItems, usePlaceLinks } from "@/app/place-link";
 
 registerVisibilityLanguage();
 
@@ -467,6 +467,7 @@ export function WorkflowsTab(props: TabProps) {
                             <LinkButton place={workflowPlace(w)} onOpen={(e) => openWorkflow(w, e)}>
                               {w.workflowId}
                             </LinkButton>
+                            <PlaceRowButton place={workflowPlace(w)} />
                             <CopyButton value={w.workflowId} what="workflow ID" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
                           </span>
                         </TableCell>

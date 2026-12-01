@@ -27,6 +27,7 @@ import type { DescribedError, TabProps, LinkEvent } from "../types";
 import { formatAgo, formatDuration, formatSize } from "./format";
 import { parseCount, parseSize } from "./stream-form";
 import { reloadStreams } from "./tree-data";
+import { PlaceRowButton } from "@/app/place-link";
 
 export interface ObjectStoreDraft {
   bucket: string;
@@ -249,6 +250,7 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
                       <LinkButton className="font-mono" place={bucketPlace(b.bucket)} onOpen={(e) => open(b.bucket, e)}>
                         {b.bucket}
                       </LinkButton>
+                      <PlaceRowButton place={bucketPlace(b.bucket)} />
                       {b.sealed ? (
                         <Badge appearance="tint" variant="warning">
                           sealed

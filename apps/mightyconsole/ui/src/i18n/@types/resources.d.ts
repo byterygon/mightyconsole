@@ -911,9 +911,13 @@ export default interface Resources {
     "place": {
       "copyLink": "Copy link",
       "menu": "Place",
+      "modClick": "{{mod}}+click",
       "open": "Open",
       "openBrowserTab": "Open in new browser tab",
-      "openNewTab": "Open in new tab"
+      "openNewTab": "Open in new tab",
+      "openNewTabHint": "Open in new tab ({{keys}})",
+      "openNewTabOf": "Open {{title}} in new tab",
+      "shiftClick": "Shift+click"
     },
     "resizeSidebar": "Resize sidebar",
     "searchCommands": "Search commands",
