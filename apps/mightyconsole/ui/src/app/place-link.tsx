@@ -8,7 +8,7 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { ContextMenuItem, ContextMenuShortcut } from "@/components/ui/context-menu";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
-import { Open } from "@/lib/icons";
+import { Link, Open, WindowNew } from "@/lib/icons";
 import { MenuScopeContext, menuClasses, menuPopupStyle } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
 import { useThemeScope } from "@/lib/theme-scope";
@@ -113,7 +113,9 @@ export function PlaceMenu({ children, className }: { children: ReactNode; classN
       className={className}
       onContextMenu={(e) => {
         if (e.defaultPrevented) return;
-        const element = (e.target as Element).closest?.("[data-place]") ?? null;
+        // On a link, or (the menu key) on a focused row: the row's first link.
+        const target = e.target as Element;
+        const element = target.closest?.("[data-place]") ?? (target instanceof HTMLTableRowElement ? target.querySelector("[data-place]") : null);
         const place = placeOfElement(element);
         // Not on a place: the browser's own menu, untouched.
         if (!element || !place) return;
@@ -153,16 +155,24 @@ export function PlaceMenuItems({ links, place }: { links: PlaceLinks; place: Tab
   const mod = isMac() ? "⌘" : "Ctrl";
   return (
     <>
-      <ContextMenuItem onClick={() => links.open(place, "here")}>{t(($) => $.place.open)}</ContextMenuItem>
+      <ContextMenuItem onClick={() => links.open(place, "here")}>
+        <span aria-hidden="true" className="size-icon-md shrink-0" />
+        {t(($) => $.place.open)}
+      </ContextMenuItem>
       <ContextMenuItem onClick={() => links.open(place, "background")}>
+        <Icon icon={Open} />
         {t(($) => $.place.openNewTab)} <ContextMenuShortcut>{t(($) => $.place.modClick, { mod })}</ContextMenuShortcut>
       </ContextMenuItem>
       {links.browser ? (
         <ContextMenuItem onClick={() => links.open(place, "browser")}>
+          <Icon icon={WindowNew} />
           {t(($) => $.place.openBrowserTab)} <ContextMenuShortcut>{t(($) => $.place.shiftClick)}</ContextMenuShortcut>
         </ContextMenuItem>
       ) : null}
-      <ContextMenuItem onClick={() => links.copy(place)}>{t(($) => $.place.copyLink)}</ContextMenuItem>
+      <ContextMenuItem onClick={() => links.copy(place)}>
+        <Icon icon={Link} />
+        {t(($) => $.place.copyLink)}
+      </ContextMenuItem>
     </>
   );
 }

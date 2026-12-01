@@ -260,7 +260,14 @@ export default {
           await page.navigate(`${origin}/`);
           await until(`__mc.button("Echo")`, "the tool navigation");
           await run(`__mc.click(__mc.button("Echo"))`);
-          await until(`__mc.item("acceptance")`, "the profile the browser-tabs check made");
+          await until(`__mc.has("No Echo connections yet") || __mc.item("acceptance")`, "the connection list");
+          if (!(await run<boolean>(`Boolean(__mc.item("acceptance"))`))) {
+            await run(`__mc.click(__mc.button("Add connection"))`);
+            await until(`__mc.field("Name")`, "the profile sheet");
+            await run(`__mc.type(__mc.field("Name"), "acceptance")`);
+            await run(`__mc.click(__mc.button("Save"))`);
+            await until(`__mc.item("acceptance")`, "the saved profile");
+          }
           if (!(await run<boolean>(`Boolean(__mc.item("Ping"))`))) await run(`__mc.dblclick(__mc.item("acceptance"))`);
           await until(`__mc.item("Ping")`, "the Echo tree");
           await run(`__mc.click(__mc.item("Composer"))`);

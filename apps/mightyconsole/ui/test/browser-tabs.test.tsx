@@ -9,6 +9,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { App } from "@/app/App";
 import { ServicesContext } from "@/app/client";
 import { useKeepTab } from "@/app/leave-guard";
+import { LinkButton } from "@/app/page";
 import { DEFAULT_SETTINGS, type Layout, type State, StoreProvider, TABS_VERSION, inGroupOrder, initialState, loadPersisted, reducer } from "@/app/store";
 import { initialHistory } from "@/app/tab-history";
 import type { ProfileRecord } from "@/profiles/record";
@@ -114,12 +115,16 @@ describe("the tabs document, version 4 (Open question 68 (r))", () => {
 // --- In the shell ----------------------------------------------------------------------------------
 
 /** A page whose button starts a draft (useKeepTab with "draft"), as a Composer with typed text does. */
-function PageTab({ tab: t }: TabProps) {
+function PageTab({ tab: t, go }: TabProps) {
   const [draft, setDraft] = useState(false);
   useKeepTab(draft, "draft");
+  const third = { kind: "walk.page", params: { n: "2" }, title: "Third page" };
   return (
     <div>
       <p>On {t.title}</p>
+      <LinkButton place={third} onOpen={(e) => go?.(third, e)}>
+        To the third page
+      </LinkButton>
       <button type="button" onClick={() => setDraft(true)}>
         Start a draft
       </button>
@@ -276,6 +281,28 @@ describe("opening a place the same way everywhere (TSK-194 batch 2, Open questio
     await modClick(byRole("button", "Open Second page in new tab", treeItem("Second page")!)!, { shiftKey: true });
     await waitFor(() => tabName(selectedTab()!).includes("Second page"), "a tab in front");
     expect(stripTabs()).toEqual(["First page", "Second page", "Third page"]);
+  });
+
+  test("a link to a place is an <a href>; Ctrl or Cmd + Enter on it is not the tab's primary action; Ctrl + click opens it behind", async () => {
+    await connected();
+    await click(treeItem("First page"));
+    await waitFor(() => stripTabs().join() === "First page", "the first tab");
+    const link = byRole("link", "To the third page")!;
+    expect(link.tagName).toBe("A");
+    expect(link.getAttribute("role")).toBeNull();
+    // The test tool has no routes of its own: its places link to the tool.
+    expect(link.getAttribute("href")).toBe("/walk");
+    link.focus();
+    let keydown!: KeyboardEvent;
+    await act(async () => {
+      keydown = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", ctrlKey: true, bubbles: true, cancelable: true });
+      link.dispatchEvent(keydown);
+    });
+    // The browser turns that Enter into a click on the link; the shell leaves it alone.
+    expect(keydown.defaultPrevented).toBe(false);
+    await modClick(link, { ctrlKey: true });
+    await waitFor(() => stripTabs().join() === "First page,Third page", "the link's place behind");
+    expect(tabName(selectedTab()!)).toContain("First page");
   });
 
   test("a node's menu starts with Open, Open in new tab and Copy link", async () => {

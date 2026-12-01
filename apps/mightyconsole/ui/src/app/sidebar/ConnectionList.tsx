@@ -35,7 +35,7 @@ import type { ConnState, Reveal, TreeExpanded } from "../store";
 import { ResourceActionDialog } from "./ResourceActionDialog";
 import { useTranslation } from "react-i18next";
 import { BROWSER_TABS, type OpenIntent, openIntent } from "../open-intent";
-import { OpenInNewTabButton } from "../place-link";
+import { OpenInNewTabButton, PlaceMenuItems } from "../place-link";
 import { isMac } from "../shortcuts";
 import { connStatusText } from "../conn-status";
 
@@ -335,7 +335,7 @@ export function ConnectionList(props: ConnectionListProps) {
         };
         if (conn.status === "connected" && conn.connId) {
           // The button reads the latest handler through a ref, so the nodes do not change with it.
-          const rowButton = (n: ResourceNode) => <OpenInNewTabButton title={n.label} onOpen={(intent) => openRef.current(p.id, n, intent)} />;
+          const rowButton = (n: ResourceNode) => <OpenInNewTabButton title={n.label} className="opacity-100" onOpen={(intent) => openRef.current(p.id, n, intent)} />;
           node.children = resourceNodes(p.id, tool.sidebarTree({ profile: p, connId: conn.connId }), rowButton);
         }
         if (conn.status === "failed" && conn.error) node.error = conn.error.title;
@@ -649,16 +649,15 @@ export function ConnectionList(props: ConnectionListProps) {
           {profile && placeNode ? (
             <>
               {/* The place items first (Open question 68 (l)), then the node's own. */}
-              <ContextMenuItem onClick={() => props.onOpenResource(profile.id, placeNode, "here")}>{ts(($) => $.place.open)}</ContextMenuItem>
-              <ContextMenuItem onClick={() => props.onOpenResource(profile.id, placeNode, "background")}>
-                {ts(($) => $.place.openNewTab)} <ContextMenuShortcut>{ts(($) => $.place.modClick, { mod: isMac() ? "⌘" : "Ctrl" })}</ContextMenuShortcut>
-              </ContextMenuItem>
-              {BROWSER_TABS ? (
-                <ContextMenuItem onClick={() => props.onOpenResource(profile.id, placeNode, "browser")}>
-                  {ts(($) => $.place.openBrowserTab)} <ContextMenuShortcut>{ts(($) => $.place.shiftClick)}</ContextMenuShortcut>
-                </ContextMenuItem>
-              ) : null}
-              {props.onCopyLink ? <ContextMenuItem onClick={() => props.onCopyLink?.(profile.id, placeNode)}>{ts(($) => $.place.copyLink)}</ContextMenuItem> : null}
+              <PlaceMenuItems
+                links={{
+                  href: () => "",
+                  open: (_place, intent) => props.onOpenResource(profile.id, placeNode, intent),
+                  copy: () => props.onCopyLink?.(profile.id, placeNode),
+                  browser: BROWSER_TABS,
+                }}
+                place={{ kind: placeNode.open!.kind, params: placeNode.open!.params, title: placeNode.open!.title }}
+              />
               <ContextMenuSeparator />
             </>
           ) : null}

@@ -1084,8 +1084,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       const action = actionFor(event);
       if (!action) return;
       if (state.dialog.kind !== "none" || state.paletteOpen) return;
-      // On a focused tree node or table row, Mod+Enter opens it in a new tab (Open question 68 (m)).
-      if (action.id === "primary" && event.target instanceof Element && (event.target.closest("[role=tree]") || event.target instanceof HTMLTableRowElement)) return;
+      // On a focused tree node, table row or link to a place, Mod+Enter opens it in a new tab
+      // (Open question 68 (m)).
+      if (action.id === "primary" && event.target instanceof Element && (event.target.closest("[role=tree], a[data-place]") || event.target instanceof HTMLTableRowElement)) return;
       const inText = inTextControl(event.target);
       if (action.id === "find" && (inText || !state.activeTab)) return;
       // Alt+Left and Alt+Right move by words in a text control (macOS).
