@@ -4,6 +4,11 @@
 // tail's window (10,000 messages or 128 MiB) drops the oldest batches whole; Pause holds the grid's
 // pull; Clear empties the view and keeps the stream. Shared by every message screen: the tool
 // gives its system (columns and words), the stream and its row actions.
+//
+// The layout follows the mockup (docs/mockups/mightyconsole/shell-and-tools §9, TSK-196): the
+// tool's source row (where to read from, the codec, and its one run button, RunButton, at the
+// right end), the filter bar, then a quiet toolbar right above the list (Pause, Stop, Clear,
+// Export, Copy, the pane's side and size), then the status line and the list.
 import { DataGrid, type DataGridHandle, type ResultProgress, type SelectionInfo } from "@byterygon/data-grid";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -50,7 +55,7 @@ export interface MessageViewerProps {
   tail: LiveTail;
   maxMessages?: number;
   maxBytes?: number;
-  /** Above the grid: the codec selects and the filter bar of the tool's screen. */
+  /** Above the toolbar: the tool's source row (with its RunButton) and the filter bar. */
   controls?: ReactNode;
   /** Open in Composer (resend), Copy as Composer template. */
   onCompose?: (message: MessageRow) => void;
@@ -66,6 +71,24 @@ export interface MessageViewerProps {
   query?: ValueQuery;
   /** Names this kind of view in the settings: its detail pane's side, size and maximized state are kept under it. */
   paneKey?: string;
+}
+
+/**
+ * The view's one run button, at the right end of the tool's source row. Off while the stream runs
+ * and while `disabled`. Without `fresh` it is the toolbar's old Start: after the stream ended it
+ * says Restart and continues from the last positions the view saw. With `fresh` (Browse, Watch:
+ * the row's inputs say where to read from, and may have changed since) it always starts anew from
+ * them, under the tool's own `label`.
+ */
+export function RunButton({ tail, label, fresh = false, disabled = false }: { tail: LiveTail; label?: string; fresh?: boolean; disabled?: boolean }) {
+  const { t } = useTranslation("messaging");
+  const running = tail.status === "live" || tail.status === "paused";
+  const resume = !fresh && tail.status === "ended";
+  return (
+    <Button data-slot="message-viewer-run" size="small" appearance="primary" disabled={disabled || running} onClick={() => tail.start(resume)}>
+      <Icon icon={Play} /> {label ?? (resume ? t(($) => $.action.restart, { ns: "common" }) : t(($) => $.action.start, { ns: "common" }))}
+    </Button>
+  );
 }
 
 /** A message list with a detail pane, on a live or finite message stream. */
@@ -168,32 +191,31 @@ export function MessageViewer({ system, tail, maxMessages = DEFAULT_MAX_MESSAGES
   const s = tail.summary;
   return (
     <div ref={view} data-slot="message-viewer" onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col">
+      {controls}
       <Toolbar aria-label={words.actions}>
         <ToolbarGroup>
-          <ToolbarButton render={<Button appearance="primary" disabled={running} />} onClick={() => tail.start(tail.status === "ended")}>
-            <Icon icon={Play} /> {tail.status === "ended" ? t(($) => $.action.restart, { ns: "common" }) : t(($) => $.action.start, { ns: "common" })}
-          </ToolbarButton>
-          <ToolbarButton render={<Button appearance="secondary" disabled={!running} />} onClick={tail.pause}>
+          <ToolbarButton disabled={!running} onClick={tail.pause}>
             <Icon icon={tail.status === "paused" ? Play : Pause} /> {tail.status === "paused" ? t(($) => $.action.resume, { ns: "common" }) : t(($) => $.action.pause, { ns: "common" })}
           </ToolbarButton>
-          <ToolbarButton render={<Button appearance="secondary" disabled={!running} />} onClick={tail.stop}>
+          <ToolbarButton disabled={!running} onClick={tail.stop}>
             <Icon icon={Stop} /> {t(($) => $.action.stop, { ns: "common" })}
           </ToolbarButton>
-          <ToolbarSeparator />
-          <ToolbarButton render={<Button appearance="subtle" disabled={rows === 0} />} onClick={clear}>
+        </ToolbarGroup>
+        <ToolbarSeparator />
+        <ToolbarGroup>
+          <ToolbarButton disabled={rows === 0} onClick={clear}>
             <Icon icon={Subtract} /> {t(($) => $.action.clear, { ns: "common" })}
           </ToolbarButton>
-          <ToolbarButton render={<Button appearance="subtle" disabled={rows === 0} />} onClick={exportAll}>
+          <ToolbarButton disabled={rows === 0} onClick={exportAll}>
             <Icon icon={ArrowDownload} /> {t(($) => $.action.export, { ns: "common" })}
           </ToolbarButton>
-          <ToolbarButton render={<Button appearance="subtle" disabled={selected === null} />} onClick={copyMessage}>
+          <ToolbarButton disabled={selected === null} onClick={copyMessage}>
             <Icon icon={Copy} /> {words.copy}
           </ToolbarButton>
         </ToolbarGroup>
         {live ? <LiveBadge live={live} unit={words.rate} /> : null}
         <ToolbarGroup className="ms-auto">
           <ToolbarButton
-            render={<Button appearance="subtle" size="small" />}
             aria-label={pane.side === "right" ? t(($) => $.viewer.paneBelow) : t(($) => $.viewer.paneRight)}
             title={pane.side === "right" ? t(($) => $.viewer.paneBelow) : t(($) => $.viewer.paneRight)}
             disabled={pane.maximized}
@@ -202,7 +224,6 @@ export function MessageViewer({ system, tail, maxMessages = DEFAULT_MAX_MESSAGES
             <Icon icon={pane.side === "right" ? PanelBottom : PanelLeft} />
           </ToolbarButton>
           <ToolbarButton
-            render={<Button appearance="subtle" size="small" />}
             aria-label={pane.maximized ? t(($) => $.viewer.restore) : t(($) => $.viewer.maximize)}
             aria-pressed={pane.maximized}
             aria-keyshortcuts="Alt+Shift+D"
@@ -213,7 +234,6 @@ export function MessageViewer({ system, tail, maxMessages = DEFAULT_MAX_MESSAGES
           </ToolbarButton>
         </ToolbarGroup>
       </Toolbar>
-      {controls}
       {tail.error ? <ErrorState error={tail.error} onRetry={() => tail.start(true)} /> : null}
       <p data-slot="message-viewer-status" className="flex flex-wrap items-center gap-inline-sm px-inset-sm py-inset-xs text-caption-1 text-fg-muted" aria-live="polite">
         {tail.status === "idle" ? words.idle : words.shown(rows)}

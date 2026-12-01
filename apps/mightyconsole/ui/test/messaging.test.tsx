@@ -9,7 +9,7 @@ import { ProgressBus } from "@/app/progress";
 import type { FilterCheckOutput, LastPosition, TailSummary } from "@/gen/api";
 import { Composer, type ComposerDraft, EMPTY_DRAFT } from "@/messaging/Composer";
 import { EMPTY_DRAFT as EMPTY_FILTER, FilterBar, toFilter } from "@/messaging/FilterBar";
-import { MessageViewer } from "@/messaging/MessageViewer";
+import { MessageViewer, RunButton } from "@/messaging/MessageViewer";
 import { exportObject, toJsonLines } from "@/messaging/export";
 import { parseSchemaRef } from "@/messaging/schema-ref";
 import { useLiveTail } from "@/messaging/useLiveTail";
@@ -32,6 +32,7 @@ function Viewer({ open, maxMessages, onPositions }: { open: (id: string, resume:
     <MessageViewer
       system="kafka"
       tail={tail}
+      controls={<RunButton tail={tail} />}
       {...(maxMessages ? { maxMessages } : {})}
       onLoadFull={async () => new TextEncoder().encode("the whole payload")}
       loadSchema={async (ref) => `schema of ${JSON.stringify(ref.schema)}`}
@@ -47,10 +48,31 @@ const orders: TestMessage[] = [
   { partition: 2, offset: 0n, value: "x".repeat(32), size: 2_000_000, truncated: true, codec: "utf8", decodeError: "the payload is 2000000 bytes; the first 32 are shown (Load full payload)" },
 ];
 
-const gridRows = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".bdg-body > [role=row]:not([hidden])")];
+// The grid recycles its row elements (a free slot is reused last in, first out), so the DOM order
+// of the rows is not the data order, and under load it differs: read them by aria-rowindex.
+const gridRows = (c: HTMLElement) =>
+  [...c.querySelectorAll<HTMLElement>(".bdg-body > [role=row]:not([hidden])")].sort((a, b) => Number(a.getAttribute("aria-rowindex")) - Number(b.getAttribute("aria-rowindex")));
 const start = () => click(byRole("button", /^(Start|Restart)$/));
 
 describe("MessageViewer (spec §5.6)", () => {
+  // TSK-196, as the mockup (shell-and-tools §9): the one run button is the tool's, in its source
+  // row above the toolbar; the toolbar right above the list is quiet (no primary, one size).
+  test("one run button above a quiet toolbar: Pause, Stop, Clear, Export, Copy and the pane", async () => {
+    const built = messageCall(messageTable(orders), summary());
+    const { container } = render(<Viewer open={() => built.call} />);
+    const toolbar = container.querySelector<HTMLElement>("[role=toolbar]")!;
+    const run = container.querySelector<HTMLElement>("[data-slot=message-viewer-run]")!;
+    expect(run.textContent?.trim()).toBe("Start");
+    expect(toolbar.contains(run)).toBe(false);
+    expect(run.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const buttons = [...toolbar.querySelectorAll<HTMLElement>("button")];
+    expect(buttons.map((b) => b.textContent?.trim() || b.getAttribute("aria-label"))).toEqual(["Pause", "Stop", "Clear", "Export", "Copy record", "Show the detail below the list", "Maximize the detail"]);
+    for (const b of buttons) expect([b.textContent, b.getAttribute("data-slot"), b.getAttribute("data-appearance")]).toEqual([b.textContent, "toolbar-button", null]);
+    await start();
+    await waitFor(() => byText(/Ended \(end of data\)/) !== null, "the end");
+    expect(run.textContent?.trim()).toBe("Restart");
+  });
+
   test("rows from the Arrow batches in the system's columns; the detail pane reads the rest", async () => {
     const built = messageCall(messageTable(orders), summary({ scanned: 4, matched: 4, lastPositions: [{ source: "echo", partition: 1, offset: "1", timestampUs: 0 }] }));
     const { container } = render(<Viewer open={() => built.call} />);

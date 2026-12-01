@@ -8,7 +8,7 @@ import type { MightyClient } from "@/app/client";
 import { ProgressBus } from "@/app/progress";
 import { createGate, useActiveClock, useActiveInterval } from "@/app/while-active";
 import type { LastPosition, TailSummary } from "@/gen/api";
-import { MessageViewer } from "@/messaging/MessageViewer";
+import { MessageViewer, RunButton } from "@/messaging/MessageViewer";
 import { useLiveTail } from "@/messaging/useLiveTail";
 import { useDockerEvents } from "@/tools/docker/live";
 import { messageCall, messageTable, type TestMessage } from "./support/messages";
@@ -121,7 +121,7 @@ describe("a live tail in the background", () => {
     return (
       <>
         <button onClick={() => setActive((a) => !a)}>{active ? "Hide" : "Show"}</button>
-        <MessageViewer system="kafka" tail={tail} onLoadFull={null} loadSchema={async () => ""} />
+        <MessageViewer system="kafka" tail={tail} controls={<RunButton tail={tail} />} onLoadFull={null} loadSchema={async () => ""} />
       </>
     );
   }

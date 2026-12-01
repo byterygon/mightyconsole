@@ -6,7 +6,7 @@ import { inThreadArrowDecoder } from "@byterygon/ambidex/arrow-decoder";
 import { afterEach, describe, expect, test } from "vitest";
 import { ProgressBus } from "@/app/progress";
 import { DEFAULT_SETTINGS, StoreProvider, loadPersisted } from "@/app/store";
-import { MessageViewer } from "@/messaging/MessageViewer";
+import { MessageViewer, RunButton } from "@/messaging/MessageViewer";
 import { useLiveTail } from "@/messaging/useLiveTail";
 import { MemoryStorage } from "@/profiles/storage";
 import { messageCall, messageTable, type TestMessage } from "./support/messages";
@@ -24,7 +24,7 @@ const summary = { scanned: 1, matched: 1, dropped: 0, decodeErrors: 0, endReason
 function Viewer({ paneKey = "nats.subscribe" }: { paneKey?: string }) {
   const built = useMemo(() => messageCall(messageTable(orders), summary), []);
   const tail = useLiveTail(services, (() => built.call) as never, note);
-  return <MessageViewer paneKey={paneKey} system="kafka" tail={tail} />;
+  return <MessageViewer paneKey={paneKey} system="kafka" tail={tail} controls={<RunButton tail={tail} />} />;
 }
 import { useMemo } from "react";
 

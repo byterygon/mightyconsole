@@ -16,9 +16,8 @@ import { useStore } from "@/app/store";
 import * as api from "@/gen/api";
 import { CodecMenu } from "@/messaging/schemas/CodecMenu";
 import { FilterBar } from "@/messaging/FilterBar";
-import { MessageViewer } from "@/messaging/MessageViewer";
+import { MessageViewer, RunButton } from "@/messaging/MessageViewer";
 import { useLiveTail } from "@/messaging/useLiveTail";
-import { Play } from "@/lib/icons";
 import type { DescribedError, LiveState } from "../types";
 import { formatCount } from "@/app/messages";
 import { validatePattern } from "./profile";
@@ -140,7 +139,7 @@ export function StreamMessages({ stream, lastSequence, connId, client, note, onL
   const stopsAt = lastSequence !== null && lastSequence > 0 ? `it stops at seq ${formatCount(lastSequence)} unless Follow is on` : "it ends at the last message unless Follow is on";
   const controls = (
     <>
-      <div className="flex flex-wrap items-end gap-inline-sm border-b border-border-subtle px-inset-sm py-inset-xs" aria-label="Browse">
+      <div data-slot="message-source" className="flex flex-wrap items-end gap-x-inline-lg gap-y-stack-sm border-b border-border-subtle px-inset-sm py-inset-sm" aria-label="Browse">
         <Field className="w-auto">
           <FieldLabel>From</FieldLabel>
           <ToggleGroup aria-label="Browse from" size="small" value={[draft.from]} onValueChange={(v) => v[0] && set({ from: v[0] as BrowseFrom })} disabled={running}>
@@ -172,16 +171,14 @@ export function StreamMessages({ stream, lastSequence, connId, client, note, onL
           <FieldLabel>Subject filter</FieldLabel>
           <Input size="small" className="font-mono" value={draft.subject} onValueChange={(subject) => set({ subject })} placeholder="e.g. orders.paid" autoComplete="off" spellCheck={false} disabled={running} />
         </Field>
-        <Field className="w-auto">
+        <Field className="h-control-sm w-auto justify-center">
           <FieldLabel>
             <Switch checked={draft.follow} onCheckedChange={(follow) => set({ follow })} disabled={running} /> Follow
           </FieldLabel>
         </Field>
         <CodecMenu label="Value codec" value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} schemas={decoding?.choices ?? []} onManage={decoding?.onManage} />
         <span className="flex-1" />
-        <Button size="small" appearance="primary" disabled={problem !== null || running} onClick={() => tail.start()}>
-          <Icon icon={Play} /> Browse
-        </Button>
+        <RunButton tail={tail} label="Browse" fresh disabled={problem !== null} />
       </div>
       {problem ? (
         <p role="alert" className="px-inset-sm py-inset-xs text-caption-1 text-danger-fg">
