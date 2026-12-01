@@ -19,12 +19,12 @@
       "lead": "The tab groups mockup (TSK-111, DOC-21 §3.2.1, Open question 64). Its frames are live: click tabs and chips, click and double-click tree nodes, right-click a tab, drag. Embedded as it was, with its own controls and choices (its section 6)."
     },
     {
-      "id": "groups",
-      "app": "groups",
-      "label": "Groups",
-      "eyebrow": "14 · Groups (TSK-168)",
-      "heading": "Groups: team spaces with their own connections",
-      "lead": "The groups mockup (TSK-168, DOC-27): group admins, the group's own connections, members and roles, moving connections between owners. Embedded as it was, with its own theme and density controls and its own Decisions list."
+      "id": "workspaces",
+      "app": "workspaces",
+      "label": "Workspaces",
+      "eyebrow": "14 · Workspaces (TSK-168)",
+      "heading": "Workspaces: one team's connections, and who uses them",
+      "lead": "The workspaces mockup (TSK-168, DOC-27 as the Workspaces model): sidebar sections and folders, workspace settings built like Settings, access by assignment, Users and roles with Groups and Workspaces, moving connections between owners. Embedded with its own theme and density controls and its own Decisions list."
     }
   ],
   "title": {
@@ -33,7 +33,7 @@
   },
   "eyebrow": {
     "from": "from TSK-91 · connection routes added by TSK-114 · decisions in Choices</p>",
-    "to": "from TSK-91 · connection routes added by TSK-114 · decisions in Choices · security (TSK-135), tab groups (TSK-111) and groups (TSK-168) in sections 12 to 14</p>"
+    "to": "from TSK-91 · connection routes added by TSK-114 · decisions in Choices · security (TSK-135), tab groups (TSK-111) and workspaces (TSK-168) in sections 12 to 14</p>"
   },
-  "sha256": "0ab5294537bf835fc9741a6ee76a682a82b27428404f03a4cf4ff028d9e6edfb"
+  "sha256": "5ec4c048f49656fe19c1fab39e7c62d98904dda59f585af83081a3d8fdbbc812"
 }

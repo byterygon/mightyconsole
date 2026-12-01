@@ -1,0 +1,36 @@
+{
+  "id": "workspaces",
+  "title": "Workspaces: one team's connections, and who uses them",
+  "tasks": [
+    "TSK-168"
+  ],
+  "specs": [
+    "DOC-27"
+  ],
+  "status": "approved",
+  "approved": "2026-12-01",
+  "approvedVersion": "git d8cf40f (PR #288); decision 13 and me-norole changed for DOC-27 OQ 17 (Uy Son, 2026-12-01)",
+  "artifact": "none (1jVCQqcn9UYLrtVssCE3GG deleted 2026-11-30; this folder is the reference)",
+  "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact",
+  "fonts": "none",
+  "source": "parts edited in git (round 2, 2026-11-30: the Workspaces model; dialogs as the running app at 2528980)",
+  "sha256": "f5fb3f5b358bc122bc62dde761b4e0ec6c123fcea834e8279f1f53eb6245fd99",
+  "parts": [
+    "head.html",
+    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "tokens.dark.css",
+    "page.css",
+    "icons.svg.html",
+    "body.html",
+    "script/00-start.js",
+    "script/01-data.js",
+    "script/02-helpers.js",
+    "script/03-shell.js",
+    "script/04-sidebar.js",
+    "script/05-pages.js",
+    "script/06-frames.js",
+    "script/07-review-sheet.js",
+    "script/08-live-bits-inside-frames.js",
+    "tail.html"
+  ]
+}

@@ -1,0 +1,259 @@
+
+<main>
+  <header>
+    <div class="eyebrow">TSK-168 · DOC-27 (viết lại 2026-11-30, mô hình Workspace)</div>
+    <h1>Mightyconsole: quyền theo Workspace</h1>
+    <p class="lead">Mỗi team có một workspace chứa connection riêng. Ai được làm gì trên connection nào do một lần gán quyền quyết định: <b>ai</b>, <b>role gì</b>, <b>ở đâu</b>. Đây là RBAC có phạm vi, cùng kiểu với Azure (resource group và role assignment).</p>
+  </header>
+
+  <section aria-labelledby="s-formula">
+    <h2 id="s-formula">Một câu để nhớ</h2>
+    <div class="formula" role="img" aria-label="Ai cộng role gì cộng ở đâu bằng một lần gán quyền">
+      <div class="term">Ai<small>một người, hoặc một group người</small></div>
+      <span class="op">+</span>
+      <div class="term">Role gì<small>viewer, operator, …</small></div>
+      <span class="op">+</span>
+      <div class="term">Ở đâu<small>cả workspace, hoặc một connection</small></div>
+      <span class="op">=</span>
+      <div class="term result">Một lần gán quyền<small>ví dụ: Carol · operator · kafka-eu</small></div>
+    </div>
+    <p>Quyền của một người trên một connection là tất cả các lần gán chạm tới connection đó, của chính họ và của các group họ thuộc, gộp lại.</p>
+  </section>
+
+  <section aria-labelledby="s-concepts">
+    <h2 id="s-concepts">Sáu khái niệm</h2>
+    <div class="concepts">
+      <div class="concept"><h3>Người dùng <span class="tag">user</span></h3><p>Một tài khoản tạo sẵn hoặc một người đăng nhập qua OIDC. Như hiện nay.</p></div>
+      <div class="concept"><h3>Group <span class="tag">nhóm người</span></h3><p>Chỉ là một danh sách người: group local do admin tenant quản lý, group IdP do công ty quản lý. Group không chứa connection.</p></div>
+      <div class="concept ws"><h3>Workspace <span class="tag">mới</span></h3><p>Một thùng chứa connection của một team: profile, SSH host, route, link, kèm secret của chúng. Có một hoặc vài <b>workspace admin</b> (là người, không phải group).</p></div>
+      <div class="concept"><h3>Role <span class="tag">gói quyền</span></h3><p>Một tập quyền đặt tên sẵn: <code>viewer</code> (đọc), <code>operator</code> (đọc, ghi, exec), <code>admin</code>, hoặc role tự tạo.</p></div>
+      <div class="concept"><h3>Lần gán quyền <span class="tag">assignment</span></h3><p>Nối ai (một người hoặc một group) với role và phạm vi. Phạm vi có thể là cả tenant, cả một workspace, hoặc một connection.</p></div>
+      <div class="concept"><h3>Personal và Shared <span class="tag">giữ nguyên</span></h3><p>Personal: connection riêng của một người, chỉ người đó dùng. Shared: connection chung của cả tenant, như hiện nay.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-example">
+    <h2 id="s-example">Ví dụ: workspace Payments</h2>
+    <p>Bob là workspace admin của Payments. Group <code>payments-dev</code> (Carol, Erin) được xem cả workspace. Riêng Carol được thêm operator trên <code>kafka-eu</code>. Dan có role viewer ở mọi nơi trong tenant.</p>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 980 440" role="img" aria-label="Bob quản trị workspace Payments; group payments-dev được xem cả workspace; Carol thêm operator trên kafka-eu; role viewer mọi nơi của Dan chỉ tới connection Shared, không tới workspace.">
+          <defs>
+            <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+            <marker id="aw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-ws"/></marker>
+            <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-acc"/></marker>
+            <marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-deny"/></marker>
+          </defs>
+
+          <!-- column headings -->
+          <text x="20" y="22" class="t t-s">AI</text>
+          <text x="300" y="22" class="t t-s">ROLE · Ở ĐÂU</text>
+          <text x="600" y="22" class="t t-s">CONNECTION</text>
+
+          <!-- people -->
+          <rect x="20" y="44" width="200" height="48" rx="8" class="n n-user"/>
+          <text x="36" y="66" class="t t-b">Bob</text><text x="36" y="83" class="t t-s">người dùng</text>
+
+          <rect x="20" y="134" width="200" height="48" rx="8" class="n n-user"/>
+          <text x="36" y="156" class="t t-b">Carol</text><text x="36" y="173" class="t t-s">người dùng</text>
+
+          <rect x="20" y="224" width="200" height="52" rx="8" class="n n-group"/>
+          <text x="36" y="246" class="t t-b">group payments-dev</text><text x="36" y="264" class="t t-s">Carol, Erin</text>
+
+          <rect x="20" y="344" width="200" height="48" rx="8" class="n n-user"/>
+          <text x="36" y="366" class="t t-b">Dan</text><text x="36" y="383" class="t t-s">viewer ở mọi nơi (tenant)</text>
+
+          <!-- Carol is in the group -->
+          <path d="M120 182 L120 224" class="e e-member"/>
+          <text x="128" y="207" class="t t-s">thành viên</text>
+
+          <!-- workspace -->
+          <rect x="600" y="40" width="360" height="250" rx="10" class="n n-ws"/>
+          <text x="618" y="64" class="t t-ws">Workspace Payments</text>
+          <rect x="624" y="84" width="312" height="40" rx="6" class="n n-conn"/>
+          <text x="640" y="109" class="t t-m">nats-prod</text><text x="920" y="109" class="t t-s" text-anchor="end">NATS</text>
+          <rect x="624" y="140" width="312" height="40" rx="6" class="n n-conn"/>
+          <text x="640" y="165" class="t t-m">kafka-eu</text><text x="920" y="165" class="t t-s" text-anchor="end">Kafka</text>
+          <rect x="624" y="196" width="312" height="40" rx="6" class="n n-conn"/>
+          <text x="640" y="221" class="t t-m">bastion-pay</text><text x="920" y="221" class="t t-s" text-anchor="end">SSH host</text>
+          <text x="618" y="274" class="t t-s">Chỉ dùng SSH host và route của chính workspace</text>
+
+          <!-- shared -->
+          <rect x="600" y="330" width="360" height="90" rx="10" class="n n-shared"/>
+          <text x="618" y="354" class="t t-b">Shared (của cả tenant)</text>
+          <rect x="624" y="366" width="312" height="40" rx="6" class="n n"/>
+          <text x="640" y="391" class="t t-m">nats-staging</text><text x="920" y="391" class="t t-s" text-anchor="end">NATS</text>
+
+          <!-- Bob: workspace admin -->
+          <path d="M220 68 L598 68" class="e e-ws" marker-end="url(#aw)"/>
+          <rect x="300" y="50" width="214" height="20" class="lbl-bg"/>
+          <text x="306" y="64" class="t t-ws">workspace admin · toàn quyền</text>
+
+          <!-- group: viewer on the whole workspace -->
+          <path d="M220 250 L598 250" class="e e-acc" marker-end="url(#aa)"/>
+          <rect x="300" y="232" width="188" height="20" class="lbl-bg"/>
+          <text x="306" y="246" class="t">viewer · cả workspace</text>
+
+          <!-- Carol: operator on kafka-eu -->
+          <path d="M220 158 L622 160" class="e e-acc" marker-end="url(#aa)"/>
+          <rect x="300" y="140" width="190" height="20" class="lbl-bg"/>
+          <text x="306" y="154" class="t">operator · chỉ kafka-eu</text>
+
+          <!-- Dan: viewer everywhere reaches shared only -->
+          <path d="M220 372 L598 384" class="e" marker-end="url(#a)"/>
+          <rect x="300" y="358" width="170" height="20" class="lbl-bg"/>
+          <text x="306" y="372" class="t">viewer · mọi nơi</text>
+
+          <path d="M220 356 C 400 330, 480 300, 598 284" class="e e-deny" marker-end="url(#ad)"/>
+          <rect x="384" y="300" width="166" height="20" class="lbl-bg"/>
+          <text x="390" y="314" class="t t-deny">✕ không tới workspace</text>
+        </svg>
+      </div>
+      <figcaption>Kết quả: Bob làm được mọi thứ trong Payments. Erin xem được ba connection. Carol xem được cả ba và ghi được trên <code>kafka-eu</code>. Dan chỉ thấy <code>nats-staging</code> và không thấy gì của Payments, dù có role ở mọi nơi.</figcaption>
+    </figure>
+  </section>
+
+  <section aria-labelledby="s-flow">
+    <h2 id="s-flow">Server quyết định thế nào khi Carol mở kafka-eu</h2>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 1000 560" role="img" aria-label="Server xem connection thuộc personal, shared hay workspace. Với workspace: workspace admin có toàn quyền; còn lại gộp các lần gán của người đó và group của họ có phạm vi là workspace hoặc chính connection; role ở mọi nơi không được tính.">
+          <defs>
+            <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+          </defs>
+          <rect x="370" y="16" width="260" height="44" rx="22" class="n n-user"/>
+          <text x="500" y="43" class="t t-b" text-anchor="middle">Carol mở kafka-eu</text>
+          <path d="M500 60 L500 96" class="e" marker-end="url(#b)"/>
+
+          <rect x="350" y="98" width="300" height="44" rx="8" class="n n-q"/>
+          <text x="500" y="125" class="t t-b" text-anchor="middle">Connection này thuộc đâu?</text>
+
+          <path d="M420 142 L170 196" class="e" marker-end="url(#b)"/>
+          <text x="268" y="160" class="t t-s">personal</text>
+          <path d="M500 142 L500 196" class="e" marker-end="url(#b)"/>
+          <text x="508" y="174" class="t t-s">shared</text>
+          <path d="M580 142 L810 196" class="e" marker-end="url(#b)"/>
+          <text x="708" y="160" class="t t-s">workspace</text>
+
+          <rect x="40" y="198" width="260" height="56" rx="8" class="n"/>
+          <text x="170" y="222" class="t t-b" text-anchor="middle">Chỉ chủ của nó dùng</text>
+          <text x="170" y="240" class="t t-s" text-anchor="middle">như hiện nay</text>
+
+          <rect x="350" y="198" width="300" height="56" rx="8" class="n"/>
+          <text x="500" y="222" class="t t-b" text-anchor="middle">Theo role tenant tới nó</text>
+          <text x="500" y="240" class="t t-s" text-anchor="middle">kể cả role ở mọi nơi, như hiện nay</text>
+
+          <rect x="690" y="198" width="270" height="56" rx="8" class="n n-ws"/>
+          <text x="825" y="222" class="t t-ws" text-anchor="middle">Workspace Payments</text>
+          <text x="825" y="240" class="t t-s" text-anchor="middle">role ở mọi nơi không tính</text>
+          <path d="M825 254 L825 290" class="e" marker-end="url(#b)"/>
+
+          <rect x="690" y="292" width="270" height="44" rx="8" class="n n-q"/>
+          <text x="825" y="319" class="t t-b" text-anchor="middle">Là workspace admin?</text>
+
+          <path d="M690 314 L560 314" class="e" marker-end="url(#b)"/>
+          <text x="625" y="306" class="t t-s" text-anchor="middle">có</text>
+          <rect x="360" y="292" width="198" height="44" rx="8" class="n n-good"/>
+          <text x="459" y="319" class="t t-ok" text-anchor="middle">Toàn quyền</text>
+
+          <path d="M825 336 L825 372" class="e" marker-end="url(#b)"/>
+          <text x="833" y="358" class="t t-s">không</text>
+
+          <rect x="600" y="374" width="360" height="76" rx="8" class="n n-q"/>
+          <text x="780" y="398" class="t t-b" text-anchor="middle">Gộp các lần gán chạm tới nó</text>
+          <text x="780" y="417" class="t t-s" text-anchor="middle">của Carol và các group của Carol,</text>
+          <text x="780" y="434" class="t t-s" text-anchor="middle">phạm vi là Payments hoặc kafka-eu</text>
+
+          <path d="M700 450 L560 500" class="e" marker-end="url(#b)"/>
+          <text x="604" y="468" class="t t-s">có ít nhất một</text>
+          <rect x="250" y="490" width="310" height="56" rx="8" class="n n-good"/>
+          <text x="405" y="513" class="t t-ok" text-anchor="middle">viewer + operator = operator</text>
+          <text x="405" y="531" class="t t-s" text-anchor="middle">xem, ghi, exec trên kafka-eu</text>
+
+          <path d="M860 450 L860 490" class="e" marker-end="url(#b)"/>
+          <text x="868" y="474" class="t t-s">không có</text>
+          <rect x="700" y="492" width="260" height="54" rx="8" class="n n-bad"/>
+          <text x="830" y="516" class="t t-deny" text-anchor="middle">Không thấy connection</text>
+          <text x="830" y="533" class="t t-s" text-anchor="middle">không có trong sidebar</text>
+        </svg>
+      </div>
+      <figcaption>Nhánh personal và shared giữ nguyên như hôm nay. Chỉ nhánh workspace là mới: ở đó chỉ workspace admin và những lần gán có phạm vi trong workspace mới có giá trị.</figcaption>
+    </figure>
+  </section>
+
+  <section aria-labelledby="s-roles">
+    <h2 id="s-roles">Các role và "ghế"</h2>
+    <p>Role là gói quyền gán cho người. "Ghế" là một vị trí gắn với một chỗ cụ thể, không gán được qua role.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tên</th><th>Loại</th><th>Làm được</th><th>Cấp ở workspace?</th></tr></thead>
+        <tbody>
+          <tr><td><code>member</code></td><td>role</td><td>Đăng nhập, dùng connection personal của mình. Ai cũng có.</td><td class="n">Không cần</td></tr>
+          <tr><td><code>viewer</code></td><td>role</td><td>Xem: stream, message, container, workflow, log…</td><td class="y">Có</td></tr>
+          <tr><td><code>operator</code></td><td>role</td><td>Viewer, cộng ghi (publish, sửa), exec và terminal.</td><td class="y">Có</td></tr>
+          <tr><td><code>admin</code></td><td>role</td><td>Mọi thứ, cộng quản trị tenant: người dùng, role, group, audit.</td><td class="n">Không: chỉ cấp được ở tenant</td></tr>
+          <tr><td>Role tự tạo</td><td>role</td><td>Admin tenant tự chọn quyền, ví dụ "maintainer" có thêm quyền xoá.</td><td class="p">Có, nếu không chứa quyền quản trị và có ít nhất một quyền của tool</td></tr>
+          <tr><td>Admin tenant</td><td>ghế cả tenant</td><td>Người có role <code>admin</code>: tạo, đổi tên và xoá workspace, chọn workspace admin, quản lý group người.</td><td class="n">–</td></tr>
+          <tr><td>Workspace admin</td><td>ghế trong một workspace</td><td>Toàn quyền trên connection của workspace đó, kể cả xoá và nhập secret; cấp quyền và chọn workspace admin trong workspace đó. Ghế lưu trên workspace (quyền <code>workspaces.manage</code>), không role nào mang được.</td><td class="n">–</td></tr>
+          <tr><td>Chủ connection personal</td><td>ghế trên một connection</td><td>Toàn quyền trên connection personal của mình, như hiện nay.</td><td class="n">–</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Xoá connection hay tài nguyên trên server (destroy) hiện chỉ có trong <code>admin</code>. Trong workspace, quyền này thuộc workspace admin, hoặc một role tự tạo như "maintainer".</p>
+  </section>
+
+  <section aria-labelledby="s-matrix">
+    <h2 id="s-matrix">Ai làm được gì</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Việc</th><th>Admin tenant</th><th>Workspace admin</th><th>Có role trong workspace</th><th>Người khác</th></tr></thead>
+        <tbody>
+          <tr><td>Tạo, đổi tên, xoá workspace</td><td class="y">Có</td><td class="n">Không</td><td class="n">Không</td><td class="n">Không</td></tr>
+          <tr><td>Chọn workspace admin</td><td class="y">Có</td><td class="y">Có, trong workspace của mình</td><td class="n">Không</td><td class="n">Không</td></tr>
+          <tr><td>Thêm, sửa connection, SSH host, route; nhập secret</td><td class="p">Chỉ xem thông tin, chuyển hoặc xoá</td><td class="y">Có</td><td class="n">Không</td><td class="n">Không</td></tr>
+          <tr><td>Gán role cho người hoặc group trong workspace</td><td class="y">Có</td><td class="y">Có, trừ role quản trị</td><td class="n">Không</td><td class="n">Không</td></tr>
+          <tr><td>Dùng connection của workspace</td><td class="p">Chỉ khi tự gán cho mình hoặc tự làm workspace admin (có audit)</td><td class="y">Toàn quyền</td><td class="y">Theo role được gán</td><td class="n">Không thấy</td></tr>
+          <tr><td>Thêm, bớt người trong group</td><td class="y">Có</td><td class="n">Không</td><td class="n">Không</td><td class="n">Không</td></tr>
+          <tr><td>Gán role ở mọi nơi trong tenant</td><td class="y">Có</td><td class="n">Không</td><td class="n">Không</td><td class="n">Không</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-safe">
+    <h2 id="s-safe">Vì sao an toàn</h2>
+    <ul class="rules">
+      <li><b>Workspace admin không leo lên được quyền quản trị.</b><span>Họ chỉ gán được trong workspace của mình, và không gán được role có quyền quản trị.</span></li>
+      <li><b>Workspace admin không đụng tới group người.</b><span>Thêm ai vào group vẫn là việc của admin tenant, nên workspace admin không trao được role toàn tenant mà group đang có.</span></li>
+      <li><b>Workspace là riêng tư.</b><span>Role ở mọi nơi không tới connection của workspace; chỉ workspace admin và người được gán mới thấy.</span></li>
+      <li><b>Credentials ở lại với team.</b><span>Secret chỉ ghi, không ai đọc lại được. Connection của workspace chỉ dùng SSH host và route của chính workspace, và không chuyển được sang personal. Khi chuyển đi, các lần gán chỉ trên connection đó bị gỡ theo.</span></li>
+      <li><b>Mất quyền là mất phiên.</b><span>Bị gỡ hoặc thu hẹp một lần gán, mất ghế workspace admin, connection bị chuyển đi hay xoá, workspace bị xoá, bị bỏ khỏi một group được gán, hay role đang được gán mất một quyền: phiên của người đó kết thúc ngay, với lý do <code>workspace_access_removed</code> trong audit.</span></li>
+      <li><b>Mọi thay đổi đều có audit.</b><span>Tạo workspace, chọn admin, gán và gỡ quyền, chuyển connection: mọi lệnh <code>admin.workspaces.*</code>, <code>workspaces.*</code> (ví dụ <code>workspaces.assignments.set</code>, <code>workspaces.setAdmins</code>) và <code>admin.groups.*</code> ghi tên workspace hoặc group.</span></li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="s-vs">
+    <h2 id="s-vs">So với DOC-27 bản 2026-11-28</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th></th><th>Bản 2026-11-28 (group admin)</th><th>Bản 2026-11-30 (Workspace)</th></tr></thead>
+        <tbody>
+          <tr><td>Thùng chứa connection</td><td>Group (vừa chứa người vừa chứa connection)</td><td>Workspace, tách khỏi group người</td></tr>
+          <tr><td>Quyền của từng người</td><td>Mọi member dùng chung một member role</td><td>Gán riêng cho từng người hoặc group, trên cả workspace hoặc từng connection</td></tr>
+          <tr><td>Ai thêm người vào group</td><td>Admin tenant và group admin</td><td>Chỉ admin tenant</td></tr>
+          <tr><td>Group admin trao role toàn tenant</td><td>Có thể, trừ quyền quản trị</td><td>Không còn</td></tr>
+          <tr><td>Code đã xây (PR #287)</td><td>Theo bản này</td><td>Giữ phần lớn: chủ sở hữu mới, riêng tư, chuyển, thu hồi phiên. Thay member role bằng lần gán; đổi group thành workspace.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-q">
+    <h2 id="s-q">Ba điểm Uy Son đã chốt (2026-11-30)</h2>
+    <div class="qs">
+      <div class="q"><h3>1. Ai được gán quyền trong workspace?</h3><p class="def">Đã chốt: <b>admin tenant và workspace admin của workspace đó</b>, trừ role quản trị.</p></div>
+      <div class="q"><h3>2. Gán cho ai?</h3><p class="def">Đã chốt: <b>cho từng người và cho group người</b>, ví dụ "payments-dev được xem cả workspace", để không phải gán từng người.</p></div>
+      <div class="q"><h3>3. Gán ở phạm vi "cả workspace" có áp dụng cho connection thêm vào sau không?</h3><p class="def">Đã chốt: <b>có</b>, giống Azure. Connection mới vào workspace thì ai đang có quyền trên cả workspace thấy ngay.</p></div>
+    </div>
+  </section>
+</main>

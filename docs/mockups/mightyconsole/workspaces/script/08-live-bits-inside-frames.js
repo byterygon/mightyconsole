@@ -11,6 +11,16 @@
   document.addEventListener("click", (e) => {
     const head = e.target.closest("[data-collapse]");
     if (head && !e.target.closest(".acts")) { const box = head.parentElement; box.classList.toggle("closed"); head.setAttribute("aria-expanded", String(!box.classList.contains("closed"))); return; }
+    const vt = e.target.closest("[data-vtab], [data-goto]");
+    if (vt) {
+      const box = vt.closest("[data-vt]") ?? vt.closest(".sd")?.querySelector("[data-vt]");
+      const k = vt.dataset.vtab ?? vt.dataset.goto;
+      if (box) {
+        box.querySelectorAll(":scope > .vt-l > [data-vtab]").forEach((x) => x.classList.toggle("sel", x.dataset.vtab === k));
+        box.querySelectorAll(":scope > [data-vpane]").forEach((x) => (x.hidden = x.dataset.vpane !== k));
+      }
+      return;
+    }
     const tab = e.target.closest("[data-tab]");
     if (tab) {
       const pg = tab.closest("[data-tabs]");
@@ -30,8 +40,8 @@
   document.addEventListener("input", (e) => {
     const inp = e.target.closest("[data-confirm]");
     if (!inp) return;
-    const slot = inp.closest(".dlg")?.querySelector("[data-confirm-btn]");
-    if (slot) slot.innerHTML = dangerBtn("Delete group", inp.value !== inp.dataset.confirm);
+    const slot = (inp.closest(".dlg") ?? inp.closest(".sr"))?.querySelector("[data-confirm-btn]");
+    if (slot) slot.innerHTML = dangerBtn("Delete workspace", inp.value !== inp.dataset.confirm);
   });
   let dragEl = null;
   document.addEventListener("dragstart", (e) => {
