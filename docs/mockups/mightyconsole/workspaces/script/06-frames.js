@@ -127,17 +127,16 @@
   add("me", "me-menu", "Account menu · Your workspaces",
     () => bob({ acctOn: true, overlay: accountMenu() }),
     [["What you see", "<p>Each workspace from <code>app.me.workspaces</code>, marked Workspace admin or Assigned; a click opens its settings.</p>"]]);
-  add("me", "me-norole", "No-role page · lists the person's groups and workspaces",
+  add("me", "me-norole", "No-role page · lists the person's groups",
     () => `<div class="mc" data-frame><div class="auth"><div class="authcard">
       <div class="authbrand">${ic("server", "", true)}Mightyconsole</div>
       <h2>You're signed in, but you have no role here yet</h2>
       <div class="who"><span class="av lg">FN</span><span style="display: flex; flex-direction: column"><b>Finn Nolan</b><span class="small">finn.nolan@example.org</span></span></div>
       ${al("warn", "warning", "Nothing here gives you a Mightyconsole role", "An administrator can give you one in Users and roles.", `<button class="b sm">${ic("copy", "sm")}Copy access request</button><button class="b subtle sm">Check again</button>`)}
       <div class="dsec"><div class="dsec-h"><h4>Your groups <span class="n">1</span></h4></div><div class="tagset"><span class="tag lock">${ic("people-queue")}<b>finance</b>&nbsp;${kind("idp")}</span></div></div>
-      <div class="dsec"><div class="dsec-h"><h4>Your workspaces <span class="n">1</span> ${inf("An assignment in a workspace alone does not open Mightyconsole: it needs a role here first.")}</h4></div><div class="tagset"><span class="tag lock">${wsIcon()}<b>payments</b>&nbsp;<span class="muted">assigned</span></span></div></div>
       <button class="b" style="height: var(--by-size-control-lg)">${ic("sign-out")}Sign out</button>
     </div></div></div>`,
-    [["What you see", "<p>The person's groups and workspaces (DOC-27 §3.7), so an administrator knows what to fix. A workspace assignment alone does not pass the gate. The copied request lists them too.</p>"]]);
+    [["What you see", "<p>Only for someone with no role and no workspace access: the person's groups (DOC-27 §3.7), so an administrator knows what to fix. The copied request lists them too. A workspace assignment, or being a workspace admin, passes the gate (DOC-27 OQ 17, Uy Son 2026-12-01): that person opens the app with only their workspace's section and their personal connections, as in <code>sb-viewer</code>.</p>"]]);
 
   // 8 Access lost
   const carolGone = (overlay = "", tree) => shell({ user: "carol", tabs: [{ tool: "nats", title: "Streams · nats-prod", sel: true }], pane: pane("nats", tree ? "3 connections · 1 connected" : "2 connections · 0 connected", tree ?? sec("Personal", { icon: "person", n: 1 }, conn(0, "carol-dev")) + sec("Shared", { icon: "globe", n: 1 }, conn(0, "nats-staging"))), page: overlay ? natsStreams({ role: "viewer", ro: true }) : `<div class="pg"><div class="empty-state">${ic("box", "es-ic")}<h2 class="pg-title">nats-prod is no longer yours to use</h2><p class="pg-sub" style="white-space: normal; max-text-align: center">It is in the workspace payments, and you have no access there now.</p><div style="display: flex; gap: var(--by-space-inline-md)"><button class="b primary">Close tab</button><button class="b">${ic("copy")}Copy access request</button></div></div></div>`, state: overlay ? "Disconnected" : "Not available", overlay });
