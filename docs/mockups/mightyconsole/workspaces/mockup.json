@@ -7,9 +7,9 @@
   "specs": [
     "DOC-27"
   ],
-  "status": "in review",
-  "approved": null,
-  "approvedVersion": null,
+  "status": "approved",
+  "approved": "2026-12-01",
+  "approvedVersion": "git d8cf40f (PR #288)",
   "artifact": "none (1jVCQqcn9UYLrtVssCE3GG deleted 2026-11-30; this folder is the reference)",
   "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact",
   "fonts": "none",
