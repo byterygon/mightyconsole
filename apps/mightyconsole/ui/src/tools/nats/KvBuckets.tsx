@@ -218,7 +218,8 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
   }, [load]);
   useTabActions({ refresh: () => void load(), primary: () => setCreating(true) });
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
-  const open = (bucket: string, event?: LinkEvent) => go({ kind: "nats.kv", params: { bucket }, title: bucket }, event);
+  const bucketPlace = (bucket: string) => ({ kind: "nats.kv", params: { bucket }, title: bucket });
+  const open = (bucket: string, event?: LinkEvent) => go(bucketPlace(bucket), event);
   return (
     <Page>
       <PageHeader
@@ -260,7 +261,7 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
               {buckets.map((b) => (
                 <TableRow key={b.bucket}>
                   <TableCell>
-                    <LinkButton className="font-mono" onOpen={(e) => open(b.bucket, e)}>
+                    <LinkButton className="font-mono" place={bucketPlace(b.bucket)} onOpen={(e) => open(b.bucket, e)}>
                       {b.bucket}
                     </LinkButton>
                   </TableCell>

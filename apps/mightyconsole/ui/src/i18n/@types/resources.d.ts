@@ -908,6 +908,13 @@ export default interface Resources {
       "switchTo": "Switch to {{tool}}",
       "tab": "Tab: {{title}}"
     },
+    "place": {
+      "copyLink": "Copy link",
+      "menu": "Place",
+      "open": "Open",
+      "openBrowserTab": "Open in new browser tab",
+      "openNewTab": "Open in new tab"
+    },
     "resizeSidebar": "Resize sidebar",
     "searchCommands": "Search commands",
     "session": {

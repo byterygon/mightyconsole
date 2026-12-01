@@ -22,7 +22,7 @@ import { formatCount } from "@/app/messages";
 import type { NatsConsumerInfo, NatsStreamInfo } from "@/gen/api";
 import { Add, ArrowClockwise, Copy, Delete, Edit, MoreHorizontal } from "@/lib/icons";
 import { cn } from "@/lib/cn";
-import type { DescribedError, LinkEvent, TabProps } from "../types";
+import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
 import { ConsumerSheet } from "./ConsumerSheet";
 import { DeleteStreamDialog, PurgeDialog, useAction } from "./JetStreamDialogs";
 import { StreamMessages } from "./StreamMessages";
@@ -168,7 +168,10 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
   );
 }
 
-function ConsumersView({ consumers, onOpen, onNew, disabled }: { consumers: NatsConsumerInfo[] | null; onOpen(name: string, event?: LinkEvent): void; onNew(): void; disabled: boolean }) {
+/** A consumer of a stream. */
+const consumerPlace = (stream: string, consumer: string): TabPlace => ({ kind: "nats.consumer", params: { stream, consumer }, title: consumer });
+
+function ConsumersView({ stream, consumers, onOpen, onNew, disabled }: { stream: string; consumers: NatsConsumerInfo[] | null; onOpen(name: string, event?: LinkEvent): void; onNew(): void; disabled: boolean }) {
   if (consumers === null) return <LoadingRows label="Loading the consumers" />;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -199,7 +202,7 @@ function ConsumersView({ consumers, onOpen, onNew, disabled }: { consumers: Nats
             {consumers.map((c) => (
               <TableRow key={c.name}>
                 <TableCell>
-                  <LinkButton className="font-mono" onOpen={(e) => onOpen(c.name, e)}>
+                  <LinkButton className="font-mono" place={consumerPlace(stream, c.name)} onOpen={(e) => onOpen(c.name, e)}>
                     {c.name}
                   </LinkButton>
                 </TableCell>
@@ -394,7 +397,8 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               consumers={consumers}
               disabled={c?.sealed === true}
               onNew={() => setDialog("consumer")}
-              onOpen={(consumer, event) => go({ kind: "nats.consumer", params: { stream: name, consumer }, title: consumer }, event)}
+              stream={name}
+              onOpen={(consumer, event) => go(consumerPlace(name, consumer), event)}
             />
           </TabsContent>
         </Tabs>

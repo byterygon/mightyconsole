@@ -26,6 +26,7 @@ import type { WorkerRow, WorkersListOutput } from "@/gen/api";
 import { Add, ArrowClockwise } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { namespaceOf } from "./profile";
+import { taskQueuePlace } from "./places";
 
 /** How often the list refreshes while shown, and when a worker turns amber. */
 export const REFRESH_MS = 10_000;
@@ -228,7 +229,7 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
                       </span>
                     </TableCell>
                     <TableCell>
-                      <LinkButton onOpen={(e) => go({ kind: "temporal.taskQueue", params: { namespace, name: w.taskQueue }, title: `Task queue ${w.taskQueue}` }, e)}>
+                      <LinkButton place={taskQueuePlace(namespace, w.taskQueue)} onOpen={(e) => go(taskQueuePlace(namespace, w.taskQueue), e)}>
                         {w.taskQueue}
                       </LinkButton>
                     </TableCell>

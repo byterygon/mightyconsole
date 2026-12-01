@@ -105,7 +105,7 @@ describe("Relations (DOC-21 §9.3)", () => {
     const picked = document.querySelector<HTMLElement>('section[aria-label="Selected workflow"]')!;
     expect(picked.textContent).toContain("family-order-receipt");
     await click(byRole("button", "Open workflow", picked));
-    expect(onOpenWorkflow).toHaveBeenLastCalledWith("family-order-receipt", "run-family-order-receipt");
+    expect(onOpenWorkflow).toHaveBeenLastCalledWith("family-order-receipt", "run-family-order-receipt", expect.anything());
     nodeEl(container, "family-root")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     expect(onOpenWorkflow).toHaveBeenLastCalledWith("family-root", "run-family-root");
     // The current workflow is not opened again.

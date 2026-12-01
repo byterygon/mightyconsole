@@ -29,6 +29,7 @@ import { type ContainerFilter, type StateFacts, agoText, changesRows, countWords
 import { useDockerEvents } from "./live";
 import { setTreeContainers } from "./tree-data";
 import { Gated, useGateFor } from "@/app/access-ui";
+import { containerPlace, projectPlace } from "./places";
 
 /** How long after an event the list is loaded again (a project's restart sends a burst). */
 const RELOAD_DEBOUNCE_MS = 300;
@@ -150,7 +151,7 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
-  const open = (row: ContainerRow, event?: LinkEvent) => go({ kind: "docker.container", params: { id: row.name, view: "overview" }, title: row.name }, event);
+  const open = (row: ContainerRow, event?: LinkEvent) => go(containerPlace(row.name), event);
   const toggle = (ids: readonly string[], on: boolean) =>
     setPicked((p) => {
       const next = new Set(p);
@@ -310,7 +311,7 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
                         <span className="flex min-w-0 items-center gap-inline-md">
                           {group.project !== null ? <Icon icon={Stack} /> : null}
                           {group.project !== null && project === undefined ? (
-                            <LinkButton className="text-body-1-strong" title={`Open ${group.project}'s merged logs`} onOpen={(event) => go({ kind: "docker.project", params: { project: group.project!, view: "logs" }, title: group.project! }, event)}>
+                            <LinkButton className="text-body-1-strong" title={`Open ${group.project}'s merged logs`} place={projectPlace(group.project)} onOpen={(event) => go(projectPlace(group.project!), event)}>
                               {group.project}
                             </LinkButton>
                           ) : (
@@ -357,7 +358,7 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
                             <Checkbox aria-label={`Select ${row.name}`} checked={picked.has(row.id)} onCheckedChange={(c) => toggle([row.id], c === true)} />
                           </TableCell>
                           <TableCell>
-                            <LinkButton onOpen={(e) => open(row, e)}>{row.name}</LinkButton>
+                            <LinkButton place={containerPlace(row.name)} onOpen={(e) => open(row, e)}>{row.name}</LinkButton>
                           </TableCell>
                           <TableCell className="max-w-panel-xs truncate font-mono text-code text-fg-muted" title={row.image}>
                             {imageLabel(row.image)}

@@ -66,6 +66,7 @@ import { KeepTabContext, LeaveGuardContext, type LeaveGuardSetter } from "./leav
 import { MissingProfilePage } from "./missing-profile";
 import { type NavCrumb, NavRow, type NavRowProps, type SiblingMenu } from "./nav-row";
 import { BROWSER_TABS, type OpenIntent, openIntent } from "./open-intent";
+import { PlaceLinkContext, type PlaceLinks, PlaceMenu } from "./place-link";
 import { type EntryState, type RouteCrumb, type RouterConfig, createAppRouter, crumbsOf, placeHref, segment, targetOf, targetOfHref, withParams } from "./router";
 import { DisconnectedState, ErrorState, useLiveText } from "./states";
 import { connStatusText } from "./conn-status";
@@ -916,6 +917,20 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     }
     return hook;
   };
+  /** A tab's links to places (DOC-21 §3.2.1, Open question 68 (l)): the tab's tool and profile's URLs. */
+  const linksFor = (t: TabRecord): PlaceLinks => {
+    const hrefOf = (place: TabPlace) => {
+      const placeTool = toolById(tools, t.tool);
+      const profile = profileById(t.profileId);
+      return placeTool && profile ? placeHref(placeTool, profile, place) : `/${t.tool}`;
+    };
+    return {
+      href: (place) => absoluteLink(hrefOf(place)),
+      open: (place, intent) => openPlace(t.id, t.profileId, place, intent),
+      copy: (place) => void copyLink(hrefOf(place)),
+      browser: BROWSER_TABS && routerConfig.mode !== "memory",
+    };
+  };
   const liveSetters = useRef(new Map<string, (live: LiveState | null) => void>());
   const liveFor = (tabId: string) => {
     let set = liveSetters.current.get(tabId);
@@ -1604,6 +1619,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                           nav={navOf(t, profiles.find((p) => p.id === t.profileId))}
                           guard={guardFor(t.id)}
                           holds={holdsFor(t.id)}
+                          links={linksFor(t)}
                           trust={() => {
                             const details = state.conns[t.profileId]?.error?.hostKey;
                             if (details) setHostKeyPrompt({ profileId: t.profileId, details });
@@ -1830,12 +1846,14 @@ interface TabBodyProps {
   guard: LeaveGuardSetter;
   /** Where the tab's screen says it holds a draft or a running terminal (useKeepTab, DOC-21 §3.2.1). */
   holds: (key: object, on: boolean) => void;
+  /** The tab's links to places (DOC-21 §3.2.1): their URLs, where they open, Copy link. */
+  links: PlaceLinks;
 }
 
 /** A tab's states around the tool's screen: profile gone, Disconnected, Loading, Error (spec §3.5). */
 /** What the dot of a live tab in the background says. */
 
-function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, holds }: TabBodyProps) {
+function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, holds, links }: TabBodyProps) {
   const { t: ts } = useTranslation("shell");
   const { t: tw } = useTranslation("workspaces");
   const t = toolById(tools, tab.tool);
@@ -1878,8 +1896,12 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
       <div className={cn("flex min-h-0 flex-1 flex-col", overlay ? "pointer-events-none opacity-40" : "")} inert={overlay ? true : undefined} aria-hidden={overlay ? true : undefined}>
         <LeaveGuardContext value={guard}>
           <KeepTabContext value={holds}>
-            {/* A step to another tool or profile is another screen (DOC-21 §3.2.1): it starts afresh. */}
-            <Component key={`${tab.tool}\n${tab.profileId}`} tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
+            <PlaceLinkContext value={links}>
+              <PlaceMenu className="flex min-h-0 flex-1 flex-col">
+                {/* A step to another tool or profile is another screen (DOC-21 §3.2.1): it starts afresh. */}
+                <Component key={`${tab.tool}\n${tab.profileId}`} tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
+              </PlaceMenu>
+            </PlaceLinkContext>
           </KeepTabContext>
         </LeaveGuardContext>
       </div>

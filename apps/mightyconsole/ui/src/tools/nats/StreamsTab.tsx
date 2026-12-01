@@ -57,7 +57,8 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
   useTabActions({ refresh: () => void load(), primary: () => setCreating(true) });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
-  const open = (name: string, event?: LinkEvent) => go({ kind: "nats.stream", params: { stream: name }, title: name }, event);
+  const streamPlace = (name: string) => ({ kind: "nats.stream", params: { stream: name }, title: name });
+  const open = (name: string, event?: LinkEvent) => go(streamPlace(name), event);
   const all = streams ?? [];
   const hidden = all.filter(isBackingStream).length;
   const shown = backing ? all : all.filter((s) => !isBackingStream(s));
@@ -113,7 +114,7 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
                 <TableRow key={s.name}>
                   <TableCell>
                     <span className="flex items-center gap-inline-sm">
-                      <LinkButton className="font-mono" onOpen={(e) => open(s.name, e)}>
+                      <LinkButton className="font-mono" place={streamPlace(s.name)} onOpen={(e) => open(s.name, e)}>
                         {s.name}
                       </LinkButton>
                       {s.sealed ? (

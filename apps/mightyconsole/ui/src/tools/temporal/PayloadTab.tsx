@@ -7,7 +7,7 @@ import { Page, PageHeader, PageRegion, LinkButton } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import type { PayloadNode } from "@/gen/api";
-import type { DescribedError, TabProps } from "../types";
+import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { PayloadView, type LargeStub } from "./LargePayload";
 import { namespaceOf } from "./profile";
 
@@ -37,7 +37,8 @@ export function PayloadTab(props: TabProps) {
   }, [client, connId, payloadId, note]);
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
-  const openWorkflow = workflowId ? () => go({ kind: "temporal.workflow", params: { namespace, workflowId, ...(runId ? { runId } : {}), view: "history" }, title: workflowId }) : undefined;
+  const historyPlace = workflowId ? { kind: "temporal.workflow", params: { namespace, workflowId, ...(runId ? { runId } : {}), view: "history" }, title: workflowId } : null;
+  const openWorkflow = historyPlace ? (event?: LinkEvent) => go(historyPlace, event) : undefined;
   const info = root?.info;
   const stub: LargeStub | null = info ? { id: payloadId, bytes: info.bytes, decodedBytes: info.decodedBytes, encoding: info.encoding, ...(info.codec ? { codec: { codec: info.codec, from: info.codecFrom ?? "" } } : {}) } : null;
 
@@ -51,7 +52,7 @@ export function PayloadTab(props: TabProps) {
             {workflowId ? (
               <>
                 {" "}
-                · workflow <LinkButton {...(openWorkflow ? { onOpen: openWorkflow } : {})}>{workflowId}</LinkButton>
+                · workflow <LinkButton {...(historyPlace ? { place: historyPlace } : {})} {...(openWorkflow ? { onOpen: openWorkflow } : {})}>{workflowId}</LinkButton>
               </>
             ) : null}
           </>

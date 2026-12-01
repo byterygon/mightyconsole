@@ -33,6 +33,7 @@ import { addressOf, tlsOf } from "./profile";
 import { formatRun } from "./schedule-preview";
 import { ScheduleSheet } from "./ScheduleSheet";
 import { statusLabel } from "./WorkflowsTab";
+import { workflowPlace } from "./places";
 import { deniedItem, useGateFor } from "@/app/access-ui";
 
 const text = (value: unknown): string => (typeof value === "string" ? value : typeof value === "number" ? String(value) : "");
@@ -235,7 +236,7 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
       notify({ title: `Could not copy ${what}`, description: "The browser refused the clipboard.", type: "warning" });
     }
   };
-  const openWorkflow = (workflowId: string, runId?: string, event?: LinkEvent) => go({ kind: "temporal.workflow", params: { namespace, workflowId, ...(runId ? { runId } : {}) }, title: workflowId }, event);
+  const openWorkflow = (workflowId: string, runId?: string, event?: LinkEvent) => go(workflowPlace(namespace, workflowId, runId), event);
 
   if (deleted) return <EmptyLine>{scheduleId} was deleted. Close this tab.</EmptyLine>;
   const s = detail?.summary;
@@ -342,7 +343,7 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
           <Resizable orientation="horizontal" className="min-h-0 flex-1 border-t border-border-subtle" aria-label="The schedule's views and its spec and action">
             <ResizablePanel defaultSize={66} minSize={40} className="flex min-h-0 min-w-0 flex-col">
               <TabsContent value="runs" className="flex min-h-0 flex-1 flex-col">
-                <RunsTable runs={runs} nextAt={runs.page === 0 && !s.paused ? nextAt : null} now={now} onOpenWorkflow={openWorkflow} />
+                <RunsTable runs={runs} nextAt={runs.page === 0 && !s.paused ? nextAt : null} now={now} namespace={namespace} onOpenWorkflow={openWorkflow} />
               </TabsContent>
               <TabsContent value="upcoming" className="min-h-0 flex-1 overflow-auto">
                 {next.length === 0 ? (
@@ -513,7 +514,7 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
   );
 }
 
-function RunsTable({ runs, nextAt, now, onOpenWorkflow }: { runs: ReturnType<typeof useRuns>; nextAt: number | null; now: number; onOpenWorkflow(workflowId: string, runId?: string, event?: LinkEvent): void }) {
+function RunsTable({ runs, nextAt, now, namespace, onOpenWorkflow }: { runs: ReturnType<typeof useRuns>; namespace: string; nextAt: number | null; now: number; onOpenWorkflow(workflowId: string, runId?: string, event?: LinkEvent): void }) {
   const out = runs.out;
   if (runs.error && !out) return <ErrorState error={runs.error} onRetry={runs.reload} />;
   if (!out) return <LoadingRows label="Loading the runs" />;
@@ -553,7 +554,7 @@ function RunsTable({ runs, nextAt, now, onOpenWorkflow }: { runs: ReturnType<typ
                   </TableCell>
                   <TableCell className="w-full max-w-0">
                     {r.workflowId ? (
-                      <LinkButton className="block font-mono text-code" title={r.workflowId} onOpen={(e) => onOpenWorkflow(r.workflowId!, r.runId, e)}>
+                      <LinkButton className="block font-mono text-code" title={r.workflowId} place={workflowPlace(namespace, r.workflowId, r.runId)} onOpen={(e) => onOpenWorkflow(r.workflowId!, r.runId, e)}>
                         {r.workflowId}
                       </LinkButton>
                     ) : (

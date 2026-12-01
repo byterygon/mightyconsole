@@ -278,6 +278,13 @@
     "switchTo": "Chuyển sang {{tool}}",
     "tab": "Tab: {{title}}"
   },
+  "place": {
+    "copyLink": "Sao chép liên kết",
+    "menu": "Vị trí",
+    "open": "Mở",
+    "openBrowserTab": "Mở trong tab trình duyệt mới",
+    "openNewTab": "Mở trong tab mới"
+  },
   "resizeSidebar": "Đổi kích thước thanh bên",
   "searchCommands": "Tìm lệnh",
   "session": {

@@ -24,6 +24,7 @@ import { STATUS_TONE, formatDuration, formatTime } from "./format";
 import { failureChain } from "./history";
 import { namespaceOf } from "./profile";
 import { Gated, useGateFor } from "@/app/access-ui";
+import { taskQueuePlace } from "./places";
 
 /** How often a running activity is described again while its tab is shown. */
 export const ACTIVITY_REFRESH_MS = 2_000;
@@ -201,7 +202,7 @@ export function ActivityTab(props: TabProps) {
               <DescriptionList layout="aligned">
                 <Row term="Activity type">{a.activityType}</Row>
                 <Row term="Task queue">
-                  <LinkButton onOpen={(e) => go({ kind: "temporal.taskQueue", params: { namespace, name: a.taskQueue }, title: `Task queue ${a.taskQueue}` }, e)}>{a.taskQueue}</LinkButton>
+                  <LinkButton place={taskQueuePlace(namespace, a.taskQueue)} onOpen={(e) => go(taskQueuePlace(namespace, a.taskQueue), e)}>{a.taskQueue}</LinkButton>
                 </Row>
                 <Row term="Run ID">
                   <span className="flex items-center gap-inline-xs">

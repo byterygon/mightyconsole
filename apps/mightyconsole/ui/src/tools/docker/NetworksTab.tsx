@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
 import { type InspectTarget, InspectSheet, RowActions, UsedBy, namesText, removeOutcome, runningUsers, useDockerList } from "./resources";
 import { useGateFor } from "@/app/access-ui";
+import { containerPlace } from "./places";
 
 type NetworkFilter = "all" | "unused";
 
@@ -56,7 +57,7 @@ export function NetworksTab({ profile, connId, client, useTabActions, note, open
   const shown = (filter === "unused" ? unused : networks).filter((n) => matchesNetwork(n, search));
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
-  const openContainer = (name: string, event?: LinkEvent) => go({ kind: "docker.container", params: { id: name, view: "overview" }, title: name }, event);
+  const openContainer = (name: string, event?: LinkEvent) => go(containerPlace(name), event);
 
   const remove = async (row: NetworkRow) => {
     setBusy(true);

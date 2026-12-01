@@ -13,7 +13,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { ChevronLeft, ChevronRight, Copy } from "@/lib/icons";
-import type { LinkEvent } from "@/tools/types";
+import type { LinkEvent, TabPlace } from "@/tools/types";
+import { placeData, placeHandlers, usePlaceLinks } from "./place-link";
 
 /** A tool screen: header, bar and region in a column that fills the tab. */
 export function Page({ children, className }: { children: ReactNode; className?: string }) {
@@ -112,16 +113,30 @@ export function CopyButton({ value, what, className }: { value: string; what: st
   );
 }
 
+const linkLook = "max-w-full cursor-pointer truncate rounded-sm text-start text-body-1 text-fg-link hover:underline";
+
 /**
  * A link-styled button for table cells and lists: the link colour, no padding, an underline on
- * hover, the focus ring. With `onOpen` it is a link to a place (DOC-21 §3.7): a click and a middle
- * click both call it with the event, so `TabProps.go` picks this tab or another.
+ * hover, the focus ring. With `place` it is a link to that place (DOC-21 §3.2.1, Open question
+ * 68 (l)): a real `<a href>` marked `data-place`, opened where openIntent says, with the tab's
+ * place menu on a right-click; outside the shell (a screen rendered on its own) `onOpen` stands in.
+ * With only `onOpen` it is a button that opens something that is not a place.
  */
-export function LinkButton({ className, type = "button", onOpen, onClick, onAuxClick, onMouseDown, ...props }: ComponentProps<"button"> & { onOpen?: (event: LinkEvent) => void }) {
+export function LinkButton({ className, type = "button", onOpen, onClick, onAuxClick, onMouseDown, place, ...props }: ComponentProps<"button"> & { onOpen?: (event: LinkEvent) => void; place?: TabPlace }) {
+  const links = usePlaceLinks();
+  if (place && links) {
+    const { children, title, id, style, ...rest } = props;
+    const aria = Object.fromEntries(Object.entries(rest).filter(([k]) => k.startsWith("aria-") || k.startsWith("data-")));
+    return (
+      <a href={links.href(place)} data-place={placeData(place)} className={cn(linkLook, "inline-block align-bottom no-underline", focusRing, className)} title={title} id={id} style={style} {...aria} {...placeHandlers(links, place)}>
+        {children}
+      </a>
+    );
+  }
   return (
     <button
       type={type}
-      className={cn("max-w-full cursor-pointer truncate rounded-sm text-start text-body-1 text-fg-link hover:underline", focusRing, className)}
+      className={cn(linkLook, focusRing, className)}
       onClick={(e) => {
         onClick?.(e);
         if (onOpen && !e.defaultPrevented) onOpen(e);

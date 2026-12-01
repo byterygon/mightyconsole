@@ -40,6 +40,7 @@ import { StartWorkflowSheet, type StartPrefill } from "./StartWorkflowSheet";
 import { HistoryPanel } from "./HistoryPanel";
 import { KIND_ICON, TimelinePane } from "./TimelinePane";
 import { PendingPanel } from "./PendingPanel";
+import { workflowPlace } from "./places";
 import { statusLabel } from "./WorkflowsTab";
 import { useWorkflow, type HistoryOrder } from "./useWorkflow";
 import { LIMITS, PayloadView, largeOf, largeStubs, type PayloadContext } from "./LargePayload";
@@ -294,7 +295,7 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
               workflowId={workflowId}
               selected={selected}
               onSelect={(id) => setSelected(id)}
-              onOpenWorkflow={(workflowId2, runId2, event) => go({ kind: "temporal.workflow", params: { namespace, workflowId: workflowId2, runId: runId2 ?? null }, title: workflowId2 }, event)}
+              onOpenWorkflow={(workflowId2, runId2, event) => go(workflowPlace(namespace, workflowId2, runId2), event)}
             />
           </TabsContent>
           <TabsContent value="history" className="flex min-h-0 flex-1 flex-col">
@@ -335,7 +336,7 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
               version={store.size}
               now={now}
               note={note}
-              onOpenWorkflow={(workflowId2, runId2, event) => go({ kind: "temporal.workflow", params: { namespace, workflowId: workflowId2, ...(runId2 ? { runId: runId2 } : {}) }, title: workflowId2 }, event)}
+              onOpenWorkflow={(workflowId2, runId2, event) => go(workflowPlace(namespace, workflowId2, runId2), event)}
               onListWorkflows={(query) => go({ kind: "temporal.workflows", params: { namespace, query }, title: `Workflows · ${namespace}` })}
             />
           </TabsContent>
@@ -356,7 +357,7 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
             />
           </TabsContent>
           <TabsContent value="pending" className="flex min-h-0 flex-1 flex-col">
-            <PendingPanel detail={detail} now={now} onRefresh={state.refresh} onOpenWorkflow={(workflowId2, runId2, event) => go({ kind: "temporal.workflow", params: { namespace, workflowId: workflowId2, runId: runId2 }, title: workflowId2 }, event)} />
+            <PendingPanel namespace={namespace} detail={detail} now={now} onRefresh={state.refresh} onOpenWorkflow={(workflowId2, runId2, event) => go(workflowPlace(namespace, workflowId2, runId2), event)} />
           </TabsContent>
           <TabsContent value="queries" className="min-h-0 flex-1 overflow-auto px-inset-lg py-inset-md">
             <QueriesPanel client={client} connId={connId} namespace={namespace} workflowId={workflowId} runId={detail.workflow.runId} active={section === "queries"} note={note} />
@@ -376,7 +377,7 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
           namespace={namespace}
           prefill={prefillOf(w, store.first ? [store.first] : [])}
           note={note}
-          onOpenWorkflow={(workflowId2, runId2, event) => go({ kind: "temporal.workflow", params: { namespace, workflowId: workflowId2, runId: runId2 }, title: workflowId2 }, event)}
+          onOpenWorkflow={(workflowId2, runId2, event) => go(workflowPlace(namespace, workflowId2, runId2), event)}
         />
       ) : null}
       <SignalDialog

@@ -11,7 +11,8 @@ import { DescriptionList, DescriptionListDetails, DescriptionListItem, Descripti
 import { Icon } from "@/components/ui/icon";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CopyButton, Page, PageHeader, PageRegion, gutterTable, LinkButton, linkHandlers } from "@/app/page";
+import { CopyButton, Page, PageHeader, PageRegion, gutterTable, LinkButton } from "@/app/page";
+import { placeButton, usePlaceLinks } from "@/app/place-link";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { formatCount } from "@/app/messages";
 import { cn } from "@/lib/cn";
@@ -169,7 +170,11 @@ function NamespacePane({ namespace, connId, client, note, go }: { namespace: str
     void load();
   }, [load]);
 
-  const open = (kind: string, title: string, params: Record<string, unknown> = {}) => (event?: LinkEvent) => go({ kind, params: { namespace, ...params }, title: `${title} · ${namespace}` }, event);
+  const links = usePlaceLinks();
+  const open = (kind: string, title: string, params: Record<string, unknown> = {}) => {
+    const place = { kind, params: { namespace, ...params }, title: `${title} · ${namespace}` };
+    return placeButton(links, place, (event?: LinkEvent) => go(place, event));
+  };
 
   return (
     <aside aria-label={`Namespace ${namespace}`} className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-lg py-inset-md">
@@ -234,13 +239,13 @@ function NamespacePane({ namespace, connId, client, note, go }: { namespace: str
       ) : null}
       {detail ? (
         <div className="flex flex-wrap gap-inline-md">
-          <Button appearance="secondary" {...linkHandlers(open("temporal.workflows", "Workflows", { query: "" }))}>
+          <Button appearance="secondary" {...open("temporal.workflows", "Workflows", { query: "" })}>
             <Icon icon={Flash} /> Workflows
           </Button>
-          <Button appearance="secondary" {...linkHandlers(open("temporal.workers", "Workers"))}>
+          <Button appearance="secondary" {...open("temporal.workers", "Workers")}>
             <Icon icon={Server} /> Workers
           </Button>
-          <Button appearance="secondary" {...linkHandlers(open("temporal.schedules", "Schedules"))}>
+          <Button appearance="secondary" {...open("temporal.schedules", "Schedules")}>
             <Icon icon={CalendarClock} /> Schedules
           </Button>
         </div>
