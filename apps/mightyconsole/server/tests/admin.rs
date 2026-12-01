@@ -253,9 +253,10 @@ async fn accounts_are_made_reset_and_deleted_by_an_administrator() {
         .await;
     a.error(17, Code::NotFound).await;
     a.call(18, "admin.groups.list", json!({})).await;
+    let groups = a.result(18).await["localGroups"].clone();
     assert_eq!(
-        a.result(18).await["localGroups"],
-        json!([{ "name": "team-a", "members": [] }])
+        (groups[0]["name"].as_str(), groups[0]["members"].clone()),
+        (Some("team-a"), json!([]))
     );
     // The default administrator cannot be deleted, and an OIDC user is disabled instead.
     let admin = admin_id(&t);
@@ -358,20 +359,11 @@ async fn custom_roles_and_group_mappings() {
             .any(|r| r["role"] == "shell" && r["via"] == "group:local:shells")
     );
 
-    // Neither the role nor the group goes while the mapping names them.
+    // The role does not go while the mapping names it; the group takes its mappings with it
+    // (DOC-27 OQ 2).
     a.confirmed(10, "admin.roles.delete", json!({ "roleId": "shell" }))
         .await;
     a.error(10, Code::FailedPrecondition).await;
-    a.confirmed(15, "admin.groups.delete", json!({ "name": "shells" }))
-        .await;
-    a.error(15, Code::FailedPrecondition).await;
-    a.call(
-        20,
-        "admin.groups.set",
-        json!({ "etag": etag + 1, "mappings": [] }),
-    )
-    .await;
-    a.result(20).await;
     a.call(
         21,
         "admin.groups.removeMembers",
@@ -382,6 +374,10 @@ async fn custom_roles_and_group_mappings() {
     a.confirmed(22, "admin.groups.delete", json!({ "name": "shells" }))
         .await;
     a.result(22).await;
+    a.call(23, "admin.groups.list", json!({})).await;
+    let groups = a.result(23).await;
+    assert_eq!(groups["mappings"], json!([]));
+    assert_eq!(groups["etag"], etag + 2);
     a.confirmed(27, "admin.roles.delete", json!({ "roleId": "shell" }))
         .await;
     a.result(27).await;

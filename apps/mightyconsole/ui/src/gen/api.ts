@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:72f4c4f496ded7561904395a667da76e0f77da3ea565fe19f563e8bbb01b65f0";
+export const SCHEMA_HASH = "sha256:f8857654aa042ad12c31fa04d587dea4187517b8d151e8c5923415067ba8bf2a";
 
 // ---- Types
 
@@ -1218,9 +1218,13 @@ export type GraphNodeKind = "start" | "end" | "node";
 
 export type GroupCreateInput = { 
 /**
- * Without `local:`; 1 to 256 characters.
+ * Without `local:`; 1 to 256 bytes.
  */
-name: string, members?: Array<string> | null, };
+name: string, 
+/**
+ * At most 500 characters, shown only.
+ */
+description?: string | null, members?: Array<string> | null, };
 
 export type GroupMembersInput = { name: string, 
 /**
@@ -1234,6 +1238,20 @@ export type GroupNameInput = {
  */
 name: string, };
 
+export type GroupUpdateInput = { 
+/**
+ * `local:<name>` or `idp:<name>`.
+ */
+group: string, 
+/**
+ * A local group's new name, without `local:`; its editable mappings follow.
+ */
+newName?: string | null, 
+/**
+ * At most 500 characters, shown only; `""` removes it. An IdP group gets a record with it.
+ */
+description?: string | null, };
+
 export type GroupsListOutput = { 
 /**
  * Send it back with `admin.groups.set`; a stale one is a conflict.
@@ -1242,7 +1260,7 @@ etag: number, mappings: Array<MappingRow>,
 /**
  * `[[auth.group_roles]]` of the configuration: read-only.
  */
-pinned: Array<MappingRow>, localGroups: Array<LocalGroup>, };
+pinned: Array<MappingRow>, localGroups: Array<LocalGroup>, idpGroups: Array<IdpGroup>, };
 
 export type GroupsSetInput = { etag: number, 
 /**
@@ -1439,6 +1457,19 @@ export type IdInput = { id: string, };
  * What happens when a closed workflow with the same ID exists (`WorkflowIdReusePolicy`).
  */
 export type IdReusePolicy = "allowDuplicate" | "allowDuplicateFailedOnly" | "rejectDuplicate";
+
+/**
+ * An IdP group: a name seen in OIDC users' last sign-ins, or one with a record (DOC-27 §3.1).
+ */
+export type IdpGroup = { 
+/**
+ * Without `idp:`.
+ */
+name: string, 
+/**
+ * The OIDC users whose last sign-in carried it.
+ */
+members: Array<string>, description: string | null, createdMs: number | null, createdBy: string | null, updatedMs: number | null, };
 
 export type ImageRefInput = { connId: string, 
 /**
@@ -1690,7 +1721,18 @@ usedBy: Array<SshHostUser>, usedByHidden: number, };
 
 export type LinksOutput = { links: Array<LinkView>, };
 
-export type LocalGroup = { name: string, members: Array<string>, };
+/**
+ * A local group and its record (DOC-27 §3.1).
+ */
+export type LocalGroup = { 
+/**
+ * Without `local:`.
+ */
+name: string, members: Array<string>, description: string | null, 
+/**
+ * When and by whom it was made; `null` for a group made before group records.
+ */
+createdMs: number | null, createdBy: string | null, updatedMs: number | null, };
 
 /**
  * A schema the user added to a profile (spec §4.2, `extras.schemas`).
@@ -1718,7 +1760,12 @@ export type MappingRow = {
 /**
  * `idp:<name>` or `local:<name>`.
  */
-group: string, role: string, scope?: Array<string> | null, };
+group: string, role: string, scope?: Array<string> | null, 
+/**
+ * In `admin.groups.list`: true when it names a `local:` group that does not exist (kept from
+ * before, or pinned in the configuration). Ignored by `admin.groups.set`.
+ */
+missingGroup?: boolean | null, };
 
 /**
  * A mapping's counts this session.
@@ -1844,7 +1891,12 @@ permissions: Array<PermissionGrant>,
  * The language this person chose for the UI (`en`, `vi`), kept on the server
  * (`app.preferences.set`, DOC-26 §3.6); `null` follows the browser.
  */
-locale: string | null, };
+locale: string | null, 
+/**
+ * The person's groups (DOC-27 §3.4): their local groups and the IdP groups of this session,
+ * as `local:<name>` and `idp:<name>`, sorted.
+ */
+groups: Array<MyGroup>, };
 
 /**
  * One §5.1 row as JSON.
@@ -1891,6 +1943,19 @@ payloadText?: string, payloadCodec: CodecId, schemaRef?: string, decodeError?: s
  * How a link's source reaches its destination.
  */
 export type Method = "tcp" | "command" | "connect" | "ssh" | "sshCommand";
+
+/**
+ * A group the person is in.
+ */
+export type MyGroup = { 
+/**
+ * `local:<name>` or `idp:<name>`.
+ */
+group: string, 
+/**
+ * Whether they are one of its group admins (DOC-27 §3.2).
+ */
+admin: boolean, };
 
 export type NamedIdInput = { id: string, 
 /**
@@ -5014,6 +5079,7 @@ export interface Procedures {
   readonly "admin.groups.list": ProcedureDef<"query", Empty, GroupsListOutput, ToolError>;
   readonly "admin.groups.removeMembers": ProcedureDef<"mutation", GroupMembersInput, Empty, ToolError>;
   readonly "admin.groups.set": ProcedureDef<"mutation", GroupsSetInput, GroupsListOutput, ToolError>;
+  readonly "admin.groups.update": ProcedureDef<"mutation", GroupUpdateInput, Empty, ToolError>;
   readonly "admin.profiles.transfer": ProcedureDef<"mutation", TransferInput, TransferOutput, ToolError>;
   readonly "admin.roles.create": ProcedureDef<"mutation", RoleInput, RoleInfo, ToolError>;
   readonly "admin.roles.delete": ProcedureDef<"mutation", RoleIdInput, Empty, ToolError>;
@@ -5277,6 +5343,7 @@ export interface Api {
       readonly list: Procedures["admin.groups.list"];
       readonly removeMembers: Procedures["admin.groups.removeMembers"];
       readonly set: Procedures["admin.groups.set"];
+      readonly update: Procedures["admin.groups.update"];
     };
     readonly profiles: {
       readonly transfer: Procedures["admin.profiles.transfer"];
@@ -5717,6 +5784,16 @@ export const procedures: Api = {
       },
       set: {
         name: "admin.groups.set",
+        kind: "mutation",
+        perm: "admin.roles.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      update: {
+        name: "admin.groups.update",
         kind: "mutation",
         perm: "admin.roles.write",
         risk: "Write",

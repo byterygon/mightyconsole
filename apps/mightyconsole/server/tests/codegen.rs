@@ -100,6 +100,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "admin.groups.update",
+            Mutation,
+            "admin.roles.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "admin.profiles.transfer",
             Mutation,
             "admin.users.write",

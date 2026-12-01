@@ -34,6 +34,7 @@ const ME: Me = {
   absoluteExpiresMs: Date.now() + 12 * 3_600_000,
   email: "bao.tran@corp.example",
   tenant: "default",
+  groups: [{ group: "idp:platform-ops", admin: false }],
   roles: [role("member", null, "default"), role("operator", ["profile:PNATS", "profile:PTEMP/ns:orders-*"], "group:idp:platform-ops")],
   permissions: [
     grant("app.read", "everywhere"),

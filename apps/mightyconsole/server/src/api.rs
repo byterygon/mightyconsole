@@ -262,6 +262,19 @@ pub struct Me {
     /// The language this person chose for the UI (`en`, `vi`), kept on the server
     /// (`app.preferences.set`, DOC-26 §3.6); `null` follows the browser.
     pub locale: Option<String>,
+    /// The person's groups (DOC-27 §3.4): their local groups and the IdP groups of this session,
+    /// as `local:<name>` and `idp:<name>`, sorted.
+    pub groups: Vec<MyGroup>,
+}
+
+/// A group the person is in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MyGroup {
+    /// `local:<name>` or `idp:<name>`.
+    pub group: String,
+    /// Whether they are one of its group admins (DOC-27 §3.2).
+    pub admin: bool,
 }
 
 /// The languages the UI speaks, the values `app.preferences.set` accepts (DOC-26 §3.6.1).
@@ -402,7 +415,7 @@ impl MeApi {
             }
             None => None,
         };
-        let (roles, permissions, email) = match &self.0.management {
+        let (roles, permissions, email, groups) = match &self.0.management {
             Some(m) => {
                 let policy = m.policy.current();
                 let in_force = policy.in_force(&user, &session.groups);
@@ -418,16 +431,30 @@ impl MeApi {
                 } else {
                     None
                 };
+                let mut groups: Vec<MyGroup> = policy
+                    .local_groups_of(&user)
+                    .into_iter()
+                    .map(|name| format!("local:{name}"))
+                    .chain(session.groups.iter().map(|name| format!("idp:{name}")))
+                    .map(|group| MyGroup {
+                        group,
+                        admin: false,
+                    })
+                    .collect();
+                groups.sort_by(|a, b| a.group.cmp(&b.group));
+                groups.dedup();
                 (
                     crate::admin_api::role_grants(&in_force),
                     crate::admin_api::permission_grants(&policy, &in_force),
                     email,
+                    groups,
                 )
             }
-            None => (Vec::new(), Vec::new(), None),
+            None => (Vec::new(), Vec::new(), None, Vec::new()),
         };
         Ok(Me {
             tenant: ctx.principal().tenant.to_string(),
+            groups,
             roles,
             permissions,
             email,

@@ -22,6 +22,7 @@ const ME: Me = {
   absoluteExpiresMs: 0,
   email: null,
   tenant: "default",
+  groups: [],
   roles: [{ role: "admin", scope: null, via: "pinned" }],
   permissions: [],
 };

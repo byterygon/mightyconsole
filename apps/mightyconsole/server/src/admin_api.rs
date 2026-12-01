@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use ambidex::{Ctx, rpc};
+use ambidex::{Code, Ctx, RpcError, rpc};
 use ambidex_axum::accounts::{AccountStore as _, CreateAccountError, CreatedBy, account_id_of};
 use schemars::JsonSchema;
 use security_types::{Scope, ScopeEntry};
@@ -19,12 +19,14 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::admin::ADMIN_USERNAME;
+use crate::audit::Note;
 use crate::authz::catalogue::{self, TargetKind};
 use crate::authz::policy::{
     Assignment, CustomRole, GroupMapping, InForce, Policy, is_group, is_role_id,
 };
 use crate::core::{Empty, ToolError, ToolErrorKind, ToolResult};
 use crate::management::{ChangeError, Management};
+use crate::store::groups::{GroupError, GroupRecord, MAX_DESCRIPTION_CHARS};
 
 const SYSTEM: &str = "admin";
 
@@ -47,10 +49,34 @@ fn store_error(e: impl std::fmt::Display) -> ToolError {
     ToolError::new(ToolErrorKind::Remote, SYSTEM, e.to_string())
 }
 
-fn change_error(e: ChangeError) -> ToolError {
+fn change_error(e: ChangeError) -> RpcError<ToolError> {
     match e {
-        ChangeError::LastAdministrator => conflict(e.to_string()),
-        ChangeError::Store(e) => store_error(e),
+        ChangeError::LastAdministrator => conflict(e.to_string()).into(),
+        ChangeError::Store(e) => store_error(e).into(),
+        ChangeError::Refused(e) => *e,
+    }
+}
+
+/// A refusal with its own code (`ResourceExhausted`), the tool error as details.
+fn with_code(code: Code, e: ToolError) -> RpcError<ToolError> {
+    RpcError::new(code, e.message.clone()).with_details(e)
+}
+
+fn refused(e: impl Into<RpcError<ToolError>>) -> ChangeError {
+    ChangeError::Refused(Box::new(e.into()))
+}
+
+/// A group write the store refused, as the caller's answer.
+fn group_error(e: GroupError) -> ChangeError {
+    match e {
+        GroupError::Missing => refused(not_found("group", e.to_string())),
+        // Ambidex has no AlreadyExists: an existing resource is a conflict (FailedPrecondition).
+        GroupError::Exists => refused(conflict(e.to_string())),
+        GroupError::Full => refused(with_code(Code::ResourceExhausted, conflict(e.to_string()))),
+        GroupError::Mapped => refused(conflict(
+            "a mapping names the new name already: its role would reach the members",
+        )),
+        GroupError::Store(e) => ChangeError::Store(e),
     }
 }
 
@@ -335,13 +361,39 @@ pub struct MappingRow {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub scope: ScopeWire,
+    /// In `admin.groups.list`: true when it names a `local:` group that does not exist (kept from
+    /// before, or pinned in the configuration). Ignored by `admin.groups.set`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub missing_group: Option<bool>,
 }
 
+/// A local group and its record (DOC-27 §3.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalGroup {
+    /// Without `local:`.
     pub name: String,
     pub members: Vec<String>,
+    pub description: Option<String>,
+    /// When and by whom it was made; `null` for a group made before group records.
+    pub created_ms: Option<u64>,
+    pub created_by: Option<String>,
+    pub updated_ms: Option<u64>,
+}
+
+/// An IdP group: a name seen in OIDC users' last sign-ins, or one with a record (DOC-27 §3.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct IdpGroup {
+    /// Without `idp:`.
+    pub name: String,
+    /// The OIDC users whose last sign-in carried it.
+    pub members: Vec<String>,
+    pub description: Option<String>,
+    pub created_ms: Option<u64>,
+    pub created_by: Option<String>,
+    pub updated_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
@@ -353,6 +405,7 @@ pub struct GroupsListOutput {
     /// `[[auth.group_roles]]` of the configuration: read-only.
     pub pinned: Vec<MappingRow>,
     pub local_groups: Vec<LocalGroup>,
+    pub idp_groups: Vec<IdpGroup>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -366,11 +419,30 @@ pub struct GroupsSetInput {
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GroupCreateInput {
-    /// Without `local:`; 1 to 256 characters.
+    /// Without `local:`; 1 to 256 bytes.
     pub name: String,
+    /// At most 500 characters, shown only.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub description: Option<String>,
     #[serde(default)]
     #[ts(optional = nullable)]
     pub members: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupUpdateInput {
+    /// `local:<name>` or `idp:<name>`.
+    pub group: String,
+    /// A local group's new name, without `local:`; its editable mappings follow.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub new_name: Option<String>,
+    /// At most 500 characters, shown only; `""` removes it. An IdP group gets a record with it.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -487,6 +559,7 @@ fn mapping_row(m: &GroupMapping) -> MappingRow {
         group: m.group.clone(),
         role: m.role.clone(),
         scope: scope_to_wire(&m.scope),
+        missing_group: None,
     }
 }
 
@@ -810,6 +883,11 @@ impl AdminApi {
                 other => store_error(format!("{other:?}")),
             })?;
         let user = account.principal_id();
+        if !groups.is_empty() {
+            // The local groups it joins (DOC-27 §3.5), as a count like a sign-in's.
+            m.notes
+                .add(&ctx, vec![("groups", groups.len().to_string())]);
+        }
         if !assignments.is_empty() || !groups.is_empty() {
             let (u, a, g) = (user.clone(), assignments.clone(), groups.clone());
             let (su, sa, sg) = (user.clone(), assignments, groups);
@@ -820,19 +898,22 @@ impl AdminApi {
                         p.direct.insert(u.clone(), a);
                     }
                     for name in g {
-                        p.local_groups.entry(name).or_default().insert(u.clone());
+                        if let Some(members) = p.local_groups.get_mut(&name) {
+                            members.insert(u.clone());
+                        }
                     }
                 },
                 move |store| {
                     if !sa.is_empty() {
                         store.set_assignments(&su, &sa).map_err(|e| e.0)?;
                     }
-                    let parts = store.policy_parts().map_err(|e| e.0)?;
+                    let now = security_types::unix_now_ms();
                     for name in sg {
-                        let mut members =
-                            parts.local_groups.get(&name).cloned().unwrap_or_default();
-                        members.insert(su.clone());
-                        store.put_group(&name, &members).map_err(|e| e.0)?;
+                        store
+                            .update_group(&format!("local:{name}"), now, None, |r| {
+                                r.members.insert(su.clone())
+                            })
+                            .map_err(|e| e.to_string())?;
                     }
                     Ok(())
                 },
@@ -934,14 +1015,9 @@ impl AdminApi {
                 }
             },
             move |store| {
-                let parts = store.policy_parts().map_err(|e| e.0)?;
-                for (name, members) in &parts.local_groups {
-                    if members.contains(&store_id) {
-                        let mut kept = members.clone();
-                        kept.remove(&store_id);
-                        store.put_group(name, &kept).map_err(|e| e.0)?;
-                    }
-                }
+                store
+                    .remove_member_everywhere(&store_id, security_types::unix_now_ms())
+                    .map_err(|e| e.0)?;
                 store.set_assignments(&store_id, &[]).map_err(|e| e.0)?;
                 let account = account_of(&store_id).unwrap_or_default();
                 store.delete_account(account).map_err(|e| e.0)
@@ -1113,14 +1189,52 @@ impl AdminRolesApi {
     }
 }
 
-/// `admin.groups.*`: group mappings and local groups.
+/// `admin.groups.*`: group mappings, local groups and group records (DOC-25 §3.3.5, DOC-27 §3.4).
+///
+/// Every refusal that depends on the policy (the group exists, a pinned mapping names it, a
+/// mapping names the new name) is checked inside [`Management::try_change`], under the lock and
+/// against the policy in force, and the store checks the record's side again in its transaction.
+/// Each call leaves its audit detail (DOC-27 §3.5) in [`Management::notes`]: `group`, and as they
+/// apply `new_name`, the counts `members_added`, `members_removed`, `mappings_added`,
+/// `mappings_removed`, and `groups` (the count of groups whose mappings `set` changed).
+/// Descriptions are never recorded.
 pub struct AdminGroupsApi(pub Option<Arc<Management>>);
 
 fn local_group_name(field: &str, name: &str) -> Result<String, ToolError> {
     if is_group(&format!("local:{name}")) {
         Ok(name.to_owned())
     } else {
-        Err(invalid(field, "a group name is 1 to 256 characters"))
+        Err(invalid(
+            field,
+            "a group name is 1 to 256 bytes, no control characters",
+        ))
+    }
+}
+
+/// A description given to a call: `None` leaves it, `Some(None)` removes it (`""`).
+fn description_of(field: &str, text: Option<&str>) -> Result<Option<Option<String>>, ToolError> {
+    match text {
+        None => Ok(None),
+        Some("") => Ok(Some(None)),
+        Some(t) if t.chars().count() > MAX_DESCRIPTION_CHARS => Err(invalid(
+            field,
+            format!("at most {MAX_DESCRIPTION_CHARS} characters"),
+        )),
+        Some(t) => Ok(Some(Some(t.to_owned()))),
+    }
+}
+
+fn pinned_refusal() -> ChangeError {
+    refused(conflict(
+        "a pinned mapping of the configuration ([[auth.group_roles]]) names this group: change \
+         the configuration first",
+    ))
+}
+
+/// Adds `key` with a count, when there is something to count.
+fn count_note(notes: &mut Vec<Note>, key: &'static str, n: usize) {
+    if n > 0 {
+        notes.push((key, n.to_string()));
     }
 }
 
@@ -1147,68 +1261,71 @@ impl AdminGroupsApi {
         .await
     }
 
+    /// Adds (`add`) or removes `members` of the local group `name`.
     async fn set_members(
         &self,
-        ctx: &Ctx,
+        m: &Arc<Management>,
+        by: &str,
         name: &str,
-        change: impl FnOnce(&mut BTreeSet<String>) + Clone + Send + 'static,
+        add: bool,
+        members: BTreeSet<String>,
+        notes: &mut Vec<Note>,
     ) -> ToolResult<Empty> {
-        let m = the(&self.0)?;
         let name = local_group_name("name", name)?;
-        if !m.policy.current().parts().local_groups.contains_key(&name) {
-            return Err(not_found("group", format!("no local group {name:?}")).into());
-        }
-        let (n, stored, c) = (name.clone(), name, change.clone());
-        m.change(
-            &ctx.principal().id,
-            move |p| {
-                if let Some(members) = p.local_groups.get_mut(&n) {
-                    change(members);
+        let group = format!("local:{name}");
+        notes.push(("group", group.clone()));
+        let mut changed = 0;
+        let stored = members.clone();
+        m.try_change(
+            by,
+            |p| {
+                let Some(current) = p.local_groups.get_mut(&name) else {
+                    return Err(group_error(GroupError::Missing));
+                };
+                for id in &members {
+                    if if add {
+                        current.insert(id.clone())
+                    } else {
+                        current.remove(id)
+                    } {
+                        changed += 1;
+                    }
                 }
+                Ok(())
             },
-            move |store| {
-                let parts = store.policy_parts().map_err(|e| e.0)?;
-                let mut members = parts.local_groups.get(&stored).cloned().unwrap_or_default();
-                c(&mut members);
-                store.put_group(&stored, &members).map_err(|e| e.0)
+            |store| {
+                store
+                    .update_group(&group, security_types::unix_now_ms(), None, |r| {
+                        if add {
+                            r.members.extend(stored);
+                        } else {
+                            r.members.retain(|id| !stored.contains(id));
+                        }
+                    })
+                    .map_err(group_error)
             },
         )
         .await
         .map_err(change_error)?;
+        count_note(
+            notes,
+            if add {
+                "members_added"
+            } else {
+                "members_removed"
+            },
+            changed,
+        );
         Ok(Empty {})
     }
-}
 
-#[rpc::router(namespace = "admin.groups")]
-impl AdminGroupsApi {
-    /// The editable mappings with their etag, the pinned ones, and the local groups.
-    #[rpc::query(perm = "admin.users.read", risk = Risk::Read)]
-    async fn list(&self, _ctx: Ctx, _input: Empty) -> ToolResult<GroupsListOutput> {
-        let m = the(&self.0)?;
-        let store = Arc::clone(&m.store);
-        let stored = blocking(move || store.mappings().map_err(|e| store_error(e.0))).await?;
-        let policy = m.policy.current();
-        Ok(GroupsListOutput {
-            etag: stored.etag,
-            mappings: stored.mappings.iter().map(mapping_row).collect(),
-            pinned: policy.parts().pinned.iter().map(mapping_row).collect(),
-            local_groups: policy
-                .parts()
-                .local_groups
-                .iter()
-                .map(|(name, members)| LocalGroup {
-                    name: name.clone(),
-                    members: members.iter().cloned().collect(),
-                })
-                .collect(),
-        })
-    }
-
-    /// Replaces the editable mappings as a whole; a stale etag is a conflict. Refused when it
-    /// would remove the last administrator; everyone who loses a permission is signed out.
-    #[rpc::mutation(perm = "admin.roles.write", risk = Risk::Write)]
-    async fn set(&self, ctx: Ctx, input: GroupsSetInput) -> ToolResult<GroupsListOutput> {
-        let m = the(&self.0)?;
+    async fn set_mappings(
+        &self,
+        m: &Arc<Management>,
+        by: &str,
+        input: GroupsSetInput,
+        notes: &mut Vec<Note>,
+    ) -> ToolResult<()> {
         let policy = m.policy.current();
         let mut mappings = Vec::new();
         for (i, row) in input.mappings.iter().enumerate() {
@@ -1232,106 +1349,411 @@ impl AdminGroupsApi {
                 scope: scope_from_wire(&format!("mappings[{i}].scope"), &row.scope)?,
             });
         }
-        let (mp, stored, etag) = (mappings.clone(), mappings, input.etag);
-        m.change(
-            &ctx.principal().id,
-            move |p| p.mappings = mp,
+        let (stored, etag) = (mappings.clone(), input.etag);
+        let mut delta = (0, 0, BTreeSet::new());
+        m.try_change(
+            by,
+            |p| {
+                // A mapping of a local group that does not exist would hand its role to whoever
+                // is given that name later; one stored before (DOC-27 §3.4) may stay.
+                for (i, mapping) in mappings.iter().enumerate() {
+                    if let Some(name) = mapping.group.strip_prefix("local:")
+                        && !p.local_groups.contains_key(name)
+                        && !p.mappings.contains(mapping)
+                    {
+                        return Err(refused(invalid(
+                            &format!("mappings[{i}].group"),
+                            format!("there is no local group {name:?}: create it first"),
+                        )));
+                    }
+                }
+                for added in mappings.iter().filter(|x| !p.mappings.contains(x)) {
+                    delta.0 += 1;
+                    delta.2.insert(added.group.clone());
+                }
+                for removed in p.mappings.iter().filter(|x| !mappings.contains(x)) {
+                    delta.1 += 1;
+                    delta.2.insert(removed.group.clone());
+                }
+                p.mappings = mappings;
+                Ok(())
+            },
             move |store| match store.set_mappings(etag, &stored).map_err(|e| e.0)? {
                 Some(next) => Ok(next),
-                None => Err("stale".to_owned()),
+                None => Err(refused(conflict(
+                    "the mappings changed since they were read; read them again",
+                ))),
             },
         )
         .await
-        .map_err(|e| match e {
-            ChangeError::Store(s) if s == "stale" => {
-                conflict("the mappings changed since they were read; read them again")
+        .map_err(change_error)?;
+        let (added, removed, groups) = delta;
+        if let [only] = groups.iter().collect::<Vec<_>>()[..] {
+            notes.push(("group", only.clone()));
+        }
+        count_note(notes, "groups", groups.len());
+        count_note(notes, "mappings_added", added);
+        count_note(notes, "mappings_removed", removed);
+        Ok(())
+    }
+
+    async fn create_group(
+        &self,
+        m: &Arc<Management>,
+        by: &str,
+        input: GroupCreateInput,
+        notes: &mut Vec<Note>,
+    ) -> ToolResult<Empty> {
+        let name = local_group_name("name", &input.name)?;
+        let group = format!("local:{name}");
+        notes.push(("group", group.clone()));
+        let description = description_of("description", input.description.as_deref())?.flatten();
+        let members: BTreeSet<String> = input.members.unwrap_or_default().into_iter().collect();
+        self.known_users(m, &members.iter().cloned().collect::<Vec<_>>())
+            .await?;
+        let now = security_types::unix_now_ms();
+        let record = GroupRecord {
+            members: members.clone(),
+            description,
+            created_ms: Some(now),
+            created_by: Some(by.to_owned()),
+            updated_ms: Some(now),
+            ..GroupRecord::default()
+        };
+        let added = members.len();
+        m.try_change(
+            by,
+            |p| {
+                if p.local_groups.contains_key(&name) {
+                    return Err(group_error(GroupError::Exists));
+                }
+                p.local_groups.insert(name, members);
+                Ok(())
+            },
+            |store| {
+                store
+                    .create_group(&group, &record, now)
+                    .map_err(group_error)
+            },
+        )
+        .await
+        .map_err(change_error)?;
+        count_note(notes, "members_added", added);
+        Ok(Empty {})
+    }
+
+    async fn update_group(
+        &self,
+        m: &Arc<Management>,
+        by: &str,
+        input: GroupUpdateInput,
+        notes: &mut Vec<Note>,
+    ) -> ToolResult<Empty> {
+        if !is_group(&input.group) {
+            return Err(invalid("group", "idp:<name> or local:<name>").into());
+        }
+        let group = input.group;
+        notes.push(("group", group.clone()));
+        let description = description_of("description", input.description.as_deref())?;
+        let new = match &input.new_name {
+            None => None,
+            Some(_) if !group.starts_with("local:") => {
+                return Err(invalid(
+                    "newName",
+                    "only a local group is renamed: an IdP group's name is the IdP's",
+                )
+                .into());
             }
-            e => change_error(e),
-        })?;
+            Some(n) => Some(format!("local:{}", local_group_name("newName", n)?))
+                .filter(|new| *new != group),
+        };
+        let now = security_types::unix_now_ms();
+        let describing = description.is_some();
+        let describe = move |r: &mut GroupRecord| {
+            if let Some(d) = description {
+                r.description = d;
+            }
+        };
+        if let Some(new) = new {
+            notes.push(("new_name", new.clone()));
+            let old_name = group.strip_prefix("local:").unwrap_or_default().to_owned();
+            let new_name = new.strip_prefix("local:").unwrap_or_default().to_owned();
+            let mut moved = 0;
+            m.try_change(
+                by,
+                |p| {
+                    if !p.local_groups.contains_key(&old_name) {
+                        return Err(group_error(GroupError::Missing));
+                    }
+                    if p.pinned.iter().any(|x| x.group == group) {
+                        return Err(pinned_refusal());
+                    }
+                    if p.local_groups.contains_key(&new_name) {
+                        return Err(group_error(GroupError::Exists));
+                    }
+                    // A mapping of the new name, pinned (`local:ops` → admin with no group
+                    // `ops`) or editable, would silently reach the members.
+                    if p.mappings.iter().chain(&p.pinned).any(|x| x.group == new) {
+                        return Err(group_error(GroupError::Mapped));
+                    }
+                    let members = p.local_groups.remove(&old_name).unwrap_or_default();
+                    p.local_groups.insert(new_name, members);
+                    for x in p.mappings.iter_mut().filter(|x| x.group == group) {
+                        x.group = new.clone();
+                        moved += 1;
+                    }
+                    Ok(())
+                },
+                |store| {
+                    store
+                        .rename_group(&group, &new, now, describe)
+                        .map_err(group_error)
+                },
+            )
+            .await
+            .map_err(change_error)?;
+            count_note(notes, "mappings_removed", moved);
+            count_note(notes, "mappings_added", moved);
+            return Ok(Empty {});
+        }
+        if !describing {
+            return Ok(Empty {});
+        }
+        // An IdP group gets its record with its first description.
+        let made = group.starts_with("idp:").then(|| GroupRecord {
+            created_ms: Some(now),
+            created_by: Some(by.to_owned()),
+            ..GroupRecord::default()
+        });
+        m.try_change(
+            by,
+            |p| match group.strip_prefix("local:") {
+                Some(name) if !p.local_groups.contains_key(name) => {
+                    Err(group_error(GroupError::Missing))
+                }
+                _ => Ok(()),
+            },
+            |store| {
+                store
+                    .update_group(&group, now, made, describe)
+                    .map_err(group_error)
+            },
+        )
+        .await
+        .map_err(change_error)?;
+        Ok(Empty {})
+    }
+
+    async fn delete_group(
+        &self,
+        m: &Arc<Management>,
+        by: &str,
+        input: GroupNameInput,
+        notes: &mut Vec<Note>,
+    ) -> ToolResult<Empty> {
+        let name = local_group_name("name", &input.name)?;
+        let group = format!("local:{name}");
+        notes.push(("group", group.clone()));
+        let (mut members, mut mappings) = (0, 0);
+        m.try_change(
+            by,
+            |p| {
+                let Some(current) = p.local_groups.get(&name) else {
+                    return Err(group_error(GroupError::Missing));
+                };
+                if p.pinned.iter().any(|x| x.group == group) {
+                    return Err(pinned_refusal());
+                }
+                members = current.len();
+                p.local_groups.remove(&name);
+                let before = p.mappings.len();
+                p.mappings.retain(|x| x.group != group);
+                mappings = before - p.mappings.len();
+                Ok(())
+            },
+            |store| {
+                store
+                    .delete_group(&group, security_types::unix_now_ms())
+                    .map(|_| ())
+                    .map_err(group_error)
+            },
+        )
+        .await
+        .map_err(change_error)?;
+        count_note(notes, "members_removed", members);
+        count_note(notes, "mappings_removed", mappings);
+        Ok(Empty {})
+    }
+}
+
+#[rpc::router(namespace = "admin.groups")]
+impl AdminGroupsApi {
+    /// The editable mappings with their etag (a mapping of a `local:` group that does not exist is
+    /// flagged `missingGroup`), the pinned ones, the local groups with their records, and the IdP
+    /// groups: the names seen in OIDC users' last sign-ins, with who had them, and those with a
+    /// record.
+    #[rpc::query(perm = "admin.users.read", risk = Risk::Read)]
+    async fn list(&self, _ctx: Ctx, _input: Empty) -> ToolResult<GroupsListOutput> {
+        let m = the(&self.0)?;
+        let store = Arc::clone(&m.store);
+        let (stored, records, users) = blocking(move || {
+            let e = |e: ambidex_axum::accounts::StoreError| store_error(e.0);
+            Ok((
+                store.mappings().map_err(e)?,
+                store.group_records().map_err(e)?,
+                store.oidc_users().map_err(e)?,
+            ))
+        })
+        .await?;
+        let policy = m.policy.current();
+        let row = |mapping: &GroupMapping| MappingRow {
+            missing_group: (mapping.group.starts_with("local:")
+                && !records.contains_key(&mapping.group))
+            .then_some(true),
+            ..mapping_row(mapping)
+        };
+        let mut idp: BTreeMap<String, (Vec<String>, Option<&GroupRecord>)> = BTreeMap::new();
+        for user in &users {
+            for name in &user.groups {
+                idp.entry(name.clone()).or_default().0.push(user.id.clone());
+            }
+        }
+        let mut local_groups = Vec::new();
+        for (group, record) in &records {
+            if let Some(name) = group.strip_prefix("idp:") {
+                idp.entry(name.to_owned()).or_default().1 = Some(record);
+            } else if let Some(name) = group.strip_prefix("local:") {
+                local_groups.push(LocalGroup {
+                    name: name.to_owned(),
+                    members: record.members.iter().cloned().collect(),
+                    description: record.description.clone(),
+                    created_ms: record.created_ms,
+                    created_by: record.created_by.clone(),
+                    updated_ms: record.updated_ms,
+                });
+            }
+        }
+        let idp_groups = idp
+            .into_iter()
+            .map(|(name, (members, record))| IdpGroup {
+                name,
+                members,
+                description: record.and_then(|r| r.description.clone()),
+                created_ms: record.and_then(|r| r.created_ms),
+                created_by: record.and_then(|r| r.created_by.clone()),
+                updated_ms: record.and_then(|r| r.updated_ms),
+            })
+            .collect();
+        Ok(GroupsListOutput {
+            etag: stored.etag,
+            mappings: stored.mappings.iter().map(row).collect(),
+            pinned: policy.parts().pinned.iter().map(row).collect(),
+            local_groups,
+            idp_groups,
+        })
+    }
+
+    /// Replaces the editable mappings as a whole; a stale etag is a conflict. A `local:` group
+    /// that does not exist is refused, unless that mapping was stored already. Refused when it
+    /// would remove the last administrator; everyone who loses a permission is signed out.
+    #[rpc::mutation(perm = "admin.roles.write", risk = Risk::Write)]
+    async fn set(&self, ctx: Ctx, input: GroupsSetInput) -> ToolResult<GroupsListOutput> {
+        let m = the(&self.0)?;
+        let mut notes = Vec::new();
+        let out = self
+            .set_mappings(m, &ctx.principal().id, input, &mut notes)
+            .await;
+        m.notes.add(&ctx, notes);
+        out?;
         self.list(ctx, Empty {}).await
     }
 
-    /// A local group (DOC-25 §3.3.5): adding someone to a group is how an administrator lets a
-    /// person who signed up see shared profiles.
+    /// A local group (DOC-25 §3.3.5, DOC-27 §3.4) with its description and members: adding
+    /// someone to a group is how an administrator lets a person who signed up see shared
+    /// profiles. At most 1,000 group records (`ResourceExhausted`).
     #[rpc::mutation(perm = "admin.roles.write", risk = Risk::Write)]
     async fn create(&self, ctx: Ctx, input: GroupCreateInput) -> ToolResult<Empty> {
         let m = the(&self.0)?;
-        let name = local_group_name("name", &input.name)?;
-        if m.policy.current().parts().local_groups.contains_key(&name) {
-            return Err(invalid("name", "a local group with this name exists").into());
-        }
-        let members: BTreeSet<String> = input
-            .members
-            .clone()
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        self.known_users(m, &members.iter().cloned().collect::<Vec<_>>())
-            .await?;
-        let (n, mem, sn, smem) = (name.clone(), members.clone(), name, members);
-        m.change(
-            &ctx.principal().id,
-            move |p| {
-                p.local_groups.insert(n, mem);
-            },
-            move |store| store.put_group(&sn, &smem).map_err(|e| e.0),
-        )
-        .await
-        .map_err(change_error)?;
-        Ok(Empty {})
+        let mut notes = Vec::new();
+        let out = self
+            .create_group(m, &ctx.principal().id, input, &mut notes)
+            .await;
+        m.notes.add(&ctx, notes);
+        out
     }
 
-    /// Deletes a local group; refused while a mapping names it. Needs the destroy confirmation:
-    /// the phrase is the group's name.
+    /// Renames a local group (its editable mappings follow, in one transaction) and describes a
+    /// local or IdP group (an IdP group then has a record). A rename is refused while a pinned
+    /// mapping names the old name, when the new name exists, and when any mapping names the new
+    /// name already.
+    #[rpc::mutation(perm = "admin.roles.write", risk = Risk::Write)]
+    async fn update(&self, ctx: Ctx, input: GroupUpdateInput) -> ToolResult<Empty> {
+        let m = the(&self.0)?;
+        let mut notes = Vec::new();
+        let out = self
+            .update_group(m, &ctx.principal().id, input, &mut notes)
+            .await;
+        m.notes.add(&ctx, notes);
+        out
+    }
+
+    /// Deletes a local group and its editable mappings (DOC-27 OQ 2); refused while a pinned
+    /// mapping names it, and when it would remove the last administrator. Needs the destroy
+    /// confirmation: the phrase is the group's name.
     #[rpc::mutation(perm = "admin.roles.write", risk = Risk::Destructive)]
     async fn delete(&self, ctx: Ctx, input: GroupNameInput) -> ToolResult<Empty> {
         let m = the(&self.0)?;
-        let name = local_group_name("name", &input.name)?;
-        let policy = m.policy.current();
-        if !policy.parts().local_groups.contains_key(&name) {
-            return Err(not_found("group", format!("no local group {name:?}")).into());
-        }
-        let group = format!("local:{name}");
-        if policy
-            .parts()
-            .mappings
-            .iter()
-            .chain(&policy.parts().pinned)
-            .any(|g| g.group == group)
-        {
-            return Err(conflict("a mapping names this group; remove it first").into());
-        }
-        let (n, sn) = (name.clone(), name);
-        m.change(
-            &ctx.principal().id,
-            move |p| {
-                p.local_groups.remove(&n);
-            },
-            move |store| store.delete_group(&sn).map(|_| ()).map_err(|e| e.0),
-        )
-        .await
-        .map_err(change_error)?;
-        Ok(Empty {})
+        let mut notes = Vec::new();
+        let out = self
+            .delete_group(m, &ctx.principal().id, input, &mut notes)
+            .await;
+        m.notes.add(&ctx, notes);
+        out
     }
 
     #[rpc::mutation(name = "addMembers", perm = "admin.roles.write", risk = Risk::Write)]
     async fn add_members(&self, ctx: Ctx, input: GroupMembersInput) -> ToolResult<Empty> {
         let m = the(&self.0)?;
-        self.known_users(m, &input.members).await?;
-        let add = input.members.clone();
-        self.set_members(&ctx, &input.name, move |members| {
-            members.extend(add);
-        })
-        .await
+        let mut notes = Vec::new();
+        let out = match self.known_users(m, &input.members).await {
+            Err(e) => {
+                notes.push(("group", format!("local:{}", input.name)));
+                Err(e.into())
+            }
+            Ok(()) => {
+                let members = input.members.into_iter().collect();
+                self.set_members(
+                    m,
+                    &ctx.principal().id,
+                    &input.name,
+                    true,
+                    members,
+                    &mut notes,
+                )
+                .await
+            }
+        };
+        m.notes.add(&ctx, notes);
+        out
     }
 
     #[rpc::mutation(name = "removeMembers", perm = "admin.roles.write", risk = Risk::Write)]
     async fn remove_members(&self, ctx: Ctx, input: GroupMembersInput) -> ToolResult<Empty> {
-        let gone: BTreeSet<String> = input.members.iter().cloned().collect();
-        self.set_members(&ctx, &input.name, move |members| {
-            members.retain(|m| !gone.contains(m));
-        })
-        .await
+        let m = the(&self.0)?;
+        let mut notes = Vec::new();
+        let members = input.members.into_iter().collect();
+        let out = self
+            .set_members(
+                m,
+                &ctx.principal().id,
+                &input.name,
+                false,
+                members,
+                &mut notes,
+            )
+            .await;
+        m.notes.add(&ctx, notes);
+        out
     }
 }
 

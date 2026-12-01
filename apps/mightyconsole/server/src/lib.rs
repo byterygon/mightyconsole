@@ -876,6 +876,7 @@ impl Server {
         let stored: Arc<dyn core::stored::StoredProfiles> = profile_service.clone();
         hub.set_stored_profiles(&stored);
         let sensitive = SensitiveTable::default();
+        let notes = audit::AuditNotes::default();
         let state = Arc::new(AppState {
             hub: Arc::clone(&hub),
             facts: ServerFacts {
@@ -886,12 +887,15 @@ impl Server {
             sessions: Arc::clone(&login_sessions),
             accounts: Some(accounts.clone()),
             confirmations: Arc::clone(&confirmations),
-            management: Some(Arc::new(management::Management::new(
-                Arc::clone(&store),
-                policy.clone(),
-                Arc::clone(&login_sessions),
-                Some(accounts.clone()),
-            ))),
+            management: Some(Arc::new(
+                management::Management::new(
+                    Arc::clone(&store),
+                    policy.clone(),
+                    Arc::clone(&login_sessions),
+                    Some(accounts.clone()),
+                )
+                .with_notes(notes.clone()),
+            )),
             secrets: Some(Arc::clone(&secret_service)),
             profiles: Some(Arc::clone(&profile_service)),
             audit: durable_log.as_ref().map(|sink| {
@@ -905,12 +909,10 @@ impl Server {
         // The router offers every call and refusal to the filter in front of the log; which reads
         // are sensitive is read from the router's own table once everything is mounted.
         let router = Router::with_approvals(authorizer, SharedConfirmations(confirmations))
-            .with_audit(McAuditSink::new(
-                sink,
-                sensitive.clone(),
-                config.audit,
-                Arc::clone(&log),
-            ))
+            .with_audit(
+                McAuditSink::new(sink, sensitive.clone(), config.audit, Arc::clone(&log))
+                    .with_notes(notes),
+            )
             .with_targets(authz::limits::SecretCallLimits::new(
                 McTargets::new(Arc::clone(&hub)),
                 Arc::clone(&clock),

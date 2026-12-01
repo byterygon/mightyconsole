@@ -454,6 +454,7 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
       absoluteExpiresMs: Date.now() + 12 * 60 * 60_000,
       email: "uy.son@corp.example",
       tenant: "default",
+      groups: [],
       roles: [{ role: "admin", scope: null, via: "pinned" }],
       permissions: everyPermission(),
     },
@@ -1065,14 +1066,14 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
       groups: {
         list: async () => {
           record("admin.groups.list", {});
-          return { etag: server.admin.etag, mappings: server.admin.mappings, pinned: server.admin.pinned, localGroups: [] };
+          return { etag: server.admin.etag, mappings: server.admin.mappings, pinned: server.admin.pinned, localGroups: [], idpGroups: [] };
         },
         set: async (input: api.GroupsSetInput) => {
           record("admin.groups.set", input);
           if (input.etag !== server.admin.etag) throw new RpcError("FailedPrecondition", "the mappings changed since they were read", { details: { kind: "Conflict", system: "admin", message: "stale", retryable: false } });
           server.admin.mappings = input.mappings;
           server.admin.etag += 1;
-          return { etag: server.admin.etag, mappings: server.admin.mappings, pinned: server.admin.pinned, localGroups: [] };
+          return { etag: server.admin.etag, mappings: server.admin.mappings, pinned: server.admin.pinned, localGroups: [], idpGroups: [] };
         },
       },
       sessions: {
