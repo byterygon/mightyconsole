@@ -24,6 +24,7 @@ const classes = {
   list: "flex max-h-panel-sm flex-col overflow-y-auto overscroll-contain p-inset-xs outline-none empty:hidden",
   group: "flex flex-col",
   empty: "px-inset-md py-inset-lg text-center text-body-1 text-fg-muted empty:hidden",
+  footer: "flex flex-wrap items-center gap-inline-lg border-t border-border-subtle px-inset-md py-inset-xs text-caption-1 text-fg-muted",
 } as const;
 
 export interface Command {
@@ -39,9 +40,22 @@ export interface Command {
   icon?: ReactNode;
   /** Shown but cannot run (no connection). */
   disabled?: boolean;
-  /** Runs the command; the palette closes first. */
-  onSelect: () => void;
+  /**
+   * Runs the command; the palette closes first. `keys` are the keys held during the click or Enter
+   * (Ctrl or Cmd + Enter opens a place in a new tab in Mightyconsole).
+   */
+  onSelect: (keys: CommandKeys) => void;
 }
+
+/** The keys held when a command was chosen. */
+export interface CommandKeys {
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}
+
+const keysOf = (event: CommandKeys): CommandKeys => ({ ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey });
 
 export interface CommandGroup {
   /** The group's heading ("Query", "Connections"). */
@@ -79,14 +93,14 @@ export function matchesHotkey(event: KeyboardEvent, hotkey: string): boolean {
 export interface CommandPaletteItemProps {
   /** The command the row shows. */
   command: Command;
-  /** Runs it (CommandPalette closes the palette first). */
-  onRun: (command: Command) => void;
+  /** Runs it with the keys held (CommandPalette closes the palette first). */
+  onRun: (command: Command, keys: CommandKeys) => void;
 }
 
 /** One command's row: role="option" with its icon, label and shortcut. CommandPalette renders one per command. */
 export function CommandPaletteItem({ command, onRun }: CommandPaletteItemProps) {
   return (
-    <AutocompletePrimitive.Item value={command} disabled={command.disabled ?? false} onClick={() => onRun(command)} data-slot="command-palette-item" className={cn(menuClasses.item)}>
+    <AutocompletePrimitive.Item value={command} disabled={command.disabled ?? false} onClick={(event) => onRun(command, keysOf(event))} data-slot="command-palette-item" className={cn(menuClasses.item)}>
       {command.icon}
       <span className="min-w-0 flex-1 truncate">{command.label}</span>
       {command.shortcut ? (
@@ -113,6 +127,8 @@ export interface CommandPaletteProps {
   emptyText?: ReactNode;
   /** The dialog's accessible name (visually hidden). */
   title?: string;
+  /** A line under the list (the keys that open a command differently: "Ctrl+Enter opens a new tab"). */
+  footer?: ReactNode;
   /** Extra classes for the popup, merged after the component's own so they win. */
   className?: string;
 }
@@ -127,6 +143,7 @@ export function CommandPalette({
   placeholder = "Type a command",
   emptyText = "No matching commands",
   title = "Command palette",
+  footer,
   className,
 }: CommandPaletteProps) {
   const [openState, setOpenState] = useState(defaultOpen);
@@ -153,10 +170,17 @@ export function CommandPalette({
     return () => document.removeEventListener("keydown", listener);
   }, [hotkeyList, refresh]);
 
-  const run = (command: Command) => {
+  // Enter picks the highlighted command through a click without keys: the keys of that Enter are
+  // kept here for the click that follows it. Base UI ignores Enter with Ctrl, Cmd, Shift or Alt,
+  // so the palette runs the highlighted command itself then.
+  const enterKeys = useRef<CommandKeys | null>(null);
+  const highlighted = useRef<Command | undefined>(undefined);
+  const run = (command: Command, keys: CommandKeys) => {
+    const held = enterKeys.current ?? keys;
+    enterKeys.current = null;
     if (command.disabled) return;
     setOpen(false);
-    command.onSelect();
+    command.onSelect(held);
   };
 
   return (
@@ -175,10 +199,29 @@ export function CommandPalette({
                 autoHighlight="always"
                 filter={(command: Command, query: string) => matchCommand(command, query, groups.find((group) => group.items.includes(command))?.label)}
                 itemToStringValue={(command: Command) => command.label}
+                onItemHighlighted={(command: Command | undefined) => {
+                  highlighted.current = command;
+                }}
               >
                 <div data-slot="command-palette-search" className={cn(classes.search)}>
                   <Icon icon={Search} />
-                  <AutocompletePrimitive.Input data-slot="command-palette-input" aria-label={title} placeholder={placeholder} className={cn(classes.input)} />
+                  <AutocompletePrimitive.Input
+                    data-slot="command-palette-input"
+                    aria-label={title}
+                    placeholder={placeholder}
+                    className={cn(classes.input)}
+                    onKeyDown={(event) => {
+                      enterKeys.current = event.key === "Enter" ? keysOf(event) : null;
+                      const held = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+                      if (event.key === "Enter" && held && highlighted.current) {
+                        event.preventDefault();
+                        run(highlighted.current, keysOf(event));
+                      }
+                    }}
+                    onKeyUp={() => {
+                      enterKeys.current = null;
+                    }}
+                  />
                 </div>
                 <AutocompletePrimitive.Empty data-slot="command-palette-empty" className={cn(classes.empty)}>
                   {emptyText}
@@ -198,6 +241,11 @@ export function CommandPalette({
                   )}
                 </AutocompletePrimitive.List>
               </AutocompletePrimitive.Root>
+              {footer ? (
+                <div data-slot="command-palette-footer" className={cn(classes.footer)}>
+                  {footer}
+                </div>
+              ) : null}
             </DialogPrimitive.Popup>
           </DialogPrimitive.Viewport>
         </DialogPrimitive.Portal>

@@ -66,7 +66,24 @@ describe("CommandPalette", () => {
     await waitFor(() => expect($('[role="option"][data-highlighted]')?.textContent).toBe("Export result"));
     await key("Enter", input());
     expect(onExport).toHaveBeenCalledTimes(1);
+    expect(onExport).toHaveBeenLastCalledWith({ ctrlKey: false, metaKey: false, shiftKey: false, altKey: false });
     await waitFor(() => expect(palette()).toBeNull());
+  });
+
+  test("onSelect gets the keys held during Enter or the click", async () => {
+    const onExport = vi.fn();
+    render(<Example onExport={onExport} />);
+    await click(opener());
+    await type("csv");
+    await waitFor(() => expect($('[role="option"][data-highlighted]')?.textContent).toBe("Export result"));
+    await key("Enter", input(), { ctrlKey: true });
+    expect(onExport).toHaveBeenLastCalledWith(expect.objectContaining({ ctrlKey: true, shiftKey: false }));
+    await waitFor(() => expect(palette()).toBeNull());
+    await click(opener());
+    await type("csv");
+    const option = $$('[role="option"]').find((o) => o.textContent === "Export result")!;
+    await act(async () => void option.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true })));
+    expect(onExport).toHaveBeenLastCalledWith(expect.objectContaining({ ctrlKey: false, shiftKey: true }));
   });
 
   test("arrows move the highlight; nothing matching shows the empty text", async () => {
