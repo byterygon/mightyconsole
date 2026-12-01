@@ -74,16 +74,19 @@ export interface MessageViewerProps {
 }
 
 /**
- * The view's one run button, at the right end of the tool's source row: starts the stream, and
- * after it ended starts it again from where the view was (Restart). `label` is the tool's word
- * (Browse, Watch); without it Start or Restart. Off while the stream runs and while `disabled`.
+ * The view's one run button, at the right end of the tool's source row. Off while the stream runs
+ * and while `disabled`. Without `fresh` it is the toolbar's old Start: after the stream ended it
+ * says Restart and continues from the last positions the view saw. With `fresh` (Browse, Watch:
+ * the row's inputs say where to read from, and may have changed since) it always starts anew from
+ * them, under the tool's own `label`.
  */
-export function RunButton({ tail, label, disabled = false }: { tail: LiveTail; label?: string; disabled?: boolean }) {
+export function RunButton({ tail, label, fresh = false, disabled = false }: { tail: LiveTail; label?: string; fresh?: boolean; disabled?: boolean }) {
   const { t } = useTranslation("messaging");
   const running = tail.status === "live" || tail.status === "paused";
+  const resume = !fresh && tail.status === "ended";
   return (
-    <Button data-slot="message-viewer-run" size="small" appearance="primary" disabled={disabled || running} onClick={() => tail.start(tail.status === "ended")}>
-      <Icon icon={Play} /> {label ?? (tail.status === "ended" ? t(($) => $.action.restart, { ns: "common" }) : t(($) => $.action.start, { ns: "common" }))}
+    <Button data-slot="message-viewer-run" size="small" appearance="primary" disabled={disabled || running} onClick={() => tail.start(resume)}>
+      <Icon icon={Play} /> {label ?? (resume ? t(($) => $.action.restart, { ns: "common" }) : t(($) => $.action.start, { ns: "common" }))}
     </Button>
   );
 }

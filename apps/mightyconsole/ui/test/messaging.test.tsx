@@ -48,7 +48,10 @@ const orders: TestMessage[] = [
   { partition: 2, offset: 0n, value: "x".repeat(32), size: 2_000_000, truncated: true, codec: "utf8", decodeError: "the payload is 2000000 bytes; the first 32 are shown (Load full payload)" },
 ];
 
-const gridRows = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".bdg-body > [role=row]:not([hidden])")];
+// The grid recycles its row elements (a free slot is reused last in, first out), so the DOM order
+// of the rows is not the data order, and under load it differs: read them by aria-rowindex.
+const gridRows = (c: HTMLElement) =>
+  [...c.querySelectorAll<HTMLElement>(".bdg-body > [role=row]:not([hidden])")].sort((a, b) => Number(a.getAttribute("aria-rowindex")) - Number(b.getAttribute("aria-rowindex")));
 const start = () => click(byRole("button", /^(Start|Restart)$/));
 
 describe("MessageViewer (spec §5.6)", () => {

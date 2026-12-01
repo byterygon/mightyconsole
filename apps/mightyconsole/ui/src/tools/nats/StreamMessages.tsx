@@ -178,7 +178,7 @@ export function StreamMessages({ stream, lastSequence, connId, client, note, onL
         </Field>
         <CodecMenu label="Value codec" value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} schemas={decoding?.choices ?? []} onManage={decoding?.onManage} />
         <span className="flex-1" />
-        <RunButton tail={tail} label="Browse" disabled={problem !== null} />
+        <RunButton tail={tail} label="Browse" fresh disabled={problem !== null} />
       </div>
       {problem ? (
         <p role="alert" className="px-inset-sm py-inset-xs text-caption-1 text-danger-fg">
