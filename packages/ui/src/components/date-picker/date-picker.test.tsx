@@ -5,7 +5,18 @@ import { Field, FieldError, FieldLabel } from "@/components/field/field";
 import { act, axeViolations, cleanup, render } from "../../../test/render.tsx";
 import { DatePicker } from "./date-picker";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+// A calendar opens on the current month, and these tests click days of November 2026: fix what
+// "today" is (only Date, so timers and animation frames still run). The range test failed from
+// 2026-12-01 on, when the popup began to show December and January (TSK-197).
+const inNovember = () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 10, 15, 12));
+};
 
 const nov = (day: number) => new Date(2026, 10, day);
 
@@ -106,6 +117,7 @@ describe("DatePicker", () => {
   });
 
   test("a range is typed as two dates, or picked with two clicks", async () => {
+    inNovember();
     const onValueChange = vi.fn();
     const { container } = render(<DatePicker mode="range" aria-label="Query history" onValueChange={onValueChange} />);
     expect(text(container).placeholder).toBe("yyyy-MM-dd – yyyy-MM-dd");
