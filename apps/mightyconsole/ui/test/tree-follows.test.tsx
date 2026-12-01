@@ -52,7 +52,7 @@ describe("nodeOfTab, the contract (DOC-21 §3.2.1)", () => {
 });
 
 const LAYOUT: Layout = { sidebarOpen: true, shellSizes: [25, 75], tool: "echo", navCollapsed: null, pinnedTools: [], closedCategories: [] };
-const empty = (): State => initialState({ tabs: [], activeTab: null, groups: [], lastActive: {}, layout: LAYOUT, settings: DEFAULT_SETTINGS }, "memory");
+const empty = (): State => initialState({ tabs: [], activeTab: null, layout: LAYOUT, settings: DEFAULT_SETTINGS }, "memory");
 
 describe("the store's reveal and expanded nodes", () => {
   test("a reveal selects the tool and opens the profile and the node's ancestors, not the node", () => {
@@ -139,7 +139,6 @@ const dblclick = async (el: Element | null) => {
   await settle(2);
 };
 const tabTitled = (title: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="tablist"][aria-label="Tabs"] [role="tab"]')).find((t) => t.textContent?.includes(title)) ?? null;
-const chip = (label: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="tablist"][aria-label="Tabs"] [role="tab"]')).find((t) => t.querySelector(".sr-only")?.textContent === label) ?? null;
 
 async function twoTools() {
   loaded = false;
@@ -159,8 +158,9 @@ async function twoTools() {
   await waitFor(() => treeItem("lab") !== null && navTool() === "Echo", "the Echo list");
   await dblclick(treeItem("lab"));
   await waitFor(() => treeItem("Ticks") !== null, "the Echo tree");
-  await dblclick(treeItem("Ticks"));
-  await waitFor(() => tabTitled("Ticks") !== null, "the Ticks tab");
+  // A plain click would be a step in the Walk tab (DOC-21 §3.2.1): Ctrl+Shift+click opens Ticks in a new tab.
+  await act(async () => void treeItem("Ticks")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, shiftKey: true })));
+  await waitFor(() => tabTitled("Ticks") !== null && tabTitled("First page") !== null, "the Ticks tab beside the Walk tab");
   return { fake, history, view };
 }
 
@@ -168,7 +168,7 @@ describe("the tree follows the focused tab (DOC-21 §3.2.1)", () => {
   test("a click on another tool's tab shows that tool's tree with the tab's node selected; focus stays on the tab", async () => {
     await twoTools();
     await waitFor(() => selectedRow() === "Ticks", "Ticks selected");
-    await click(chip("Walk"));
+    await click(tabTitled("First page"));
     await waitFor(() => navTool() === "Walk" && selectedRow() === "First page", "Walk's tree with First page selected");
     expect(document.activeElement?.getAttribute("role")).toBe("tab");
     expect(document.activeElement?.closest("[role=tree]")).toBeNull();
@@ -204,7 +204,7 @@ describe("the tree follows the focused tab (DOC-21 §3.2.1)", () => {
   test("a step inside the tab and Back move the tree with it", async () => {
     await twoTools();
     loaded = true;
-    await click(chip("Walk"));
+    await click(tabTitled("First page"));
     await waitFor(() => selectedRow() === "First page", "Walk's First page");
     await click(Array.from(document.querySelectorAll("[role=tabpanel]:not([hidden]) button")).find((b) => b.textContent === "Go to page 2") ?? null);
     await waitFor(() => selectedRow() === "Second page", "the step's node");

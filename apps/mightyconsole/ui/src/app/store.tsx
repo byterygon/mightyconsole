@@ -8,17 +8,18 @@ import type { AppInfo } from "@/gen/api";
 import type { RecordState } from "@/profiles/migrate";
 import type { ProfileRecord } from "@/profiles/record";
 import type { AppStorage } from "@/profiles/storage";
-import type { DescribedError, LiveState, TabPlace, TabRecord } from "@/tools/types";
+import type { DescribedError, LiveState, TabEntry, TabPlace, TabRecord } from "@/tools/types";
 import { type Appearance, DEFAULT_APPEARANCE, isPreset } from "./presets";
 import type { ServerStatus } from "./supervisor";
-import { goTab, migrateTab, placeHas, placeOf, pushPlace, replacePlace, stepTab } from "./tab-history";
+import { fillEntries, goTab, migrateTab, placeHas, placeOf, pushPlace, replacePlace, stepTab } from "./tab-history";
 
 export const SETTINGS_VERSION = 1;
 /**
  * The `tabs` workspace document: version 2 added each tab's history (DOC-21 §3.7), version 3 the
- * groups' order and each group's last focused tab (DOC-21 §3.2.1).
+ * groups' order and each group's last focused tab (TSK-111), version 4 one flat strip without
+ * groups or preview tabs, each step naming its tool and profile (DOC-21 §3.2.1, TSK-194).
  */
-export const TABS_VERSION = 3;
+export const TABS_VERSION = 4;
 /** Closed tabs kept with their history while the page lives, so a browser step back reopens one. */
 export const CLOSED_TABS_KEPT = 20;
 
@@ -86,12 +87,9 @@ export interface Reveal {
 }
 
 export interface Persisted {
+  /** In strip order. */
   tabs: TabRecord[];
   activeTab: string | null;
-  /** The tab groups' order: tool ids (DOC-21 §3.2.1). */
-  groups: string[];
-  /** Each group's last focused tab, by tool. */
-  lastActive: Record<string, string>;
   /** The expanded tree nodes per profile. */
   treeExpanded?: TreeExpanded;
   layout: Layout;
@@ -127,13 +125,9 @@ export interface State {
   recordStates: Record<string, RecordState>;
   storageKind: "indexeddb" | "memory";
   conns: Record<string, ConnState>;
-  /** In group order: each tool's tabs together, the groups as `groups` says. */
+  /** In strip order (DOC-21 §3.2.1): one flat strip, any tab moved anywhere. */
   tabs: TabRecord[];
   activeTab: string | null;
-  /** The tab groups' order, one per tool with tabs (DOC-21 §3.2.1). */
-  groups: string[];
-  /** Each group's last focused tab, by tool: a folded group opens on it. */
-  lastActive: Record<string, string>;
   /** The last closed tabs, newest first (memory only). */
   closedTabs: TabRecord[];
   /** Live state per tab, from the tab components. */
@@ -173,14 +167,16 @@ export type Action =
   | { type: "conn"; profileId: string; conn: ConnState }
   | { type: "connsReset"; status: ConnState["status"]; message?: string }
   /**
-   * Opens a resource, or focuses its tab. With `preview`, a new tab goes into the tool's preview
-   * tab, replacing it in place; without, the tab is (or becomes) a normal one (DOC-21 §3.2.1).
+   * Opens a tab right of the focused one (DOC-21 §3.2.1, Open question 68 (q)). By default a tab
+   * already showing the place is focused instead (a URL that arrives, §3.7); `merge: false` always
+   * adds one (Open in new tab, Mod+click: never merged, (f)), and `background` leaves the focus.
    */
-  | { type: "openTab"; tab: TabRecord; preview?: boolean }
-  /** A preview tab kept: a normal tab from now on. */
-  | { type: "keepTab"; id: string }
-  /** A step of the tab: pushed onto its history, or replacing its current step. */
-  | { type: "navigateTab"; id: string; place: TabPlace; replace?: boolean }
+  | { type: "openTab"; tab: TabRecord; merge?: boolean; background?: boolean }
+  /**
+   * A step of the tab: pushed onto its history, or replacing its current step. The place may name
+   * another tool and profile: a tab steps across them as a browser tab across sites (68 (e)).
+   */
+  | { type: "navigateTab"; id: string; place: TabEntry; replace?: boolean }
   /** Back (`-1`) or forward (`1`) in the tab's history. */
   | { type: "tabGo"; id: string; delta: number }
   /** The tab at a step of its history, activated. */
@@ -189,12 +185,8 @@ export type Action =
   | { type: "reopenTab"; id: string; step: number }
   | { type: "closeTab"; id: string }
   | { type: "activateTab"; id: string }
-  /** A tab moved inside its group, to `index` among the group's tabs. */
+  /** A tab moved to `index` in the strip. */
   | { type: "moveTab"; id: string; index: number }
-  /** A group moved to `index` among the groups. */
-  | { type: "moveGroup"; tool: string; index: number }
-  /** A group opened on its last focused tab. */
-  | { type: "openGroup"; tool: string }
   | { type: "live"; id: string; live: LiveState | null }
   | { type: "layout"; layout: Partial<Layout> }
   | { type: "settings"; settings: Partial<Settings> }
@@ -222,7 +214,7 @@ export function initialState(persisted: Persisted, storageKind: "indexeddb" | "m
     recordStates: {},
     storageKind,
     conns: {},
-    ...arrange(persisted.tabs, persisted.groups, persisted.lastActive, persisted.activeTab),
+    tabs: persisted.tabs.map(fillEntries),
     activeTab: persisted.activeTab,
     closedTabs: [],
     live: {},
@@ -241,54 +233,29 @@ export function initialState(persisted: Persisted, storageKind: "indexeddb" | "m
   };
 }
 
-/**
- * Puts each tool's tabs together in the groups' order (a tool not in `groups` goes last, a group
- * without tabs goes away) and keeps each group's last focused tab pointing at one of its tabs.
- */
-export function arrange(tabs: readonly TabRecord[], groups: readonly string[], lastActive: Readonly<Record<string, string>>, activeTab: string | null): { tabs: TabRecord[]; groups: string[]; lastActive: Record<string, string> } {
-  const order = groups.filter((g, i) => groups.indexOf(g) === i && tabs.some((t) => t.tool === g));
-  for (const t of tabs) if (!order.includes(t.tool)) order.push(t.tool);
-  const arranged = order.flatMap((g) => tabs.filter((t) => t.tool === g));
-  const last: Record<string, string> = {};
-  for (const g of order) {
-    const mine = arranged.filter((t) => t.tool === g);
-    const kept = lastActive[g];
-    last[g] = kept && mine.some((t) => t.id === kept) ? kept : mine[0]!.id;
-  }
-  const active = activeTab ? arranged.find((t) => t.id === activeTab) : undefined;
-  if (active) last[active.tool] = active.id;
-  return { tabs: arranged, groups: order, lastActive: last };
-}
-
-/** The tool whose group is open: the focused tab's. */
-export function openGroupOf(state: Pick<State, "tabs" | "activeTab">): string | null {
-  return state.tabs.find((t) => t.id === state.activeTab)?.tool ?? null;
-}
-
-/**
- * The tab to focus when the focused tab closes (DOC-21 §3.2.1): its right neighbour in its group,
- * else its left one, else the last focused tab of the next group, then of the groups before.
- */
+/** The tab to focus when the focused tab closes (DOC-21 §3.2.1): its right neighbour, else its left. */
 function nextAfterClose(state: State, closing: TabRecord): string | null {
-  const mine = state.tabs.filter((t) => t.tool === closing.tool);
-  const i = mine.indexOf(closing);
-  const neighbour = mine[i + 1] ?? mine[i - 1];
-  if (neighbour) return neighbour.id;
-  const at = state.groups.indexOf(closing.tool);
-  for (const g of [...state.groups.slice(at + 1), ...state.groups.slice(0, Math.max(0, at)).reverse()]) {
-    const id = state.lastActive[g];
-    if (id && state.tabs.some((t) => t.id === id)) return id;
-    const first = state.tabs.find((t) => t.tool === g);
-    if (first) return first.id;
-  }
-  return null;
+  const i = state.tabs.indexOf(closing);
+  return (state.tabs[i + 1] ?? state.tabs[i - 1])?.id ?? null;
 }
+
+/** What a tab shows: when a step changes it, the screen is another one and its live state goes. */
+const siteOf = (t: TabRecord) => `${t.tool}\n${t.profileId}\n${t.kind}`;
 
 export function reducer(state: State, action: Action): State {
   const next = reduce(state, action);
-  if (next === state) return next;
-  if (next.tabs === state.tabs && next.groups === state.groups && next.activeTab === state.activeTab) return next;
-  return { ...next, ...arrange(next.tabs, next.groups, next.lastActive, next.activeTab) };
+  if (next === state || next.tabs === state.tabs) return next;
+  // A tab that stepped to another tool, profile or kind of place has a new screen: the old one's
+  // live state does not hold for it (its screen reports its own).
+  let live = next.live;
+  for (const t of next.tabs) {
+    const before = state.tabs.find((b) => b.id === t.id);
+    if (before && before !== t && siteOf(before) !== siteOf(t) && live[t.id] !== undefined) {
+      const { [t.id]: _, ...rest } = live;
+      live = rest;
+    }
+  }
+  return live === next.live ? next : { ...next, live };
 }
 
 function reduce(state: State, action: Action): State {
@@ -296,11 +263,18 @@ function reduce(state: State, action: Action): State {
     case "remapProfile": {
       const { from, to } = action;
       const ids = new Map<string, string>();
+      // Every step on the moved profile follows it, in open and closed tabs alike.
+      const remap = (t: TabRecord): TabRecord => {
+        if (t.profileId !== from && t.history.entries.every((e) => e.profileId !== from)) return t;
+        const entries = t.history.entries.map((e) => (e.profileId === from ? { ...e, profileId: to } : e));
+        return { ...t, profileId: t.profileId === from ? to : t.profileId, history: { entries, index: t.history.index } };
+      };
       const tabs = state.tabs.map((t) => {
-        if (t.profileId !== from) return t;
+        const moved = remap(t);
+        if (t.profileId !== from) return moved;
         const id = tabIdOf(t.tool, to, t.kind, t.params);
         ids.set(t.id, id);
-        return { ...t, profileId: to, id };
+        return { ...moved, id };
       });
       const id = (x: string) => ids.get(x) ?? x;
       const { [from]: expanded, ...treeExpanded } = state.treeExpanded;
@@ -308,8 +282,7 @@ function reduce(state: State, action: Action): State {
         ...state,
         tabs,
         activeTab: state.activeTab === null ? null : id(state.activeTab),
-        lastActive: Object.fromEntries(Object.entries(state.lastActive).map(([tool, t]) => [tool, id(t)])),
-        closedTabs: state.closedTabs.filter((t) => t.profileId !== from),
+        closedTabs: state.closedTabs.filter((t) => t.profileId !== from).map(remap),
         treeExpanded: expanded ? { ...treeExpanded, [to]: expanded } : treeExpanded,
       };
     }
@@ -330,30 +303,26 @@ function reduce(state: State, action: Action): State {
       return { ...state, conns };
     }
     case "openTab": {
-      // Opening a resource focuses the tab already showing it (spec §3.2): its current place has
-      // every param asked for. A tab's id no longer follows its place, so a new id must be free.
-      const { tab } = action;
-      const existing = state.tabs.find((t) => t.tool === tab.tool && t.profileId === tab.profileId && placeHas(placeOf(t), tab));
-      if (existing) {
-        const kept = existing.preview && !action.preview ? mapTab(state, existing.id, keep) : state;
-        return { ...kept, activeTab: existing.id, missingLink: null };
+      // By default a tab whose current place shows every param asked for is focused (§3.7: a URL
+      // that arrives). A tab's id no longer follows its place, so a new id must be free.
+      const tab = fillEntries(action.tab);
+      if (action.merge !== false) {
+        const existing = state.tabs.find((t) => t.tool === tab.tool && t.profileId === tab.profileId && placeHas(placeOf(t), tab));
+        if (existing) return { ...state, activeTab: existing.id, missingLink: null };
       }
-      // The tool's preview tab is replaced in place (a new id, so its screen starts afresh).
-      const replaced = action.preview ? state.tabs.find((t) => t.tool === tab.tool && t.preview) : undefined;
-      const taken = new Set(state.tabs.filter((t) => t !== replaced).map((t) => t.id));
+      const taken = new Set(state.tabs.map((t) => t.id));
       let id = tab.id;
       for (let n = 2; taken.has(id); n++) id = `${tab.id}#${n}`;
-      const fresh: TabRecord = { ...tab, id, preview: action.preview === true };
-      if (!action.preview) delete fresh.preview;
-      const tabs = replaced ? state.tabs.map((t) => (t === replaced ? fresh : t)) : [...state.tabs, fresh];
-      const live = replaced ? Object.fromEntries(Object.entries(state.live).filter(([key]) => key !== replaced.id)) : state.live;
-      return { ...state, tabs, live, activeTab: id, closedTabs: state.closedTabs.filter((t) => t.id !== id), missingLink: null };
+      const fresh: TabRecord = { ...tab, id };
+      // Right of the focused tab (Open question 68 (q)); at the end when none is.
+      const at = state.tabs.findIndex((t) => t.id === state.activeTab);
+      const tabs = at < 0 ? [...state.tabs, fresh] : [...state.tabs.slice(0, at + 1), fresh, ...state.tabs.slice(at + 1)];
+      const closedTabs = state.closedTabs.filter((t) => t.id !== id);
+      if (action.background && state.activeTab !== null) return { ...state, tabs, closedTabs };
+      return { ...state, tabs, activeTab: id, closedTabs, missingLink: null };
     }
-    case "keepTab":
-      return mapTab(state, action.id, keep);
     case "navigateTab":
-      // A step taken inside a preview tab keeps it: its Back history is not lost to the next click (Open question 64 (e)).
-      return mapTab(state, action.id, (t) => (action.replace ? replacePlace(t, action.place) : keep(pushPlace(t, action.place))));
+      return mapTab(state, action.id, (t) => (action.replace ? replacePlace(t, action.place) : pushPlace(t, action.place)));
     case "tabGo":
       return mapTab(state, action.id, (t) => goTab(t, action.delta));
     case "tabStep": {
@@ -379,26 +348,14 @@ function reduce(state: State, action: Action): State {
     case "moveTab": {
       const tab = state.tabs.find((t) => t.id === action.id);
       if (!tab) return state;
-      const mine = state.tabs.filter((t) => t.tool === tab.tool && t.id !== tab.id);
-      mine.splice(Math.max(0, Math.min(action.index, mine.length)), 0, tab);
-      const tabs = state.tabs.filter((t) => t.tool !== tab.tool);
-      return { ...state, tabs: [...tabs, ...mine] };
+      const others = state.tabs.filter((t) => t !== tab);
+      const index = Math.max(0, Math.min(action.index, others.length));
+      if (state.tabs[index] === tab) return state;
+      others.splice(index, 0, tab);
+      return { ...state, tabs: others };
     }
-    case "moveGroup": {
-      if (!state.groups.includes(action.tool)) return state;
-      const groups = state.groups.filter((g) => g !== action.tool);
-      groups.splice(Math.max(0, Math.min(action.index, groups.length)), 0, action.tool);
-      return groups.every((g, i) => g === state.groups[i]) ? state : { ...state, groups };
-    }
-    case "openGroup": {
-      const id = state.lastActive[action.tool] ?? state.tabs.find((t) => t.tool === action.tool)?.id;
-      return id && state.tabs.some((t) => t.id === id) ? { ...state, activeTab: id, missingLink: null } : state;
-    }
-    case "live": {
-      const next = { ...state, live: { ...state.live, [action.id]: action.live } };
-      // A running (or paused) stream is state to lose: its preview tab is kept (DOC-21 §3.2.1).
-      return action.live?.status === "live" || action.live?.status === "paused" ? mapTab(next, action.id, keep) : next;
-    }
+    case "live":
+      return { ...state, live: { ...state.live, [action.id]: action.live } };
     case "layout":
       return { ...state, layout: { ...state.layout, ...action.layout } };
     case "settings":
@@ -439,13 +396,6 @@ function reduce(state: State, action: Action): State {
     case "missingLink":
       return { ...state, missingLink: action.link };
   }
-}
-
-/** The tab without its preview mark. */
-function keep(tab: TabRecord): TabRecord {
-  if (!tab.preview) return tab;
-  const { preview: _, ...rest } = tab;
-  return rest;
 }
 
 function mapTab(state: State, id: string, change: (tab: TabRecord) => TabRecord): State {
@@ -497,10 +447,17 @@ function detailPanes(value: unknown): Record<string, DetailPane> {
   return out;
 }
 
+/** A version 3 strip in the order it showed: the groups in their order (a tool not named last), each tool's tabs in theirs. */
+export function inGroupOrder(tabs: readonly TabRecord[], groups: readonly string[]): TabRecord[] {
+  const order = groups.filter((g, i) => groups.indexOf(g) === i);
+  for (const t of tabs) if (!order.includes(t.tool)) order.push(t.tool);
+  return order.flatMap((g) => tabs.filter((t) => t.tool === g));
+}
+
 /** Reads the persisted tabs, layout and settings; anything missing or malformed takes its default. */
 export async function loadPersisted(storage: AppStorage, tools: readonly string[]): Promise<Persisted> {
   const [tabsDoc, layoutDoc, treeDoc, settingsDoc] = await Promise.all([
-    storage.getWorkspace<{ version?: unknown; tabs?: unknown; activeTab?: unknown; groups?: unknown; lastActive?: unknown }>("tabs").catch(() => undefined),
+    storage.getWorkspace<{ version?: unknown; tabs?: unknown; activeTab?: unknown; groups?: unknown }>("tabs").catch(() => undefined),
     storage.getWorkspace<Partial<Layout>>("layout").catch(() => undefined),
     storage.getWorkspace<{ version?: unknown; profiles?: unknown }>("tree").catch(() => undefined),
     storage.getSettings<{ version?: unknown; settings?: Partial<Settings> }>().catch(() => undefined),
@@ -511,27 +468,19 @@ export async function loadPersisted(storage: AppStorage, tools: readonly string[
         return typeof r?.id === "string" && typeof r.tool === "string" && tools.includes(r.tool) && typeof r.profileId === "string" && typeof r.kind === "string" && typeof r.title === "string" && typeof r.params === "object" && r.params !== null;
       })
         // Version 1 tabs (TSK-79) have no history: each gets its one step (DOC-21 §3.7).
-        .map((t) => {
-          const tab = migrateTab({ ...t, pinned: t.pinned === true });
-          // A preview survives a reload (Open question 64 (h)); anything but true is a normal tab.
-          if (tab.preview !== true) delete tab.preview;
-          return tab;
-        })
+        // Version 3's preview mark goes; every step names its tool and profile (TSK-194).
+        .map((t) => migrateTab({ ...t, pinned: t.pinned === true }))
     : [];
-  // Version 2 has no groups: they come in the order of each tool's first tab, the tabs keeping
-  // their order inside a group (DOC-21 §3.2.1). Nothing is dropped.
-  const saved = tabsDoc?.lastActive;
-  const lastActive = typeof saved === "object" && saved !== null ? Object.fromEntries(Object.entries(saved).filter((e): e is [string, string] => typeof e[1] === "string")) : {};
-  const requested = typeof tabsDoc?.activeTab === "string" && tabs.some((t) => t.id === tabsDoc.activeTab) ? tabsDoc.activeTab : null;
-  const grouped = arrange(tabs, strings(tabsDoc?.groups).filter((g) => tools.includes(g)), lastActive, requested);
-  const activeTab = requested ?? grouped.tabs[0]?.id ?? null;
+  // Version 3 kept groups; its strip read the groups in their order, each tool's tabs in theirs.
+  // Version 4 is that strip flattened (Open question 68 (r)): no tab is lost.
+  const flat = tabsDoc?.version === 3 ? inGroupOrder(tabs, strings(tabsDoc.groups)) : tabs;
+  const requested = typeof tabsDoc?.activeTab === "string" && flat.some((t) => t.id === tabsDoc.activeTab) ? tabsDoc.activeTab : null;
+  const activeTab = requested ?? flat[0]?.id ?? null;
   const s = settingsDoc?.settings ?? {};
   const sizes = layoutDoc?.shellSizes;
   return {
-    tabs: grouped.tabs,
+    tabs: flat,
     activeTab,
-    groups: grouped.groups,
-    lastActive: grouped.lastActive,
     treeExpanded: Object.fromEntries(Object.entries(typeof treeDoc?.profiles === "object" && treeDoc.profiles !== null ? (treeDoc.profiles as Record<string, unknown>) : {}).map(([id, list]) => [id, strings(list)])),
     layout: {
       sidebarOpen: layoutDoc?.sidebarOpen !== false,
@@ -588,12 +537,12 @@ export function StoreProvider({ persisted, storage, children, saveDelayMs = 200 
       return;
     }
     const timer = setTimeout(() => {
-      void storage.putWorkspace("tabs", { version: TABS_VERSION, tabs: state.tabs, activeTab: state.activeTab, groups: state.groups, lastActive: state.lastActive }).catch(() => {});
+      void storage.putWorkspace("tabs", { version: TABS_VERSION, tabs: state.tabs, activeTab: state.activeTab }).catch(() => {});
       void storage.putWorkspace("layout", state.layout).catch(() => {});
       void storage.putWorkspace("tree", { version: 1, profiles: state.treeExpanded }).catch(() => {});
       void storage.putSettings({ version: SETTINGS_VERSION, settings: state.settings }).catch(() => {});
     }, saveDelayMs);
     return () => clearTimeout(timer);
-  }, [state.tabs, state.activeTab, state.groups, state.lastActive, state.treeExpanded, state.layout, state.settings, storage, saveDelayMs]);
+  }, [state.tabs, state.activeTab, state.treeExpanded, state.layout, state.settings, storage, saveDelayMs]);
   return <StoreContext.Provider value={{ state, dispatch }}>{children}</StoreContext.Provider>;
 }

@@ -39,9 +39,9 @@ async function labTree({ until, run, shot }: Pick<BrowserContext, "until" | "run
 
 /** A field of the Publish form by its label (other tabs, such as Subscribe's filter bar, have a
  * "Subject" field too). */
-const pubField = (label: string) => `(() => { const l = [...document.querySelectorAll("[data-slot=composer] label")].find((x) => (x.textContent || "").trim() === ${JSON.stringify(label)}); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
+const pubField = (label: string) => `(() => { const l = [...document.querySelectorAll("[role=tabpanel]:not([hidden]) [data-slot=composer] label")].find((x) => (x.textContent || "").trim() === ${JSON.stringify(label)}); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
 /** The Publish form's Send button. */
-const send = `document.querySelector("[data-slot=composer] button[type=submit]")`;
+const send = `document.querySelector("[role=tabpanel]:not([hidden]) [data-slot=composer] button[type=submit]")`;
 
 /** A tab of the tab strip by its title. */
 const tab = (title: string) => `[...document.querySelectorAll("[role=tab]")].find((t) => (t.textContent || "").includes(${JSON.stringify(title)}))`;
@@ -147,7 +147,8 @@ export default {
           await until(`__mc.button("Remove lab.walk.>")`, "the subject tag");
           await run(`__mc.click(__mc.button("Start"))`);
           await until(`__mc.has("Live")`, "the live tail");
-          await run(`__mc.dblclick(__mc.item("Publish"))`);
+          // Its own tab, as the walk comes back to the one before (a click would be a step in it, DOC-21 §3.2.1).
+          await run(`__mc.open("Publish")`);
           await until(pubField("Subject"), "the Publish tab");
           await run(`__mc.type(${pubField("Subject")}, "lab.walk.one")`);
           await run(`__mc.type(${pubField("Reply subject")}, "lab.walk.reply")`);
@@ -215,7 +216,8 @@ export default {
           await run(`__mc.click(${vbutton("Update stream")})`);
           await until(`__mc.has(${JSON.stringify(`Updated stream ${name}`)})`, "the updated stream");
           // Three messages through Publish, then purge all but the newest, then the rest.
-          await run(`__mc.dblclick(__mc.item("Publish"))`);
+          // Its own tab, as the walk comes back to the one before (a click would be a step in it, DOC-21 §3.2.1).
+          await run(`__mc.open("Publish")`);
           await until(pubField("Subject"), "the Publish tab");
           await run(`__mc.click([...document.querySelectorAll('[aria-label="Mode"] button')].find((b) => (b.textContent || "").trim() === "Publish"))`);
           for (const n of [1, 2, 3]) {
@@ -262,7 +264,7 @@ export default {
           await run(`__mc.dblclick(__mc.item("ORDERS"))`);
           await until(`__mc.has("1,051")`, "the stream's info");
           await shot("stream info");
-          await run(`__mc.click([...document.querySelectorAll('[aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Messages")))`);
+          await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Messages")))`);
           await until(vbutton("Browse"), "the Messages view");
           await run(`__mc.click(${vbutton("Browse")})`);
           await until(`__mc.has("1,000 messages shown") || __mc.has("1000 messages shown")`, "the last 1,000");
@@ -417,7 +419,7 @@ export default {
           await until(`__mc.item("ORDERS")`, "ORDERS in the tree");
           await run(`__mc.dblclick(__mc.item("ORDERS"))`);
           await until(`__mc.has("1,051")`, "the stream");
-          await run(`__mc.click([...document.querySelectorAll('[aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Consumers")))`);
+          await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Consumers")))`);
           await until(vbutton("billing"), "the consumers table");
           await shot("consumers of ORDERS");
           await run(`__mc.click(${vbutton("billing")})`);
@@ -426,7 +428,7 @@ export default {
           // The consumer opened in the same tab (TSK-105): Back returns to the stream.
           await run(`__mc.click([...document.querySelectorAll("[role=tabpanel]:not([hidden]) [role=toolbar][aria-label=Location] button")].find((b) => b.getAttribute("aria-label") === "Back"))`);
           await until(`__mc.has("1,051")`, "back to the stream");
-          await run(`__mc.click([...document.querySelectorAll('[aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Consumers")))`);
+          await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Consumers")))`);
           await until(vbutton("New consumer…"), "the stream's consumers again");
           await run(`__mc.click(${vbutton("New consumer…")})`);
           await until(vfield("Name*"), "the consumer form");
@@ -475,7 +477,7 @@ export default {
           await run(`__mc.click(${keysView})`);
           await until(vbutton("feature.checkout") + ` && __mc.has("revision")`, "the keys and the entry");
           await shot("config keys and an entry");
-          await run(`__mc.click([...document.querySelectorAll('[aria-label="Key views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("History")))`);
+          await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Key views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("History")))`);
           await until(`document.querySelector("[data-slot=diff]")`, "feature.checkout's revisions compared");
           await shot("a key's revisions compared");
           await run(`__mc.click([...document.querySelectorAll("[role=switch]")].find((s) => s.getClientRects().length > 0 && (s.closest("label")?.textContent || "").includes("Show deleted")))`);
@@ -504,14 +506,14 @@ export default {
           }
           await until(vbutton("feature.walk"), "the key");
           await run(`__mc.click(${vbutton("feature.walk")})`);
-          await run(`__mc.click([...document.querySelectorAll('[aria-label="Key views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("History") && t.getClientRects().length > 0))`);
+          await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Key views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("History") && t.getClientRects().length > 0))`);
           await until(`[...document.querySelectorAll("[data-slot=diff]")].some((d) => d.getClientRects().length > 0)`, "the comparison");
           await run(`__mc.click([...document.querySelectorAll("button")].find((b) => /^Put revision \\d+ back…$/.test((b.textContent || "").trim()) && b.getClientRects().length > 0))`);
           await until(`document.querySelector("[role=alertdialog]")`, "the confirmation");
           await shot("put a revision back with the latest expected");
           await run(`__mc.click([...document.querySelectorAll("button")].find((b) => /^Put revision \\d+ back$/.test((b.textContent || "").trim()) && b.getClientRects().length > 0))`);
           await until(`__mc.has("back as revision")`, "the revision put back");
-          await run(`__mc.click([...document.querySelectorAll('[aria-label="Bucket views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Watch") && t.getClientRects().length > 0))`);
+          await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Bucket views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Watch") && t.getClientRects().length > 0))`);
           const historySwitch = `[...document.querySelectorAll('[aria-label="Watch"] [role=switch]')].find((s) => s.getClientRects().length > 0)`;
           await run(press(historySwitch));
           await until(`(${historySwitch})?.getAttribute("aria-checked") === "true" || (${historySwitch})?.hasAttribute("data-checked")`, "History first on");
@@ -692,9 +694,10 @@ export default {
           await run(`__mc.click(${vbutton("Save mapping")})`);
           await until(`__mc.has("Saved the mapping for orders.proto.>")`, "the saved mapping");
           // The mapping decodes ORDERS' Protobuf messages: the Codec column says so.
-          await run(`__mc.dblclick(__mc.item("ORDERS"))`);
+          // Its own tab, as the walk comes back to the one before (a click would be a step in it, DOC-21 §3.2.1).
+          await run(`__mc.open("ORDERS")`);
           await until(`__mc.has("1,051")`, "the stream's info");
-          await run(`__mc.click([...document.querySelectorAll('[aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Messages")))`);
+          await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Messages")))`);
           await until(vfield("Subject filter"), "the Messages view");
           await run(`__mc.type(${vfield("Subject filter")}, "orders.proto.>")`);
           await run(`__mc.click(${vbutton("Browse")})`);

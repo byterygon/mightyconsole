@@ -161,17 +161,18 @@ export default {
       ],
     },
     {
-      id: "tab-groups",
-      text: "TSK-111 (DOC-21 §3.2.1): tabs grouped by tool, the focused tab's group open and the others folded to chips that open on their last focused tab, groups and their order kept after a reload (the tabs document version 3); a single click in the tree opens one preview tab per tool that the next click replaces, kept by a double click, Ctrl or Cmd + click, Keep open or state to lose; the tree follows the focused tab (its tool, its ancestors open, its node selected, focus left where it was), a tool picked by hand holding until the next tab focus.",
+      id: "browser-tabs",
+      text: "TSK-194 batch 1 (DOC-21 §3.2.1, Open question 68): one flat tab strip, no groups and no preview tabs, each tab with its tool's mark; a click in the tree is a step in the tab one is in, whatever it showed, and Back returns; Ctrl or Cmd + click opens a new tab right of the focused one, never merged; a tab holding a draft asks before a step leaves it; the tabs document version 4 reads versions 1 to 3 without losing a tab; the tree follows the focused tab (its tool, its ancestors open, its node selected, focus left where it was), a tool picked by hand holding until the next tab focus.",
       checks: [
-        vitest("test/tab-groups.test.tsx"),
-        vitest("test/preview-tabs.test.tsx"),
+        vitest("test/browser-tabs.test.tsx"),
         vitest("test/tree-follows.test.tsx"),
         command("Tabs (keepVisible, TabsLabel) and Tree (selection details, scrollTo) in packages/ui", ["pnpm", "--filter", "@byterygon/ui", "exec", "vitest", "run", "src/components/tabs", "src/components/tree"]),
-        browser("groups, a preview tab and the tree following the tab", async ({ page, origin, until, run, shot }) => {
+        browser("the flat strip, a tree click as a step, a new tab by Ctrl+click, and the tree following the tab", async ({ page, origin, until, run, shot }) => {
           const selected = (title: string) => `[...document.querySelectorAll("[role=tab][aria-selected=true]")].some((t) => t.textContent.includes(${JSON.stringify(title)}))`;
           const rowSelected = (label: string) => `[...document.querySelectorAll("[role=treeitem][aria-selected=true]")].some((r) => r.textContent.includes(${JSON.stringify(label)}))`;
           const navOn = (tool: string) => `document.querySelector("[data-nav-item][aria-current=page]")?.dataset.tool === ${JSON.stringify(tool)}`;
+          const items = `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [data-slot=tabs-item]")]`;
+          const tabTitled = (title: string) => `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].find((t) => t.textContent.includes(${JSON.stringify(title)}))`;
           await page.navigate(`${origin}/`);
           await until(`__mc.button("Echo")`, "the tool navigation");
           await run(`__mc.click(__mc.button("Echo"))`);
@@ -185,17 +186,26 @@ export default {
           }
           await run(`__mc.dblclick(__mc.item("acceptance"))`);
           await until(`__mc.item("Ping")`, "the Echo tree");
-          // A single click: the preview tab, in italics, with its note.
+          // A click: Ping in the tab one is in (a new one when none is focused).
           await run(`__mc.click(__mc.item("Ping"))`);
-          await until(`${selected("Ping")} && document.querySelector("[role=tab][data-preview]") && __mc.has("Preview tab.")`, "the preview tab");
-          await shot("a preview tab");
+          await until(`${selected("Ping")} && location.pathname.endsWith("/ping")`, "Ping");
+          const count = await run<number>(`${items}.length`);
+          // The next click is a step in the same tab: no preview, the strip keeps its count.
           await run(`__mc.click(__mc.item("Composer"))`);
-          await until(`${selected("Composer")} && document.querySelectorAll("[role=tab][data-preview]").length === 1 && ![...document.querySelectorAll("[role=tab]")].some((t) => t.textContent.includes("Ping"))`, "the preview replaced");
-          await run(`__mc.dblclick(__mc.item("Composer"))`);
-          await until(`${selected("Composer")} && !document.querySelector("[role=tab][data-preview]")`, "the preview kept by a double click");
-          // The next step loads another page: wait for the tabs to reach the workspace first. They are
-          // saved 200 ms after they settle, and the reveal and the tree's expansions keep them changing
-          // for a moment (as browser-check's savedTab does for its reload).
+          await until(`${selected("Composer")} && ${items}.length === ${String(count)} && !document.querySelector("[data-preview]")`, "Composer as a step in the same tab");
+          // Ctrl+click: a new tab right of the focused one, behind it, never merged.
+          await run(`__mc.item("Ping").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }))`);
+          await until(`${items}.length === ${String(count + 1)} && ${selected("Composer")}`, "Ping in a new tab behind Composer");
+          const flat = await run<boolean>(`${items}.every((i) => !String(i.dataset.value).startsWith("group:") && i.querySelector("[role=tab] svg"))`);
+          if (!flat) throw new Error("a group item in the strip, or a tab without its tool's mark");
+          await shot("the flat strip, Composer focused, Ping behind it");
+          // Back in the Composer tab returns to Ping, its first step.
+          await run(`__mc.click(document.querySelector("[role=tabpanel]:not([hidden]) button[aria-label=Back]"))`);
+          await until(`${selected("Ping")} && location.pathname.endsWith("/ping")`, "Back in the tab to Ping");
+          await run(`__mc.click(document.querySelector("[role=tabpanel]:not([hidden]) button[aria-label=Forward]"))`);
+          await until(`${selected("Composer")}`, "Forward to Composer");
+          // The next step loads another page: wait for the tabs to reach the workspace first, saved
+          // as version 4 (200 ms after they settle; the reveal and the tree keep them changing a moment).
           const kept = await run<boolean>(`new Promise((resolve) => {
             const start = Date.now();
             const read = () => {
@@ -206,8 +216,9 @@ export default {
                 const get = db.transaction("workspace").objectStore("workspace").get("tabs");
                 get.onsuccess = () => {
                   db.close();
-                  const tabs = get.result?.tabs ?? [];
-                  if (tabs.some((t) => t.kind === "echo.compose" && t.preview !== true) && !tabs.some((t) => t.preview === true)) resolve(true);
+                  const doc = get.result ?? {};
+                  const tabs = doc.tabs ?? [];
+                  if (doc.version === 4 && doc.groups === undefined && tabs.some((t) => t.kind === "echo.compose")) resolve(true);
                   else if (Date.now() - start > 15000) resolve(false);
                   else setTimeout(read, 200);
                 };
@@ -216,10 +227,10 @@ export default {
             };
             read();
           })`);
-          if (!kept) throw new Error("the kept Composer tab did not reach the workspace within 15 s");
-          // A second tool's tab through its URL: two groups, the tree on that tool. The profile is
-          // "lab" with the defaults, the one the LangGraph checklist adds and connects later in this
-          // browser: another name would leave it a list with neither "lab" nor the empty state.
+          if (!kept) throw new Error("the Composer tab did not reach the workspace as version 4 within 15 s");
+          // A second tool's tab through its URL: the tree on that tool. The profile is "lab" with the
+          // defaults, the one the LangGraph checklist adds and connects later in this browser:
+          // another name would leave it a list with neither "lab" nor the empty state.
           await page.navigate(`${origin}/langgraph/lab/threads`);
           await until(`__mc.has("This link needs a LangGraph profile named lab") || ${selected("Threads")}`, "the LangGraph link");
           if (await run<boolean>(`Boolean(__mc.button("Create profile lab"))`)) {
@@ -228,9 +239,9 @@ export default {
             await run(`__mc.click(__mc.button("Save"))`);
           }
           await until(`${selected("Threads")} && ${navOn("langgraph")}`, "the LangGraph tab and its tool in the navigation");
-          await shot("two groups, the tree on LangGraph");
-          await run(`__mc.click([...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].find((t) => t.querySelector(".sr-only")?.textContent === "Echo"))`);
-          await until(`${navOn("echo")} && ${rowSelected("Composer")}`, "the Echo chip: Echo's tree with Composer selected");
+          await shot("a LangGraph tab, the tree on LangGraph");
+          await run(`__mc.click(${tabTitled("Composer")})`);
+          await until(`${navOn("echo")} && ${rowSelected("Composer")}`, "the Composer tab: Echo's tree with Composer selected");
           await shot("the tree back on Echo");
         }),
       ],

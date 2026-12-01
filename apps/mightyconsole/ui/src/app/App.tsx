@@ -22,13 +22,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { AppEvent, HostKeyDetails, HostKeyFingerprint } from "@/gen/api";
 import { cn } from "@/lib/cn";
 import { layerSurface } from "@/lib/control";
-import { Add, ArrowImport, Eye, Info, Options, Person, Pin, QuestionCircle, Search, Server, Settings as SettingsIcon, Window } from "@/lib/icons";
+import { Add, ArrowImport, Info, Options, Person, QuestionCircle, Search, Server, Settings as SettingsIcon, Window } from "@/lib/icons";
 import { loadProfiles, recordStatesOf } from "@/profiles/migrate";
 import { deleteProfile as deleteServerProfile, importRecord, listProfiles as listServerProfiles, saveProfile as saveServerProfile, updateRecord as updateServerRecord } from "@/profiles/server";
 import type { ProfileRecord } from "@/profiles/record";
 import { applyImport, exportFile, exportFileName, type ImportPlan, planImport, remapHop } from "@/profiles/transfer";
 import { TOOLS, toolById, toolCategory, toolIcon } from "@/tools/registry";
-import type { DescribedError, LiveState, ResourceNode, TabActionHandlers, TabPlace, TabProps, TabRecord, ToolModule } from "@/tools/types";
+import type { DescribedError, LiveState, ResourceNode, TabActionHandlers, TabEntry, TabPlace, TabProps, TabRecord, ToolModule } from "@/tools/types";
 import { AccessPage, AccessProvider, type AccessValue, DeniedTab, Gated, deniedItem, refusalToast } from "./access-ui";
 import { type Refusal, headline, holdsAnywhere, refusalBefore, toolOpen, toolPerm } from "./access";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -65,12 +65,12 @@ import { type NavCrumb, NavRow, type NavRowProps, type SiblingMenu, wantsNewTab 
 import { type EntryState, type RouteCrumb, type RouterConfig, createAppRouter, crumbsOf, placeHref, segment, targetOf, targetOfHref, withParams } from "./router";
 import { DisconnectedState, ErrorState, useLiveText } from "./states";
 import { connStatusText } from "./conn-status";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { PRODUCT } from "./auth-shell";
 import { type ConnState, type MissingLink, type State, tabIdOf, useStore } from "./store";
 import { Supervisor } from "./supervisor";
 import { canGo, initialHistory } from "./tab-history";
-import { TabStrip, groupOfValue } from "./tab-strip";
+import { TabStrip } from "./tab-strip";
 
 /** A resize handle in the gap between two layers (TSK-64). */
 const gapHandle =
@@ -157,11 +157,16 @@ function useRouteSync(options: {
 
   const entryOf = (s: State, tabId: string | null, step?: number): Entry => {
     const tab = s.tabs.find((t) => t.id === tabId) ?? s.closedTabs.find((t) => t.id === tabId);
-    const tool = toolById(tools, tab?.tool ?? s.layout.tool) ?? tools[0]!;
-    if (!tab) return { href: `/${tool.id}`, tab: null, step: null };
+    if (!tab) {
+      const tool = toolById(tools, s.layout.tool) ?? tools[0]!;
+      return { href: `/${tool.id}`, tab: null, step: null };
+    }
     const at = step ?? tab.history.index;
     const place = tab.history.entries[at] ?? tab;
-    return { href: placeHref(tool, s.profiles?.find((p) => p.id === tab.profileId), place), tab: tab.id, step: at };
+    // The step's own tool and profile: a tab may have crossed them (DOC-21 §3.2.1).
+    const tool = toolById(tools, place.tool ?? tab.tool) ?? toolById(tools, s.layout.tool) ?? tools[0]!;
+    const profileId = place.profileId ?? tab.profileId;
+    return { href: placeHref(tool, s.profiles?.find((p) => p.id === profileId), place), tab: tab.id, step: at };
   };
 
   const write = (entry: Entry, push: boolean) => {
@@ -539,22 +544,42 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   const autoConnected = useRef(new Set<string>());
   useEffect(() => {
     if (!activeTab || state.server !== "online" || state.profiles === null) return;
-    const key = `${activeTab.id}`;
+    // Per tab and profile: a tab that stepped to another profile connects that one too (DOC-21 §3.2.1).
+    const key = `${activeTab.id}\n${activeTab.profileId}`;
     if (autoConnected.current.has(key)) return;
     autoConnected.current.add(key);
     if (connOf(activeTab.profileId).status === "disconnected") void connectProfile(activeTab.profileId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab?.id, state.server, state.profiles]);
+  }, [activeTab?.id, activeTab?.profileId, state.server, state.profiles]);
 
   // --- Tabs -------------------------------------------------------------------------------------
 
-  /** Opens (or focuses) a resource's tab; `preview` puts it in the tool's preview tab (DOC-21 §3.2.1). */
-  const openResource = (profileId: string, node: ResourceNode, options: { preview?: boolean } = {}) => {
+  /**
+   * A tab of a resource (spec §3.2): opened right of the focused tab, or the tab already showing it
+   * focused; `newTab` always adds one, never merged (DOC-21 §3.2.1, Open question 68 (f)), behind
+   * the focused tab or in front.
+   */
+  const openTabOf = (profileId: string, place: TabPlace, newTab?: "background" | "front") => {
+    const profile = profileById(profileId);
+    if (!profile) return;
+    const id = tabIdOf(profile.tool, profileId, place.kind, place.params);
+    const tab: TabRecord = { id, tool: profile.tool, profileId, ...place, pinned: false, history: initialHistory({ ...place, tool: profile.tool, profileId }) };
+    dispatch({ type: "openTab", tab, ...(newTab ? { merge: false, background: newTab === "background" } : {}) });
+  };
+
+  /**
+   * Opens a resource as a browser opens a page (DOC-21 §3.2.1, Open question 68 (e)): a step in the
+   * tab one is in, whatever tool or profile it showed, other tabs never looked at; a new tab only
+   * on purpose (`newTab`). With no tab to step in (none, or the missing-profile page), a new one.
+   */
+  const openResource = (profileId: string, node: ResourceNode, options: { newTab?: "background" | "front" } = {}) => {
     const profile = profileById(profileId);
     if (!profile || !node.open) return;
-    const id = tabIdOf(profile.tool, profileId, node.open.kind, node.open.params);
     const place: TabPlace = { kind: node.open.kind, params: node.open.params, title: node.open.title };
-    dispatch({ type: "openTab", tab: { id, tool: profile.tool, profileId, ...place, pinned: false, history: initialHistory(place) }, ...(options.preview ? { preview: true } : {}) });
+    const s = stateRef.current;
+    const active = s.missingLink ? undefined : s.tabs.find((t) => t.id === s.activeTab);
+    if (options.newTab || !active) return openTabOf(profileId, place, options.newTab);
+    navigateTab(active.id, { ...place, tool: profile.tool, profileId });
   };
 
   // --- Routing (DOC-21 §3.7) --------------------------------------------------------------------
@@ -565,7 +590,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   // scrolled to. Keyboard focus stays where it is. A tool picked by hand holds until the next one.
   const [revealAgain, setRevealAgain] = useState(0);
   const focusedTab = state.missingLink ? undefined : state.tabs.find((t) => t.id === state.activeTab);
-  const focusedPlace = focusedTab ? `${focusedTab.id}\n${focusedTab.kind}\n${JSON.stringify(focusedTab.params)}` : "";
+  const focusedPlace = focusedTab ? `${focusedTab.id}\n${focusedTab.tool}\n${focusedTab.profileId}\n${focusedTab.kind}\n${JSON.stringify(focusedTab.params)}` : "";
   const profilesLoaded = state.profiles !== null;
   // The focus a reveal answers, and the tool shown when it came: when only the profiles arrive
   // (after a reload) and a tool was picked by hand meanwhile, that pick holds until the next focus.
@@ -681,7 +706,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       const kind = tabTool.tabKinds[place.kind];
       if (!kind) return;
       const full: TabPlace = { ...place, title: kind.title(place.params) };
-      if (newTab) openResource(t.profileId, { id: "", label: full.title, open: full });
+      if (newTab) openTabOf(t.profileId, full, "background");
       else navigateTab(t.id, full);
     };
     return {
@@ -693,7 +718,13 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       onBack: () => guarded(t.id, () => dispatch({ type: "tabGo", id: t.id, delta: -1 })),
       onForward: () => guarded(t.id, () => dispatch({ type: "tabGo", id: t.id, delta: 1 })),
       stepCount: t.history.entries.length,
-      steps: () => t.history.entries.map((e, i) => ({ label: stepLabel(tabTool, profile, e), current: i === t.history.index })),
+      // Each step named by its own tool and profile: a tab may have crossed them (DOC-21 §3.2.1).
+      steps: () =>
+        t.history.entries.map((e, i) => {
+          const stepTool = toolById(tools, e.tool ?? t.tool);
+          const stepProfile = profileById(e.profileId ?? t.profileId);
+          return { label: stepTool && stepProfile ? stepLabel(stepTool, stepProfile, e) : e.title, current: i === t.history.index };
+        }),
       onStep: (index) => guarded(t.id, () => dispatch({ type: "tabStep", id: t.id, step: index })),
     };
   };
@@ -719,8 +750,6 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         const keys = guards.current.get(tabId) ?? new Set<object>();
         if (dirty) keys.add(key);
         else keys.delete(key);
-        // Unsaved changes are state to lose: the preview tab is kept (DOC-21 §3.2.1).
-        if (dirty && tabId !== SHELL_GUARD) dispatch({ type: "keepTab", id: tabId });
         if (keys.size > 0) guards.current.set(tabId, keys);
         else guards.current.delete(tabId);
       };
@@ -729,10 +758,30 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     return set;
   };
   const isGuarded = (tabId: string | null) => tabId !== null && (guards.current.get(tabId)?.size ?? 0) > 0;
+  // What a tab holds that a step away would lose (useKeepTab: a draft, a running terminal; DOC-21
+  // §3.2.1): a step the shell takes in the tab asks first, as for a sheet's changes. Closing the tab
+  // and the browser's own moves are not held by it.
+  const holds = useRef(new Map<string, Set<object>>());
+  const holdSetters = useRef(new Map<string, (key: object, on: boolean) => void>());
+  const holdsFor = (tabId: string) => {
+    let set = holdSetters.current.get(tabId);
+    if (!set) {
+      set = (key, on) => {
+        const keys = holds.current.get(tabId) ?? new Set<object>();
+        if (on) keys.add(key);
+        else keys.delete(key);
+        if (keys.size > 0) holds.current.set(tabId, keys);
+        else holds.current.delete(tabId);
+      };
+      holdSetters.current.set(tabId, set);
+    }
+    return set;
+  };
+  const isHolding = (tabId: string) => (holds.current.get(tabId)?.size ?? 0) > 0;
   const [leaving, setLeaving] = useState<{ tabId: string; run: () => void } | null>(null);
   /** Runs a move of the tab, after "Discard changes?" when a sheet in it has changes. */
   const guarded = (tabId: string, run: () => void) => {
-    if (isGuarded(tabId)) setLeaving({ tabId, run });
+    if (isGuarded(tabId) || isHolding(tabId)) setLeaving({ tabId, run });
     else run();
   };
   const blocker = useBlocker({
@@ -757,12 +806,13 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     }
     if (!leaving) return;
     guards.current.delete(leaving.tabId);
+    holds.current.delete(leaving.tabId);
     setLeaving(null);
     leaving.run();
   };
 
   const navigateTab = useCallback(
-    (tabId: string, place: TabPlace, options?: { replace?: boolean }) => {
+    (tabId: string, place: TabEntry, options?: { replace?: boolean }) => {
       const run = () => {
         if (!options?.replace) routes.pushNext(tabId);
         dispatch({ type: "navigateTab", id: tabId, place, ...(options?.replace ? { replace: true } : {}) });
@@ -805,7 +855,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       return;
     }
     tabActions.current.get(id)?.().stop?.();
-    autoConnected.current.delete(id);
+    for (const key of autoConnected.current) if (key.startsWith(`${id}\n`)) autoConnected.current.delete(key);
     dispatch({ type: "closeTab", id });
   };
   /** Closes several tabs (a group's menu): those holding state stay, and the first of them asks (§3.2). */
@@ -843,15 +893,6 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     return hook;
   };
   const liveSetters = useRef(new Map<string, (live: LiveState | null) => void>());
-  const keepSetters = useRef(new Map<string, () => void>());
-  const keepFor = (tabId: string) => {
-    let keep = keepSetters.current.get(tabId);
-    if (!keep) {
-      keep = () => dispatch({ type: "keepTab", id: tabId });
-      keepSetters.current.set(tabId, keep);
-    }
-    return keep;
-  };
   const liveFor = (tabId: string) => {
     let set = liveSetters.current.get(tabId);
     if (!set) {
@@ -1044,7 +1085,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       if (!t || conn?.status !== "connected" || !conn.connId) continue;
       const walk = (nodes: readonly ResourceNode[]) => {
         for (const n of nodes) {
-          if (n.open) goTo.push({ id: `res:${p.id}/${n.id}`, label: n.open.title, keywords: [p.name, t.label], onSelect: () => openResource(p.id, n, { preview: true }) });
+          if (n.open) goTo.push({ id: `res:${p.id}/${n.id}`, label: n.open.title, keywords: [p.name, t.label], onSelect: () => openResource(p.id, n) });
           if (n.children) walk(n.children);
         }
       };
@@ -1284,10 +1325,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     <SidebarProvider open={state.layout.sidebarOpen} onOpenChange={(open) => dispatch({ type: "layout", layout: { sidebarOpen: open } })} className="h-full">
       <Tabs value={missingLink ? LINK_TAB : (state.activeTab ?? "")} onValueChange={(v) => {
           const value = String(v);
-          const group = groupOfValue(value);
-          // A folded group's chip opens the group on its last focused tab (DOC-21 §3.2.1).
-          if (group !== null) dispatch({ type: "openGroup", tool: group });
-          else if (value !== LINK_TAB) dispatch({ type: "activateTab", id: value });
+          if (value !== LINK_TAB) dispatch({ type: "activateTab", id: value });
         }} size="medium" className="mc-root flex h-full min-h-0 w-full flex-col gap-0 text-fg">
         {expiry ? (
           <ExpiryBar
@@ -1324,7 +1362,6 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
             <TabStrip
               tools={tools}
               tabs={state.tabs}
-              groups={state.groups}
               activeTab={state.activeTab}
               live={state.live}
               conns={state.conns}
@@ -1336,9 +1373,6 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
               onClose={(id) => closeTab(id)}
               onCloseMany={closeMany}
               onMoveTab={(id, index) => dispatch({ type: "moveTab", id, index })}
-              onMoveGroup={(tool, index) => dispatch({ type: "moveGroup", tool, index })}
-              onOpenGroup={(tool) => dispatch({ type: "openGroup", tool })}
-              onKeep={(id) => dispatch({ type: "keepTab", id })}
               onRevealAgain={() => setRevealAgain((n) => n + 1)}
               onCopyLink={(id) => {
                 const t = state.tabs.find((x) => x.id === id);
@@ -1543,7 +1577,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                           editProfile={() => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.tool, editId: t.profileId } })}
                           nav={navOf(t, profiles.find((p) => p.id === t.profileId))}
                           guard={guardFor(t.id)}
-                          keep={keepFor(t.id)}
+                          holds={holdsFor(t.id)}
                           trust={() => {
                             const details = state.conns[t.profileId]?.error?.hostKey;
                             if (details) setHostKeyPrompt({ profileId: t.profileId, details });
@@ -1553,11 +1587,11 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                             useTabActions: hookFor(t.id),
                             onLive: liveFor(t.id),
                             note,
-                            openTab: (open) => openResource(t.profileId, { id: "", label: open.title, open }),
+                            openTab: (open) => openTabOf(t.profileId, open),
                             navigate: (place, options) => navigateTab(t.id, place, options),
                             go: (place, event) =>
                               event && wantsNewTab({ ctrlKey: event.ctrlKey ?? false, metaKey: event.metaKey ?? false, button: event.button ?? 0 })
-                                ? openResource(t.profileId, { id: "", label: place.title, open: place })
+                                ? openTabOf(t.profileId, place, "background")
                                 : navigateTab(t.id, place),
                             updateProfile: async (change) => {
                               const record = profileById(t.profileId);
@@ -1748,14 +1782,14 @@ interface TabBodyProps {
   nav: NavRowProps | null;
   /** Where the tab's sheets report unsaved changes. */
   guard: LeaveGuardSetter;
-  /** Keeps a preview tab (DOC-21 §3.2.1): its screen calls it through useKeepTab. */
-  keep: () => void;
+  /** Where the tab's screen says it holds a draft or a running terminal (useKeepTab, DOC-21 §3.2.1). */
+  holds: (key: object, on: boolean) => void;
 }
 
 /** A tab's states around the tool's screen: profile gone, Disconnected, Loading, Error (spec §3.5). */
 /** What the dot of a live tab in the background says. */
 
-function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, keep }: TabBodyProps) {
+function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, holds }: TabBodyProps) {
   const { t: ts } = useTranslation("shell");
   const t = toolById(tools, tab.tool);
   const kind = t?.tabKinds[tab.kind];
@@ -1784,22 +1818,12 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
   return (
     <>
     {nav ? <NavRow {...nav} /> : null}
-    {tab.preview ? (
-      <div role="note" data-testid="preview-note" className="mx-inset-lg mt-stack-sm flex items-center gap-inline-md rounded-md border border-border-subtle bg-inset px-inset-sm py-inset-xs text-caption-1 text-fg-muted">
-        <Icon icon={Eye} />
-        <span className="min-w-0 flex-1">
-          <Trans t={ts} i18nKey={($) => $.preview.note} values={{ tool: t.label }} components={{ strong: <span className="text-fg" /> }} />
-        </span>
-        <Button appearance="secondary" size="small" onClick={keep}>
-          <Icon icon={Pin} /> {ts(($) => $.preview.keep)}
-        </Button>
-      </div>
-    ) : null}
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div className={cn("flex min-h-0 flex-1 flex-col", overlay ? "pointer-events-none opacity-40" : "")} inert={overlay ? true : undefined} aria-hidden={overlay ? true : undefined}>
         <LeaveGuardContext value={guard}>
-          <KeepTabContext value={keep}>
-            <Component tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
+          <KeepTabContext value={holds}>
+            {/* A step to another tool or profile is another screen (DOC-21 §3.2.1): it starts afresh. */}
+            <Component key={`${tab.tool}\n${tab.profileId}`} tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
           </KeepTabContext>
         </LeaveGuardContext>
       </div>

@@ -193,8 +193,10 @@ describe("a tab's own history (DOC-21 §3.7)", () => {
 
   test("version 1 tabs get one step; a broken history falls back to the tab's place", () => {
     const v1 = { id: "t", tool: "walk", profileId: "p", ...page(3), pinned: false };
-    expect(migrateTab(v1).history).toEqual({ entries: [page(3)], index: 0 });
-    expect(migrateTab({ ...v1, history: { entries: [page(1), page(2)], index: 7 } }).history).toEqual({ entries: [page(3)], index: 0 });
+    // Steps stored before version 4 take the tab's tool and profile (DOC-21 §3.2.1).
+    const own = (place: ReturnType<typeof page>) => ({ ...place, tool: "walk", profileId: "p" });
+    expect(migrateTab(v1).history).toEqual({ entries: [own(page(3))], index: 0 });
+    expect(migrateTab({ ...v1, history: { entries: [page(1), page(2)], index: 7 } }).history).toEqual({ entries: [own(page(3))], index: 0 });
     const ok = migrateTab({ ...v1, history: { entries: [page(1), page(2)], index: 0 } });
     expect(ok.history.index).toBe(0);
     expect(ok.title).toBe("Page 1");
@@ -295,8 +297,9 @@ describe("the shell on the router (DOC-21 §3.7)", () => {
     expect(byRole("option", /Forward in this tab/)?.getAttribute("aria-disabled")).toBe("true");
     await key("Escape", {}, document.body);
 
-    // Opening another tab replaces the entry; switching back too.
-    await act(async () => treeItem("First page")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    // Opening another tab replaces the entry; switching back too. (A plain tree click would be a
+    // step in this tab, DOC-21 §3.2.1; Ctrl+Shift+click opens a new tab in front.)
+    await act(async () => treeItem("First page")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, shiftKey: true })));
     await waitFor(() => history.location.href === "/walk/lab/pages/0/view", "the new tab's URL");
     expect(tabNamed("Page 0")).not.toBeNull();
     expect(history.length).toBe(length + 2);

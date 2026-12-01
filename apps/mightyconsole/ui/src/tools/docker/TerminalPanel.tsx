@@ -77,8 +77,8 @@ export function TerminalPanel({ client, connId, note, container, running, defaul
   const [user, setUser] = useState("");
   const [workdir, setWorkdir] = useState("");
   const [session, setSession] = useState<Session>({ state: "idle" });
-  // A running exec session is state to lose: a preview tab is kept (DOC-21 §3.2.1).
-  useKeepTab(session.state === "connecting" || session.state === "open");
+  // A running exec session is state to lose: a step away from the tab asks first (DOC-21 §3.2.1).
+  useKeepTab(session.state === "connecting" || session.state === "open", "terminal");
   const [error, setError] = useState<DescribedError | null>(null);
   const [size, setSize] = useState<{ cols: number; rows: number }>({ cols: 80, rows: 24 });
   const live = useRef<{ terminalId: string; cancel(): void } | null>(null);

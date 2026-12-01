@@ -146,9 +146,10 @@ export default {
           await until(`__mc.item("Composer")`, "echo.connect and the resource tree");
           await run(`__mc.dblclick(__mc.item("Composer"))`);
           await pasteInEditor(ctx, "Payload", ORDERS);
-          await run(`__mc.click([...document.querySelectorAll("[data-slot=composer] button")].find((b) => b.textContent.trim() === "Send"))`);
+          await run(`__mc.click([...document.querySelectorAll("[role=tabpanel]:not([hidden]) [data-slot=composer] button")].find((b) => b.textContent.trim() === "Send"))`);
           await until(`__mc.has("Written to partition")`, "echo.messages.produce", 30_000);
-          await run(`__mc.dblclick(__mc.item("Messages"))`);
+          // Its own tab: the Composer holds a draft, and a step away from it would ask first (DOC-21 §3.2.1).
+          await run(`__mc.open("Messages")`);
           // The view's run button, at the end of its source row (TSK-196).
           const runButton = `[...document.querySelectorAll("[data-slot=message-viewer-run]")].find((b) => b.getClientRects().length > 0)`;
           await until(runButton, "the Messages tab");

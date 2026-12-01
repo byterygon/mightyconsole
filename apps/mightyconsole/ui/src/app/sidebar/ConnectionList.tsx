@@ -101,8 +101,11 @@ export interface ConnectionListProps {
   onSelect: (nodeId: string) => void;
   onConnect: (profileId: string) => Promise<boolean>;
   onDisconnect: (profileId: string) => void;
-  /** Opens a resource's tab: a click or Space as a preview (DOC-21 §3.2.1), Enter, a double click or Ctrl/Cmd + click for good. */
-  onOpenResource: (profileId: string, node: ResourceNode, options?: { preview?: boolean }) => void;
+  /**
+   * Opens a resource (DOC-21 §3.2.1, Open question 68 (e)): a click, Space, Enter or a double click
+   * in the tab one is in, as a browser does; Ctrl/Cmd + click in a new tab (behind, or in front with Shift).
+   */
+  onOpenResource: (profileId: string, node: ResourceNode, options?: { newTab?: "background" | "front" }) => void;
   onAdd: () => void;
   onImport: () => void;
   /** Why the person cannot create a profile (TSK-173): Add connection, Import and Duplicate stay, off, and say why. */
@@ -296,8 +299,8 @@ export function ConnectionList(props: ConnectionListProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs for a new reveal and when the tree's nodes change
   }, [reveal, nodes]);
 
-  // A click or Space on a resource opens it in the tool's preview tab; Ctrl or Cmd + click opens it for good.
-  const preview = (id: string, details: TreeSelectDetails) => {
+  // A click or Space on a resource opens it in the tab one is in; Ctrl or Cmd + click in a new tab.
+  const open = (id: string, details: TreeSelectDetails) => {
     if (details.reason !== "click" && details.reason !== "space") return;
     const parsed = parseNode(id);
     if (!parsed || parsed.resource === null) return;
@@ -306,8 +309,9 @@ export function ConnectionList(props: ConnectionListProps) {
     if (!p || !conn?.connId) return;
     const resource = findResource(tool.sidebarTree({ profile: p, connId: conn.connId }), parsed.resource);
     if (!resource?.open) return;
-    const forGood = details.modifiers?.ctrlKey === true || details.modifiers?.metaKey === true;
-    props.onOpenResource(p.id, resource, forGood ? {} : { preview: true });
+    const m = details.modifiers;
+    const newTab = m?.ctrlKey === true || m?.metaKey === true;
+    props.onOpenResource(p.id, resource, newTab ? { newTab: m?.shiftKey ? "front" : "background" } : {});
   };
 
   if (profiles === null) return <LoadingRows label={ts(($) => $.connections.loading)} />;
@@ -367,7 +371,7 @@ export function ConnectionList(props: ConnectionListProps) {
             selected={selected}
             onSelectedChange={(id, _node, details) => {
               props.onSelect(id);
-              preview(id, details);
+              open(id, details);
             }}
             onAction={action}
             onRetry={(node) => {

@@ -185,6 +185,9 @@ export const HELPERS = `(() => {
     item: (label) => [...document.querySelectorAll("[role=treeitem]")].find((el) => text(el).startsWith(label)),
     click: (el) => { if (!el) throw new Error("nothing to click"); el.click(); return true; },
     dblclick: (el) => { if (!el) throw new Error("nothing to double-click"); el.click(); el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); return true; },
+    // A tree node in a new tab, in front (Ctrl+Shift+click, DOC-21 §3.2.1): a plain click or a double
+    // click is a step in the tab one is in, as in a browser.
+    open: (label) => { const el = [...document.querySelectorAll("[role=treeitem]")].find((x) => text(x).startsWith(label)); if (!el) throw new Error("no tree item " + label); el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, shiftKey: true })); return true; },
     field: (label) => { const l = [...document.querySelectorAll("label")].find((x) => text(x) === label); return l && (l.control || document.getElementById(l.htmlFor)); },
     type: (el, value) => { el.focus(); const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set; set.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); return true; },
   };
