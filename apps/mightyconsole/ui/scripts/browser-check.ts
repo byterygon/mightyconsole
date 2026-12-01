@@ -397,7 +397,7 @@ async function main(): Promise<number> {
     // the row sits above the tab's states, so its crumbs, Back list, siblings and link all work.
     const row = `document.querySelector("[role=tabpanel]:not([hidden]) [role=toolbar][aria-label=Location]")`;
     const crumbs = `[...${row}.querySelectorAll("[data-slot=breadcrumb-item]")].map((el) => el.textContent.trim()).join(" / ")`;
-    const rowButton = (label: string) => `[...${row}.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)})`;
+    const rowButton = (label: string) => `[...${row}.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)})`;
     const menuItem = (label: string) => `[...document.querySelectorAll("[role=menuitem]")].find((el) => el.textContent.trim() === ${JSON.stringify(label)})`;
     await pressUntil(page, visible("button", "Temporal"), `__mc.has("No Temporal connections yet")`, "the Temporal connection list");
     await run(page, `__mc.click(__mc.button("Add connection"))`);

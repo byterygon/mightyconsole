@@ -21,7 +21,7 @@ type Ctx = Parameters<Parameters<typeof browser>[1]>[0];
 // A view's tab may carry a count in its own badge (TSK-110: "History 214", "Pending 1"): a tab is
 // found by its title, the tabs-label slot, not by its text, which also reads the count.
 const panelButton = (label: string) =>
-  `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)} || (b.getAttribute("role") === "tab" && b.querySelector("[data-slot=tabs-label]")?.textContent.trim() === ${JSON.stringify(label)}))`;
+  `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) button, [role=tabpanel]:not([hidden]) a[data-place]")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)} || (b.getAttribute("role") === "tab" && b.querySelector("[data-slot=tabs-label]")?.textContent.trim() === ${JSON.stringify(label)}))`;
 const click = (label: string) => `__mc.click(${panelButton(label)})`;
 /** An item of the open menu, by the start of its text ("Terminate…"). */
 const menuItem = (label: string) => `[...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.trim().startsWith(${JSON.stringify(label)}))`;
@@ -145,7 +145,7 @@ export default {
           const { page, origin, run, until, shot } = ctx;
           const row = `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) [role=toolbar][aria-label=Location]")].find((r) => r.offsetParent !== null)`;
           const crumbs = `[...${row}.querySelectorAll("[data-slot=breadcrumb-item]")].map((el) => el.textContent.trim()).join(" / ")`;
-          const rowButton = (label: string) => `[...${row}.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)})`;
+          const rowButton = (label: string) => `[...${row}.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)})`;
           await runningWorkflows(ctx);
           const tabs = await run<number>(`document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]").length`);
           await run(click("fulfilment-long-running"));
@@ -222,14 +222,14 @@ export default {
           await run(press(menuItem("Rename saved query…")));
           await until(`${dialog} && ${dialog}.querySelector("input")`, "the rename dialog");
           await run(`__mc.type(${dialog}.querySelector("input"), ${JSON.stringify(renamed)})`);
-          await run(`__mc.click([...${dialog}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Rename"))`);
+          await run(`__mc.click([...${dialog}.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === "Rename"))`);
           await until(`__mc.item(${JSON.stringify(renamed)})`, "the renamed node");
           await run(`(() => { const el = __mc.item(${JSON.stringify(renamed)}); el.click(); el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 120, clientY: 300 })); return true; })()`);
           await until(menuItem("Delete saved query"), "Delete in the node's menu");
           await run(press(menuItem("Delete saved query")));
           await until(`${dialog} && ${dialog}.textContent.includes("Delete the saved query")`, "the confirmation");
           await shot("deleting the saved query");
-          await run(`__mc.click([...${dialog}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Delete"))`);
+          await run(`__mc.click([...${dialog}.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === "Delete"))`);
           await until(`!__mc.item(${JSON.stringify(renamed)})`, "the saved query gone");
           // Columns: hide Run ID; it stays hidden after a reload.
           const heads = `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) thead th")].map((h) => h.textContent.trim())`;
@@ -241,8 +241,8 @@ export default {
           await page.navigate(await run<string>("location.href"));
           await until(`${heads}.includes("Workflow ID") && !${heads}.includes("Run ID")`, "Run ID still hidden after a reload");
           await run(press(panelButton("Columns")));
-          await until(`[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Reset to default")`, "the chooser again");
-          await run(press(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Reset to default")`));
+          await until(`[...document.querySelectorAll("button, a[data-place]")].some((b) => b.textContent.trim() === "Reset to default")`, "the chooser again");
+          await run(press(`[...document.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === "Reset to default")`));
           await until(`${heads}.includes("Run ID")`, "the columns reset");
         }),
       ],
@@ -442,7 +442,7 @@ export default {
           const table = `[...document.querySelectorAll("table[aria-label='History events']")].find((t) => t.checkVisibility())`;
           const firstId = `${table}?.querySelector("tbody tr:not([data-spacer]) td")?.textContent`;
           const footer = `/([\\d,]+) of ([\\d,]+) events loaded/.exec(document.body.innerText)`;
-          const order = (label: string) => `__mc.click([...document.querySelectorAll("button")].find((b) => b.checkVisibility() && b.textContent.trim() === ${JSON.stringify(label)}))`;
+          const order = (label: string) => `__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && b.textContent.trim() === ${JSON.stringify(label)}))`;
           await page.navigate(`${origin}/temporal/lab-temporal/lab/workflows/history-many-1/history`);
           await until(firstId, "History's first rows", 30_000);
           await until(`${footer} && Number(${footer}[2].replace(/,/g, "")) >= 40000`, "the footer with the run's length");

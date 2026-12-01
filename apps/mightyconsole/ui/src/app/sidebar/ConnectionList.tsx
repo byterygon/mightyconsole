@@ -335,7 +335,7 @@ export function ConnectionList(props: ConnectionListProps) {
         };
         if (conn.status === "connected" && conn.connId) {
           // The button reads the latest handler through a ref, so the nodes do not change with it.
-          const rowButton = (n: ResourceNode) => <OpenInNewTabButton title={n.open!.title} onOpen={(intent) => openRef.current(p.id, n, intent)} />;
+          const rowButton = (n: ResourceNode) => <OpenInNewTabButton title={n.label} onOpen={(intent) => openRef.current(p.id, n, intent)} />;
           node.children = resourceNodes(p.id, tool.sidebarTree({ profile: p, connId: conn.connId }), rowButton);
         }
         if (conn.status === "failed" && conn.error) node.error = conn.error.title;

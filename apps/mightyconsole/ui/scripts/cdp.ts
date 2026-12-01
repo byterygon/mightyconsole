@@ -181,7 +181,9 @@ export const HELPERS = `(() => {
   const text = (el) => (el.textContent || "").replace(/\\s+/g, " ").trim();
   window.__mc = {
     has: (needle) => document.body.innerText.includes(needle),
-    button: (label) => [...document.querySelectorAll("button")].find((b) => text(b) === label || b.getAttribute("aria-label") === label),
+    // A button, or a link to a place (an <a href> since TSK-194 batch 2), by its text or label.
+    button: (label) => [...document.querySelectorAll("button, a[data-place]")].find((b) => text(b) === label || b.getAttribute("aria-label") === label),
+    link: (label) => [...document.querySelectorAll("a[data-place]")].find((a) => text(a) === label || a.getAttribute("aria-label") === label),
     item: (label) => [...document.querySelectorAll("[role=treeitem]")].find((el) => text(el).startsWith(label)),
     click: (el) => { if (!el) throw new Error("nothing to click"); el.click(); return true; },
     dblclick: (el) => { if (!el) throw new Error("nothing to double-click"); el.click(); el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); return true; },

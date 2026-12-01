@@ -19,7 +19,7 @@ type Ctx = Parameters<Parameters<typeof browser>[1]>[0];
 // Tabs stay mounted when another is shown, so the walks look only at what is visible: a button
 // on the shown tab, a field in the open sheet's form, the list of the shown schedule.
 /** A visible button by its text or accessible name (an expression for `run` and `until`). */
-export const shownButton = (label: string) => `[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && (b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)}))`;
+export const shownButton = (label: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && (b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)}))`;
 /** The control of a label inside the form `formId` (the open sheet). */
 const sheetField = (formId: string, label: string) => `(() => { const f = document.getElementById(${JSON.stringify(formId)}); const l = f && [...f.querySelectorAll("label")].find((x) => x.textContent.replace("*", "").trim() === ${JSON.stringify(label)}); return l ? (l.control || document.getElementById(l.htmlFor)) : null; })()`;
 /** The `data-at` instants of the visible list labelled `label`. */
@@ -364,7 +364,7 @@ export default {
             const seen = await run<string>(`location.pathname + " · " + [...document.querySelectorAll("[role=tabpanel]:not([hidden])")].map((p) => p.innerText.replace(/\\s+/g, " ").slice(0, 600)).join(" | ")`);
             throw new Error(`${(e as Error).message}; the page shows: ${seen}`);
           }
-          await run(`__mc.click([...document.querySelectorAll("button")].find((b) => b.checkVisibility() && b.textContent.trim() === "encrypted-1"))`);
+          await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && b.textContent.trim() === "encrypted-1"))`);
           await until(`[...document.querySelectorAll("[role=tab]")].some((t) => t.checkVisibility() && t.textContent.trim() === "Input and result")`, "the workflow tab");
           await run(`(() => { const t = [...document.querySelectorAll("[role=tab]")].find((x) => x.checkVisibility() && x.textContent.trim() === "Input and result"); for (const k of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) t.dispatchEvent(new (k.startsWith("pointer") ? PointerEvent : MouseEvent)(k, { bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true })); })()`);
           await until(`document.body.innerText.includes("4111111111111111")`, "the decrypted input");

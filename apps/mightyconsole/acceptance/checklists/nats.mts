@@ -49,7 +49,7 @@ const tab = (title: string) => `[...document.querySelectorAll("[role=tab]")].fin
 /** Text of an element, as the helpers read it. */
 const TEXT = `((el) => (el.textContent || "").replace(/\\s+/g, " ").trim())`;
 /** A button shown on screen (tabs stay mounted, so a hidden one may come first). */
-const vbutton = (label: string) => `[...document.querySelectorAll("button")].find((b) => (${TEXT}(b) === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)}) && b.getClientRects().length > 0)`;
+const vbutton = (label: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => (${TEXT}(b) === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)}) && b.getClientRects().length > 0)`;
 /** A field shown on screen by its label. */
 const vfield = (label: string) => `(() => { const l = [...document.querySelectorAll("label")].find((x) => ${TEXT}(x) === ${JSON.stringify(label)} && x.getClientRects().length > 0); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
 /** A radio of the open dialog by its label's text. */
@@ -279,10 +279,10 @@ export default {
           await run(`__mc.click(${vbutton("Browse")})`);
           await until(`/(^|\\D)1 message shown/.test(document.body.innerText) && __mc.has("Ended")`, "the large message");
           await run(press(firstCell));
-          await until(`[...document.querySelectorAll("button")].find((b) => /Load full payload/.test(b.textContent || ""))`, "Load full payload");
+          await until(`[...document.querySelectorAll("button, a[data-place]")].find((b) => /Load full payload/.test(b.textContent || ""))`, "Load full payload");
           await shot("a message over 1 MiB, cut");
-          await run(`__mc.click([...document.querySelectorAll("button")].find((b) => /Load full payload/.test(b.textContent || "")))`);
-          await until(`![...document.querySelectorAll("button")].find((b) => /Load full payload/.test(b.textContent || ""))`, "the full payload");
+          await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => /Load full payload/.test(b.textContent || "")))`);
+          await until(`![...document.querySelectorAll("button, a[data-place]")].find((b) => /Load full payload/.test(b.textContent || ""))`, "the full payload");
           await shot("the full payload");
         }),
         // TSK-101's routes on NATS (DOC-21 §3.7): each place's URL ends with its view word.
@@ -290,7 +290,7 @@ export default {
         browser("ORDERS by its URL: the view in the URL and the crumbs, a consumer in the same tab, Back, the streams beside it, a link that arrives, its filter bar wrapping at narrow widths", async ({ page, origin, until, run, shot }) => {
           const row = `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) [role=toolbar][aria-label=Location]")].find((r) => r.offsetParent !== null)`;
           const crumbs = `[...${row}.querySelectorAll("[data-slot=breadcrumb-item]")].map((el) => el.textContent.trim()).join(" / ")`;
-          const rowButton = (label: string) => `[...${row}.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)})`;
+          const rowButton = (label: string) => `[...${row}.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)})`;
           const view = (label: string) => `[...document.querySelectorAll('[role=tabpanel]:not([hidden]) [role=tab]')].find((t) => (t.textContent || "").startsWith(${JSON.stringify(label)}) && t.getClientRects().length > 0)`;
           const at = (path: string, trail: string) => `location.pathname === ${JSON.stringify(path)} && ${row} && ${crumbs} === ${JSON.stringify(trail)}`;
           const tabs = `document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]").length`;
@@ -508,10 +508,10 @@ export default {
           await run(`__mc.click(${vbutton("feature.walk")})`);
           await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Key views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("History") && t.getClientRects().length > 0))`);
           await until(`[...document.querySelectorAll("[data-slot=diff]")].some((d) => d.getClientRects().length > 0)`, "the comparison");
-          await run(`__mc.click([...document.querySelectorAll("button")].find((b) => /^Put revision \\d+ back…$/.test((b.textContent || "").trim()) && b.getClientRects().length > 0))`);
+          await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => /^Put revision \\d+ back…$/.test((b.textContent || "").trim()) && b.getClientRects().length > 0))`);
           await until(`document.querySelector("[role=alertdialog]")`, "the confirmation");
           await shot("put a revision back with the latest expected");
-          await run(`__mc.click([...document.querySelectorAll("button")].find((b) => /^Put revision \\d+ back$/.test((b.textContent || "").trim()) && b.getClientRects().length > 0))`);
+          await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => /^Put revision \\d+ back$/.test((b.textContent || "").trim()) && b.getClientRects().length > 0))`);
           await until(`__mc.has("back as revision")`, "the revision put back");
           await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Bucket views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Watch") && t.getClientRects().length > 0))`);
           const historySwitch = `[...document.querySelectorAll('[aria-label="Watch"] [role=switch]')].find((s) => s.getClientRects().length > 0)`;
@@ -657,7 +657,7 @@ export default {
           await until(vbutton("Add mapping") + ` && __mc.has("kept in the profile")`, "the Schemas tab");
           await shot("the Schemas tab");
           // A Protobuf schema from two .proto files, their paths as the imports name them.
-          await run(`__mc.click([...document.querySelectorAll("button")].find((b) => (b.textContent || "").includes("Add schema") && b.getClientRects().length > 0))`);
+          await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => (b.textContent || "").includes("Add schema") && b.getClientRects().length > 0))`);
           await until(option("Protobuf (.proto files)"), "the Add schema menu");
           await run(`__mc.click(${option("Protobuf (.proto files)")})`);
           await until(vfield("Name*"), "the schema sheet");
@@ -706,7 +706,7 @@ export default {
           await until(`__mc.has(${JSON.stringify(`local:`)})`, "the detail with its schema");
           await shot("ORDERS' Protobuf messages decoded by the mapping");
           // Decode as…: the JSON orders read as this Protobuf schema fail; keep JSON for one subject.
-          await run(`__mc.click([...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").startsWith("Value codec:") && b.getClientRects().length > 0))`);
+          await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => (b.getAttribute("aria-label") || "").startsWith("Value codec:") && b.getClientRects().length > 0))`);
           await until(option("Protobuf"), "the codec menu");
           await run(`__mc.click(${option("Protobuf")})`);
           await until(option(name), "the schemas of Protobuf");

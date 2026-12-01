@@ -19,7 +19,7 @@ const GENERATED = process.env["MIGHTYCONSOLE_LAB_GENERATED"] ?? join(dirname(fil
 const inSheet = (title: string, label: string) =>
   `(() => { const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.querySelector("h2")?.textContent.trim() === ${JSON.stringify(title)}); const l = d && [...d.querySelectorAll("label")].find((x) => x.textContent.replace(/\\s+/g, " ").trim() === ${JSON.stringify(label)}); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
 const sheetButton = (title: string, label: string) =>
-  `(() => { const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.querySelector("h2")?.textContent.trim() === ${JSON.stringify(title)}); return d && [...d.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)}); })()`;
+  `(() => { const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.querySelector("h2")?.textContent.trim() === ${JSON.stringify(title)}); return d && [...d.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === ${JSON.stringify(label)}); })()`;
 
 /**
  * Adds the lab's Docker host as the profile `lab`: its login as the SSH host `lab` (TSK-144: New
@@ -68,7 +68,7 @@ async function labTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" | "
 }
 
 /** The visible tab panel's buttons whose text is `label`. */
-const visible = (label: string) => `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} && b.offsetParent !== null)`;
+const visible = (label: string) => `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) button, [role=tabpanel]:not([hidden]) a[data-place]")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} && b.offsetParent !== null)`;
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
 
@@ -153,7 +153,7 @@ export default {
           const ticks = `Math.max(0, ...[...document.querySelectorAll("[role=log] *")].map((el) => /^worker tick (\\d+)$/.exec(el.childElementCount === 0 ? el.textContent.trim() : "")).filter(Boolean).map((m) => Number(m[1])))`;
           const before = await run<number>(ticks);
           await until(`${ticks} > ${before}`, "a followed line (the worker writes every 2 s)", 10_000);
-          await run(`__mc.click([...document.querySelectorAll("[role=tabpanel]:not([hidden]) button")].find((b) => b.textContent.trim() === "stderr" && b.offsetParent !== null))`);
+          await run(`__mc.click([...document.querySelectorAll("[role=tabpanel]:not([hidden]) button, [role=tabpanel]:not([hidden]) a[data-place]")].find((b) => b.textContent.trim() === "stderr" && b.offsetParent !== null))`);
           await until(`!__mc.has("worker tick") && __mc.has("warning")`, "stderr only");
           await shot("logs, stderr only");
         }),
