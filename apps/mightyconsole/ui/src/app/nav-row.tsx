@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/cn";
 import { ArrowLeft, ArrowRight, Checkmark, ChevronDown, type IconDefinition, Link, List } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
+import { type OpenIntent, openIntent } from "./open-intent";
 
 /** Room the link text needs beside the whole breadcrumb before it shows (DOC-21 §3.7). */
 export const LINK_ROOM = 120;
@@ -33,7 +34,8 @@ export interface NavCrumb {
   /** The profile's segment shows the server icon. */
   icon?: IconDefinition;
   /** Goes back up to this level; absent on a level that is not a place, and on the current one. */
-  open?: (newTab: boolean) => void;
+  /** Opens the segment's place where the event asks (DOC-21 §3.2.1): a step here, or another tab. */
+  open?: (intent: OpenIntent) => void;
   /** Loads the menu of places beside this level; a rejection is shown in the menu. */
   siblings?: () => Promise<SiblingMenu>;
 }
@@ -211,10 +213,6 @@ function BackButton({ canBack, onBack, stepCount, steps, onStep }: Pick<NavRowPr
   );
 }
 
-/** Whether a click asks for another tab: Ctrl or Cmd held, or the middle button. */
-export function wantsNewTab(event: { ctrlKey: boolean; metaKey: boolean; button: number }): boolean {
-  return event.ctrlKey || event.metaKey || event.button === 1;
-}
 
 function CrumbLabel({ crumb }: { crumb: NavCrumb }) {
   return (
@@ -232,13 +230,14 @@ function CrumbControl({ crumb, current }: { crumb: NavCrumb; current: boolean })
     !current && crumb.open ? (
       <ToolbarButton
         className={crumbButton}
-        onClick={(e: ReactMouseEvent) => crumb.open!(wantsNewTab(e))}
+        onClick={(e: ReactMouseEvent) => crumb.open!(openIntent(e))}
         onAuxClick={(e: ReactMouseEvent) => {
           if (e.button === 1) {
             e.preventDefault();
-            crumb.open!(true);
+            crumb.open!("background");
           }
         }}
+        onMouseDown={(e: ReactMouseEvent) => e.button === 1 && e.preventDefault()}
       >
         <CrumbLabel crumb={crumb} />
       </ToolbarButton>
@@ -363,7 +362,7 @@ function FoldedMenu({ crumbs }: { crumbs: readonly NavCrumb[] }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent aria-label={t(($) => $.navRow.hiddenPath)}>
         {crumbs.map((crumb) => (
-          <DropdownMenuItem key={crumb.key} disabled={!crumb.open} onClick={(e: ReactMouseEvent) => crumb.open?.(wantsNewTab(e))}>
+          <DropdownMenuItem key={crumb.key} disabled={!crumb.open} onClick={(e: ReactMouseEvent) => crumb.open?.(openIntent(e))}>
             {crumb.icon ? <Icon icon={crumb.icon} /> : null}
             <span className="truncate">{crumb.label}</span>
           </DropdownMenuItem>

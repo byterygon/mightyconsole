@@ -34,6 +34,7 @@ import { LoadingRows } from "../states";
 import type { ConnState, Reveal, TreeExpanded } from "../store";
 import { ResourceActionDialog } from "./ResourceActionDialog";
 import { useTranslation } from "react-i18next";
+import { type OpenIntent, openIntent } from "../open-intent";
 import { connStatusText } from "../conn-status";
 
 const GLYPH = {
@@ -110,9 +111,10 @@ export interface ConnectionListProps {
   onDisconnect: (profileId: string) => void;
   /**
    * Opens a resource (DOC-21 §3.2.1, Open question 68 (e)): a click, Space, Enter or a double click
-   * in the tab one is in, as a browser does; Ctrl/Cmd + click in a new tab (behind, or in front with Shift).
+   * in the tab one is in, as a browser does; Ctrl/Cmd + click in a new tab (behind, or in front with
+   * Shift), Shift + click in a new browser tab (openIntent).
    */
-  onOpenResource: (profileId: string, node: ResourceNode, options?: { newTab?: "background" | "front" }) => void;
+  onOpenResource: (profileId: string, node: ResourceNode, intent?: OpenIntent) => void;
   onAdd: () => void;
   onImport: () => void;
   /** Why the person cannot create a profile (TSK-173): Add connection, Import and Duplicate stay, off, and say why. */
@@ -468,9 +470,7 @@ export function ConnectionList(props: ConnectionListProps) {
     if (!p || !conn?.connId) return;
     const resource = findResource(tool.sidebarTree({ profile: p, connId: conn.connId }), parsed.resource);
     if (!resource?.open) return;
-    const m = details.modifiers;
-    const newTab = m?.ctrlKey === true || m?.metaKey === true;
-    props.onOpenResource(p.id, resource, newTab ? { newTab: m?.shiftKey ? "front" : "background" } : {});
+    props.onOpenResource(p.id, resource, openIntent(details.modifiers));
   };
 
   if (profiles === null) return <LoadingRows label={ts(($) => $.connections.loading)} />;
