@@ -190,6 +190,8 @@ export interface TabsListProps extends Omit<TabsPrimitive.List.Props, "className
   onReorder?: (value: TabValue, index: number) => void;
   /** The tooltip and accessible name of the button that lists the tabs that do not fit. */
   moreLabel?: string;
+  /** Menu items after the hidden tabs in the "More tabs" menu (Mightyconsole's Recently closed). */
+  moreFooter?: ReactNode;
   /** Extra classes on the strip (the tablist and its "More tabs" button), merged after the component's own. */
   className?: string;
   /** Reaches the tablist element. */
@@ -260,7 +262,7 @@ const sameTabs = (a: readonly HiddenTab[], b: readonly HiddenTab[]) => a.length 
  * The tab strip (role="tablist"). Horizontal tabs that do not fit are listed in a "More tabs" menu
  * at the end of the strip; the selected tab always stays visible. The ref reaches the tablist.
  */
-export function TabsList({ onReorder, moreLabel = "More tabs", className, ref, ...props }: TabsListProps) {
+export function TabsList({ onReorder, moreLabel = "More tabs", moreFooter, className, ref, ...props }: TabsListProps) {
   const registry = useContext(RegistryContext);
   const { appearance, orientation } = useContext(TabsContext);
   const stripRef = useRef<HTMLDivElement | null>(null);
@@ -356,6 +358,7 @@ export function TabsList({ onReorder, moreLabel = "More tabs", className, ref, .
                 {tab.count ? <span className="ms-inline-sm text-fg-muted tabular-nums">{tab.count}</span> : null}
               </DropdownMenuItem>
             ))}
+            {moreFooter}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}

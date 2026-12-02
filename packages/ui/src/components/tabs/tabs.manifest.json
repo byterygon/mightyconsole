@@ -57,6 +57,11 @@
       "description": "TabsList: the tooltip and accessible name of the button that lists the tabs that do not fit (the count is added to the name)."
     },
     {
+      "name": "moreFooter",
+      "type": "ReactNode",
+      "description": "TabsList: menu items after the hidden tabs in the More tabs menu (a DropdownMenuSeparator, a DropdownMenuLabel and items: Mightyconsole's Recently closed)."
+    },
+    {
       "name": "activateOnFocus",
       "type": "boolean",
       "default": false,

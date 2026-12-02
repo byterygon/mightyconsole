@@ -1531,6 +1531,11 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
             onReload={reloadTab}
             onReopen={state.closedTabs.length > 0 ? reopenLast : null}
             onNewTab={() => perform("newTab")}
+            closed={state.closedTabs.map((c) => ({ id: c.id, title: titleOf(c) }))}
+            onReopenTab={(id) => {
+              const c = stateRef.current.closedTabs.find((x) => x.id === id);
+              if (c) dispatch({ type: "reopenTab", id, step: c.history.index });
+            }}
             onCopyLink={(id) => {
               const t = state.tabs.find((x) => x.id === id);
               const tabTool = t ? toolById(tools, t.tool) : undefined;

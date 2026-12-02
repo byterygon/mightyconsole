@@ -6,6 +6,7 @@
 // the right, Close tabs of its connection (pinned tabs stay); Reopen closed tab.
 import { useRef, useState } from "react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { Spinner } from "@/components/ui/spinner";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -44,6 +45,10 @@ export interface TabStripProps {
   onReload: (id: string) => void;
   /** Reopens the last closed tab; `null` when none is closed. */
   onReopen: (() => void) | null;
+  /** The recently closed tabs, newest first, for the More tabs menu (Open question 68 (o)). */
+  closed: readonly { id: string; title: string }[];
+  /** Reopens a closed tab where it was. */
+  onReopenTab: (id: string) => void;
   /** The + button: a New tab page at the end (Open question 68 (n)). */
   onNewTab: () => void;
   /** The focused tab clicked again: the tree shows its node again (DOC-21 §3.2.1). */
@@ -114,6 +119,23 @@ export function TabStrip(props: TabStripProps) {
         <TabsList
           aria-label={ts(($) => $.strip.label)}
           moreLabel={ts(($) => $.strip.more)}
+          moreFooter={
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{ts(($) => $.strip.recentlyClosed)}</DropdownMenuLabel>
+                {props.closed.length > 0 ? (
+                  props.closed.slice(0, 5).map((c) => (
+                    <DropdownMenuItem key={c.id} onClick={() => props.onReopenTab(c.id)}>
+                      {c.title}
+                    </DropdownMenuItem>
+                  ))
+                ) : (
+                  <DropdownMenuItem disabled>{ts(($) => $.strip.noneClosed)}</DropdownMenuItem>
+                )}
+              </DropdownMenuGroup>
+            </>
+          }
           onReorder={(value, index) => {
             // The link tab, if any, comes last and does not move.
             if (tabs.some((t) => t.id === value)) props.onMoveTab(String(value), Math.min(index, tabs.length - 1));
@@ -127,6 +149,8 @@ export function TabStrip(props: TabStripProps) {
               icon={tabMark(t)}
               // A pinned tab has no close button (68 (y)); its menu and Alt+Shift+W still close it.
               {...(t.pinned ? {} : { onClose: () => props.onClose(t.id) })}
+              // More tabs never hides a pinned tab (68 (y)).
+              keepVisible={t.pinned}
               onAuxClick={(e) => e.button === 1 && !t.pinned && props.onClose(t.id)}
               onClick={() => t.id === activeTab && props.onRevealAgain()}
               closeLabel={ts(($) => $.strip.closeTab)}
