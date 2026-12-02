@@ -79,6 +79,88 @@ describe("the store's flat strip (DOC-21 §3.2.1)", () => {
   });
 });
 
+describe("the tab menu's actions (TSK-194 batch 3, Open question 68 (a), (g), (o), (y))", () => {
+  const pin = (t: TabRecord): TabRecord => ({ ...t, pinned: true });
+
+  test("Duplicate copies the tab with its history right of it, focused and never pinned", () => {
+    let s = stateOf([pin(tab("p")), tab("a"), tab("b")], "b");
+    s = reducer(s, { type: "navigateTab", id: "a", place: { kind: "nats.page", params: { id: "a2" }, title: "a2" } });
+    s = reducer(s, { type: "duplicateTab", id: "a" });
+    expect(ids(s)).toEqual(["p", "a", "a#2", "b"]);
+    expect(s.activeTab).toBe("a#2");
+    const copy = s.tabs[2]!;
+    expect(copy.history).toEqual(s.tabs[1]!.history);
+    expect(copy.title).toBe("a2");
+    // A pinned tab's copy is not pinned and goes after the pinned ones.
+    s = reducer(s, { type: "duplicateTab", id: "p" });
+    expect(ids(s)).toEqual(["p", "p#2", "a", "a#2", "b"]);
+    expect(s.tabs[1]!.pinned).toBe(false);
+  });
+
+  test("pinned tabs lead the strip: pinning moves a tab to the end of them, unpinning to the start of the others; moves keep each in its block", () => {
+    let s = stateOf([tab("a"), tab("b"), tab("c")], "a");
+    s = reducer(s, { type: "pinTab", id: "c", pinned: true });
+    s = reducer(s, { type: "pinTab", id: "b", pinned: true });
+    expect(ids(s)).toEqual(["c", "b", "a"]);
+    s = reducer(s, { type: "moveTab", id: "a", index: 0 });
+    expect(ids(s)).toEqual(["c", "b", "a"]);
+    s = reducer(s, { type: "moveTab", id: "c", index: 5 });
+    expect(ids(s)).toEqual(["b", "c", "a"]);
+    s = reducer(s, { type: "pinTab", id: "b", pinned: false });
+    expect(ids(s)).toEqual(["c", "b", "a"]);
+    expect(s.tabs.map((t) => t.pinned)).toEqual([true, false, false]);
+    // A new tab opens after the pinned ones even when a pinned tab is focused.
+    s = reducer(s, { type: "activateTab", id: "c" });
+    s = reducer(s, { type: "openTab", tab: tab("d"), merge: false });
+    expect(ids(s)).toEqual(["c", "d", "b", "a"]);
+  });
+
+  test("Reopen closed tab puts it back where it was", () => {
+    let s = stateOf([tab("a"), tab("b"), tab("c")], "a");
+    s = reducer(s, { type: "closeTab", id: "b" });
+    expect(ids(s)).toEqual(["a", "c"]);
+    s = reducer(s, { type: "reopenTab", id: "b", step: 0 });
+    expect(ids(s)).toEqual(["a", "b", "c"]);
+    expect(s.activeTab).toBe("b");
+  });
+
+  test("a New tab or a copy never takes a closed tab's id, so Reopen closed tab always works", () => {
+    let s = stateOf([tab("a")], "a");
+    s = reducer(s, { type: "newTab", title: "New tab" });
+    const first = s.activeTab!;
+    s = reducer(s, { type: "closeTab", id: first });
+    s = reducer(s, { type: "newTab", title: "New tab" });
+    expect(s.activeTab).not.toBe(first);
+    s = reducer(s, { type: "reopenTab", id: first, step: 0 });
+    expect(ids(s)).toContain(first);
+    s = reducer(s, { type: "duplicateTab", id: "a" });
+    const copy = s.activeTab!;
+    s = reducer(s, { type: "closeTab", id: copy });
+    s = reducer(s, { type: "duplicateTab", id: "a" });
+    expect(s.activeTab).not.toBe(copy);
+    s = reducer(s, { type: "reopenTab", id: copy, step: 0 });
+    expect(ids(s)).toContain(copy);
+  });
+
+  test("a profile moved to the server keeps a tab and its copy apart", () => {
+    let s = stateOf([tab("a", "nats", "old")], "a");
+    s = reducer(s, { type: "duplicateTab", id: "a" });
+    s = reducer(s, { type: "remapProfile", from: "old", to: "new" });
+    expect(new Set(ids(s)).size).toBe(2);
+    expect(s.tabs.every((t) => t.profileId === "new")).toBe(true);
+    expect(ids(s)).toContain(s.activeTab);
+  });
+
+  test("Reload counts up and drops the tab's live state", () => {
+    let s = stateOf([tab("a")], "a");
+    s = reducer(s, { type: "live", id: "a", live: { status: "live" } });
+    s = reducer(s, { type: "reloadTab", id: "a" });
+    s = reducer(s, { type: "reloadTab", id: "a" });
+    expect(s.reloads["a"]).toBe(2);
+    expect(s.live["a"]).toBeUndefined();
+  });
+});
+
 describe("the tabs document, version 4 (Open question 68 (r))", () => {
   test("version 3 flattens in the order it showed: groups in their order, each tool's tabs in theirs; previews become normal tabs", async () => {
     const storage = new MemoryStorage();
@@ -115,13 +197,16 @@ describe("the tabs document, version 4 (Open question 68 (r))", () => {
 // --- In the shell ----------------------------------------------------------------------------------
 
 /** A page whose button starts a draft (useKeepTab with "draft"), as a Composer with typed text does. */
+let mounts = 0;
 function PageTab({ tab: t, go }: TabProps) {
   const [draft, setDraft] = useState(false);
+  const [mount] = useState(() => ++mounts);
   useKeepTab(draft, "draft");
   const third = { kind: "walk.page", params: { n: "2" }, title: "Third page" };
   return (
     <div>
       <p>On {t.title}</p>
+      <p data-testid="mount">{mount}</p>
       <LinkButton place={third} onOpen={(e) => go?.(third, e)}>
         To the third page
       </LinkButton>
@@ -332,5 +417,134 @@ describe("opening a place the same way everywhere (TSK-194 batch 2, Open questio
     expect(tabName(selectedTab()!)).toContain("First page");
     await palette("Third page", {});
     await waitFor(() => stripTabs().join() === "Third page,Second page", "a step here");
+  });
+});
+
+describe("the tab menu (TSK-194 batch 3, Open question 68 (o), (y))", () => {
+  const menuOn = async (title: string) => {
+    await act(async () => void byRole("tab", new RegExp(title))!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
+    await settle(2);
+  };
+  const pick = async (name: string | RegExp) => {
+    await click(byRole("menuitem", name)!);
+    await settle(2);
+  };
+  const shownMount = () => document.querySelector('[role="tabpanel"]:not([hidden]) [data-testid="mount"]')?.textContent;
+
+  async function threeTabs() {
+    const mounted = await connected();
+    await click(treeItem("First page"));
+    await waitFor(() => stripTabs().join() === "First page", "the first tab");
+    await modClick(treeItem("Second page")!, { ctrlKey: true });
+    await modClick(treeItem("Third page")!, { ctrlKey: true });
+    await waitFor(() => stripTabs().length === 3, "three tabs");
+    return mounted;
+  }
+
+  test("the menu's items, in the mockup's order", async () => {
+    await threeTabs();
+    await menuOn("Second page");
+    const items = Array.from(document.querySelectorAll('[role="menu"] [role="menuitem"]')).map((el) => el.textContent?.replace(/Alt\+Shift\+W$/, "").trim());
+    expect(items).toEqual(["Duplicate", "Pin", "Reload", "Copy link", "Close", "Close others", "Close tabs to the right", "Close tabs of lab (3)", "Reopen closed tab"]);
+    expect(byRole("menuitem", "Reopen closed tab")!.hasAttribute("data-disabled")).toBe(true);
+  });
+
+  test("Duplicate opens a copy right of the tab, focused; Reload mounts the screen again", async () => {
+    await threeTabs();
+    await menuOn("First page");
+    await pick("Duplicate");
+    await waitFor(() => stripTabs().length === 4, "the copy");
+    expect(stripTabs()).toEqual(["First page", "First page", "Third page", "Second page"]);
+    expect(Array.from(document.querySelectorAll('[role="tablist"][aria-label="Tabs"] [role="tab"]')).indexOf(selectedTab()!)).toBe(1);
+    await click(byRole("tab", /Third page/));
+    const third = shownMount();
+    expect(third).toBeDefined();
+    await menuOn("Third page");
+    await pick("Reload");
+    await waitFor(() => shownMount() !== third, "the screen mounted again");
+  });
+
+  test("a pinned tab leads the strip with its mark only, no close button, and Close others leaves it", async () => {
+    const { view } = await threeTabs();
+    await menuOn("Second page");
+    await pick("Pin");
+    await waitFor(() => stripTabs()[0] === "Second page", "the pinned tab first");
+    const pinned = byRole("tab", /Second page/)!.closest<HTMLElement>('[data-slot="tabs-item"]')!;
+    expect(pinned.querySelector('[data-slot="tabs-close"]')).toBeNull();
+    expect(byRole("tab", /First page/)!.closest('[data-slot="tabs-item"]')!.querySelector('[data-slot="tabs-close"]')).not.toBeNull();
+    // Its title is still its name for a screen reader.
+    expect(tabName(byRole("tab", /Second page/)!)).toContain("Second page");
+    expect(await axeViolations(view.container)).toEqual([]);
+    await menuOn("First page");
+    await pick("Close others");
+    await waitFor(() => stripTabs().join() === "Second page,First page", "the pinned tab kept");
+  });
+
+  test("the palette lists the open tabs in their own group, and Duplicate and Reopen closed tab as actions", async () => {
+    await threeTabs();
+    await key("k", { ctrlKey: true }, document.body);
+    await waitFor(() => byRole("combobox") !== null, "the palette");
+    const groups = Array.from(document.querySelectorAll('[data-slot="command-palette-group"]'));
+    const openTabs = groups.find((g) => g.querySelector('[data-slot="command-palette-group-label"]')?.textContent === "Open tabs");
+    expect(Array.from(openTabs?.querySelectorAll('[role="option"]') ?? []).map((o) => o.textContent)).toEqual(["Tab: First page", "Tab: Third page", "Tab: Second page"]);
+    const options = Array.from(document.querySelectorAll('[role="option"]')).map((o) => o.textContent ?? "");
+    expect(options.some((o) => o.startsWith("Duplicate tab"))).toBe(true);
+    expect(options.some((o) => o.startsWith("Reopen closed tab"))).toBe(true);
+  });
+
+  test("Close tabs of this connection, then Reopen closed tab puts the last one back where it was", async () => {
+    await threeTabs();
+    await menuOn("First page");
+    await pick("Close tabs to the right");
+    await waitFor(() => stripTabs().join() === "First page", "the right ones closed");
+    await menuOn("First page");
+    await pick("Reopen closed tab");
+    await waitFor(() => stripTabs().length === 2, "one back");
+    await menuOn("First page");
+    await pick(/Close tabs of lab/);
+    await waitFor(() => stripTabs().length === 0, "the connection's tabs closed");
+  });
+});
+
+describe("the + button and the New tab page (TSK-194 batch 3, Open question 68 (n), (t))", () => {
+  test("New tab adds a page at the end; a pick there is a step in that tab, and Back returns to the page", async () => {
+    await connected();
+    await click(treeItem("First page"));
+    await waitFor(() => stripTabs().join() === "First page", "the first tab");
+    await click(byRole("button", "New tab"));
+    await waitFor(() => stripTabs().join() === "First page,New tab", "a New tab page at the end");
+    expect(tabName(selectedTab()!)).toContain("New tab");
+    const page = document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden]) [data-testid="new-tab"]')!;
+    expect(page).not.toBeNull();
+    expect(await axeViolations(page)).toEqual([]);
+    // Recent places: the first tab's; connections: the profile.
+    const recent = byRole("link", "First page", page)!;
+    expect(recent.tagName).toBe("A");
+    await click(recent);
+    await waitFor(() => stripTabs().join() === "First page,First page", "the pick as a step in the New tab");
+    await click(byRole("button", /^Back/, document.querySelector('[role="tabpanel"]:not([hidden])')!));
+    await waitFor(() => stripTabs().join() === "First page,New tab", "Back to the New tab page");
+  });
+
+  test("Alt+Shift+N opens a New tab (by its code, as macOS's Option changes the key); its search finds the loaded places; it survives a reload", async () => {
+    const { fake } = await connected();
+    await key("˜", { altKey: true, shiftKey: true, code: "KeyN" }, document.body);
+    await waitFor(() => stripTabs().join() === "New tab", "the New tab page");
+    const page = document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden]) [data-testid="new-tab"]')!;
+    await type(page.querySelector<HTMLInputElement>('input[aria-label="Search places"]')!, "third");
+    await waitFor(() => byRole("link", "Third page", page) !== null, "the search's match");
+    // Saved with the strip and read back: a New tab names no tool.
+    await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+    const persisted = await loadPersisted(fake.storage, tools.map((t) => t.id));
+    expect(persisted.tabs.map((t) => t.kind)).toEqual(["shell.newtab"]);
+  });
+
+  test("a New tab's menu has no Duplicate, Copy link or Close tabs of a connection", async () => {
+    await connected();
+    await click(byRole("button", "New tab"));
+    await waitFor(() => stripTabs().join() === "New tab", "the New tab page");
+    await act(async () => void byRole("tab", /New tab/)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
+    await settle(2);
+    for (const name of ["Duplicate", "Copy link", "Close tabs of this connection"]) expect(byRole("menuitem", name)!.hasAttribute("data-disabled")).toBe(true);
   });
 });

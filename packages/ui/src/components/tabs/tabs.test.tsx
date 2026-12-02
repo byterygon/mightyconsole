@@ -1,7 +1,8 @@
-import { act, useState } from "react";
+import { act, type ReactNode, useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { $, $$, click, focus, honoursReducedMotion, key, waitFor } from "../../../test/interact.ts";
 import { axeViolations, cleanup, render } from "../../../test/render.tsx";
+import { DropdownMenuItem } from "@/components/dropdown-menu/dropdown-menu";
 import { Tabs, TabsContent, TabsLabel, TabsList, TabsTrigger, formatTabCount } from "./tabs";
 
 afterEach(cleanup);
@@ -219,13 +220,13 @@ describe("Tabs: a strip that overflows (Fluent's overflow menu)", () => {
     stripWidth = 400;
   });
 
-  function ManyTabs({ initial = "a", names = ["a", "b", "c", "d", "e", "f"], counts = {} }: { initial?: string; names?: string[]; counts?: Record<string, number> }) {
+  function ManyTabs({ initial = "a", names = ["a", "b", "c", "d", "e", "f"], counts = {}, footer }: { initial?: string; names?: string[]; counts?: Record<string, number>; footer?: ReactNode }) {
     const [tabs, setTabs] = useState(names);
     const [active, setActive] = useState(initial);
     const close = (id: string) => setTabs((current) => current.filter((t) => t !== id));
     return (
       <Tabs value={active} onValueChange={(value) => setActive(value as string)}>
-        <TabsList aria-label="Query tabs">
+        <TabsList aria-label="Query tabs" moreFooter={footer}>
           {tabs.map((t) => (
             <TabsTrigger key={t} value={t} count={counts[t]} onClose={() => close(t)}>
               Query {t}
@@ -271,6 +272,17 @@ describe("Tabs: a strip that overflows (Fluent's overflow menu)", () => {
     await click(more());
     await waitFor(() => expect($$('[role="menuitem"]').map((item) => item.textContent)).toEqual(["Query d", "Query e", "Query f"]));
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  test("moreFooter's items follow the hidden tabs in the More tabs menu", async () => {
+    stub();
+    stripWidth = 350;
+    const onReopen = vi.fn();
+    render(<ManyTabs footer={<DropdownMenuItem onClick={onReopen}>Reopen closed tab</DropdownMenuItem>} />);
+    await click(more());
+    await waitFor(() => expect($$('[role="menuitem"]').map((item) => item.textContent)).toEqual(["Query d", "Query e", "Query f", "Reopen closed tab"]));
+    await click($$('[role="menuitem"]')[3]!);
+    expect(onReopen).toHaveBeenCalled();
   });
 
   test("the More tabs menu lists a hidden tab by its title, with its count after it", async () => {

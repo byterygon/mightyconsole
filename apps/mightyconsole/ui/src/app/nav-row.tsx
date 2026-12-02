@@ -15,6 +15,8 @@ import { cn } from "@/lib/cn";
 import { ArrowLeft, ArrowRight, Checkmark, ChevronDown, type IconDefinition, Link, List } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
 import { type OpenIntent, openIntent } from "./open-intent";
+import { placeData, placeHandlers, usePlaceLinks } from "./place-link";
+import type { TabPlace } from "@/tools/types";
 
 /** Room the link text needs beside the whole breadcrumb before it shows (DOC-21 §3.7). */
 export const LINK_ROOM = 120;
@@ -36,6 +38,8 @@ export interface NavCrumb {
   /** Goes back up to this level; absent on a level that is not a place, and on the current one. */
   /** Opens the segment's place where the event asks (DOC-21 §3.2.1): a step here, or another tab. */
   open?: (intent: OpenIntent) => void;
+  /** The segment's place: inside a tab it is a link to it (`<a href>`) with the place menu. */
+  place?: TabPlace;
   /** Loads the menu of places beside this level; a rejection is shown in the menu. */
   siblings?: () => Promise<SiblingMenu>;
 }
@@ -226,8 +230,14 @@ function CrumbLabel({ crumb }: { crumb: NavCrumb }) {
 /** A segment: the current page, a link up, a menu of siblings, or both a link and a chevron. */
 function CrumbControl({ crumb, current }: { crumb: NavCrumb; current: boolean }) {
   const { t } = useTranslation("shell");
+  const links = usePlaceLinks();
   const link =
-    !current && crumb.open ? (
+    !current && crumb.place && links ? (
+      // A link to the level's place (DOC-21 §3.2.1, Open question 68 (l)): the browser's gestures and the place menu.
+      <ToolbarButton nativeButton={false} role="link" render={<a href={links.href(crumb.place)} data-place={placeData(crumb.place)} />} className={crumbButton} {...placeHandlers(links, crumb.place)}>
+        <CrumbLabel crumb={crumb} />
+      </ToolbarButton>
+    ) : !current && crumb.open ? (
       <ToolbarButton
         className={crumbButton}
         onClick={(e: ReactMouseEvent) => crumb.open!(openIntent(e))}

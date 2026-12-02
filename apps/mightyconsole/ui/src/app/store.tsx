@@ -11,7 +11,7 @@ import type { AppStorage } from "@/profiles/storage";
 import type { DescribedError, LiveState, TabEntry, TabPlace, TabRecord } from "@/tools/types";
 import { type Appearance, DEFAULT_APPEARANCE, isPreset } from "./presets";
 import type { ServerStatus } from "./supervisor";
-import { fillEntries, goTab, migrateTab, placeHas, placeOf, pushPlace, replacePlace, stepTab } from "./tab-history";
+import { NEW_TAB_KIND, fillEntries, goTab, initialHistory, migrateTab, newTabEntry, placeHas, placeOf, pushPlace, replacePlace, stepTab } from "./tab-history";
 
 export const SETTINGS_VERSION = 1;
 /**
@@ -22,6 +22,9 @@ export const SETTINGS_VERSION = 1;
 export const TABS_VERSION = 4;
 /** Closed tabs kept with their history while the page lives, so a browser step back reopens one. */
 export const CLOSED_TABS_KEPT = 20;
+
+/** A closed tab and where it was in the strip, so Reopen closed tab puts it back there (68 (o)). */
+export type ClosedTab = TabRecord & { closedAt: number };
 
 export interface Settings extends Appearance {
   editorFontSize: number;
@@ -130,7 +133,9 @@ export interface State {
   tabs: TabRecord[];
   activeTab: string | null;
   /** The last closed tabs, newest first (memory only). */
-  closedTabs: TabRecord[];
+  closedTabs: ClosedTab[];
+  /** How many times each tab was reloaded (memory only): its screen is keyed by it. */
+  reloads: Record<string, number>;
   /** Live state per tab, from the tab components. */
   live: Record<string, LiveState | null>;
   layout: Layout;
@@ -182,8 +187,16 @@ export type Action =
   | { type: "tabGo"; id: string; delta: number }
   /** The tab at a step of its history, activated. */
   | { type: "tabStep"; id: string; step: number }
-  /** A closed tab back, at a step of its history. */
+  /** A closed tab back where it was, at a step of its history. */
   | { type: "reopenTab"; id: string; step: number }
+  /** A copy of the tab with its history, right of it and focused; never pinned (68 (a), (g), (y)). */
+  | { type: "duplicateTab"; id: string }
+  /** Pinned tabs come first (68 (y)): pinning moves the tab to the end of them, unpinning to the start of the others. */
+  | { type: "pinTab"; id: string; pinned: boolean }
+  /** The tab's screen mounted again at its place; its live state goes (68 (o)). */
+  | { type: "reloadTab"; id: string }
+  /** A New tab page at the end of the strip, focused (68 (n), (q)); `title` in the UI's language. */
+  | { type: "newTab"; title: string }
   | { type: "closeTab"; id: string }
   | { type: "activateTab"; id: string }
   /** A tab moved to `index` in the strip. */
@@ -218,6 +231,7 @@ export function initialState(persisted: Persisted, storageKind: "indexeddb" | "m
     tabs: persisted.tabs.map(fillEntries),
     activeTab: persisted.activeTab,
     closedTabs: [],
+    reloads: {},
     live: {},
     layout: persisted.layout,
     settings: persisted.settings,
@@ -238,6 +252,24 @@ export function initialState(persisted: Persisted, storageKind: "indexeddb" | "m
 function nextAfterClose(state: State, closing: TabRecord): string | null {
   const i = state.tabs.indexOf(closing);
   return (state.tabs[i + 1] ?? state.tabs[i - 1])?.id ?? null;
+}
+
+/** How many pinned tabs lead the strip. */
+const pinnedCount = (tabs: readonly TabRecord[]) => tabs.filter((t) => t.pinned).length;
+
+/** An id like `id` that no tab has. */
+function freeId(tabs: readonly TabRecord[], id: string): string {
+  const taken = new Set(tabs.map((t) => t.id));
+  let free = id;
+  for (let n = 2; taken.has(free); n++) free = `${id}#${n}`;
+  return free;
+}
+
+/** `tab` inserted right of the tab at `at` (at the end when -1), never among the pinned ones unless it is one. */
+function insertRight(tabs: readonly TabRecord[], at: number, tab: TabRecord): TabRecord[] {
+  const floor = tab.pinned ? 0 : pinnedCount(tabs);
+  const index = at < 0 ? tabs.length : Math.max(at + 1, floor);
+  return [...tabs.slice(0, index), tab, ...tabs.slice(index)];
 }
 
 /** What a tab shows: when a step changes it, the screen is another one and its live state goes. */
@@ -265,15 +297,19 @@ function reduce(state: State, action: Action): State {
       const { from, to } = action;
       const ids = new Map<string, string>();
       // Every step on the moved profile follows it, in open and closed tabs alike.
-      const remap = (t: TabRecord): TabRecord => {
+      const remap = <T extends TabRecord>(t: T): T => {
         if (t.profileId !== from && t.history.entries.every((e) => e.profileId !== from)) return t;
         const entries = t.history.entries.map((e) => (e.profileId === from ? { ...e, profileId: to } : e));
         return { ...t, profileId: t.profileId === from ? to : t.profileId, history: { entries, index: t.history.index } };
       };
+      const taken = new Set(state.tabs.filter((t) => t.profileId !== from).map((t) => t.id));
       const tabs = state.tabs.map((t) => {
         const moved = remap(t);
         if (t.profileId !== from) return moved;
-        const id = tabIdOf(t.tool, to, t.kind, t.params);
+        const base = tabIdOf(t.tool, to, t.kind, t.params);
+        let id = base;
+        for (let n = 2; taken.has(id); n++) id = `${base}#${n}`;
+        taken.add(id);
         ids.set(t.id, id);
         return { ...moved, id };
       });
@@ -311,13 +347,10 @@ function reduce(state: State, action: Action): State {
         const existing = state.tabs.find((t) => t.tool === tab.tool && t.profileId === tab.profileId && placeHas(placeOf(t), tab));
         if (existing) return { ...state, activeTab: existing.id, missingLink: null };
       }
-      const taken = new Set(state.tabs.map((t) => t.id));
-      let id = tab.id;
-      for (let n = 2; taken.has(id); n++) id = `${tab.id}#${n}`;
-      const fresh: TabRecord = { ...tab, id };
-      // Right of the focused tab (Open question 68 (q)); at the end when none is.
-      const at = state.tabs.findIndex((t) => t.id === state.activeTab);
-      const tabs = at < 0 ? [...state.tabs, fresh] : [...state.tabs.slice(0, at + 1), fresh, ...state.tabs.slice(at + 1)];
+      const id = freeId(state.tabs, tab.id);
+      const fresh: TabRecord = { ...tab, id, pinned: false };
+      // Right of the focused tab, after the pinned ones (Open question 68 (q), (y)); at the end when none is focused.
+      const tabs = insertRight(state.tabs, state.tabs.findIndex((t) => t.id === state.activeTab), fresh);
       const closedTabs = state.closedTabs.filter((t) => t.id !== id);
       if (action.background && state.activeTab !== null) return { ...state, tabs, closedTabs };
       return { ...state, tabs, activeTab: id, closedTabs, missingLink: null };
@@ -333,7 +366,37 @@ function reduce(state: State, action: Action): State {
     case "reopenTab": {
       const closed = state.closedTabs.find((t) => t.id === action.id);
       if (!closed || state.tabs.some((t) => t.id === action.id)) return state;
-      return { ...state, tabs: [...state.tabs, stepTab(closed, action.step)], activeTab: closed.id, closedTabs: state.closedTabs.filter((t) => t.id !== action.id), missingLink: null };
+      const { closedAt, ...rest } = closed;
+      const tab = stepTab(rest, action.step);
+      // Where it was, kept inside its block: a pinned tab among the pinned, another after them.
+      const pinned = pinnedCount(state.tabs);
+      const index = tab.pinned ? Math.min(closedAt, pinned) : Math.max(pinned, Math.min(closedAt, state.tabs.length));
+      const tabs = [...state.tabs.slice(0, index), tab, ...state.tabs.slice(index)];
+      return { ...state, tabs, activeTab: tab.id, closedTabs: state.closedTabs.filter((t) => t.id !== action.id), missingLink: null };
+    }
+    case "duplicateTab": {
+      const at = state.tabs.findIndex((t) => t.id === action.id);
+      const source = state.tabs[at];
+      if (!source) return state;
+      const copy: TabRecord = { ...source, id: freeId([...state.tabs, ...state.closedTabs], source.id), pinned: false };
+      return { ...state, tabs: insertRight(state.tabs, at, copy), activeTab: copy.id, missingLink: null };
+    }
+    case "pinTab": {
+      const tab = state.tabs.find((t) => t.id === action.id);
+      if (!tab || tab.pinned === action.pinned) return state;
+      const others = state.tabs.filter((t) => t !== tab);
+      const index = pinnedCount(others);
+      return { ...state, tabs: [...others.slice(0, index), { ...tab, pinned: action.pinned }, ...others.slice(index)] };
+    }
+    case "newTab": {
+      const entry = newTabEntry(action.title);
+      const tab: TabRecord = { id: freeId([...state.tabs, ...state.closedTabs], "newtab"), tool: "", profileId: "", kind: entry.kind, params: {}, title: entry.title, pinned: false, history: initialHistory(entry) };
+      return { ...state, tabs: [...state.tabs, tab], activeTab: tab.id, missingLink: null };
+    }
+    case "reloadTab": {
+      if (!state.tabs.some((t) => t.id === action.id)) return state;
+      const { [action.id]: _, ...live } = state.live;
+      return { ...state, live, reloads: { ...state.reloads, [action.id]: (state.reloads[action.id] ?? 0) + 1 } };
     }
     case "closeTab": {
       const i = state.tabs.findIndex((t) => t.id === action.id);
@@ -341,7 +404,7 @@ function reduce(state: State, action: Action): State {
       const tabs = state.tabs.filter((t) => t.id !== action.id);
       const activeTab = state.activeTab === action.id ? nextAfterClose(state, state.tabs[i]!) : state.activeTab;
       const { [action.id]: _, ...live } = state.live;
-      const closedTabs = [state.tabs[i]!, ...state.closedTabs.filter((t) => t.id !== action.id)].slice(0, CLOSED_TABS_KEPT);
+      const closedTabs = [{ ...state.tabs[i]!, closedAt: i }, ...state.closedTabs.filter((t) => t.id !== action.id)].slice(0, CLOSED_TABS_KEPT);
       return { ...state, tabs, activeTab, live, closedTabs, dialog: state.dialog.kind === "closeTab" ? { kind: "none" } : state.dialog };
     }
     case "activateTab":
@@ -350,7 +413,9 @@ function reduce(state: State, action: Action): State {
       const tab = state.tabs.find((t) => t.id === action.id);
       if (!tab) return state;
       const others = state.tabs.filter((t) => t !== tab);
-      const index = Math.max(0, Math.min(action.index, others.length));
+      // A pinned tab moves among the pinned ones, another after them (68 (y)).
+      const pinned = pinnedCount(others);
+      const index = tab.pinned ? Math.max(0, Math.min(action.index, pinned)) : Math.max(pinned, Math.min(action.index, others.length));
       if (state.tabs[index] === tab) return state;
       others.splice(index, 0, tab);
       return { ...state, tabs: others };
@@ -466,7 +531,8 @@ export async function loadPersisted(storage: AppStorage, tools: readonly string[
   const tabs = Array.isArray(tabsDoc?.tabs)
     ? (tabsDoc.tabs as unknown[]).filter((t): t is TabRecord => {
         const r = t as Partial<TabRecord>;
-        return typeof r?.id === "string" && typeof r.tool === "string" && tools.includes(r.tool) && typeof r.profileId === "string" && typeof r.kind === "string" && typeof r.title === "string" && typeof r.params === "object" && r.params !== null;
+        // A New tab page names no tool (68 (n)).
+        return typeof r?.id === "string" && typeof r.tool === "string" && (tools.includes(r.tool) || (r.tool === "" && r.kind === NEW_TAB_KIND)) && typeof r.profileId === "string" && typeof r.kind === "string" && typeof r.title === "string" && typeof r.params === "object" && r.params !== null;
       })
         // Version 1 tabs (TSK-79) have no history: each gets its one step (DOC-21 §3.7).
         // Version 3's preview mark goes; every step names its tool and profile (TSK-194).

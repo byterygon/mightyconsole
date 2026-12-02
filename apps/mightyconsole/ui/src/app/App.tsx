@@ -74,7 +74,8 @@ import { useTranslation } from "react-i18next";
 import { PRODUCT } from "./auth-shell";
 import { type ConnState, type MissingLink, type State, tabIdOf, useStore } from "./store";
 import { Supervisor } from "./supervisor";
-import { canGo, initialHistory } from "./tab-history";
+import { canGo, initialHistory, isNewTab } from "./tab-history";
+import { NewTabPage, type NewTabPlace } from "./new-tab";
 import { TabStrip } from "./tab-strip";
 
 /** A resize handle in the gap between two layers (TSK-64). */
@@ -303,6 +304,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   // A tab's title at render (DOC-26 §3.2): its kind's, in the UI's language, when the kind gives
   // one; else the title the tab was stored with.
   const titleOf = (tab: TabRecord): string => {
+    if (isNewTab(tab)) return ts(($) => $.newTab.title);
     const kind = toolById(tools, tab.tool)?.tabKinds[tab.kind];
     const profile = profileById(tab.profileId);
     return kind?.renderTitle && profile ? kind.renderTitle(tab.params, profile.name) : tab.title;
@@ -691,12 +693,18 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     profileName: string,
     title: string,
     go: ((place: Omit<TabPlace, "title">, intent: OpenIntent) => void) | null,
+    /** A level's place with its title, for its link; none outside a tab. */
+    placeOf?: (place: Omit<TabPlace, "title">) => TabPlace | null,
   ): NavCrumb[] => {
     const routed = href ? crumbsOf(router, href) : [];
     if (routed.length === 0) return [{ key: "profile", label: profileName, icon: Server }, ...(title ? [{ key: "title", label: title }] : [])];
     return routed.map((c: RouteCrumb, i): NavCrumb => {
       const crumb: NavCrumb = { key: c.routeId, label: c.label, ...(c.profile ? { icon: Server } : {}) };
-      if (go && c.place && i < routed.length - 1) crumb.open = (intent) => go(c.place!, intent);
+      if (go && c.place && i < routed.length - 1) {
+        crumb.open = (intent) => go(c.place!, intent);
+        const place = placeOf?.(c.place);
+        if (place) crumb.place = place;
+      }
       if (go && c.siblings && profile && href) {
         const list = c.siblings;
         crumb.siblings = async (): Promise<SiblingMenu> => {
@@ -729,13 +737,16 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     if (!tabTool || !profile) return null;
     const href = placeHref(tabTool, profile, t);
     const routed = href !== `/${tabTool.id}`;
-    const go = (place: Omit<TabPlace, "title">, intent: OpenIntent) => {
+    const placeOf = (place: Omit<TabPlace, "title">): TabPlace | null => {
       const kind = tabTool.tabKinds[place.kind];
-      if (!kind) return;
-      openPlace(t.id, t.profileId, { ...place, title: kind.title(place.params) }, intent);
+      return kind ? { ...place, title: kind.title(place.params) } : null;
+    };
+    const go = (place: Omit<TabPlace, "title">, intent: OpenIntent) => {
+      const full = placeOf(place);
+      if (full) openPlace(t.id, t.profileId, full, intent);
     };
     return {
-      crumbs: navCrumbs(routed ? href : null, profile, profile.name, t.title, go),
+      crumbs: navCrumbs(routed ? href : null, profile, profile.name, t.title, go, placeOf),
       link: routed ? href : null,
       onCopyLink: () => copyLink(href),
       canBack: canGo(t, -1),
@@ -883,6 +894,18 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     for (const key of autoConnected.current) if (key.startsWith(`${id}\n`)) autoConnected.current.delete(key);
     dispatch({ type: "closeTab", id });
   };
+  /** Reload (Open question 68 (o)): the screen mounted again at its place; a draft or a running terminal asks first. */
+  const reloadTab = (id: string) =>
+    guarded(id, () => {
+      // As closing does: the screen's stream ends before it goes (it stays stopped until Start).
+      tabActions.current.get(id)?.().stop?.();
+      dispatch({ type: "reloadTab", id });
+    });
+  /** Reopen closed tab: the last one closed, where it was, at the step it showed. */
+  const reopenLast = () => {
+    const last = stateRef.current.closedTabs[0];
+    if (last) dispatch({ type: "reopenTab", id: last.id, step: last.history.index });
+  };
   /** Closes several tabs (a group's menu): those holding state stay, and the first of them asks (§3.2). */
   const closeMany = (ids: readonly string[]) => {
     const holds = (id: string) => {
@@ -916,6 +939,80 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       tabHooks.current.set(tabId, hook);
     }
     return hook;
+  };
+  /**
+   * The links of a New tab page (68 (n)): its places name their tool and profile, and a pick is a
+   * step in this tab (Back returns to the page), Ctrl or Cmd + click another tab.
+   */
+  const newTabLinks = (t: TabRecord): PlaceLinks => {
+    const hrefOf = (place: TabPlace & { tool?: string; profileId?: string }) => {
+      const placeTool = place.tool ? toolById(tools, place.tool) : undefined;
+      const profile = place.profileId ? profileById(place.profileId) : undefined;
+      return placeTool && profile ? placeHref(placeTool, profile, place) : "/";
+    };
+    return {
+      href: (place) => absoluteLink(hrefOf(place)),
+      open: (place, intent) => {
+        const { profileId } = place as TabPlace & { profileId?: string };
+        if (profileId) openPlace(t.id, profileId, place, intent);
+      },
+      copy: (place) => void copyLink(hrefOf(place)),
+      browser: BROWSER_TABS && routerConfig.mode !== "memory",
+    };
+  };
+  /** The New tab page's lists: places of connected profiles, the tabs' newest places, connections, closed tabs. */
+  const newTabPage = () => {
+    const placeOfNode = (p: ProfileRecord, t: ToolModule, n: ResourceNode): NewTabPlace => ({
+      key: `${p.id}/${n.id}`,
+      place: { kind: n.open!.kind, params: n.open!.params, title: n.open!.title, tool: t.id, profileId: p.id },
+      detail: `${p.name} · ${t.label}`,
+      icon: toolIcon(t),
+    });
+    const places: NewTabPlace[] = [];
+    for (const p of profiles) {
+      const t = toolById(tools, p.tool);
+      const conn = state.conns[p.id];
+      if (!t || conn?.status !== "connected" || !conn.connId) continue;
+      const walk = (nodes: readonly ResourceNode[]) => {
+        for (const n of nodes) {
+          if (n.open) places.push(placeOfNode(p, t, n));
+          if (n.children) walk(n.children);
+        }
+      };
+      walk(t.sidebarTree({ profile: p, connId: conn.connId }));
+    }
+    // The newest places: each tab's steps, newest first, then the closed tabs'; once each.
+    const recent: NewTabPlace[] = [];
+    const seen = new Set<string>();
+    for (const tab of [...state.tabs, ...state.closedTabs]) {
+      for (const e of [...tab.history.entries].reverse()) {
+        const toolId = e.tool ?? tab.tool;
+        const profileId = e.profileId ?? tab.profileId;
+        const t = toolById(tools, toolId);
+        const p = profileById(profileId);
+        const key = `${toolId}\n${profileId}\n${e.kind}\n${JSON.stringify(e.params)}`;
+        if (!t || !p || seen.has(key) || isNewTab(e)) continue;
+        seen.add(key);
+        recent.push({ key, place: { kind: e.kind, params: e.params, title: e.title, tool: toolId, profileId }, detail: `${p.name} · ${t.label}`, icon: toolIcon(t) });
+      }
+    }
+    return {
+      places,
+      recent: recent.slice(0, 8),
+      connections: tools.flatMap((t) => {
+        const mine = profiles.filter((p) => p.tool === t.id);
+        return mine.length > 0 ? [{ tool: t.id, label: t.label, icon: toolIcon(t), profiles: mine.map((p) => ({ id: p.id, name: p.name })) }] : [];
+      }),
+      onShowProfile: (toolId: string, profileId: string) => {
+        dispatch({ type: "layout", layout: { tool: toolId, sidebarOpen: true } });
+        dispatch({ type: "select", nodeId: profileNodeId(profileId) });
+      },
+      closed: state.closedTabs.slice(0, 8).map((c) => ({ id: c.id, title: titleOf(c), ...(toolById(tools, c.tool) ? { icon: toolIcon(toolById(tools, c.tool)!) } : {}) })),
+      onReopen: (id: string) => {
+        const c = stateRef.current.closedTabs.find((x) => x.id === id);
+        if (c) dispatch({ type: "reopenTab", id, step: c.history.index });
+      },
+    };
   };
   /** A tab's links to places (DOC-21 §3.2.1, Open question 68 (l)): the tab's tool and profile's URLs. */
   const linksFor = (t: TabRecord): PlaceLinks => {
@@ -1013,6 +1110,23 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         break;
       case "closeTab":
         if (state.activeTab) closeTab(state.activeTab);
+        break;
+      case "newTab":
+        dispatch({ type: "newTab", title: ts(($) => $.newTab.title) });
+        break;
+      case "duplicateTab":
+        if (state.activeTab && !isNewTab(state.tabs.find((t) => t.id === state.activeTab)!)) dispatch({ type: "duplicateTab", id: state.activeTab });
+        break;
+      case "pinTab": {
+        const tab = state.tabs.find((t) => t.id === state.activeTab);
+        if (tab) dispatch({ type: "pinTab", id: tab.id, pinned: !tab.pinned });
+        break;
+      }
+      case "reloadTab":
+        if (state.activeTab) reloadTab(state.activeTab);
+        break;
+      case "reopenTab":
+        reopenLast();
         break;
       case "nextTab":
       case "prevTab": {
@@ -1133,7 +1247,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       };
       walk(t.sidebarTree({ profile: p, connId: conn.connId }));
     }
-    for (const tab of state.tabs) goTo.push({ id: `tab:${tab.id}`, label: ts(($) => $.palette.tab, { title: titleOf(tab) }), onSelect: () => dispatch({ type: "activateTab", id: tab.id }) });
+    // Open tabs, to switch to one (Open question 68 (f), (z)): Go to opens a place in the tab one is in.
+    const openTabs: Item[] = state.tabs.map((tab) => ({ id: `tab:${tab.id}`, label: ts(($) => $.palette.tab, { title: titleOf(tab) }), keywords: [profileById(tab.profileId)?.name ?? ""], onSelect: () => dispatch({ type: "activateTab", id: tab.id }) }));
     for (const a of ACTIONS) {
       if (a.id === "palette") continue;
       const toolIndex = a.id.startsWith("tool") ? Number(a.id.slice(4)) - 1 : -1;
@@ -1175,6 +1290,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     }
     return [
       { label: ts(($) => $.palette.group.goTo), items: goTo },
+      { label: ts(($) => $.palette.group.openTabs), items: openTabs },
       { label: ts(($) => $.palette.group.actions), items: actions },
       { label: ts(($) => $.palette.group.connections), items: connections },
       { label: ts(($) => $.palette.group.app), items: app },
@@ -1400,30 +1516,38 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
             <Icon icon={Server} filled size="lg" tone="accent" />
             {PRODUCT}
           </span>
-          {state.tabs.length > 0 || missingLink ? (
-            <TabStrip
-              tools={tools}
-              tabs={state.tabs}
-              activeTab={state.activeTab}
-              live={state.live}
-              conns={state.conns}
-              profileName={(id) => profileById(id)?.name ?? id}
-              titleOf={titleOf}
-              missingLink={missingLink}
-              linkTab={LINK_TAB}
-              onCloseLink={() => dispatch({ type: "missingLink", link: null })}
-              onClose={(id) => closeTab(id)}
-              onCloseMany={closeMany}
-              onMoveTab={(id, index) => dispatch({ type: "moveTab", id, index })}
-              onRevealAgain={() => setRevealAgain((n) => n + 1)}
-              onCopyLink={(id) => {
-                const t = state.tabs.find((x) => x.id === id);
-                const tabTool = t ? toolById(tools, t.tool) : undefined;
-                const profile = t ? profileById(t.profileId) : undefined;
-                if (t && tabTool && profile) void copyLink(placeHref(tabTool, profile, t));
-              }}
-            />
-          ) : null}
+          <TabStrip
+            tools={tools}
+            tabs={state.tabs}
+            activeTab={state.activeTab}
+            live={state.live}
+            conns={state.conns}
+            profileName={(id) => profileById(id)?.name ?? id}
+            titleOf={titleOf}
+            missingLink={missingLink}
+            linkTab={LINK_TAB}
+            onCloseLink={() => dispatch({ type: "missingLink", link: null })}
+            onClose={(id) => closeTab(id)}
+            onCloseMany={closeMany}
+            onMoveTab={(id, index) => dispatch({ type: "moveTab", id, index })}
+            onRevealAgain={() => setRevealAgain((n) => n + 1)}
+            onDuplicate={(id) => dispatch({ type: "duplicateTab", id })}
+            onPin={(id, pinned) => dispatch({ type: "pinTab", id, pinned })}
+            onReload={reloadTab}
+            onReopen={state.closedTabs.length > 0 ? reopenLast : null}
+            onNewTab={() => perform("newTab")}
+            closed={state.closedTabs.map((c) => ({ id: c.id, title: titleOf(c) }))}
+            onReopenTab={(id) => {
+              const c = stateRef.current.closedTabs.find((x) => x.id === id);
+              if (c) dispatch({ type: "reopenTab", id, step: c.history.index });
+            }}
+            onCopyLink={(id) => {
+              const t = state.tabs.find((x) => x.id === id);
+              const tabTool = t ? toolById(tools, t.tool) : undefined;
+              const profile = t ? profileById(t.profileId) : undefined;
+              if (t && tabTool && profile) void copyLink(placeHref(tabTool, profile, t));
+            }}
+          />
           <span className="flex-1" />
           <Button appearance="secondary" className="w-panel-xs justify-start font-normal text-fg-muted" aria-haspopup="dialog" onClick={() => dispatch({ type: "palette", open: true })}>
             <Icon icon={Search} />
@@ -1615,6 +1739,13 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                   state.tabs.map((t) => (
                     <TabsContent key={t.id} value={t.id} keepMounted className="min-h-0 flex-1 p-0">
                       <section aria-label={titleOf(t)} className={cn(layerSurface, "flex h-full min-h-0 flex-col")}>
+                        {isNewTab(t) ? (
+                          <PlaceLinkContext value={newTabLinks(t)}>
+                            <PlaceMenu className="flex min-h-0 flex-1 flex-col">
+                              <NewTabPage {...newTabPage()} />
+                            </PlaceMenu>
+                          </PlaceLinkContext>
+                        ) : (
                         <TabBody
                           tab={t}
                           tools={tools}
@@ -1628,6 +1759,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                           guard={guardFor(t.id)}
                           holds={holdsFor(t.id)}
                           links={linksFor(t)}
+                          reload={state.reloads[t.id] ?? 0}
                           trust={() => {
                             const details = state.conns[t.profileId]?.error?.hostKey;
                             if (details) setHostKeyPrompt({ profileId: t.profileId, details });
@@ -1646,6 +1778,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                             },
                           }}
                         />
+                        )}
                       </section>
                     </TabsContent>
                   ))
@@ -1869,12 +2002,14 @@ interface TabBodyProps {
   holds: (key: object, on: boolean) => void;
   /** The tab's links to places (DOC-21 §3.2.1): their URLs, where they open, Copy link. */
   links: PlaceLinks;
+  /** How many times the tab was reloaded: its screen is keyed by it (Open question 68 (o)). */
+  reload: number;
 }
 
 /** A tab's states around the tool's screen: profile gone, Disconnected, Loading, Error (spec §3.5). */
 /** What the dot of a live tab in the background says. */
 
-function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, holds, links }: TabBodyProps) {
+function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, holds, links, reload }: TabBodyProps) {
   const { t: ts } = useTranslation("shell");
   const { t: tw } = useTranslation("workspaces");
   const t = toolById(tools, tab.tool);
@@ -1911,24 +2046,23 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
   // The tool's screen stays mounted (its stream state survives a reconnect); while the profile is
   // not connected it is dimmed and inert, and the state is shown above it.
   return (
-    <>
-    {nav ? <NavRow {...nav} /> : null}
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className={cn("flex min-h-0 flex-1 flex-col", overlay ? "pointer-events-none opacity-40" : "")} inert={overlay ? true : undefined} aria-hidden={overlay ? true : undefined}>
-        <LeaveGuardContext value={guard}>
-          <KeepTabContext value={holds}>
-            <PlaceLinkContext value={links}>
-              <PlaceMenu className="flex min-h-0 flex-1 flex-col">
-                {/* A step to another tool or profile is another screen (DOC-21 §3.2.1): it starts afresh. */}
-                <Component key={`${tab.tool}\n${tab.profileId}`} tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
-              </PlaceMenu>
-            </PlaceLinkContext>
-          </KeepTabContext>
-        </LeaveGuardContext>
-      </div>
-      {overlay ? <div className="absolute inset-0 flex flex-col overflow-auto">{overlay}</div> : null}
-    </div>
-    </>
+    // The navigation row's segments are links to places too: the tab's links and place menu cover it.
+    <PlaceLinkContext value={links}>
+      <PlaceMenu className="flex min-h-0 flex-1 flex-col">
+        {nav ? <NavRow {...nav} /> : null}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div className={cn("flex min-h-0 flex-1 flex-col", overlay ? "pointer-events-none opacity-40" : "")} inert={overlay ? true : undefined} aria-hidden={overlay ? true : undefined}>
+            <LeaveGuardContext value={guard}>
+              <KeepTabContext value={holds}>
+                {/* A step to another tool or profile, or a Reload, is another screen (DOC-21 §3.2.1): it starts afresh. */}
+                <Component key={`${tab.tool}\n${tab.profileId}\n${reload}`} tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
+              </KeepTabContext>
+            </LeaveGuardContext>
+          </div>
+          {overlay ? <div className="absolute inset-0 flex flex-col overflow-auto">{overlay}</div> : null}
+        </div>
+      </PlaceMenu>
+    </PlaceLinkContext>
   );
 }
 

@@ -206,7 +206,12 @@ describe("the navigation row (DOC-21 §3.7)", () => {
     expect(history.length).toBe(length + 1);
 
     // A place above is a link up; Back returns.
-    await click(byRole("button", "Pages", row()!));
+    // A link (an <a href>), not a button.
+    expect(byRole("button", "Pages", row()!)).toBeNull();
+    const up = byRole("link", "Pages", row()!)!;
+    expect(up.tagName).toBe("A");
+    expect(up.getAttribute("href")).toBe("/walk/lab/pages");
+    await click(up);
     await waitFor(() => shown("All pages"), "the list");
     expect(history.location.href).toBe("/walk/lab/pages");
     expect(crumbTexts()).toEqual(["lab", "Pages"]);

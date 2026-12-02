@@ -107,3 +107,11 @@ export function migrateTab(record: Omit<TabRecord, "history"> & { history?: unkn
   }
   return fillEntries({ ...tab, history: initialHistory(place) });
 }
+
+/** The kind of a tab showing the New tab page (DOC-21 §3.2.1, 68 (n)); its steps name no tool or profile. */
+export const NEW_TAB_KIND = "shell.newtab";
+
+export const isNewTab = (tab: { kind: string }): boolean => tab.kind === NEW_TAB_KIND;
+
+/** The step of a New tab page: no tool, no profile. */
+export const newTabEntry = (title: string): TabEntry => ({ kind: NEW_TAB_KIND, params: {}, title, tool: "", profileId: "" });
