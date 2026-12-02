@@ -330,10 +330,10 @@ async function main(server: string, evidence: string): Promise<number> {
     await run(alice, `__mc.type(${field("Endpoint")}, ${JSON.stringify(codec.endpoint)})`);
     await run(alice, `__mc.type(${field("Authorization header")}, ${JSON.stringify(codec.authorization)})`);
     check((await codecState(alice)) === "unset", "a new profile's secret field says Not set");
-    must(await until(alice, `document.querySelector('[data-testid="who-can-use"]')`, 5_000), "an administrator chooses who can use it");
-    await run(alice, `__mc.click([...document.querySelectorAll('[data-testid="who-can-use"] label')].find((l) => l.textContent.includes("(shared)"))?.querySelector("button, [role=radio]"))`);
+    must(await until(alice, `document.querySelector('[data-testid="owner-choice"]')`, 5_000), "an administrator chooses the owner (Personal, Shared)");
+    await run(alice, `__mc.click(document.querySelector('[data-owner-option="shared"]')?.querySelector("button, [role=radio]"))`);
     check(await until(alice, `/Today that is \\d+ (person|people) whose roles? appl/.test(${text(`document.querySelector('[data-testid="audience"]')`)})`, 10_000), `the shared choice says who it reaches today (${await run<string>(alice, text(`document.querySelector('[data-testid="audience"]')`))})`);
-    await run(alice, `document.querySelector('[data-testid="who-can-use"]').scrollIntoView()`);
+    await run(alice, `document.querySelector('[data-testid="owner-choice"]').scrollIntoView()`);
     await shot(alice, "shared-profile-who-can-use");
     await run(alice, `__mc.click(__mc.button("Save"))`);
     must(await connect(alice, SHARED), `Alice connects with ${SHARED}`);
@@ -388,7 +388,7 @@ async function main(server: string, evidence: string): Promise<number> {
     await temporalPane(bob);
     await run(bob, `__mc.click(__mc.button("Add connection"))`);
     must(await until(bob, field("Name"), 10_000), "Bob's profile sheet");
-    check(!(await run<boolean>(bob, `Boolean(document.querySelector('[data-testid="who-can-use"]'))`)), "a viewer's new profile is personal: no Who can use it choice");
+    check(!(await run<boolean>(bob, `Boolean(document.querySelector('[data-testid="owner-choice"]'))`)), "a viewer's new profile is personal: no Owner choice");
     await run(bob, `__mc.type(${field("Name")}, ${JSON.stringify(PERSONAL)})`);
     await run(bob, `__mc.type(${field("Namespace")}, "lab")`);
     await run(bob, `__mc.click(__mc.button("Save"))`);

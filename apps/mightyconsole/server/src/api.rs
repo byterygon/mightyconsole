@@ -13,6 +13,7 @@ use tokio::sync::broadcast::error::RecvError;
 use ts_rs::TS;
 
 use crate::core::{AppEvent, Empty, Hub, TermInput, ToolError, ToolResult};
+pub use crate::store::Folder;
 
 /// Largest decoded `term.write` payload (spec §2.7).
 pub const MAX_TERM_WRITE_BYTES: usize = 64 * 1024;
@@ -269,6 +270,11 @@ pub struct Me {
     /// an assignment names them (or a group of theirs) in, by name. Not empty is enough to open
     /// the app without a tenant role (DOC-27 OQ 16).
     pub workspaces: Vec<MyWorkspace>,
+    /// The person's own sidebar folders (DOC-27 OQ 14, `app.preferences.set`); left out when
+    /// they have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folders: Option<Vec<Folder>>,
 }
 
 /// A workspace the person takes part in.
@@ -295,14 +301,97 @@ pub struct MyGroup {
 /// The languages the UI speaks, the values `app.preferences.set` accepts (DOC-26 §3.6.1).
 pub const LOCALES: [&str; 2] = ["en", "vi"];
 
-/// Input of `app.preferences.set`.
+/// At most this many folders per person (DOC-27 OQ 14).
+pub const MAX_FOLDERS: usize = 200;
+/// A folder's name, in characters.
+pub const MAX_FOLDER_NAME_CHARS: usize = 64;
+/// Every folder of a person together, as JSON.
+pub const MAX_FOLDERS_BYTES: usize = 64 * 1024;
+/// A tool name, a workspace id or a profile id in a folder, in bytes.
+const MAX_FOLDER_ID_BYTES: usize = 64;
+
+/// Input of `app.preferences.set`: each field changes only when it is sent.
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PreferencesSetInput {
-    /// `en` or `vi`; `null` (or left out) clears it, so the UI follows the browser.
+    /// `en` or `vi`; `null` clears it, so the UI follows the browser; left out, it stays.
+    #[serde(default, deserialize_with = "sent")]
+    #[ts(optional, type = "string | null")]
+    #[schemars(with = "Option<String>")]
+    pub locale: Option<Option<String>>,
+    /// Replaces every folder of the caller's (`[]` removes them); left out or `null`, they stay.
     #[serde(default)]
     #[ts(optional = nullable)]
-    pub locale: Option<String>,
+    pub folders: Option<Vec<Folder>>,
+}
+
+/// `Some(value)` for a field that is sent (`null` included); with `#[serde(default)]` a field
+/// left out stays `None`.
+fn sent<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
+}
+
+/// A tool name, workspace id or profile id: 1 to 64 bytes of letters, digits, `-` and `_`.
+fn is_folder_id(s: &str) -> bool {
+    (1..=MAX_FOLDER_ID_BYTES).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Checks a person's folders at the trust boundary (DOC-27 OQ 14): how many, how large, names,
+/// sections, and each profile filed once. Whether the profiles exist is not checked: a folder
+/// only sorts its owner's sidebar, which leaves out what it does not show.
+pub fn checked_folders(folders: Vec<Folder>) -> Result<Vec<Folder>, ToolError> {
+    let bad = |message: String| ToolError::invalid(ACCOUNT, "folders", message);
+    if folders.len() > MAX_FOLDERS {
+        return Err(bad(format!("at most {MAX_FOLDERS} folders")));
+    }
+    let size = serde_json::to_vec(&folders).map_or(usize::MAX, |v| v.len());
+    if size > MAX_FOLDERS_BYTES {
+        return Err(bad(format!("at most {MAX_FOLDERS_BYTES} bytes of folders")));
+    }
+    let mut names = std::collections::BTreeSet::new();
+    let mut filed = std::collections::BTreeSet::new();
+    let mut out = Vec::with_capacity(folders.len());
+    for (i, f) in folders.into_iter().enumerate() {
+        let name = f.name.trim().to_owned();
+        let n = name.chars().count();
+        if n == 0 || n > MAX_FOLDER_NAME_CHARS || name.chars().any(char::is_control) {
+            return Err(bad(format!(
+                "folder {i}: a name of 1 to {MAX_FOLDER_NAME_CHARS} characters, without control characters"
+            )));
+        }
+        if !is_folder_id(&f.tool) {
+            return Err(bad(format!("folder {i}: no tool {:?}", f.tool)));
+        }
+        let section_ok = f.section == "personal"
+            || f.section == "shared"
+            || f.section
+                .strip_prefix("workspace:")
+                .is_some_and(is_folder_id);
+        if !section_ok {
+            return Err(bad(format!(
+                "folder {i}: the section is personal, shared or workspace:<id>"
+            )));
+        }
+        if !names.insert((f.tool.clone(), f.section.clone(), name.to_lowercase())) {
+            return Err(bad(format!(
+                "folder {i}: another folder of this section is called {name:?}"
+            )));
+        }
+        for p in &f.profiles {
+            if !is_folder_id(p) {
+                return Err(bad(format!("folder {i}: {p:?} is not a profile id")));
+            }
+            if !filed.insert(p.clone()) {
+                return Err(bad(format!("profile {p} is in two folders")));
+            }
+        }
+        out.push(Folder { name, ..f });
+    }
+    Ok(out)
 }
 
 /// Input of `app.account.changePassword`.
@@ -417,7 +506,7 @@ impl MeApi {
         };
         // The person's own language; a store that cannot be read leaves it to the browser rather
         // than refusing `app.me`, which the UI needs to start.
-        let locale = match &self.0.management {
+        let prefs = match &self.0.management {
             Some(m) => {
                 let store = Arc::clone(&m.store);
                 let id = user.clone();
@@ -426,9 +515,9 @@ impl MeApi {
                     .ok()
                     .and_then(Result::ok)
                     .flatten()
-                    .and_then(|p| p.locale)
+                    .unwrap_or_default()
             }
-            None => None,
+            None => crate::store::Preferences::default(),
         };
         let mut workspaces = Vec::new();
         let (roles, permissions, email, groups) = match &self.0.management {
@@ -496,7 +585,8 @@ impl MeApi {
             must_enrol_totp: session.must_enrol_totp,
             idle_expires_ms: session.idle_expires_ms,
             absolute_expires_ms: session.absolute_expires_ms,
-            locale,
+            locale: prefs.locale,
+            folders: Some(prefs.folders).filter(|f| !f.is_empty()),
         })
     }
 }
@@ -507,19 +597,22 @@ pub struct PreferencesApi(pub Arc<AppState>);
 
 #[rpc::router(namespace = "app.preferences")]
 impl PreferencesApi {
-    /// Sets the caller's UI language (`en`, `vi`), or clears it with `null`. Audited as a Write;
-    /// the value is not in the log (only the input's digest).
+    /// Sets what the input names of the caller's own preferences: the UI language (`en`, `vi`,
+    /// or `null` to clear it) and the sidebar folders (DOC-27 OQ 14). Audited as a Write; the
+    /// values are not in the log (only the input's digest).
     #[rpc::mutation(perm = "app.self", risk = Risk::Write)]
     async fn set(&self, ctx: Ctx, input: PreferencesSetInput) -> ToolResult<Empty> {
-        let locale = match input.locale.as_deref() {
+        let locale = match input.locale {
             None => None,
-            Some(l) if LOCALES.contains(&l) => Some(l.to_owned()),
-            Some(_) => {
+            Some(None) => Some(None),
+            Some(Some(l)) if LOCALES.contains(&l.as_str()) => Some(Some(l)),
+            Some(Some(_)) => {
                 return Err(
                     ToolError::invalid(ACCOUNT, "locale", "the language must be en or vi").into(),
                 );
             }
         };
+        let folders = input.folders.map(checked_folders).transpose()?;
         let store = self
             .0
             .management
@@ -527,10 +620,19 @@ impl PreferencesApi {
             .map(|m| Arc::clone(&m.store))
             .ok_or_else(|| store_failed("the store is not open"))?;
         let user = ctx.principal().id.clone();
-        tokio::task::spawn_blocking(move || store.set_locale(&user, locale.as_deref()))
-            .await
-            .map_err(store_failed)?
-            .map_err(|e| store_failed(e.0))?;
+        tokio::task::spawn_blocking(move || {
+            store.update_preferences(&user, |p| {
+                if let Some(locale) = locale {
+                    p.locale = locale;
+                }
+                if let Some(folders) = folders {
+                    p.folders = folders;
+                }
+            })
+        })
+        .await
+        .map_err(store_failed)?
+        .map_err(|e| store_failed(e.0))?;
         Ok(Empty {})
     }
 }

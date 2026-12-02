@@ -21,11 +21,18 @@ import { ErrorState } from "../states";
 import type { DescribedError } from "@/tools/types";
 import { RouteEditor } from "./RouteEditor";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useTranslation } from "react-i18next";
+import { ALL_OWNERS, OwnerCell, OwnerFilter, ownerMatches } from "../workspaces/OwnerChoice";
+import { type OwnerKey, ownerKey } from "../workspaces/owners";
 
 export interface RoutesSectionProps {
   client: MightyClient;
   /** Opens a profile that uses a route (its editor). */
   onOpenProfile?: (profileId: string, tool: string) => void;
+  /** Only this owner's routes, and new ones are its (a workspace's settings); every owner, with a filter, without it. */
+  owner?: OwnerKey;
+  /** Whether New route and Duplicate are offered (not to a workspace's assigned people or tenant administrators). */
+  canAdd?: boolean;
 }
 
 /** A free "<name> copy", "<name> copy 2", … among `taken`. */
@@ -36,8 +43,11 @@ export function copyName(name: string, taken: readonly string[]): string {
   for (let n = 2; ; n++) if (!lower.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
 }
 
-export function RoutesSection({ client, onOpenProfile }: RoutesSectionProps) {
-  const routes = useRoutes();
+export function RoutesSection({ client, onOpenProfile, owner, canAdd = true }: RoutesSectionProps) {
+  const { t } = useTranslation("workspaces");
+  const every = useRoutes();
+  const routes = useMemo(() => (owner === undefined ? every : every.filter((r) => ownerKey(r.owner) === owner)), [every, owner]);
+  const [ownerFilter, setOwnerFilter] = useState(ALL_OWNERS);
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<{ route?: RouteView; kind?: RouteKind } | null>(null);
   const [deleting, setDeleting] = useState<RouteView | null>(null);
@@ -45,9 +55,10 @@ export function RoutesSection({ client, onOpenProfile }: RoutesSectionProps) {
   const [error, setError] = useState<DescribedError | null>(null);
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    if (f === "") return routes;
-    return routes.filter((r) => [r.name, ...r.hops.map(hopChip)].some((s) => s.toLowerCase().includes(f)));
-  }, [routes, filter]);
+    const owned = routes.filter((r) => ownerMatches(ownerFilter, ownerKey(r.owner)));
+    if (f === "") return owned;
+    return owned.filter((r) => [r.name, ...r.hops.map(hopChip)].some((s) => s.toLowerCase().includes(f)));
+  }, [routes, filter, ownerFilter]);
   const depending = routes.reduce((n, r) => n + r.usedBy.length + r.usedByHidden, 0);
 
   const duplicate = async (route: RouteView) => {
@@ -89,6 +100,7 @@ export function RoutesSection({ client, onOpenProfile }: RoutesSectionProps) {
             {routes.length} route{routes.length === 1 ? "" : "s"} · {depending} profile{depending === 1 ? "" : "s"} use one; the others connect Direct.
           </p>
         </div>
+        {canAdd ? (
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button appearance="primary" />}>
             <Icon icon={Add} /> New route <Icon icon={ChevronDown} />
@@ -98,13 +110,18 @@ export function RoutesSection({ client, onOpenProfile }: RoutesSectionProps) {
             <DropdownMenuItem onClick={() => setEditing({ kind: "system" })}>System proxy (the server's HTTPS_PROXY, ALL_PROXY, NO_PROXY)</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        ) : null}
       </div>
-      <Input aria-label="Filter routes" value={filter} onValueChange={setFilter} placeholder="Filter by name or hop" className="w-panel-xs" />
+      <div className="flex flex-wrap items-center gap-inline-sm">
+        <Input aria-label="Filter routes" value={filter} onValueChange={setFilter} placeholder="Filter by name or hop" className="w-panel-xs" />
+        {owner === undefined ? <OwnerFilter value={ownerFilter} onChange={setOwnerFilter} present={routes.map((r) => ownerKey(r.owner))} /> : null}
+      </div>
       {error ? <ErrorState error={error} /> : null}
       <Table aria-label="Routes" size="small">
         <TableHeader>
           <TableRow>
             <TableHead>Name</TableHead>
+            {owner === undefined ? <TableHead>{t(($) => $.owner.column)}</TableHead> : null}
             <TableHead>Hops</TableHead>
             <TableHead>Used by</TableHead>
             <TableHead align="end">
@@ -115,7 +132,7 @@ export function RoutesSection({ client, onOpenProfile }: RoutesSectionProps) {
         <TableBody>
           {shown.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={4} className="text-fg-muted">
+              <TableCell colSpan={owner === undefined ? 5 : 4} className="text-fg-muted">
                 {routes.length === 0 ? "No route yet. A profile connects Direct until it names one: New route." : "No route matches the filter."}
               </TableCell>
             </TableRow>
@@ -126,13 +143,17 @@ export function RoutesSection({ client, onOpenProfile }: RoutesSectionProps) {
                 <TableRow key={r.id}>
                   <TableCell>
                     <b>{r.name}</b>
-                    {r.owner.kind === "shared" ? <span className="ms-inline-xs text-caption-1 text-fg-muted">shared</span> : null}
                     {!r.confirmed ? (
                       <Badge variant="warning" className="ms-inline-xs">
                         Not confirmed
                       </Badge>
                     ) : null}
                   </TableCell>
+                  {owner === undefined ? (
+                    <TableCell>
+                      <OwnerCell owner={ownerKey(r.owner)} />
+                    </TableCell>
+                  ) : null}
                   <TableCell>
                     {r.kind === "system" ? (
                       <Badge>System proxy</Badge>
@@ -179,6 +200,7 @@ export function RoutesSection({ client, onOpenProfile }: RoutesSectionProps) {
           }}
           client={client}
           route={editing.route}
+          {...(owner !== undefined ? { ownerByDefault: owner } : {})}
           kind={editing.kind ?? "path"}
         />
       ) : null}

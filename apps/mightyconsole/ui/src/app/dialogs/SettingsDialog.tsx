@@ -71,7 +71,7 @@ function presetLabel(t: TFunction<"settings">, preset: Preset): string {
   }
 }
 
-function SettingRow({ icon, label, description, children }: { icon: IconDefinition; label: string; description?: ReactNode; children: ReactNode }) {
+export function SettingRow({ icon, label, description, children }: { icon: IconDefinition; label: string; description?: ReactNode; children: ReactNode }) {
   return (
     <Field orientation="horizontal" className="gap-inline-lg rounded-md border border-border-subtle bg-layer-alt px-inset-md py-inset-sm">
       <Icon icon={icon} size="lg" tone="muted" />

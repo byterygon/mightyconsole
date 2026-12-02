@@ -34,6 +34,8 @@ import { AUTH_LABELS, addressOf, authOf, sshHostById, usedByText, useSshHosts } 
 import type { ConnectionFormProps } from "../types";
 import { DEFAULT_SOCKET, DEFAULT_TCP_PORT, DEFAULT_TLS_PORT, type DockerTransport, TRANSPORTS, TRANSPORT_LABELS, USUAL_SOCKETS, acceptanceOf, hostIdOf, tlsOf, transportFields, transportOf, unencryptedAccepted, withTransport } from "./profile";
 import { HintLabel } from "@/app/form-parts";
+import { useAccess } from "@/app/access-ui";
+import { notForOwner, ownerKey, ownerLabel, workspaceNames } from "@/app/workspaces/owners";
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
@@ -81,8 +83,12 @@ export function ConnectionForm(props: ConnectionFormProps) {
   );
 }
 
-function SshFields({ fields, errors, onFields, disabled, client, profileId }: ConnectionFormProps) {
-  const hosts = useSshHosts();
+function SshFields({ fields, errors, onFields, disabled, client, profileId, owner }: ConnectionFormProps) {
+  const all = useSshHosts();
+  const names = workspaceNames(useAccess().me);
+  // A profile names its own owner's hosts only (DOC-27 §3.4); the others stay listed, greyed, with the reason.
+  const hosts = owner === undefined ? all : all.filter((h) => ownerKey(h.owner) === owner);
+  const otherHosts = owner === undefined ? [] : all.filter((h) => ownerKey(h.owner) !== owner);
   const hostId = hostIdOf(fields);
   const host = sshHostById(hostId);
   const [editor, setEditor] = useState<"new" | "edit" | null>(null);
@@ -110,6 +116,14 @@ function SshFields({ fields, errors, onFields, disabled, client, profileId }: Co
               </span>
             </SelectItem>
           ))}
+          {owner !== undefined ? otherHosts.map((h) => (
+            <SelectItem key={h.id} value={h.id} disabled title={notForOwner(owner, ownerKey(h.owner), names) ?? undefined}>
+              <span className="flex min-w-0 items-center gap-inline-sm">
+                <b>{h.name}</b>
+                <span className="ms-auto text-caption-1">{ownerLabel(ownerKey(h.owner), names)}</span>
+              </span>
+            </SelectItem>
+          )) : null}
           {client ? (
             <SelectItem value={NEW_HOST}>
               <span className="flex items-center gap-inline-sm">
@@ -167,6 +181,7 @@ function SshFields({ fields, errors, onFields, disabled, client, profileId }: Co
           }}
           client={client}
           host={editor === "edit" ? host : undefined}
+          {...(owner !== undefined ? { ownerByDefault: owner } : {})}
           onSaved={(saved) => onFields({ sshHostId: saved.host.id })}
         />
       ) : null}

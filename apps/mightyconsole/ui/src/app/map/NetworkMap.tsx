@@ -344,7 +344,7 @@ export function NetworkMap({ client, profiles, onOpenProfile }: NetworkMapProps)
     if (plan.reason) return setMessage(plan.reason);
     const owner = graph.nodes.some((n) => n.owner === "shared" && pathTo(graph, via, nodeId).edges.some((e) => e.from === n.id || e.to === n.id));
     await run(async () => {
-      const draft = { ...emptyRouteDraft(), name: routeName.trim(), shared: owner, hops: plan.hops.map((hop) => ({ key: hopKey(), hop })) };
+      const draft = { ...emptyRouteDraft(), name: routeName.trim(), owner: owner ? "shared" : "personal", hops: plan.hops.map((hop) => ({ key: hopKey(), hop })) };
       const saved = await saveRoute(client, draft);
       setMessage(`Saved as the route "${saved.name}": ${saved.hops.length} hop${saved.hops.length === 1 ? "" : "s"}.${saved.confirmed ? "" : " A command on it waits for a confirmation."} It appears in Routes.`);
     });
@@ -650,7 +650,7 @@ export function NetworkMap({ client, profiles, onOpenProfile }: NetworkMapProps)
               key={proxyKind}
               client={client}
               kind={proxyKind}
-              shared={false}
+              owner="personal"
               onSaved={(p) => {
                 setAdding(null);
                 setSel({ t: "n", id: `proxy:${p.id}` });

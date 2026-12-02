@@ -8,5 +8,6 @@ import settings from "./settings.json";
 import shell from "./shell.json";
 import signIn from "./signIn.json";
 import ui from "./ui.json";
+import workspaces from "./workspaces.json";
 
-export const EN = { admin, common, echo, errors, messaging, settings, shell, signIn, ui };
+export const EN = { admin, common, echo, errors, messaging, settings, shell, signIn, ui, workspaces };

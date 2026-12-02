@@ -42,6 +42,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | detail (pane) | chi tiết |
 | edit | sửa |
 | export | xuất |
+| folder (a person's, in the sidebar) | thư mục |
 | field (of a record) | trường |
 | filter | bộ lọc |
 | greeting | lời chào |
@@ -53,6 +54,9 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | local group / IdP group | nhóm cục bộ / nhóm IdP |
 | mapping (a group to a role) | ánh xạ |
 | member (of a group) | thành viên |
+| metadata | siêu dữ liệu |
+| owner (of a connection) | chủ sở hữu |
+| personal / shared (owners) | cá nhân / dùng chung |
 | pause / resume | tạm dừng / tiếp tục |
 | profile (connection) | hồ sơ |
 | query | truy vấn |

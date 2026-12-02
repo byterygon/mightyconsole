@@ -77,7 +77,8 @@ async fn a_built_in_account_keeps_its_language_and_only_en_vi_or_null_are_taken(
     }
     assert_eq!(locale_of(&mut tab, 8).await, "vi");
 
-    // null, or leaving the field out, clears it.
+    // null clears it; leaving the field out keeps it (DOC-27 OQ 14: each field changes only
+    // when it is sent, so saving the folders never touches the language).
     tab.call(9, "app.preferences.set", json!({ "locale": "en" }))
         .await;
     tab.result(9).await;
@@ -91,7 +92,11 @@ async fn a_built_in_account_keeps_its_language_and_only_en_vi_or_null_are_taken(
     tab.result(13).await;
     tab.call(14, "app.preferences.set", json!({})).await;
     tab.result(14).await;
-    assert_eq!(locale_of(&mut tab, 15).await, Value::Null);
+    assert_eq!(locale_of(&mut tab, 15).await, "vi");
+    tab.call(16, "app.preferences.set", json!({ "locale": null }))
+        .await;
+    tab.result(16).await;
+    assert_eq!(locale_of(&mut tab, 17).await, Value::Null);
     tab.disconnect().await;
     other.disconnect().await;
 
@@ -166,6 +171,132 @@ async fn an_oidc_user_keeps_their_own_language_and_never_another_persons() {
             .as_deref(),
         Some("vi")
     );
+}
+
+/// A person's sidebar folders (DOC-27 OQ 1, OQ 14): kept per person on the server, read back by
+/// `app.me`, changed apart from the language, checked at the boundary (count, size, names,
+/// sections, a profile filed once), and never another person's.
+#[tokio::test]
+async fn folders_are_each_persons_own_and_checked_at_the_boundary() {
+    let log = Arc::new(MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+            ..StartOptions::default()
+        },
+    )
+    .await;
+    let mia = t.browser_as("human:oidc:mia", &[]).await;
+    let mut m = t.tab(&mia).await;
+    let bob = t.browser_as("human:oidc:bob", &[]).await;
+    let mut b = t.tab(&bob).await;
+
+    // None yet: the field is left out.
+    m.call(1, "app.me", json!({})).await;
+    assert_eq!(m.result(1).await.get("folders"), None);
+
+    m.call(2, "app.preferences.set", json!({ "locale": "vi" }))
+        .await;
+    m.result(2).await;
+    let folders = json!([
+        { "name": "  On call ", "tool": "nats", "section": "workspace:01JPAY", "profiles": ["01P1", "01P2"] },
+        { "name": "Experiments", "tool": "nats", "section": "personal", "profiles": [] },
+        { "name": "On call", "tool": "docker", "section": "workspace:01JPAY", "profiles": [] },
+    ]);
+    m.call(3, "app.preferences.set", json!({ "folders": folders }))
+        .await;
+    m.result(3).await;
+    m.call(4, "app.me", json!({})).await;
+    let me = m.result(4).await;
+    // Names are trimmed; the language set before stays.
+    assert_eq!(me["folders"][0]["name"], "On call");
+    assert_eq!(me["folders"][0]["profiles"], json!(["01P1", "01P2"]));
+    assert_eq!(me["folders"].as_array().unwrap().len(), 3);
+    assert_eq!(me["locale"], "vi");
+    // The language alone leaves the folders alone.
+    m.call(5, "app.preferences.set", json!({ "locale": null }))
+        .await;
+    m.result(5).await;
+    m.call(6, "app.me", json!({})).await;
+    assert_eq!(m.result(6).await["folders"].as_array().unwrap().len(), 3);
+    // Bob has none, and his own call never reaches Mia's.
+    b.call(1, "app.me", json!({})).await;
+    assert_eq!(b.result(1).await.get("folders"), None);
+    b.call(
+        2,
+        "app.preferences.set",
+        json!({ "folders": [], "user": "human:oidc:mia" }),
+    )
+    .await;
+    let _ = b.frame(2).await;
+    m.call(7, "app.me", json!({})).await;
+    assert_eq!(m.result(7).await["folders"].as_array().unwrap().len(), 3);
+
+    // Refused at the boundary, on the field, leaving what was kept.
+    let folder = |name: &str, section: &str, profiles: Value| json!({ "name": name, "tool": "nats", "section": section, "profiles": profiles });
+    let too_many: Vec<Value> = (0..201)
+        .map(|i| folder(&format!("f{i}"), "personal", json!([])))
+        .collect();
+    let too_big: Vec<Value> = (0..20)
+        .map(|i| {
+            let ids: Vec<String> = (0..60).map(|j| format!("{i:02}{j:062}")).collect();
+            folder(&format!("f{i}"), "personal", json!(ids))
+        })
+        .collect();
+    let bad = [
+        json!(too_many),
+        json!(too_big),
+        json!([folder("", "personal", json!([]))]),
+        json!([folder(&"x".repeat(65), "personal", json!([]))]),
+        json!([folder("a\u{7}b", "personal", json!([]))]),
+        json!([folder("a", "team", json!([]))]),
+        json!([folder("a", "workspace:", json!([]))]),
+        json!([folder("a", "workspace:../x", json!([]))]),
+        json!([folder("a", "personal", json!(["not an id"]))]),
+        json!([
+            folder("A", "personal", json!([])),
+            folder("a", "personal", json!([]))
+        ]),
+        json!([
+            folder("a", "personal", json!(["01P"])),
+            folder("b", "shared", json!(["01P"]))
+        ]),
+        json!([{ "name": "a", "tool": "NATS!", "section": "personal", "profiles": [] }]),
+    ];
+    for (i, folders) in bad.into_iter().enumerate() {
+        let id = 10 + i as u32;
+        m.call(id, "app.preferences.set", json!({ "folders": folders }))
+            .await;
+        let err = m.error(id, Code::InvalidArgument).await;
+        assert_eq!(err.details.unwrap()["field"], "folders", "case {i}");
+    }
+    m.call(40, "app.me", json!({})).await;
+    assert_eq!(m.result(40).await["folders"].as_array().unwrap().len(), 3);
+
+    // `[]` removes them, and the folder names never reach the audit log.
+    m.call(41, "app.preferences.set", json!({ "folders": [] }))
+        .await;
+    m.result(41).await;
+    m.call(42, "app.me", json!({})).await;
+    assert_eq!(m.result(42).await.get("folders"), None);
+    assert_eq!(
+        t.server.store().preferences("human:oidc:mia").unwrap(),
+        None
+    );
+    m.disconnect().await;
+    b.disconnect().await;
+    events_flushed().await;
+    for e in log
+        .entries()
+        .into_iter()
+        .filter(|e| e.action.name == "app.preferences.set")
+    {
+        let text = serde_json::to_string(&e).unwrap();
+        for value in ["On call", "Experiments", "01P1", "01JPAY"] {
+            assert!(!text.contains(value), "{value} is not in the log: {text}");
+        }
+    }
 }
 
 /// A session that must change its password first may not set a language (it is not in

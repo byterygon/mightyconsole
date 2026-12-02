@@ -48,6 +48,9 @@ import { proxies as savedProxies, reloadRoutes, routeById, routes as savedRoutes
 import { targetOf as routeTargetOf } from "./routes/ConnectThrough";
 import { reloadSshHosts, sshHosts } from "@/profiles/ssh-hosts";
 import { SettingsDialog } from "./dialogs/SettingsDialog";
+import { OwnerMoveDialog } from "./dialogs/OwnerMoveDialog";
+import { WorkspaceSettingsHost, openWorkspaceSettings } from "./workspaces/WorkspaceSettingsDialog";
+import { creatableOwners, rememberOwners, rememberedWorkspace } from "./workspaces/owners";
 import { describeError, diagnosticLine } from "./messages";
 import { applyAppearance, followSystemScheme } from "./presets";
 import { ExpiryBar, SessionEndedDialog, useExpiry, useSession, useSignInAgain } from "./session-ui";
@@ -314,7 +317,11 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   const [myAccessOpen, setMyAccessOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
+  // Move to… of a connection (DOC-27 §3.4), by its id.
+  const [moving, setMoving] = useState<string | null>(null);
   const session = useSession(client, state.server);
+  // Each profile's owner, for a tab whose profile goes (DOC-27 mockup end-after).
+  useEffect(() => rememberOwners(profiles, session.me), [profiles, session.me]);
   const { expiry, later: laterExpiry } = useExpiry(session.me, session.now);
   const signInAgain = useSignInAgain(routerConfig.basePath, state.server === "signedOut", () => supervisor.current?.retryNow());
   const idpName = typeof document === "undefined" ? null : document.querySelector<HTMLMetaElement>(`meta[name="${IDP_META}"]`)?.content || null;
@@ -1146,7 +1153,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   const closeDialog = () => dispatch({ type: "dialog", dialog: { kind: "none" } });
   const profileDialog = dialog.kind === "profile" ? dialog : null;
   const sheetTool = profileDialog ? (toolById(tools, profileDialog.tool) ?? tool) : tool;
-  const sheetBase = profileDialog?.editId ? profiles.find((p) => p.id === profileDialog.editId) : profileDialog?.duplicateOf ? profiles.find((p) => p.id === profileDialog.duplicateOf) : undefined;
+  const sheetBase = profileDialog?.editId ? profiles.find((p) => p.id === profileDialog.editId) : profileDialog?.duplicateOf ? profiles.find((p) => p.id === profileDialog.duplicateOf) : profileDialog?.copyOf ? profiles.find((p) => p.id === profileDialog.copyOf) : undefined;
   const sheetMode = profileDialog?.editId ? "edit" : profileDialog?.duplicateOf ? "duplicate" : "add";
   // How many people a new shared profile of this tool reaches: asked of administrators while the add sheet is open.
   const canShareProfiles = session.me ? holdsAnywhere(session.me, "profiles.manage") && holdsAnywhere(session.me, "admin.users.read") : false;
@@ -1401,7 +1408,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
             <TooltipContent>{ts(($) => $.withKey, { action: actionLabel("shortcuts"), key: bindingOf("shortcuts") })}</TooltipContent>
           </Tooltip>
           {session.me ? (
-            <AccountMenu me={session.me} idpName={idpName} startedMs={session.startedMs} settingsBinding={bindingOf("settings")} onSessions={() => setSessionsOpen(true)} onMyAccess={() => setMyAccessOpen(true)} {...(holdsAnywhere(session.me, "admin.users.read") ? { onAdmin: () => setAdminOpen(true) } : {})} {...(holdsAnywhere(session.me, "audit.read") ? { onAudit: () => setAuditOpen(true) } : {})} onSettings={() => perform("settings")} onSignOut={() => void signOut(routerConfig.basePath)} />
+            <AccountMenu me={session.me} onWorkspace={openWorkspaceSettings} idpName={idpName} startedMs={session.startedMs} settingsBinding={bindingOf("settings")} onSessions={() => setSessionsOpen(true)} onMyAccess={() => setMyAccessOpen(true)} {...(holdsAnywhere(session.me, "admin.users.read") ? { onAdmin: () => setAdminOpen(true) } : {})} {...(holdsAnywhere(session.me, "audit.read") ? { onAudit: () => setAuditOpen(true) } : {})} onSettings={() => perform("settings")} onSignOut={() => void signOut(routerConfig.basePath)} />
           ) : null}
         </header>
         <div className="relative flex min-h-0 flex-1">
@@ -1508,6 +1515,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                     onExpandedChange={(profileId, ids) => dispatch({ type: "treeExpanded", profileId, ids })}
                     reveal={state.reveal}
                     onRevealed={(seq, nodeId, done) => dispatch({ type: "revealed", seq, nodeId, done })}
+                    onMoveOwner={setMoving}
+                    onAddTo={(owner) => dispatch({ type: "dialog", dialog: { kind: "profile", tool: tool.id, owner } })}
                     onUpdateProfile={async (id, change) => {
                       const record = profileById(id);
                       if (record) await saveProfile({ ...change(record), updatedAt: new Date().toISOString() });
@@ -1658,12 +1667,13 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         mode={sheetMode}
         {...(profileDialog?.name && sheetMode === "add" ? { name: profileDialog.name } : {})}
         {...(session.me ? { self: session.me.user } : {})}
-        canShare={session.me ? holdsAnywhere(session.me, "profiles.manage") : false}
+        owners={creatableOwners(session.me)}
+        {...(profileDialog?.owner ? { defaultOwner: profileDialog.owner } : {})}
         audience={audience}
         takenNames={takenNames}
         {...(sheetBase && state.recordStates[sheetBase.id] ? { recordState: state.recordStates[sheetBase.id]! } : {})}
-        onSave={async (record, { remove, shared }) => {
-          const saved = await saveServerProfile(client, record, { mode: sheetMode, base: sheetBase, remove, shared });
+        onSave={async (record, { remove, owner }) => {
+          const saved = await saveServerProfile(client, record, { mode: sheetMode, base: sheetMode === "add" ? undefined : sheetBase, remove, owner });
           await reloadProfiles();
           closeDialog();
           if (saved.removedSecrets.length > 0) {
@@ -1726,6 +1736,28 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
           location.reload();
         }}
       />
+      <WorkspaceSettingsHost
+        client={client}
+        profiles={profiles}
+        tools={tools}
+        onEditProfile={(id, tool) => dispatch({ type: "dialog", dialog: { kind: "profile", tool, editId: id } })}
+        onMoveProfile={setMoving}
+        onDeleteProfile={(id) => dispatch({ type: "dialog", dialog: { kind: "deleteProfile", id } })}
+        onAddProfile={(tool, owner) => dispatch({ type: "dialog", dialog: { kind: "profile", tool, owner } })}
+      />
+      {(() => {
+        const record = moving ? profiles.find((p) => p.id === moving) : undefined;
+        return record ? (
+          <OwnerMoveDialog
+            open
+            onOpenChange={(open) => !open && setMoving(null)}
+            client={client}
+            profile={record}
+            onMoved={async () => void (await reloadProfiles())}
+            onDuplicatePersonal={(p) => dispatch({ type: "dialog", dialog: { kind: "profile", tool: p.tool, copyOf: p.id, owner: "personal" } })}
+          />
+        ) : null;
+      })()}
       <AboutDialog open={dialog.kind === "about"} onOpenChange={(open) => !open && closeDialog()} info={state.info} diagnostics={state.diagnostics} />
       <ShortcutsDialog open={dialog.kind === "shortcuts"} onOpenChange={(open) => !open && closeDialog()} />
       {session.me && holdsAnywhere(session.me, "admin.users.read") ? <AdminDialog open={adminOpen} onOpenChange={setAdminOpen} client={client} selfId={session.me.user} /> : null}
@@ -1791,10 +1823,20 @@ interface TabBodyProps {
 
 function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, holds }: TabBodyProps) {
   const { t: ts } = useTranslation("shell");
+  const { t: tw } = useTranslation("workspaces");
   const t = toolById(tools, tab.tool);
   const kind = t?.tabKinds[tab.kind];
   let overlay: ReactNode = null;
-  if (!profile || !t || !kind) {
+  const goneFrom = !profile ? rememberedWorkspace(tab.profileId) : undefined;
+  if (!profile && goneFrom !== undefined) {
+    // The profile went with the person's access to its workspace (DOC-27 mockup end-after).
+    overlay = (
+      <EmptyState className="m-auto" data-testid="gone-from-workspace">
+        <EmptyStateTitle render={<p />}>{tw(($) => $.gone.title, { name: goneFrom.name })}</EmptyStateTitle>
+        <EmptyStateDescription>{tw(($) => $.gone.detail, { workspace: goneFrom.workspace })}</EmptyStateDescription>
+      </EmptyState>
+    );
+  } else if (!profile || !t || !kind) {
     overlay = (
       <EmptyState className="m-auto">
         <EmptyStateTitle render={<p />}>{!profile ? ts(($) => $.tab.profileDeleted) : ts(($) => $.tab.toolMissing)}</EmptyStateTitle>

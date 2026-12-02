@@ -54,7 +54,7 @@ describe("who a shared profile reaches", () => {
 });
 
 describe("the sheet's choice", () => {
-  const open = async (props: { canShare?: boolean; audience?: number | null }) => {
+  const open = async (props: { owners?: string[]; audience?: number | null }) => {
     const onSave = vi.fn(async () => undefined);
     render(
       <Toast>
@@ -66,19 +66,19 @@ describe("the sheet's choice", () => {
   };
 
   test("a person who may not share is not asked: every profile they make is personal", async () => {
-    const onSave = await open({ canShare: false });
-    expect(document.querySelector('[data-testid="who-can-use"]')).toBeNull();
+    const onSave = await open({ owners: ["personal"] });
+    expect(document.querySelector('[data-testid="owner-choice"]')).toBeNull();
     await typeText(document.querySelector<HTMLInputElement>('input[type="text"], input:not([type])')!, "mine");
     await click(byRole("button", "Save"));
     await waitFor(() => onSave.mock.calls.length === 1, "the save");
-    expect((onSave.mock.calls[0] as unknown as [ProfileRecord, { shared: boolean }])[1].shared).toBe(false);
+    expect((onSave.mock.calls[0] as unknown as [ProfileRecord, { owner: string }])[1].owner).toBe("personal");
   });
 
-  test("an administrator chooses Only me or Everyone, told who that reaches today, and that it is chosen once", async () => {
-    const onSave = await open({ canShare: true, audience: 3 });
-    const group = document.querySelector<HTMLElement>('[data-testid="who-can-use"]')!;
-    expect(group.textContent).toContain("Only me (personal)");
-    expect(group.textContent).toContain("Personal or shared is chosen once");
+  test("an administrator chooses Personal or Shared, told who that reaches today", async () => {
+    const onSave = await open({ owners: ["personal", "shared"], audience: 3 });
+    const group = document.querySelector<HTMLElement>('[data-testid="owner-choice"]')!;
+    expect(group.textContent).toContain("Personal");
+    expect(group.textContent).toContain("Only you.");
     expect(document.querySelector('[data-testid="audience"]')?.textContent).toContain("Today that is 3 people whose roles apply everywhere");
     const radios = [...group.querySelectorAll<HTMLElement>('[role="radio"]')];
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
@@ -87,17 +87,17 @@ describe("the sheet's choice", () => {
     await typeText(document.querySelector<HTMLInputElement>('input[type="text"], input:not([type])')!, "shared-one");
     await click(byRole("button", "Save"));
     await waitFor(() => onSave.mock.calls.length === 1, "the save");
-    expect((onSave.mock.calls[0] as unknown as [ProfileRecord, { shared: boolean }])[1].shared).toBe(true);
+    expect((onSave.mock.calls[0] as unknown as [ProfileRecord, { owner: string }])[1].owner).toBe("shared");
   });
 
   test("editing a shared profile says so in the title and offers no choice", async () => {
     render(
       <Toast>
-        <ProfileSheet open onOpenChange={() => undefined} tool={echoTool} mode="edit" base={record({ id: "S", name: "team-echo", owner: { kind: "shared" } })} takenNames={new Set()} canShare onSave={vi.fn(async () => undefined)} />
+        <ProfileSheet open onOpenChange={() => undefined} tool={echoTool} mode="edit" base={record({ id: "S", name: "team-echo", owner: { kind: "shared" } })} takenNames={new Set()} owners={["personal", "shared"]} onSave={vi.fn(async () => undefined)} />
       </Toast>,
     );
     await waitFor(() => document.querySelector("#profile-form") !== null, "the sheet");
-    expect(document.querySelector('[data-testid="who-can-use"]')).toBeNull();
+    expect(document.querySelector('[data-testid="owner-choice"]')).toBeNull();
     expect(byText("shared")).not.toBeNull();
   });
 });
@@ -125,19 +125,26 @@ describe("the pane", () => {
       />,
     );
 
-  test("shared profiles come first and are marked; a personal one has the person icon; another person's is not listed", async () => {
+  test("personal and shared profiles sit under their sections (Personal first, DOC-27); another person's is not listed", async () => {
     list([
       record({ id: "1", name: "my-echo", access: "owner", owner: { kind: "personal" } }),
       record({ id: "2", name: "team-echo", access: "use", owner: { kind: "shared" } }),
       record({ id: "3", name: "bao-echo", access: "metadata", owner: { kind: "personal", user: "human:oidc:bao" } }),
     ]);
     await waitFor(() => document.querySelectorAll("[data-profile-id]").length === 2, "the rows");
-    const ids = [...document.querySelectorAll<HTMLElement>("[data-profile-id]")].map((n) => n.dataset["profileId"]);
-    expect(ids).toEqual(["2", "1"]);
-    const row = (id: string) => document.querySelector<HTMLElement>(`[data-profile-id="${id}"]`)!;
-    expect(row("2").textContent).toContain("Shared");
-    expect(row("1").querySelector('[data-owner="personal"]')).not.toBeNull();
+    const rows = [...document.querySelectorAll<HTMLElement>("[role=treeitem]")].map((n) => n.textContent ?? "");
+    expect(rows[0]).toContain("Personal");
+    expect(rows[1]).toContain("my-echo");
+    expect(rows[2]).toContain("Shared");
+    expect(rows[3]).toContain("team-echo");
     expect(document.querySelector('[data-profile-id="3"]')).toBeNull();
+  });
+
+  test("with one section the pane stays flat and marks each row's owner", async () => {
+    list([record({ id: "1", name: "my-echo", access: "owner", owner: { kind: "personal" } })]);
+    await waitFor(() => document.querySelectorAll("[data-profile-id]").length === 1, "the row");
+    expect(document.querySelectorAll("[role=treeitem]").length).toBe(1);
+    expect(document.querySelector('[data-profile-id="1"] [data-owner="personal"]')).not.toBeNull();
   });
 
   test("the empty state no longer says the browser keeps profiles", async () => {

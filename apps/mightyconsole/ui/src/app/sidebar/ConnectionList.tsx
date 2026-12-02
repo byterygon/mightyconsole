@@ -9,18 +9,25 @@ import { Gated, type Refusal, deniedItem } from "@/app/access-ui";
 import { pane } from "@/app/sharing";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { IconButton } from "@/components/ui/icon-button";
 import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/search-input";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@/components/ui/tooltip";
 import { Tree, type TreeNode, type TreeSelectDetails } from "@/components/ui/tree";
-import { Add, ArrowImport, CheckmarkCircle, Circle, Clock, ErrorCircle, Person, Warning } from "@/lib/icons";
+import { Add, ArrowImport, CheckmarkCircle, Circle, Clock, ErrorCircle, Folder as FolderIcon, FolderOpen, Info, Person, Settings, Warning } from "@/lib/icons";
+import type { Folder } from "@/gen/api";
 import type { RecordState } from "@/profiles/migrate";
 import type { ProfileRecord } from "@/profiles/record";
 import { toolIcon } from "@/tools/registry";
 import type { ResourceAction, ResourceNode, ToolModule } from "@/tools/types";
+import { useAccess } from "@/app/access-ui";
+import { OwnerIcon } from "../workspaces/OwnerChoice";
+import { MAX_FOLDERS, MAX_FOLDER_NAME, addFolder, fileProfile, folderNameProblem, paneSections, removeFolder, renameFolder, saveFolders, seedFolders, useFolders } from "../workspaces/folders";
+import { type OwnerKey, creatableOwners, ownerKey, ownerLabel, workspaceNames, workspaceOf } from "../workspaces/owners";
+import { isTenantAdmin, openWorkspaceSettings } from "../workspaces/WorkspaceSettingsDialog";
 import { COLOR_CLASS } from "../dialogs/ProfileDialogs";
 import { actionLabel, ariaBindingOf, bindingOf } from "../shortcuts";
 import { LoadingRows } from "../states";
@@ -124,6 +131,70 @@ export interface ConnectionListProps {
   /** The focused tab's node to show (DOC-21 §3.2.1), and where the tree reports what it selected. */
   reveal?: Reveal | null;
   onRevealed?: (seq: number, nodeId: string, done: boolean) => void;
+  /** Move to…: the connection changes owner (DOC-27 §3.4). */
+  onMoveOwner?: (profileId: string) => void;
+  /** Add connection to a section's owner (a workspace's menu, mockup sb-folder-menu). */
+  onAddTo?: (owner: OwnerKey) => void;
+}
+
+/** A section's node id: `s:<owner key>`. */
+export const sectionNodeId = (key: OwnerKey) => `s:${key}`;
+/** A folder's node id: `f:<section>|<name>` (names are unique in a tool's section). */
+export const folderNodeId = (f: Folder) => `f:${f.section}|${f.name}`;
+
+/** The node a drag is over: a connection (`p:`), a folder (`f:`) or a section (`s:`). */
+function dragNode(el: Element | null): string | null {
+  const row = el?.closest?.("[role=treeitem]");
+  if (!row) return null;
+  const profile = row.querySelector("[data-profile-id]")?.getAttribute("data-profile-id");
+  if (profile) return profileNodeId(profile);
+  return row.querySelector("[data-folder-node]")?.getAttribute("data-folder-node") ?? row.querySelector("[data-section-node]")?.getAttribute("data-section-node") ?? null;
+}
+
+/**
+ * A section header's end (mockup sb-sections): how many connections, the gear for a workspace's
+ * admins (an info button for people with only an assignment), and New folder. Pointer only: the
+ * section's context menu has the same items for the keyboard.
+ */
+function SectionMeta({ section, count, names, onNewFolder }: { section: OwnerKey; count: number; names: ReadonlyMap<string, string>; onNewFolder: () => void }) {
+  const { t } = useTranslation("workspaces");
+  const { me } = useAccess();
+  const ws = workspaceOf(section);
+  const runs = ws !== null && (me?.workspaces.some((w) => w.id === ws && w.admin) === true || isTenantAdmin(me));
+  const name = ownerLabel(section, names);
+  return (
+    <span className="flex items-center gap-inline-xs" data-section-node={sectionNodeId(section)}>
+      <span className="text-caption-1 text-fg-muted">{count}</span>
+      {ws ? (
+        <IconButton
+          tabIndex={-1}
+          size="small"
+          appearance="subtle"
+          aria-label={runs ? t(($) => $.sidebar.settingsOf, { name }) : t(($) => $.sidebar.aboutOf, { name })}
+          title={runs ? t(($) => $.sidebar.settings) : t(($) => $.sidebar.readOnly)}
+          onClick={(e) => {
+            e.stopPropagation();
+            openWorkspaceSettings(ws);
+          }}
+        >
+          <Icon icon={runs ? Settings : Info} />
+        </IconButton>
+      ) : null}
+      <IconButton
+        tabIndex={-1}
+        size="small"
+        appearance="subtle"
+        aria-label={t(($) => $.folders.newIn, { section: name })}
+        title={t(($) => $.folders.newHint)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onNewFolder();
+        }}
+      >
+        <Icon icon={FolderIcon} />
+      </IconButton>
+    </span>
+  );
 }
 
 /** The ids from a top node down to `id`, or null when the tree does not draw it. */
@@ -145,19 +216,69 @@ export function ConnectionList(props: ConnectionListProps) {
   const [own, setOwn] = useState<TreeExpanded>({});
   const store = props.expanded ?? own;
   const onExpandedChange = props.onExpandedChange ?? ((id: string, ids: string[]) => setOwn((o) => ({ ...o, [id]: ids })));
-  const expanded = useMemo(() => (profiles ?? []).flatMap((p) => store[p.id] ?? []), [profiles, store]);
-  const latest = useRef({ expanded, profiles, onExpandedChange });
-  latest.current = { expanded, profiles, onExpandedChange };
+  // Sections (Personal, each workspace, Shared) and the person's folders (DOC-27 §3.7). With one
+  // section and no folder the pane stays a flat list, as before.
+  const { me } = useAccess();
+  const folders = useFolders();
+  useEffect(() => {
+    if (me) seedFolders(me.user, me.folders);
+  }, [me]);
+  const names = useMemo(() => workspaceNames(me), [me]);
+  const visible = useMemo(() => pane(profiles ?? []), [profiles]);
+  const sections = useMemo(() => paneSections(visible, folders, tool.id, (key) => ownerLabel(key, names)), [visible, folders, tool.id, names]);
+  const grouped = sections.length > 1 || sections.some((s) => workspaceOf(s.key) !== null || s.folders.length > 0);
+  const groupIds = useMemo(() => (grouped ? sections.flatMap((s) => [sectionNodeId(s.key), ...s.folders.map((f) => folderNodeId(f.folder))]) : []), [grouped, sections]);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const { t } = useTranslation("workspaces");
+  const services = useContext(ServicesContext);
+  // A folder change the server refused, or a drop it would refuse: said under the filter.
+  const [notice, setNotice] = useState<string | null>(null);
+  const [folderAsk, setFolderAsk] = useState<ResourceAction | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const dragged = useRef<string | null>(null);
+  const saveList = (next: readonly Folder[]) => saveFolders(services?.client ?? null, next);
+  const problemText = (problem: ReturnType<typeof folderNameProblem>): string | null => {
+    switch (problem) {
+      case "empty":
+        return t(($) => $.folders.nameEmpty);
+      case "long":
+        return t(($) => $.folders.nameLong, { max: MAX_FOLDER_NAME });
+      case "taken":
+        return t(($) => $.folders.nameTaken);
+      case "full":
+        return t(($) => $.folders.full, { max: MAX_FOLDERS });
+      default:
+        return null;
+    }
+  };
+  /** New folder in `section` (with a connection filed in it at once, from its menu). */
+  const askFolder = (section: OwnerKey, profileId?: string) =>
+    setFolderAsk({
+      label: t(($) => $.folders.new),
+      prompt: { title: t(($) => $.folders.newIn, { section: ownerLabel(section, names) }), label: t(($) => $.folders.name), value: "", submit: t(($) => $.folders.create), validate: (v) => problemText(folderNameProblem(folders, tool.id, section, v)) },
+      run: ({ value }) => saveList(addFolder(folders, tool.id, section, value, profileId ? [profileId] : [])),
+    });
+  /** Files a connection in a folder (or out of every folder); a folder of another section refuses (mockup decision 12). */
+  const file = (profileId: string, folder: Folder | null) => {
+    setNotice(null);
+    const p = visible.find((x) => x.id === profileId);
+    if (folder && p && ownerKey(p.owner) !== folder.section) return setNotice(t(($) => $.folders.otherSection, { name: p.name, folder: folder.name }));
+    void saveList(fileProfile(folders, profileId, folder)).catch(() => setNotice(t(($) => $.folders.notSaved)));
+  };
+  const expanded = useMemo(() => [...groupIds.filter((id) => !collapsed.has(id)), ...(profiles ?? []).flatMap((p) => store[p.id] ?? [])], [groupIds, collapsed, profiles, store]);
+  const latest = useRef({ expanded, profiles, onExpandedChange, groupIds });
+  latest.current = { expanded, profiles, onExpandedChange, groupIds };
   const setExpanded = (next: string[] | ((current: string[]) => string[])) => {
     const now = latest.current;
     const ids = typeof next === "function" ? next(now.expanded) : next;
     // Two changes in one commit (a node's first showing and the profile a double click opened) build
     // on each other, as a state updater's would: the next one starts from this one, not the render's.
     now.expanded = ids;
+    const open = new Set(ids);
+    if (now.groupIds.some((id) => open.has(id) === collapsed.has(id))) setCollapsed(new Set(now.groupIds.filter((id) => !open.has(id))));
     for (const p of now.profiles ?? []) now.onExpandedChange(p.id, ids.filter((id) => parseNode(id)?.profileId === p.id));
   };
   // The tool's tree data (counts, namespaces), loaded for each connected profile; a change redraws the tree.
-  const services = useContext(ServicesContext);
   const dataVersion = useSyncExternalStore(tool.sidebarData?.subscribe ?? NO_SUBSCRIBE, tool.sidebarData?.version ?? NO_VERSION);
   useEffect(() => {
     if (!tool.sidebarData || !services) return;
@@ -166,9 +287,8 @@ export function ConnectionList(props: ConnectionListProps) {
       if (c?.status === "connected" && c.connId) tool.sidebarData.load({ profile: p, connId: c.connId, client: services.client });
     }
   }, [tool, profiles, conns, services]);
-  const nodes = useMemo<TreeNode[]>(
-    () =>
-      pane(profiles ?? []).map((p) => {
+  const nodes = useMemo<TreeNode[]>(() => {
+    const profileNode = (p: ProfileRecord): TreeNode => {
         const conn = conns[p.id] ?? { status: "disconnected" as const, connId: null };
         const state = props.recordStates[p.id];
         const node: TreeNode = {
@@ -179,7 +299,7 @@ export function ConnectionList(props: ConnectionListProps) {
             // The stored profile's id (the Temporal codec endpoint's path names it).
             <span className="flex items-center gap-inline-sm" data-profile-id={p.id}>
               <span className="sr-only">{connStatusText(ts, conn.status)}</span>
-              {p.owner?.kind === "shared" ? (
+              {grouped ? null : p.owner?.kind === "shared" ? (
                 <Badge appearance="tint" variant="neutral" size="sm" title={ts(($) => $.connections.sharedTitle)}>
                   {ts(($) => $.connections.shared)}
                 </Badge>
@@ -206,10 +326,39 @@ export function ConnectionList(props: ConnectionListProps) {
         if (conn.status === "connected" && conn.connId) node.children = resourceNodes(p.id, tool.sidebarTree({ profile: p, connId: conn.connId }));
         if (conn.status === "failed" && conn.error) node.error = conn.error.title;
         return node;
-      }),
+    };
+    if (!grouped) return visible.map(profileNode);
+    return sections.map((s): TreeNode => {
+      const count = s.loose.length + s.folders.reduce((n, f) => n + f.profiles.length, 0);
+      return {
+        id: sectionNodeId(s.key),
+        label: ownerLabel(s.key, names),
+        icon: <OwnerIcon owner={s.key} />,
+        meta: <SectionMeta section={s.key} count={count} names={names} onNewFolder={() => askFolder(s.key)} />,
+        hasChildren: true,
+        children: [
+          ...s.folders.map(({ folder, profiles: inside }): TreeNode => {
+            const id = folderNodeId(folder);
+            return {
+              id,
+              label: folder.name,
+              icon: <Icon icon={collapsed.has(id) ? FolderIcon : FolderOpen} tone="muted" />,
+              meta: (
+                <span className="text-caption-1 text-fg-muted" data-folder-node={id}>
+                  {dropTarget === id ? t(($) => $.folders.dropHere) : inside.length}
+                </span>
+              ),
+              hasChildren: true,
+              children: inside.map(profileNode),
+            };
+          }),
+          ...s.loose.map(profileNode),
+        ],
+      };
+    });
     // dataVersion: the tool's tree data changed; ts: the language (the tree's words and labels).
-    [profiles, conns, tool, props.recordStates, dataVersion, ts],
-  );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- askFolder is rebuilt each render and reads only state
+  }, [visible, sections, grouped, collapsed, dropTarget, names, conns, tool, props.recordStates, dataVersion, ts, t]);
   // Nodes that open the first time they show (a Temporal profile's own namespace).
   const opened = useRef(new Set<string>());
   useEffect(() => {
@@ -226,6 +375,16 @@ export function ConnectionList(props: ConnectionListProps) {
   const selectedProfile = selected ? parseNode(selected) : null;
   const profile = selectedProfile ? profiles?.find((p) => p.id === selectedProfile.profileId) : undefined;
   const status = profile ? (conns[profile.id]?.status ?? "disconnected") : undefined;
+  // A section's or a folder's own menu (mockup sb-folder-menu).
+  const allFolders = sections.flatMap((s) => s.folders.map((f) => f.folder));
+  const folderById = (id: string) => allFolders.find((f) => folderNodeId(f) === id);
+  const selectedSection = grouped && selected?.startsWith("s:") ? selected.slice(2) : null;
+  const selectedWorkspace = selectedSection ? workspaceOf(selectedSection) : null;
+  const selectedFolder = selected?.startsWith("f:") ? folderById(selected) : undefined;
+  const creatable = creatableOwners(me);
+  // Move to folder: the folders of the connection's own section.
+  const profileFolders = profile ? (sections.find((s) => s.key === ownerKey(profile.owner))?.folders.map((f) => f.folder) ?? []) : [];
+  const profileFolder = profile ? profileFolders.find((f) => f.profiles.includes(profile.id)) : undefined;
   // The selected resource's own menu items, and the one asking its question.
   const selectedConn = profile ? conns[profile.id] : undefined;
   const resourceActions =
@@ -358,9 +517,57 @@ export function ConnectionList(props: ConnectionListProps) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="px-inset-md pb-stack-sm">
         <SearchInput aria-label={ts(($) => $.connections.filterLabel)} placeholder={ts(($) => $.connections.filter)} value={filter} onValueChange={setFilter} />
+        {notice ? (
+          <p role="status" className="pt-stack-xs text-caption-1 text-warning-fg" data-testid="folder-notice">
+            {notice}
+          </p>
+        ) : null}
       </div>
       <ContextMenu>
-        <ContextMenuTrigger className="min-h-0 flex-1" data-pane="sidebar">
+        <ContextMenuTrigger
+          className="min-h-0 flex-1"
+          data-pane="sidebar"
+          // Dragging a connection onto a folder files it there (mockup sb-folder-drag); the row is
+          // made draggable as the pointer goes down on it. The menu's Move to folder does the same
+          // from the keyboard.
+          onPointerDownCapture={(e) => {
+            const row = (e.target as Element).closest?.("[role=treeitem]");
+            if (grouped && row?.querySelector("[data-profile-id]")) row.setAttribute("draggable", "true");
+          }}
+          onDragStart={(e) => {
+            const id = dragNode(e.target as Element);
+            if (!id?.startsWith("p:")) return;
+            dragged.current = id.slice(2);
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", id.slice(2));
+          }}
+          onDragOver={(e) => {
+            const id = dragNode(e.target as Element);
+            if (!dragged.current || !id || id.startsWith("p:")) return setDropTarget(null);
+            e.preventDefault();
+            setDropTarget(id);
+          }}
+          onDrop={(e) => {
+            const id = dragNode(e.target as Element);
+            const profileId = dragged.current;
+            dragged.current = null;
+            setDropTarget(null);
+            if (!profileId || !id) return;
+            e.preventDefault();
+            if (id.startsWith("s:")) {
+              const p = visible.find((x) => x.id === profileId);
+              if (p && sectionNodeId(ownerKey(p.owner)) !== id) return setNotice(t(($) => $.folders.otherSection, { name: p.name, folder: ownerLabel(id.slice(2), names) }));
+              return file(profileId, null);
+            }
+            const target = folderById(id);
+            if (target) file(profileId, target);
+          }}
+          onDragEnd={(e) => {
+            dragged.current = null;
+            setDropTarget(null);
+            (e.target as Element).closest?.("[role=treeitem]")?.removeAttribute("draggable");
+          }}
+        >
           <Tree
             aria-label={ts(($) => $.sidebar.label, { tool: tool.label })}
             size="medium"
@@ -384,6 +591,47 @@ export function ConnectionList(props: ConnectionListProps) {
           />
         </ContextMenuTrigger>
         <ContextMenuContent>
+          {selectedSection !== null ? (
+            <>
+              <ContextMenuItem title={t(($) => $.folders.yoursOnly)} onClick={() => askFolder(selectedSection)}>
+                {t(($) => $.folders.new)}
+              </ContextMenuItem>
+              {selectedWorkspace ? <ContextMenuItem onClick={() => openWorkspaceSettings(selectedWorkspace)}>{t(($) => $.sidebar.settings)}</ContextMenuItem> : null}
+              {props.onAddTo && creatable.includes(selectedSection) ? <ContextMenuItem onClick={() => props.onAddTo?.(selectedSection)}>{t(($) => $.sidebar.addTo, { section: ownerLabel(selectedSection, names) })}</ContextMenuItem> : null}
+              <ContextMenuSeparator />
+              <ContextMenuItem onClick={() => setExpanded((e) => (e.includes(selected!) ? e.filter((id) => id !== selected) : [...e, selected!]))}>
+                {expanded.includes(selected!) ? t(($) => $.sidebar.collapse) : t(($) => $.sidebar.expand)}
+              </ContextMenuItem>
+            </>
+          ) : selectedFolder ? (
+            <>
+              <ContextMenuItem
+                onClick={() =>
+                  setFolderAsk({
+                    label: t(($) => $.folders.rename),
+                    prompt: { title: t(($) => $.folders.renameTitle, { name: selectedFolder.name }), label: t(($) => $.folders.name), value: selectedFolder.name, submit: t(($) => $.folders.rename), validate: (v) => problemText(folderNameProblem(folders, tool.id, selectedFolder.section, v, selectedFolder)) },
+                    run: ({ value }) => saveList(renameFolder(folders, selectedFolder, value)),
+                  })
+                }
+              >
+                {t(($) => $.folders.renameMore)}
+              </ContextMenuItem>
+              <ContextMenuItem
+                danger
+                onClick={() =>
+                  setFolderAsk({
+                    label: t(($) => $.folders.delete),
+                    danger: true,
+                    confirm: { title: t(($) => $.folders.deleteTitle, { name: selectedFolder.name }), description: t(($) => $.folders.deleteLine), submit: t(($) => $.folders.delete) },
+                    run: () => saveList(removeFolder(folders, selectedFolder)),
+                  })
+                }
+              >
+                {t(($) => $.folders.delete)}
+              </ContextMenuItem>
+            </>
+          ) : (
+          <>
           <ContextMenuItem disabled={!profile || status === "connected" || status === "connecting"} onClick={() => profile && void props.onConnect(profile.id)}>
             {ts(($) => $.action.connect, { ns: "common" })}
           </ContextMenuItem>
@@ -416,13 +664,39 @@ export function ConnectionList(props: ConnectionListProps) {
           <ContextMenuItem disabled={!profile} onClick={() => profile && void navigator.clipboard?.writeText(profile.id)}>
             {ts(($) => $.connections.copyId)}
           </ContextMenuItem>
+          {profile && selectedProfile?.resource === null ? (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuSub>
+                <ContextMenuSubTrigger>{t(($) => $.folders.moveTo)}</ContextMenuSubTrigger>
+                <ContextMenuSubContent>
+                  {profileFolders.map((f) => (
+                    <ContextMenuItem key={f.name} disabled={f === profileFolder} onClick={() => file(profile.id, f)}>
+                      {f.name}
+                    </ContextMenuItem>
+                  ))}
+                  {profileFolder ? <ContextMenuItem onClick={() => file(profile.id, null)}>{t(($) => $.folders.takeOut, { folder: profileFolder.name })}</ContextMenuItem> : null}
+                  {profileFolders.length > 0 || profileFolder ? <ContextMenuSeparator /> : null}
+                  <ContextMenuItem onClick={() => askFolder(ownerKey(profile.owner), profile.id)}>{t(($) => $.folders.newMore)}</ContextMenuItem>
+                </ContextMenuSubContent>
+              </ContextMenuSub>
+              {props.onMoveOwner ? (
+                <ContextMenuItem onClick={() => props.onMoveOwner?.(profile.id)}>
+                  {t(($) => $.sidebar.moveOwner)} <ContextMenuShortcut>{t(($) => $.sidebar.owner)}</ContextMenuShortcut>
+                </ContextMenuItem>
+              ) : null}
+            </>
+          ) : null}
           <ContextMenuSeparator />
           <ContextMenuItem danger disabled={!profile} onClick={() => profile && props.onDelete(profile.id)}>
             {ts(($) => $.connections.delete)} <ContextMenuShortcut />
           </ContextMenuItem>
+          </>
+          )}
         </ContextMenuContent>
       </ContextMenu>
       <ResourceActionDialog action={asking?.action ?? null} onClose={() => setAsking(null)} onRun={(item, value) => (asking ? runAction(asking.profileId, item, value) : Promise.resolve())} />
+      <ResourceActionDialog action={folderAsk} onClose={() => setFolderAsk(null)} onRun={(item, value) => Promise.resolve(item.run({ value, updateProfile: async () => undefined }))} />
     </div>
   );
 }

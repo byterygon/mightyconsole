@@ -6,7 +6,6 @@
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Code } from "@/components/ui/code";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { FileInput } from "@/components/ui/file-input";
@@ -26,6 +25,9 @@ import { ErrorState } from "../states";
 import type { DescribedError } from "@/tools/types";
 import { HintLabel } from "@/app/form-parts";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useAccess } from "../access-ui";
+import { OwnerChoice } from "../workspaces/OwnerChoice";
+import { type OwnerKey, PERSONAL, creatableOwners } from "../workspaces/owners";
 
 /** Private keys are small; anything bigger is not one. */
 const MAX_KEY_FILE = 64 * 1024;
@@ -38,8 +40,8 @@ export interface HostEditorProps {
   client: MightyClient;
   /** The host to edit; none adds one. */
   host?: SshHostView | undefined;
-  /** A new host for the tenant by default (a shared profile's). */
-  sharedByDefault?: boolean;
+  /** A new host's owner by default (a profile's own when made from its form). */
+  ownerByDefault?: OwnerKey;
   onSaved?: (saved: SavedHost) => void;
   /** Opens a profile that uses the host. */
   onOpenUser?: (profileId: string) => void;
@@ -47,8 +49,8 @@ export interface HostEditorProps {
 
 type TestState = { status: "idle" } | { status: "running" } | { status: "ok"; ms: number } | { status: "failed"; error: DescribedError };
 
-export function HostEditor({ open, onOpenChange, client, host, sharedByDefault = false, onSaved, onOpenUser }: HostEditorProps) {
-  const [draft, setDraft] = useState<SshHostDraft>(() => (host ? draftOf(host) : { ...emptyDraft(), shared: sharedByDefault }));
+export function HostEditor({ open, onOpenChange, client, host, ownerByDefault = PERSONAL, onSaved, onOpenUser }: HostEditorProps) {
+  const [draft, setDraft] = useState<SshHostDraft>(() => (host ? draftOf(host) : { ...emptyDraft(), owner: ownerByDefault }));
   const [errors, setErrors] = useState<HostErrors>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<DescribedError | null>(null);
@@ -56,7 +58,7 @@ export function HostEditor({ open, onOpenChange, client, host, sharedByDefault =
   const [trusting, setTrusting] = useState(false);
   useEffect(() => {
     if (!open) return;
-    setDraft(host ? draftOf(host) : { ...emptyDraft(), shared: sharedByDefault });
+    setDraft(host ? draftOf(host) : { ...emptyDraft(), owner: ownerByDefault });
     setErrors({});
     setSaveError(null);
     setTest({ status: "idle" });
@@ -65,6 +67,7 @@ export function HostEditor({ open, onOpenChange, client, host, sharedByDefault =
 
   const stored = new Set(host?.secrets.filter((s) => s.set).map((s) => s.field) ?? []);
   const readOnly = host !== undefined && host.access !== "owner" && host.access !== "edit";
+  const owners = creatableOwners(useAccess().me);
   const set = (patch: Partial<SshHostDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const setSecret = (key: SshHostSecret, value: string) => setDraft((d) => ({ ...d, secrets: { ...d.secrets, [key]: value } }));
   const isStored = (key: SshHostSecret) => stored.has(key) && !draft.remove.includes(key);
@@ -236,11 +239,7 @@ export function HostEditor({ open, onOpenChange, client, host, sharedByDefault =
               </FieldDescription>
             </Field>
             {!host ? (
-              <Field orientation="horizontal">
-                <Checkbox checked={draft.shared} onCheckedChange={(v) => set({ shared: v === true })} />
-                <FieldLabel>Shared: for shared Docker profiles</FieldLabel>
-                <InfoHint label="About shared hosts">Needs profiles.manage. A personal host serves only your own profiles.</InfoHint>
-              </Field>
+              <OwnerChoice what="sshHost" owners={[...new Set([ownerByDefault, ...owners])]} value={draft.owner} onChange={(owner) => set({ owner })} />
             ) : null}
             {host && host.usedBy.length > 0 ? (
               <Field>

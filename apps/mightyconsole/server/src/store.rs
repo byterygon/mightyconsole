@@ -88,13 +88,31 @@ pub struct Preferences {
     /// The UI's language (`en`, `vi`); `None` follows the browser.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
+    /// The person's sidebar folders (DOC-27 OQ 1, OQ 14), checked by `app.preferences.set`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<Folder>,
 }
 
 impl Preferences {
     /// Nothing is set: the row is removed rather than kept.
     fn is_empty(&self) -> bool {
-        self.locale.is_none()
+        self.locale.is_none() && self.folders.is_empty()
     }
+}
+
+/// One of a person's own sidebar folders (DOC-27 OQ 1, OQ 14): a name and the profiles filed in
+/// it, in one tool's pane and one section of it. It sorts that person's sidebar and grants nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Folder {
+    /// 1 to 64 characters, unique in its tool's section (ignoring case).
+    pub name: String,
+    /// The tool whose pane shows it (`nats`, `docker`, ...).
+    pub tool: String,
+    /// The pane's section: `personal`, `shared` or `workspace:<id>`. An empty folder needs it.
+    pub section: String,
+    /// The profiles filed in it, by id, in order; a profile is in one folder at most.
+    pub profiles: Vec<String>,
 }
 
 /// An OIDC user's record (DOC-25 §3.2.3): made at the first sign-in, updated at each. The name
@@ -623,9 +641,18 @@ impl Store {
             .transpose()
     }
 
-    /// Sets (or, with `None`, clears) a person's language, keeping their other preferences; a
-    /// record left with nothing set is removed. One transaction.
+    /// Sets (or, with `None`, clears) a person's language, keeping their other preferences.
     pub fn set_locale(&self, principal: &str, locale: Option<&str>) -> Result<(), StoreError> {
+        self.update_preferences(principal, |p| p.locale = locale.map(str::to_owned))
+    }
+
+    /// Changes a person's own preferences; a record left with nothing set is removed. One
+    /// transaction, so changes to different fields never undo each other.
+    pub fn update_preferences(
+        &self,
+        principal: &str,
+        change: impl FnOnce(&mut Preferences),
+    ) -> Result<(), StoreError> {
         let write = self.db.begin_write().map_err(err)?;
         {
             let mut table = write.open_table(PREFERENCES).map_err(err)?;
@@ -635,7 +662,7 @@ impl Store {
                 .map(|v| read_json(v.value(), "a preferences record"))
                 .transpose()?
                 .unwrap_or_default();
-            prefs.locale = locale.map(str::to_owned);
+            change(&mut prefs);
             if prefs.is_empty() {
                 table.remove(principal).map_err(err)?;
             } else {
@@ -1730,7 +1757,8 @@ mod tests {
         assert_eq!(
             store.preferences("human:oidc:mia").unwrap(),
             Some(Preferences {
-                locale: Some("vi".into())
+                locale: Some("vi".into()),
+                folders: Vec::new(),
             })
         );
         assert_eq!(
@@ -1759,6 +1787,30 @@ mod tests {
             store.preferences("human:oidc:new").unwrap().unwrap().locale,
             Some("en".into())
         );
+    }
+
+    #[test]
+    fn folders_and_the_language_change_apart_and_keep_the_row_alive() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        let folder = Folder {
+            name: "On call".into(),
+            tool: "nats".into(),
+            section: "personal".into(),
+            profiles: vec!["01P".into()],
+        };
+        store.set_locale("human:oidc:mia", Some("vi")).unwrap();
+        store
+            .update_preferences("human:oidc:mia", |p| p.folders = vec![folder.clone()])
+            .unwrap();
+        // Clearing the language keeps the folders, and the row with them.
+        store.set_locale("human:oidc:mia", None).unwrap();
+        let prefs = store.preferences("human:oidc:mia").unwrap().unwrap();
+        assert_eq!((prefs.locale, prefs.folders), (None, vec![folder]));
+        store
+            .update_preferences("human:oidc:mia", |p| p.folders.clear())
+            .unwrap();
+        assert_eq!(store.preferences("human:oidc:mia").unwrap(), None);
     }
 
     #[test]

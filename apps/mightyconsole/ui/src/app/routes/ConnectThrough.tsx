@@ -10,7 +10,10 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
-import { Select, SelectItem } from "@/components/ui/select";
+import { Select, SelectGroup, SelectGroupLabel, SelectItem } from "@/components/ui/select";
+import { useTranslation } from "react-i18next";
+import { useAccess } from "../access-ui";
+import { type OwnerKey, notForOwner, ownerKey, ownerLabel, workspaceNames } from "../workspaces/owners";
 import type { RouteView } from "@/gen/api";
 import { useRoutes } from "@/profiles/routes";
 import type { MightyClient } from "../client";
@@ -57,23 +60,26 @@ export interface ConnectThroughProps {
   client: MightyClient;
   tool: string;
   fields: Record<string, unknown>;
-  /** The profile's owner: it names routes of the same owner. */
-  shared: boolean;
+  /** The profile's owner: it names routes of the same owner only (DOC-27 §3.4). */
+  owner: OwnerKey;
   disabled?: boolean;
   /** Overrides the target (Docker over SSH: its SSH host's address). */
   target?: string | undefined;
   onChange: (routeId: string | null) => void;
 }
 
-export function ConnectThrough({ client, tool, fields, shared, disabled = false, target, onChange }: ConnectThroughProps) {
+export function ConnectThrough({ client, tool, fields, owner, disabled = false, target, onChange }: ConnectThroughProps) {
   const routes = useRoutes();
   const [making, setMaking] = useState(false);
   const [editing, setEditing] = useState<RouteView | null>(null);
   const [goDirect, setGoDirect] = useState(false);
   const reason = noRouteReason(tool, fields);
   const routeId = typeof fields["routeId"] === "string" && fields["routeId"] !== "" ? fields["routeId"] : null;
-  const owner = shared ? "shared" : "personal";
-  const choices = routes.filter((r) => r.owner.kind === owner);
+  const { t } = useTranslation("workspaces");
+  const names = workspaceNames(useAccess().me);
+  const choices = routes.filter((r) => ownerKey(r.owner) === owner);
+  // Other owners' routes stay in the list, greyed, so the reason shows (mockup add-route).
+  const others = routes.filter((r) => ownerKey(r.owner) !== owner);
   const current = routeId ? routes.find((r) => r.id === routeId) : undefined;
   const missing = routeId !== null && current === undefined;
   const address = target ?? targetOf(tool, fields);
@@ -117,6 +123,16 @@ export function ConnectThrough({ client, tool, fields, shared, disabled = false,
             {r.confirmed ? "" : " · Not confirmed"}
           </SelectItem>
         ))}
+        {others.length > 0 ? (
+          <SelectGroup>
+            <SelectGroupLabel>{t(($) => $.owner.notForGroup, { owner: ownerLabel(owner, names) })}</SelectGroupLabel>
+            {others.map((r) => (
+              <SelectItem key={r.id} value={r.id} disabled title={notForOwner(owner, ownerKey(r.owner), names) ?? undefined}>
+                {r.name} · {ownerLabel(ownerKey(r.owner), names)}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        ) : null}
         <SelectItem value={NEW}>New route…</SelectItem>
       </Select>
       {current ? (
@@ -146,7 +162,7 @@ export function ConnectThrough({ client, tool, fields, shared, disabled = false,
           }}
           client={client}
           route={editing ?? undefined}
-          sharedByDefault={shared}
+          ownerByDefault={owner}
           testTarget={address}
           onSaved={(saved) => {
             if (making && saved.confirmed) onChange(saved.id);

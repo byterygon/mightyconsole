@@ -28,15 +28,15 @@ const LOGIN = { host: "bastion.prod", port: 22, username: "deploy", auth: "agent
 
 describe("the draft", () => {
   test("a route needs a name and 1 to 8 hops; a command comes first; a node is passed once", () => {
-    expect(validateRoute({ name: "", kind: "path", hops: [], shared: false })).toMatchObject({ name: expect.any(String), hops: expect.any(String) });
+    expect(validateRoute({ name: "", kind: "path", hops: [], owner: "personal" })).toMatchObject({ name: expect.any(String), hops: expect.any(String) });
     const cmd = hop({ kind: "command", program: "tsh", args: [], env: [], cwd: null });
     const ssh = hop({ kind: "ssh", sshHostId: "H1" });
-    expect(validateRoute({ name: "r", kind: "path", hops: [ssh, cmd], shared: false }).hop1).toMatch(/first/);
-    expect(validateRoute({ name: "r", kind: "path", hops: [ssh, hop({ kind: "ssh", sshHostId: "H1" })], shared: false }).hop1).toMatch(/once/);
-    expect(validateRoute({ name: "r", kind: "path", hops: [cmd, ssh], shared: false })).toEqual({});
+    expect(validateRoute({ name: "r", kind: "path", hops: [ssh, cmd], owner: "personal" }).hop1).toMatch(/first/);
+    expect(validateRoute({ name: "r", kind: "path", hops: [ssh, hop({ kind: "ssh", sshHostId: "H1" })], owner: "personal" }).hop1).toMatch(/once/);
+    expect(validateRoute({ name: "r", kind: "path", hops: [cmd, ssh], owner: "personal" })).toEqual({});
     const bad = hop({ kind: "command", program: "x", args: [], env: [{ name: "1A", secret: false, value: "" }], cwd: null });
-    expect(validateRoute({ name: "r", kind: "path", hops: [bad], shared: false }).hop0).toMatch(/variable/);
-    expect(validateRoute({ name: "r", kind: "system", hops: [], shared: false })).toEqual({});
+    expect(validateRoute({ name: "r", kind: "path", hops: [bad], owner: "personal" }).hop0).toMatch(/variable/);
+    expect(validateRoute({ name: "r", kind: "system", hops: [], owner: "personal" })).toEqual({});
   });
 
   test("moving a hop keeps the others in order", () => {
@@ -223,7 +223,7 @@ describe("Connect through", () => {
     const view = (fields: Record<string, unknown>) =>
       render(
         <ServicesContext.Provider value={fake.services}>
-          <ConnectThrough client={fake.services.client} tool="temporal" fields={fields} shared={false} onChange={(id) => changes.push(id)} />
+          <ConnectThrough client={fake.services.client} tool="temporal" fields={fields} owner="personal" onChange={(id) => changes.push(id)} />
         </ServicesContext.Provider>,
       );
     const direct = view({ address: "t:7233" });

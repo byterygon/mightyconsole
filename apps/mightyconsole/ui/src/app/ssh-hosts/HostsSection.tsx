@@ -20,11 +20,18 @@ import { ErrorState } from "../states";
 import type { DescribedError } from "@/tools/types";
 import { HostEditor } from "./HostEditor";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useTranslation } from "react-i18next";
+import { ALL_OWNERS, OwnerCell, OwnerFilter, ownerMatches } from "../workspaces/OwnerChoice";
+import { type OwnerKey, ownerKey } from "../workspaces/owners";
 
 export interface HostsSectionProps {
   client: MightyClient;
   /** Opens a profile that uses a host (its editor). */
   onOpenProfile?: (profileId: string, tool: string) => void;
+  /** Only this owner's hosts, and new ones are its (a workspace's settings); every owner, with a filter, without it. */
+  owner?: OwnerKey;
+  /** Whether New SSH host is offered (not to a workspace's assigned people or tenant administrators). */
+  canAdd?: boolean;
 }
 
 /** "Docker", "Route", or the tool's id. */
@@ -38,17 +45,21 @@ function usedBy(host: SshHostView): string {
   return names.join(", ");
 }
 
-export function HostsSection({ client, onOpenProfile }: HostsSectionProps) {
-  const hosts = useSshHosts();
+export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: HostsSectionProps) {
+  const { t } = useTranslation("workspaces");
+  const every = useSshHosts();
+  const hosts = useMemo(() => (owner === undefined ? every : every.filter((h) => ownerKey(h.owner) === owner)), [every, owner]);
+  const [ownerFilter, setOwnerFilter] = useState(ALL_OWNERS);
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<{ host?: SshHostView } | null>(null);
   const [inUse, setInUse] = useState<SshHostView | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    if (f === "") return hosts;
-    return hosts.filter((h) => [h.name, addressOf(h.fields), h.fields.username].some((s) => s.toLowerCase().includes(f)));
-  }, [hosts, filter]);
+    const owned = hosts.filter((h) => ownerMatches(ownerFilter, ownerKey(h.owner)));
+    if (f === "") return owned;
+    return owned.filter((h) => [h.name, addressOf(h.fields), h.fields.username].some((s) => s.toLowerCase().includes(f)));
+  }, [hosts, filter, ownerFilter]);
 
   const remove = async (host: SshHostView) => {
     setError(null);
@@ -69,16 +80,22 @@ export function HostsSection({ client, onOpenProfile }: HostsSectionProps) {
             {hosts.length} host{hosts.length === 1 ? "" : "s"} · a saved login to one machine, chosen by Docker's SSH profiles
           </p>
         </div>
-        <Button appearance="primary" onClick={() => setEditing({})}>
-          <Icon icon={Add} /> New SSH host
-        </Button>
+        {canAdd ? (
+          <Button appearance="primary" onClick={() => setEditing({})}>
+            <Icon icon={Add} /> New SSH host
+          </Button>
+        ) : null}
       </div>
-      <Input aria-label="Filter SSH hosts" value={filter} onValueChange={setFilter} placeholder="Filter by name, address or user" className="w-panel-xs" />
+      <div className="flex flex-wrap items-center gap-inline-sm">
+        <Input aria-label="Filter SSH hosts" value={filter} onValueChange={setFilter} placeholder="Filter by name, address or user" className="w-panel-xs" />
+        {owner === undefined ? <OwnerFilter value={ownerFilter} onChange={setOwnerFilter} present={hosts.map((h) => ownerKey(h.owner))} /> : null}
+      </div>
       {error ? <ErrorState error={error} /> : null}
       <Table aria-label="SSH hosts" size="small">
         <TableHeader>
           <TableRow>
             <TableHead>Name</TableHead>
+            {owner === undefined ? <TableHead>{t(($) => $.owner.column)}</TableHead> : null}
             <TableHead>Address</TableHead>
             <TableHead>User</TableHead>
             <TableHead>Authentication</TableHead>
@@ -92,7 +109,7 @@ export function HostsSection({ client, onOpenProfile }: HostsSectionProps) {
         <TableBody>
           {shown.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={7} className="text-fg-muted">
+              <TableCell colSpan={owner === undefined ? 8 : 7} className="text-fg-muted">
                 {hosts.length === 0 ? "No SSH host yet. A Docker host over SSH needs one: New SSH host." : "No host matches the filter."}
               </TableCell>
             </TableRow>
@@ -104,8 +121,12 @@ export function HostsSection({ client, onOpenProfile }: HostsSectionProps) {
                 <TableRow key={h.id}>
                   <TableCell>
                     <b>{h.name}</b>
-                    {h.owner.kind === "shared" ? <span className="ms-inline-xs text-caption-1 text-fg-muted">shared</span> : null}
                   </TableCell>
+                  {owner === undefined ? (
+                    <TableCell>
+                      <OwnerCell owner={ownerKey(h.owner)} />
+                    </TableCell>
+                  ) : null}
                   <TableCell className="font-mono">{addressOf(h.fields)}</TableCell>
                   <TableCell className="font-mono">{h.fields.username}</TableCell>
                   <TableCell>{AUTH_LABELS[authOf(h.fields)]}</TableCell>
@@ -139,6 +160,7 @@ export function HostsSection({ client, onOpenProfile }: HostsSectionProps) {
           }}
           client={client}
           host={editing.host}
+          {...(owner !== undefined ? { ownerByDefault: owner } : {})}
           {...(onOpenProfile
             ? {
                 onOpenUser: (id: string) => {
