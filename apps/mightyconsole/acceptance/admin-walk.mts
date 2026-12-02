@@ -62,16 +62,16 @@ interface Idp {
 }
 
 /** The in-page expression for a visible button by its text or label. */
-const shown = (label: string) => `[...document.querySelectorAll("button, [role=menuitem], [role=tab], a")].find((b) => b.checkVisibility() && ((b.textContent || "").replace(/\\s+/g, " ").trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)}))`;
+export const shown = (label: string) => `[...document.querySelectorAll("button, [role=menuitem], [role=tab], a")].find((b) => b.checkVisibility() && ((b.textContent || "").replace(/\\s+/g, " ").trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)}))`;
 /** A visible field by its label's text. */
-const field = (label: string, within = "document") =>
+export const field = (label: string, within = "document") =>
   `(() => { const l = [...${within}.querySelectorAll("label")].find((x) => x.checkVisibility() && x.textContent.replace("*", "").trim() === ${JSON.stringify(label)}); return l ? (l.control || document.getElementById(l.htmlFor) || l.parentElement?.querySelector("input, textarea")) : null; })()`;
 /** A press as a pointer gives it (Base UI tabs, selects and checkboxes listen to pointer events). */
-const press = (el: string) =>
+export const press = (el: string) =>
   `(() => { const t = ${el}; if (!t) throw new Error("nothing to press"); for (const k of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) t.dispatchEvent(new (k.startsWith("pointer") ? PointerEvent : MouseEvent)(k, { bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true })); return true; })()`;
-const dialog = (testid: string) => `document.querySelector('[data-testid="${testid}"]')`;
-const text = (el: string) => `((${el})?.innerText ?? "")`;
-const tree = (label: string) => `[...document.querySelectorAll("[role=treeitem]")].find((el) => el.checkVisibility() && (el.textContent || "").trim().startsWith(${JSON.stringify(label)}))`;
+export const dialog = (testid: string) => `document.querySelector('[data-testid="${testid}"]')`;
+export const text = (el: string) => `((${el})?.innerText ?? "")`;
+export const tree = (label: string) => `[...document.querySelectorAll("[role=treeitem]")].find((el) => el.checkVisibility() && (el.textContent || "").trim().startsWith(${JSON.stringify(label)}))`;
 
 async function main(server: string, evidence: string): Promise<number> {
   const { findBrowser } = await import("../../../packages/ui/scripts/browser-check.ts");

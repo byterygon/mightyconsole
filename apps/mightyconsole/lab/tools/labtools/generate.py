@@ -280,6 +280,8 @@ IDP_USERS = [
     ("alice", "Alice Admin", ["mc-admins", "ops"]),
     ("bob", "Bob Viewer", ["mc-viewers"]),
     ("carol", "Carol Nogroup", []),
+    # A second viewer everywhere, never assigned in a workspace: the workspace walk (TSK-168).
+    ("dan", "Dan Viewer", ["mc-viewers"]),
 ]
 
 DEX_CONFIG = """# Dex for the lab (TSK-136): written by `lab up` (generate); nothing here is a real secret.
