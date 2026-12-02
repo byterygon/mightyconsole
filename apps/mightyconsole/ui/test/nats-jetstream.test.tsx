@@ -18,7 +18,7 @@ import { natsTool } from "@/tools/nats";
 import { CONSUMER_REFRESH_MS, ConsumerTab, positionOf } from "@/tools/nats/ConsumerTab";
 import { EMPTY_CONSUMER, consumerConfigOf, consumerErrors } from "@/tools/nats/ConsumerSheet";
 import { purgeCount } from "@/tools/nats/JetStreamDialogs";
-import { browseStart, DEFAULT_BROWSE } from "@/tools/nats/StreamMessages";
+import { browseStart, consumerlessNote, DEFAULT_BROWSE } from "@/tools/nats/StreamMessages";
 import { StreamTab, consumerKind, discardLine } from "@/tools/nats/StreamTab";
 import { StreamsTab } from "@/tools/nats/StreamsTab";
 import { profile as schema } from "@/tools/nats/profile";
@@ -264,6 +264,12 @@ describe("Stream (spec §6.3)", () => {
     expect(browseStart({ ...DEFAULT_BROWSE, from: "sequence", sequence: "0" })).toHaveProperty("error");
     const t = browseStart({ ...DEFAULT_BROWSE, from: "time", time: "2026-11-19T10:00:00" });
     expect("start" in t && t.start.from === "time" && (t.start.timeUs ?? 0) > 0).toBe(true);
+  });
+
+  test("a work-queue or interest stream says it is read without a consumer (TSK-195)", () => {
+    expect(consumerlessNote("limits")).toBeNull();
+    expect(consumerlessNote("workQueue")).toMatch(/without a consumer.*once a worker acknowledges it.*can miss/);
+    expect(consumerlessNote("interest")).toMatch(/once every consumer has acknowledged it/);
   });
 
   test("Purge: all needs the typed name; a subject says how many go; the server's count is shown", async () => {

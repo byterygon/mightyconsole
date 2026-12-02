@@ -1,8 +1,10 @@
 // A stream's Messages (§6.3 "Stream", mockup frame nats-stream-messages): browse from the first
 // message, the last n, a sequence or a time, with an optional subject filter and Follow, in the
 // messaging core's MessageViewer with its codec selects and filter bar. An ordered ephemeral
-// consumer reads it (no acks); it stops at the last sequence there was at the start unless Follow
-// is on. A payload over 1 MiB loads in full through `getMessage` (direct get).
+// consumer reads it (no acks), or on a work-queue or interest stream no consumer at all (TSK-195:
+// the server reads message by message, so the workers' messages stay); it stops at the last
+// sequence there was at the start unless Follow is on. A payload over 1 MiB loads in full through
+// `getMessage` (direct get).
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -69,6 +71,8 @@ export interface StreamMessagesProps {
   /** The tab is shown and this is its view: a hidden one holds its live tail (TSK-107). */
   active: boolean;
   stream: string;
+  /** Work-queue and interest streams are read without a consumer: the view says what that shows. */
+  retention: api.NatsRetention;
   lastSequence: number | null;
   connId: string;
   client: MightyClient;
@@ -81,7 +85,13 @@ export interface StreamMessagesProps {
   decoding?: ViewDecoding;
 }
 
-export function StreamMessages({ stream, lastSequence, connId, client, note, onLive, subject: initialSubject, registerActions, decoding, active }: StreamMessagesProps) {
+/** What a stream read without a consumer shows (TSK-195), `null` for a limits stream. */
+export function consumerlessNote(retention: api.NatsRetention): string | null {
+  if (retention === "limits") return null;
+  return retention === "workQueue" ? i18n.t(($) => $.browse.consumerlessWorkQueue, { ns: "nats" }) : i18n.t(($) => $.browse.consumerlessInterest, { ns: "nats" });
+}
+
+export function StreamMessages({ stream, retention, lastSequence, connId, client, note, onLive, subject: initialSubject, registerActions, decoding, active }: StreamMessagesProps) {
   const { t } = useTranslation("nats");
   const services = useServices();
   const { state } = useStore();
@@ -138,7 +148,15 @@ export function StreamMessages({ stream, lastSequence, connId, client, note, onL
   );
   const running = tail.status === "live" || tail.status === "paused";
   const problem = "error" in start ? start.error : subjectProblem ? t(($) => $.browse.subjectProblem, { problem: subjectProblem }) : null;
-  const footer = lastSequence !== null && lastSequence > 0 ? t(($) => $.browse.footerStopsAt, { sequence: String(lastSequence) }) : t(($) => $.browse.footerEnds);
+  const consumerless = retention !== "limits";
+  const footer =
+    lastSequence !== null && lastSequence > 0
+      ? consumerless
+        ? t(($) => $.browse.footerStopsAtNoConsumer, { sequence: String(lastSequence) })
+        : t(($) => $.browse.footerStopsAt, { sequence: String(lastSequence) })
+      : consumerless
+        ? t(($) => $.browse.footerEndsNoConsumer)
+        : t(($) => $.browse.footerEnds);
   const controls = (
     <>
       <div data-slot="message-source" className="flex flex-wrap items-end gap-x-inline-lg gap-y-stack-sm border-b border-border-subtle px-inset-sm py-inset-sm" aria-label={t(($) => $.browse.title)}>
@@ -187,6 +205,7 @@ export function StreamMessages({ stream, lastSequence, connId, client, note, onL
           {problem}
         </p>
       ) : null}
+      {consumerlessNote(retention) ? <p className="px-inset-sm py-inset-xs text-caption-1 text-fg-muted">{consumerlessNote(retention)}</p> : null}
       <FilterBar system="jetstream" applied={filter} onApply={setFilter} check={check} />
     </>
   );

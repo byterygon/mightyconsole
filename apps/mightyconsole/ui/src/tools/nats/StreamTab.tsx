@@ -384,6 +384,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
             <StreamMessages
               key={subject.key}
               stream={name}
+              retention={info.config.retention}
               lastSequence={info.state.lastSequence}
               connId={connId}
               client={client}

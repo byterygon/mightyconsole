@@ -1546,8 +1546,9 @@ impl NatsStreamsApi {
     }
 
     /// Reads a stream from the first message, the last `n`, a sequence or a time, through an
-    /// ordered ephemeral consumer (no acks); stops at the last message there was at the start
-    /// unless it follows (spec §6.5).
+    /// ordered ephemeral consumer (no acks), or on a work-queue or interest stream without any
+    /// consumer ([`Peek`], TSK-195); stops at the last message there was at the start unless it
+    /// follows (spec §6.5).
     #[rpc::stream(perm = "nats.read", risk = Risk::Read, timeout_max = "12h")]
     async fn browse(
         &self,
@@ -1575,6 +1576,68 @@ impl NatsStreamsApi {
         let progress = self.0.progress(&session, claim.stream_id());
         let info = get_info(&h.value, &name).await?;
         let state = &info.state;
+        let end = input.end.clone().unwrap_or(NatsBrowseEnd {
+            sequence: None,
+            time_us: None,
+        });
+        let decode = input.decode.unwrap_or_default();
+        let stream_name = name.clone();
+        let target = |m: &Message| {
+            m.subject
+                .as_ref()
+                .map(|s| Target::stream_subject(stream_name.clone(), s.clone()))
+        };
+        let req = TailRequest {
+            codecs: &codecs,
+            decode: &decode,
+            filter: input.filter.as_ref(),
+            max_scan: input.max_scan,
+            jq_budget: crate::core::messaging::jq_filter::budget(input.jq_timeout_ms),
+            limit: input.limit,
+            target: &target,
+            system: TOOL,
+        };
+        // A consumer on these would take the workers' messages (work queue: the server even
+        // refuses one that does not ack) or hold them back (interest): read without one.
+        if matches!(
+            info.config.retention,
+            RetentionPolicy::WorkQueue | RetentionPolicy::Interest
+        ) {
+            let mut peek = Peek {
+                client: h.value.clone(),
+                stream: name.clone(),
+                direct: info.config.allow_direct,
+                subject: subject.clone().unwrap_or_else(|| ">".into()),
+                cursor: 1,
+                follow: input.follow,
+                stop_at: state.last_sequence,
+                end_sequence: end.sequence,
+                end_us: end.time_us,
+                done: state.last_sequence == 0 && !input.follow,
+            };
+            let first = state.first_sequence.max(1);
+            peek.cursor = match input.start.from {
+                NatsBrowseFrom::First => first,
+                NatsBrowseFrom::Last => state
+                    .last_sequence
+                    .saturating_sub(input.start.n.unwrap_or(1).max(1) - 1)
+                    .max(first),
+                NatsBrowseFrom::Sequence => {
+                    input.start.sequence.filter(|s| *s > 0).ok_or_else(|| {
+                        ToolError::invalid(TOOL, "start.sequence", "a sequence from 1")
+                    })?
+                }
+                NatsBrowseFrom::Time => {
+                    let at = input.start.time_us.ok_or_else(|| {
+                        ToolError::invalid(TOOL, "start.timeUs", "a time is required")
+                    })?;
+                    time_of("start.timeUs", at)?;
+                    peek.seek_time(first, state.last_sequence, at).await?
+                }
+            };
+            let feed = Feed::pull(peek, h.token.child_token());
+            return tail::run(sink, feed, req, &progress, &h.token).await;
+        }
         let deliver_policy = match input.start.from {
             NatsBrowseFrom::First => DeliverPolicy::All,
             NatsBrowseFrom::Last => {
@@ -1602,10 +1665,6 @@ impl NatsStreamsApi {
                 )?,
             },
         };
-        let end = input.end.clone().unwrap_or(NatsBrowseEnd {
-            sequence: None,
-            time_us: None,
-        });
         let nothing_yet = state.messages == 0 || state.last_sequence == 0;
         let mut cleanup = None;
         let messages = if nothing_yet && !input.follow {
@@ -1636,7 +1695,6 @@ impl NatsStreamsApi {
                 Some(consumer.messages().await.map_err(|e| remote("browse", e))?)
             }
         };
-        let stream_name = name.clone();
         let source = Browse {
             stream: name,
             messages,
@@ -1646,22 +1704,6 @@ impl NatsStreamsApi {
             end_us: end.time_us,
             done: false,
             cleanup,
-        };
-        let decode = input.decode.unwrap_or_default();
-        let target = |m: &Message| {
-            m.subject
-                .as_ref()
-                .map(|s| Target::stream_subject(stream_name.clone(), s.clone()))
-        };
-        let req = TailRequest {
-            codecs: &codecs,
-            decode: &decode,
-            filter: input.filter.as_ref(),
-            max_scan: input.max_scan,
-            jq_budget: crate::core::messaging::jq_filter::budget(input.jq_timeout_ms),
-            limit: input.limit,
-            target: &target,
-            system: TOOL,
         };
         let feed = Feed::pull(source, h.token.child_token());
         tail::run(sink, feed, req, &progress, &h.token).await
@@ -1677,44 +1719,21 @@ impl NatsStreamsApi {
             return Err(ToolError::invalid(TOOL, "sequence", "a sequence from 1").into());
         }
         let info = get_info(&h.value, &name).await?;
-        let message = if info.config.allow_direct {
-            let js_stream = h
-                .value
-                .jetstream
-                .get_stream_no_info(&name)
-                .await
-                .map_err(|e| remote("get message", e))?;
-            let m = js_stream.direct_get(input.sequence).await.map_err(|e| {
-                use async_nats::jetstream::stream::DirectGetErrorKind;
-                match e.kind() {
-                    DirectGetErrorKind::NotFound => ToolError::not_found(
-                        TOOL,
-                        "message",
-                        format!("no message at sequence {} in {name}", input.sequence),
-                    ),
-                    _ => remote("get message", e),
-                }
-            })?;
-            let mut out = Message::new(
-                name.clone(),
-                m.payload.to_vec(),
-                us(m.time),
-                TimestampKind::Stored,
-            );
-            out.subject = Some(m.subject.to_string());
-            out.sequence = Some(m.sequence);
-            out.headers = Some(headers_of(Some(&m.headers)));
-            out
-        } else {
-            let raw: RawGet = api(
-                &h.value,
-                "get message",
-                format!("STREAM.MSG.GET.{name}"),
-                &serde_json::json!({ "seq": input.sequence }),
+        let message = stored_get(
+            &h.value,
+            &name,
+            info.config.allow_direct,
+            input.sequence,
+            None,
+        )
+        .await?
+        .ok_or_else(|| {
+            ToolError::not_found(
+                TOOL,
+                "message",
+                format!("no message at sequence {} in {name}", input.sequence),
             )
-            .await?;
-            raw_message(&name, raw.message)?
-        };
+        })?;
         let codecs = self.0.codecs(&session, &input.conn_id)?;
         let mut decode = input.decode.unwrap_or_default();
         decode.max_payload_bytes = Some(
@@ -1728,6 +1747,172 @@ impl NatsStreamsApi {
             .map(|subject| Target::stream_subject(name.clone(), subject));
         let row = decode_row(&codecs, message, &decode, target.as_ref(), 0).await;
         Ok(MessageRecord::from_row(&row))
+    }
+}
+
+/// What a direct get's reply adds to the stored message's own headers.
+const DIRECT_GET_HEADERS: [&str; 7] = [
+    "Nats-Stream",
+    "Nats-Sequence",
+    "Nats-Time-Stamp",
+    "Nats-Subject",
+    "Nats-Num-Pending",
+    "Nats-Last-Sequence",
+    "Nats-UpTo-Sequence",
+];
+
+/// The stored message at `sequence`, or with `next` the first one at or after it on that
+/// subject (wildcards allowed); `None` when there is none. Direct get when the stream allows it,
+/// `STREAM.MSG.GET` otherwise. Neither creates a consumer nor acknowledges anything.
+async fn stored_get(
+    c: &NatsClient,
+    stream: &str,
+    direct: bool,
+    sequence: u64,
+    next: Option<&str>,
+) -> Result<Option<Message>, ToolError> {
+    if !direct {
+        let mut body = serde_json::json!({ "seq": sequence });
+        if let Some(subject) = next {
+            body["next_by_subj"] = subject.into();
+        }
+        return match api::<RawGet, _>(c, "get message", format!("STREAM.MSG.GET.{stream}"), &body)
+            .await
+        {
+            Ok(raw) => raw_message(stream, raw.message).map(Some),
+            // Only "no message": a stream deleted under a Follow must end it, not be polled.
+            Err(e)
+                if e.remote
+                    .as_ref()
+                    .is_some_and(|r| r.code == code::MESSAGE_NOT_FOUND.to_string()) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        };
+    }
+    use async_nats::jetstream::stream::DirectGetErrorKind;
+    let js_stream = c
+        .jetstream
+        .get_stream_no_info(stream)
+        .await
+        .map_err(|e| remote("get message", e))?;
+    let got = match next {
+        Some(subject) => {
+            js_stream
+                .direct_get_next_for_subject(subject, Some(sequence))
+                .await
+        }
+        None => js_stream.direct_get(sequence).await,
+    };
+    let m = match got {
+        Ok(m) => m,
+        Err(e) if e.kind() == DirectGetErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(remote("get message", e)),
+    };
+    let mut out = Message::new(
+        stream,
+        m.payload.to_vec(),
+        us(m.time),
+        TimestampKind::Stored,
+    );
+    out.subject = Some(m.subject.to_string());
+    out.sequence = Some(m.sequence);
+    let mut headers = headers_of(Some(&m.headers));
+    headers.retain(|h| !DIRECT_GET_HEADERS.contains(&h.name.as_str()));
+    out.headers = Some(headers);
+    Ok(Some(out))
+}
+
+/// How often Follow asks again on a stream read without a consumer (TSK-195, DOC-21 OQ).
+const PEEK_POLL: Duration = Duration::from_millis(500);
+
+/// A browse of a work-queue or interest stream (TSK-195): no consumer, no ack. It reads the next
+/// stored message on the subject from a cursor, one request each, so the gaps acknowledged
+/// messages leave cost nothing; Follow asks again every [`PEEK_POLL`] once it has caught up.
+struct Peek {
+    client: Arc<NatsClient>,
+    stream: String,
+    direct: bool,
+    /// The subject filter, `>` for all.
+    subject: String,
+    /// The next sequence to read from.
+    cursor: u64,
+    follow: bool,
+    /// The last sequence when the browse started.
+    stop_at: u64,
+    end_sequence: Option<u64>,
+    end_us: Option<i64>,
+    done: bool,
+}
+
+impl Peek {
+    async fn get(&self, sequence: u64) -> Result<Option<Message>, ToolError> {
+        stored_get(
+            &self.client,
+            &self.stream,
+            self.direct,
+            sequence,
+            Some(&self.subject),
+        )
+        .await
+    }
+
+    /// The first sequence whose next message on the subject was stored at or after `at`: a binary
+    /// search, since stored times grow with the sequence.
+    async fn seek_time(&self, first: u64, last: u64, at: i64) -> Result<u64, ToolError> {
+        let (mut lo, mut hi) = (first.max(1), last.saturating_add(1));
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            match self.get(mid).await? {
+                Some(m) if m.timestamp_us < at => {
+                    lo = m.sequence.unwrap_or(mid).max(mid) + 1;
+                }
+                _ => hi = mid,
+            }
+        }
+        Ok(lo)
+    }
+}
+
+impl PullSource for Peek {
+    async fn next(&mut self) -> Result<Option<Vec<Message>>, ToolError> {
+        let started = tokio::time::Instant::now();
+        let mut out = Vec::new();
+        while !self.done && out.len() < BATCH_ROWS {
+            let Some(m) = self.get(self.cursor).await? else {
+                if !self.follow {
+                    self.done = true;
+                } else if out.is_empty() {
+                    tokio::time::sleep(PEEK_POLL).await;
+                    continue;
+                }
+                break;
+            };
+            let sequence = m.sequence.unwrap_or(self.cursor);
+            if (!self.follow && sequence > self.stop_at)
+                || self.end_sequence.is_some_and(|e| sequence > e)
+                || self.end_us.is_some_and(|e| m.timestamp_us > e)
+            {
+                self.done = true;
+                break;
+            }
+            self.cursor = sequence + 1;
+            out.push(m);
+            if self.end_sequence.is_some_and(|e| sequence >= e)
+                || (!self.follow && sequence >= self.stop_at)
+            {
+                self.done = true;
+            }
+            // One round trip a message: what is here by now shows, the rest comes next batch.
+            if started.elapsed() >= tail::BATCH_INTERVAL {
+                break;
+            }
+        }
+        if out.is_empty() && self.done {
+            return Ok(None);
+        }
+        Ok(Some(out))
     }
 }
 

@@ -333,6 +333,22 @@ export default {
           await until(`![...document.querySelectorAll("button, a[data-place]")].find((b) => /Load full payload/.test(b.textContent || ""))`, "the full payload");
           await shot("the full payload");
         }),
+        // TSK-195: a work-queue stream is read without a consumer; the 2 jobs the worker holds show.
+        lab("a_work_queue_stream_is_browsed_without_a_consumer"),
+        vitest("test/nats-jetstream.test.tsx", "a work-queue or interest stream says it is read without a consumer"),
+        browser("browse the JOBS work queue without a consumer", async ({ page, origin, until, run, shot }) => {
+          await page.navigate(`${origin}/`);
+          await labTree({ until, run, shot });
+          await until(`__mc.item("JOBS")`, "JOBS in the tree");
+          await run(`__mc.dblclick(__mc.item("JOBS"))`);
+          await until(`__mc.has("Work queue")`, "the stream's info");
+          await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Messages")))`);
+          await until(`${vbutton("Browse")} && __mc.has("once a worker acknowledges it")`, "the Messages view and its note");
+          await run(`__mc.click(${vbutton("Browse")})`);
+          await until(`__mc.has("17 messages shown") && __mc.has("Ended")`, "the 17 jobs left");
+          if (!(await run<boolean>(`__mc.has("No consumer, no acks")`))) throw new Error("the footer still names a consumer");
+          await shot("a work queue browsed without a consumer");
+        }),
         // TSK-101's routes on NATS (DOC-21 §3.7): each place's URL ends with its view word.
         vitest("test/routing.test.tsx", "nats."),
         browser("ORDERS by its URL: the view in the URL and the crumbs, a consumer in the same tab, Back, the streams beside it, a link that arrives, its filter bar wrapping at narrow widths", async ({ page, origin, until, run, shot }) => {
