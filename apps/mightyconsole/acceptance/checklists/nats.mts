@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { browser, type BrowserContext, cargo, type Checklist, vitest, confirmDestroy } from "../checklist.mts";
+import { browser, type BrowserContext, cargo, type Checklist, manual, vitest, confirmDestroy } from "../checklist.mts";
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
 
@@ -835,6 +835,71 @@ export default {
             registry.close();
           }
         }),
+      ],
+    },
+    {
+      id: "i18n",
+      text: "TSK-180 (DOC-26): the NATS tool speaks English and Vietnamese: every screen in Vietnamese with no English outside data and the server's own messages (the pseudo-language test), sizes, counts, durations and times in vi-VN; the walks above run in English.",
+      lab: true,
+      checks: [
+        vitest("test/i18n-nats.test.tsx"),
+        browser(
+          "the tool's screens in Vietnamese: Server, Streams, a stream, a consumer, KV, Object Store, Services, Publish",
+          async ({ page, origin, until, run, shot }) => {
+            await page.navigate(`${origin}/`);
+            await until(`document.documentElement.lang === "vi"`, "the page in Vietnamese");
+            await until(`__mc.button("NATS")`, "the tool list");
+            await run(`__mc.click(__mc.button("NATS"))`);
+            await until(`__mc.has("Chưa có kết nối NATS nào") || __mc.item("lab")`, "the connection list in Vietnamese");
+            if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
+              await run(`__mc.click(__mc.button("Thêm kết nối"))`);
+              await until(`__mc.field("Name")`, "the profile sheet");
+              await shot("profile sheet, vi");
+              await run(`__mc.type(__mc.field("Name"), "lab")`);
+              await run(`__mc.click(__mc.button("Save"))`);
+              await until(`__mc.item("lab")`, "the saved profile");
+            }
+            for (let attempt = 0; attempt < 3; attempt++) {
+              try {
+                await until(`__mc.item("Máy chủ")`, "the resource tree in Vietnamese", 4_000);
+                break;
+              } catch {
+                await run(`__mc.dblclick(__mc.item("lab"))`);
+              }
+            }
+            await until(`__mc.item("Máy chủ") && __mc.item("ORDERS")`, "the tree with the streams");
+            await shot("tree, vi");
+            await run(`__mc.dblclick(__mc.item("Máy chủ"))`);
+            await until(`__mc.has("JetStream đang bật") && __mc.has("Tài khoản JetStream")`, "the server screen");
+            await shot("Server, vi");
+            await run(`__mc.dblclick(__mc.item("Streams"))`);
+            await until(vbutton("ORDERS") + ` && __mc.has("Stream mới")`, "the streams list");
+            await shot("Streams, vi");
+            await run(`__mc.dblclick(__mc.item("ORDERS"))`);
+            await until(`__mc.has("Giới hạn") && __mc.has("Subject")`, "the stream's info");
+            await shot("stream ORDERS, info, vi");
+            await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Các chế độ xem stream"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Consumers")))`);
+            await until(vbutton("billing"), "the consumers table");
+            await shot("stream ORDERS, consumers, vi");
+            await run(`__mc.click(${vbutton("billing")})`);
+            await until(`__mc.has("Vị trí trong stream") && __mc.has("Lượt pull đang chờ")`, "the consumer");
+            await shot("consumer billing, vi");
+            await run(`__mc.dblclick(__mc.item("config"))`);
+            await until(vbutton("feature.checkout") + ` && __mc.has("Lịch sử")`, "the bucket's keys");
+            await shot("KV config, vi");
+            await run(`__mc.dblclick(__mc.item("files"))`);
+            await until(`__mc.has("Tải lên") && __mc.has("Digest")`, "the object store");
+            await shot("Object Store files, vi");
+            await run(`__mc.dblclick(__mc.item("Services"))`);
+            await until(vbutton("echo") + ` && __mc.has("lab.echo.upper") && __mc.has("trả lời trong 2 giây")`, "the echo service");
+            await shot("Services, vi");
+            await run(`__mc.dblclick(__mc.item("Publish"))`);
+            await until(`__mc.has("core NATS") && __mc.has("Lịch sử")`, "the Publish tab");
+            await shot("Publish, vi");
+          },
+          { locale: "vi" },
+        ),
+        manual("the same Vietnamese screens on Windows (Segoe UI Variable with Inter for the letters it lacks): no clipped marks, no mixed fonts in a word"),
       ],
     },
     {
