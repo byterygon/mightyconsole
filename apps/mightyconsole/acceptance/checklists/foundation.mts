@@ -302,7 +302,8 @@ export default {
           // a tab by its strip value (its id), never by its title.
           const items = `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [data-slot=tabs-item]")]`;
           const itemOf = (value: string) => `${items}.find((i) => i.dataset.value === ${JSON.stringify(value)})`;
-          const selectedValue = `document.querySelector("[role=tablist][aria-label=Tabs] [role=tab][aria-selected=true]")?.closest("[data-slot=tabs-item]")?.dataset.value ?? ""`;
+          // In parentheses: `??` next to `===` or `&&` without them is a syntax error, and a wait on one never ends.
+          const selectedValue = `(document.querySelector("[role=tablist][aria-label=Tabs] [role=tab][aria-selected=true]")?.closest("[data-slot=tabs-item]")?.dataset.value ?? "")`;
           const titleIn = (value: string) => `(${itemOf(value)}?.textContent ?? "")`;
           const values = () => run<string[]>(`${items}.map((i) => i.dataset.value)`);
           // The tab that is in the strip now and was not in `before`, once it is the focused one.

@@ -348,7 +348,8 @@ async function main(server: string, evidence: string): Promise<number> {
     must(await until(carol, inApp, 20_000), "a workspace assignment opens the app for Carol (DOC-27 OQ 16)");
     must(await natsPane(carol), "Carol's NATS pane");
     check(await until(carol, `${section(owner)} && ${tree(PROD)} && ${tree(EU)}`, 20_000), `Carol's pane has ${WORKSPACE}'s section with ${PROD} and ${EU}`);
-    check(await run<boolean>(carol, `Boolean(${section(owner)}.querySelector('[aria-label="About ${WORKSPACE}"]')) && !${section(owner)}.querySelector('[aria-label="${WORKSPACE} settings"]')`), `Carol, assigned, gets ${WORKSPACE}'s information, not its settings`);
+    // The section's buttons come with the workspace's details, a moment after the section: wait for them.
+    check(await until(carol, `${section(owner)}.querySelector('[aria-label="About ${WORKSPACE}"]') && !${section(owner)}.querySelector('[aria-label="${WORKSPACE} settings"]')`, 10_000), `Carol, assigned, gets ${WORKSPACE}'s information, not its settings`);
     await shot(carol, "carol-section");
     const wrote = await publish(carol, EU);
     check(/Published/.test(wrote.result), `operator on ${EU}: Carol publishes on ${SUBJECT} (${wrote.result || wrote.error})`);
