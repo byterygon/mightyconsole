@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { COLUMNS, badgeRole, copyId, directOf, fromText, hasNoRole, idFromName, matrixOf, scopeOf, seenText, toggled, validRoleId, whereText, withoutDirect } from "@/app/admin/admin";
 import { AdminDialog } from "@/app/admin/AdminDialog";
+import { openWorkspaceSettings, openedWorkspace } from "@/app/workspaces/WorkspaceSettingsDialog";
 import { Toast } from "@/components/ui/toast";
 import { createFakeServices, everyPermission } from "./support/fake-services";
 import { axeViolations, byRole, byText, cleanup, click, dialogWith, key, render, settle, type as typeText, useLanguage, waitFor } from "./support/render";
@@ -375,6 +376,10 @@ describe("Workspaces", () => {
     expect(lab.textContent).toContain("None yet");
     expect(lab.textContent).toContain("Nothing yet");
     expect(await axeViolations()).toEqual([]);
+    // Its Workspace settings (batch 3b) open from the row.
+    await click(byRole("button", "Workspace settings of payments"));
+    expect(openedWorkspace()).toBe("ws_pay");
+    openWorkspaceSettings(null);
   });
 
   test("a new workspace takes a name, a description and its first admins", async () => {

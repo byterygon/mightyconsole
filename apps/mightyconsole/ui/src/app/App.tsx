@@ -49,7 +49,7 @@ import { targetOf as routeTargetOf } from "./routes/ConnectThrough";
 import { reloadSshHosts, sshHosts } from "@/profiles/ssh-hosts";
 import { SettingsDialog } from "./dialogs/SettingsDialog";
 import { OwnerMoveDialog } from "./dialogs/OwnerMoveDialog";
-import { WorkspaceSettingsHost } from "./workspaces/WorkspaceSettingsDialog";
+import { WorkspaceSettingsHost, openWorkspaceSettings } from "./workspaces/WorkspaceSettingsDialog";
 import { creatableOwners, rememberOwners, rememberedWorkspace } from "./workspaces/owners";
 import { describeError, diagnosticLine } from "./messages";
 import { applyAppearance, followSystemScheme } from "./presets";
@@ -1408,7 +1408,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
             <TooltipContent>{ts(($) => $.withKey, { action: actionLabel("shortcuts"), key: bindingOf("shortcuts") })}</TooltipContent>
           </Tooltip>
           {session.me ? (
-            <AccountMenu me={session.me} idpName={idpName} startedMs={session.startedMs} settingsBinding={bindingOf("settings")} onSessions={() => setSessionsOpen(true)} onMyAccess={() => setMyAccessOpen(true)} {...(holdsAnywhere(session.me, "admin.users.read") ? { onAdmin: () => setAdminOpen(true) } : {})} {...(holdsAnywhere(session.me, "audit.read") ? { onAudit: () => setAuditOpen(true) } : {})} onSettings={() => perform("settings")} onSignOut={() => void signOut(routerConfig.basePath)} />
+            <AccountMenu me={session.me} onWorkspace={openWorkspaceSettings} idpName={idpName} startedMs={session.startedMs} settingsBinding={bindingOf("settings")} onSessions={() => setSessionsOpen(true)} onMyAccess={() => setMyAccessOpen(true)} {...(holdsAnywhere(session.me, "admin.users.read") ? { onAdmin: () => setAdminOpen(true) } : {})} {...(holdsAnywhere(session.me, "audit.read") ? { onAudit: () => setAuditOpen(true) } : {})} onSettings={() => perform("settings")} onSignOut={() => void signOut(routerConfig.basePath)} />
           ) : null}
         </header>
         <div className="relative flex min-h-0 flex-1">

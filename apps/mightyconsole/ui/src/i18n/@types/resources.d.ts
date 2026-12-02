@@ -154,6 +154,7 @@ export default interface Resources {
       "reachHintLabel": "About access to workspaces",
       "routes": "{{count}} route" | "{{count}} routes",
       "saved": "Workspace {{name}} saved",
+      "settings": "Workspace settings of {{name}}",
       "sshHosts": "{{count}} SSH host" | "{{count}} SSH hosts",
       "table": "Workspaces",
       "whole": "the whole workspace"

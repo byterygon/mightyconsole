@@ -15,7 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import type { WorkspaceConnections, WorkspaceView } from "@/gen/api";
-import { Add, Delete, Edit } from "@/lib/icons";
+import { Add, Delete, Edit, Settings } from "@/lib/icons";
+import { openWorkspaceSettings } from "../workspaces/WorkspaceSettingsDialog";
 import type { MightyClient } from "../client";
 import { describeError } from "../messages";
 import { Failure, PeoplePicker, type PersonChoice, useLoad, usePeople } from "./parts";
@@ -83,6 +84,9 @@ export function WorkspacesPane({ client }: { client: MightyClient }) {
                 <TableCell align="end">{w.assignments.length}</TableCell>
                 <TableCell align="end">
                   <span className="inline-flex gap-inline-xs">
+                    <Button size="small" appearance="subtle" aria-label={t(($) => $.workspaces.settings, { name: w.name })} title={t(($) => $.workspaces.settings, { name: w.name })} onClick={() => openWorkspaceSettings(w.id)}>
+                      <Icon icon={Settings} />
+                    </Button>
                     <Button size="small" appearance="subtle" disabled={busy} aria-label={t(($) => $.workspaces.edit, { name: w.name })} onClick={() => setEditing(w)}>
                       <Icon icon={Edit} />
                     </Button>

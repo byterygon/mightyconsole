@@ -48,6 +48,11 @@ export function openWorkspaceSettings(id: string | null) {
   for (const l of openListeners) l();
 }
 
+/** The workspace whose settings are open, now. */
+export function openedWorkspace(): string | null {
+  return opened;
+}
+
 /** The workspace whose settings are open. */
 export function useOpenWorkspace(): string | null {
   return useSyncExternalStore(

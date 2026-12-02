@@ -152,6 +152,7 @@
     "reachHintLabel": "Về quyền trong không gian làm việc",
     "routes_other": "{{count}} route",
     "saved": "Đã lưu không gian làm việc {{name}}",
+    "settings": "Cài đặt không gian làm việc {{name}}",
     "sshHosts_other": "{{count}} máy SSH",
     "table": "Không gian làm việc",
     "whole": "toàn bộ không gian làm việc"

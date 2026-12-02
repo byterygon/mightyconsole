@@ -159,6 +159,7 @@
     "routes_one": "{{count}} route",
     "routes_other": "{{count}} routes",
     "saved": "Workspace {{name}} saved",
+    "settings": "Workspace settings of {{name}}",
     "sshHosts_one": "{{count}} SSH host",
     "sshHosts_other": "{{count}} SSH hosts",
     "table": "Workspaces",
