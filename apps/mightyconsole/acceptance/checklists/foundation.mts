@@ -291,6 +291,70 @@ export default {
       ],
     },
     {
+      id: "tab-menu",
+      text: "TSK-194 batch 3 (DOC-21 §3.2.1, Open question 68 (n), (o), (t), (y)): a tab's menu offers Duplicate (a copy with its history right of it, focused; navigating on in it leaves the original), Pin (first, the mark only, no close button), Reload, Copy link, Close, Close others, Close tabs to the right, Close tabs of its connection (pinned tabs stay) and Reopen closed tab (where it was); the + button, Alt+Shift+N and the palette open the New tab page, where a pick is a step and Back returns; the palette lists the open tabs in their own group; a breadcrumb level above is a link with the place menu.",
+      checks: [
+        vitest("test/browser-tabs.test.tsx", "the tab menu"),
+        vitest("test/browser-tabs.test.tsx", "the + button and the New tab page"),
+        vitest("test/nav-row.test.tsx", "crumbs, the link, Copy link"),
+        browser("Duplicate and navigate on, Pin, Reload and the New tab page in Chrome", async ({ page, origin, until, run, shot }) => {
+          const items = `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [data-slot=tabs-item]")]`;
+          const selected = (title: string) => `[...document.querySelectorAll("[role=tab][aria-selected=true]")].some((t) => t.textContent.includes(${JSON.stringify(title)}))`;
+          const tabTitled = (title: string) => `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].find((t) => t.textContent.includes(${JSON.stringify(title)}))`;
+          const menuItem = (label: string) => `[...document.querySelectorAll("[role=menu] [role=menuitem]")].find((m) => m.textContent.trim().startsWith(${JSON.stringify(label)}))`;
+          const menuOn = async (title: string) => {
+            await run(`${tabTitled(title)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))`);
+            await until(menuItem("Duplicate"), `the menu of ${title}`);
+          };
+          await page.navigate(`${origin}/`);
+          await until(`__mc.button("Echo")`, "the tool navigation");
+          await run(`__mc.click(__mc.button("Echo"))`);
+          await until(`__mc.has("No Echo connections yet") || __mc.item("acceptance")`, "the connection list");
+          if (!(await run<boolean>(`Boolean(__mc.item("acceptance"))`))) {
+            await run(`__mc.click(__mc.button("Add connection"))`);
+            await until(`__mc.field("Name")`, "the profile sheet");
+            await run(`__mc.type(__mc.field("Name"), "acceptance")`);
+            await run(`__mc.click(__mc.button("Save"))`);
+            await until(`__mc.item("acceptance")`, "the saved profile");
+          }
+          if (!(await run<boolean>(`Boolean(__mc.item("Ping"))`))) await run(`__mc.dblclick(__mc.item("acceptance"))`);
+          await until(`__mc.item("Ping")`, "the Echo tree");
+          await run(`__mc.open("Ping")`);
+          await until(selected("Ping"), "Ping in its own tab");
+          const count = await run<number>(`${items}.length`);
+          // Duplicate: a copy right of it, focused; a step in the copy leaves the original on Ping.
+          await menuOn("Ping");
+          await run(`__mc.click(${menuItem("Duplicate")})`);
+          await until(`${items}.length === ${String(count + 1)} && ${selected("Ping")}`, "the copy, focused");
+          await run(`__mc.click(__mc.item("Composer"))`);
+          await until(`${selected("Composer")} && [...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].some((t) => t.textContent.includes("Ping"))`, "the copy stepped on, the original still on Ping");
+          await shot("a duplicate stepped on to Composer, the original on Ping");
+          // Pin: first, the mark only, no close button.
+          await menuOn("Composer");
+          await run(`__mc.click(${menuItem("Pin")})`);
+          await until(`${items}[0]?.querySelector("[data-pinned]") && !${items}[0].querySelector("[data-slot=tabs-close]")`, "the pinned tab first, with no close button");
+          await menuOn("Composer");
+          await run(`__mc.click(${menuItem("Unpin")})`);
+          await until(`!document.querySelector("[role=tablist][aria-label=Tabs] [data-pinned]")`, "unpinned");
+          // Reload: the screen again at its place.
+          await menuOn("Composer");
+          await run(`__mc.click(${menuItem("Reload")})`);
+          await until(`${selected("Composer")} && location.pathname.endsWith("/compose")`, "Composer reloaded at its place");
+          // The + button: the New tab page at the end; a pick is a step, Back returns.
+          await run(`__mc.click(__mc.button("New tab"))`);
+          await until(`document.querySelector("[role=tabpanel]:not([hidden]) [data-testid=new-tab]")`, "the New tab page");
+          await shot("the New tab page");
+          await run(`__mc.click([...document.querySelectorAll("[role=tabpanel]:not([hidden]) [data-testid=new-tab] a[data-place]")].find((a) => a.textContent.trim().startsWith("Ping")))`);
+          await until(`${selected("Ping")} && !document.querySelector("[role=tabpanel]:not([hidden]) [data-testid=new-tab]")`, "Ping picked as a step");
+          await run(`__mc.click(document.querySelector("[role=tabpanel]:not([hidden]) button[aria-label=Back]"))`);
+          await until(`document.querySelector("[role=tabpanel]:not([hidden]) [data-testid=new-tab]")`, "Back to the New tab page");
+          await run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "W", code: "KeyW", altKey: true, shiftKey: true, bubbles: true, cancelable: true }))`);
+          await until(`![...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].some((t) => t.textContent.includes("New tab"))`, "the New tab page closed");
+        }),
+        manual("Alt+Shift+N reaches the app in Chrome, Edge and Firefox on Windows, macOS and Linux (no browser takes the key first; Open question 68 (t)); a headless browser cannot tell"),
+      ],
+    },
+    {
       id: "server-lost",
       text: "Losing the server shows the overlay, and after it returns the UI reconnects and calls connect again for connected profiles.",
       checks: [vitest("test/shell.test.tsx", "losing the server shows the overlay"), vitest("test/units.test.ts", "supervisor")],
