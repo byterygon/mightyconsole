@@ -221,7 +221,8 @@ def check_idp():
     assert doc["issuer"] == idp["issuer"], doc["issuer"]
     keys = requests.get(base + "/keys", verify=ca, timeout=10).json()["keys"]
     assert keys and all(k.get("use", "sig") == "sig" for k in keys), keys
-    assert len(idp["users"]) == 3, idp["users"]
+    # Names only in the message: the users' passwords sit beside them.
+    assert [u["username"] for u in idp["users"]] == ["alice", "bob", "carol", "dan"], [u["username"] for u in idp["users"]]
     print(f"check: idp ok ({doc['issuer']}, {len(keys)} key(s), algorithms {doc.get('id_token_signing_alg_values_supported')})")
 
 
