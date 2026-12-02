@@ -295,7 +295,7 @@ export default {
       text: "TSK-194 batch 3 (DOC-21 §3.2.1, Open question 68 (n), (o), (t), (y)): a tab's menu offers Duplicate (a copy with its history right of it, focused; navigating on in it leaves the original), Pin (first, the mark only, no close button), Reload, Copy link, Close, Close others, Close tabs to the right, Close tabs of its connection (pinned tabs stay) and Reopen closed tab (where it was); the + button, Alt+Shift+N and the palette open the New tab page, where a pick is a step and Back returns; the palette lists the open tabs in their own group; a breadcrumb level above is a link with the place menu.",
       checks: [
         vitest("test/browser-tabs.test.tsx", "the tab menu"),
-        vitest("test/browser-tabs.test.tsx", "the + button and the New tab page"),
+        vitest("test/browser-tabs.test.tsx", "button and the New tab page"),
         vitest("test/nav-row.test.tsx", "crumbs, the link, Copy link"),
         browser("Duplicate and navigate on, Pin, Reload and the New tab page in Chrome", async ({ page, origin, until, run, shot }) => {
           // Walks share one browser: earlier items left tabs of the same titles, so every step names
@@ -304,6 +304,9 @@ export default {
           const itemOf = (value: string) => `${items}.find((i) => i.dataset.value === ${JSON.stringify(value)})`;
           const selectedValue = `document.querySelector("[role=tablist][aria-label=Tabs] [role=tab][aria-selected=true]")?.closest("[data-slot=tabs-item]")?.dataset.value ?? ""`;
           const titleIn = (value: string) => `(${itemOf(value)}?.textContent ?? "")`;
+          const values = () => run<string[]>(`${items}.map((i) => i.dataset.value)`);
+          // The tab that is in the strip now and was not in `before`, once it is the focused one.
+          const newFocused = (before: string[]) => `(() => { const v = ${selectedValue}; return v && !${JSON.stringify(before)}.includes(v) ? v : ""; })()`;
           const menuItem = (label: string) => `[...document.querySelectorAll("[role=menu] [role=menuitem]")].find((m) => m.textContent.trim().startsWith(${JSON.stringify(label)}))`;
           const menuOn = async (value: string) => {
             await run(`${itemOf(value)}.querySelector("[role=tab]").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))`);
@@ -325,14 +328,15 @@ export default {
           if (!(await run<boolean>(`Boolean(__mc.item("Ping"))`))) await run(`__mc.dblclick(__mc.item("acceptance"))`);
           await until(`__mc.item("Ping")`, "the Echo tree");
           // A Ping tab of its own, in front: the original.
-          const before = await run<number>(`${items}.length`);
+          const before = await values();
           await run(`__mc.open("Ping")`);
-          await until(`${items}.length === ${String(before + 1)} && location.pathname.endsWith("/ping")`, "Ping in a new tab");
+          await until(`${newFocused(before)} && location.pathname.endsWith("/ping")`, "Ping in a new tab, focused");
           const original = await run<string>(selectedValue);
           // Duplicate: a copy right of it, focused; a step in the copy leaves the original on Ping.
           await menuOn(original);
+          const withOriginal = await values();
           await run(`__mc.click(${menuItem("Duplicate")})`);
-          await until(`${selectedValue} !== ${JSON.stringify(original)} && ${items}.length === ${String(before + 2)}`, "the copy, focused");
+          await until(newFocused(withOriginal), "the copy, focused");
           const copy = await run<string>(selectedValue);
           const at = await run<number>(`${items}.findIndex((i) => i.dataset.value === ${JSON.stringify(copy)}) - ${items}.findIndex((i) => i.dataset.value === ${JSON.stringify(original)})`);
           if (at !== 1) throw new Error(`the copy is not right of the original (${String(at)})`);
