@@ -1,0 +1,19 @@
+# TSK-188: a three-server JetStream cluster with a system account, and the checks of DOC-28
+# OQ 4, OQ 5 and the JSZ reply shape. Own project name, so it never touches the main lab.
+#   docker compose -f compose.yaml up -d n1 n2 n3 && docker compose -f compose.yaml run --rm checks
+#   docker compose -f compose.yaml down -v
+name: mc-nats-monitor-checks
+x-node: &node
+  image: nats:2.12-alpine@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6
+  command: ["-c", "/nats.conf"]
+  volumes: ["./nats.conf:/nats.conf:ro"]
+services:
+  n1: { <<: *node, environment: { SERVER_NAME: n1 } }
+  n2: { <<: *node, environment: { SERVER_NAME: n2 } }
+  n3: { <<: *node, environment: { SERVER_NAME: n3 } }
+  checks:
+    image: mightyconsole-lab-tools:local   # built by `lab up`; nats-py is in it
+    entrypoint: ["python", "/checks.py"]
+    volumes: ["./checks.py:/checks.py:ro"]
+    depends_on: [n1, n2, n3]
+    profiles: [checks]
