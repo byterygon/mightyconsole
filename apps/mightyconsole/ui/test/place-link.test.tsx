@@ -73,6 +73,7 @@ describe("a link to a place (TSK-194 batch 2)", () => {
     mount(l);
     const a = byRole("link", "Streams")!;
     expect(a.tagName).toBe("A");
+    expect(byRole("button", "Streams")).toBeNull();
     expect(a.getAttribute("href")).toBe("/c/01P/nats/streams/ORDERS");
     await mouse(a, "click", { ctrlKey: true });
     expect(l.open).toHaveBeenCalledWith(ORDERS, "background");

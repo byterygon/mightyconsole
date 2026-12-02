@@ -126,7 +126,7 @@ export default {
           await until(`location.pathname === "/langgraph/lab/threads"`, "Back to the threads");
           await run(press(`[...${row}.querySelectorAll("button, a[data-place]")].find((b) => b.getAttribute("aria-label") === "Forward")`));
           await until(`/\\/threads\\/[^/]+\\/run$/.test(location.pathname)`, "Forward to the thread");
-          await run(press(`${row}.querySelectorAll("[data-slot=breadcrumb-item]")[2].querySelector("button")`));
+          await run(press(`${row}.querySelectorAll("[data-slot=breadcrumb-item]")[2].querySelector("button, a[data-place]")`));
           await until(`__mc.has("Recent threads")`, "the thread segment's siblings");
           await shot("the recent threads");
         }),

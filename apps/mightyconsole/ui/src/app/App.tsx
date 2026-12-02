@@ -691,12 +691,18 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     profileName: string,
     title: string,
     go: ((place: Omit<TabPlace, "title">, intent: OpenIntent) => void) | null,
+    /** A level's place with its title, for its link; none outside a tab. */
+    placeOf?: (place: Omit<TabPlace, "title">) => TabPlace | null,
   ): NavCrumb[] => {
     const routed = href ? crumbsOf(router, href) : [];
     if (routed.length === 0) return [{ key: "profile", label: profileName, icon: Server }, ...(title ? [{ key: "title", label: title }] : [])];
     return routed.map((c: RouteCrumb, i): NavCrumb => {
       const crumb: NavCrumb = { key: c.routeId, label: c.label, ...(c.profile ? { icon: Server } : {}) };
-      if (go && c.place && i < routed.length - 1) crumb.open = (intent) => go(c.place!, intent);
+      if (go && c.place && i < routed.length - 1) {
+        crumb.open = (intent) => go(c.place!, intent);
+        const place = placeOf?.(c.place);
+        if (place) crumb.place = place;
+      }
       if (go && c.siblings && profile && href) {
         const list = c.siblings;
         crumb.siblings = async (): Promise<SiblingMenu> => {
@@ -729,13 +735,16 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     if (!tabTool || !profile) return null;
     const href = placeHref(tabTool, profile, t);
     const routed = href !== `/${tabTool.id}`;
-    const go = (place: Omit<TabPlace, "title">, intent: OpenIntent) => {
+    const placeOf = (place: Omit<TabPlace, "title">): TabPlace | null => {
       const kind = tabTool.tabKinds[place.kind];
-      if (!kind) return;
-      openPlace(t.id, t.profileId, { ...place, title: kind.title(place.params) }, intent);
+      return kind ? { ...place, title: kind.title(place.params) } : null;
+    };
+    const go = (place: Omit<TabPlace, "title">, intent: OpenIntent) => {
+      const full = placeOf(place);
+      if (full) openPlace(t.id, t.profileId, full, intent);
     };
     return {
-      crumbs: navCrumbs(routed ? href : null, profile, profile.name, t.title, go),
+      crumbs: navCrumbs(routed ? href : null, profile, profile.name, t.title, go, placeOf),
       link: routed ? href : null,
       onCopyLink: () => copyLink(href),
       canBack: canGo(t, -1),
@@ -1941,24 +1950,23 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
   // The tool's screen stays mounted (its stream state survives a reconnect); while the profile is
   // not connected it is dimmed and inert, and the state is shown above it.
   return (
-    <>
-    {nav ? <NavRow {...nav} /> : null}
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className={cn("flex min-h-0 flex-1 flex-col", overlay ? "pointer-events-none opacity-40" : "")} inert={overlay ? true : undefined} aria-hidden={overlay ? true : undefined}>
-        <LeaveGuardContext value={guard}>
-          <KeepTabContext value={holds}>
-            <PlaceLinkContext value={links}>
-              <PlaceMenu className="flex min-h-0 flex-1 flex-col">
+    // The navigation row's segments are links to places too: the tab's links and place menu cover it.
+    <PlaceLinkContext value={links}>
+      <PlaceMenu className="flex min-h-0 flex-1 flex-col">
+        {nav ? <NavRow {...nav} /> : null}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div className={cn("flex min-h-0 flex-1 flex-col", overlay ? "pointer-events-none opacity-40" : "")} inert={overlay ? true : undefined} aria-hidden={overlay ? true : undefined}>
+            <LeaveGuardContext value={guard}>
+              <KeepTabContext value={holds}>
                 {/* A step to another tool or profile, or a Reload, is another screen (DOC-21 §3.2.1): it starts afresh. */}
                 <Component key={`${tab.tool}\n${tab.profileId}\n${reload}`} tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
-              </PlaceMenu>
-            </PlaceLinkContext>
-          </KeepTabContext>
-        </LeaveGuardContext>
-      </div>
-      {overlay ? <div className="absolute inset-0 flex flex-col overflow-auto">{overlay}</div> : null}
-    </div>
-    </>
+              </KeepTabContext>
+            </LeaveGuardContext>
+          </div>
+          {overlay ? <div className="absolute inset-0 flex flex-col overflow-auto">{overlay}</div> : null}
+        </div>
+      </PlaceMenu>
+    </PlaceLinkContext>
   );
 }
 

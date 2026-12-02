@@ -90,7 +90,8 @@ export function placeButton(links: PlaceLinks | null, place: TabPlace, onOpen: (
       },
     };
   }
-  return { render: <a href={links.href(place)} data-place={placeData(place)} />, nativeButton: false, ...placeHandlers(links, place) };
+  // Base UI gives a non-native button role="button"; this one is a link.
+  return { render: <a href={links.href(place)} data-place={placeData(place)} />, nativeButton: false, role: "link", ...placeHandlers(links, place) };
 }
 
 /**
