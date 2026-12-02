@@ -215,7 +215,7 @@ async function main(server: string, evidence: string): Promise<number> {
   const workflow = async (page: Page, profile: string, id: string) => {
     await page.navigate(`${ORIGIN}/temporal/${profile}/lab/workflows?q=${encodeURIComponent(`WorkflowId = "${id}"`)}`);
     // The list's row, not a tab of the same workflow opened through another profile.
-    const row = `[...document.querySelectorAll("button:not([role=tab])")].find((b) => b.checkVisibility() && b.textContent.trim() === ${JSON.stringify(id)} && !b.closest("[role=tablist], nav"))`;
+    const row = `[...document.querySelectorAll("button:not([role=tab]), a[data-place]")].find((b) => b.checkVisibility() && b.textContent.trim() === ${JSON.stringify(id)} && !b.closest("[role=tablist], nav"))`;
     must(await until(page, row, 40_000), `${profile}: the workflow list finds ${id}`);
     await run(page, `${row}.click()`);
     return until(page, `location.pathname.startsWith(${JSON.stringify(`/temporal/${profile}/lab/workflows/${id}/`)}) && [...document.querySelectorAll("[role=tab]")].some((t) => t.checkVisibility() && t.textContent.trim() === "Input and result")`, 20_000);
