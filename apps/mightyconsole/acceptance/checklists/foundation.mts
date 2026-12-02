@@ -213,7 +213,7 @@ export default {
               open.onerror = () => resolve(false);
               open.onsuccess = () => {
                 const db = open.result;
-                const get = db.transaction("workspace").objectStore("workspace").get("tabs");
+                const get = db.transaction("workspace").objectStore("workspace").get(("tabs:" + sessionStorage.getItem("mightyconsole.window")));
                 get.onsuccess = () => {
                   db.close();
                   const doc = get.result ?? {};

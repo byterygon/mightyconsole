@@ -146,7 +146,7 @@ function monacoBundle(dist: string) {
   };
 }
 
-/** Waits until the workspace's saved tabs (IndexedDB "mightyconsole", store "workspace", key "tabs") include `title`. */
+/** Waits until this window's saved tabs (IndexedDB "mightyconsole", store "workspace", key "tabs:<window id>", TSK-194 batch 4) include `title`. */
 async function savedTab(page: Page, title: string, timeoutMs: number): Promise<boolean> {
   const read = `new Promise((resolve) => {
     const open = indexedDB.open("mightyconsole");
@@ -154,7 +154,7 @@ async function savedTab(page: Page, title: string, timeoutMs: number): Promise<b
     open.onsuccess = () => {
       const db = open.result;
       try {
-        const get = db.transaction("workspace").objectStore("workspace").get("tabs");
+        const get = db.transaction("workspace").objectStore("workspace").get(("tabs:" + sessionStorage.getItem("mightyconsole.window")));
         get.onsuccess = () => { db.close(); resolve(JSON.stringify(get.result ?? null).includes(${JSON.stringify(title)})); };
         get.onerror = () => { db.close(); resolve(false); };
       } catch { db.close(); resolve(false); }
@@ -502,7 +502,7 @@ async function main(): Promise<number> {
       await savedTab(page, title, 15_000);
     }
     const stripItems = `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [data-slot=tabs-item]")]`;
-    const savedDoc = () => page.evaluate<{ version?: number; tabs?: unknown[]; groups?: unknown } | null>(`new Promise((resolve) => { const o = indexedDB.open("mightyconsole"); o.onsuccess = () => { const g = o.result.transaction("workspace").objectStore("workspace").get("tabs"); g.onsuccess = () => { resolve(g.result ?? null); o.result.close(); }; }; })`);
+    const savedDoc = () => page.evaluate<{ version?: number; tabs?: unknown[]; groups?: unknown } | null>(`new Promise((resolve) => { const o = indexedDB.open("mightyconsole"); o.onsuccess = () => { const g = o.result.transaction("workspace").objectStore("workspace").get(("tabs:" + sessionStorage.getItem("mightyconsole.window"))); g.onsuccess = () => { resolve(g.result ?? null); o.result.close(); }; }; })`);
     const doc = await savedDoc();
     check((doc?.tabs?.length ?? 0) >= 10, `browser tabs: ${String(doc?.tabs?.length ?? 0)} tabs saved, the walk needs ten`);
     check(doc?.version === 4 && doc.groups === undefined, `browser tabs: the tabs document is version 4 without groups (${JSON.stringify({ version: doc?.version, groups: doc?.groups })})`);
