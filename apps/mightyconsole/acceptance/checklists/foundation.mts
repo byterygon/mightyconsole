@@ -351,7 +351,7 @@ export default {
           await run(`__mc.click(${menuItem("Unpin")})`);
           await until(`!${itemOf(copy)}.querySelector("[data-pinned]")`, "the copy unpinned");
           // Reload the copy: its screen mounted again at its place.
-          await run(`window.__mcBeforeReload = ${screenField}`);
+          await run(`(window.__mcBeforeReload = ${screenField}, true)`);
           await menuOn(copy);
           await run(`__mc.click(${menuItem("Reload")})`);
           await until(`${selectedValue} === ${JSON.stringify(copy)} && location.pathname.endsWith("/compose") && window.__mcBeforeReload && !window.__mcBeforeReload.isConnected`, "the copy's Composer mounted again at its place");
