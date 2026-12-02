@@ -1,7 +1,7 @@
 // Tests for scripts/lab-labels.mjs (TSK-129): `node --test scripts/lab-labels.test.mjs`.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,4 +80,11 @@ test("the command line reads affected's JSON and the labels as JSON", () => {
   assert.equal(run("scope", "--event", "push", "--affected", file), "all");
   assert.throws(() => execFileSync(process.execPath, [cli, "decide", "--affected", file, "--labels", "[]"], { stdio: "pipe" }));
   assert.match(run("decide", "--affected", file, "--labels", '["lab:none"]'), /lab decided: lab:none/);
+});
+
+// TSK-199: `run: echo "a: b"` is not YAML, and GitHub then drops the whole workflow in silence: no check on any pull request.
+test('no workflow has a one-line run: with ": " in it, unquoted', () => {
+  const dir = new URL("../.github/workflows/", import.meta.url);
+  for (const file of readdirSync(dir))
+    assert.doesNotMatch(readFileSync(new URL(file, dir), "utf8"), /^ *(- )?run: +(?![|>'" ]).*: /m, file);
 });
