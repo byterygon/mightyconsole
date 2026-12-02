@@ -10,8 +10,11 @@ export const DB_NAME = "mightyconsole";
 export const DB_VERSION = 1;
 export const CHANNEL = "mightyconsole";
 
-/** `tree`: the expanded tree nodes per profile (DOC-21 §3.2.1). */
-export type WorkspaceKey = "tabs" | "layout" | "tree";
+/**
+ * `tree`: the expanded tree nodes per profile (DOC-21 §3.2.1). `tabs:<window id>`: one browser
+ * window's tab set (Open question 68 (h) to (k)); `tabs`, the one set of the versions before.
+ */
+export type WorkspaceKey = "tabs" | "layout" | "tree" | `tabs:${string}`;
 
 export interface AppStorage {
   readonly kind: "indexeddb" | "memory";
@@ -27,6 +30,9 @@ export interface AppStorage {
   deleteBackup(id: string): Promise<void>;
   getWorkspace<T>(key: WorkspaceKey): Promise<T | undefined>;
   putWorkspace(key: WorkspaceKey, value: unknown): Promise<void>;
+  /** The workspace's keys (the windows' tab sets among them). */
+  listWorkspaceKeys(): Promise<string[]>;
+  deleteWorkspace(key: WorkspaceKey): Promise<void>;
   getSettings<T>(): Promise<T | undefined>;
   putSettings(value: unknown): Promise<void>;
   /** Bytes used by this origin, when the browser says. */
@@ -92,6 +98,12 @@ class IdbStorage implements AppStorage {
   }
   async putWorkspace(key: WorkspaceKey, value: unknown) {
     await this.#db.put("workspace", value, key);
+  }
+  async listWorkspaceKeys() {
+    return (await this.#db.getAllKeys("workspace")).map(String);
+  }
+  async deleteWorkspace(key: WorkspaceKey) {
+    await this.#db.delete("workspace", key);
   }
   async getSettings<T>() {
     return (await this.#db.get("settings", "settings")) as T | undefined;
@@ -166,6 +178,12 @@ export class MemoryStorage implements AppStorage {
   }
   async putWorkspace(key: WorkspaceKey, value: unknown) {
     this.workspace.set(key, structuredClone(value));
+  }
+  async listWorkspaceKeys() {
+    return [...this.workspace.keys()];
+  }
+  async deleteWorkspace(key: WorkspaceKey) {
+    this.workspace.delete(key);
   }
   async getSettings<T>() {
     return this.settings as T | undefined;

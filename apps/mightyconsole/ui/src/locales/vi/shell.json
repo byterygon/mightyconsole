@@ -251,9 +251,13 @@
   "newTab": {
     "closed": "Đã đóng gần đây",
     "connections": "Kết nối",
+    "earlier": "Cửa sổ đã đóng trước đó",
+    "earlierTabs_other": "{{count}} tab: {{titles}}",
+    "forget": "Bỏ",
     "noMatch": "Không có vị trí nào khớp.",
     "none": "Chưa có gì.",
     "recent": "Vị trí gần đây",
+    "restoreHere": "Khôi phục tại đây",
     "search": "Tìm vị trí",
     "searchPlaceholder": "Một tài nguyên của hồ sơ đã kết nối",
     "title": "Tab mới"
@@ -431,6 +435,7 @@
     "more": "Thêm tab",
     "newTab": "Tab mới",
     "noneClosed": "Chưa có",
+    "openBrowserTab": "Mở trong tab trình duyệt mới",
     "pin": "Ghim",
     "recentlyClosed": "Đã đóng gần đây",
     "reload": "Tải lại",

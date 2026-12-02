@@ -34,6 +34,10 @@ export interface NewTabPageProps {
   /** The recently closed tabs; a click reopens one where it was. */
   closed: readonly { id: string; title: string; icon?: IconDefinition | undefined }[];
   onReopen: (id: string) => void;
+  /** The tab sets no open window holds (68 (i), (u)); none without tab sets per window. */
+  earlier?: readonly { id: string; count: number; titles: string }[] | undefined;
+  onRestoreSet?: ((id: string) => void) | undefined;
+  onForgetSet?: ((id: string) => void) | undefined;
 }
 
 const SECTION = "flex flex-col gap-stack-xs";
@@ -55,7 +59,7 @@ function PlaceList({ items }: { items: readonly NewTabPlace[] }) {
   );
 }
 
-export function NewTabPage({ places, recent, connections, onShowProfile, closed, onReopen }: NewTabPageProps) {
+export function NewTabPage({ places, recent, connections, onShowProfile, closed, onReopen, earlier, onRestoreSet, onForgetSet }: NewTabPageProps) {
   const { t } = useTranslation("shell");
   const [query, setQuery] = useState("");
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -116,6 +120,30 @@ export function NewTabPage({ places, recent, connections, onShowProfile, closed,
           <p className="m-0 text-body-1 text-fg-muted">{t(($) => $.newTab.none)}</p>
         )}
       </section>
+      {earlier ? (
+        <section className={SECTION} aria-labelledby="new-tab-earlier">
+          <h3 id="new-tab-earlier" className={HEADING}>
+            {t(($) => $.newTab.earlier)}
+          </h3>
+          {earlier.length > 0 ? (
+            <ul className="m-0 flex list-none flex-col gap-stack-xs p-0">
+              {earlier.map((w) => (
+                <li key={w.id} className="flex min-w-0 items-center gap-inline-sm" data-set={w.id}>
+                  <span className="min-w-0 flex-1 truncate text-body-1 text-fg">{t(($) => $.newTab.earlierTabs, { count: w.count, titles: w.titles })}</span>
+                  <Button size="small" appearance="secondary" onClick={() => onRestoreSet?.(w.id)}>
+                    {t(($) => $.newTab.restoreHere)}
+                  </Button>
+                  <Button size="small" appearance="subtle" onClick={() => onForgetSet?.(w.id)}>
+                    {t(($) => $.newTab.forget)}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="m-0 text-body-1 text-fg-muted">{t(($) => $.newTab.none)}</p>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }
