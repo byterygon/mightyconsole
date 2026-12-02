@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/icon";
 import { JsonView } from "@/app/json-view";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CopyButton, LinkButton, NoticeContext, gutterTable } from "@/app/page";
+import { workflowPlace } from "./places";
 import { cn } from "@/lib/cn";
 import type { WorkflowDetail } from "@/gen/api";
 import { ArrowClockwise, Copy } from "@/lib/icons";
@@ -99,7 +100,7 @@ export function nextAttemptText(at: number | null, now: number): string {
   return left <= 0 ? "now" : `in ${spanText(Math.ceil(left / 1000) * 1000)}`;
 }
 
-export function PendingPanel({ detail, now, onRefresh, onOpenWorkflow }: { detail: WorkflowDetail; now: number; onRefresh(): void; onOpenWorkflow(workflowId: string, runId: string, event?: LinkEvent): void }) {
+export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow }: { namespace: string; detail: WorkflowDetail; now: number; onRefresh(): void; onOpenWorkflow(workflowId: string, runId: string, event?: LinkEvent): void }) {
   const notify = useContext(NoticeContext);
   const activities = detail.pendingActivities.map(readPendingActivity);
   const { pendingChildren: children, pendingWorkflowTask: task } = detail;
@@ -180,7 +181,7 @@ export function PendingPanel({ detail, now, onRefresh, onOpenWorkflow }: { detai
               {children.map((c, i) => (
                 <TableRow key={text(c["workflowId"]) || i}>
                   <TableCell>
-                    <LinkButton onOpen={(e) => onOpenWorkflow(text(c["workflowId"]), text(c["runId"]), e)}>
+                    <LinkButton place={workflowPlace(namespace, text(c["workflowId"]), text(c["runId"]))} onOpen={(e) => onOpenWorkflow(text(c["workflowId"]), text(c["runId"]), e)}>
                       {text(c["workflowId"])}
                     </LinkButton>
                   </TableCell>

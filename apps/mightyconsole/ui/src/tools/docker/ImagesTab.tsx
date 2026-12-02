@@ -26,6 +26,7 @@ import type { LinkEvent, TabProps } from "../types";
 import { formatBytes, formatCreated, shortId } from "./format";
 import { type InspectTarget, InspectSheet, UsedBy, namesText, removeOutcome, runningUsers, useDockerList } from "./resources";
 import { deniedItem, useGateFor } from "@/app/access-ui";
+import { containerPlace } from "./places";
 
 /** One row of the table: an image under one of its names. */
 export interface ImageLine {
@@ -92,7 +93,7 @@ export function ImagesTab({ profile, connId, client, useTabActions, note, openTa
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
-  const openContainer = (name: string, event?: LinkEvent) => go({ kind: "docker.container", params: { id: name, view: "overview" }, title: name }, event);
+  const openContainer = (name: string, event?: LinkEvent) => go(containerPlace(name), event);
   const total = images.reduce((n, i) => n + i.size, 0);
 
   const remove = async (line: ImageLine) => {

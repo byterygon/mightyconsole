@@ -56,7 +56,7 @@ import { applyAppearance, followSystemScheme } from "./presets";
 import { ExpiryBar, SessionEndedDialog, useExpiry, useSession, useSignInAgain } from "./session-ui";
 import { IDP_META } from "./sign-in";
 import { mainRole, nameOf, signOut } from "./session";
-import { ACTIONS, type ActionId, actionFor, actionLabel, bindingOf, inTextControl } from "./shortcuts";
+import { ACTIONS, type ActionId, actionFor, actionLabel, bindingOf, inTextControl, isMac } from "./shortcuts";
 import { i18n } from "@/i18n/i18n";
 import type { TFunction } from "i18next";
 import { ToolNav, type ToolState, navOrder } from "./nav/ToolNav";
@@ -64,7 +64,9 @@ import { type Notice, NoticeContext } from "./page";
 import { ConnectionList, parseNode, profileNodeId } from "./sidebar/ConnectionList";
 import { KeepTabContext, LeaveGuardContext, type LeaveGuardSetter } from "./leave-guard";
 import { MissingProfilePage } from "./missing-profile";
-import { type NavCrumb, NavRow, type NavRowProps, type SiblingMenu, wantsNewTab } from "./nav-row";
+import { type NavCrumb, NavRow, type NavRowProps, type SiblingMenu } from "./nav-row";
+import { BROWSER_TABS, type OpenIntent, openIntent } from "./open-intent";
+import { PlaceLinkContext, type PlaceLinks, PlaceMenu } from "./place-link";
 import { type EntryState, type RouteCrumb, type RouterConfig, createAppRouter, crumbsOf, placeHref, segment, targetOf, targetOfHref, withParams } from "./router";
 import { DisconnectedState, ErrorState, useLiveText } from "./states";
 import { connStatusText } from "./conn-status";
@@ -577,16 +579,34 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   /**
    * Opens a resource as a browser opens a page (DOC-21 §3.2.1, Open question 68 (e)): a step in the
    * tab one is in, whatever tool or profile it showed, other tabs never looked at; a new tab only
-   * on purpose (`newTab`). With no tab to step in (none, or the missing-profile page), a new one.
+   * on purpose (`intent`, openIntent). With no tab to step in (none, or the missing-profile page),
+   * a new one.
    */
-  const openResource = (profileId: string, node: ResourceNode, options: { newTab?: "background" | "front" } = {}) => {
+  const openResource = (profileId: string, node: ResourceNode, intent: OpenIntent = "here") => {
     const profile = profileById(profileId);
     if (!profile || !node.open) return;
     const place: TabPlace = { kind: node.open.kind, params: node.open.params, title: node.open.title };
     const s = stateRef.current;
     const active = s.missingLink ? undefined : s.tabs.find((t) => t.id === s.activeTab);
-    if (options.newTab || !active) return openTabOf(profileId, place, options.newTab);
-    navigateTab(active.id, { ...place, tool: profile.tool, profileId });
+    if (intent === "here" && !active) return openTabOf(profileId, place);
+    // The step names its tool and profile: the tab may show another (DOC-21 §3.2.1).
+    openPlace(active?.id ?? "", profileId, { ...place, tool: profile.tool, profileId } as TabPlace, intent);
+  };
+
+  /**
+   * Opens a place of a tab's tool and profile where `intent` says (DOC-21 §3.2.1, Open question 68):
+   * a step in the tab, a new tab behind or in front, or a new browser tab (an app tab in front
+   * until each window keeps its own tabs, BROWSER_TABS).
+   */
+  const openPlace = (tabId: string, profileId: string, place: TabPlace, intent: OpenIntent) => {
+    if (intent === "here") return navigateTab(tabId, place);
+    if (intent === "browser" && BROWSER_TABS) {
+      const profile = profileById(profileId);
+      const placeTool = profile ? toolById(tools, profile.tool) : undefined;
+      if (profile && placeTool) window.open(absoluteLink(placeHref(placeTool, profile, place)), "_blank", "noopener");
+      return;
+    }
+    openTabOf(profileId, place, intent === "background" ? "background" : "front");
   };
 
   // --- Routing (DOC-21 §3.7) --------------------------------------------------------------------
@@ -670,13 +690,13 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     profile: ProfileRecord | undefined,
     profileName: string,
     title: string,
-    go: ((place: Omit<TabPlace, "title">, newTab: boolean) => void) | null,
+    go: ((place: Omit<TabPlace, "title">, intent: OpenIntent) => void) | null,
   ): NavCrumb[] => {
     const routed = href ? crumbsOf(router, href) : [];
     if (routed.length === 0) return [{ key: "profile", label: profileName, icon: Server }, ...(title ? [{ key: "title", label: title }] : [])];
     return routed.map((c: RouteCrumb, i): NavCrumb => {
       const crumb: NavCrumb = { key: c.routeId, label: c.label, ...(c.profile ? { icon: Server } : {}) };
-      if (go && c.place && i < routed.length - 1) crumb.open = (newTab) => go(c.place!, newTab);
+      if (go && c.place && i < routed.length - 1) crumb.open = (intent) => go(c.place!, intent);
       if (go && c.siblings && profile && href) {
         const list = c.siblings;
         crumb.siblings = async (): Promise<SiblingMenu> => {
@@ -692,10 +712,10 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
               select: () => {
                 const next = withParams(router, href, item.params, item.search);
                 const target = next ? targetOfHref(router, next, tools) : null;
-                if (target?.type === "place") go(target.place, false);
+                if (target?.type === "place") go(target.place, "here");
               },
             })),
-            ...(out.all ? { all: { label: out.all.label, select: () => go(out.all!.place, false) } } : {}),
+            ...(out.all ? { all: { label: out.all.label, select: () => go(out.all!.place, "here") } } : {}),
           };
         };
       }
@@ -709,12 +729,10 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     if (!tabTool || !profile) return null;
     const href = placeHref(tabTool, profile, t);
     const routed = href !== `/${tabTool.id}`;
-    const go = (place: Omit<TabPlace, "title">, newTab: boolean) => {
+    const go = (place: Omit<TabPlace, "title">, intent: OpenIntent) => {
       const kind = tabTool.tabKinds[place.kind];
       if (!kind) return;
-      const full: TabPlace = { ...place, title: kind.title(place.params) };
-      if (newTab) openTabOf(t.profileId, full, "background");
-      else navigateTab(t.id, full);
+      openPlace(t.id, t.profileId, { ...place, title: kind.title(place.params) }, intent);
     };
     return {
       crumbs: navCrumbs(routed ? href : null, profile, profile.name, t.title, go),
@@ -741,7 +759,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     const tab = stateRef.current.tabs.find((t) => t.id === stateRef.current.activeTab);
     const nav = tab ? navOf(tab, profileById(tab.profileId)) : null;
     const parent = nav?.crumbs.slice(0, -1).findLast((c) => c.open);
-    parent?.open?.(false);
+    parent?.open?.("here");
   };
 
   // --- Unsaved changes (DOC-21 §3.7) ------------------------------------------------------------
@@ -899,6 +917,20 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     }
     return hook;
   };
+  /** A tab's links to places (DOC-21 §3.2.1, Open question 68 (l)): the tab's tool and profile's URLs. */
+  const linksFor = (t: TabRecord): PlaceLinks => {
+    const hrefOf = (place: TabPlace) => {
+      const placeTool = toolById(tools, t.tool);
+      const profile = profileById(t.profileId);
+      return placeTool && profile ? placeHref(placeTool, profile, place) : `/${t.tool}`;
+    };
+    return {
+      href: (place) => absoluteLink(hrefOf(place)),
+      open: (place, intent) => openPlace(t.id, t.profileId, place, intent),
+      copy: (place) => void copyLink(hrefOf(place)),
+      browser: BROWSER_TABS && routerConfig.mode !== "memory",
+    };
+  };
   const liveSetters = useRef(new Map<string, (live: LiveState | null) => void>());
   const liveFor = (tabId: string) => {
     let set = liveSetters.current.get(tabId);
@@ -1052,6 +1084,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       const action = actionFor(event);
       if (!action) return;
       if (state.dialog.kind !== "none" || state.paletteOpen) return;
+      // On a focused tree node, table row or link to a place, Mod+Enter opens it in a new tab
+      // (Open question 68 (m)).
+      if (action.id === "primary" && event.target instanceof Element && (event.target.closest("[role=tree], a[data-place]") || event.target instanceof HTMLTableRowElement)) return;
       const inText = inTextControl(event.target);
       if (action.id === "find" && (inText || !state.activeTab)) return;
       // Alt+Left and Alt+Right move by words in a text control (macOS).
@@ -1092,7 +1127,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       if (!t || conn?.status !== "connected" || !conn.connId) continue;
       const walk = (nodes: readonly ResourceNode[]) => {
         for (const n of nodes) {
-          if (n.open) goTo.push({ id: `res:${p.id}/${n.id}`, label: n.open.title, keywords: [p.name, t.label], onSelect: () => openResource(p.id, n) });
+          if (n.open) goTo.push({ id: `res:${p.id}/${n.id}`, label: n.open.title, keywords: [p.name, t.label], onSelect: (keys) => openResource(p.id, n, openIntent(keys)) });
           if (n.children) walk(n.children);
         }
       };
@@ -1502,6 +1537,11 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                     onConnect={connectProfile}
                     onDisconnect={disconnectProfile}
                     onOpenResource={openResource}
+                    onCopyLink={(profileId, node) => {
+                      const profile = profileById(profileId);
+                      const placeTool = profile ? toolById(tools, profile.tool) : undefined;
+                      if (profile && placeTool && node.open) void copyLink(placeHref(placeTool, profile, { kind: node.open.kind, params: node.open.params }));
+                    }}
                     onAdd={() => perform("addConnection")}
                     onImport={() => perform("importProfiles")}
                     addRefusal={addRefusal}
@@ -1587,6 +1627,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                           nav={navOf(t, profiles.find((p) => p.id === t.profileId))}
                           guard={guardFor(t.id)}
                           holds={holdsFor(t.id)}
+                          links={linksFor(t)}
                           trust={() => {
                             const details = state.conns[t.profileId]?.error?.hostKey;
                             if (details) setHostKeyPrompt({ profileId: t.profileId, details });
@@ -1598,10 +1639,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                             note,
                             openTab: (open) => openTabOf(t.profileId, open),
                             navigate: (place, options) => navigateTab(t.id, place, options),
-                            go: (place, event) =>
-                              event && wantsNewTab({ ctrlKey: event.ctrlKey ?? false, metaKey: event.metaKey ?? false, button: event.button ?? 0 })
-                                ? openTabOf(t.profileId, place, "background")
-                                : navigateTab(t.id, place),
+                            go: (place, event) => openPlace(t.id, t.profileId, place, openIntent(event)),
                             updateProfile: async (change) => {
                               const record = profileById(t.profileId);
                               if (record) await saveProfile({ ...change(record), updatedAt: new Date().toISOString() });
@@ -1656,7 +1694,20 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         </StatusBar>
       </Tabs>
 
-      <CommandPalette groups={paletteGroups} open={state.paletteOpen} onOpenChange={(open) => dispatch({ type: "palette", open })} hotkeys={["Mod+K", "Mod+Shift+P"]} placeholder={ts(($) => $.palette.placeholder)} />
+      <CommandPalette groups={paletteGroups} open={state.paletteOpen} onOpenChange={(open) => dispatch({ type: "palette", open })} hotkeys={["Mod+K", "Mod+Shift+P"]}
+        placeholder={ts(($) => $.palette.placeholder)}
+        footer={
+          // The keys that open a place differently (Open question 68 (f)).
+          <>
+            <span>
+              <Kbd>{bindingOf("primary").split("+").at(-1)}</Kbd> {ts(($) => $.place.open)}
+            </span>
+            <span>
+              <Kbd>{bindingOf("primary")}</Kbd> {ts(($) => $.place.openNewTab)}
+            </span>
+          </>
+        }
+      />
 
       <LeaveGuardContext value={guardFor(SHELL_GUARD)}>
       <ProfileSheet
@@ -1816,12 +1867,14 @@ interface TabBodyProps {
   guard: LeaveGuardSetter;
   /** Where the tab's screen says it holds a draft or a running terminal (useKeepTab, DOC-21 §3.2.1). */
   holds: (key: object, on: boolean) => void;
+  /** The tab's links to places (DOC-21 §3.2.1): their URLs, where they open, Copy link. */
+  links: PlaceLinks;
 }
 
 /** A tab's states around the tool's screen: profile gone, Disconnected, Loading, Error (spec §3.5). */
 /** What the dot of a live tab in the background says. */
 
-function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, holds }: TabBodyProps) {
+function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, holds, links }: TabBodyProps) {
   const { t: ts } = useTranslation("shell");
   const { t: tw } = useTranslation("workspaces");
   const t = toolById(tools, tab.tool);
@@ -1864,8 +1917,12 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
       <div className={cn("flex min-h-0 flex-1 flex-col", overlay ? "pointer-events-none opacity-40" : "")} inert={overlay ? true : undefined} aria-hidden={overlay ? true : undefined}>
         <LeaveGuardContext value={guard}>
           <KeepTabContext value={holds}>
-            {/* A step to another tool or profile is another screen (DOC-21 §3.2.1): it starts afresh. */}
-            <Component key={`${tab.tool}\n${tab.profileId}`} tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
+            <PlaceLinkContext value={links}>
+              <PlaceMenu className="flex min-h-0 flex-1 flex-col">
+                {/* A step to another tool or profile is another screen (DOC-21 §3.2.1): it starts afresh. */}
+                <Component key={`${tab.tool}\n${tab.profileId}`} tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
+              </PlaceMenu>
+            </PlaceLinkContext>
           </KeepTabContext>
         </LeaveGuardContext>
       </div>

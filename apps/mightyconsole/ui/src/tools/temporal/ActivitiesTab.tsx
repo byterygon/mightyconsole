@@ -28,6 +28,8 @@ import { statusOf, withStatus } from "./query";
 import { RunActivitySheet } from "./RunActivitySheet";
 import { useSheetRequest } from "./sheet-parts";
 import { VISIBILITY_LANGUAGE, registerVisibilityLanguage } from "./visibility";
+import { taskQueuePlace } from "./places";
+import { PlaceRowButton } from "@/app/place-link";
 
 registerVisibilityLanguage();
 
@@ -314,7 +316,8 @@ export function ActivitiesTab(props: TabProps) {
                   <TableRow key={`${a.activityId}/${a.runId}`} tabIndex={0} onKeyDown={(e) => onRowKey(e, a)} className="group">
                     <TableCell>
                       <span className="flex items-center gap-inline-xs">
-                        <LinkButton onOpen={(e) => openActivity(a, e)}>{a.activityId}</LinkButton>
+                        <LinkButton place={activityPlace(a)} onOpen={(e) => openActivity(a, e)}>{a.activityId}</LinkButton>
+                        <PlaceRowButton place={activityPlace(a)} />
                         <CopyButton value={a.activityId} what="activity ID" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
                       </span>
                     </TableCell>
@@ -332,7 +335,7 @@ export function ActivitiesTab(props: TabProps) {
                     </TableCell>
                     <TableCell align="end">{a.durationMs === undefined ? "" : formatDuration(a.durationMs)}</TableCell>
                     <TableCell>
-                      <LinkButton onOpen={(e) => go({ kind: "temporal.taskQueue", params: { namespace, name: a.taskQueue }, title: `Task queue ${a.taskQueue}` }, e)}>{a.taskQueue}</LinkButton>
+                      <LinkButton place={taskQueuePlace(namespace, a.taskQueue)} onOpen={(e) => go(taskQueuePlace(namespace, a.taskQueue), e)}>{a.taskQueue}</LinkButton>
                     </TableCell>
                   </TableRow>
                 ))}

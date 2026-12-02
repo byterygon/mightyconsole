@@ -21,6 +21,7 @@ import { type EventsState, useDockerEvents } from "./live";
 import { setTreeCount } from "./tree-data";
 import { Gated } from "@/app/access-ui";
 import type { Refusal } from "@/app/access";
+import { containerPlace } from "./places";
 
 const TREE_COUNT = { image: "images", volume: "volumes", network: "networks" } as const;
 
@@ -104,7 +105,7 @@ export function UsedBy({ list, onOpen }: { list: readonly ContainerUse[]; onOpen
     <span className="flex min-w-0 items-center gap-inline-md whitespace-nowrap" title={list.map((u) => `${u.name} (${u.state})`).join(", ")}>
       {shown.map((u) => (
         <Badge key={u.name} appearance="dot" size="sm" variant={u.state === "running" ? "success" : "neutral"}>
-          <LinkButton onOpen={(e) => onOpen(u.name, e)} aria-label={`${u.name}, ${u.state}`}>
+          <LinkButton place={containerPlace(u.name)} onOpen={(e) => onOpen(u.name, e)} aria-label={`${u.name}, ${u.state}`}>
             {u.name}
           </LinkButton>
         </Badge>

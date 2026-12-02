@@ -23,6 +23,7 @@ import type { DescribedError } from "../types";
 import { STATUS_TONE, formatDuration, formatTime } from "./format";
 import { spanText } from "./history";
 import { statusLabel } from "./WorkflowsTab";
+import { workflowPlace } from "./places";
 
 export interface RelationsPanelProps {
   client: MightyClient;
@@ -139,9 +140,11 @@ export function RelationsPanel({ client, connId, namespace, workflowId, runId, a
   const graph = useMemo(() => (data ? graphOf(data, signals) : { nodes: [], edges: [] }), [data, signals]);
   const byId = useMemo(() => new Map((data?.nodes ?? []).map((n) => [n.workflowId, n])), [data]);
   const picked = selected ? byId.get(selected) : undefined;
-  const open = (id: string, run?: string) => {
+  const open = (id: string, run?: string, event?: LinkEvent) => {
     if (id === workflowId && (!run || run === runId)) return;
-    onOpenWorkflow(id, run || byId.get(id)?.runId || undefined);
+    const target = run || byId.get(id)?.runId || undefined;
+    if (event) onOpenWorkflow(id, target, event);
+    else onOpenWorkflow(id, target);
   };
 
   if (error && !data) return <ErrorState error={error} onRetry={() => void load()} />;
@@ -153,7 +156,7 @@ export function RelationsPanel({ client, connId, namespace, workflowId, runId, a
     id === workflowId ? (
       <span className="truncate font-mono text-code">{id}</span>
     ) : (
-      <LinkButton className="font-mono text-code" onClick={() => open(id, run)}>
+      <LinkButton className="font-mono text-code" place={workflowPlace(namespace, id, run || byId.get(id)?.runId)} onOpen={(e) => open(id, run, e)}>
         {id}
       </LinkButton>
     );
@@ -161,7 +164,7 @@ export function RelationsPanel({ client, connId, namespace, workflowId, runId, a
     run === runId ? (
       <span className="font-mono text-code">{shortRun(run)} (this run)</span>
     ) : (
-      <LinkButton className="font-mono text-code" title={run} onOpen={(e) => onOpenWorkflow(workflowId, run, e)}>
+      <LinkButton className="font-mono text-code" title={run} place={workflowPlace(namespace, workflowId, run)} onOpen={(e) => onOpenWorkflow(workflowId, run, e)}>
         {shortRun(run)}
       </LinkButton>
     );
@@ -239,7 +242,7 @@ export function RelationsPanel({ client, connId, namespace, workflowId, runId, a
                 {picked.runId ? <Item term="Run ID">{<span className="font-mono text-code">{picked.runId}</span>}</Item> : null}
               </DescriptionList>
               {!picked.missing ? (
-                <Button size="small" appearance="secondary" className="self-start" onClick={() => open(picked.workflowId, picked.runId)}>
+                <Button size="small" appearance="secondary" className="self-start" onClick={(e) => open(picked.workflowId, picked.runId, e)}>
                   Open workflow
                 </Button>
               ) : null}

@@ -6,7 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Page, PageHeader, PageRegion, gutterTable, linkHandlers } from "@/app/page";
+import { Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
+import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { cn } from "@/lib/cn";
 import { formatCount } from "@/app/messages";
@@ -24,6 +25,8 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const namespace = text(tab.params["namespace"]) || "default";
+  const links = usePlaceLinks();
+  const schedulePlace = (scheduleId: string) => ({ kind: "temporal.schedule", params: { namespace, scheduleId }, title: scheduleId });
   const [creating, setCreating] = useState(false);
   // "Create schedule" from the palette opens this tab and asks it for the sheet.
   const request = useSheetRequest(profile.id, "createSchedule");
@@ -117,9 +120,12 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
                 return (
                   <TableRow key={s.scheduleId}>
                     <TableCell>
-                      <Button size="small" appearance="subtle" {...linkHandlers((e) => go({ kind: "temporal.schedule", params: { namespace, scheduleId: s.scheduleId }, title: s.scheduleId }, e))}>
-                        {s.scheduleId}
-                      </Button>
+                      <span className="flex items-center gap-inline-xs">
+                        <Button size="small" appearance="subtle" {...placeButton(links, schedulePlace(s.scheduleId), (e) => go(schedulePlace(s.scheduleId), e))}>
+                          {s.scheduleId}
+                        </Button>
+                        <PlaceRowButton place={schedulePlace(s.scheduleId)} />
+                      </span>
                     </TableCell>
                     <TableCell>{s.workflowType}</TableCell>
                     <TableCell>{s.spec}</TableCell>

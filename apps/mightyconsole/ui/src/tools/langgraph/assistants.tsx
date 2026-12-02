@@ -12,7 +12,8 @@ import { JsonView } from "@/app/json-view";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CopyButton, LinkButton, PageBar, PageHeader, gutterTable, linkHandlers } from "@/app/page";
+import { CopyButton, LinkButton, PageBar, PageHeader, gutterTable } from "@/app/page";
+import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
@@ -46,7 +47,8 @@ export function AssistantsTab({ tab, profile, connId, client, useTabActions, not
     }
     return [...byGraph.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [data, graphFilter, query]);
-  const open = (a: api.Assistant, event?: LinkEvent) => go({ kind: "langgraph.assistant", params: { assistantId: a.assistantId, name: a.name }, title: `Assistant ${a.name} · ${profile.name}` }, event);
+  const assistantPlace = (a: api.Assistant) => ({ kind: "langgraph.assistant", params: { assistantId: a.assistantId, name: a.name }, title: `Assistant ${a.name} · ${profile.name}` });
+  const open = (a: api.Assistant, event?: LinkEvent) => go(assistantPlace(a), event);
   const graphItems = { [ANY_GRAPH]: "Graph: Any", ...Object.fromEntries(graphs.map((g) => [g, `Graph: ${g}`])) };
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-label={tab.title}>
@@ -96,7 +98,8 @@ export function AssistantsTab({ tab, profile, connId, client, useTabActions, not
                   <TableRow key={a.assistantId} onDoubleClick={(e) => open(a, e)}>
                     <TableCell>
                       <span className="flex items-center gap-inline-xs">
-                        <LinkButton onOpen={(e) => open(a, e)}>{a.name}</LinkButton>
+                        <LinkButton place={assistantPlace(a)} onOpen={(e) => open(a, e)}>{a.name}</LinkButton>
+                        <PlaceRowButton place={assistantPlace(a)} />
                         <CopyButton value={a.assistantId} what="assistant ID" />
                       </span>
                     </TableCell>
@@ -152,8 +155,10 @@ export function AssistantTab({ tab, profile, connId, client, useTabActions, note
   };
   useTabActions({ refresh: reload });
   const a = assistant.data;
-  const threadsOf = (event?: LinkEvent) => go({ kind: "langgraph.threads", params: {}, title: "Threads" }, event);
-  const openThread = (threadId: string, event?: LinkEvent, input?: string) => go({ kind: "langgraph.thread", params: { threadId, ...(input ? { input } : {}) }, title: `Thread ${shortId(threadId)} · ${profile.name}` }, event);
+  const links = usePlaceLinks();
+  const threadsPlace = { kind: "langgraph.threads", params: {}, title: "Threads" };
+  const threadPlace = (threadId: string, input?: string) => ({ kind: "langgraph.thread", params: { threadId, ...(input ? { input } : {}) }, title: `Thread ${shortId(threadId)} · ${profile.name}` });
+  const openThread = (threadId: string, event?: LinkEvent, input?: string) => go(threadPlace(threadId, input), event);
   /** A new thread that names this assistant, so its Run form starts with it. */
   const newThread = async (input?: string) => {
     if (!connId || !a) return;
@@ -206,7 +211,7 @@ export function AssistantTab({ tab, profile, connId, client, useTabActions, note
             <Button appearance="subtle" onClick={reload}>
               <Icon icon={ArrowClockwise} /> Refresh
             </Button>
-            <Button appearance="secondary" {...linkHandlers(threadsOf)}>
+            <Button appearance="secondary" {...placeButton(links, threadsPlace, (e) => go(threadsPlace, e))}>
               <Icon icon={History} /> Threads
             </Button>
             <Button appearance="primary" loading={creating} disabled={!a} onClick={() => void newThread()}>
@@ -228,7 +233,7 @@ export function AssistantTab({ tab, profile, connId, client, useTabActions, note
           </TabsTrigger>
         </TabsList>
         <TabsContent value="graph" className="flex min-h-0 flex-1 flex-col p-0">
-          <GraphPanel name={a?.name ?? assistantId} graph={graph} stats={stats} xray={xray} onXray={setXray} selected={selected} onSelect={setSelected} onThread={openThread} />
+          <GraphPanel name={a?.name ?? assistantId} graph={graph} stats={stats} xray={xray} onXray={setXray} selected={selected} onSelect={setSelected} onThread={openThread} threadPlace={threadPlace} />
         </TabsContent>
         <TabsContent value="schemas" className="flex min-h-0 flex-1 flex-col p-0">
           <SchemasPanel schemas={schemas} starting={creating} onStart={(input) => void newThread(input)} />

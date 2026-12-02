@@ -24,6 +24,7 @@ import type { LinkEvent, TabProps } from "../types";
 import { formatBytes } from "./format";
 import { type InspectTarget, InspectSheet, RowActions, UsedBy, namesText, removeOutcome, useDockerList } from "./resources";
 import { useGateFor } from "@/app/access-ui";
+import { containerPlace } from "./places";
 
 type VolumeFilter = "all" | "unused";
 
@@ -58,7 +59,7 @@ export function VolumesTab({ profile, connId, client, useTabActions, note, openT
   const total = sized.reduce((n, v) => n + (v.size ?? 0), 0);
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
-  const openContainer = (name: string, event?: LinkEvent) => go({ kind: "docker.container", params: { id: name, view: "overview" }, title: name }, event);
+  const openContainer = (name: string, event?: LinkEvent) => go(containerPlace(name), event);
 
   const remove = async (row: VolumeRow) => {
     setBusy(true);

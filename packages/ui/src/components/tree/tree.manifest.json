@@ -4,7 +4,7 @@
   "name": "tree",
   "title": "Tree",
   "description": "A virtualized, keyboard-navigable tree following the ARIA treeview pattern: nodes with icons and trailing meta, lazy children with per-node loading and error-with-Retry rows, single selection, an action on Enter or double-click, type-ahead and a filter; only the visible rows are rendered.",
-  "usage": "Use Tree for a hierarchy the user browses and opens: DBee's connections and schema browser (connection, schema, Tables and Views, table, columns), a file list. Pass nodes ({ id, label, icon, meta, children, hasChildren, loading, error, disabled }); load children when onExpandedChange reports a node opened (set loading, then children or error) and retry in onRetry; open the node in onAction (Enter, double-click); filter with filter (the text of a SearchInput above it). Give it a height (h-full in a sized panel): it scrolls and renders only what is visible, so thousands of nodes stay fast. Wrap it in a ContextMenuTrigger for node actions, using the selected node. For a few levels of navigation links use Sidebar; for a flat list, a listbox (Select, Combobox). size=\"medium\" gives Fluent's 32 px rows (comfortable); the default small keeps the dense 24 px rows.",
+  "usage": "Use Tree for a hierarchy the user browses and opens: DBee's connections and schema browser (connection, schema, Tables and Views, table, columns), a file list. Pass nodes ({ id, label, icon, meta, children, hasChildren, loading, error, disabled, action }); load children when onExpandedChange reports a node opened (set loading, then children or error) and retry in onRetry; open the node in onAction (Enter, double-click); filter with filter (the text of a SearchInput above it). Give it a height (h-full in a sized panel): it scrolls and renders only what is visible, so thousands of nodes stay fast. Wrap it in a ContextMenuTrigger for node actions, using the selected node. For a few levels of navigation links use Sidebar; for a flat list, a listbox (Select, Combobox). size=\"medium\" gives Fluent's 32 px rows (comfortable); the default small keeps the dense 24 px rows.",
   "status": "experimental",
   "base": null,
   "dependencies": [],
@@ -13,7 +13,7 @@
       "name": "nodes",
       "type": "TreeNode[]",
       "required": true,
-      "description": "The top-level nodes; a TreeNode is { id, label, icon?, meta?, children?, hasChildren?, loading?, error?, disabled? }."
+      "description": "The top-level nodes; a TreeNode is { id, label, icon?, meta?, children?, hasChildren?, loading?, error?, disabled?, action? }; action is a button at the row's end, shown on hover or on the focused row (tabIndex -1), whose click neither selects nor runs onAction."
     },
     {
       "name": "expanded",
@@ -33,12 +33,12 @@
     {
       "name": "onSelectedChange",
       "type": "(id: string, node, details: { reason: \"click\" | \"space\" | \"enter\" | \"contextmenu\"; modifiers? }) => void",
-      "description": "Called when a click, Space, Enter or a right click selects a node; details.reason says which, and details.modifiers the keys held during a click (open a click as a preview, Ctrl or Cmd + click for good)."
+      "description": "Called when a click, Space, Enter or a right click selects a node; details.reason says which, and details.modifiers the keys held during a click or Enter (open a plain click in place, Ctrl or Cmd + click in a new tab)."
     },
     {
       "name": "onAction",
-      "type": "(node) => void",
-      "description": "Enter or a double-click on a node: open it."
+      "type": "(node, details: { modifiers }) => void",
+      "description": "Enter or a double-click on a node: open it; details.modifiers the keys held (Ctrl or Cmd + Enter: open it in a new tab)."
     },
     {
       "name": "onRetry",

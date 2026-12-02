@@ -12,7 +12,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { LinkButton, PageBar } from "@/app/page";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
-import type { LinkEvent } from "../types";
+import type { LinkEvent, TabPlace } from "../types";
 import { formatDuration } from "./state-diff";
 import { preview, shortId, toGraphView, type useLoad } from "./shared";
 
@@ -35,9 +35,11 @@ export interface GraphPanelProps {
   onSelect: (id: string | null) => void;
   /** Opens a thread that passed through the node. */
   onThread: (threadId: string, event?: LinkEvent) => void;
+  /** The place of a thread, for its link. */
+  threadPlace?: ((threadId: string) => TabPlace) | undefined;
 }
 
-export function GraphPanel({ name, graph, stats, xray, onXray, selected, onSelect, onThread }: GraphPanelProps) {
+export function GraphPanel({ name, graph, stats, xray, onXray, selected, onSelect, onThread, threadPlace }: GraphPanelProps) {
   const view = useMemo(() => (graph.data ? toGraphView(graph.data) : null), [graph.data]);
   const node = graph.data?.nodes.find((n) => n.id === selected) ?? null;
   return (
@@ -68,7 +70,7 @@ export function GraphPanel({ name, graph, stats, xray, onXray, selected, onSelec
         </ResizablePanel>
         <ResizableHandle />
         <ResizablePanel minSize={22}>
-          <div className="h-full overflow-auto px-inset-lg py-inset-md">{node && graph.data ? <NodePane node={node} graph={graph.data} stats={stats} onThread={onThread} /> : <p className="text-body-1 text-fg-muted">Select a node to see its edges and how it ran in the last runs.</p>}</div>
+          <div className="h-full overflow-auto px-inset-lg py-inset-md">{node && graph.data ? <NodePane node={node} graph={graph.data} stats={stats} onThread={onThread} threadPlace={threadPlace} /> : <p className="text-body-1 text-fg-muted">Select a node to see its edges and how it ran in the last runs.</p>}</div>
         </ResizablePanel>
       </Resizable>
     </div>
@@ -80,7 +82,7 @@ function edgeText(e: api.GraphEdge, end: string): string {
   return e.label ? `${end} when ${e.label}` : e.conditional ? `${end} (conditional)` : end;
 }
 
-function NodePane({ node, graph, stats, onThread }: { node: api.GraphNode; graph: api.AssistantGraph; stats: GraphPanelProps["stats"]; onThread: GraphPanelProps["onThread"] }) {
+function NodePane({ node, graph, stats, onThread, threadPlace }: { node: api.GraphNode; graph: api.AssistantGraph; stats: GraphPanelProps["stats"]; onThread: GraphPanelProps["onThread"]; threadPlace: GraphPanelProps["threadPlace"] }) {
   const inside = graph.nodes.filter((n) => n.id.startsWith(`${node.id}:`)).map((n) => n.id.slice(node.id.length + 1));
   const from = graph.edges.filter((e) => e.target === node.id);
   const to = graph.edges.filter((e) => e.source === node.id);
@@ -120,13 +122,13 @@ function NodePane({ node, graph, stats, onThread }: { node: api.GraphNode; graph
           </DescriptionListItem>
         ) : null}
       </DescriptionList>
-      {node.kind === "node" ? <NodeStatsSection stat={stat} stats={stats} onThread={onThread} /> : null}
+      {node.kind === "node" ? <NodeStatsSection stat={stat} stats={stats} onThread={onThread} threadPlace={threadPlace} /> : null}
     </section>
   );
 }
 
 /** "In the last 50 runs": visits, times, errors and the threads, or why there are none. */
-function NodeStatsSection({ stat, stats, onThread }: { stat: api.NodeStat | null; stats: GraphPanelProps["stats"]; onThread: GraphPanelProps["onThread"] }) {
+function NodeStatsSection({ stat, stats, onThread, threadPlace }: { stat: api.NodeStat | null; stats: GraphPanelProps["stats"]; onThread: GraphPanelProps["onThread"]; threadPlace: GraphPanelProps["threadPlace"] }) {
   const data = stats.data;
   const heading = data ? (data.runs === 0 ? "In the last runs" : `In the last ${data.runs} run${data.runs === 1 ? "" : "s"}`) : "In the last runs";
   return (
@@ -167,7 +169,7 @@ function NodeStatsSection({ stat, stats, onThread }: { stat: api.NodeStat | null
                 <ul className="flex flex-col gap-stack-xs">
                   {stat.threadIds.map((t) => (
                     <li key={t}>
-                      <LinkButton className="font-mono text-code" onOpen={(e) => onThread(t, e)} title={t}>
+                      <LinkButton className="font-mono text-code" {...(threadPlace ? { place: threadPlace(t) } : {})} onOpen={(e) => onThread(t, e)} title={t}>
                         {shortId(t)}
                       </LinkButton>
                     </li>

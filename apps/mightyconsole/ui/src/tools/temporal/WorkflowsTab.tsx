@@ -32,6 +32,8 @@ import { useSheetRequest } from "./sheet-parts";
 import { ColumnsButton, SaveQueryButton, WORKFLOW_COLUMNS, shownColumns, useColumnChoice, withSaved, type WorkflowColumn } from "./list-parts";
 import { StartWorkflowSheet } from "./StartWorkflowSheet";
 import { VISIBILITY_LANGUAGE, collectValues, queryErrorMarker, recentQueries, registerVisibilityLanguage, rememberQuery, visibilityCompletion } from "./visibility";
+import { taskQueuePlace } from "./places";
+import { PlaceRowButton, PlaceMenuItems, usePlaceLinks } from "@/app/place-link";
 
 registerVisibilityLanguage();
 
@@ -72,6 +74,7 @@ export function WorkflowsTab(props: TabProps) {
   const notify = useContext(NoticeContext);
   const [choice, setChoice] = useColumnChoice("temporal.workflows");
   const [menuRow, setMenuRow] = useState<WorkflowRow | null>(null);
+  const links = usePlaceLinks();
   const [namespace, setNamespace] = useState(typeof tab.params["namespace"] === "string" ? tab.params["namespace"] : namespaceOf(profile));
   const initial = typeof tab.params["query"] === "string" ? tab.params["query"] : "";
   const [draft, setDraft] = useState(initial);
@@ -287,7 +290,7 @@ export function WorkflowsTab(props: TabProps) {
       case "taskQueue":
         return (
           <TableCell key={c}>
-            <LinkButton onOpen={(e) => go({ kind: "temporal.taskQueue", params: { namespace, name: w.taskQueue }, title: `Task queue ${w.taskQueue}` }, e)}>
+            <LinkButton place={taskQueuePlace(namespace, w.taskQueue)} onOpen={(e) => go(taskQueuePlace(namespace, w.taskQueue), e)}>
               {w.taskQueue}
             </LinkButton>
           </TableCell>
@@ -439,6 +442,8 @@ export function WorkflowsTab(props: TabProps) {
               <ContextMenuTrigger
                 render={<div className="contents" />}
                 onContextMenu={(e) => {
+                  // This row menu holds the place items; the tab's place menu stays shut.
+                  e.stopPropagation();
                   const key = (e.target as HTMLElement).closest("tr[data-key]")?.getAttribute("data-key");
                   setMenuRow(rows.find((w) => `${w.workflowId}/${w.runId}` === key) ?? null);
                 }}
@@ -459,9 +464,10 @@ export function WorkflowsTab(props: TabProps) {
                       <TableRow key={`${w.workflowId}/${w.runId}`} data-key={`${w.workflowId}/${w.runId}`} tabIndex={0} onKeyDown={(e) => onRowKey(e, w)} className="group">
                         <TableCell>
                           <span className="flex items-center gap-inline-xs">
-                            <LinkButton onOpen={(e) => openWorkflow(w, e)}>
+                            <LinkButton place={workflowPlace(w)} onOpen={(e) => openWorkflow(w, e)}>
                               {w.workflowId}
                             </LinkButton>
+                            <PlaceRowButton place={workflowPlace(w)} />
                             <CopyButton value={w.workflowId} what="workflow ID" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
                           </span>
                         </TableCell>
@@ -474,9 +480,13 @@ export function WorkflowsTab(props: TabProps) {
               <ContextMenuContent>
                 {menuRow ? (
                   <>
-                    <ContextMenuItem onClick={() => openTab(workflowPlace(menuRow))}>
-                      <Icon icon={Window} /> Open in a new tab
-                    </ContextMenuItem>
+                    {links ? (
+                      <PlaceMenuItems links={links} place={workflowPlace(menuRow)} />
+                    ) : (
+                      <ContextMenuItem onClick={() => openTab(workflowPlace(menuRow))}>
+                        <Icon icon={Window} /> Open in a new tab
+                      </ContextMenuItem>
+                    )}
                     <ContextMenuSeparator />
                     <ContextMenuItem onClick={() => void copy(menuRow.workflowId, "workflow ID")}>
                       <Icon icon={Copy} /> Copy workflow ID

@@ -14,7 +14,7 @@ const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
  */
 const runBar = (label: string) => `[...document.querySelectorAll("header button")].find((b) => b.checkVisibility() && (b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)}))`;
 /** A visible button by its text. */
-const visibleButton = (label: string) => `[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && b.textContent.trim() === ${JSON.stringify(label)})`;
+const visibleButton = (label: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && b.textContent.trim() === ${JSON.stringify(label)})`;
 /** The Run form's Advanced row (TSK-95), folded at first. */
 const advancedRow = `[...document.querySelectorAll("button[aria-expanded]")].find((b) => b.checkVisibility() && b.textContent.trim().startsWith("Advanced ·"))`;
 /** An item of the open menu, by the start of its text. */
@@ -117,14 +117,14 @@ export default {
           await page.navigate(`${origin}/`);
           await labTree({ until, run, shot });
           await run(`__mc.dblclick(__mc.item("Threads"))`);
-          await until(`location.pathname === "/langgraph/lab/threads" && ${row} && [...document.querySelectorAll("[role=tabpanel]:not([hidden]) button.font-mono")].length > 0`, "the threads");
+          await until(`location.pathname === "/langgraph/lab/threads" && ${row} && [...document.querySelectorAll("[role=tabpanel]:not([hidden]) button.font-mono, [role=tabpanel]:not([hidden]) a.font-mono[data-place]")].length > 0`, "the threads");
           await shot("the threads");
-          await run(press(`[...document.querySelectorAll("[role=tabpanel]:not([hidden]) button.font-mono")][0]`));
+          await run(press(`[...document.querySelectorAll("[role=tabpanel]:not([hidden]) button.font-mono, [role=tabpanel]:not([hidden]) a.font-mono[data-place]")][0]`));
           await until(`/^\\/langgraph\\/lab\\/threads\\/[^/]+\\/run$/.test(location.pathname) && ${crumbs}.startsWith("lab / Threads / ")`, "the thread in the same tab");
           await shot("the navigation row on a thread");
-          await run(press(`[...${row}.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Back")`));
+          await run(press(`[...${row}.querySelectorAll("button, a[data-place]")].find((b) => b.getAttribute("aria-label") === "Back")`));
           await until(`location.pathname === "/langgraph/lab/threads"`, "Back to the threads");
-          await run(press(`[...${row}.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Forward")`));
+          await run(press(`[...${row}.querySelectorAll("button, a[data-place]")].find((b) => b.getAttribute("aria-label") === "Forward")`));
           await until(`/\\/threads\\/[^/]+\\/run$/.test(location.pathname)`, "Forward to the thread");
           await run(press(`${row}.querySelectorAll("[data-slot=breadcrumb-item]")[2].querySelector("button")`));
           await until(`__mc.has("Recent threads")`, "the thread segment's siblings");
@@ -250,7 +250,7 @@ export default {
           await confirmDestroy({ run, until }, "the thread deletion");
           await until(`__mc.button("New thread") && ${visibleButton("New thread")}`, "back on the threads list");
           // The threads list's Advanced: sort and rows per page.
-          await run(press(`[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && b.textContent.trim().startsWith("Advanced"))`));
+          await run(press(`[...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && b.textContent.trim().startsWith("Advanced"))`));
           await until(`[...document.querySelectorAll("label")].some((l) => l.checkVisibility() && l.textContent.trim() === "Sort by")`, "the threads' Advanced");
           for (const [theme, density] of APPEARANCES) {
             await appearance(ctx, theme, density);
@@ -302,7 +302,7 @@ export default {
           const text = await run<string>(`${note}.textContent`);
           if (!/Values is an object of \d+(\.\d)? MiB/.test(text)) throw new Error(`the note says ${JSON.stringify(text)}`);
           await shot("a checkpoint's values left out, with their size");
-          const load = `[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && /^Load \\d/.test(b.textContent.trim()))`;
+          const load = `[...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && /^Load \\d/.test(b.textContent.trim()))`;
           await run(`${load}.click()`);
           await until(`!(${note}) && [...document.querySelectorAll("[aria-label=Values]")].some((v) => v.checkVisibility())`, "the values loaded", 60_000);
           await shot("the values loaded");
@@ -415,7 +415,7 @@ export default {
           // The namespaces as a tree (TSK-96): lab › answers.
           await until(`__mc.item("answers")`, "the namespaces (the lab's runs write lab.answers)");
           await run(`__mc.click(__mc.item("answers"))`);
-          await until(`[...document.querySelectorAll("button")].some((b) => b.textContent.startsWith("answer-"))`, "the items of lab.answers");
+          await until(`[...document.querySelectorAll("button, a[data-place]")].some((b) => b.textContent.startsWith("answer-"))`, "the items of lab.answers");
           await shot("store");
         }),
       ],

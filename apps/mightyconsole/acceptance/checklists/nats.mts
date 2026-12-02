@@ -49,7 +49,7 @@ const tab = (title: string) => `[...document.querySelectorAll("[role=tab]")].fin
 /** Text of an element, as the helpers read it. */
 const TEXT = `((el) => (el.textContent || "").replace(/\\s+/g, " ").trim())`;
 /** A button shown on screen (tabs stay mounted, so a hidden one may come first). */
-const vbutton = (label: string) => `[...document.querySelectorAll("button")].find((b) => (${TEXT}(b) === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)}) && b.getClientRects().length > 0)`;
+const vbutton = (label: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => (${TEXT}(b) === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)}) && b.getClientRects().length > 0)`;
 /** A field shown on screen by its label. */
 const vfield = (label: string) => `(() => { const l = [...document.querySelectorAll("label")].find((x) => ${TEXT}(x) === ${JSON.stringify(label)} && x.getClientRects().length > 0); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
 /** A radio of the open dialog by its label's text. */
@@ -257,6 +257,54 @@ export default {
           await confirmDestroy({ run, until }, "the stream deletion");
           await until(`__mc.has(${JSON.stringify(`Deleted stream ${name}`)})`, "the deleted stream");
         }),
+        // TSK-194 batch 2 (Open question 68 (l)): a link to a place with the browser's own input,
+        // not script events, so the browser's default actions run: the middle button and Ctrl or
+        // Cmd + click open an app tab behind and never a browser tab (the default is prevented),
+        // the right button opens the place menu at the pointer, and plain text keeps the browser's.
+        browser("the ORDERS link with real clicks: app tabs behind, never a browser tab; its menu; the browser's menu elsewhere", async ({ page, origin, until, run, shot }) => {
+          await page.navigate(`${origin}/`);
+          await labTree({ until, run, shot });
+          await run(`__mc.dblclick(__mc.item("Streams"))`);
+          await until(vbutton("ORDERS"), "the streams list");
+          const link = `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) a[data-place]")].find((a) => a.textContent.trim() === "ORDERS" && a.getClientRects().length > 0)`;
+          if (!(await run<boolean>(`Boolean(${link}?.getAttribute("href")?.includes("/nats/lab/streams/ORDERS"))`))) throw new Error("ORDERS is not a link with the stream's URL");
+          const tabs = `document.querySelectorAll("[role=tablist][aria-label=Tabs] [data-slot=tabs-item]").length`;
+          const selectedTitle = `document.querySelector("[role=tablist][aria-label=Tabs] [role=tab][aria-selected=true]")?.textContent ?? ""`;
+          // Recorded on window after React's own listener: whether the default action was prevented.
+          await run(`(() => { window.__mcSeen = []; for (const t of ["click", "auxclick", "contextmenu"]) window.addEventListener(t, (e) => window.__mcSeen.push(t + ":" + e.defaultPrevented)); return true; })()`);
+          const mac = await run<boolean>(`navigator.platform.includes("Mac")`);
+          const at = async (selector: string) => run<[number, number]>(`(() => { const r = ${selector}.getBoundingClientRect(); return [r.x + Math.min(r.width / 2, 20), r.y + r.height / 2]; })()`);
+          const mouse = async (selector: string, button: "left" | "middle" | "right", modifiers = 0) => {
+            const [x, y] = await at(selector);
+            const buttons = { left: 1, middle: 4, right: 2 }[button];
+            await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, modifiers });
+            await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button, buttons, clickCount: 1, modifiers });
+            await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button, buttons: 0, clickCount: 1, modifiers });
+          };
+          const seen = () => run<string[]>(`window.__mcSeen.splice(0)`);
+          const count = await run<number>(tabs);
+          const focused = await run<string>(selectedTitle);
+          await mouse(link, "middle");
+          await until(`${tabs} === ${String(count + 1)}`, "ORDERS in an app tab behind, from the middle button");
+          if (!(await seen()).includes("auxclick:true")) throw new Error("the middle button's default action (a browser tab) was not prevented");
+          await mouse(link, "left", mac ? 4 : 2);
+          await until(`${tabs} === ${String(count + 2)}`, "ORDERS in another app tab behind, from Ctrl or Cmd + click");
+          if (!(await seen()).includes("click:true")) throw new Error("Ctrl or Cmd + click's default action (a browser tab) was not prevented");
+          if ((await run<string>(selectedTitle)) !== focused) throw new Error("a tab opened behind took the focus");
+          await mouse(link, "right");
+          await until(`[...document.querySelectorAll("[role=menu] [role=menuitem]")].some((m) => m.textContent.includes("Open in new tab"))`, "the place menu at the pointer");
+          if (!(await seen()).includes("contextmenu:true")) throw new Error("the browser's menu was not replaced on the link");
+          // The right button's release did not pick the first item: the menu is still open, no step taken.
+          if ((await run<number>(tabs)) !== count + 2 || !(await run<boolean>(`Boolean(document.querySelector("[role=menu]"))`))) throw new Error("the right button's release picked a menu item");
+          await shot("the ORDERS link's place menu");
+          await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+          await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+          await until(`!document.querySelector("[role=menu]")`, "Escape closes the place menu");
+          const plain = `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) th")].find((el) => el.getClientRects().length > 0)`;
+          await mouse(plain, "right");
+          await sleep(300);
+          if (!(await seen()).includes("contextmenu:false") || (await run<boolean>(`Boolean(document.querySelector("[role=menu]"))`))) throw new Error("plain text lost the browser's own menu");
+        }),
         browser("browse ORDERS and load a large message in full", async ({ page, origin, until, run, shot }) => {
           await page.navigate(`${origin}/`);
           await labTree({ until, run, shot });
@@ -279,10 +327,10 @@ export default {
           await run(`__mc.click(${vbutton("Browse")})`);
           await until(`/(^|\\D)1 message shown/.test(document.body.innerText) && __mc.has("Ended")`, "the large message");
           await run(press(firstCell));
-          await until(`[...document.querySelectorAll("button")].find((b) => /Load full payload/.test(b.textContent || ""))`, "Load full payload");
+          await until(`[...document.querySelectorAll("button, a[data-place]")].find((b) => /Load full payload/.test(b.textContent || ""))`, "Load full payload");
           await shot("a message over 1 MiB, cut");
-          await run(`__mc.click([...document.querySelectorAll("button")].find((b) => /Load full payload/.test(b.textContent || "")))`);
-          await until(`![...document.querySelectorAll("button")].find((b) => /Load full payload/.test(b.textContent || ""))`, "the full payload");
+          await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => /Load full payload/.test(b.textContent || "")))`);
+          await until(`![...document.querySelectorAll("button, a[data-place]")].find((b) => /Load full payload/.test(b.textContent || ""))`, "the full payload");
           await shot("the full payload");
         }),
         // TSK-101's routes on NATS (DOC-21 §3.7): each place's URL ends with its view word.
@@ -290,7 +338,7 @@ export default {
         browser("ORDERS by its URL: the view in the URL and the crumbs, a consumer in the same tab, Back, the streams beside it, a link that arrives, its filter bar wrapping at narrow widths", async ({ page, origin, until, run, shot }) => {
           const row = `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) [role=toolbar][aria-label=Location]")].find((r) => r.offsetParent !== null)`;
           const crumbs = `[...${row}.querySelectorAll("[data-slot=breadcrumb-item]")].map((el) => el.textContent.trim()).join(" / ")`;
-          const rowButton = (label: string) => `[...${row}.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)})`;
+          const rowButton = (label: string) => `[...${row}.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)})`;
           const view = (label: string) => `[...document.querySelectorAll('[role=tabpanel]:not([hidden]) [role=tab]')].find((t) => (t.textContent || "").startsWith(${JSON.stringify(label)}) && t.getClientRects().length > 0)`;
           const at = (path: string, trail: string) => `location.pathname === ${JSON.stringify(path)} && ${row} && ${crumbs} === ${JSON.stringify(trail)}`;
           const tabs = `document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]").length`;
@@ -508,10 +556,10 @@ export default {
           await run(`__mc.click(${vbutton("feature.walk")})`);
           await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Key views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("History") && t.getClientRects().length > 0))`);
           await until(`[...document.querySelectorAll("[data-slot=diff]")].some((d) => d.getClientRects().length > 0)`, "the comparison");
-          await run(`__mc.click([...document.querySelectorAll("button")].find((b) => /^Put revision \\d+ back…$/.test((b.textContent || "").trim()) && b.getClientRects().length > 0))`);
+          await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => /^Put revision \\d+ back…$/.test((b.textContent || "").trim()) && b.getClientRects().length > 0))`);
           await until(`document.querySelector("[role=alertdialog]")`, "the confirmation");
           await shot("put a revision back with the latest expected");
-          await run(`__mc.click([...document.querySelectorAll("button")].find((b) => /^Put revision \\d+ back$/.test((b.textContent || "").trim()) && b.getClientRects().length > 0))`);
+          await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => /^Put revision \\d+ back$/.test((b.textContent || "").trim()) && b.getClientRects().length > 0))`);
           await until(`__mc.has("back as revision")`, "the revision put back");
           await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Bucket views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Watch") && t.getClientRects().length > 0))`);
           const historySwitch = `[...document.querySelectorAll('[aria-label="Watch"] [role=switch]')].find((s) => s.getClientRects().length > 0)`;
@@ -657,7 +705,7 @@ export default {
           await until(vbutton("Add mapping") + ` && __mc.has("kept in the profile")`, "the Schemas tab");
           await shot("the Schemas tab");
           // A Protobuf schema from two .proto files, their paths as the imports name them.
-          await run(`__mc.click([...document.querySelectorAll("button")].find((b) => (b.textContent || "").includes("Add schema") && b.getClientRects().length > 0))`);
+          await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => (b.textContent || "").includes("Add schema") && b.getClientRects().length > 0))`);
           await until(option("Protobuf (.proto files)"), "the Add schema menu");
           await run(`__mc.click(${option("Protobuf (.proto files)")})`);
           await until(vfield("Name*"), "the schema sheet");
@@ -706,7 +754,7 @@ export default {
           await until(`__mc.has(${JSON.stringify(`local:`)})`, "the detail with its schema");
           await shot("ORDERS' Protobuf messages decoded by the mapping");
           // Decode as…: the JSON orders read as this Protobuf schema fail; keep JSON for one subject.
-          await run(`__mc.click([...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").startsWith("Value codec:") && b.getClientRects().length > 0))`);
+          await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => (b.getAttribute("aria-label") || "").startsWith("Value codec:") && b.getClientRects().length > 0))`);
           await until(option("Protobuf"), "the codec menu");
           await run(`__mc.click(${option("Protobuf")})`);
           await until(option(name), "the schemas of Protobuf");

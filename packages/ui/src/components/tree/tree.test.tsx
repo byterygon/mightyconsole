@@ -88,7 +88,9 @@ describe("Tree", () => {
     expect(onSelectedChange).toHaveBeenLastCalledWith("orders", expect.objectContaining({ id: "orders" }), { reason: "space" });
     expect(items()[1]!.getAttribute("aria-selected")).toBe("true");
     await key("Enter");
-    expect(onAction).toHaveBeenLastCalledWith(expect.objectContaining({ id: "orders" }));
+    expect(onAction).toHaveBeenLastCalledWith(expect.objectContaining({ id: "orders" }), { modifiers: { ctrlKey: false, metaKey: false, shiftKey: false, altKey: false } });
+    await key("Enter", document.activeElement, { ctrlKey: true });
+    expect(onAction.mock.lastCall?.[1]).toMatchObject({ modifiers: { ctrlKey: true } });
     await click(items()[2]!);
     expect(items()[2]!.getAttribute("aria-selected")).toBe("true");
     await click(items()[1]!.querySelector('[data-slot="tree-chevron"]')!);
@@ -106,13 +108,28 @@ describe("Tree", () => {
     await key(" ");
     expect(reason()).toEqual({ reason: "space" });
     await key("Enter");
-    expect(reason()).toEqual({ reason: "enter" });
+    expect(reason()).toEqual({ reason: "enter", modifiers: { ctrlKey: false, metaKey: false, shiftKey: false, altKey: false } });
     await click(items()[2]!);
     expect(reason()).toMatchObject({ reason: "click", modifiers: { ctrlKey: false, metaKey: false } });
     await act(async () => void items()[3]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })));
     expect(reason()).toMatchObject({ reason: "click", modifiers: { ctrlKey: true } });
     await act(async () => void items()[1]!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })));
     expect(reason()).toEqual({ reason: "contextmenu" });
+  });
+
+  test("a node's action button sits at the row's end; its click neither selects the row nor runs onAction", async () => {
+    const onAction = vi.fn();
+    const onSelectedChange = vi.fn();
+    const onButton = vi.fn();
+    const withAction = [{ id: "orders", label: "orders", meta: "table", action: <button type="button" tabIndex={-1} aria-label="Open orders in new tab" onClick={onButton} /> }];
+    render(<Tree nodes={withAction} onAction={onAction} onSelectedChange={onSelectedChange} aria-label="Schema" />);
+    const button = document.querySelector<HTMLButtonElement>('[aria-label="Open orders in new tab"]')!;
+    expect(button.closest('[data-slot="tree-action"]')).not.toBeNull();
+    await click(button);
+    await act(async () => void button.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true })));
+    expect(onButton).toHaveBeenCalledTimes(1);
+    expect(onSelectedChange).not.toHaveBeenCalled();
+    expect(onAction).not.toHaveBeenCalled();
   });
 
   test("scrollTo makes a node the active row without moving focus, once per seq, and waits for a node that is not shown yet", async () => {

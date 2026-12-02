@@ -247,6 +247,50 @@ export default {
       ],
     },
     {
+      id: "open-in-new-tab",
+      text: "TSK-194 batch 2 (DOC-21 §3.2.1, Open question 68 (e), (f), (l), (m)): a place opens the same way from the tree, a link in a page, a breadcrumb, the palette: a click is a step here, Ctrl or Cmd + click, the middle button, Ctrl or Cmd + Enter and the row's Open in new tab button a new tab behind (with Shift in front), never merged; a link to a place is a real <a href> with a menu (Open, Open in new tab, Copy link) while the rest of the page keeps the browser's menu; a tree node's menu starts with the same items; a new browser tab waits for the tab sets per window (batch 4).",
+      checks: [
+        vitest("test/open-intent.test.ts"),
+        vitest("test/place-link.test.tsx"),
+        vitest("test/browser-tabs.test.tsx", "opening a place the same way everywhere"),
+        command("Tree (keys held, a node's row action) and CommandPalette (keys held, footer) in packages/ui", ["pnpm", "--filter", "@byterygon/ui", "exec", "vitest", "run", "src/components/tree", "src/components/command-palette"]),
+        browser("a node's Open in new tab button and Ctrl+Enter in the palette open a tab behind", async ({ page, origin, until, run, shot }) => {
+          const selected = (title: string) => `[...document.querySelectorAll("[role=tab][aria-selected=true]")].some((t) => t.textContent.includes(${JSON.stringify(title)}))`;
+          const items = `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [data-slot=tabs-item]")]`;
+          await page.navigate(`${origin}/`);
+          await until(`__mc.button("Echo")`, "the tool navigation");
+          await run(`__mc.click(__mc.button("Echo"))`);
+          await until(`__mc.has("No Echo connections yet") || __mc.item("acceptance")`, "the connection list");
+          if (!(await run<boolean>(`Boolean(__mc.item("acceptance"))`))) {
+            await run(`__mc.click(__mc.button("Add connection"))`);
+            await until(`__mc.field("Name")`, "the profile sheet");
+            await run(`__mc.type(__mc.field("Name"), "acceptance")`);
+            await run(`__mc.click(__mc.button("Save"))`);
+            await until(`__mc.item("acceptance")`, "the saved profile");
+          }
+          if (!(await run<boolean>(`Boolean(__mc.item("Ping"))`))) await run(`__mc.dblclick(__mc.item("acceptance"))`);
+          await until(`__mc.item("Ping")`, "the Echo tree");
+          await run(`__mc.click(__mc.item("Composer"))`);
+          await until(selected("Composer"), "Composer");
+          const count = await run<number>(`${items}.length`);
+          // The row's button: for the pointer (tabIndex -1), a tab behind; the node stays unselected.
+          const button = `__mc.item("Ping").querySelector('[aria-label="Open Ping in new tab"]')`;
+          if ((await run<string | null>(`${button}?.getAttribute("tabindex") ?? null`)) !== "-1") throw new Error("Ping's Open in new tab button is missing or reachable by Tab");
+          await run(`__mc.click(${button})`);
+          await until(`${items}.length === ${String(count + 1)} && ${selected("Composer")}`, "Ping in a new tab behind Composer");
+          await shot("Ping opened behind by the tree node's button");
+          // The palette: Ctrl+Enter on an entry, a tab behind; the footer shows the keys.
+          await run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: navigator.platform.indexOf("Mac") < 0, metaKey: navigator.platform.indexOf("Mac") >= 0, bubbles: true, cancelable: true }))`);
+          await until(`document.querySelector("[data-slot=command-palette-input]") && document.querySelector("[data-slot=command-palette-footer]")?.textContent.includes("Open in new tab")`, "the palette and its footer");
+          await run(`__mc.type(document.querySelector("[data-slot=command-palette-input]"), "Ping acceptance")`);
+          await until(`document.querySelector('[role="option"][data-highlighted]')?.textContent.trim().startsWith("Ping")`, "Ping highlighted");
+          await run(`document.querySelector("[data-slot=command-palette-input]").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", ctrlKey: true, bubbles: true, cancelable: true }))`);
+          await until(`!document.querySelector("[data-slot=command-palette-input]") && ${items}.length === ${String(count + 2)} && ${selected("Composer")}`, "Ping in another tab behind, never merged");
+          await shot("two Ping tabs behind Composer");
+        }),
+      ],
+    },
+    {
       id: "server-lost",
       text: "Losing the server shows the overlay, and after it returns the UI reconnects and calls connect again for connected profiles.",
       checks: [vitest("test/shell.test.tsx", "losing the server shows the overlay"), vitest("test/units.test.ts", "supervisor")],

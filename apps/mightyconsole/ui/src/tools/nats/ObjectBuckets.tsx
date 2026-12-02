@@ -27,6 +27,7 @@ import type { DescribedError, TabProps, LinkEvent } from "../types";
 import { formatAgo, formatDuration, formatSize } from "./format";
 import { parseCount, parseSize } from "./stream-form";
 import { reloadStreams } from "./tree-data";
+import { PlaceRowButton } from "@/app/place-link";
 
 export interface ObjectStoreDraft {
   bucket: string;
@@ -203,7 +204,8 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
   }, [load]);
   useTabActions({ refresh: () => void load(), primary: () => setCreating(true) });
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
-  const open = (bucket: string, event?: LinkEvent) => go({ kind: "nats.object", params: { bucket }, title: bucket }, event);
+  const bucketPlace = (bucket: string) => ({ kind: "nats.object", params: { bucket }, title: bucket });
+  const open = (bucket: string, event?: LinkEvent) => go(bucketPlace(bucket), event);
   return (
     <Page>
       <PageHeader
@@ -245,9 +247,10 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
                 <TableRow key={b.bucket}>
                   <TableCell>
                     <span className="flex items-center gap-inline-sm">
-                      <LinkButton className="font-mono" onOpen={(e) => open(b.bucket, e)}>
+                      <LinkButton className="font-mono" place={bucketPlace(b.bucket)} onOpen={(e) => open(b.bucket, e)}>
                         {b.bucket}
                       </LinkButton>
+                      <PlaceRowButton place={bucketPlace(b.bucket)} />
                       {b.sealed ? (
                         <Badge appearance="tint" variant="warning">
                           sealed

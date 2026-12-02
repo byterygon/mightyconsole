@@ -120,10 +120,11 @@ export interface TabProps {
   updateProfile?: (change: (record: ProfileRecord) => ProfileRecord) => Promise<void>;
 }
 
-/** What a link's click says about where it opens: Ctrl or Cmd held, the middle button. */
+/** What a link's click says about where it opens (openIntent, DOC-21 §3.2.1): Ctrl or Cmd held, Shift, the middle button. */
 export interface LinkEvent {
   ctrlKey?: boolean;
   metaKey?: boolean;
+  shiftKey?: boolean;
   button?: number;
 }
 

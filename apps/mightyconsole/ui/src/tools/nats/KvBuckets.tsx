@@ -28,6 +28,7 @@ import type { DescribedError, TabProps } from "../types";
 import { formatAgo, formatDuration, formatSize } from "./format";
 import { parseCount, parseSize } from "./stream-form";
 import { reloadStreams } from "./tree-data";
+import { PlaceRowButton } from "@/app/place-link";
 
 export interface BucketDraft {
   bucket: string;
@@ -218,7 +219,8 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
   }, [load]);
   useTabActions({ refresh: () => void load(), primary: () => setCreating(true) });
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
-  const open = (bucket: string, event?: LinkEvent) => go({ kind: "nats.kv", params: { bucket }, title: bucket }, event);
+  const bucketPlace = (bucket: string) => ({ kind: "nats.kv", params: { bucket }, title: bucket });
+  const open = (bucket: string, event?: LinkEvent) => go(bucketPlace(bucket), event);
   return (
     <Page>
       <PageHeader
@@ -260,9 +262,12 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
               {buckets.map((b) => (
                 <TableRow key={b.bucket}>
                   <TableCell>
-                    <LinkButton className="font-mono" onOpen={(e) => open(b.bucket, e)}>
-                      {b.bucket}
-                    </LinkButton>
+                    <span className="flex items-center gap-inline-xs">
+                      <LinkButton className="font-mono" place={bucketPlace(b.bucket)} onOpen={(e) => open(b.bucket, e)}>
+                        {b.bucket}
+                      </LinkButton>
+                      <PlaceRowButton place={bucketPlace(b.bucket)} />
+                    </span>
                   </TableCell>
                   <TableCell align="end" className="tabular-nums">
                     {formatCount(b.values)}

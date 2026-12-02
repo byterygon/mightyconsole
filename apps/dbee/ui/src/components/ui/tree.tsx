@@ -46,6 +46,12 @@ export interface TreeNode {
   error?: ReactNode;
   /** Shown but cannot be selected or activated. */
   disabled?: boolean;
+  /**
+   * A button at the row's end, shown while the pointer is on the row or the row is active or
+   * selected (Mightyconsole's Open in new tab). Give it tabIndex -1: the keyboard reaches the
+   * same action from the row. A click on it neither selects the row nor runs onAction.
+   */
+  action?: ReactNode;
 }
 
 /** A visible row: a node, or the loading or error row under an expanded node. */
@@ -75,6 +81,7 @@ const classes = {
   icon: "flex shrink-0 text-fg-muted",
   label: "min-w-0 flex-1 truncate",
   meta: "ms-auto shrink-0 ps-inline-sm text-caption-1 text-fg-muted",
+  action: "flex shrink-0 ps-inline-xs opacity-0 in-[[data-slot=tree-item]:hover]:opacity-100 in-[[data-slot=tree]:focus-visible_[data-active]]:opacity-100 focus-within:opacity-100",
   status: "text-fg-muted",
   error: "min-w-0 truncate text-danger-fg",
   retry: "shrink-0 rounded-md px-inline-xs text-body-1 text-fg-link underline underline-offset-4 hover:text-fg",
@@ -133,7 +140,7 @@ export interface TreeItemProps {
   /** The row the keyboard is on. */
   active: boolean;
   onClick?: (event: MouseEvent<HTMLDivElement>) => void;
-  onDoubleClick?: () => void;
+  onDoubleClick?: (event: MouseEvent<HTMLDivElement>) => void;
   /** A right click (or the context-menu key) on the row; it selects the row first. */
   onContextMenu?: () => void;
   /** Row height, from the tree's `size`. */
@@ -177,7 +184,16 @@ export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, se
         </span>
       ) : null}
       <span className={classes.label}>{node.label}</span>
-      {node.meta ? <span className={classes.meta}>{node.meta}</span> : null}
+      {node.meta ? (
+        <span data-slot="tree-meta" className={classes.meta}>
+          {node.meta}
+        </span>
+      ) : null}
+      {node.action ? (
+        <span data-slot="tree-action" className={cn(classes.action, node.meta ? null : "ms-auto")}>
+          {node.action}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -189,12 +205,27 @@ function renderedIndices(first: number, last: number, active: number, count: num
   return indices;
 }
 
+/** The keys held during a click, a double-click or Enter. */
+export interface TreeModifiers {
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}
+
 /** How a node came to be selected. */
 export interface TreeSelectDetails {
   reason: "click" | "space" | "enter" | "contextmenu";
-  /** Ctrl or Cmd held during a click. */
-  modifiers?: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean };
+  /** The keys held during a click or Enter (Ctrl or Cmd + Enter opens a new tab in Mightyconsole). */
+  modifiers?: TreeModifiers;
 }
+
+/** How a node was activated: the keys held during Enter or the double-click. */
+export interface TreeActionDetails {
+  modifiers: TreeModifiers;
+}
+
+const modifiersOf = (event: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): TreeModifiers => ({ ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey });
 
 export interface TreeProps {
   /** The top-level nodes. */
@@ -209,12 +240,12 @@ export interface TreeProps {
   defaultSelected?: string | null;
   /**
    * A node was selected: `details.reason` says how (a click, Space, Enter or the context menu) and,
-   * for a click, `details.modifiers` the keys held, so an app can open a click as a preview and
-   * Ctrl or Cmd + click for good (Mightyconsole's preview tabs).
+   * for a click or Enter, `details.modifiers` the keys held, so an app can open a plain click in
+   * place and Ctrl or Cmd + click in a new tab (Mightyconsole).
    */
   onSelectedChange?: (id: string, node: TreeNode, details: TreeSelectDetails) => void;
-  /** Enter or a double-click on a node (open a table). */
-  onAction?: (node: TreeNode) => void;
+  /** Enter or a double-click on a node (open a table), with the keys held. */
+  onAction?: (node: TreeNode, details: TreeActionDetails) => void;
   /** Retry loading a node's children after an error (Enter on the error row, or its Retry button). */
   onRetry?: (node: TreeNode) => void;
   /** Shows only nodes whose label contains this text, with their ancestors expanded. */
@@ -396,8 +427,8 @@ export function Tree({
         handled();
         if (active.kind === "error") onRetry?.(node);
         else if (active.kind === "node" && !node.disabled) {
-          select(node, { reason: "enter" });
-          onAction?.(node);
+          select(node, { reason: "enter", modifiers: modifiersOf(event) });
+          onAction?.(node, { modifiers: modifiersOf(event) });
         }
         return;
       case " ":
@@ -424,11 +455,12 @@ export function Tree({
     setActiveKey(row.key);
     if (row.kind !== "node") return;
     const target = event.target as Element;
+    if (target.closest('[data-slot="tree-action"]')) return;
     if (target.closest('[data-slot="tree-chevron"]') && expandable(row.node)) {
       setExpanded(row.node, !expandedSet.has(row.node.id));
       return;
     }
-    select(row.node, { reason: "click", modifiers: { ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey } });
+    select(row.node, { reason: "click", modifiers: modifiersOf(event) });
   };
 
   if (rows.length === 0) {
@@ -501,7 +533,10 @@ export function Tree({
               selected={node.id === selected}
               active={row.key === active?.key}
               onClick={(event) => onRowClick(row, event)}
-              onDoubleClick={() => !node.disabled && onAction?.(node)}
+              onDoubleClick={(event) => {
+                if (node.disabled || (event.target as Element).closest('[data-slot="tree-action"]')) return;
+                onAction?.(node, { modifiers: modifiersOf(event) });
+              }}
               // A context menu (ContextMenu around the tree) acts on the row it was opened on:
               // select it first, as a click would. The event is not stopped, so the menu opens.
               onContextMenu={() => {

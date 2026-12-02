@@ -15,7 +15,7 @@
       "name": "groups",
       "type": "{ label: string; items: Command[] }[]",
       "required": true,
-      "description": "The commands in groups; a Command is { id, label, shortcut?, keywords?, icon?, disabled?, onSelect }."
+      "description": "The commands in groups; a Command is { id, label, shortcut?, keywords?, icon?, disabled?, onSelect }; onSelect gets the keys held during the click or Enter ({ ctrlKey, metaKey, shiftKey, altKey }), so Ctrl or Cmd + Enter can run a command differently (open in a new tab)."
     },
     {
       "name": "open",
@@ -49,6 +49,11 @@
       "type": "string",
       "default": "Command palette",
       "description": "The dialog's and the search field's accessible name (the title is visually hidden)."
+    },
+    {
+      "name": "footer",
+      "type": "ReactNode",
+      "description": "A line under the list: the keys that run a command differently (Ctrl+Enter opens a new tab)."
     },
     {
       "name": "className",
