@@ -314,8 +314,8 @@ export default {
             await run(`${itemOf(value)}.querySelector("[role=tab]").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))`);
             await until(menuItem("Duplicate"), "the tab's menu");
           };
-          // An element of the screen itself (the navigation row has no field): a Reload replaces it.
-          const screenField = `document.querySelector("[role=tabpanel]:not([hidden]) textarea, [role=tabpanel]:not([hidden]) input")`;
+          // The Composer's template name: the screen's own state, not its draft (a Reload asks nothing), and empty once it mounts again.
+          const templateField = `document.querySelector('[role=tabpanel]:not([hidden]) input[aria-label="Template name"]')`;
           await page.navigate(`${origin}/`);
           await until(`__mc.button("Echo")`, "the tool navigation");
           await run(`__mc.click(__mc.button("Echo"))`);
@@ -352,11 +352,18 @@ export default {
           await menuOn(copy);
           await run(`__mc.click(${menuItem("Unpin")})`);
           await until(`!${itemOf(copy)}.querySelector("[data-pinned]")`, "the copy unpinned");
-          // Reload the copy: its screen mounted again at its place.
-          await run(`(window.__mcBeforeReload = ${screenField}, true)`);
+          // Reload the copy: its screen mounted again at its place, so what was typed in it is gone.
+          await until(templateField, "the Composer's template name");
+          await run(`(window.__mcBeforeReload = ${templateField}, __mc.type(window.__mcBeforeReload, "before reload"), true)`);
           await menuOn(copy);
           await run(`__mc.click(${menuItem("Reload")})`);
-          await until(`${selectedValue} === ${JSON.stringify(copy)} && location.pathname.endsWith("/compose") && window.__mcBeforeReload && !window.__mcBeforeReload.isConnected`, "the copy's Composer mounted again at its place");
+          try {
+            await until(`${selectedValue} === ${JSON.stringify(copy)} && location.pathname.endsWith("/compose") && ${templateField}?.value === "" && !window.__mcBeforeReload.isConnected`, "the copy's Composer mounted again at its place");
+          } catch (error) {
+            // What the page holds, so a failure says why (the lab is the only place this runs).
+            const state = await run<string>(`JSON.stringify({ selected: ${selectedValue}, copy: ${JSON.stringify(copy)}, value: ${templateField}?.value ?? null, oldConnected: window.__mcBeforeReload?.isConnected ?? null, dialog: document.querySelector("[role=alertdialog]")?.textContent ?? null, menu: document.querySelector("[role=menu]")?.textContent ?? null })`).catch(() => "unknown");
+            throw new Error(`${error instanceof Error ? error.message : String(error)}; state: ${state}`);
+          }
           // The + button: the New tab page at the end; a pick is a step, Back returns.
           await run(`__mc.click(document.querySelector('[aria-label="New tab"]:not([role=tab])'))`);
           await until(`document.querySelector("[role=tabpanel]:not([hidden]) [data-testid=new-tab]")`, "the New tab page");
