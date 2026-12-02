@@ -7,6 +7,7 @@
 import { isRpcError } from "@byterygon/ambidex";
 import { type FormEvent, useEffect, useState } from "react";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Code } from "@/components/ui/code";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -47,7 +48,8 @@ export function gateDecision(me: Me): GateStep {
   if (me.mustChangePassword) return "changePassword";
   if (me.mustEnrolTotp) return "enrolTotp";
   // `app.me` always works; with no role every other call is refused, so the app has nothing to show.
-  if (me.roles.length === 0 && me.permissions.length === 0) return "noRole";
+  // A workspace assignment, or being a workspace admin, is enough to open the app (DOC-27 OQ 16).
+  if (me.roles.length === 0 && me.permissions.length === 0 && me.workspaces.length === 0) return "noRole";
   return "ready";
 }
 
@@ -219,7 +221,7 @@ function EnrolTotp({ api, done }: { api: GateApi; done(): void }) {
   );
 }
 
-/** Signed in, but no role grants anything (`auth.default_role = ""` and no group maps): who to ask. */
+/** Signed in, but no role grants anything (`auth.default_role = ""`, no group maps, no workspace): who to ask, and their groups (DOC-27 §3.7). */
 function NoRole({ api, me, done, signOut }: { api: GateApi; me: Me; done(): void; signOut(): void }) {
   const { t } = useTranslation("signIn");
   const [copied, setCopied] = useState(false);
@@ -265,6 +267,19 @@ function NoRole({ api, me, done, signOut }: { api: GateApi; me: Me; done(): void
           </Button>
         </AlertActions>
       </Alert>
+      {me.groups.length > 0 ? (
+        <section className="flex flex-col gap-stack-sm" aria-label={t(($) => $.gate.noRole.groups)}>
+          <h2 className="text-body-1-strong">{t(($) => $.gate.noRole.groups)}</h2>
+          <ul className="flex flex-wrap gap-inline-sm">
+            {me.groups.map((g) => (
+              <li key={g.group} className="flex items-center gap-inline-xs rounded-sm bg-neutral-subtle px-inset-xs text-caption-1 text-neutral-subtle-fg">
+                <span className="text-caption-1-strong">{g.group.replace(/^(idp|local):/, "")}</span>
+                <Badge variant={g.group.startsWith("idp:") ? "info" : "neutral"}>{g.group.startsWith("idp:") ? t(($) => $.gate.noRole.idp) : t(($) => $.gate.noRole.local)}</Badge>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <Button appearance="secondary" size="large" onClick={signOut}>
         <Icon icon={SignOut} />
         {t(($) => $.gate.noRole.signOut)}

@@ -61,6 +61,11 @@ describe("gateDecision", () => {
     expect(gateDecision({ ...ME, roles: [], permissions: [] })).toBe("noRole");
     expect(gateDecision({ ...ME, roles: [], permissions: [{ perm: "nats.read", everywhere: true, scope: [] }] })).toBe("ready");
   });
+  it("lets in someone whose only access is a workspace: an assignment or being its admin (DOC-27 OQ 16)", () => {
+    expect(gateDecision({ ...ME, roles: [], permissions: [], workspaces: [{ id: "w1", name: "payments", admin: false }] })).toBe("ready");
+    expect(gateDecision({ ...ME, roles: [], permissions: [], workspaces: [{ id: "w1", name: "payments", admin: true }] })).toBe("ready");
+    expect(gateDecision({ ...ME, roles: [], permissions: [], groups: [{ group: "idp:finance", admin: false }] })).toBe("noRole");
+  });
 });
 
 describe("the gate's pages", () => {
@@ -125,6 +130,22 @@ describe("the gate's pages", () => {
     expect(done).toBe(1);
     await click(byRole("button", "Sign out"));
     expect(out).toBe(1);
+  });
+
+  it("the no-role page lists the person's groups, and the copied request names them", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void copied.push(t) } });
+    const noRole: Me = { ...ME, roles: [], permissions: [], groups: [{ group: "idp:finance", admin: false }, { group: "local:payments-dev", admin: false }] };
+    render(<Gate api={api({}, [])} me={noRole} done={() => {}} signOut={() => {}} />);
+    const groups = document.querySelector('[aria-label="Your groups"]')!;
+    expect(groups.textContent).toContain("finance");
+    expect(groups.textContent).toContain("IdP group");
+    expect(groups.textContent).toContain("payments-dev");
+    expect(groups.textContent).toContain("Local group");
+    await click(byRole("button", /Copy access request/));
+    await settle();
+    expect(copied[0]).toContain("Groups: idp:finance, local:payments-dev");
+    expect(await axeViolations()).toEqual([]);
   });
 
   it.each(["light", "dark"] as const)("each page is clean in %s", async (theme) => {

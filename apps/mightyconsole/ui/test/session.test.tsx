@@ -137,6 +137,19 @@ describe("the account menu and the status bar", () => {
     expect(byRole("menuitem", "Sign out")).not.toBeNull();
   });
 
+  test("Your workspaces: each one the person takes part in, marked Workspace admin or Assigned (DOC-27 §3.7)", async () => {
+    const fake = createFakeServices();
+    fake.server.me = { ...fake.server.me, workspaces: [{ id: "w1", name: "payments", admin: true }, { id: "w2", name: "support", admin: false }] };
+    await mount(fake);
+    await click(accountButton());
+    await waitFor(() => document.querySelector('[data-testid="account-workspaces"]') !== null, "the workspaces");
+    const group = document.querySelector('[data-testid="account-workspaces"]')!;
+    expect(group.textContent).toContain("Your workspaces");
+    expect(group.querySelector('[data-workspace="w1"]')?.textContent).toBe("paymentsWorkspace admin");
+    expect(group.querySelector('[data-workspace="w2"]')?.textContent).toBe("supportAssigned");
+    expect(await axeViolations()).toEqual([]);
+  });
+
   test("a server without app.me shows no account button and the app still works", async () => {
     const fake = createFakeServices();
     (fake.services.client.app as unknown as { me: undefined }).me = undefined;

@@ -1,14 +1,15 @@
 // Users and roles (DOC-25 §3.3, TSK-135 §5, TSK-140 batch 3a): the matrix drawn from the
 // catalogue, the people with their roles and where each comes from, adding and removing a direct
 // role, ending a session, turning an account off, the roles screen (built-in read-only, a role
-// made here editable, Copy as a new role) and the group mappings (pinned read-only, replaced
-// with the etag).
+// made here editable, Copy as a new role), the groups (members, mappings pinned read-only and
+// replaced with the etag, access in workspaces, delete with its mappings), the workspaces (TSK-168:
+// create, rename, admins, delete refused while they hold anything) and a person's groups and workspaces.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { COLUMNS, badgeRole, copyId, directOf, fromText, hasNoRole, idFromName, matrixOf, scopeOf, seenText, toggled, validRoleId, whereText, withoutDirect } from "@/app/admin/admin";
 import { AdminDialog } from "@/app/admin/AdminDialog";
 import { Toast } from "@/components/ui/toast";
 import { createFakeServices, everyPermission } from "./support/fake-services";
-import { axeViolations, byRole, byText, cleanup, click, dialogWith, render, settle, type as typeText, waitFor } from "./support/render";
+import { axeViolations, byRole, byText, cleanup, click, dialogWith, key, render, settle, type as typeText, useLanguage, waitFor } from "./support/render";
 
 afterEach(cleanup);
 beforeEach(() => vi.useRealTimers());
@@ -229,29 +230,273 @@ describe("Roles", () => {
   });
 });
 
-describe("Group mapping", () => {
-  test("pinned mappings are read-only; the others are added, changed and removed with the etag", async () => {
+const row = (attr: string, value: string) => document.querySelector<HTMLElement>(`[${attr}="${value}"]`);
+const inDialog = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+/** Picks `option` in the MultiSelect inside `root`: open its list, press the option. */
+async function pick(root: HTMLElement, option: string) {
+  await click(root.querySelector('[data-slot="multi-select-trigger"]'));
+  await waitFor(() => byRole("option", option) !== null, `the option ${option}`);
+  await click(byRole("option", option));
+  await key("Escape", {}, root.querySelector('[data-slot="multi-select-input"]'));
+}
+
+async function openTab(fake: Fake, name: string, ready: string) {
+  await open(fake);
+  await click(tab(name));
+  await waitFor(() => document.querySelector(ready) !== null, name);
+  await settle(2);
+}
+
+describe("Groups", () => {
+  test("local and IdP groups with members, roles (pinned locked) and access in workspaces; delete is off while an assignment names the group", async () => {
     const fake = createFakeServices();
-    await open(fake);
-    await click(tab("Group mapping"));
-    await waitFor(() => document.querySelector('[data-testid="admin-groups"] [data-mapping]') !== null, "the mappings");
-    const pinned = document.querySelector('[data-pinned]')!;
-    expect(pinned.textContent).toContain("platform-admins");
-    expect(pinned.textContent).toContain("Configuration (pinned)");
-    expect(pinned.querySelector("button")).toBeNull();
-    await click(byRole("button", "Add mapping"));
-    await waitFor(() => document.querySelector('[data-testid="mapping-dialog"]') !== null, "the dialog");
-    const dialog = document.querySelector<HTMLElement>('[data-testid="mapping-dialog"]')!;
-    await typeText(dialog.querySelector("input")!, "eng-sre");
-    await click(byRole("combobox", "Role", dialog));
+    await openTab(fake, "Groups", '[data-group="local:release"]');
+    const pay = row("data-group", "local:payments-dev")!;
+    expect(pay.textContent).toContain("Payments developers.");
+    expect(pay.textContent).toContain("Local");
+    expect(pay.textContent).toContain("1 person");
+    expect(pay.textContent).toContain("payments: viewer on the whole workspace");
+    const del = byRole("button", "Delete payments-dev") as HTMLButtonElement;
+    expect(del.disabled).toBe(true);
+    expect(del.title).toBe("Named by an assignment in payments: remove it first.");
+    expect((byRole("button", "Delete release") as HTMLButtonElement).disabled).toBe(false);
+    const oncall = row("data-group", "idp:platform-oncall")!;
+    expect(oncall.textContent).toContain("1 at sign-in");
+    expect(oncall.textContent).toContain("operator");
+    expect(byRole("button", "Delete platform-oncall")).toBeNull();
+    const admins = row("data-group", "idp:platform-admins")!;
+    expect(admins.querySelector("[data-pinned]")?.textContent).toContain("admin");
+    expect(document.querySelector('[data-testid="admin-groups"]')?.textContent).toContain("Set in the configuration: changes only there.");
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  test("a new local group with a description and members", async () => {
+    const fake = createFakeServices();
+    await openTab(fake, "Groups", '[data-group="local:release"]');
+    await click(byRole("button", "New group"));
+    await waitFor(() => inDialog("group-dialog") !== null, "the dialog");
+    const dialog = inDialog("group-dialog")!;
+    const [name, description] = [...dialog.querySelectorAll<HTMLInputElement>('input[data-slot="input"]')];
+    await typeText(name!, "sre");
+    await typeText(description!, "On call");
+    await pick(dialog, "Bao Tran");
+    expect(await axeViolations(dialog)).toEqual([]);
+    await click(byRole("button", "Create group", dialog));
+    await waitFor(() => calls(fake, "admin.groups.create").length === 1, "the create");
+    expect(calls(fake, "admin.groups.create")[0]!.input).toEqual({ name: "sre", description: "On call", members: ["human:oidc:bao"] });
+    await waitFor(() => row("data-group", "local:sre") !== null, "the new row");
+  });
+
+  test("editing renames, describes and changes the members; a refusal from the server shows in place", async () => {
+    const fake = createFakeServices();
+    await openTab(fake, "Groups", '[data-group="local:release"]');
+    await click(byRole("button", "Edit payments-dev"));
+    await waitFor(() => inDialog("group-dialog") !== null, "the dialog");
+    let dialog = inDialog("group-dialog")!;
+    expect(dialog.textContent).toContain("Used in workspaces");
+    expect(dialog.textContent).toContain("payments: viewer on the whole workspace. Adding someone here gives them that too.");
+    await typeText(dialog.querySelector<HTMLInputElement>("input")!, "pay-dev");
+    await click(byRole("button", "Remove Lan Pham", dialog));
+    await click(byRole("button", "Save", dialog));
+    await waitFor(() => calls(fake, "admin.groups.removeMembers").length === 1, "the members");
+    expect(calls(fake, "admin.groups.update")[0]!.input).toEqual({ group: "local:payments-dev", newName: "pay-dev" });
+    expect(calls(fake, "admin.groups.removeMembers")[0]!.input).toEqual({ name: "pay-dev", members: ["human:oidc:lan"] });
+    await waitFor(() => inDialog("group-dialog") === null && row("data-group", "local:pay-dev") !== null, "the renamed row");
+    await click(byRole("button", "Edit release"));
+    await waitFor(() => inDialog("group-dialog") !== null, "the dialog again");
+    dialog = inDialog("group-dialog")!;
+    await typeText(dialog.querySelector<HTMLInputElement>("input")!, "pay-dev");
+    await click(byRole("button", "Save", dialog));
+    await waitFor(() => dialog.textContent?.includes("a group with this name exists") === true, "the refusal");
+    expect(inDialog("group-dialog")).not.toBeNull();
+  });
+
+  test("roles: a mapping is added for a group, and removed, with the etag; pinned ones are locked", async () => {
+    const fake = createFakeServices();
+    await openTab(fake, "Groups", '[data-group="local:release"]');
+    await click(byRole("button", "Map a role"));
+    await waitFor(() => inDialog("mapping-dialog") !== null, "the mapping dialog");
+    let mapping = inDialog("mapping-dialog")!;
+    await typeText(mapping.querySelector("input")!, "eng-sre");
+    await click(byRole("combobox", "Role", mapping));
     await click(byRole("option", "viewer"));
-    await click(byRole("button", "Add mapping", dialog));
+    await click(byRole("button", "Add mapping", mapping));
     await waitFor(() => calls(fake, "admin.groups.set").length === 1, "the set");
     expect(calls(fake, "admin.groups.set")[0]!.input).toEqual({ etag: 1, mappings: [{ group: "idp:platform-oncall", role: "operator", scope: ["profile:PNATS"] }, { group: "idp:eng-sre", role: "viewer", scope: null }] });
-    await waitFor(() => byRole("button", "Remove the mapping of eng-sre") !== null, "the new row");
-    await click(byRole("button", "Remove the mapping of platform-oncall"));
+    await waitFor(() => row("data-group", "idp:eng-sre") !== null, "the new row");
+    // In a group's dialog the group is fixed: only the role and where are asked.
+    await click(byRole("button", "Edit platform-oncall"));
+    await waitFor(() => inDialog("group-dialog") !== null, "the group dialog");
+    const dialog = inDialog("group-dialog")!;
+    await click(byRole("button", "Map a role", dialog));
+    await waitFor(() => inDialog("mapping-dialog") !== null, "the mapping dialog again");
+    mapping = inDialog("mapping-dialog")!;
+    expect(mapping.textContent).toContain("Everyone in platform-oncall gets the role");
+    expect(mapping.querySelector('input[data-slot="input"]')).toBeNull();
+    await click(byRole("combobox", "Role", mapping));
+    await click(byRole("option", "admin"));
+    await click(byRole("button", "Add mapping", mapping));
     await waitFor(() => calls(fake, "admin.groups.set").length === 2, "the second set");
-    expect(calls(fake, "admin.groups.set")[1]!.input).toEqual({ etag: 2, mappings: [{ group: "idp:eng-sre", role: "viewer", scope: null }] });
+    expect((calls(fake, "admin.groups.set")[1]!.input as { etag: number; mappings: unknown[] }).mappings.at(-1)).toEqual({ group: "idp:platform-oncall", role: "admin", scope: null });
+    await click(byRole("button", "Remove the mapping to operator", dialog));
+    await waitFor(() => calls(fake, "admin.groups.set").length === 3, "the remove");
+    expect(calls(fake, "admin.groups.set")[2]!.input).toEqual({ etag: 3, mappings: [{ group: "idp:eng-sre", role: "viewer", scope: null }, { group: "idp:platform-oncall", role: "admin", scope: null }] });
+    await key("Escape", {}, dialog);
+    await click(byRole("button", "Edit platform-admins"));
+    await waitFor(() => inDialog("group-dialog")?.querySelector("[data-pinned]") != null, "the pinned mapping");
+    expect(inDialog("group-dialog")!.querySelector("[data-pinned]")!.querySelector("button")).toBeNull();
+  });
+
+  test("delete lists the mappings that go with the group, then asks the server", async () => {
+    const fake = createFakeServices();
+    fake.server.admin.mappings.push({ group: "local:release", role: "viewer", scope: null });
+    await openTab(fake, "Groups", '[data-group="local:release"]');
+    await click(byRole("button", "Delete release"));
+    await waitFor(() => inDialog("delete-group") !== null, "the question");
+    const question = inDialog("delete-group")!;
+    expect(question.querySelector('[aria-label="Mappings removed with the group"]')?.textContent).toContain("viewer");
+    expect(calls(fake, "admin.groups.delete").length).toBe(0);
+    await click(byRole("button", "Delete group", question));
+    await waitFor(() => calls(fake, "admin.groups.delete").length === 1, "the delete");
+    expect(calls(fake, "admin.groups.delete")[0]!.input).toEqual({ name: "release" });
+    await waitFor(() => row("data-group", "local:release") === null, "the row gone");
+  });
+});
+
+describe("Workspaces", () => {
+  test("each workspace with its admins, what it holds and its assignments; axe clean", async () => {
+    const fake = createFakeServices();
+    await openTab(fake, "Workspaces", '[data-workspace="ws_lab"]');
+    const pay = row("data-workspace", "ws_pay")!;
+    expect(pay.textContent).toContain("Payment streams.");
+    expect(pay.textContent).toContain("Bao Tran");
+    expect(pay.textContent).toContain("2 connections · 1 SSH host · 1 route");
+    const lab = row("data-workspace", "ws_lab")!;
+    expect(lab.textContent).toContain("None yet");
+    expect(lab.textContent).toContain("Nothing yet");
     expect(await axeViolations()).toEqual([]);
+  });
+
+  test("a new workspace takes a name, a description and its first admins", async () => {
+    const fake = createFakeServices();
+    await openTab(fake, "Workspaces", '[data-workspace="ws_lab"]');
+    await click(byRole("button", "New workspace"));
+    await waitFor(() => inDialog("workspace-dialog") !== null, "the dialog");
+    const dialog = inDialog("workspace-dialog")!;
+    const [name, description] = [...dialog.querySelectorAll<HTMLInputElement>('input[data-slot="input"]')];
+    await typeText(name!, "ops-lab");
+    await typeText(description!, "The lab's Docker hosts.");
+    await pick(dialog, "Lan Pham");
+    expect(await axeViolations(dialog)).toEqual([]);
+    await click(byRole("button", "Create workspace", dialog));
+    await waitFor(() => calls(fake, "admin.workspaces.create").length === 1, "the create");
+    expect(calls(fake, "admin.workspaces.create")[0]!.input).toEqual({ name: "ops-lab", description: "The lab's Docker hosts.", admins: ["human:oidc:lan"] });
+  });
+
+  test("rename and appoint admins in one call; a name taken is the server's refusal, shown in place", async () => {
+    const fake = createFakeServices();
+    await openTab(fake, "Workspaces", '[data-workspace="ws_lab"]');
+    await click(byRole("button", "Change payments"));
+    await waitFor(() => inDialog("workspace-dialog") !== null, "the dialog");
+    const dialog = inDialog("workspace-dialog")!;
+    const name = dialog.querySelector<HTMLInputElement>("input")!;
+    await typeText(name, "data-lab");
+    await click(byRole("button", "Save", dialog));
+    await waitFor(() => dialog.textContent?.includes("another workspace has this name") === true, "the refusal");
+    await typeText(name, "payments-eu");
+    await click(byRole("button", "Remove Bao Tran", dialog));
+    await pick(dialog, "Lan Pham");
+    await click(byRole("button", "Save", dialog));
+    await waitFor(() => calls(fake, "admin.workspaces.update").length === 2, "the update");
+    expect(calls(fake, "admin.workspaces.update")[1]!.input).toEqual({ id: "ws_pay", name: "payments-eu", admins: ["human:oidc:lan"] });
+  });
+
+  test("delete is off while the workspace holds anything, and says what; an empty one is deleted after asking", async () => {
+    const fake = createFakeServices();
+    await openTab(fake, "Workspaces", '[data-workspace="ws_lab"]');
+    await click(byRole("button", "Delete payments"));
+    await waitFor(() => inDialog("delete-workspace") !== null, "the question");
+    let question = inDialog("delete-workspace")!;
+    expect(question.textContent).toContain("payments still holds 2 connections · 1 SSH host · 1 route.");
+    expect((byRole("button", "Delete workspace", question) as HTMLButtonElement).disabled).toBe(true);
+    await click(byRole("button", "Cancel", question));
+    await waitFor(() => inDialog("delete-workspace") === null, "closed");
+    await click(byRole("button", "Delete data-lab"));
+    await waitFor(() => inDialog("delete-workspace") !== null, "the second question");
+    question = inDialog("delete-workspace")!;
+    await click(byRole("button", "Delete workspace", question));
+    await waitFor(() => calls(fake, "admin.workspaces.delete").length === 1, "the delete");
+    expect(calls(fake, "admin.workspaces.delete")[0]!.input).toEqual({ id: "ws_lab", name: "data-lab" });
+    await waitFor(() => row("data-workspace", "ws_lab") === null, "the row gone");
+  });
+
+  test("the tabs and the Workspaces tab speak Vietnamese", async () => {
+    await useLanguage("vi");
+    const fake = createFakeServices();
+    await open(fake);
+    await click(tab("Không gian làm việc"));
+    await waitFor(() => document.querySelector('[data-workspace="ws_lab"]') !== null, "the list");
+    expect(byRole("button", "Không gian làm việc mới")).not.toBeNull();
+    expect(row("data-workspace", "ws_pay")!.textContent).toContain("2 kết nối · 1 máy SSH · 1 route");
+  });
+});
+
+describe("A person's groups and workspaces", () => {
+  test("local groups are left and joined here, IdP ones are read-only; workspaces say where access comes from", async () => {
+    const fake = createFakeServices();
+    await open(fake);
+    await click(person("human:oidc:lan"));
+    await waitFor(() => document.querySelector('[data-user-workspace="payments"]') !== null, "the workspaces");
+    const groups = document.querySelector('[data-testid="user-groups"]')!;
+    expect(groups.querySelector('[data-user-group="local:payments-dev"]')?.textContent).toContain("Local");
+    expect(groups.querySelector('[data-user-group="idp:eng"]')?.textContent).toContain("From the identity provider");
+    expect(groups.querySelector('[data-user-group="idp:eng"] button')).toBeNull();
+    const pay = document.querySelector('[data-user-workspace="payments"]')!.textContent!;
+    expect(pay).toContain("viewer on the whole workspace · from payments-dev");
+    expect(pay).toContain("operator on PNATS · given directly");
+    expect(await axeViolations()).toEqual([]);
+    await click(byRole("button", "Remove from payments-dev"));
+    await waitFor(() => calls(fake, "admin.groups.removeMembers").length === 1, "the remove");
+    expect(calls(fake, "admin.groups.removeMembers")[0]!.input).toEqual({ name: "payments-dev", members: ["human:oidc:lan"] });
+    await click(byRole("button", "Add to a group"));
+    await waitFor(() => inDialog("add-group") !== null, "the dialog");
+    const dialog = inDialog("add-group")!;
+    await click(byRole("combobox", "Group", dialog));
+    await click(byRole("option", "release"));
+    await click(byRole("button", "Add to a group", dialog));
+    await waitFor(() => calls(fake, "admin.groups.addMembers").length === 1, "the add");
+    expect(calls(fake, "admin.groups.addMembers")[0]!.input).toEqual({ name: "release", members: ["human:oidc:lan"] });
+  });
+
+  test("a direct role reads 'given directly' to the administrator, not 'assigned to you'", async () => {
+    const fake = createFakeServices();
+    await open(fake);
+    await click(person("human:oidc:bao"));
+    const direct = document.querySelector('[data-testid="admin-user-detail"] [data-via="direct"]')!;
+    expect(direct.textContent).toContain("given directly");
+    expect(direct.textContent).not.toContain("assigned to you");
+  });
+
+  test("the group filter asks the server for the members of one group", async () => {
+    const fake = createFakeServices();
+    await open(fake);
+    await click(byRole("combobox", "Group"));
+    await click(byRole("option", "Group: payments-dev"));
+    await waitFor(() => calls(fake, "admin.users.list").some((c) => (c.input as { group: string | null }).group === "local:payments-dev"), "the filtered list");
+    await waitFor(() => document.querySelectorAll("[data-person]").length === 1, "one person");
+    expect(person("human:oidc:lan")).not.toBeNull();
+  });
+
+  test("a new account can join local groups", async () => {
+    const fake = createFakeServices();
+    await open(fake);
+    await click(byRole("button", "New account"));
+    await waitFor(() => inDialog("new-account") !== null, "the dialog");
+    const dialog = inDialog("new-account")!;
+    await typeText(dialog.querySelector<HTMLInputElement>("input")!, "minh.le");
+    await pick(dialog, "release");
+    await click(byRole("button", "Create account", dialog));
+    await waitFor(() => calls(fake, "admin.users.create").length === 1, "the create");
+    expect(calls(fake, "admin.users.create")[0]!.input).toMatchObject({ username: "minh.le", groups: ["release"] });
   });
 });

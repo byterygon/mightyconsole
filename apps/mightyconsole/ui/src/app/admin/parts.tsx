@@ -2,7 +2,11 @@
 // and the "where it applies" choice of an assignment (everywhere, or some profiles, or one profile's
 // namespaces, DOC-25 §3.3.3).
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ComboboxItem } from "@/components/ui/combobox";
+import { MultiSelect } from "@/components/ui/multi-select";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import type { MightyClient } from "../client";
@@ -102,4 +106,46 @@ export function WhereField({ profiles, value, onChange }: { profiles: readonly P
       ) : null}
     </fieldset>
   );
+}
+
+export interface PersonChoice {
+  id: string;
+  name: string;
+}
+
+/** Everyone who can be picked (built-in accounts, OIDC users after their first sign-in), by name. */
+export function usePeople(client: MightyClient): PersonChoice[] {
+  const people = useLoad(() => client.admin.users.list({ text: null, role: null, group: null, disabled: null, offset: null }), [client]);
+  return (people.data?.users ?? []).map((u) => ({ id: u.id, name: u.displayName || u.username || u.email || u.id })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Several people from `people`, as chips; `value` holds principal ids (an unknown one shows as its id). */
+export function PeoplePicker({ people, value, onChange, label }: { people: readonly PersonChoice[]; value: readonly string[]; onChange(ids: string[]): void; label?: string }) {
+  const { t } = useTranslation("admin");
+  const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? id;
+  return (
+    <MultiSelect<string>
+      items={people.map((p) => p.id)}
+      value={[...value]}
+      onValueChange={(ids) => onChange(ids)}
+      itemToStringLabel={nameOf}
+      placeholder={t(($) => $.people.placeholder)}
+      emptyMessage={t(($) => $.people.none)}
+      clearLabel={t(($) => $.people.clear)}
+      removeLabel={(name) => t(($) => $.people.remove, { name })}
+      {...(label ? { "aria-label": label } : {})}
+    >
+      {(id: string) => (
+        <ComboboxItem key={id} value={id}>
+          {nameOf(id)}
+        </ComboboxItem>
+      )}
+    </MultiSelect>
+  );
+}
+
+/** "Local group" or "IdP group" beside a group's name. */
+export function GroupKind({ group }: { group: string }) {
+  const { t } = useTranslation("admin");
+  return group.startsWith("idp:") ? <Badge variant="info">{t(($) => $.groups.kind.idp)}</Badge> : <Badge variant="neutral">{t(($) => $.groups.kind.local)}</Badge>;
 }

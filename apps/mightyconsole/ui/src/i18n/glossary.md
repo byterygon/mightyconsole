@@ -20,6 +20,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 - Connections: token, secret, host key, route, hop, TLS, SSH, proxy
 - Brands and tool names: Mightyconsole, Echo, Ping, NATS, Kafka, Docker, Temporal, LangGraph
 - The UI's own: tab
+- Access (TSK-168): tenant, IdP (as in "quản trị viên tenant", "nhóm IdP")
 - Support ids: correlation id
 
 ## Translated
@@ -28,6 +29,8 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | --- | --- |
 | account | tài khoản |
 | apply | áp dụng |
+| assigned (to a workspace) | được gán |
+| assignment (who, role, where in a workspace) | phân quyền |
 | auto | tự động |
 | bytes | byte |
 | cancel | huỷ |
@@ -42,15 +45,22 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | field (of a record) | trường |
 | filter | bộ lọc |
 | greeting | lời chào |
+| group (of people) | nhóm |
+| identity provider | nhà cung cấp danh tính |
 | language | ngôn ngữ |
 | live | trực tiếp |
 | loading | đang tải |
+| local group / IdP group | nhóm cục bộ / nhóm IdP |
+| mapping (a group to a role) | ánh xạ |
+| member (of a group) | thành viên |
 | pause / resume | tạm dừng / tiếp tục |
 | profile (connection) | hồ sơ |
 | query | truy vấn |
 | refresh | làm mới |
+| remove (someone from a list) | gỡ |
 | reset | đặt lại |
 | retry | thử lại |
+| role | vai trò |
 | run (a program) | chạy |
 | send | gửi |
 | server (Mightyconsole's) | máy chủ |
@@ -60,6 +70,9 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | start / restart / stop | bắt đầu / bắt đầu lại / dừng |
 | target (the system a profile connects to) | hệ thống đích |
 | template | mẫu |
+| tenant administrator | quản trị viên tenant |
 | text | văn bản |
 | validate | kiểm tra |
 | value | giá trị |
+| workspace | không gian làm việc |
+| workspace admin | quản trị viên không gian làm việc |

@@ -1,7 +1,7 @@
 // Users and roles, the logic (DOC-25 §3.3.2, §3.3.3; TSK-135 §5): the role matrix drawn from the
 // server's permission catalogue (tools × risks, then the sensitive permissions, then everything
 // else), how a role reached a person, and the scope entries of an assignment.
-import type { AssignmentInput, CataloguePermission, RoleGrant, UserSummary } from "@/gen/api";
+import type { AssignmentInput, AssignmentWire, CataloguePermission, GroupsListOutput, MappingRow, RoleGrant, UserSummary, WorkspaceView } from "@/gen/api";
 
 /** The columns of the matrix, in order: the three risks, then the sensitive permissions with their names. */
 export const COLUMNS = [
@@ -175,4 +175,76 @@ export function seenText(ms: number | null, now: number = Date.now()): string {
   const same = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
   const clock = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   return same ? `Today ${clock}` : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+/** A group's mapping as the Groups tab lists it: pinned ones come from the configuration. */
+export interface GroupMapping {
+  mapping: MappingRow;
+  pinned: boolean;
+  /** Its place in `mappings` (editable ones) or `pinned`. */
+  index: number;
+}
+
+/** A workspace assignment naming a group or a person, with its workspace's name. */
+export interface WorkspaceGrant {
+  workspace: string;
+  role: string;
+  /** `workspace` or `profile:<id>…`. */
+  where: string;
+}
+
+/** One row of the Groups tab (DOC-27 §3.7). */
+export interface GroupRow {
+  /** `local:<name>` or `idp:<name>`. */
+  group: string;
+  name: string;
+  kind: "local" | "idp";
+  /** Principal ids; `null` for a local group a mapping names but nobody created. */
+  members: string[] | null;
+  description: string | null;
+  mappings: GroupMapping[];
+  /** Where workspaces gave the group access (read-only here). */
+  access: WorkspaceGrant[];
+}
+
+/** The workspace assignments whose `who` is one of `whos`, by workspace name. */
+export function grantsOf(whos: readonly string[], workspaces: readonly WorkspaceView[]): (WorkspaceGrant & { who: string })[] {
+  const out: (WorkspaceGrant & { who: string })[] = [];
+  for (const w of workspaces) for (const a of w.assignments as AssignmentWire[]) if (whos.includes(a.who)) out.push({ workspace: w.name, role: a.role, where: a.where, who: a.who });
+  return out;
+}
+
+/** Every group the Groups tab shows: local and IdP ones, and those only a mapping names, by name. */
+export function groupRows(list: GroupsListOutput, workspaces: readonly WorkspaceView[]): GroupRow[] {
+  const rows = new Map<string, GroupRow>();
+  const row = (group: string): GroupRow => {
+    let r = rows.get(group);
+    if (!r) {
+      const kind = group.startsWith("local:") ? "local" : "idp";
+      // A local group appears with its record; an IdP group from the sign-ins (none seen yet: no one).
+      r = { group, name: group.replace(/^(idp|local):/, ""), kind, members: kind === "idp" ? [] : null, description: null, mappings: [], access: [] };
+      rows.set(group, r);
+    }
+    return r;
+  };
+  for (const g of list.localGroups) Object.assign(row(`local:${g.name}`), { members: g.members, description: g.description });
+  for (const g of list.idpGroups) Object.assign(row(`idp:${g.name}`), { members: g.members, description: g.description });
+  list.pinned.forEach((mapping, index) => row(mapping.group).mappings.push({ mapping, pinned: true, index }));
+  list.mappings.forEach((mapping, index) => row(mapping.group).mappings.push({ mapping, pinned: false, index }));
+  for (const r of rows.values()) r.access = grantsOf([`group:${r.group}`], workspaces);
+  return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name) || a.group.localeCompare(b.group));
+}
+
+/** A person's groups as `who` values name them: their local groups and the IdP groups of their last sign-in. */
+export function groupsOfUser(user: Pick<UserSummary, "groups" | "localGroups">): string[] {
+  return [...user.localGroups.map((g) => `local:${g}`), ...user.groups.map((g) => `idp:${g}`)];
+}
+
+/** What a person has in each workspace (DOC-27 §3.3): admin, and the assignments naming them or a group of theirs. */
+export function workspaceAccessOf(user: Pick<UserSummary, "id" | "groups" | "localGroups">, workspaces: readonly WorkspaceView[]): { id: string; name: string; admin: boolean; grants: (WorkspaceGrant & { who: string })[] }[] {
+  const whos = [`user:${user.id}`, ...groupsOfUser(user).map((g) => `group:${g}`)];
+  return workspaces
+    .map((w) => ({ id: w.id, name: w.name, admin: w.admins.some((a) => a.id === user.id), grants: grantsOf(whos, [w]) }))
+    .filter((w) => w.admin || w.grants.length > 0)
+    .sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -77,7 +77,10 @@
       "check": "Check again",
       "copied": "Copied",
       "copy": "Copy access request",
-      "detail": "An administrator can give you one in Users and roles, or map one of your groups to a role. The request below has your name, user id and the time.",
+      "detail": "An administrator can give you one in Users and roles, or map one of your groups to a role. The request below has your name, user id, groups and the time.",
+      "groups": "Your groups",
+      "idp": "IdP group",
+      "local": "Local group",
       "signOut": "Sign out",
       "title": "You're signed in, but you have no role here yet"
     },

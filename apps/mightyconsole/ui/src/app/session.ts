@@ -154,8 +154,9 @@ export function methodText(method: string, idpName: string | null, t: TFunction<
  * The plain text a person pastes to whoever can grant access (DOC-25 §3.3.4 details). English in
  * every UI language: it goes to administrators and into tickets, like the audit log (DOC-26 §3.12).
  */
-export function accessRequest(me: Pick<Me, "displayName" | "username" | "user" | "email" | "tenant">, what: { permission?: string; target?: string } | null, now: Date = new Date()): string {
+export function accessRequest(me: Pick<Me, "displayName" | "username" | "user" | "email" | "tenant"> & Partial<Pick<Me, "groups">>, what: { permission?: string; target?: string } | null, now: Date = new Date()): string {
   const lines = [`Access request for Mightyconsole (${me.tenant})`, `Name: ${nameOf(me)}`, ...(me.email ? [`Email: ${me.email}`] : []), `User: ${me.user}`];
+  if (me.groups?.length) lines.push(`Groups: ${me.groups.map((g) => g.group).join(", ")}`);
   if (what?.permission) lines.push(`Needs: ${what.permission}${what.target ? ` on ${what.target}` : ""}`);
   lines.push(`When: ${now.toISOString()}`);
   return lines.join("\n");

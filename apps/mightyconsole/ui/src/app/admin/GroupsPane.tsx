@@ -1,8 +1,15 @@
-// Group mapping (DOC-25 §3.3.3; TSK-135 "Identity-provider groups to roles"): a mapping is a group,
-// a role and where it applies. Pinned ones come from `[[auth.group_roles]]` in the configuration
-// and are read-only; the others are edited here and replaced together (`admin.groups.set` with the
-// etag it was read at, so a change someone else made is a conflict, not a silent overwrite).
+// Groups (DOC-27 §3.1, §3.7; DOC-25 §3.3.5): a group is a list of people. Local groups
+// (`local:<name>`) are kept here by tenant administrators; IdP groups (`idp:<name>`) come from the
+// groups claim at sign-in and take a description only. Each row shows the members, the roles the
+// group maps to (pinned ones come from `[[auth.group_roles]]` and are read-only) and where
+// workspaces gave it access (read-only: the workspace's admins change that). Mappings are replaced
+// together with the etag they were read at (`admin.groups.set`), so a change someone else made is
+// a conflict, not a silent overwrite. Deleting a local group takes its editable mappings; the
+// server refuses it while a pinned mapping or a workspace assignment names the group.
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,25 +20,46 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import type { MappingRow } from "@/gen/api";
-import { Add, LockClosed } from "@/lib/icons";
+import { Add, Delete, Edit, LockClosed } from "@/lib/icons";
 import type { MightyClient } from "../client";
 import { describeError } from "../messages";
-import { whereText } from "./admin";
-import { EVERYWHERE, Failure, type ProfileChoice, type WhereValue, WhereField, scopeFrom, useLoad } from "./parts";
+import { type GroupRow, type WorkspaceGrant, groupRows, whereText } from "./admin";
+import { EVERYWHERE, Failure, GroupKind, PeoplePicker, type PersonChoice, type ProfileChoice, type WhereValue, WhereField, scopeFrom, useLoad, usePeople } from "./parts";
 import { InfoHint } from "@/components/ui/info-hint";
 
 const groupName = (g: string) => g.replace(/^(idp|local):/, "");
 
+/** "payments: viewer, whole workspace" for a workspace assignment. */
+function useGrantText(profiles: readonly ProfileChoice[]) {
+  const { t } = useTranslation("admin");
+  const profileName = (id: string) => profiles.find((p) => p.id === id)?.name;
+  const where = (w: string) => (w === "workspace" ? t(($) => $.workspaces.whole) : whereText([w], profileName));
+  return (g: WorkspaceGrant) => t(($) => $.groups.grant, { workspace: g.workspace, role: g.role, where: where(g.where) });
+}
+
 export function GroupsPane({ client, profiles }: { client: MightyClient; profiles: readonly ProfileChoice[] }) {
+  const { t } = useTranslation("admin");
   const toast = useToast();
   const groups = useLoad(() => client.admin.groups.list({}), [client]);
+  const workspaces = useLoad(() => client.admin.workspaces.list({}), [client]);
   const roles = useLoad(() => client.admin.roles.list({}), [client]);
-  const [editing, setEditing] = useState<{ index: number | null } | null>(null);
+  const people = usePeople(client);
+  const grantText = useGrantText(profiles);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<GroupRow | null>(null);
+  const [mapping, setMapping] = useState<{ index: number | null; group: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const profileName = (id: string) => profiles.find((p) => p.id === id)?.name;
   const data = groups.data;
+  const rows = data ? groupRows(data, workspaces.data?.workspaces ?? []) : [];
+  const current = editing === null || editing === "" ? null : (rows.find((r) => r.group === editing) ?? null);
 
-  const save = async (mappings: MappingRow[], done: string) => {
+  const reload = () => {
+    groups.reload();
+    workspaces.reload();
+  };
+
+  const saveMappings = async (mappings: MappingRow[], done: string) => {
     if (!data) return false;
     setBusy(true);
     try {
@@ -40,7 +68,7 @@ export function GroupsPane({ client, profiles }: { client: MightyClient; profile
       groups.reload();
       return true;
     } catch (error) {
-      toast.add({ title: "Saving the mappings failed", description: describeError(error).title, type: "danger" });
+      toast.add({ title: t(($) => $.groups.mappingFailed), description: describeError(error).title, type: "danger" });
       groups.reload();
       return false;
     } finally {
@@ -48,91 +76,342 @@ export function GroupsPane({ client, profiles }: { client: MightyClient; profile
     }
   };
 
-  const row = (m: MappingRow, pinned: boolean, index: number) => (
-    <TableRow key={`${pinned ? "p" : "e"}${index}`} data-mapping={m.group} data-pinned={pinned ? "" : undefined}>
-      <TableCell className="font-mono">{groupName(m.group)}</TableCell>
-      <TableCell>
-        <Badge variant={m.role === "admin" ? "info" : "neutral"}>{m.role}</Badge>
-      </TableCell>
-      <TableCell>{whereText(m.scope ?? null, profileName)}</TableCell>
-      <TableCell>{pinned ? <span className="inline-flex items-center gap-inline-xs"><Icon icon={LockClosed} size="sm" /> Configuration (pinned)</span> : m.group.startsWith("local:") ? "Here (local group)" : "Here"}</TableCell>
-      <TableCell align="end">
-        {pinned ? null : (
-          <span className="inline-flex gap-inline-xs">
-            <Button size="small" appearance="subtle" disabled={busy} aria-label={`Edit the mapping of ${groupName(m.group)}`} onClick={() => setEditing({ index })}>
-              Edit
-            </Button>
-            <Button size="small" appearance="subtle" disabled={busy} aria-label={`Remove the mapping of ${groupName(m.group)}`} onClick={() => void save((data?.mappings ?? []).filter((_, i) => i !== index), "Mapping removed")}>
-              Remove
-            </Button>
-          </span>
-        )}
-      </TableCell>
-    </TableRow>
-  );
+  const removeMapping = (index: number) => void saveMappings((data?.mappings ?? []).filter((_, i) => i !== index), t(($) => $.groups.mappingRemoved));
+
+  /** Why a local group cannot be deleted now, or null. */
+  const deleteBlock = (r: GroupRow): string | null => {
+    if (r.mappings.some((m) => m.pinned)) return t(($) => $.groups.deletePinned);
+    if (r.access.length > 0) return t(($) => $.groups.deleteAssigned, { workspaces: [...new Set(r.access.map((a) => a.workspace))].join(", ") });
+    return null;
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-stack-md" data-testid="admin-groups">
       <div className="flex flex-wrap items-center gap-inline-md">
         <p className="min-w-0 flex-1 text-caption-1 text-fg-muted">
-          A person gets the roles their groups map to, plus direct ones.{" "}
-          <InfoHint label="About group mapping">
-            Groups are read at sign-in from the claim set in the server's configuration. Someone whose groups map to nothing signs in with no role. A change applies to the next call; people who lose access are signed out.
-          </InfoHint>
+          {t(($) => $.groups.lead)} <InfoHint label={t(($) => $.groups.hintLabel)}>{t(($) => $.groups.hint)}</InfoHint>
         </p>
-        <Button appearance="primary" disabled={!data} onClick={() => setEditing({ index: null })}>
-          <Icon icon={Add} /> Add mapping
+        <Button appearance="secondary" disabled={!data} onClick={() => setMapping({ index: null, group: null })}>
+          {t(($) => $.groups.mapRole)}
+        </Button>
+        <Button appearance="primary" disabled={!data} onClick={() => setEditing("")}>
+          <Icon icon={Add} /> {t(($) => $.groups.new)}
         </Button>
       </div>
       {groups.error ? <Failure error={groups.error} onRetry={groups.reload} /> : null}
       <div className="min-h-0 flex-1 overflow-auto">
-        <Table aria-label="Group mappings">
+        <Table aria-label={t(($) => $.groups.table)}>
           <TableHeader>
             <TableRow>
-              <TableHead>Group</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Where</TableHead>
-              <TableHead>Set in</TableHead>
+              <TableHead>{t(($) => $.groups.column.group)}</TableHead>
+              <TableHead>{t(($) => $.groups.column.members)}</TableHead>
+              <TableHead>{t(($) => $.groups.column.roles)}</TableHead>
+              <TableHead>{t(($) => $.groups.column.access)}</TableHead>
               <TableHead align="end">
-                <span className="sr-only">Actions</span>
+                <span className="sr-only">{t(($) => $.actions)}</span>
               </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {(data?.pinned ?? []).map((m, i) => row(m, true, i))}
-            {(data?.mappings ?? []).map((m, i) => row(m, false, i))}
-            {data && data.pinned.length + data.mappings.length === 0 ? (
+            {rows.map((r) => {
+              const block = r.kind === "local" && r.members !== null ? deleteBlock(r) : null;
+              return (
+                <TableRow key={r.group} data-group={r.group}>
+                  <TableCell>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="flex items-center gap-inline-sm">
+                        <span className="font-mono">{r.name}</span>
+                        <GroupKind group={r.group} />
+                      </span>
+                      {r.description ? <span className="truncate text-caption-1 text-fg-muted">{r.description}</span> : null}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    {r.members === null ? (
+                      <Badge variant="warning" title={t(($) => $.groups.notCreatedHint, { group: r.group })}>
+                        {t(($) => $.groups.notCreated)}
+                      </Badge>
+                    ) : r.kind === "idp" ? (
+                      t(($) => $.groups.membersAtSignIn, { count: r.members.length })
+                    ) : (
+                      t(($) => $.groups.members, { count: r.members.length })
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-normal">
+                    {r.mappings.length === 0 ? (
+                      <span className="text-fg-muted">{t(($) => $.groups.noRole)}</span>
+                    ) : (
+                      <span className="flex flex-wrap gap-inline-xs">
+                        {r.mappings.map((m) => (
+                          <span key={`${m.pinned ? "p" : "e"}${m.index}`} data-mapping={m.mapping.group} data-pinned={m.pinned ? "" : undefined} className="inline-flex items-center gap-inline-xs text-caption-1" title={m.pinned ? t(($) => $.groups.pinned) : undefined}>
+                            {m.pinned ? <Icon icon={LockClosed} size="sm" aria-label={t(($) => $.groups.pinned)} /> : null}
+                            <Badge variant={m.mapping.role === "admin" ? "info" : "neutral"}>{m.mapping.role}</Badge>
+                            <span className="text-fg-muted">{whereText(m.mapping.scope ?? null, profileName)}</span>
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-normal text-caption-1 text-fg-muted">{r.access.length === 0 ? "—" : r.access.map(grantText).join("; ")}</TableCell>
+                  <TableCell align="end">
+                    <span className="inline-flex gap-inline-xs">
+                      {r.members !== null ? (
+                        <Button size="small" appearance="subtle" disabled={busy} aria-label={t(($) => $.groups.edit, { name: r.name })} onClick={() => setEditing(r.group)}>
+                          <Icon icon={Edit} />
+                        </Button>
+                      ) : null}
+                      {r.kind === "local" && r.members !== null ? (
+                        <Button size="small" appearance="subtle" disabled={busy || block !== null} aria-label={t(($) => $.groups.delete, { name: r.name })} title={block ?? undefined} onClick={() => setDeleting(r)}>
+                          <Icon icon={Delete} />
+                        </Button>
+                      ) : null}
+                    </span>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+            {data && rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} className="text-fg-muted">
-                  No mapping yet: nobody gets a role from their groups.
+                  {t(($) => $.groups.empty)}
                 </TableCell>
               </TableRow>
             ) : null}
           </TableBody>
         </Table>
-        <p className="px-inset-sm py-stack-md text-caption-1 text-fg-muted">
-          Pinned mappings come from the configuration file.{" "}
-          <InfoHint label="About pinned mappings">They cannot be changed or removed here, and they keep an administrator in place if everything else is removed.</InfoHint>
+        <p className="inline-flex items-center gap-inline-xs px-inset-sm py-stack-md text-caption-1 text-fg-muted">
+          <Icon icon={LockClosed} size="sm" /> {t(($) => $.groups.pinnedNote)}
         </p>
       </div>
-      <MappingDialog
-        key={editing === null ? "none" : String(editing.index)}
+      <GroupDialog
+        key={editing === null ? "group" : `group:${editing}`}
         open={editing !== null}
-        initial={editing?.index != null ? (data?.mappings[editing.index] ?? null) : null}
+        row={current}
+        client={client}
+        people={people}
+        profiles={profiles}
+        grantText={grantText}
+        busy={busy}
+        onMap={(group, index) => setMapping({ index, group })}
+        onRemoveMapping={removeMapping}
+        onClose={() => setEditing(null)}
+        onChanged={reload}
+      />
+      <MappingDialog
+        key={mapping === null ? "mapping" : `mapping:${mapping.group}|${mapping.index}`}
+        open={mapping !== null}
+        initial={mapping?.index != null ? (data?.mappings[mapping.index] ?? null) : null}
+        fixedGroup={mapping?.group ?? null}
         roles={(roles.data?.roles ?? []).filter((r) => r.id !== "member").map((r) => r.id)}
         profiles={profiles}
-        onClose={() => setEditing(null)}
+        onClose={() => setMapping(null)}
         onSave={async (m) => {
-          const current = data?.mappings ?? [];
-          const next = editing?.index != null ? current.map((x, i) => (i === editing.index ? m : x)) : [...current, m];
-          if (await save(next, editing?.index != null ? "Mapping changed" : "Mapping added")) setEditing(null);
+          const all = data?.mappings ?? [];
+          const next = mapping?.index != null ? all.map((x, i) => (i === mapping.index ? m : x)) : [...all, m];
+          if (await saveMappings(next, mapping?.index != null ? t(($) => $.groups.mappingChanged) : t(($) => $.groups.mappingAdded))) setMapping(null);
         }}
       />
+      <AlertDialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
+        <AlertDialogContent data-testid="delete-group">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(($) => $.groups.deleteTitle, { name: deleting?.name ?? "" })}</AlertDialogTitle>
+            <AlertDialogDescription>{t(($) => $.groups.deleteLead, { count: deleting?.members?.length ?? 0 })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogBody className="flex flex-col gap-stack-sm">
+            {deleting && deleting.mappings.length > 0 ? (
+              <>
+                <p className="text-body-1">{t(($) => $.groups.deleteMappings, { count: deleting.mappings.length })}</p>
+                <ul className="flex flex-col gap-stack-xs" aria-label={t(($) => $.groups.deleteMappingsLabel)}>
+                  {deleting.mappings.map((m) => (
+                    <li key={m.index} className="flex items-center gap-inline-sm text-caption-1">
+                      <Badge variant={m.mapping.role === "admin" ? "info" : "neutral"}>{m.mapping.role}</Badge>
+                      <span className="text-fg-muted">{whereText(m.mapping.scope ?? null, profileName)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="text-body-1 text-fg-muted">{t(($) => $.groups.deleteNoMappings)}</p>
+            )}
+            <p className="text-caption-1 text-fg-muted">{t(($) => $.typedName)}</p>
+          </AlertDialogBody>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t(($) => $.cancel)}</AlertDialogCancel>
+            <AlertDialogAction
+              appearance="danger"
+              onClick={() => {
+                const row = deleting;
+                setDeleting(null);
+                if (!row) return;
+                void (async () => {
+                  setBusy(true);
+                  try {
+                    await client.admin.groups.delete({ name: row.name });
+                    toast.add({ title: t(($) => $.groups.deleted, { name: row.name }), type: "success" });
+                  } catch (error) {
+                    toast.add({ title: t(($) => $.groups.deleteFailed), description: describeError(error).title, type: "danger" });
+                  } finally {
+                    setBusy(false);
+                    reload();
+                  }
+                })();
+              }}
+            >
+              {t(($) => $.groups.deleteButton)}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
 
-function MappingDialog({ open, initial, roles, profiles, onClose, onSave }: { open: boolean; initial: MappingRow | null; roles: readonly string[]; profiles: readonly ProfileChoice[]; onClose(): void; onSave(m: MappingRow): Promise<void> }) {
+interface GroupDialogProps {
+  open: boolean;
+  /** The group to edit; null makes a new local group. */
+  row: GroupRow | null;
+  client: MightyClient;
+  people: readonly PersonChoice[];
+  profiles: readonly ProfileChoice[];
+  grantText(g: WorkspaceGrant): string;
+  busy: boolean;
+  onMap(group: string, index: number | null): void;
+  onRemoveMapping(index: number): void;
+  onClose(): void;
+  onChanged(): void;
+}
+
+/** New group, or a group's name, description, members and roles (adm-group-edit). */
+function GroupDialog({ open, row, client, people, profiles, grantText, busy, onMap, onRemoveMapping, onClose, onChanged }: GroupDialogProps) {
+  const { t } = useTranslation("admin");
+  const toast = useToast();
+  const local = row === null || row.kind === "local";
+  const [name, setName] = useState(row?.name ?? "");
+  const [description, setDescription] = useState(row?.description ?? "");
+  const [members, setMembers] = useState<string[]>(row?.members ?? []);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<unknown>(null);
+  const profileName = (id: string) => profiles.find((p) => p.id === id)?.name;
+  const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? id;
+
+  const save = async () => {
+    setSaving(true);
+    setProblem(null);
+    const trimmed = name.trim();
+    try {
+      if (row === null) {
+        await client.admin.groups.create({ name: trimmed, description: description.trim() || null, members });
+        toast.add({ title: t(($) => $.groups.created, { name: trimmed }), type: "success" });
+      } else {
+        const renamed = local && trimmed !== row.name;
+        const described = description.trim() !== (row.description ?? "");
+        if (renamed || described) await client.admin.groups.update({ group: row.group, ...(renamed ? { newName: trimmed } : {}), ...(described ? { description: description.trim() } : {}) });
+        if (local) {
+          const before = row.members ?? [];
+          const added = members.filter((m) => !before.includes(m));
+          const removed = before.filter((m) => !members.includes(m));
+          if (added.length > 0) await client.admin.groups.addMembers({ name: trimmed, members: added });
+          if (removed.length > 0) await client.admin.groups.removeMembers({ name: trimmed, members: removed });
+        }
+        toast.add({ title: t(($) => $.groups.saved, { name: trimmed }), type: "success" });
+      }
+      onChanged();
+      onClose();
+    } catch (error) {
+      // A refusal (a pinned mapping, a name taken) is the server's to explain; what went through stays.
+      setProblem(error);
+      onChanged();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()} size="md">
+      <DialogContent data-testid="group-dialog">
+        <DialogHeader>
+          <DialogTitle>{row === null ? t(($) => $.groups.newTitle) : row.name}</DialogTitle>
+          <DialogDescription>{local ? t(($) => $.groups.localLead) : t(($) => $.groups.idpLead)}</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="flex flex-col gap-stack-lg">
+          {problem ? <Failure error={problem} /> : null}
+          {local ? (
+            <Field>
+              <FieldLabel>{t(($) => $.groups.name)}</FieldLabel>
+              <Input value={name} onValueChange={setName} className="font-mono" autoComplete="off" spellCheck={false} placeholder="payments-dev" />
+              <FieldDescription>{row === null ? t(($) => $.groups.nameNew) : t(($) => $.groups.nameRename)}</FieldDescription>
+            </Field>
+          ) : null}
+          <Field>
+            <FieldLabel>{t(($) => $.groups.description)}</FieldLabel>
+            <Input value={description} onValueChange={setDescription} autoComplete="off" maxLength={500} />
+          </Field>
+          {local ? (
+            <Field>
+              <FieldLabel>{t(($) => $.groups.membersLabel)}</FieldLabel>
+              <PeoplePicker people={people} value={members} onChange={setMembers} />
+            </Field>
+          ) : (
+            <section className="flex flex-col gap-stack-xs" aria-label={t(($) => $.groups.membersLabel)}>
+              <h3 className="text-body-1-strong">{t(($) => $.groups.membersLabel)}</h3>
+              <p className="text-body-1">{members.length === 0 ? t(($) => $.groups.nobodyYet) : members.map(nameOf).join(", ")}</p>
+              <p className="text-caption-1 text-fg-muted">{t(($) => $.groups.idpMembers)}</p>
+            </section>
+          )}
+          {row !== null ? (
+            <section className="flex flex-col gap-stack-sm" aria-label={t(($) => $.groups.rolesLabel)}>
+              <h3 className="flex items-center gap-inline-xs text-body-1-strong">
+                {t(($) => $.groups.rolesLabel)} <InfoHint label={t(($) => $.groups.rolesHintLabel)}>{t(($) => $.groups.rolesHint)}</InfoHint>
+              </h3>
+              {row.mappings.length === 0 ? <p className="text-body-1 text-fg-muted">{t(($) => $.groups.noRole)}</p> : null}
+              {row.mappings.map((m) => (
+                <div key={`${m.pinned ? "p" : "e"}${m.index}`} className="flex items-center gap-inline-sm" data-mapping={m.mapping.group} data-pinned={m.pinned ? "" : undefined}>
+                  <Badge variant={m.mapping.role === "admin" ? "info" : "neutral"}>{m.mapping.role}</Badge>
+                  <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">{whereText(m.mapping.scope ?? null, profileName)}</span>
+                  {m.pinned ? (
+                    <span className="inline-flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+                      <Icon icon={LockClosed} size="sm" /> {t(($) => $.groups.pinned)}
+                    </span>
+                  ) : (
+                    <span className="inline-flex gap-inline-xs">
+                      <Button size="small" appearance="subtle" disabled={busy} onClick={() => onMap(row.group, m.index)}>
+                        {t(($) => $.groups.changeMapping)}
+                      </Button>
+                      <Button size="small" appearance="subtle" disabled={busy} aria-label={t(($) => $.groups.removeMapping, { role: m.mapping.role })} onClick={() => onRemoveMapping(m.index)}>
+                        {t(($) => $.remove)}
+                      </Button>
+                    </span>
+                  )}
+                </div>
+              ))}
+              <div>
+                <Button size="small" appearance="secondary" disabled={busy} onClick={() => onMap(row.group, null)}>
+                  <Icon icon={Add} /> {t(($) => $.groups.mapRole)}
+                </Button>
+              </div>
+            </section>
+          ) : null}
+          {row !== null && row.access.length > 0 ? (
+            <Alert intent="info">
+              <AlertTitle>{t(($) => $.groups.usedTitle)}</AlertTitle>
+              <AlertDescription>{t(($) => $.groups.usedDetail, { grants: row.access.map(grantText).join("; ") })}</AlertDescription>
+            </Alert>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <Button appearance="secondary" onClick={onClose}>
+            {t(($) => $.cancel)}
+          </Button>
+          <Button appearance="primary" disabled={local && name.trim() === ""} loading={saving} onClick={() => void save()}>
+            {row === null ? t(($) => $.groups.create) : t(($) => $.save)}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MappingDialog({ open, initial, fixedGroup, roles, profiles, onClose, onSave }: { open: boolean; initial: MappingRow | null; fixedGroup: string | null; roles: readonly string[]; profiles: readonly ProfileChoice[]; onClose(): void; onSave(m: MappingRow): Promise<void> }) {
   const [group, setGroup] = useState(initial ? groupName(initial.group) : "");
   const [local, setLocal] = useState(initial?.group.startsWith("local:") ?? false);
   const [role, setRole] = useState(initial?.role ?? "");
@@ -147,19 +426,21 @@ function MappingDialog({ open, initial, roles, profiles, onClose, onSave }: { op
       <DialogContent data-testid="mapping-dialog">
         <DialogHeader>
           <DialogTitle>{initial ? "Change the mapping" : "Add a mapping"}</DialogTitle>
-          <DialogDescription>Everyone in the group gets the role, where you say.</DialogDescription>
+          <DialogDescription>{fixedGroup ? `Everyone in ${groupName(fixedGroup)} gets the role, where you say.` : "Everyone in the group gets the role, where you say."}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-lg">
-          <Field>
-            <FieldLabel>Group</FieldLabel>
-            <Input value={group} onValueChange={setGroup} className="font-mono" autoComplete="off" spellCheck={false} placeholder="platform-oncall" />
-            <FieldDescription>
-              {local ? "A group kept on this server." : "As the identity provider's groups claim names it."}{" "}
-              <button type="button" className="underline" onClick={() => setLocal(!local)}>
-                {local ? "Use an identity-provider group" : "Use a local group"}
-              </button>
-            </FieldDescription>
-          </Field>
+          {fixedGroup ? null : (
+            <Field>
+              <FieldLabel>Group</FieldLabel>
+              <Input value={group} onValueChange={setGroup} className="font-mono" autoComplete="off" spellCheck={false} placeholder="platform-oncall" />
+              <FieldDescription>
+                {local ? "A group kept on this server." : "As the identity provider's groups claim names it."}{" "}
+                <button type="button" className="underline" onClick={() => setLocal(!local)}>
+                  {local ? "Use an identity-provider group" : "Use a local group"}
+                </button>
+              </FieldDescription>
+            </Field>
+          )}
           <Field>
             <FieldLabel>Role</FieldLabel>
             <Select aria-label="Role" value={role || null} onValueChange={(v) => setRole(v ?? "")} placeholder="Pick a role">
@@ -176,12 +457,12 @@ function MappingDialog({ open, initial, roles, profiles, onClose, onSave }: { op
           <Button appearance="secondary" onClick={onClose}>Cancel</Button>
           <Button
             appearance="primary"
-            disabled={group.trim() === "" || role === ""}
+            disabled={(fixedGroup === null && group.trim() === "") || role === ""}
             loading={busy}
             onClick={() =>
               void (async () => {
                 setBusy(true);
-                await onSave({ group: `${local ? "local" : "idp"}:${group.trim()}`, role, scope: scopeFrom(where) });
+                await onSave({ group: fixedGroup ?? `${local ? "local" : "idp"}:${group.trim()}`, role, scope: scopeFrom(where) });
                 setBusy(false);
               })()
             }
