@@ -207,6 +207,11 @@ async function main(server: string, evidence: string): Promise<number> {
     await run(page, press(`${options}.find((o) => o.textContent.trim() === ${JSON.stringify(option)})`));
     await cdp.sleep(300);
   };
+  /** Clicks a button once it is there and on (a pane's buttons stay off until its data loads). */
+  const tap = async (page: Page, el: string) => {
+    must(await until(page, `(${el}) && !(${el}).disabled`, 15_000), `a button is on: ${el.slice(-60)}`);
+    await run(page, `(${el}).click()`);
+  };
   const natsPane = async (page: Page) => {
     await page.navigate(`${ORIGIN}/nats`);
     return until(page, `__mc.button("Add connection")`, 20_000);
@@ -262,22 +267,22 @@ async function main(server: string, evidence: string): Promise<number> {
     must(await until(alice, dialog("admin-users"), 20_000), "Users and roles opens");
     await run(alice, press(shown("Groups")));
     must(await until(alice, dialog("admin-groups"), 10_000), "the Groups tab");
-    await run(alice, `${button(dialog("admin-groups"), "New group")}.click()`);
+    await tap(alice, button(dialog("admin-groups"), "New group"));
     must(await until(alice, dialog("group-dialog"), 10_000), "New group opens");
     await run(alice, `__mc.type(${field("Name", dialog("group-dialog"))}, ${JSON.stringify(GROUP)})`);
     await pick(alice, `${dialog("group-dialog")}.querySelector('[data-slot="multi-select-input"]')`, "Carol", "Carol Nogroup", "the group's Members");
     await shot(alice, "new-group");
-    await run(alice, `${button(dialog("group-dialog"), "Create group")}.click()`);
+    await tap(alice, button(dialog("group-dialog"), "Create group"));
     must(await until(alice, `__mc.has("Group ${GROUP} created")`, 10_000), `${GROUP} is made with Carol in it`);
 
     await run(alice, press(shown("Workspaces")));
     must(await until(alice, dialog("admin-workspaces"), 10_000), "the Workspaces tab");
-    await run(alice, `${button(dialog("admin-workspaces"), "New workspace")}.click()`);
+    await tap(alice, button(dialog("admin-workspaces"), "New workspace"));
     must(await until(alice, dialog("workspace-dialog"), 10_000), "New workspace opens");
     await run(alice, `__mc.type(${field("Name", dialog("workspace-dialog"))}, ${JSON.stringify(WORKSPACE)})`);
     await pick(alice, `${dialog("workspace-dialog")}.querySelector('[data-slot="multi-select-input"]')`, "Bob", "Bob Viewer", "Workspace admins");
     await shot(alice, "new-workspace");
-    await run(alice, `${button(dialog("workspace-dialog"), "Create workspace")}.click()`);
+    await tap(alice, button(dialog("workspace-dialog"), "Create workspace"));
     const row = `[...document.querySelectorAll('[data-testid="admin-workspaces"] tr[data-workspace]')].find((r) => r.textContent.includes(${JSON.stringify(WORKSPACE)}))`;
     must(await until(alice, `${row}?.textContent.includes("Bob Viewer")`, 10_000), `${WORKSPACE} is listed with Bob as its admin`);
     const id = await run<string>(alice, `${row}.dataset.workspace`);
@@ -313,7 +318,7 @@ async function main(server: string, evidence: string): Promise<number> {
     // --- 4. Bob assigns the group and Carol ----------------------------------------------------
     await settings(bob, id);
     await tab(bob, "Access");
-    await run(bob, `${button(dialog("workspace-settings"), "Add assignment")}.click()`);
+    await tap(bob, button(dialog("workspace-settings"), "Add assignment"));
     must(await until(bob, dialog("assignment-dialog"), 10_000), "Add assignment opens");
     const who = `${dialog("assignment-dialog")}.querySelector('input[aria-label="Who"]')`;
     // Typing alone opens the Who list (the person types; nothing is clicked first).
@@ -322,10 +327,10 @@ async function main(server: string, evidence: string): Promise<number> {
     await shot(bob, "who-picker");
     await run(bob, press(`${options}.find((o) => o.dataset.pick === "group:local:${GROUP}")`));
     await cdp.sleep(300);
-    await run(bob, `${button(dialog("assignment-dialog"), "Add assignment")}.click()`);
+    await tap(bob, button(dialog("assignment-dialog"), "Add assignment"));
     must(await until(bob, `!${dialog("assignment-dialog")} && document.querySelector('[data-testid="workspace-settings"] tr[data-assignment="group:local:${GROUP}"]')`, 10_000), `${GROUP} is viewer on the whole workspace`);
 
-    await run(bob, `${button(dialog("workspace-settings"), "Add assignment")}.click()`);
+    await tap(bob, button(dialog("workspace-settings"), "Add assignment"));
     must(await until(bob, dialog("assignment-dialog"), 10_000), "Add assignment opens again");
     await pick(bob, who, "Carol", "Carol Nogroup", "Who");
     await choose(bob, dialog("assignment-dialog"), "Role", "operator");
@@ -333,7 +338,7 @@ async function main(server: string, evidence: string): Promise<number> {
     must(await until(bob, `${dialog("assignment-dialog")}.querySelector('[aria-label="Connection"]')`, 5_000), "One connection asks which");
     await choose(bob, dialog("assignment-dialog"), "Connection", EU);
     await shot(bob, "carol-operator");
-    await run(bob, `${button(dialog("assignment-dialog"), "Add assignment")}.click()`);
+    await tap(bob, button(dialog("assignment-dialog"), "Add assignment"));
     const carolRow = `[...document.querySelectorAll('[data-testid="workspace-settings"] tr[data-assignment^="user:"]')].find((r) => r.textContent.includes("Carol"))`;
     must(await until(bob, `!${dialog("assignment-dialog")} && ${carolRow}?.textContent.includes("operator") && ${carolRow}?.textContent.includes(${JSON.stringify(EU)})`, 10_000), `Carol is operator on ${EU}`);
     await shot(bob, "access");
