@@ -26,7 +26,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - if: ${{ github.event_name == 'merge_group' }}
-        run: echo "The merge queue: the lab decision was made on the pull request." | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "The merge queue: the lab decision was made on the pull request." | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ github.event_name == 'pull_request' }}
         with:
