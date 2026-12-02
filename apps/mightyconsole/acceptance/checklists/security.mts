@@ -5,7 +5,7 @@
 // administrator (TSK-142), Authorization and Destroy (TSK-138), and from TSK-139 the keys of the
 // secret store (the Start item about them, rotation), and TSK-141's: the rest of Start, redaction,
 // the abuse limits, the outbound policy, the browser rules, every destroy per role and the codec
-// endpoint, and TSK-158's walk of the security screens as people of three roles (`security-ui`).
+// endpoint, and TSK-158's walk of the security screens as people of three roles (`security-ui`), and TSK-168's walk of a workspace (`workspaces-ui`, the lab's NATS).
 // The parts other tasks own are `manual` checks naming them. Until TSK-139 moves profiles to the server, every connection is the caller's
 // own (DOC-25 Open question 22): what roles do on shared profiles is proved by the server's tests,
 // and on the lab once shared profiles exist.
@@ -26,7 +26,7 @@ export default {
   task: "TSK-141",
   title: "Security (DOC-25 section 6)",
   builtWhen: "apps/mightyconsole/server/src/config.rs",
-  lab: ["idp", "temporal"],
+  lab: ["idp", "nats", "temporal"],
   items: [
     {
       id: "login",
@@ -339,6 +339,18 @@ export default {
         vitest("test/admin.test.tsx"),
         vitest("test/audit.test.tsx"),
         vitest("test/move-dialog.test.tsx"),
+      ],
+    },
+    {
+      id: "workspaces-ui",
+      text: "(TSK-168, DOC-27 §3.8) In Chrome through the lab's Dex against the lab's NATS: a tenant administrator makes a local group and a workspace with its admin; the workspace admin (a viewer everywhere) adds connections owned by the workspace (owner Personal or the workspace, never Shared), assigns the group viewer on the whole workspace and a person operator on one connection; that person, with no role of her own, opens the app on the workspace's section, publishes through the connection she operates and is refused on the other; a viewer everywhere sees none of it, not even through a link; her folder in the section stays after a reload; removing her assignment ends her session (screenshots workspace-*). Workspace connections name only their workspace's SSH hosts and routes (the server's test).",
+      lab: true,
+      checks: [
+        command("in four Chromes through Dex: a workspace from its creation to a session ended by a removed assignment (screenshots workspace-*)", ["node", "apps/mightyconsole/acceptance/workspace-walk.mts", "{server}", "{evidence}"], { requires: ["node"] }),
+        cargo("access_comes_from_the_workspace_alone"),
+        cargo("a_workspace_profile_names_only_its_workspaces_hosts_and_routes"),
+        cargo("losing_what_a_workspace_gave_ends_the_sessions"),
+        vitest("test/workspaces.test.tsx"),
       ],
     },
     {

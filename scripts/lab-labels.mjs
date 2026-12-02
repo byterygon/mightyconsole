@@ -6,7 +6,7 @@
 //
 //   lab          the scope scripts/affected.mjs gives (its lab_tools)
 //   lab:<tool>   that tool's profile and checklists (several labels add up); lab:all every tool.
-//                Each tool also brings what its checklists need (TSK-154: lab:idp -> idp temporal)
+//                Each tool also brings what its checklists need (TSK-154: lab:idp -> idp nats temporal)
 //   lab:none     no lab run (say why in the pull request)
 //
 // Pushes to main, the weekly run and manual runs still bring up every tool.
@@ -63,7 +63,7 @@ const isLab = (label) => label === "lab" || label.startsWith("lab:");
 /**
  * The tools a lab run brings up. `affected` is scripts/affected.mjs's lab_tools ("all", "none" or
  * names); `tools` the lab's tools (apps/mightyconsole/lab/lab.mts's TOOLS); `needs` what `labNeeds`
- * gives: each chosen tool brings the tools its checklists need (lab:idp -> idp temporal).
+ * gives: each chosen tool brings the tools its checklists need (lab:idp -> idp nats temporal).
  * @returns {{ tools: "all" | "none" | string[], unknown: string[] }}
  */
 export function labScope({ event, labels, affected, tools, needs = {} }) {

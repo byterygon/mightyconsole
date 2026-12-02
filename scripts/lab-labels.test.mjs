@@ -39,16 +39,16 @@ test("an unknown lab:<name> is reported and ignored", () => {
 });
 
 test("a tool brings the tools its checklists need (TSK-154)", () => {
-  assert.deepEqual(scope(["lab:idp"], "none").tools, ["idp", "temporal"]);
+  assert.deepEqual(scope(["lab:idp"], "none").tools, ["idp", "nats", "temporal"]);
   assert.deepEqual(scope(["lab:temporal"], "none").tools, ["temporal"]);
   assert.deepEqual(scope(["lab:kafka"], "none").tools, ["kafka"]);
-  assert.deepEqual(scope(["lab"], ["idp"]).tools, ["idp", "temporal"]);
-  assert.deepEqual(scope(["lab:idp", "lab:kafka"], "none").tools, ["idp", "kafka", "temporal"]);
+  assert.deepEqual(scope(["lab"], ["idp"]).tools, ["idp", "nats", "temporal"]);
+  assert.deepEqual(scope(["lab:idp", "lab:kafka"], "none").tools, ["idp", "kafka", "nats", "temporal"]);
 });
 
 test("the table matches the checklists and the workflow", () => {
   const labs = checklistLabs();
-  assert.deepEqual(labs.security, ["idp", "temporal"]);
+  assert.deepEqual(labs.security, ["idp", "nats", "temporal"]);
   for (const [tool, lists] of Object.entries(SWITCHES)) {
     assert.ok(tools.includes(tool), tool);
     for (const id of lists) assert.ok(id in labs, `${tool}: no checklist ${id}`);
