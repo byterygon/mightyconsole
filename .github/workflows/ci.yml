@@ -87,9 +87,13 @@ jobs:
   # TSK-89: the DBee UI (apps/dbee/ui/dist) is built once per run, here, and shared as an artifact
   # with every job that embeds it (Rust, the budget, Windows and macOS); the TypeScript job builds
   # every other package. It needs nothing, so it runs alongside the Affected job and the Rust job
-  # waits for it as little as possible. Its build includes check-dist.
+  # waits for it as little as possible. Its build includes check-dist. It is skipped when nothing
+  # that embeds it is affected (a mockup or a Mightyconsole-only change), at the cost of waiting
+  # for the Affected job (about 10 s).
   dbee-ui:
     name: DBee UI build
+    needs: affected
+    if: ${{ needs.affected.outputs.dbee_budget != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
