@@ -54,12 +54,15 @@
     "why": "{{headline}}. {{because}}"
   },
   "account": {
+    "assigned": "Assigned",
     "button": "Account: {{name}}",
     "label": "Account",
     "noRole": "No role yet",
     "signedIn": "Signed in with {{method}} · this session ends by {{ends}} at the latest",
     "signedInAt": "Signed in with {{method}} at {{at}} · this session ends by {{ends}} at the latest",
-    "who": "Who you are"
+    "who": "Who you are",
+    "workspaceAdmin": "Workspace admin",
+    "workspaces": "Your workspaces"
   },
   "action": {
     "about": "About Mightyconsole",

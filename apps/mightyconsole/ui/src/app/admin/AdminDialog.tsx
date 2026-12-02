@@ -1,5 +1,5 @@
-// Users and roles (TSK-135 §5, DOC-25 §3.3): the three screens of administration in one large
-// dialog, opened from the account menu and the palette by people who hold `admin.users.read`.
+// Users and roles (TSK-135 §5, DOC-25 §3.3, DOC-27 §3.7): the four screens of administration
+// (Users, Roles, Groups, Workspaces) in one large dialog, opened from the account menu and the palette by people who hold `admin.users.read`.
 // Everything it shows comes from `admin.*`, and each change goes back through it: the server decides.
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -7,8 +7,10 @@ import type { MightyClient } from "../client";
 import { GroupsPane } from "./GroupsPane";
 import { RolesPane } from "./RolesPane";
 import { UsersPane } from "./UsersPane";
+import { WorkspacesPane } from "./WorkspacesPane";
 import { useProfileChoices } from "./parts";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useTranslation } from "react-i18next";
 
 export interface AdminDialogProps {
   open: boolean;
@@ -19,6 +21,7 @@ export interface AdminDialogProps {
 }
 
 export function AdminDialog({ open, onOpenChange, client, selfId }: AdminDialogProps) {
+  const { t } = useTranslation("admin");
   const profiles = useProfileChoices(client);
   return (
     <Dialog open={open} onOpenChange={onOpenChange} size="xl">
@@ -32,10 +35,11 @@ export function AdminDialog({ open, onOpenChange, client, selfId }: AdminDialogP
         </DialogHeader>
         <DialogBody className="flex min-h-0 flex-1 flex-col">
           <Tabs defaultValue="users" className="flex min-h-0 flex-1 flex-col gap-stack-md">
-            <TabsList aria-label="Administration">
-              <TabsTrigger value="users">Users</TabsTrigger>
-              <TabsTrigger value="roles">Roles</TabsTrigger>
-              <TabsTrigger value="groups">Group mapping</TabsTrigger>
+            <TabsList aria-label={t(($) => $.tabs.label)}>
+              <TabsTrigger value="users">{t(($) => $.tabs.users)}</TabsTrigger>
+              <TabsTrigger value="roles">{t(($) => $.tabs.roles)}</TabsTrigger>
+              <TabsTrigger value="groups">{t(($) => $.tabs.groups)}</TabsTrigger>
+              <TabsTrigger value="workspaces">{t(($) => $.tabs.workspaces)}</TabsTrigger>
             </TabsList>
             <TabsContent value="users" className="flex min-h-0 flex-1 flex-col">
               <UsersPane client={client} profiles={profiles} selfId={selfId} />
@@ -45,6 +49,9 @@ export function AdminDialog({ open, onOpenChange, client, selfId }: AdminDialogP
             </TabsContent>
             <TabsContent value="groups" className="flex min-h-0 flex-1 flex-col">
               <GroupsPane client={client} profiles={profiles} />
+            </TabsContent>
+            <TabsContent value="workspaces" className="flex min-h-0 flex-1 flex-col">
+              <WorkspacesPane client={client} />
             </TabsContent>
           </Tabs>
         </DialogBody>

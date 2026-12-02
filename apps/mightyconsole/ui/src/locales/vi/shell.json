@@ -52,12 +52,15 @@
     "why": "{{headline}}. {{because}}"
   },
   "account": {
+    "assigned": "Được gán",
     "button": "Tài khoản: {{name}}",
     "label": "Tài khoản",
     "noRole": "Chưa có vai trò",
     "signedIn": "Đăng nhập bằng {{method}} · phiên này kết thúc muộn nhất lúc {{ends}}",
     "signedInAt": "Đăng nhập bằng {{method}} lúc {{at}} · phiên này kết thúc muộn nhất lúc {{ends}}",
-    "who": "Bạn là ai"
+    "who": "Bạn là ai",
+    "workspaceAdmin": "Quản trị viên",
+    "workspaces": "Không gian làm việc của bạn"
   },
   "action": {
     "about": "Giới thiệu Mightyconsole",

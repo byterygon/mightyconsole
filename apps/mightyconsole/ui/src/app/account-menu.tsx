@@ -1,7 +1,7 @@
 // The account button at the end of the title area, its menu, and the person's sessions (TSK-135
 // "The account menu", "Your sessions"). The menu shows who the person is, which roles they hold,
 // where each applies and how it reached them, when the session started and when it ends; then
-// Sessions, Settings and Sign out. The sessions dialog lists the person's own login sessions
+// the workspaces they take part in (DOC-27 §3.7); then Sessions, Settings and Sign out. The sessions dialog lists the person's own login sessions
 // (`app.sessions.list`) and ends one or all the others (`app.sessions.revoke`): the ended session
 // gets Goaway at once, so its live views stop and its tabs show the sign-in.
 import { useEffect, useState } from "react";
@@ -10,7 +10,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -39,10 +39,12 @@ export interface AccountMenuProps {
   onAudit?(): void;
   onSettings(): void;
   onSignOut(): void;
+  /** One of "Your workspaces" was picked (its settings open there; DOC-27 §3.7). */
+  onWorkspace?(id: string): void;
 }
 
 /** The initials button and its menu. The button is the first stop after the title area's tools. */
-export function AccountMenu({ me, idpName, startedMs, settingsBinding, onSessions, onMyAccess, onAdmin, onAudit, onSettings, onSignOut }: AccountMenuProps) {
+export function AccountMenu({ me, idpName, startedMs, settingsBinding, onSessions, onMyAccess, onAdmin, onAudit, onSettings, onSignOut, onWorkspace }: AccountMenuProps) {
   const { t } = useTranslation("shell");
   const name = nameOf(me);
   const method = methodText(me.method, idpName, t);
@@ -76,6 +78,20 @@ export function AccountMenu({ me, idpName, startedMs, settingsBinding, onSession
           </p>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
+        {me.workspaces.length > 0 ? (
+          <>
+            <DropdownMenuGroup data-testid="account-workspaces">
+              <DropdownMenuLabel>{t(($) => $.account.workspaces)}</DropdownMenuLabel>
+              {me.workspaces.map((w) => (
+                <DropdownMenuItem key={w.id} data-workspace={w.id} onClick={() => onWorkspace?.(w.id)}>
+                  <span className="min-w-0 flex-1 truncate">{w.name}</span>
+                  <span className="ms-auto ps-inline-lg text-caption-1 text-fg-subtle">{w.admin ? t(($) => $.account.workspaceAdmin) : t(($) => $.account.assigned)}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         {onMyAccess ? (
           <DropdownMenuItem onClick={onMyAccess}>
             <Icon icon={Shield} />

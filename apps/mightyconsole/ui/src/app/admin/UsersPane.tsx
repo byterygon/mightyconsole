@@ -1,13 +1,17 @@
 // Users (DOC-25 §3.3, TSK-135 §5): every person who has signed in, with their roles and where
 // each comes from, the last sign-in and the live sessions; a detail with each assignment and where
-// it applies (take a direct one away, add one), the sessions (end one), and the account (turn it
-// off, unlock it, a new password link, delete it). Every change goes through `admin.*`; the server
+// it applies (take a direct one away, add one), their groups (local ones joined and left here, IdP
+// ones read-only) and what workspaces give them (read-only, DOC-27 §3.7), the sessions (end one),
+// and the account (turn it off, unlock it, a new password link, delete it). Every change goes through `admin.*`; the server
 // refuses what it must ("this would remove the last administrator") and the screen says so.
 import { useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Code } from "@/components/ui/code";
+import { ComboboxItem } from "@/components/ui/combobox";
+import { MultiSelect } from "@/components/ui/multi-select";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
@@ -22,8 +26,8 @@ import type { RoleGrant, RoleInfo, SessionRow, SetupLinkOutput, UserSummary } fr
 import { Add, ArrowClockwise, Delete } from "@/lib/icons";
 import { describeError } from "../messages";
 import { methodText, viaText } from "../session";
-import { badgeRole, directOf, fromText, hasNoRole, seenText, whereText, withoutDirect } from "./admin";
-import { EVERYWHERE, Failure, type ProfileChoice, type WhereValue, WhereField, scopeFrom, useLoad } from "./parts";
+import { badgeRole, directOf, fromText, groupsOfUser, hasNoRole, seenText, whereText, withoutDirect, workspaceAccessOf } from "./admin";
+import { EVERYWHERE, Failure, GroupKind, type ProfileChoice, type WhereValue, WhereField, scopeFrom, useLoad } from "./parts";
 import { InfoHint } from "@/components/ui/info-hint";
 
 const initials = (name: string) =>
@@ -53,21 +57,28 @@ export interface UsersPaneProps {
 }
 
 export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
+  const { t } = useTranslation("admin");
   const toast = useToast();
   const [text, setText] = useState("");
   const [role, setRole] = useState("any");
+  const [group, setGroup] = useState("any");
   const [status, setStatus] = useState<"on" | "off" | "any">("on");
   const [selected, setSelected] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<"addRole" | "create" | "off" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"addRole" | "addGroup" | "create" | "off" | "delete" | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>(null);
   const [link, setLink] = useState<SetupLinkOutput | null>(null);
 
   const roles = useLoad(() => client.admin.roles.list({}), [client]);
+  const groupList = useLoad(() => client.admin.groups.list({}), [client]);
+  const workspaces = useLoad(() => client.admin.workspaces.list({}), [client]);
   const users = useLoad(
-    () => client.admin.users.list({ text: text.trim() || null, role: role === "any" ? null : role, group: null, disabled: status === "any" ? null : status === "off", offset: null }),
-    [client, text, role, status],
+    () => client.admin.users.list({ text: text.trim() || null, role: role === "any" ? null : role, group: group === "any" ? null : group, disabled: status === "any" ? null : status === "off", offset: null }),
+    [client, text, role, group, status],
   );
+  const localGroups = (groupList.data?.localGroups ?? []).map((g) => g.name).sort((a, b) => a.localeCompare(b));
+  const bare = (g: string) => g.replace(/^(idp|local):/, "");
+  const allGroups = [...new Set([...localGroups.map((g) => `local:${g}`), ...(groupList.data?.idpGroups ?? []).map((g) => `idp:${g.name}`)])].sort((a, b) => bare(a).localeCompare(bare(b)) || a.localeCompare(b));
   const sessions = useLoad(() => client.admin.sessions.list({}), [client]);
   const rows = users.data?.users ?? [];
   const user = rows.find((u) => u.id === selected) ?? null;
@@ -75,6 +86,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
   const waiting = rows.filter(hasNoRole).length;
   const table = useRef<HTMLTableSectionElement>(null);
   const profileName = (id: string) => profiles.find((p) => p.id === id)?.name;
+  const access = user ? workspaceAccessOf(user, workspaces.data?.workspaces ?? []) : [];
 
   const act = async (what: string, run: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -84,6 +96,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
       if (done) toast.add({ title: done, type: "success" });
       users.reload();
       sessions.reload();
+      groupList.reload();
       return true;
     } catch (error) {
       setProblem(error);
@@ -114,6 +127,14 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
           {(roles.data?.roles ?? []).map((r) => (
             <SelectItem key={r.id} value={r.id}>
               Role: {r.name}
+            </SelectItem>
+          ))}
+        </Select>
+        <Select aria-label={t(($) => $.users.groupFilter)} items={{ any: t(($) => $.users.groupAny), ...Object.fromEntries(allGroups.map((g) => [g, t(($) => $.users.groupIs, { group: bare(g) })])) }} value={group} onValueChange={(v) => setGroup(v ?? "any")} className="w-auto shrink-0">
+          <SelectItem value="any">{t(($) => $.users.groupAny)}</SelectItem>
+          {allGroups.map((g) => (
+            <SelectItem key={g} value={g}>
+              {t(($) => $.users.groupIs, { group: bare(g) })}
             </SelectItem>
           ))}
         </Select>
@@ -211,6 +232,46 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                 </div>
               </div>
               {problem ? <Failure error={problem} /> : null}
+              <section className="flex flex-col gap-stack-sm" aria-label={t(($) => $.users.groups)} data-testid="user-groups">
+                <div className="flex items-center gap-inline-md">
+                  <h4 className="flex-1 text-body-1-strong">{t(($) => $.users.groups)}</h4>
+                  <Button appearance="secondary" size="small" disabled={busy || !localGroups.some((g) => !user.localGroups.includes(g))} onClick={() => setDialog("addGroup")}>
+                    <Icon icon={Add} /> {t(($) => $.users.addToGroup)}
+                  </Button>
+                </div>
+                {groupsOfUser(user).length === 0 ? <p className="text-body-1 text-fg-muted">{t(($) => $.users.noGroups)}</p> : null}
+                {groupsOfUser(user).map((g) => (
+                  <div key={g} className="flex items-center gap-inline-md rounded-md border border-border-subtle px-inset-sm py-inset-xs" data-user-group={g}>
+                    <span className="min-w-0 truncate font-mono">{bare(g)}</span>
+                    <span className="shrink-0"><GroupKind group={g} /></span>
+                    <span className="flex-1" />
+                    {g.startsWith("local:") ? (
+                      <Button size="small" appearance="subtle" disabled={busy} aria-label={t(($) => $.users.leaveGroup, { group: bare(g) })} onClick={() => void act(t(($) => $.users.leavingGroup), () => client.admin.groups.removeMembers({ name: bare(g), members: [user.id] }), t(($) => $.users.leftGroup, { group: bare(g) }))}>
+                        {t(($) => $.remove)}
+                      </Button>
+                    ) : (
+                      <span className="text-caption-1 text-fg-muted">{t(($) => $.users.fromIdp)}</span>
+                    )}
+                  </div>
+                ))}
+              </section>
+              <section className="flex flex-col gap-stack-sm" aria-label={t(($) => $.users.workspaces)} data-testid="user-workspaces">
+                <h4 className="flex items-center gap-inline-xs text-body-1-strong">
+                  {t(($) => $.users.workspaces)} <InfoHint label={t(($) => $.users.workspacesHintLabel)}>{t(($) => $.users.workspacesHint)}</InfoHint>
+                </h4>
+                {access.length === 0 ? <p className="text-body-1 text-fg-muted">{t(($) => $.users.noWorkspaces)}</p> : null}
+                {access.map((w) => (
+                  <div key={w.id} className="flex flex-col rounded-md border border-border-subtle px-inset-sm py-inset-xs" data-user-workspace={w.name}>
+                    <span className="text-body-1-strong">{w.name}</span>
+                    {w.admin ? <span className="text-caption-1 text-fg-muted">{t(($) => $.users.workspaceAdmin)}</span> : null}
+                    {w.grants.map((g, i) => (
+                      <span key={i} className="text-caption-1 text-fg-muted">
+                        {t(($) => $.users.grant, { role: g.role, where: g.where === "workspace" ? t(($) => $.workspaces.whole) : whereText([g.where], profileName), from: g.who.startsWith("user:") ? t(($) => $.via.direct) : t(($) => $.via.group, { group: g.who.replace(/^group:(idp|local):/, "") }) })}
+                      </span>
+                    ))}
+                  </div>
+                ))}
+              </section>
               <section className="flex flex-col gap-stack-sm" aria-label="Roles and where they apply">
                 <h4 className="text-body-1-strong">Roles and where they apply</h4>
                 {user.roles.filter((r) => r.via !== "default").length === 0 ? <p className="text-body-1 text-fg-muted">No role. Their groups map to nothing, and none was given directly.</p> : null}
@@ -229,7 +290,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                 </div>
                 <p className="text-caption-1 text-fg-muted">
                   Taking a role away signs the person out of every session.{" "}
-                  <InfoHint label="About roles from groups">A role from a group changes in the identity provider or in Group mapping.</InfoHint>
+                  <InfoHint label="About roles from groups">A role from a group changes in the identity provider or in Groups.</InfoHint>
                 </p>
               </section>
               <section className="flex flex-col gap-stack-sm" aria-label="Sessions">
@@ -339,11 +400,23 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
           </AlertDialogContent>
         </AlertDialog>
       ) : null}
+      {user ? (
+        <AddGroupDialog
+          open={dialog === "addGroup"}
+          onOpenChange={(o) => !o && setDialog(null)}
+          person={nameOf(user)}
+          groups={localGroups.filter((g) => !user.localGroups.includes(g))}
+          onAdd={async (name) => {
+            const ok = await act(t(($) => $.users.joiningGroup), () => client.admin.groups.addMembers({ name, members: [user.id] }), t(($) => $.users.joinedGroup, { group: name }));
+            if (ok) setDialog(null);
+          }}
+        />
+      ) : null}
       {user ? <AddRoleDialog open={dialog === "addRole"} onOpenChange={(o) => !o && setDialog(null)} roles={roles.data?.roles ?? []} profiles={profiles} person={nameOf(user)} onAdd={async (assignment) => {
         const ok = await act("Adding the role", () => client.admin.users.setRoles({ userId: user.id, assignments: [...directOf(user), assignment] }), "Role added");
         if (ok) setDialog(null);
       }} /> : null}
-      <NewAccountDialog open={dialog === "create"} onOpenChange={(o) => !o && setDialog(null)} roles={roles.data?.roles ?? []} onCreate={async (input) => {
+      <NewAccountDialog open={dialog === "create"} onOpenChange={(o) => !o && setDialog(null)} roles={roles.data?.roles ?? []} groups={localGroups} onCreate={async (input) => {
         try {
           const out = await client.admin.users.create(input);
           setDialog(null);
@@ -378,11 +451,13 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
 }
 
 function AssignmentRow({ grant, where, onRemove, busy }: { grant: RoleGrant; where: string; onRemove(): void; busy: boolean }) {
+  // An administrator reads someone else's roles: "given directly", never "assigned to you".
+  const { t } = useTranslation("admin");
   return (
     <div className="flex items-center gap-inline-md rounded-md border border-border-subtle px-inset-sm py-inset-xs" data-assignment={grant.role} data-via={grant.via}>
       <Badge variant={grant.role === "admin" ? "info" : "neutral"}>{grant.role}</Badge>
       <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">
-        <b className="text-fg">{where}</b> · {viaText(grant.via)}
+        <b className="text-fg">{where}</b> · {grant.via === "direct" ? t(($) => $.via.direct) : viaText(grant.via)}
       </span>
       {grant.via === "direct" ? (
         <Button size="small" appearance="subtle" disabled={busy} aria-label={`Remove ${grant.role} on ${where}`} onClick={onRemove}>
@@ -440,14 +515,16 @@ function AddRoleDialog({ open, onOpenChange, roles, profiles, person, onAdd }: {
   );
 }
 
-function NewAccountDialog({ open, onOpenChange, roles, onCreate }: { open: boolean; onOpenChange(open: boolean): void; roles: readonly RoleInfo[]; onCreate(input: { username: string; displayName: string | null; roles: { role: string; scope: null }[] | null; groups: null }): Promise<void> }) {
+function NewAccountDialog({ open, onOpenChange, roles, groups, onCreate }: { open: boolean; onOpenChange(open: boolean): void; roles: readonly RoleInfo[]; groups: readonly string[]; onCreate(input: { username: string; displayName: string | null; roles: { role: string; scope: null }[] | null; groups: string[] | null }): Promise<void> }) {
+  const { t } = useTranslation("admin");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [role, setRole] = useState("");
+  const [chosen, setChosen] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const grantable = roles.filter((r) => r.id !== "member");
   return (
-    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setUsername(""); setDisplayName(""); setRole(""); } }} size="md">
+    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setUsername(""); setDisplayName(""); setRole(""); setChosen([]); } }} size="md">
       <DialogContent data-testid="new-account">
         <DialogHeader>
           <DialogTitle>New account</DialogTitle>
@@ -475,6 +552,18 @@ function NewAccountDialog({ open, onOpenChange, roles, onCreate }: { open: boole
               ))}
             </Select>
           </Field>
+          {groups.length > 0 ? (
+            <Field>
+              <FieldLabel>{t(($) => $.users.newGroups)}</FieldLabel>
+              <MultiSelect<string> items={[...groups]} value={chosen} onValueChange={setChosen} placeholder={t(($) => $.users.newGroupsPlaceholder)} emptyMessage={t(($) => $.users.noSuchGroup)} clearLabel={t(($) => $.people.clear)} removeLabel={(name) => t(($) => $.people.remove, { name })}>
+                {(g: string) => (
+                  <ComboboxItem key={g} value={g}>
+                    {g}
+                  </ComboboxItem>
+                )}
+              </MultiSelect>
+            </Field>
+          ) : null}
         </DialogBody>
         <DialogFooter>
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
@@ -485,7 +574,7 @@ function NewAccountDialog({ open, onOpenChange, roles, onCreate }: { open: boole
             onClick={() =>
               void (async () => {
                 setBusy(true);
-                await onCreate({ username: username.trim(), displayName: displayName.trim() || null, roles: role ? [{ role, scope: null }] : null, groups: null });
+                await onCreate({ username: username.trim(), displayName: displayName.trim() || null, roles: role ? [{ role, scope: null }] : null, groups: chosen.length > 0 ? chosen : null });
                 setBusy(false);
               })()
             }
@@ -498,3 +587,51 @@ function NewAccountDialog({ open, onOpenChange, roles, onCreate }: { open: boole
   );
 }
 
+
+/** Add a person to one of the local groups they are not in yet. */
+function AddGroupDialog({ open, onOpenChange, person, groups, onAdd }: { open: boolean; onOpenChange(open: boolean): void; person: string; groups: readonly string[]; onAdd(name: string): Promise<void> }) {
+  const { t } = useTranslation("admin");
+  const [group, setGroup] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) setGroup(""); }} size="sm">
+      <DialogContent data-testid="add-group">
+        <DialogHeader>
+          <DialogTitle>{t(($) => $.users.addToGroupTitle, { name: person })}</DialogTitle>
+          <DialogDescription>{t(($) => $.users.addToGroupLead)}</DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          <Field>
+            <FieldLabel>{t(($) => $.users.group)}</FieldLabel>
+            <Select aria-label={t(($) => $.users.group)} items={Object.fromEntries(groups.map((g) => [g, g]))} value={group || null} onValueChange={(v) => setGroup(v ?? "")} placeholder={t(($) => $.users.pickGroup)}>
+              {groups.map((g) => (
+                <SelectItem key={g} value={g}>
+                  {g}
+                </SelectItem>
+              ))}
+            </Select>
+          </Field>
+        </DialogBody>
+        <DialogFooter>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>
+            {t(($) => $.cancel)}
+          </Button>
+          <Button
+            appearance="primary"
+            disabled={group === ""}
+            loading={busy}
+            onClick={() =>
+              void (async () => {
+                setBusy(true);
+                await onAdd(group);
+                setBusy(false);
+              })()
+            }
+          >
+            {t(($) => $.users.addToGroup)}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

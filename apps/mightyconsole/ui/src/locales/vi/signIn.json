@@ -77,7 +77,10 @@
       "check": "Kiểm tra lại",
       "copied": "Đã sao chép",
       "copy": "Sao chép yêu cầu cấp quyền",
-      "detail": "Quản trị viên có thể cấp cho bạn trong Người dùng và vai trò, hoặc gán một nhóm của bạn cho một vai trò. Yêu cầu bên dưới có tên, mã người dùng của bạn và thời điểm.",
+      "detail": "Quản trị viên có thể cấp cho bạn trong Người dùng và vai trò, hoặc gán một nhóm của bạn cho một vai trò. Yêu cầu bên dưới có tên, mã người dùng, nhóm của bạn và thời điểm.",
+      "groups": "Nhóm của bạn",
+      "idp": "Nhóm IdP",
+      "local": "Nhóm cục bộ",
       "signOut": "Đăng xuất",
       "title": "Bạn đã đăng nhập, nhưng chưa có vai trò nào ở đây"
     },

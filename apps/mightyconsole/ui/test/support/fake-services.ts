@@ -93,8 +93,8 @@ export interface FakeServer {
   signedOut: boolean;
   /** What `app.me` answers; change it to test roles, limits and who is signed in. */
   me: api.Me;
-  /** The people, roles and group mappings `admin.*` answers (TSK-140 batch 3). */
-  admin: { users: api.UserSummary[]; roles: api.RoleInfo[]; mappings: api.MappingRow[]; pinned: api.MappingRow[]; etag: number; deleted: string[] };
+  /** The people, roles and group mappings `admin.*` answers (TSK-140 batch 3); groups and workspaces (TSK-168). */
+  admin: { users: api.UserSummary[]; roles: api.RoleInfo[]; mappings: api.MappingRow[]; pinned: api.MappingRow[]; etag: number; deleted: string[]; localGroups: api.LocalGroup[]; idpGroups: api.IdpGroup[]; workspaces: api.WorkspaceView[] };
   /** The audit log `audit.*` answers (TSK-140 batch 3c): newest first, as the server returns it. */
   audit: { rows: api.AuditRow[]; records: Map<number, api.AuditRecordView>; status: api.AuditStatusOutput; verify: api.AuditVerifyOutput; verifyDelay: Promise<void> | null };
   /** The person's own sessions (`app.sessions.list`). */
@@ -385,6 +385,8 @@ export function fakeHostInfo(profile: FakeDockerProfile): api.HostInfo {
 }
 
 const unavailable = () => new RpcError("Unavailable", "connection closed", { retryable: true, local: true });
+/** A refusal as the management procedures answer one (`FailedPrecondition` with a Conflict). */
+const conflict = (message: string) => new RpcError("FailedPrecondition", message, { details: { kind: "Conflict", system: "admin", message, retryable: false } });
 
 /**
  * What the page stores in the browser: tabs, layout and settings in `storage` (the tests read them
@@ -422,7 +424,7 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
       users: [
         { id: "human:account:01ADMIN", kind: "account", username: "uy.son", displayName: "Uy Son", email: "uy.son@corp.example", groups: [], localGroups: [], roles: [{ role: "admin", scope: null, via: "pinned" }], disabled: false, locked: false, totp: false, defaultAdmin: true, createdMs: 1_700_000_000_000, lastSeenMs: Date.now(), sessions: 1 },
         { id: "human:oidc:bao", kind: "oidc", username: null, displayName: "Bao Tran", email: "bao.tran@corp.example", groups: ["platform-oncall"], localGroups: [], roles: [{ role: "operator", scope: ["profile:PNATS"], via: "group:idp:platform-oncall" }, { role: "operator", scope: ["profile:PBUILD"], via: "direct" }], disabled: false, locked: false, totp: false, defaultAdmin: false, createdMs: 1_700_000_000_000, lastSeenMs: Date.now() - 86_400_000 * 3, sessions: 1 },
-        { id: "human:oidc:lan", kind: "oidc", username: null, displayName: "Lan Pham", email: "lan.pham@corp.example", groups: ["eng"], localGroups: [], roles: [{ role: "member", scope: null, via: "default" }], disabled: false, locked: false, totp: false, defaultAdmin: false, createdMs: 1_700_000_000_000, lastSeenMs: Date.now() - 3600_000, sessions: 0 },
+        { id: "human:oidc:lan", kind: "oidc", username: null, displayName: "Lan Pham", email: "lan.pham@corp.example", groups: ["eng"], localGroups: ["payments-dev"], roles: [{ role: "member", scope: null, via: "default" }], disabled: false, locked: false, totp: false, defaultAdmin: false, createdMs: 1_700_000_000_000, lastSeenMs: Date.now() - 3600_000, sessions: 0 },
       ],
       roles: [
         ...["member", "viewer", "operator", "admin"].map((id) => ({
@@ -438,6 +440,33 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
       pinned: [{ group: "idp:platform-admins", role: "admin", scope: null }],
       etag: 1,
       deleted: [],
+      localGroups: [
+        { name: "payments-dev", members: ["human:oidc:lan"], description: "Payments developers.", createdMs: 1_700_000_000_000, createdBy: "human:account:01ADMIN", updatedMs: 1_700_000_000_000 },
+        { name: "release", members: [], description: null, createdMs: 1_700_000_000_000, createdBy: "human:account:01ADMIN", updatedMs: 1_700_000_000_000 },
+      ],
+      idpGroups: [
+        { name: "eng", members: ["human:oidc:lan"], description: null, createdMs: null, createdBy: null, updatedMs: null },
+        { name: "platform-oncall", members: ["human:oidc:bao"], description: null, createdMs: null, createdBy: null, updatedMs: null },
+      ],
+      workspaces: [
+        {
+          id: "ws_pay",
+          name: "payments",
+          description: "Payment streams.",
+          admins: [{ id: "human:oidc:bao", displayName: "Bao Tran" }],
+          assignments: [
+            { who: "group:local:payments-dev", role: "viewer", where: "workspace" },
+            { who: "user:human:oidc:lan", role: "operator", where: "profile:PNATS" },
+          ],
+          etag: 1,
+          admin: false,
+          createdMs: 1_700_000_000_000,
+          createdBy: "human:account:01ADMIN",
+          updatedMs: 1_700_000_000_000,
+          connections: { profiles: 2, sshHosts: 1, routes: 1 },
+        },
+        { id: "ws_lab", name: "data-lab", description: null, admins: [], assignments: [], etag: 1, admin: false, createdMs: 1_700_000_000_000, createdBy: "human:account:01ADMIN", updatedMs: 1_700_000_000_000, connections: { profiles: 0, sshHosts: 0, routes: 0 } },
+      ],
     },
     me: {
       user: "human:account:01ADMIN",
@@ -993,7 +1022,7 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
           record("admin.users.list", input);
           reachable();
           const text = (input.text ?? "").toLowerCase();
-          const users = server.admin.users.filter((u) => (!text || `${u.displayName} ${u.email ?? ""} ${u.username ?? ""} ${u.id}`.toLowerCase().includes(text)) && (!input.role || u.roles.some((r) => r.role === input.role)) && (input.disabled === null || input.disabled === undefined || u.disabled === input.disabled));
+          const users = server.admin.users.filter((u) => (!text || `${u.displayName} ${u.email ?? ""} ${u.username ?? ""} ${u.id}`.toLowerCase().includes(text)) && (!input.role || u.roles.some((r) => r.role === input.role)) && (input.disabled === null || input.disabled === undefined || u.disabled === input.disabled) && (!input.group || (input.group.startsWith("local:") ? u.localGroups.includes(input.group.slice(6)) : u.groups.includes(input.group.slice(4)))));
           return { users, total: users.length };
         },
         get: async (input: api.UserIdInput) => {
@@ -1067,7 +1096,55 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
       groups: {
         list: async () => {
           record("admin.groups.list", {});
-          return { etag: server.admin.etag, mappings: server.admin.mappings, pinned: server.admin.pinned, localGroups: [], idpGroups: [] };
+          return { etag: server.admin.etag, mappings: server.admin.mappings, pinned: server.admin.pinned, localGroups: server.admin.localGroups, idpGroups: server.admin.idpGroups };
+        },
+        create: async (input: api.GroupCreateInput) => {
+          record("admin.groups.create", input);
+          if (server.admin.localGroups.some((g) => g.name === input.name)) throw conflict("a group with this name exists");
+          server.admin.localGroups.push({ name: input.name, members: input.members ?? [], description: input.description ?? null, createdMs: Date.now(), createdBy: server.me.user, updatedMs: Date.now() });
+          for (const id of input.members ?? []) server.admin.users.find((u) => u.id === id)?.localGroups.push(input.name);
+          return {};
+        },
+        update: async (input: api.GroupUpdateInput) => {
+          record("admin.groups.update", input);
+          if (input.newName != null && server.admin.pinned.some((m) => m.group === input.group)) throw conflict("a pinned mapping names this group: rename it in the configuration");
+          if (input.newName != null && server.admin.localGroups.some((g) => g.name === input.newName)) throw conflict("a group with this name exists");
+          const local = server.admin.localGroups.find((g) => `local:${g.name}` === input.group);
+          const record_ = local ?? server.admin.idpGroups.find((g) => `idp:${g.name}` === input.group)!;
+          if (input.description != null) record_.description = input.description || null;
+          if (local && input.newName != null) {
+            const to = `local:${input.newName}`;
+            server.admin.mappings = server.admin.mappings.map((m) => (m.group === input.group ? { ...m, group: to } : m));
+            for (const u of server.admin.users) u.localGroups = u.localGroups.map((g) => (g === local.name ? input.newName! : g));
+            local.name = input.newName;
+          }
+          return {};
+        },
+        delete: async (input: api.GroupNameInput) => {
+          record("admin.groups.delete", input);
+          const named = server.admin.workspaces.filter((w) => w.assignments.some((a) => a.who === `group:local:${input.name}`)).map((w) => w.name);
+          if (named.length > 0) throw conflict(`assignments in ${named.join(", ")} name this group: remove them first`);
+          server.admin.localGroups = server.admin.localGroups.filter((g) => g.name !== input.name);
+          server.admin.mappings = server.admin.mappings.filter((m) => m.group !== `local:${input.name}`);
+          for (const u of server.admin.users) u.localGroups = u.localGroups.filter((g) => g !== input.name);
+          return {};
+        },
+        addMembers: async (input: api.GroupMembersInput) => {
+          record("admin.groups.addMembers", input);
+          const g = server.admin.localGroups.find((x) => x.name === input.name)!;
+          for (const id of input.members) {
+            if (!g.members.includes(id)) g.members.push(id);
+            const u = server.admin.users.find((x) => x.id === id);
+            if (u && !u.localGroups.includes(input.name)) u.localGroups.push(input.name);
+          }
+          return {};
+        },
+        removeMembers: async (input: api.GroupMembersInput) => {
+          record("admin.groups.removeMembers", input);
+          const g = server.admin.localGroups.find((x) => x.name === input.name)!;
+          g.members = g.members.filter((id) => !input.members.includes(id));
+          for (const u of server.admin.users) if (input.members.includes(u.id)) u.localGroups = u.localGroups.filter((x) => x !== input.name);
+          return {};
         },
         set: async (input: api.GroupsSetInput) => {
           record("admin.groups.set", input);
@@ -1075,6 +1152,36 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
           server.admin.mappings = input.mappings;
           server.admin.etag += 1;
           return { etag: server.admin.etag, mappings: server.admin.mappings, pinned: server.admin.pinned, localGroups: [], idpGroups: [] };
+        },
+      },
+      workspaces: {
+        list: async () => {
+          record("admin.workspaces.list", {});
+          return { workspaces: server.admin.workspaces };
+        },
+        create: async (input: api.WorkspaceCreateInput) => {
+          record("admin.workspaces.create", input);
+          if (server.admin.workspaces.some((w) => w.name.toLowerCase() === input.name.toLowerCase())) throw conflict("another workspace has this name");
+          const w: api.WorkspaceView = { id: `ws_${server.admin.workspaces.length + 1}`, name: input.name, description: input.description ?? null, admins: (input.admins ?? []).map((id) => ({ id, displayName: server.admin.users.find((u) => u.id === id)?.displayName ?? "" })), assignments: [], etag: 1, admin: false, createdMs: Date.now(), createdBy: server.me.user, updatedMs: Date.now(), connections: { profiles: 0, sshHosts: 0, routes: 0 } };
+          server.admin.workspaces.push(w);
+          return w;
+        },
+        update: async (input: api.WorkspaceUpdateInput) => {
+          record("admin.workspaces.update", input);
+          const w = server.admin.workspaces.find((x) => x.id === input.id)!;
+          if (input.name != null && server.admin.workspaces.some((x) => x.id !== w.id && x.name.toLowerCase() === input.name!.toLowerCase())) throw conflict("another workspace has this name");
+          if (input.name != null) w.name = input.name;
+          if (input.description != null) w.description = input.description || null;
+          if (input.admins != null) w.admins = input.admins.map((id) => ({ id, displayName: server.admin.users.find((u) => u.id === id)?.displayName ?? "" }));
+          return w;
+        },
+        delete: async (input: api.WorkspaceDeleteInput) => {
+          record("admin.workspaces.delete", input);
+          const w = server.admin.workspaces.find((x) => x.id === input.id)!;
+          const c = w.connections;
+          if (c.profiles + c.sshHosts + c.routes > 0) throw conflict(`${w.name} owns connections, SSH hosts or routes: move or delete them first`);
+          server.admin.workspaces = server.admin.workspaces.filter((x) => x.id !== input.id);
+          return {};
         },
       },
       sessions: {

@@ -37,6 +37,8 @@ export const ITEMS = [
   "info-hint",
   // TSK-171 (i18n): the components' words in the UI's language.
   "ui-strings",
+  // TSK-168 (workspaces): picking people and groups, a group's members and a workspace's admins.
+  "multi-select",
 ];
 
 interface Item {
