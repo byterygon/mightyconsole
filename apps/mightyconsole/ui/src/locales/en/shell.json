@@ -422,7 +422,8 @@
   "strip": {
     "background": "Live, paused in the background (catches up when shown)",
     "close": "Close",
-    "closeConnection": "Close tabs of {{profile}} ({{count}})",
+    "closeConnection_one": "Close tabs of {{profile}} ({{count}})",
+    "closeConnection_other": "Close tabs of {{profile}} ({{count}})",
     "closeConnectionNone": "Close tabs of this connection",
     "closeOthers": "Close others",
     "closeRight": "Close tabs to the right",
@@ -437,7 +438,6 @@
     "more": "More tabs",
     "newTab": "New tab",
     "pin": "Pin",
-    "pinned": "Pinned",
     "reload": "Reload",
     "reopen": "Reopen closed tab",
     "tabTitle": "{{title}} · {{profile}}",

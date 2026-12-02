@@ -416,7 +416,7 @@
   "strip": {
     "background": "Trực tiếp, tạm dừng khi ở nền (cập nhật bù khi được hiện)",
     "close": "Đóng",
-    "closeConnection": "Đóng các tab của {{profile}} ({{count}})",
+    "closeConnection_other": "Đóng các tab của {{profile}} ({{count}})",
     "closeConnectionNone": "Đóng các tab của kết nối này",
     "closeOthers": "Đóng các tab khác",
     "closeRight": "Đóng các tab bên phải",
@@ -431,7 +431,6 @@
     "more": "Thêm tab",
     "newTab": "Tab mới",
     "pin": "Ghim",
-    "pinned": "Đã ghim",
     "reload": "Tải lại",
     "reopen": "Mở lại tab đã đóng",
     "tabTitle": "{{title}} · {{profile}}",

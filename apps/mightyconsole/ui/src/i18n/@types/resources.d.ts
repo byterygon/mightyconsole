@@ -1046,7 +1046,7 @@ export default interface Resources {
     "strip": {
       "background": "Live, paused in the background (catches up when shown)",
       "close": "Close",
-      "closeConnection": "Close tabs of {{profile}} ({{count}})",
+      "closeConnection": "Close tabs of {{profile}} ({{count}})" | "Close tabs of {{profile}} ({{count}})",
       "closeConnectionNone": "Close tabs of this connection",
       "closeOthers": "Close others",
       "closeRight": "Close tabs to the right",
@@ -1061,7 +1061,6 @@ export default interface Resources {
       "more": "More tabs",
       "newTab": "New tab",
       "pin": "Pin",
-      "pinned": "Pinned",
       "reload": "Reload",
       "reopen": "Reopen closed tab",
       "tabTitle": "{{title}} · {{profile}}",
