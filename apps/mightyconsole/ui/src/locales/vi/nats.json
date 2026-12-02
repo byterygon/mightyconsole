@@ -26,9 +26,13 @@
     "userPassword": "Tên người dùng và mật khẩu"
   },
   "browse": {
+    "consumerlessInterest": "Đọc không qua consumer nên không ack gì. Một message rời stream khi mọi consumer đã ack nó; Theo dõi hỏi lại mỗi nửa giây và có thể bỏ sót message được ack giữa hai lần hỏi.",
+    "consumerlessWorkQueue": "Đọc không qua consumer nên không ack gì. Một message rời stream khi một worker ack nó; Theo dõi hỏi lại mỗi nửa giây và có thể bỏ sót message được ack giữa hai lần hỏi.",
     "follow": "Theo dõi",
     "footerEnds": "Ordered consumer, không ack; kết thúc ở message cuối trừ khi bật Theo dõi.",
+    "footerEndsNoConsumer": "Không consumer, không ack; kết thúc ở message cuối trừ khi bật Theo dõi.",
     "footerStopsAt": "Ordered consumer, không ack; dừng ở seq {{sequence}} trừ khi bật Theo dõi.",
+    "footerStopsAtNoConsumer": "Không consumer, không ack; dừng ở seq {{sequence}} trừ khi bật Theo dõi.",
     "from": "Từ",
     "fromLabel": "Duyệt từ",
     "howMany": "Bao nhiêu message cuối: một số từ 1.",

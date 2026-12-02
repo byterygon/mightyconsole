@@ -26,7 +26,7 @@ SCHEMAS = os.path.join(os.path.dirname(__file__), "..", "schemas")
 
 async def seed_nats():
     import nats
-    from nats.js.api import ConsumerConfig, KeyValueConfig, ObjectStoreConfig, StreamConfig
+    from nats.js.api import ConsumerConfig, KeyValueConfig, ObjectStoreConfig, RetentionPolicy, StreamConfig
     from nats.js.errors import NotFoundError
 
     creds = credentials()["nats"]
@@ -59,6 +59,21 @@ async def seed_nats():
     for msg in await sub.fetch(3, timeout=5):
         pass
 
+    # A work-queue stream (TSK-195): 20 jobs, the worker took 5, acknowledged 3 (gone) and holds 2;
+    # browse must show the 17 left without a consumer of its own.
+    try:
+        await js.delete_stream("JOBS")
+    except NotFoundError:
+        pass
+    await js.add_stream(StreamConfig(name="JOBS", subjects=["jobs.>"], retention=RetentionPolicy.WORK_QUEUE, allow_direct=True))
+    for i in range(20):
+        await js.publish(f"jobs.{['resize', 'email'][i % 2]}", json.dumps({"job": i}).encode(), headers={"Lab-Seq": str(i)})
+    await js.add_consumer("JOBS", ConsumerConfig(durable_name="workers", ack_wait=3600))
+    jobs = await js.pull_subscribe("jobs.>", durable="workers", stream="JOBS")
+    for n, msg in enumerate(await jobs.fetch(5, timeout=5)):
+        if n < 3:
+            await msg.ack_sync()
+
     try:
         await js.delete_key_value("config")
     except NotFoundError:
@@ -80,7 +95,7 @@ async def seed_nats():
     await store.put("blob-5MiB.bin", blob)
     await store.put("readme.txt", b"Files of the Mightyconsole lab.\n")
     await nc.close()
-    log("nats: stream ORDERS (1,051 messages, one of 1.5 MiB), consumer billing, KV config, object store files")
+    log("nats: stream ORDERS (1,051 messages, one of 1.5 MiB), consumer billing, work queue JOBS (17 jobs, 2 held by workers), KV config, object store files")
 
 
 # --------------------------------------------------------------------------------------------

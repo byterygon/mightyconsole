@@ -589,9 +589,13 @@ export default interface Resources {
       "userPassword": "User and password"
     },
     "browse": {
+      "consumerlessInterest": "Read without a consumer, so nothing is acknowledged. A message leaves the stream once every consumer has acknowledged it; Follow asks every half second and can miss one acknowledged in between.",
+      "consumerlessWorkQueue": "Read without a consumer, so nothing is acknowledged. A message leaves the stream once a worker acknowledges it; Follow asks every half second and can miss one acknowledged in between.",
       "follow": "Follow",
       "footerEnds": "Ordered consumer, no acks; it ends at the last message unless Follow is on.",
+      "footerEndsNoConsumer": "No consumer, no acks; it ends at the last message unless Follow is on.",
       "footerStopsAt": "Ordered consumer, no acks; it stops at seq {{sequence}} unless Follow is on.",
+      "footerStopsAtNoConsumer": "No consumer, no acks; it stops at seq {{sequence}} unless Follow is on.",
       "from": "From",
       "fromLabel": "Browse from",
       "howMany": "How many of the last messages: a number from 1.",

@@ -889,6 +889,209 @@ async fn browse_from_first_last_a_sequence_and_a_time_and_follow() {
     assert_eq!(left, 0, "ephemeral consumers left on ORDERS");
 }
 
+/// A work-queue or interest stream (TSK-195, spec §6.5): browse reads it without a consumer and
+/// acks nothing, so a real worker's messages stay, the one waiting for redelivery among them; by
+/// direct get and by `STREAM.MSG.GET`.
+#[tokio::test]
+async fn a_work_queue_stream_is_browsed_without_a_consumer() {
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let c = creds();
+    let nc = async_nats::ConnectOptions::with_user_and_password(
+        s(&c["user"]).into(),
+        s(&c["password"]).into(),
+    )
+    .connect(s(&c["url"]))
+    .await
+    .unwrap();
+    let js = async_nats::jetstream::new(nc);
+    browse_beside_a_worker(&mut tab, &conn, &js, "workQueue", true, 100).await;
+    browse_beside_a_worker(&mut tab, &conn, &js, "workQueue", false, 200).await;
+    browse_beside_a_worker(&mut tab, &conn, &js, "interest", true, 300).await;
+}
+
+async fn browse_beside_a_worker(
+    tab: &mut Tab,
+    conn: &str,
+    js: &async_nats::jetstream::Context,
+    retention: &str,
+    direct: bool,
+    ids: u32,
+) {
+    use async_nats::jetstream::AckKind;
+    use async_nats::jetstream::consumer::pull;
+    use futures_util::StreamExt as _;
+    let case = format!("{retention}, direct get {direct}");
+    let (name, prefix) = scratch(&format!("w{ids}"));
+    let mut form = stream_form(&name, &[format!("{prefix}.>")]);
+    form["retention"] = json!(retention);
+    form["allowDirect"] = json!(direct);
+    call(
+        tab,
+        ids,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": form }),
+    )
+    .await;
+    // The worker first (an interest stream keeps nothing nobody is interested in).
+    let worker = js
+        .get_stream(&name)
+        .await
+        .unwrap()
+        .create_consumer(pull::Config {
+            durable_name: Some("worker".into()),
+            ack_wait: std::time::Duration::from_secs(60),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    for i in 1..=6u32 {
+        let subject = if i % 2 == 0 { "even" } else { "odd" };
+        js.publish(format!("{prefix}.{subject}"), format!("job {i}").into())
+            .await
+            .unwrap()
+            .await
+            .unwrap();
+        // Distinct stored times for the time search.
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    // Job 1 acknowledged (gone), job 2 refused for later (waiting for redelivery).
+    let mut jobs = worker.fetch().max_messages(2).messages().await.unwrap();
+    jobs.next()
+        .await
+        .unwrap()
+        .unwrap()
+        .double_ack()
+        .await
+        .unwrap();
+    let held = jobs.next().await.unwrap().unwrap();
+    assert_eq!(held.info().unwrap().stream_sequence, 2);
+    held.ack_with(AckKind::Nak(Some(std::time::Duration::from_secs(60))))
+        .await
+        .unwrap();
+
+    let counts = async |tab: &mut Tab, id: u32| {
+        let info = call(
+            tab,
+            id,
+            "nats.js.streams.info",
+            json!({ "connId": conn, "stream": name }),
+        )
+        .await;
+        (
+            info["state"]["messages"].as_u64().unwrap(),
+            info["state"]["consumers"].as_u64().unwrap(),
+        )
+    };
+    assert_eq!(counts(tab, ids + 1).await, (5, 1), "{case}");
+
+    let mut id = ids + 10;
+    let mut browse = async |tab: &mut Tab, start: Value, extra: Value| {
+        id += 1;
+        let mut input = json!({ "connId": conn, "streamId": format!("wq-{id}"), "stream": name, "start": start, "follow": false });
+        for (k, v) in extra.as_object().unwrap() {
+            input[k] = v.clone();
+        }
+        tab.call(id, "nats.js.streams.browse", input).await;
+        let (batches, summary) = read_stream(tab, id).await;
+        assert_eq!(summary["endReason"], "end", "{case}: {summary}");
+        batches
+    };
+    // From the first: the acknowledged job is gone, the refused one is there.
+    let all = browse(tab, json!({ "from": "first" }), json!({})).await;
+    assert_eq!(u64s(&all, "sequence"), vec![2, 3, 4, 5, 6], "{case}");
+    assert_eq!(
+        column(&all, "payloadText")[0].as_deref(),
+        Some("job 2"),
+        "{case}"
+    );
+    // Only the stored message's own headers, not a direct get reply's.
+    assert!(
+        column(&all, "headers")
+            .iter()
+            .all(|h| h.as_deref().is_none_or(|h| !h.contains("Nats-Sequence"))),
+        "{case}"
+    );
+    // The last 2, a sequence to an end, a subject.
+    let b = browse(tab, json!({ "from": "last", "n": 2 }), json!({})).await;
+    assert_eq!(u64s(&b, "sequence"), vec![5, 6], "{case}");
+    let b = browse(
+        tab,
+        json!({ "from": "sequence", "sequence": 1 }),
+        json!({ "end": { "sequence": 4 } }),
+    )
+    .await;
+    assert_eq!(u64s(&b, "sequence"), vec![2, 3, 4], "{case}");
+    let b = browse(
+        tab,
+        json!({ "from": "first" }),
+        json!({ "subject": format!("{prefix}.odd") }),
+    )
+    .await;
+    assert_eq!(u64s(&b, "sequence"), vec![3, 5], "{case}");
+    // A time: the 4th job's stored time starts at the 4th; an end time stops after the 5th.
+    let stored: Vec<i64> = all
+        .iter()
+        .flat_map(|b| {
+            let a: &arrow_array::TimestampMicrosecondArray = b
+                .column_by_name("timestamp")
+                .unwrap()
+                .as_any()
+                .downcast_ref()
+                .unwrap();
+            a.values().to_vec()
+        })
+        .collect();
+    let b = browse(
+        tab,
+        json!({ "from": "time", "timeUs": stored[2] }),
+        json!({ "end": { "timeUs": stored[3] } }),
+    )
+    .await;
+    assert_eq!(u64s(&b, "sequence"), vec![4, 5], "{case}");
+
+    // Follow: while it waits there is still only the worker; a job published then arrives.
+    let f = ids + 50;
+    tab.call(
+        f,
+        "nats.js.streams.browse",
+        json!({ "connId": conn, "streamId": format!("wq-f{ids}"), "stream": name, "start": { "from": "sequence", "sequence": 6 }, "follow": true, "limit": 2 }),
+    )
+    .await;
+    let mut ipc = tab.chunk(f).await;
+    tab.credit(f, 1).await;
+    assert_eq!(counts(tab, f + 1).await, (5, 1), "{case}: while following");
+    js.publish(format!("{prefix}.odd"), "job 7".into())
+        .await
+        .unwrap()
+        .await
+        .unwrap();
+    let summary = loop {
+        let frame = tab.frame(f).await;
+        match frame.kind {
+            Kind::Chunk => {
+                ipc.extend_from_slice(&frame.payload);
+                tab.credit(f, 1).await;
+            }
+            Kind::StreamEnd => break serde_json::from_slice::<Value>(&frame.payload).unwrap(),
+            other => panic!("{other:?}: {}", String::from_utf8_lossy(&frame.payload)),
+        }
+    };
+    assert_eq!(summary["endReason"], "limit", "{case}: {summary}");
+    assert_eq!(u64s(&decode(&ipc), "sequence"), vec![6, 7], "{case}");
+
+    // Nothing was consumed or acknowledged, and no consumer was made.
+    assert_eq!(counts(tab, f + 2).await, (6, 1), "{case}: after");
+    call(
+        tab,
+        f + 3,
+        "nats.js.streams.delete",
+        json!({ "connId": conn, "stream": name }),
+    )
+    .await;
+}
+
 /// The message detail's Query (TSK-113, spec §5.4.1): jq on a NATS message's decoded value as
 /// the UI holds it, and on the 1.5 MiB message loaded whole, which is over the inline cap but
 /// under the query's 8 MiB.
