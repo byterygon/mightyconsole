@@ -1,0 +1,36 @@
+{
+  "id": "nats-monitor",
+  "title": "NATS monitor: streams and consumers on one screen, health rules, dead letters and redelivery",
+  "tasks": [
+    "TSK-187"
+  ],
+  "specs": [
+    "DOC-28"
+  ],
+  "status": "in review",
+  "approved": null,
+  "approvedVersion": null,
+  "artifact": "none (mockups are kept in git, not published as artifacts)",
+  "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact&lang=en|vi",
+  "fonts": "none",
+  "source": "parts written in git; shell, page.css, icons and dark tokens copied from the workspaces mockup (main at 02f32fe)",
+  "sha256": "98c2e69a14e029b13adeccd525293546cb3d79a414f8c653084cff86c0751613",
+  "parts": [
+    "head.html",
+    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "tokens.dark.css",
+    "page.css",
+    "monitor.css",
+    "icons.svg.html",
+    "body.html",
+    "script/00-start.js",
+    "script/01-data.js",
+    "script/02-helpers.js",
+    "script/03-shell.js",
+    "script/04-monitor.js",
+    "script/05-dead-letters.js",
+    "script/06-frames.js",
+    "script/07-review-sheet.js",
+    "tail.html"
+  ]
+}
