@@ -883,6 +883,13 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     for (const key of autoConnected.current) if (key.startsWith(`${id}\n`)) autoConnected.current.delete(key);
     dispatch({ type: "closeTab", id });
   };
+  /** Reload (Open question 68 (o)): the screen mounted again at its place; a draft or a running terminal asks first. */
+  const reloadTab = (id: string) => guarded(id, () => dispatch({ type: "reloadTab", id }));
+  /** Reopen closed tab: the last one closed, where it was, at the step it showed. */
+  const reopenLast = () => {
+    const last = stateRef.current.closedTabs[0];
+    if (last) dispatch({ type: "reopenTab", id: last.id, step: last.history.index });
+  };
   /** Closes several tabs (a group's menu): those holding state stay, and the first of them asks (§3.2). */
   const closeMany = (ids: readonly string[]) => {
     const holds = (id: string) => {
@@ -1013,6 +1020,20 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         break;
       case "closeTab":
         if (state.activeTab) closeTab(state.activeTab);
+        break;
+      case "duplicateTab":
+        if (state.activeTab) dispatch({ type: "duplicateTab", id: state.activeTab });
+        break;
+      case "pinTab": {
+        const tab = state.tabs.find((t) => t.id === state.activeTab);
+        if (tab) dispatch({ type: "pinTab", id: tab.id, pinned: !tab.pinned });
+        break;
+      }
+      case "reloadTab":
+        if (state.activeTab) reloadTab(state.activeTab);
+        break;
+      case "reopenTab":
+        reopenLast();
         break;
       case "nextTab":
       case "prevTab": {
@@ -1416,6 +1437,10 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
               onCloseMany={closeMany}
               onMoveTab={(id, index) => dispatch({ type: "moveTab", id, index })}
               onRevealAgain={() => setRevealAgain((n) => n + 1)}
+              onDuplicate={(id) => dispatch({ type: "duplicateTab", id })}
+              onPin={(id, pinned) => dispatch({ type: "pinTab", id, pinned })}
+              onReload={reloadTab}
+              onReopen={state.closedTabs.length > 0 ? reopenLast : null}
               onCopyLink={(id) => {
                 const t = state.tabs.find((x) => x.id === id);
                 const tabTool = t ? toolById(tools, t.tool) : undefined;
@@ -1628,6 +1653,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                           guard={guardFor(t.id)}
                           holds={holdsFor(t.id)}
                           links={linksFor(t)}
+                          reload={state.reloads[t.id] ?? 0}
                           trust={() => {
                             const details = state.conns[t.profileId]?.error?.hostKey;
                             if (details) setHostKeyPrompt({ profileId: t.profileId, details });
@@ -1869,12 +1895,14 @@ interface TabBodyProps {
   holds: (key: object, on: boolean) => void;
   /** The tab's links to places (DOC-21 §3.2.1): their URLs, where they open, Copy link. */
   links: PlaceLinks;
+  /** How many times the tab was reloaded: its screen is keyed by it (Open question 68 (o)). */
+  reload: number;
 }
 
 /** A tab's states around the tool's screen: profile gone, Disconnected, Loading, Error (spec §3.5). */
 /** What the dot of a live tab in the background says. */
 
-function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, holds, links }: TabBodyProps) {
+function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, holds, links, reload }: TabBodyProps) {
   const { t: ts } = useTranslation("shell");
   const { t: tw } = useTranslation("workspaces");
   const t = toolById(tools, tab.tool);
@@ -1919,8 +1947,8 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
           <KeepTabContext value={holds}>
             <PlaceLinkContext value={links}>
               <PlaceMenu className="flex min-h-0 flex-1 flex-col">
-                {/* A step to another tool or profile is another screen (DOC-21 §3.2.1): it starts afresh. */}
-                <Component key={`${tab.tool}\n${tab.profileId}`} tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
+                {/* A step to another tool or profile, or a Reload, is another screen (DOC-21 §3.2.1): it starts afresh. */}
+                <Component key={`${tab.tool}\n${tab.profileId}\n${reload}`} tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
               </PlaceMenu>
             </PlaceLinkContext>
           </KeepTabContext>

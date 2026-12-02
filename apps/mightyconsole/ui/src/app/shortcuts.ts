@@ -38,7 +38,11 @@ export type ActionId =
   | "about"
   | "exportProfiles"
   | "importProfiles"
-  | "moveProfiles";
+  | "moveProfiles"
+  | "duplicateTab"
+  | "pinTab"
+  | "reloadTab"
+  | "reopenTab";
 
 /** The groups of the palette and the shortcuts dialog. */
 export type ActionGroup = "app" | "tools" | "connections" | "tabs" | "live" | "navigation";
@@ -59,6 +63,14 @@ export interface Action {
 /** An action's name (DOC-26 §3.2: no text at module level, so the name is read when shown). */
 export function actionLabel(id: ActionId): string {
   switch (id) {
+    case "duplicateTab":
+      return i18n.t(($) => $.action.duplicateTab, { ns: "shell" });
+    case "pinTab":
+      return i18n.t(($) => $.action.pinTab, { ns: "shell" });
+    case "reloadTab":
+      return i18n.t(($) => $.action.reloadTab, { ns: "shell" });
+    case "reopenTab":
+      return i18n.t(($) => $.action.reopenTab, { ns: "shell" });
     case "palette":
       return i18n.t(($) => $.action.palette, { ns: "shell" });
     case "tool1":
@@ -183,6 +195,11 @@ export const ACTIONS: readonly Action[] = [
   action("closeTab", "tabs", ["Alt+Shift+W"]),
   action("nextTab", "tabs", ["Alt+Shift+]"]),
   action("prevTab", "tabs", ["Alt+Shift+["]),
+  // Palette and menus only (Open question 68 (t)): Alt+Shift+D is the message detail pane's.
+  action("duplicateTab", "tabs", [], { keywords: ["copy", "clone"] }),
+  action("pinTab", "tabs", [], { keywords: ["keep", "unpin"] }),
+  action("reloadTab", "tabs", [], { keywords: ["remount", "restart"] }),
+  action("reopenTab", "tabs", [], { keywords: ["undo", "closed", "restore"] }),
   // DOC-21 §3.7: each tab's own history, as in a browser tab (the browser's buttons do the same).
   action("back", "tabs", ["Alt+Left"], { keywords: ["history", "previous place"] }),
   action("forward", "tabs", ["Alt+Right"], { keywords: ["history", "next place"] }),
