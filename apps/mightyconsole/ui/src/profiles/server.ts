@@ -6,7 +6,8 @@
 // The forms keep the secret keys the browser always used; the server names some of them
 // differently (DOC-25 §3.4.1, Open question 23): the maps below translate both ways.
 import type { MightyClient } from "@/app/client";
-import type { OwnerWire, ProfileView } from "@/gen/api";
+import type { ProfileView } from "@/gen/api";
+import { type OwnerKey, ownerWire } from "@/app/workspaces/owners";
 import type { ProfileRecord } from "./record";
 
 /** Browser secret key → the server's field path, where they differ. */
@@ -83,8 +84,8 @@ export interface SaveOptions {
   base?: ProfileRecord | undefined;
   /** Stored secrets to remove (browser keys), for an edit. */
   remove?: readonly string[];
-  /** A new profile for the tenant (needs `profiles.manage`), else the caller's own. */
-  shared?: boolean;
+  /** Who owns a new profile (`personal`, `shared` with `profiles.manage`, `workspace:<id>` for its admins); personal when left out. */
+  owner?: OwnerKey;
 }
 
 export interface Saved {
@@ -124,8 +125,7 @@ export async function saveProfile(client: MightyClient, record: ProfileRecord, o
     const copy = await client.profiles.duplicate({ id: options.base.id, name: record.name });
     return saveProfile(client, record, { mode: "edit", base: fromView(copy.profile) });
   }
-  const owner: OwnerWire = options.shared ? { kind: "shared" } : { kind: "personal" };
-  const out = await client.profiles.create({ tool: record.tool, name: record.name, color: record.color ?? null, owner, fields, extras: record.extras, secrets });
+  const out = await client.profiles.create({ tool: record.tool, name: record.name, color: record.color ?? null, owner: ownerWire(options.owner ?? "personal"), fields, extras: record.extras, secrets });
   return { record: fromView(out), removedSecrets: [] };
 }
 

@@ -45,6 +45,8 @@ export interface ConnectionFormProps {
   client?: MightyClient;
   /** The record as it would be saved now. */
   draft?: () => ProfileRecord;
+  /** Who owns the profile (`personal`, `shared`, `workspace:<id>`): it names that owner's SSH hosts only (DOC-27 §3.4). */
+  owner?: string;
 }
 
 /** A node under a connected profile in the sidebar (the tool's resource tree). */

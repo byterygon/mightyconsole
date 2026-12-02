@@ -5,7 +5,8 @@
 // reloads it when the server says a host or a profile changed.
 import { useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
-import type { DockerAuth, HostKeyFingerprint, OwnerWire, SshHostFields, SshHostView } from "@/gen/api";
+import { type OwnerKey, PERSONAL, ownerKey, ownerWire } from "@/app/workspaces/owners";
+import type { DockerAuth, HostKeyFingerprint, SshHostFields, SshHostView } from "@/gen/api";
 
 export const DEFAULT_SSH_PORT = 22;
 export const DEFAULT_KEEPALIVE_SEC = 30;
@@ -98,11 +99,12 @@ export interface SshHostDraft {
   secrets: Partial<Record<SshHostSecret, string>>;
   /** Stored secrets to remove on save. */
   remove: readonly SshHostSecret[];
-  shared: boolean;
+  /** Who owns a new host (`personal`, `shared`, `workspace:<id>`). */
+  owner: OwnerKey;
 }
 
 export function emptyDraft(): SshHostDraft {
-  return { name: "", host: "", port: "", username: "", auth: "privateKey", keepaliveSec: "", hostKey: null, secrets: {}, remove: [], shared: false };
+  return { name: "", host: "", port: "", username: "", auth: "privateKey", keepaliveSec: "", hostKey: null, secrets: {}, remove: [], owner: PERSONAL };
 }
 
 export function draftOf(view: SshHostView): SshHostDraft {
@@ -117,7 +119,7 @@ export function draftOf(view: SshHostView): SshHostDraft {
     hostKey: f.hostKey ?? null,
     secrets: {},
     remove: [],
-    shared: view.owner.kind === "shared",
+    owner: ownerKey(view.owner),
   };
 }
 
@@ -181,8 +183,7 @@ export async function saveHost(client: MightyClient, d: SshHostDraft, base?: Ssh
     for (const field of remove) await client.secrets.remove({ owner: { kind: "sshHost", id: base.id }, field });
     if (remove.length > 0) saved = { ...saved, host: await client.sshHosts.get({ id: base.id }) };
   } else {
-    const owner: OwnerWire = d.shared ? { kind: "shared" } : { kind: "personal" };
-    saved = { host: await client.sshHosts.create({ name: d.name.trim(), owner, fields, secrets }), removedSecrets: [] };
+    saved = { host: await client.sshHosts.create({ name: d.name.trim(), owner: ownerWire(d.owner), fields, secrets }), removedSecrets: [] };
   }
   publish([...hosts.filter((h) => h.id !== saved.host.id), saved.host]);
   return saved;

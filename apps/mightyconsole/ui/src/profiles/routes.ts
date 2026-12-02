@@ -6,7 +6,8 @@
 // them when the server says a route, a proxy or an SSH host changed.
 import { useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
-import type { EnvInput, HopInput, HopView, OwnerWire, ProxyFields, ProxyKind, ProxyView, RouteKind, RouteTestOutput, RouteView } from "@/gen/api";
+import { type OwnerKey, PERSONAL, ownerKey, ownerWire } from "@/app/workspaces/owners";
+import type { EnvInput, HopInput, HopView, ProxyFields, ProxyKind, ProxyView, RouteKind, RouteTestOutput, RouteView } from "@/gen/api";
 
 /** The most hops a route may have (DOC-23 Open question (f)). */
 export const MAX_HOPS = 8;
@@ -168,18 +169,18 @@ export interface RouteDraft {
   name: string;
   kind: RouteKind;
   hops: DraftHop[];
-  shared: boolean;
+  owner: OwnerKey;
 }
 
 let nextKey = 0;
 export const hopKey = (): string => `h${++nextKey}`;
 
 export function emptyRouteDraft(kind: RouteKind = "path"): RouteDraft {
-  return { name: "", kind, hops: [], shared: false };
+  return { name: "", kind, hops: [], owner: PERSONAL };
 }
 
 export function routeDraftOf(route: RouteView): RouteDraft {
-  return { name: route.name, kind: route.kind, hops: hopsOf(route).map((hop) => ({ key: hopKey(), hop })), shared: route.owner.kind === "shared" };
+  return { name: route.name, kind: route.kind, hops: hopsOf(route).map((hop) => ({ key: hopKey(), hop })), owner: ownerKey(route.owner) };
 }
 
 export type RouteErrors = { name?: string; hops?: string } & Record<`hop${number}`, string | undefined>;
@@ -240,7 +241,7 @@ export async function saveRoute(client: MightyClient, d: RouteDraft, base?: Rout
   const hops = d.hops.map((h) => h.hop);
   const saved = base
     ? await client.routes.update({ id: base.id, etag: base.etag, name: d.name.trim(), hops: d.kind === "system" ? null : hops })
-    : await client.routes.create({ name: d.name.trim(), owner: d.shared ? { kind: "shared" } : { kind: "personal" }, kind: d.kind, hops: d.kind === "system" ? [] : hops });
+    : await client.routes.create({ name: d.name.trim(), owner: ownerWire(d.owner), kind: d.kind, hops: d.kind === "system" ? [] : hops });
   routeStore.put(saved);
   return saved;
 }
@@ -285,18 +286,18 @@ export interface ProxyDraft {
   /** Typed; empty keeps the stored one. */
   password: string;
   caPem: string;
-  shared: boolean;
+  owner: OwnerKey;
 }
 
 export const DEFAULT_PROXY_PORT: Record<ProxyKind, number> = { httpConnect: 3128, socks5: 1080 };
 
 export function emptyProxyDraft(kind: ProxyKind = "httpConnect"): ProxyDraft {
-  return { name: "", kind, tls: false, host: "", port: "", username: "", password: "", caPem: "", shared: false };
+  return { name: "", kind, tls: false, host: "", port: "", username: "", password: "", caPem: "", owner: PERSONAL };
 }
 
 export function proxyDraftOf(view: ProxyView): ProxyDraft {
   const f = view.fields;
-  return { name: view.name, kind: f.kind, tls: f.tls, host: f.host, port: String(f.port), username: f.username ?? "", password: "", caPem: f.caPem ?? "", shared: view.owner.kind === "shared" };
+  return { name: view.name, kind: f.kind, tls: f.tls, host: f.host, port: String(f.port), username: f.username ?? "", password: "", caPem: f.caPem ?? "", owner: ownerKey(view.owner) };
 }
 
 export type ProxyErrors = Partial<Record<"name" | "host" | "port" | "username" | "caPem", string>>;
@@ -327,8 +328,7 @@ export function proxyFieldsOf(d: ProxyDraft): ProxyFields {
 export async function saveProxy(client: MightyClient, d: ProxyDraft, base?: ProxyView): Promise<ProxyView> {
   const fields = proxyFieldsOf(d);
   const password = d.password === "" ? null : d.password;
-  const owner: OwnerWire = d.shared ? { kind: "shared" } : { kind: "personal" };
-  const saved = base ? (await client.proxies.update({ id: base.id, etag: base.etag, name: d.name.trim(), fields, password })).proxy : await client.proxies.create({ name: d.name.trim(), owner, fields, password });
+  const saved = base ? (await client.proxies.update({ id: base.id, etag: base.etag, name: d.name.trim(), fields, password })).proxy : await client.proxies.create({ name: d.name.trim(), owner: ownerWire(d.owner), fields, password });
   proxyStore.put(saved);
   return saved;
 }

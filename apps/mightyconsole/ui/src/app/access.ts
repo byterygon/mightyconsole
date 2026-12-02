@@ -17,11 +17,13 @@ export interface Place {
   namespace?: string | undefined;
   /** The profile is the person's own personal one (or one the browser still keeps). */
   personal?: boolean | undefined;
+  /** The profile is a workspace's: its rights come from the workspace (DOC-27 §3.3), which `app.me` does not list. */
+  workspace?: boolean | undefined;
 }
 
 /** The place of a stored profile (and a namespace or context below it). A profile the browser still keeps is the person's own. */
 export function placeOfProfile(profile: { id: string; owner?: { kind: string; user?: string | null } | undefined }, below?: { namespace?: string | undefined; context?: string | undefined }): Place {
-  return { profileId: profile.id, personal: profile.owner === undefined || profile.owner.kind === "personal", ...(below?.namespace ? { namespace: below.namespace } : {}), ...(below?.context ? { context: below.context } : {}) };
+  return { profileId: profile.id, personal: profile.owner === undefined || profile.owner.kind === "personal", ...(profile.owner?.kind === "workspace" ? { workspace: true } : {}), ...(below?.namespace ? { namespace: below.namespace } : {}), ...(below?.context ? { context: below.context } : {}) };
 }
 
 /** The target id the server builds for a place (`<profile>/ctx:<context>/ns:<namespace>`). */
@@ -93,6 +95,8 @@ export function holds(me: Pick<Me, "permissions">, perm: string, place?: Place):
   if (perm === "app.self") return true;
   if (place === undefined) return holdsAnywhere(me, perm);
   if (place.personal === true && holdsAnywhere(me, "profiles.personal")) return true;
+  // shortcut: a workspace connection is never refused here (the server decides by its assignments); upgrade when app.me lists workspace grants.
+  if (place.workspace === true) return true;
   const grant = grantOf(me, perm);
   if (grant === undefined) return false;
   return grant.everywhere || grant.scope.some((entry) => covers(entry, place));
@@ -135,8 +139,9 @@ export function toolPerm(tool: string): string {
  * Whether the person can use a tool at all: they hold its read permission somewhere, or they may
  * keep personal profiles (and hold every permission of the tool on those).
  */
-export function toolOpen(me: Pick<Me, "permissions">, tool: string): boolean {
-  return holdsAnywhere(me, toolPerm(tool)) || holdsAnywhere(me, "profiles.personal");
+export function toolOpen(me: Pick<Me, "permissions"> & Partial<Pick<Me, "workspaces">>, tool: string): boolean {
+  // Someone in a workspace may use its connections of any tool their assignments allow (DOC-27 OQ 16).
+  return holdsAnywhere(me, toolPerm(tool)) || holdsAnywhere(me, "profiles.personal") || (me.workspaces?.length ?? 0) > 0;
 }
 
 /** The roles in force that apply at `place` (everywhere, or scoped to cover it). */

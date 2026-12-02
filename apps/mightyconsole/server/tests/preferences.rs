@@ -234,9 +234,7 @@ async fn folders_are_each_persons_own_and_checked_at_the_boundary() {
     assert_eq!(m.result(7).await["folders"].as_array().unwrap().len(), 3);
 
     // Refused at the boundary, on the field, leaving what was kept.
-    let folder = |name: &str, section: &str, profiles: Value| {
-        json!({ "name": name, "tool": "nats", "section": section, "profiles": profiles })
-    };
+    let folder = |name: &str, section: &str, profiles: Value| json!({ "name": name, "tool": "nats", "section": section, "profiles": profiles });
     let too_many: Vec<Value> = (0..201)
         .map(|i| folder(&format!("f{i}"), "personal", json!([])))
         .collect();
@@ -256,8 +254,14 @@ async fn folders_are_each_persons_own_and_checked_at_the_boundary() {
         json!([folder("a", "workspace:", json!([]))]),
         json!([folder("a", "workspace:../x", json!([]))]),
         json!([folder("a", "personal", json!(["not an id"]))]),
-        json!([folder("A", "personal", json!([])), folder("a", "personal", json!([]))]),
-        json!([folder("a", "personal", json!(["01P"])), folder("b", "shared", json!(["01P"]))]),
+        json!([
+            folder("A", "personal", json!([])),
+            folder("a", "personal", json!([]))
+        ]),
+        json!([
+            folder("a", "personal", json!(["01P"])),
+            folder("b", "shared", json!(["01P"]))
+        ]),
         json!([{ "name": "a", "tool": "NATS!", "section": "personal", "profiles": [] }]),
     ];
     for (i, folders) in bad.into_iter().enumerate() {
@@ -276,7 +280,10 @@ async fn folders_are_each_persons_own_and_checked_at_the_boundary() {
     m.result(41).await;
     m.call(42, "app.me", json!({})).await;
     assert_eq!(m.result(42).await.get("folders"), None);
-    assert_eq!(t.server.store().preferences("human:oidc:mia").unwrap(), None);
+    assert_eq!(
+        t.server.store().preferences("human:oidc:mia").unwrap(),
+        None
+    );
     m.disconnect().await;
     b.disconnect().await;
     events_flushed().await;

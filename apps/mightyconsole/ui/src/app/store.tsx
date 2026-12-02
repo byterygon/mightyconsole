@@ -109,7 +109,8 @@ export interface ConnState {
 export type Dialog =
   | { kind: "none" }
   /** `name` fills a new profile's name (a link's missing profile). */
-  | { kind: "profile"; tool: string; editId?: string; duplicateOf?: string; name?: string }
+  /** `copyOf` adds a new profile from another's settings (Duplicate as personal); `owner` is a new one's owner (Add connection to a workspace). */
+  | { kind: "profile"; tool: string; editId?: string; duplicateOf?: string; copyOf?: string; owner?: string; name?: string }
   | { kind: "deleteProfile"; id: string }
   | { kind: "export"; ids: string[] | null }
   /** DOC-25 §3.4.9: the browser's own profiles to the server. */

@@ -102,9 +102,7 @@ impl Preferences {
 
 /// One of a person's own sidebar folders (DOC-27 OQ 1, OQ 14): a name and the profiles filed in
 /// it, in one tool's pane and one section of it. It sorts that person's sidebar and grants nothing.
-#[derive(
-    Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Folder {
     /// 1 to 64 characters, unique in its tool's section (ignoring case).

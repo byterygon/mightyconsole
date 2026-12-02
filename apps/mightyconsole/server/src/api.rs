@@ -336,7 +336,8 @@ fn sent<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 /// A tool name, workspace id or profile id: 1 to 64 bytes of letters, digits, `-` and `_`.
 fn is_folder_id(s: &str) -> bool {
     (1..=MAX_FOLDER_ID_BYTES).contains(&s.len())
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Checks a person's folders at the trust boundary (DOC-27 OQ 14): how many, how large, names,
@@ -367,7 +368,9 @@ pub fn checked_folders(folders: Vec<Folder>) -> Result<Vec<Folder>, ToolError> {
         }
         let section_ok = f.section == "personal"
             || f.section == "shared"
-            || f.section.strip_prefix("workspace:").is_some_and(is_folder_id);
+            || f.section
+                .strip_prefix("workspace:")
+                .is_some_and(is_folder_id);
         if !section_ok {
             return Err(bad(format!(
                 "folder {i}: the section is personal, shared or workspace:<id>"
@@ -628,8 +631,8 @@ impl PreferencesApi {
             })
         })
         .await
-            .map_err(store_failed)?
-            .map_err(|e| store_failed(e.0))?;
+        .map_err(store_failed)?
+        .map_err(|e| store_failed(e.0))?;
         Ok(Empty {})
     }
 }

@@ -90,7 +90,7 @@ describe("profiles through the shell (spec §4)", () => {
     await click(byRole("button", /^Add connection$/));
     await waitFor(() => dialogWith("Add Echo connection") !== null, "the profile sheet");
     // An administrator (every permission) is asked who can use it, and told who that reaches (TSK-140 batch 4b).
-    expect(document.querySelector('[data-testid="who-can-use"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="owner-choice"]')).not.toBeNull();
     await waitFor(() => (document.querySelector('[data-testid="audience"]')?.textContent ?? "").includes("Today that is"), "the audience");
     // A name is required.
     await click(byRole("button", "Save"));
@@ -223,7 +223,7 @@ describe("profiles through the shell (spec §4)", () => {
     await mount(fake);
     await click(byRole("button", /^Add connection$/));
     await waitFor(() => dialogWith("Add Echo connection") !== null, "the profile sheet");
-    expect(document.querySelector('[data-testid="who-can-use"]')).toBeNull();
+    expect(document.querySelector('[data-testid="owner-choice"]')).toBeNull();
   });
 
   test("a stored secret is removed from the sheet, and is set or not, never shown", async () => {

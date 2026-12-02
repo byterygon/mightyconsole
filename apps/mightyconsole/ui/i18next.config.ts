@@ -101,6 +101,10 @@ export default defineConfig({
       // A title and a button made of the server's verb, noun and name only.
       "shell:confirm.title",
       "shell:confirm.button",
+      // A role and a place; the IdP's own name; a route (glossary: stays English).
+      "workspaces:general.access",
+      "workspaces:who.idp",
+      "workspaces:conns.route",
     ],
   },
   lint: {

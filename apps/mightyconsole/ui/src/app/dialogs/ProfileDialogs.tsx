@@ -8,7 +8,10 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { ServicesContext } from "@/app/client";
 import { useSheetGuard } from "@/app/leave-guard";
 import { SecretsProvider, useSecretsState, useShownSecrets, whenText, whoText } from "@/app/secret-control";
-import { audienceHint, audienceText } from "@/app/sharing";
+import { audienceText } from "@/app/sharing";
+import { useAccess } from "@/app/access-ui";
+import { OwnerChoice } from "@/app/workspaces/OwnerChoice";
+import { type OwnerKey, PERSONAL, SHARED, ownerKey, ownerLabel, workspaceNames } from "@/app/workspaces/owners";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -63,34 +66,44 @@ export interface ProfileSheetProps {
   /** The base record's load state; `newer` makes the sheet read-only. */
   recordState?: RecordState;
   /** Saves the form's record (its `secrets`: what was typed), removing the stored secrets named
-   * in `remove`; `shared` makes a new profile the tenant's. */
-  onSave: (record: ProfileRecord, options: { remove: string[]; shared: boolean }) => Promise<void>;
+   * in `remove`; `owner` is a new profile's owner. */
+  onSave: (record: ProfileRecord, options: { remove: string[]; owner: OwnerKey }) => Promise<void>;
   /** A new profile's name, filled in (a link's missing profile). */
   name?: string;
   /** The signed-in person's id, so "Set by you" can be said. */
   self?: string;
-  /** Whether the person may share a new profile (`profiles.manage`); the option is not shown otherwise. */
-  canShare?: boolean;
+  /** The owners a new profile may have (DOC-27 §3.7): no choice is shown with one. */
+  owners?: readonly OwnerKey[];
+  /** A new profile's owner when the sheet opens (Add connection to a workspace). */
+  defaultOwner?: OwnerKey;
   /** How many people a shared profile of this tool reaches today, when known. */
   audience?: number | null;
+}
+
+/** A copy as a new profile (Duplicate as personal, DOC-27 §3.4) leaves the source's route and SSH host: they are its owner's. */
+function withoutOwnerLinks(fields: Record<string, unknown>): Record<string, unknown> {
+  const { routeId: _route, sshHostId: _host, ...rest } = structuredClone(fields);
+  return rest;
 }
 
 /** The result of "Test connection". */
 type TestState = { status: "idle" } | { status: "running" } | { status: "ok" } | { status: "failed"; error: DescribedError };
 
-export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames, recordState, onSave, name = "", self, canShare = false, audience = null }: ProfileSheetProps) {
+export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames, recordState, onSave, name = "", self, owners = [PERSONAL], defaultOwner, audience = null }: ProfileSheetProps) {
   const services = useContext(ServicesContext);
+  const { me } = useAccess();
   // "Test connection" runs the tool's connect on the draft and disconnects.
   const client = services?.client;
   const fresh = () => {
     const defaults = tool.profile.defaults();
     if (!base) return { name, color: "", fields: defaults.fields, secrets: {} as Record<string, unknown>, extras: defaults.extras };
-    return { name: mode === "duplicate" ? `${base.name} copy` : base.name, color: base.color ?? "", fields: structuredClone(base.fields), secrets: {} as Record<string, unknown>, extras: structuredClone(base.extras) };
+    return { name: mode === "edit" ? base.name : `${base.name} copy`, color: base.color ?? "", fields: mode === "add" ? withoutOwnerLinks(base.fields) : structuredClone(base.fields), secrets: {} as Record<string, unknown>, extras: structuredClone(base.extras) };
   };
   const [draft, setDraft] = useState(fresh);
   const releaseGuard = useSheetGuard(open, draft);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
-  const [shared, setShared] = useState(false);
+  const firstOwner = () => defaultOwner ?? owners[0] ?? PERSONAL;
+  const [owner, setOwner] = useState<OwnerKey>(firstOwner);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
   const [test, setTest] = useState<TestState>({ status: "idle" });
@@ -100,12 +113,12 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
       setDraft(fresh());
       setErrors({});
       setRemoved(new Set());
-      setShared(false);
+      setOwner(firstOwner());
       setTest({ status: "idle" });
       setTrusting(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, base?.id, mode, name]);
+  }, [open, base?.id, mode, name, defaultOwner]);
   const readOnly = recordState?.kind === "newer";
   // The secrets the server holds (never their values), less those the person removes.
   const stored = useMemo(() => new Set(base && mode !== "add" ? (base.storedSecrets ?? []).filter((k) => !removed.has(k)) : []), [base, mode, removed]);
@@ -156,7 +169,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
     if (Object.keys(next).length > 0) return;
     setSaving(true);
     try {
-      await onSave(record, { remove: [...removed], shared });
+      await onSave(record, { remove: [...removed], owner });
       releaseGuard();
     } finally {
       setSaving(false);
@@ -192,6 +205,11 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
             {sharedProfile ? (
               <Badge variant="neutral" className="ms-inline-sm align-middle">
                 shared
+              </Badge>
+            ) : null}
+            {mode === "edit" && base?.owner?.kind === "workspace" ? (
+              <Badge variant="neutral" className="ms-inline-sm align-middle" data-testid="workspace-badge">
+                {ownerLabel(ownerKey(base.owner), workspaceNames(me))}
               </Badge>
             ) : null}
           </SheetTitle>
@@ -240,6 +258,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
               disabled={readOnly}
               {...(mode === "edit" && base ? { profileId: base.id } : {})}
               {...(services ? { client: services.client } : {})}
+              owner={mode === "add" ? owner : ownerKey(base?.owner)}
               draft={build}
               onFields={(patch) => setDraft((d) => ({ ...d, fields: { ...d.fields, ...patch } }))}
               onSecrets={(patch) => setDraft((d) => ({ ...d, secrets: { ...d.secrets, ...patch } }))}
@@ -250,7 +269,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
                 client={services.client}
                 tool={tool.id}
                 fields={draft.fields}
-                shared={mode === "add" ? shared : base?.owner?.kind === "shared"}
+                owner={mode === "add" ? owner : ownerKey(base?.owner)}
                 disabled={readOnly}
                 target={sshTargetOf(draft.fields)}
                 onChange={(routeId) =>
@@ -288,35 +307,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
                 </ul>
               </Field>
             ) : null}
-            {mode === "add" && canShare ? (
-              <fieldset className="flex flex-col gap-stack-sm" data-testid="who-can-use">
-                <legend className="flex items-center gap-inline-xs text-body-1-strong">
-                  Who can use it <InfoHint label="About who can use it">{audienceHint(audience, draft.name)}</InfoHint>
-                </legend>
-                <RadioGroup aria-label="Who can use it" value={shared ? "shared" : "personal"} onValueChange={(v) => setShared(v === "shared")} disabled={readOnly}>
-                  <label className="flex items-start gap-inline-sm">
-                    <RadioGroupItem value="personal" />
-                    <span className="flex flex-col">
-                      <span className="text-body-1">Only me (personal)</span>
-                      <span className="text-caption-1 text-fg-muted">Only you connect; administrators see its name and target.</span>
-                    </span>
-                  </label>
-                  <label className="flex items-start gap-inline-sm">
-                    <RadioGroupItem value="shared" />
-                    <span className="flex flex-col">
-                      <span className="text-body-1">Everyone whose role covers it (shared)</span>
-                      <span className="text-caption-1 text-fg-muted" data-testid="audience">
-                        {audienceText(audience)}
-                      </span>
-                    </span>
-                  </label>
-                </RadioGroup>
-                <Alert intent="info">
-                  <AlertTitle>Personal or shared is chosen once</AlertTitle>
-                  <AlertDescription>A personal profile cannot be turned into a shared one later; an administrator can hand a personal one to another person.</AlertDescription>
-                </Alert>
-              </fieldset>
-            ) : null}
+            {mode === "add" ? <OwnerChoice what="connection" owners={owners.includes(owner) ? owners : [owner, ...owners]} value={owner} onChange={setOwner} disabled={readOnly} describe={(o) => (o === SHARED && audience !== null ? audienceText(audience) : undefined)} /> : null}
             {test.status === "ok" ? (
               <Alert intent="success">
                 <AlertTitle>The connection works</AlertTitle>

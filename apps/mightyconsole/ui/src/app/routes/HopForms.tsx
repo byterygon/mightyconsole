@@ -26,6 +26,7 @@ import { ErrorState } from "../states";
 import type { DescribedError } from "@/tools/types";
 import { HostEditor } from "../ssh-hosts/HostEditor";
 import { HintLabel } from "@/app/form-parts";
+import { type OwnerKey, ownerKey } from "../workspaces/owners";
 
 const NEW = "__new__";
 
@@ -33,15 +34,14 @@ export interface ProxyHopFormProps {
   client: MightyClient;
   kind: ProxyKind;
   proxyId: string;
-  shared: boolean;
+  owner: OwnerKey;
   onChange: (proxyId: string) => void;
 }
 
 /** A proxy hop: a saved proxy of `kind`, or a new one made here. */
-export function ProxyHopForm({ client, kind, proxyId, shared, onChange }: ProxyHopFormProps) {
+export function ProxyHopForm({ client, kind, proxyId, owner, onChange }: ProxyHopFormProps) {
   const all = useProxies();
-  const owner = shared ? "shared" : "personal";
-  const choices = all.filter((p) => p.fields.kind === kind && p.owner.kind === owner);
+  const choices = all.filter((p) => p.fields.kind === kind && ownerKey(p.owner) === owner);
   const current = all.find((p) => p.id === proxyId);
   const [editing, setEditing] = useState<{ base?: ProxyView } | null>(proxyId === "" ? {} : null);
   return (
@@ -89,7 +89,7 @@ export function ProxyHopForm({ client, kind, proxyId, shared, onChange }: ProxyH
         <ProxyForm
           client={client}
           kind={kind}
-          shared={shared}
+          owner={owner}
           base={editing.base}
           onSaved={(p) => {
             setEditing(null);
@@ -105,15 +105,15 @@ export function ProxyHopForm({ client, kind, proxyId, shared, onChange }: ProxyH
 export interface ProxyFormProps {
   client: MightyClient;
   kind: ProxyKind;
-  shared: boolean;
+  owner: OwnerKey;
   base?: ProxyView | undefined;
   onSaved: (proxy: ProxyView) => void;
   onCancel?: () => void;
 }
 
 /** A proxy's editor, inside the hop it is made for (DOC-23 (ac)). */
-export function ProxyForm({ client, kind, shared, base, onSaved, onCancel }: ProxyFormProps) {
-  const [draft, setDraft] = useState<ProxyDraft>(() => (base ? proxyDraftOf(base) : { ...emptyProxyDraft(kind), shared }));
+export function ProxyForm({ client, kind, owner, base, onSaved, onCancel }: ProxyFormProps) {
+  const [draft, setDraft] = useState<ProxyDraft>(() => (base ? proxyDraftOf(base) : { ...emptyProxyDraft(kind), owner }));
   const [errors, setErrors] = useState<ProxyErrors>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
@@ -197,15 +197,14 @@ export function ProxyForm({ client, kind, shared, base, onSaved, onCancel }: Pro
 export interface SshHopFormProps {
   client: MightyClient;
   hop: Extract<HopInput, { kind: "ssh" } | { kind: "sshCommand" }>;
-  shared: boolean;
+  owner: OwnerKey;
   onChange: (hop: HopInput) => void;
 }
 
 /** An SSH hop or an SSH command: a saved SSH host (and the command run there). */
-export function SshHopForm({ client, hop, shared, onChange }: SshHopFormProps) {
+export function SshHopForm({ client, hop, owner, onChange }: SshHopFormProps) {
   const hosts = useSshHosts();
-  const owner = shared ? "shared" : "personal";
-  const choices = hosts.filter((h) => h.owner.kind === owner);
+  const choices = hosts.filter((h) => ownerKey(h.owner) === owner);
   const current = hosts.find((h) => h.id === hop.sshHostId);
   const [making, setMaking] = useState(false);
   const others = current ? current.usedBy.length + current.usedByHidden : 0;
@@ -255,7 +254,7 @@ export function SshHopForm({ client, hop, shared, onChange }: SshHopFormProps) {
           open
           onOpenChange={(open) => !open && setMaking(false)}
           client={client}
-          sharedByDefault={shared}
+          ownerByDefault={owner}
           onSaved={(saved) => {
             setMaking(false);
             onChange({ ...hop, sshHostId: saved.host.id });

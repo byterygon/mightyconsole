@@ -45,7 +45,7 @@ export function useAccess(): AccessValue {
 export function useGate(procedure: string, what: string | null, where?: Where): Refusal | null {
   const { me } = useAccess();
   const place = where?.place;
-  const key = `${place?.profileId ?? ""}|${place?.context ?? ""}|${place?.namespace ?? ""}|${place?.personal ? 1 : 0}`;
+  const key = `${place?.profileId ?? ""}|${place?.context ?? ""}|${place?.namespace ?? ""}|${place?.personal ? 1 : 0}|${place?.workspace ? 1 : 0}`;
   return useMemo(() => {
     if (me === null || mayCall(me, procedure, place)) return null;
     const perm = permOf(procedure);

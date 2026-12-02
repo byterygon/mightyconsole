@@ -10,7 +10,6 @@ import { type DragEvent, type KeyboardEvent, useEffect, useMemo, useRef, useStat
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
@@ -48,6 +47,9 @@ import { CommandConfirm } from "./CommandConfirm";
 import { CommandHopForm, ProxyHopForm, SshHopForm } from "./HopForms";
 import { type PathNode, PathFigure, resultsOf } from "./PathFigure";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useAccess } from "../access-ui";
+import { OwnerChoice } from "../workspaces/OwnerChoice";
+import { type OwnerKey, PERSONAL, creatableOwners } from "../workspaces/owners";
 
 export interface RouteEditorProps {
   open: boolean;
@@ -56,8 +58,8 @@ export interface RouteEditorProps {
   /** The route to edit; none makes one of `kind`. */
   route?: RouteView | undefined;
   kind?: RouteKind;
-  /** A new route for the tenant by default (from a shared profile's Connect through). */
-  sharedByDefault?: boolean;
+  /** A new route's owner by default (a profile's Connect through gives the profile's own). */
+  ownerByDefault?: OwnerKey;
   /** A target to test with (a profile's address). */
   testTarget?: string | undefined;
   /** The hop to open first (an error's or a figure's). */
@@ -109,8 +111,8 @@ function splitTarget(text: string): { host: string; port: string } {
 
 type TestState = { status: "idle" } | { status: "running" } | { status: "done"; out: RouteTestOutput } | { status: "failed"; error: DescribedError };
 
-export function RouteEditor({ open, onOpenChange, client, route, kind = "path", sharedByDefault = false, testTarget, openHop, onSaved }: RouteEditorProps) {
-  const [draft, setDraft] = useState<RouteDraft>(() => (route ? routeDraftOf(route) : { ...emptyRouteDraft(kind), shared: sharedByDefault }));
+export function RouteEditor({ open, onOpenChange, client, route, kind = "path", ownerByDefault = PERSONAL, testTarget, openHop, onSaved }: RouteEditorProps) {
+  const [draft, setDraft] = useState<RouteDraft>(() => (route ? routeDraftOf(route) : { ...emptyRouteDraft(kind), owner: ownerByDefault }));
   const [errors, setErrors] = useState<RouteErrors>({});
   const [expanded, setExpanded] = useState<string | null>(null);
   const [lifted, setLifted] = useState<number | null>(null);
@@ -127,7 +129,7 @@ export function RouteEditor({ open, onOpenChange, client, route, kind = "path", 
 
   useEffect(() => {
     if (!open) return;
-    const next = route ? routeDraftOf(route) : { ...emptyRouteDraft(kind), shared: sharedByDefault };
+    const next = route ? routeDraftOf(route) : { ...emptyRouteDraft(kind), owner: ownerByDefault };
     setDraft(next);
     setErrors({});
     setSaveError(null);
@@ -138,6 +140,7 @@ export function RouteEditor({ open, onOpenChange, client, route, kind = "path", 
   }, [open, route?.id]);
 
   const readOnly = route !== undefined && route.access !== "owner" && route.access !== "edit";
+  const owners = creatableOwners(useAccess().me);
   const system = draft.kind === "system";
   const nodes = useMemo(() => draft.hops.map(nodeOf), [draft.hops]);
   const setHops = (hops: DraftHop[]) => {
@@ -364,9 +367,9 @@ export function RouteEditor({ open, onOpenChange, client, route, kind = "path", 
                           <div className="border-t border-border-subtle px-inset-md py-inset-sm">
                             {errors[`hop${i}`] ? <p className="mb-stack-xs text-body-1 text-danger-fg">{errors[`hop${i}`]}</p> : null}
                             {h.hop.kind === "proxy" ? (
-                              <ProxyHopForm client={client} kind={(node?.kind === "socks5" ? "socks5" : "httpConnect") as "socks5" | "httpConnect"} proxyId={h.hop.proxyId} shared={draft.shared} onChange={(proxyId) => setHop(i, { kind: "proxy", proxyId })} />
+                              <ProxyHopForm client={client} kind={(node?.kind === "socks5" ? "socks5" : "httpConnect") as "socks5" | "httpConnect"} proxyId={h.hop.proxyId} owner={draft.owner} onChange={(proxyId) => setHop(i, { kind: "proxy", proxyId })} />
                             ) : h.hop.kind === "ssh" || h.hop.kind === "sshCommand" ? (
-                              <SshHopForm client={client} hop={h.hop} shared={draft.shared} onChange={(hop) => setHop(i, hop)} />
+                              <SshHopForm client={client} hop={h.hop} owner={draft.owner} onChange={(hop) => setHop(i, hop)} />
                             ) : (
                               <CommandHopForm hop={h.hop} stored={view?.kind === "command" ? view.env : undefined} next={nodes[i + 1]?.label ?? targetLabel ?? "{host}:{port}"} onChange={(hop) => setHop(i, hop)} />
                             )}
@@ -399,11 +402,7 @@ export function RouteEditor({ open, onOpenChange, client, route, kind = "path", 
               </>
             ) : null}
             {!route ? (
-              <Field orientation="horizontal">
-                <Checkbox checked={draft.shared} onCheckedChange={(v) => setDraft((d) => ({ ...d, shared: v === true }))} />
-                <FieldLabel>Shared: for shared profiles</FieldLabel>
-                <InfoHint label="About shared routes">Needs profiles.manage. A shared route goes only through shared proxies and SSH hosts.</InfoHint>
-              </Field>
+              <OwnerChoice what="route" owners={[...new Set([ownerByDefault, ...owners])]} value={draft.owner} onChange={(owner) => setDraft((d) => ({ ...d, owner }))} />
             ) : null}
             <fieldset className="flex flex-col gap-stack-sm rounded-md border border-border-subtle p-inset-sm" aria-label="Test">
               <legend className="px-inline-xs text-body-1-strong">Test</legend>
