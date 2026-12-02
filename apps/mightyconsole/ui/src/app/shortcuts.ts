@@ -39,6 +39,7 @@ export type ActionId =
   | "exportProfiles"
   | "importProfiles"
   | "moveProfiles"
+  | "newTab"
   | "duplicateTab"
   | "pinTab"
   | "reloadTab"
@@ -63,6 +64,8 @@ export interface Action {
 /** An action's name (DOC-26 §3.2: no text at module level, so the name is read when shown). */
 export function actionLabel(id: ActionId): string {
   switch (id) {
+    case "newTab":
+      return i18n.t(($) => $.action.newTab, { ns: "shell" });
     case "duplicateTab":
       return i18n.t(($) => $.action.duplicateTab, { ns: "shell" });
     case "pinTab":
@@ -195,6 +198,8 @@ export const ACTIONS: readonly Action[] = [
   action("closeTab", "tabs", ["Alt+Shift+W"]),
   action("nextTab", "tabs", ["Alt+Shift+]"]),
   action("prevTab", "tabs", ["Alt+Shift+["]),
+  // Open question 68 (t): no Chrome, Edge or Firefox shortcut found; checked live by hand (acceptance).
+  action("newTab", "tabs", ["Alt+Shift+N"], { keywords: ["open", "blank", "plus"] }),
   // Palette and menus only (Open question 68 (t)): Alt+Shift+D is the message detail pane's.
   action("duplicateTab", "tabs", [], { keywords: ["copy", "clone"] }),
   action("pinTab", "tabs", [], { keywords: ["keep", "unpin"] }),

@@ -34,7 +34,8 @@ export const PlaceLinkContext = createContext<PlaceLinks | null>(null);
 export const usePlaceLinks = (): PlaceLinks | null => useContext(PlaceLinkContext);
 
 /** A place as a link's `data-place` holds it. */
-export const placeData = (place: TabPlace): string => JSON.stringify({ kind: place.kind, params: place.params, title: place.title });
+export const placeData = (place: TabPlace & { tool?: string; profileId?: string }): string =>
+  JSON.stringify({ kind: place.kind, params: place.params, title: place.title, ...(place.tool ? { tool: place.tool } : {}), ...(place.profileId ? { profileId: place.profileId } : {}) });
 
 function placeOfElement(element: Element | null): TabPlace | null {
   const raw = element?.closest<HTMLElement>("[data-place]")?.dataset["place"];

@@ -11,7 +11,7 @@ import type { AppStorage } from "@/profiles/storage";
 import type { DescribedError, LiveState, TabEntry, TabPlace, TabRecord } from "@/tools/types";
 import { type Appearance, DEFAULT_APPEARANCE, isPreset } from "./presets";
 import type { ServerStatus } from "./supervisor";
-import { fillEntries, goTab, migrateTab, placeHas, placeOf, pushPlace, replacePlace, stepTab } from "./tab-history";
+import { NEW_TAB_KIND, fillEntries, goTab, initialHistory, migrateTab, newTabEntry, placeHas, placeOf, pushPlace, replacePlace, stepTab } from "./tab-history";
 
 export const SETTINGS_VERSION = 1;
 /**
@@ -195,6 +195,8 @@ export type Action =
   | { type: "pinTab"; id: string; pinned: boolean }
   /** The tab's screen mounted again at its place; its live state goes (68 (o)). */
   | { type: "reloadTab"; id: string }
+  /** A New tab page at the end of the strip, focused (68 (n), (q)); `title` in the UI's language. */
+  | { type: "newTab"; title: string }
   | { type: "closeTab"; id: string }
   | { type: "activateTab"; id: string }
   /** A tab moved to `index` in the strip. */
@@ -382,6 +384,11 @@ function reduce(state: State, action: Action): State {
       const index = pinnedCount(others);
       return { ...state, tabs: [...others.slice(0, index), { ...tab, pinned: action.pinned }, ...others.slice(index)] };
     }
+    case "newTab": {
+      const entry = newTabEntry(action.title);
+      const tab: TabRecord = { id: freeId(state.tabs, "newtab"), tool: "", profileId: "", kind: entry.kind, params: {}, title: entry.title, pinned: false, history: initialHistory(entry) };
+      return { ...state, tabs: [...state.tabs, tab], activeTab: tab.id, missingLink: null };
+    }
     case "reloadTab": {
       if (!state.tabs.some((t) => t.id === action.id)) return state;
       const { [action.id]: _, ...live } = state.live;
@@ -520,7 +527,8 @@ export async function loadPersisted(storage: AppStorage, tools: readonly string[
   const tabs = Array.isArray(tabsDoc?.tabs)
     ? (tabsDoc.tabs as unknown[]).filter((t): t is TabRecord => {
         const r = t as Partial<TabRecord>;
-        return typeof r?.id === "string" && typeof r.tool === "string" && tools.includes(r.tool) && typeof r.profileId === "string" && typeof r.kind === "string" && typeof r.title === "string" && typeof r.params === "object" && r.params !== null;
+        // A New tab page names no tool (68 (n)).
+        return typeof r?.id === "string" && typeof r.tool === "string" && (tools.includes(r.tool) || (r.tool === "" && r.kind === NEW_TAB_KIND)) && typeof r.profileId === "string" && typeof r.kind === "string" && typeof r.title === "string" && typeof r.params === "object" && r.params !== null;
       })
         // Version 1 tabs (TSK-79) have no history: each gets its one step (DOC-21 §3.7).
         // Version 3's preview mark goes; every step names its tool and profile (TSK-194).

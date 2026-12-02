@@ -478,3 +478,45 @@ describe("the tab menu (TSK-194 batch 3, Open question 68 (o), (y))", () => {
     await waitFor(() => stripTabs().length === 0, "the connection's tabs closed");
   });
 });
+
+describe("the + button and the New tab page (TSK-194 batch 3, Open question 68 (n), (t))", () => {
+  test("New tab adds a page at the end; a pick there is a step in that tab, and Back returns to the page", async () => {
+    await connected();
+    await click(treeItem("First page"));
+    await waitFor(() => stripTabs().join() === "First page", "the first tab");
+    await click(byRole("button", "New tab"));
+    await waitFor(() => stripTabs().join() === "First page,New tab", "a New tab page at the end");
+    expect(tabName(selectedTab()!)).toContain("New tab");
+    const page = document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden]) [data-testid="new-tab"]')!;
+    expect(page).not.toBeNull();
+    // Recent places: the first tab's; connections: the profile.
+    const recent = byRole("link", "First page", page)!;
+    expect(recent.tagName).toBe("A");
+    await click(recent);
+    await waitFor(() => stripTabs().join() === "First page,First page", "the pick as a step in the New tab");
+    await click(byRole("button", /^Back/, document.querySelector('[role="tabpanel"]:not([hidden])')!));
+    await waitFor(() => stripTabs().join() === "First page,New tab", "Back to the New tab page");
+  });
+
+  test("Alt+Shift+N opens a New tab (by its code, as macOS's Option changes the key); its search finds the loaded places; it survives a reload", async () => {
+    const { fake } = await connected();
+    await key("˜", { altKey: true, shiftKey: true, code: "KeyN" }, document.body);
+    await waitFor(() => stripTabs().join() === "New tab", "the New tab page");
+    const page = document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden]) [data-testid="new-tab"]')!;
+    await type(page.querySelector<HTMLInputElement>('input[aria-label="Search places"]')!, "third");
+    await waitFor(() => byRole("link", "Third page", page) !== null, "the search's match");
+    // Saved with the strip and read back: a New tab names no tool.
+    await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+    const persisted = await loadPersisted(fake.storage, tools.map((t) => t.id));
+    expect(persisted.tabs.map((t) => t.kind)).toEqual(["shell.newtab"]);
+  });
+
+  test("a New tab's menu has no Duplicate, Copy link or Close tabs of a connection", async () => {
+    await connected();
+    await click(byRole("button", "New tab"));
+    await waitFor(() => stripTabs().join() === "New tab", "the New tab page");
+    await act(async () => void byRole("tab", /New tab/)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
+    await settle(2);
+    for (const name of ["Duplicate", "Copy link", "Close tabs of this connection"]) expect(byRole("menuitem", name)!.hasAttribute("data-disabled")).toBe(true);
+  });
+});

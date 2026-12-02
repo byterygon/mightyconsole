@@ -9,10 +9,13 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { Icon } from "@/components/ui/icon";
 import { Spinner } from "@/components/ui/spinner";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ArrowClockwise, ArrowCounterclockwise, Dismiss, Link, Pin, PinOff, TabDesktopCopy } from "@/lib/icons";
+import { IconButton } from "@/components/ui/icon-button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ArrowClockwise, ArrowCounterclockwise, Dismiss, Link, Pin, PinOff, TabAdd, TabDesktop, TabDesktopCopy } from "@/lib/icons";
 import { toolById, toolIcon } from "@/tools/registry";
 import type { LiveState, TabRecord, ToolModule } from "@/tools/types";
 import { bindingOf } from "./shortcuts";
+import { isNewTab } from "./tab-history";
 import type { ConnState, MissingLink } from "./store";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
@@ -41,6 +44,8 @@ export interface TabStripProps {
   onReload: (id: string) => void;
   /** Reopens the last closed tab; `null` when none is closed. */
   onReopen: (() => void) | null;
+  /** The + button: a New tab page at the end (Open question 68 (n)). */
+  onNewTab: () => void;
   /** The focused tab clicked again: the tree shows its node again (DOC-21 §3.2.1). */
   onRevealAgain: () => void;
 }
@@ -76,6 +81,7 @@ export function TabStrip(props: TabStripProps) {
     const tool = toolById(tools, toolId);
     return tool ? <Icon icon={toolIcon(tool)} /> : undefined;
   };
+  const tabMark = (t: TabRecord) => (isNewTab(t) ? <Icon icon={TabDesktop} /> : markOf(t.tool));
 
   const target = menuFor ?? lastMenu.current;
   const menuTab = target ? tabs.find((t) => t.id === target) : undefined;
@@ -83,9 +89,12 @@ export function TabStrip(props: TabStripProps) {
   // Close others, to the right and of the connection leave pinned tabs (68 (y)).
   const others = menuTab ? tabs.filter((t) => t !== menuTab && !t.pinned) : [];
   const right = menuTab ? tabs.slice(menuAt + 1).filter((t) => !t.pinned) : [];
-  const sameConn = menuTab ? tabs.filter((t) => !t.pinned && t.tool === menuTab.tool && t.profileId === menuTab.profileId) : [];
+  // A New tab page names no place or connection: no Duplicate, Copy link or Close tabs of it.
+  const placeless = menuTab ? isNewTab(menuTab) : false;
+  const sameConn = menuTab && !placeless ? tabs.filter((t) => !t.pinned && t.tool === menuTab.tool && t.profileId === menuTab.profileId) : [];
 
   return (
+    <span className="flex min-w-0 items-center">
     <ContextMenu onOpenChange={(open) => !open && setMenuFor(null)}>
       <ContextMenuTrigger
         className="flex min-w-0"
@@ -115,7 +124,7 @@ export function TabStrip(props: TabStripProps) {
             <TabsTrigger
               key={t.id}
               value={t.id}
-              icon={markOf(t.tool)}
+              icon={tabMark(t)}
               // A pinned tab has no close button (68 (y)); its menu and Alt+Shift+W still close it.
               {...(t.pinned ? {} : { onClose: () => props.onClose(t.id) })}
               onAuxClick={(e) => e.button === 1 && !t.pinned && props.onClose(t.id)}
@@ -145,7 +154,7 @@ export function TabStrip(props: TabStripProps) {
       <ContextMenuContent aria-label={menuTab ? titleOf(menuTab) : ts(($) => $.strip.label)}>
         {menuTab ? (
           <>
-            <ContextMenuItem onClick={() => props.onDuplicate(menuTab.id)}>
+            <ContextMenuItem disabled={placeless} onClick={() => props.onDuplicate(menuTab.id)}>
               <Icon icon={TabDesktopCopy} />
               {ts(($) => $.strip.duplicate)}
             </ContextMenuItem>
@@ -157,7 +166,7 @@ export function TabStrip(props: TabStripProps) {
               <Icon icon={ArrowClockwise} />
               {ts(($) => $.strip.reload)}
             </ContextMenuItem>
-            <ContextMenuItem onClick={() => props.onCopyLink(menuTab.id)}>
+            <ContextMenuItem disabled={placeless} onClick={() => props.onCopyLink(menuTab.id)}>
               <Icon icon={Link} />
               {ts(($) => $.strip.copyLink)}
             </ContextMenuItem>
@@ -173,7 +182,7 @@ export function TabStrip(props: TabStripProps) {
               {ts(($) => $.strip.closeRight)}
             </ContextMenuItem>
             <ContextMenuItem disabled={sameConn.length === 0} onClick={() => props.onCloseMany(sameConn.map((t) => t.id))}>
-              {ts(($) => $.strip.closeConnection, { profile: props.profileName(menuTab.profileId), count: sameConn.length })}
+              {placeless ? ts(($) => $.strip.closeConnectionNone) : ts(($) => $.strip.closeConnection, { profile: props.profileName(menuTab.profileId), count: sameConn.length })}
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem disabled={!props.onReopen} onClick={() => props.onReopen?.()}>
@@ -184,5 +193,12 @@ export function TabStrip(props: TabStripProps) {
         ) : null}
       </ContextMenuContent>
     </ContextMenu>
+    <Tooltip>
+      <TooltipTrigger render={<IconButton size="small" appearance="subtle" aria-label={ts(($) => $.strip.newTab)} aria-keyshortcuts={bindingOf("newTab")} onClick={props.onNewTab} className="shrink-0" />}>
+        <Icon icon={TabAdd} />
+      </TooltipTrigger>
+      <TooltipContent>{ts(($) => $.withKey, { action: ts(($) => $.strip.newTab), key: bindingOf("newTab") })}</TooltipContent>
+    </Tooltip>
+    </span>
   );
 }

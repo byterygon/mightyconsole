@@ -706,6 +706,7 @@ export default interface Resources {
       "forward": "Forward in this tab",
       "importProfiles": "Import profiles",
       "moveProfiles": "Move my profiles to the server",
+      "newTab": "New tab",
       "nextPane": "Next pane",
       "nextTab": "Next tab",
       "palette": "Command palette",
@@ -877,6 +878,16 @@ export default interface Resources {
       "nothingElse": "Nothing else here.",
       "thisTab": "This tab"
     },
+    "newTab": {
+      "closed": "Recently closed",
+      "connections": "Connections",
+      "noMatch": "No place matches.",
+      "none": "Nothing yet.",
+      "recent": "Recent places",
+      "search": "Search places",
+      "searchPlaceholder": "A resource of a connected profile",
+      "title": "New tab"
+    },
     "overlay": {
       "lost": "Lost the connection to mightyconsole-server, retrying…",
       "lostDetail": "Your profiles and tabs are safe in this browser. Connections and live views come back when the server answers.",
@@ -1036,6 +1047,7 @@ export default interface Resources {
       "background": "Live, paused in the background (catches up when shown)",
       "close": "Close",
       "closeConnection": "Close tabs of {{profile}} ({{count}})",
+      "closeConnectionNone": "Close tabs of this connection",
       "closeOthers": "Close others",
       "closeRight": "Close tabs to the right",
       "closeTab": "Close tab",
@@ -1047,6 +1059,7 @@ export default interface Resources {
       "live": "live",
       "liveTitle": "Live",
       "more": "More tabs",
+      "newTab": "New tab",
       "pin": "Pin",
       "pinned": "Pinned",
       "reload": "Reload",

@@ -76,6 +76,7 @@
     "forward": "Tiến tới trong tab này",
     "importProfiles": "Nhập hồ sơ",
     "moveProfiles": "Chuyển hồ sơ của tôi lên máy chủ",
+    "newTab": "Tab mới",
     "nextPane": "Khung tiếp theo",
     "nextTab": "Tab tiếp theo",
     "palette": "Bảng lệnh",
@@ -247,6 +248,16 @@
     "nothingElse": "Không còn gì khác ở đây.",
     "thisTab": "Tab này"
   },
+  "newTab": {
+    "closed": "Đã đóng gần đây",
+    "connections": "Kết nối",
+    "noMatch": "Không có vị trí nào khớp.",
+    "none": "Chưa có gì.",
+    "recent": "Vị trí gần đây",
+    "search": "Tìm vị trí",
+    "searchPlaceholder": "Một tài nguyên của hồ sơ đã kết nối",
+    "title": "Tab mới"
+  },
   "overlay": {
     "lost": "Mất kết nối tới mightyconsole-server, đang thử lại…",
     "lostDetail": "Hồ sơ và tab của bạn vẫn an toàn trong trình duyệt này. Kết nối và màn hình trực tiếp sẽ trở lại khi máy chủ trả lời.",
@@ -406,6 +417,7 @@
     "background": "Trực tiếp, tạm dừng khi ở nền (cập nhật bù khi được hiện)",
     "close": "Đóng",
     "closeConnection": "Đóng các tab của {{profile}} ({{count}})",
+    "closeConnectionNone": "Đóng các tab của kết nối này",
     "closeOthers": "Đóng các tab khác",
     "closeRight": "Đóng các tab bên phải",
     "closeTab": "Đóng tab",
@@ -417,6 +429,7 @@
     "live": "trực tiếp",
     "liveTitle": "Trực tiếp",
     "more": "Thêm tab",
+    "newTab": "Tab mới",
     "pin": "Ghim",
     "pinned": "Đã ghim",
     "reload": "Tải lại",
