@@ -1,0 +1,39 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-187 · DOC-28, the NATS monitor (§3.2, 3.5 to 3.8)</p>
+    <h1>NATS monitor: streams and consumers on one screen, health rules, dead letters and redelivery</h1>
+    <p class="lead">A Monitor tab per NATS connection, fed by a poller on Mightyconsole's server: a KPI strip, every stream with its consumers in one tree grid, one hour of sparklines, and a status per row from health rules whose thresholds can be set per stream. An Events view lists the account's advisories. The Consumer tab gains a Dead letters view, and Deliver again publishes a copy of the messages a consumer gave up on. Built on the running app's shell as the workspaces mockup draws it. Theme, density and language apply to every frame; frame links take <code>?solo=&lt;id&gt;&amp;theme=&amp;density=&amp;lang=en|vi</code>.</p>
+    <div class="who-key"><span><b>Alice Martin</b> admin on edge-nats: read, write, destroy</span><span><b>Bob Nguyen</b> operator: read and write</span><span><b>Dan Okafor</b> viewer: read only</span><span><b>Finn Nolan</b> no role on edge-nats</span></div>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head">
+      <p class="eyebrow">7 · Open questions</p>
+      <h2 class="s" id="h-questions">What DOC-28 does not say, each drawn with a default</h2>
+      <p class="lead">These are DOC-28 §7 open questions 10 to 21, added with this mockup. The frames draw the default; the UI task (TSK-192) builds it unless Uy Son decides otherwise. DOC-28's own questions 1 to 3 (system account, batch delete, who edits thresholds) are drawn with their defaults too.</p>
+    </div>
+    <ol class="choices" start="10">
+      <li><b>Consumer columns in the tree grid.</b> Consumer rows sit under a sub-header in the same grid, with their own column labels: ack pending, redelivered, pending with its sparkline, ack rate, time to drain, waiting pulls, last active. Paused and dead letters are badges by the name. <span class="tagq">mon-streams</span></li>
+      <li><b>The KPI strip and the view tabs.</b> The strip sits above both views (Streams, Events). A click on Warnings or Critical keeps the tile pressed and filters the grid to that status; a second click clears it. <span class="tagq">mon-critical</span></li>
+      <li><b>Row actions.</b> Pin, Health rules and More appear on hover or focus of a stream row; a consumer row has Open and More. <span class="tagq">mon-streams</span></li>
+      <li><b>Status words and marks.</b> OK, Warning, Critical with Fluent checkmark-circle, warning and error-circle; the worst consumer is a dot after the stream's word. The tooltip ends with where the thresholds come from and a link to Health rules. <span class="tagq">mon-tooltip</span></li>
+      <li><b>Slow server.</b> A warning badge by the source counts the ticks skipped since the Monitor opened. <span class="tagq">mon-controls</span></li>
+      <li><b>Health rules is a side sheet</b> (820 px): an On switch, Warning and Critical per rule, changed values marked with a Reset each, and Reset ORDERS to the defaults. The profile-wide defaults (<code>extras.monitor.defaults</code>) are not edited in the UI in this version. <span class="tagq">hr-sheet</span></li>
+      <li><b>Thresholds of removed streams</b> are listed at the bottom of every stream's sheet, with Delete. <span class="tagq">hr-sheet</span></li>
+      <li><b>Events.</b> Filters are chips for kind, stream and consumer plus a text filter; the header's Pause pauses the feed too; each kind links to one place (dead letters, the message, the stream or the consumer). <span class="tagq">ev-list</span></li>
+      <li><b>Dead letters layout.</b> The list above the message viewer, as Stream → Messages; checkboxes select; Dismiss and Deliver again act on the selection; a delivered row stays, marked with its new sequence. <span class="tagq">dl-list</span></li>
+      <li><b>The phrase typed to delete originals</b> is the stream's name, as Delete stream (DOC-25's destroy pattern); OQ 2 still decides one confirmation or one per message. <span class="tagq">dr-confirm</span></li>
+      <li><b>Vietnamese terms</b> not in the glossary: Monitor = Giám sát, Health rules = Quy tắc tình trạng, Problems only = Chỉ hiện vấn đề, Inflow = Lượng vào, Time to drain = Thời gian xử lý hết, Deliver again = Gửi lại; <i>dead letter</i> stays English like the other NATS nouns. TSK-192 adds them to the glossary (TSK-180 owns the <code>nats</code> namespace). <span class="tagq">all</span></li>
+      <li><b>Icons.</b> Monitor uses Fluent <code>board</code> and Health rules <code>options</code> as stand-ins; the UI picks the Fluent icons it vendors. <span class="tagq">all</span></li>
+    </ol>
+  </section>
+</div>
