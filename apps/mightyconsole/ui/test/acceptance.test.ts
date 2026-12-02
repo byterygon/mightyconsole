@@ -33,7 +33,7 @@ describe("acceptance checklists", () => {
       // TSK-143 added filter-worker.
       ["messaging", "TSK-80", 11],
       // TSK-139 added stored-profile to nats, temporal, docker and langgraph.
-      ["nats", "TSK-85", 9],
+      ["nats", "TSK-85", 10],
       ["kafka", "TSK-86", 7],
       ["k8s", "TSK-82", 7],
       // TSK-109 added long-histories.
