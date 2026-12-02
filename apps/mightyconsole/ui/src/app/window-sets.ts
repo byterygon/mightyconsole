@@ -7,6 +7,7 @@
 // a new window whose URL names a place starts with that one tab. Sets nobody used for 30 days go.
 // Windows other than this one only learn that the sets changed, on the BroadcastChannel.
 import type { AppStorage, WorkspaceKey } from "@/profiles/storage";
+import { NEW_TAB_KIND } from "./tab-history";
 
 /** The sessionStorage key of a window's id. */
 export const WINDOW_ID_KEY = "mightyconsole.window";
@@ -90,7 +91,10 @@ export async function unheldSets(env: Pick<WindowEnv, "storage" | "locks" | "now
     if (id === except || held.has(id)) continue;
     const set = await env.storage.getWorkspace<SavedSet>(key as WorkspaceKey);
     if (!set || !Array.isArray(set.tabs)) continue;
-    if (env.now() - (set.savedAt ?? 0) > SET_TTL_MS) {
+    // A window closed with no tab (or only New tab pages) left nothing to restore: it goes, so an
+    // older set with tabs is the one restored.
+    const empty = set.tabs.every((t) => (t as { kind?: unknown } | null)?.kind === NEW_TAB_KIND);
+    if (empty || env.now() - (set.savedAt ?? 0) > SET_TTL_MS) {
       await env.storage.deleteWorkspace(key as WorkspaceKey);
       continue;
     }
@@ -174,12 +178,26 @@ export function announceSets(): void {
   channel.close();
 }
 
-/** Calls `listener` when another window says the saved sets changed. */
+/**
+ * Calls `listener` when another window says the saved sets changed, and once more a moment later: a
+ * closing window says so on `pagehide`, while it still holds its lock (released after unload).
+ */
 export function onSetsChanged(listener: () => void): () => void {
   if (typeof BroadcastChannel !== "function") return () => {};
   const channel = new BroadcastChannel(CHANNEL);
-  channel.onmessage = () => listener();
-  return () => channel.close();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  channel.onmessage = () => {
+    listener();
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      listener();
+    }, 1500);
+    timers.add(timer);
+  };
+  return () => {
+    channel.close();
+    for (const timer of timers) clearTimeout(timer);
+  };
 }
 
 /** A window id: random, short, URL-safe. */

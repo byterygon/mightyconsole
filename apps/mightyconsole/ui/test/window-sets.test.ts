@@ -89,6 +89,17 @@ describe("a window's own tab set (Open question 68 (h) to (k), (u), (v))", () =>
     expect(await storage.getWorkspace(three.key)).toBeUndefined();
   });
 
+  test("a set with no tab (or only New tab pages) is never restored: the older set with tabs is, and the empty one goes", async () => {
+    const storage = new MemoryStorage();
+    await storage.putWorkspace(setKey("full"), set(["f"], 500));
+    await storage.putWorkspace(setKey("empty"), set([], 900));
+    await storage.putWorkspace(setKey("blank"), { version: 4, tabs: [{ id: "newtab", kind: "shell.newtab" }], activeTab: "newtab", savedAt: 950 });
+    const one = await claimWindow(env(storage, browser().page().locks));
+    expect(one).toMatchObject({ id: "full", how: "restored" });
+    expect(await storage.getWorkspace(setKey("empty"))).toBeUndefined();
+    expect(await storage.getWorkspace(setKey("blank"))).toBeUndefined();
+  });
+
   test("a new window whose URL names a place starts with that one tab, even with a set nobody holds", async () => {
     const storage = new MemoryStorage();
     await storage.putWorkspace(setKey("left"), set(["x"], 900));
