@@ -79,6 +79,61 @@ describe("the store's flat strip (DOC-21 §3.2.1)", () => {
   });
 });
 
+describe("the tab menu's actions (TSK-194 batch 3, Open question 68 (a), (g), (o), (y))", () => {
+  const pin = (t: TabRecord): TabRecord => ({ ...t, pinned: true });
+
+  test("Duplicate copies the tab with its history right of it, focused and never pinned", () => {
+    let s = stateOf([pin(tab("p")), tab("a"), tab("b")], "b");
+    s = reducer(s, { type: "navigateTab", id: "a", place: { kind: "nats.page", params: { id: "a2" }, title: "a2" } });
+    s = reducer(s, { type: "duplicateTab", id: "a" });
+    expect(ids(s)).toEqual(["p", "a", "a#2", "b"]);
+    expect(s.activeTab).toBe("a#2");
+    const copy = s.tabs[2]!;
+    expect(copy.history).toEqual(s.tabs[1]!.history);
+    expect(copy.title).toBe("a2");
+    // A pinned tab's copy is not pinned and goes after the pinned ones.
+    s = reducer(s, { type: "duplicateTab", id: "p" });
+    expect(ids(s)).toEqual(["p", "p#2", "a", "a#2", "b"]);
+    expect(s.tabs[1]!.pinned).toBe(false);
+  });
+
+  test("pinned tabs lead the strip: pinning moves a tab to the end of them, unpinning to the start of the others; moves keep each in its block", () => {
+    let s = stateOf([tab("a"), tab("b"), tab("c")], "a");
+    s = reducer(s, { type: "pinTab", id: "c", pinned: true });
+    s = reducer(s, { type: "pinTab", id: "b", pinned: true });
+    expect(ids(s)).toEqual(["c", "b", "a"]);
+    s = reducer(s, { type: "moveTab", id: "a", index: 0 });
+    expect(ids(s)).toEqual(["c", "b", "a"]);
+    s = reducer(s, { type: "moveTab", id: "c", index: 5 });
+    expect(ids(s)).toEqual(["b", "c", "a"]);
+    s = reducer(s, { type: "pinTab", id: "b", pinned: false });
+    expect(ids(s)).toEqual(["c", "b", "a"]);
+    expect(s.tabs.map((t) => t.pinned)).toEqual([true, false, false]);
+    // A new tab opens after the pinned ones even when a pinned tab is focused.
+    s = reducer(s, { type: "activateTab", id: "c" });
+    s = reducer(s, { type: "openTab", tab: tab("d"), merge: false });
+    expect(ids(s)).toEqual(["c", "d", "b", "a"]);
+  });
+
+  test("Reopen closed tab puts it back where it was", () => {
+    let s = stateOf([tab("a"), tab("b"), tab("c")], "a");
+    s = reducer(s, { type: "closeTab", id: "b" });
+    expect(ids(s)).toEqual(["a", "c"]);
+    s = reducer(s, { type: "reopenTab", id: "b", step: 0 });
+    expect(ids(s)).toEqual(["a", "b", "c"]);
+    expect(s.activeTab).toBe("b");
+  });
+
+  test("Reload counts up and drops the tab's live state", () => {
+    let s = stateOf([tab("a")], "a");
+    s = reducer(s, { type: "live", id: "a", live: { status: "live" } });
+    s = reducer(s, { type: "reloadTab", id: "a" });
+    s = reducer(s, { type: "reloadTab", id: "a" });
+    expect(s.reloads["a"]).toBe(2);
+    expect(s.live["a"]).toBeUndefined();
+  });
+});
+
 describe("the tabs document, version 4 (Open question 68 (r))", () => {
   test("version 3 flattens in the order it showed: groups in their order, each tool's tabs in theirs; previews become normal tabs", async () => {
     const storage = new MemoryStorage();
