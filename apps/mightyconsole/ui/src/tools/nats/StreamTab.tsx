@@ -18,7 +18,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
-import { formatCount } from "@/app/messages";
 import type { NatsConsumerInfo, NatsStreamInfo } from "@/gen/api";
 import { Add, ArrowClockwise, Copy, Delete, Edit, MoreHorizontal } from "@/lib/icons";
 import { cn } from "@/lib/cn";
@@ -28,7 +27,9 @@ import { DeleteStreamDialog, PurgeDialog, useAction } from "./JetStreamDialogs";
 import { StreamMessages } from "./StreamMessages";
 import { subjectPlace, useViewDecoding } from "./SchemasTab";
 import { StreamSheet } from "./StreamSheet";
-import { formatAgo, formatDuration, formatShortCount, formatSize, formatUs } from "./format";
+import { formatAgo, formatCount, formatDuration, formatShortCount, formatSize, formatUs } from "./format";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { Fact, Usage } from "./parts";
 import { readOnlyReason } from "./stream-form";
 import { reloadStreams } from "./tree-data";
@@ -41,10 +42,11 @@ type Section = (typeof STREAM_VIEWS)[number];
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 export function streamTitle(params: Record<string, unknown>): string {
-  return text(params["stream"]) || "Stream";
+  return text(params["stream"]) || i18n.t(($) => $.term.streamTitle, { ns: "nats" });
 }
 
-const RETENTION: Record<string, string> = { limits: "limits", interest: "interest", workQueue: "work queue" };
+/** Retention as the NATS CLI writes it. */
+const retentionName = (retention: string) => (retention === "workQueue" ? i18n.t(($) => $.term.workQueue, { ns: "nats" }) : retention);
 
 /** "pull · durable", "push · ephemeral". */
 export function consumerKind(c: NatsConsumerInfo): string {
@@ -54,88 +56,89 @@ export function consumerKind(c: NatsConsumerInfo): string {
 /** What Discard does at a limit, in one sentence. */
 export function discardLine(info: NatsStreamInfo): string {
   const c = info.config;
-  if (c.retention === "workQueue") return "Work queue: a message goes once a consumer acknowledges it.";
-  if (c.retention === "interest") return "Interest: a message goes once every consumer has acknowledged it.";
-  if (c.maxBytes === undefined && c.maxMessages === undefined && c.maxAgeMs === undefined && c.maxMessagesPerSubject === undefined) return "No limits: messages stay until they are purged or deleted.";
-  return c.discard === "old" ? "Discard old: at a limit the oldest messages go first." : "Discard new: at a limit new messages are refused.";
+  if (c.retention === "workQueue") return i18n.t(($) => $.discardLine.workQueue, { ns: "nats" });
+  if (c.retention === "interest") return i18n.t(($) => $.discardLine.interest, { ns: "nats" });
+  if (c.maxBytes === undefined && c.maxMessages === undefined && c.maxAgeMs === undefined && c.maxMessagesPerSubject === undefined) return i18n.t(($) => $.discardLine.noLimits, { ns: "nats" });
+  return c.discard === "old" ? i18n.t(($) => $.discardLine.old, { ns: "nats" }) : i18n.t(($) => $.discardLine.new, { ns: "nats" });
 }
 
 function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject: string): void }) {
+  const { t } = useTranslation("nats");
   const c = info.config;
   const s = info.state;
   const age = s.firstUs !== undefined ? Date.now() - s.firstUs / 1000 : 0;
   const maxCount = info.subjectCounts[0]?.messages ?? 0;
-  const yes = (b: boolean) => (b ? "yes" : "no");
+  const yes = (b: boolean) => (b ? t(($) => $.value.yes) : t(($) => $.value.no));
   return (
     <div className="flex min-h-0 flex-1 overflow-auto">
       <div className="flex min-w-0 flex-1 flex-col gap-stack-lg px-inset-lg py-inset-md">
         <DescriptionList layout="stacked" className="flex-row flex-wrap gap-x-inline-xl gap-y-stack-sm">
-          <Fact term="Messages">{formatCount(s.messages)}</Fact>
-          <Fact term="Bytes">{formatSize(s.bytes)}</Fact>
-          <Fact term="First">{s.messages > 0 ? `seq ${formatCount(s.firstSequence)} · ${formatUs(s.firstUs)}` : "none"}</Fact>
-          <Fact term="Last">{s.lastSequence > 0 ? `seq ${formatCount(s.lastSequence)} · ${formatUs(s.lastUs)}` : "none"}</Fact>
-          <Fact term="Subjects">{formatCount(s.subjects)}</Fact>
-          <Fact term="Consumers">{formatCount(s.consumers)}</Fact>
-          {s.deleted > 0 ? <Fact term="Deleted inside">{formatCount(s.deleted)}</Fact> : null}
+          <Fact term={t(($) => $.term.messagesTitle)}>{formatCount(s.messages)}</Fact>
+          <Fact term={t(($) => $.term.bytesTitle)}>{formatSize(s.bytes)}</Fact>
+          <Fact term={t(($) => $.field.first)}>{s.messages > 0 ? t(($) => $.stream.seqAt, { sequence: String(s.firstSequence), time: formatUs(s.firstUs) }) : t(($) => $.value.none)}</Fact>
+          <Fact term={t(($) => $.field.last)}>{s.lastSequence > 0 ? t(($) => $.stream.seqAt, { sequence: String(s.lastSequence), time: formatUs(s.lastUs) }) : t(($) => $.value.none)}</Fact>
+          <Fact term={t(($) => $.term.subjectsTitle)}>{formatCount(s.subjects)}</Fact>
+          <Fact term={t(($) => $.term.consumersTitle)}>{formatCount(s.consumers)}</Fact>
+          {s.deleted > 0 ? <Fact term={t(($) => $.stream.deletedInside)}>{formatCount(s.deleted)}</Fact> : null}
         </DescriptionList>
-        <section aria-label="Limits" className="flex max-w-panel-lg flex-col gap-stack-sm">
-          <h3 className="text-body-1-strong text-fg">Limits</h3>
-          <Usage label="Bytes" used={s.bytes} limit={c.maxBytes} format={formatSize} />
-          <Usage label="Messages" used={s.messages} limit={c.maxMessages} format={formatShortCount} />
-          <Usage label="Age" used={age} limit={c.maxAgeMs} format={formatDuration} />
+        <section aria-label={t(($) => $.field.limits)} className="flex max-w-panel-lg flex-col gap-stack-sm">
+          <h3 className="text-body-1-strong text-fg">{t(($) => $.field.limits)}</h3>
+          <Usage label={t(($) => $.term.bytesTitle)} used={s.bytes} limit={c.maxBytes} format={formatSize} />
+          <Usage label={t(($) => $.term.messagesTitle)} used={s.messages} limit={c.maxMessages} format={formatShortCount} />
+          <Usage label={t(($) => $.stream.age)} used={age} limit={c.maxAgeMs} format={formatDuration} />
           <p className="text-body-1 text-fg-muted">{discardLine(info)}</p>
         </section>
         <div className="flex flex-wrap gap-inline-xl">
-          <DescriptionList aria-label="Storage and limits" className="min-w-panel-xs flex-1">
-            <Fact term="Storage">{`${c.storage}${c.compression === "s2" ? ", s2 compression" : ""}`}</Fact>
-            <Fact term="Retention">{RETENTION[c.retention]}</Fact>
-            <Fact term="Discard">{c.discard}{c.discardNewPerSubject ? ", per subject too" : ""}</Fact>
-            <Fact term="Max message">{c.maxMessageSize !== undefined ? formatSize(c.maxMessageSize) : "no limit"}</Fact>
-            <Fact term="Per subject">{c.maxMessagesPerSubject !== undefined ? formatCount(c.maxMessagesPerSubject) : "no limit"}</Fact>
-            <Fact term="Max consumers">{c.maxConsumers !== undefined ? formatCount(c.maxConsumers) : "no limit"}</Fact>
+          <DescriptionList aria-label={t(($) => $.stream.storageAndLimits)} className="min-w-panel-xs flex-1">
+            <Fact term={t(($) => $.field.storage)}>{c.compression === "s2" ? `${c.storage}, ${t(($) => $.value.s2Compression)}` : c.storage}</Fact>
+            <Fact term={t(($) => $.term.retention)}>{retentionName(c.retention)}</Fact>
+            <Fact term={t(($) => $.term.discardTitle)}>{c.discardNewPerSubject ? t(($) => $.stream.discardPerSubject, { discard: c.discard }) : c.discard}</Fact>
+            <Fact term={t(($) => $.stream.maxMessage)}>{c.maxMessageSize !== undefined ? formatSize(c.maxMessageSize) : t(($) => $.value.noLimit)}</Fact>
+            <Fact term={t(($) => $.streamForm.perSubject)}>{c.maxMessagesPerSubject !== undefined ? formatCount(c.maxMessagesPerSubject) : t(($) => $.value.noLimit)}</Fact>
+            <Fact term={t(($) => $.streamForm.maxConsumers)}>{c.maxConsumers !== undefined ? formatCount(c.maxConsumers) : t(($) => $.value.noLimit)}</Fact>
           </DescriptionList>
-          <DescriptionList aria-label="Replication and options" className="min-w-panel-xs flex-1">
-            <Fact term="Replicas">{info.cluster?.leader ? `${c.replicas} · leader ${info.cluster.leader}` : String(c.replicas)}</Fact>
-            <Fact term="Duplicates">{c.duplicateWindowMs !== undefined ? `${formatDuration(c.duplicateWindowMs)} window` : "server default"}</Fact>
-            <Fact term="Direct get">{c.allowDirect ? "allowed" : "off"}</Fact>
-            <Fact term="Rollup">{c.allowRollup ? "allowed" : "off"}</Fact>
-            <Fact term="Deny delete">{yes(c.denyDelete)}</Fact>
-            <Fact term="Deny purge">{yes(c.denyPurge)}</Fact>
-            <Fact term="Created">{formatUs(info.createdUs)}</Fact>
+          <DescriptionList aria-label={t(($) => $.stream.replicationAndOptions)} className="min-w-panel-xs flex-1">
+            <Fact term={t(($) => $.field.replicas)}>{info.cluster?.leader ? t(($) => $.stream.replicasLeader, { n: String(c.replicas), leader: info.cluster.leader }) : String(c.replicas)}</Fact>
+            <Fact term={t(($) => $.stream.duplicates)}>{c.duplicateWindowMs !== undefined ? t(($) => $.stream.window, { duration: formatDuration(c.duplicateWindowMs) }) : t(($) => $.value.serverDefault)}</Fact>
+            <Fact term={t(($) => $.term.directGet)}>{c.allowDirect ? t(($) => $.value.allowed) : t(($) => $.value.off)}</Fact>
+            <Fact term={t(($) => $.term.rollup)}>{c.allowRollup ? t(($) => $.value.allowed) : t(($) => $.value.off)}</Fact>
+            <Fact term={t(($) => $.term.denyDelete)}>{yes(c.denyDelete)}</Fact>
+            <Fact term={t(($) => $.term.denyPurge)}>{yes(c.denyPurge)}</Fact>
+            <Fact term={t(($) => $.field.created)}>{formatUs(info.createdUs)}</Fact>
           </DescriptionList>
         </div>
       </div>
-      <aside aria-label="Cluster and subjects" className="flex w-panel-sm shrink-0 flex-col gap-stack-lg border-s border-border-subtle px-inset-lg py-inset-md">
+      <aside aria-label={t(($) => $.stream.clusterAndSubjects)} className="flex w-panel-sm shrink-0 flex-col gap-stack-lg border-s border-border-subtle px-inset-lg py-inset-md">
         <section className="flex flex-col gap-stack-sm">
-          <h3 className="text-body-1-strong text-fg">Cluster</h3>
+          <h3 className="text-body-1-strong text-fg">{t(($) => $.term.clusterTitle)}</h3>
           {info.cluster ? (
             <DescriptionList>
               {info.cluster.leader ? (
                 <Fact term={info.cluster.leader}>
                   <Badge appearance="tint" variant="success">
-                    leader
+                    {t(($) => $.term.leader)}
                   </Badge>
                 </Fact>
               ) : null}
               {info.cluster.replicas.map((p) => (
                 <Fact key={p.name} term={p.name}>
-                  {p.offline ? "offline" : p.current ? "current" : "catching up"}
-                  {p.lag !== undefined ? ` · lag ${formatCount(p.lag)}` : ""}
+                  {p.offline ? t(($) => $.stream.offline) : p.current ? t(($) => $.stream.current) : t(($) => $.stream.catchingUp)}
+                  {p.lag !== undefined ? ` · ${t(($) => $.value.lag, { n: formatCount(p.lag) })}` : ""}
                 </Fact>
               ))}
             </DescriptionList>
           ) : (
-            <p className="text-body-1 text-fg-muted">A single server.</p>
+            <p className="text-body-1 text-fg-muted">{t(($) => $.stream.singleServer)}</p>
           )}
-          {info.cluster?.name ? <p className="text-caption-1 text-fg-muted">cluster {info.cluster.name}</p> : null}
+          {info.cluster?.name ? <p className="text-caption-1 text-fg-muted">{t(($) => $.value.cluster, { name: info.cluster.name })}</p> : null}
         </section>
         {info.mirror || info.sources.length > 0 ? (
           <section className="flex flex-col gap-stack-sm">
-            <h3 className="text-body-1-strong text-fg">{info.mirror ? "Mirror of" : "Sources"}</h3>
+            <h3 className="text-body-1-strong text-fg">{info.mirror ? t(($) => $.stream.mirrorOfTitle) : t(($) => $.term.sourcesTitle)}</h3>
             <DescriptionList>
               {[...(info.mirror ? [info.mirror] : []), ...info.sources].map((m) => (
                 <Fact key={m.name} term={m.name}>
-                  lag {formatCount(m.lag)}
+                  {t(($) => $.value.lag, { n: formatCount(m.lag) })}
                   {m.filterSubject ? ` · ${m.filterSubject}` : ""}
                 </Fact>
               ))}
@@ -143,16 +146,16 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
           </section>
         ) : null}
         <section className="flex flex-col gap-stack-sm">
-          <h3 className="text-body-1-strong text-fg">Subjects</h3>
-          <p className="text-caption-1 text-fg-muted">Messages per subject, the busiest first.</p>
+          <h3 className="text-body-1-strong text-fg">{t(($) => $.term.subjectsTitle)}</h3>
+          <p className="text-caption-1 text-fg-muted">{t(($) => $.stream.busiest)}</p>
           {info.subjectCounts.length === 0 ? (
-            <p className="text-body-1 text-fg-muted">No messages.</p>
+            <p className="text-body-1 text-fg-muted">{t(($) => $.stream.noMessages)}</p>
           ) : (
             <ul className="flex flex-col gap-stack-sm">
               {info.subjectCounts.map((sc) => (
                 <li key={sc.subject} className="flex flex-col gap-stack-xs">
                   <div className="flex items-baseline justify-between gap-inline-md text-body-1">
-                    <LinkButton className="font-mono" onClick={() => onSubject(sc.subject)} title={`Messages on ${sc.subject}`}>
+                    <LinkButton className="font-mono" onClick={() => onSubject(sc.subject)} title={t(($) => $.stream.messagesOn, { subject: sc.subject })}>
                       {sc.subject}
                     </LinkButton>
                     <span className="tabular-nums text-fg-muted">{formatShortCount(sc.messages)}</span>
@@ -172,30 +175,31 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
 const consumerPlace = (stream: string, consumer: string): TabPlace => ({ kind: "nats.consumer", params: { stream, consumer }, title: consumer });
 
 function ConsumersView({ stream, consumers, onOpen, onNew, disabled }: { stream: string; consumers: NatsConsumerInfo[] | null; onOpen(name: string, event?: LinkEvent): void; onNew(): void; disabled: boolean }) {
-  if (consumers === null) return <LoadingRows label="Loading the consumers" />;
+  const { t } = useTranslation("nats");
+  if (consumers === null) return <LoadingRows label={t(($) => $.stream.loadingConsumers)} />;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-inline-sm px-inset-lg py-inset-sm">
         <span className="flex-1 text-body-1 text-fg-muted">
-          {consumers.length} {consumers.length === 1 ? "consumer" : "consumers"}
+          {t(($) => $.count.consumers, { count: consumers.length })}
         </span>
         <Button appearance="primary" onClick={onNew} disabled={disabled}>
-          <Icon icon={Add} /> New consumer…
+          <Icon icon={Add} /> {t(($) => $.stream.newConsumer)}
         </Button>
       </div>
       {consumers.length === 0 ? (
-        <EmptyLine>No consumers read this stream.</EmptyLine>
+        <EmptyLine>{t(($) => $.stream.noConsumers)}</EmptyLine>
       ) : (
-        <Table aria-label="Consumers" className={cn("min-h-0 flex-1", gutterTable)}>
+        <Table aria-label={t(($) => $.term.consumersTitle)} className={cn("min-h-0 flex-1", gutterTable)}>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Kind</TableHead>
-              <TableHead>Filter</TableHead>
-              <TableHead align="end">Pending</TableHead>
-              <TableHead align="end">Ack pending</TableHead>
-              <TableHead align="end">Redelivered</TableHead>
-              <TableHead>Last delivered</TableHead>
+              <TableHead>{t(($) => $.field.name)}</TableHead>
+              <TableHead>{t(($) => $.stream.kind)}</TableHead>
+              <TableHead>{t(($) => $.stream.filter)}</TableHead>
+              <TableHead align="end">{t(($) => $.field.pending)}</TableHead>
+              <TableHead align="end">{t(($) => $.term.ackPending)}</TableHead>
+              <TableHead align="end">{t(($) => $.field.redelivered)}</TableHead>
+              <TableHead>{t(($) => $.field.lastDelivered)}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -207,7 +211,7 @@ function ConsumersView({ stream, consumers, onOpen, onNew, disabled }: { stream:
                   </LinkButton>
                 </TableCell>
                 <TableCell>{consumerKind(c)}</TableCell>
-                <TableCell className="font-mono">{c.config.filterSubjects.join(", ") || "all"}</TableCell>
+                <TableCell className="font-mono">{c.config.filterSubjects.join(", ") || t(($) => $.value.all)}</TableCell>
                 <TableCell align="end" className="tabular-nums">
                   {formatCount(c.numPending)}
                 </TableCell>
@@ -217,7 +221,7 @@ function ConsumersView({ stream, consumers, onOpen, onNew, disabled }: { stream:
                 <TableCell align="end" className="tabular-nums">
                   {formatCount(c.numRedelivered)}
                 </TableCell>
-                <TableCell>{c.delivered.stream > 0 ? `seq ${formatCount(c.delivered.stream)}${c.delivered.lastActiveUs ? ` · ${formatAgo(c.delivered.lastActiveUs)}` : ""}` : "nothing yet"}</TableCell>
+                <TableCell>{c.delivered.stream > 0 ? [t(($) => $.value.seq, { sequence: String(c.delivered.stream) }), c.delivered.lastActiveUs ? formatAgo(c.delivered.lastActiveUs) : null].filter(Boolean).join(" · ") : t(($) => $.stream.nothingYet)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -230,8 +234,9 @@ function ConsumersView({ stream, consumers, onOpen, onNew, disabled }: { stream:
 type Dialog = "edit" | "purge" | "delete" | "consumer" | null;
 
 export function StreamTab({ tab, profile, connId, client, useTabActions, onLive, note, openTab, navigate, go: goProp, updateProfile, active }: TabProps) {
-  const purgeGate = useGateFor("nats.js.streams.purge", "Purging a stream", profile);
-  const deleteGate = useGateFor("nats.js.streams.delete", "Deleting a stream", profile);
+  const { t } = useTranslation("nats");
+  const purgeGate = useGateFor("nats.js.streams.purge", t(($) => $.refusal.purgeStream), profile);
+  const deleteGate = useGateFor("nats.js.streams.delete", t(($) => $.refusal.deleteStream), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const name = text(tab.params["stream"]);
   const place = useCallback((m: Parameters<typeof subjectPlace>[0]) => subjectPlace(m, name), [name]);
@@ -282,9 +287,9 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
   const subtitle = info
     ? [
         profile.name,
-        `subjects ${c!.subjects.join(", ") || "none"}`,
-        `${c!.replicas} ${c!.replicas === 1 ? "replica" : "replicas"}${info.cluster?.name ? ` on cluster ${info.cluster.name}` : ""}`,
-        `${formatCount(info.state.messages)} messages`,
+        t(($) => $.stream.subjects, { subjects: c!.subjects.join(", ") || t(($) => $.value.none) }),
+        info.cluster?.name ? t(($) => $.stream.onCluster, { replicas: t(($) => $.count.replicas, { count: c!.replicas }), cluster: info.cluster.name }) : t(($) => $.count.replicas, { count: c!.replicas }),
+        t(($) => $.count.messages, { count: info.state.messages }),
         formatSize(info.state.bytes),
       ].join(" · ")
     : profile.name;
@@ -292,9 +297,9 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
     if (!c) return;
     try {
       await navigator.clipboard.writeText(JSON.stringify(c, null, 2));
-      notify({ title: `Copied the configuration of ${name}`, type: "success" });
+      notify({ title: t(($) => $.stream.copiedConfig, { name }), type: "success" });
     } catch {
-      notify({ title: "The clipboard refused the copy", type: "warning" });
+      notify({ title: t(($) => $.stream.clipboardRefused), type: "warning" });
     }
   };
   const showSubject = (s: string) => {
@@ -307,20 +312,20 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
         title={name}
         adornment={
           <>
-            <CopyButton value={name} what="stream name" />
+            <CopyButton value={name} what={t(($) => $.copy.streamName)} />
             {c ? (
               <Badge appearance="tint" variant="neutral">
-                {c.storage} · {RETENTION[c.retention]}
+                {c.storage} · {retentionName(c.retention)}
               </Badge>
             ) : null}
             {c?.sealed ? (
               <Badge appearance="tint" variant="warning">
-                sealed
+                {t(($) => $.value.sealed)}
               </Badge>
             ) : null}
             {c?.mirror ? (
               <Badge appearance="tint" variant="info">
-                mirror of {c.mirror.name}
+                {t(($) => $.value.mirrorOf, { name: c.mirror.name })}
               </Badge>
             ) : null}
           </>
@@ -329,27 +334,27 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
         actions={
           <>
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
-              <Icon icon={ArrowClockwise} /> Refresh
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
             <Button appearance="secondary" onClick={() => setDialog("edit")} disabled={!info || reasons.edit !== null} title={reasons.edit ?? undefined}>
-              <Icon icon={Edit} /> Edit
+              <Icon icon={Edit} /> {t(($) => $.stream.edit)}
             </Button>
             <Gated refusal={purgeGate}>
-              <Button appearance="secondary" onClick={() => setDialog("purge")} disabled={!info || reasons.purge !== null || info.state.messages === 0} title={reasons.purge ?? (info?.state.messages === 0 ? "No messages to purge." : undefined)}>
-                <Icon icon={Delete} /> Purge…
+              <Button appearance="secondary" onClick={() => setDialog("purge")} disabled={!info || reasons.purge !== null || info.state.messages === 0} title={reasons.purge ?? (info?.state.messages === 0 ? t(($) => $.stream.nothingToPurge) : undefined)}>
+                <Icon icon={Delete} /> {t(($) => $.stream.purge)}
               </Button>
             </Gated>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label="More: Delete stream, Copy config as JSON" disabled={!info} />}>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.stream.more)} disabled={!info} />}>
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={() => void copyConfig()}>
-                  <Icon icon={Copy} /> Copy config as JSON
+                  <Icon icon={Copy} /> {t(($) => $.stream.copyConfig)}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setDialog("delete")} {...deniedItem(deleteGate)}>
-                  <Icon icon={Delete} /> Delete stream…
+                  <Icon icon={Delete} /> {t(($) => $.stream.deleteAction)}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -362,14 +367,14 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
           <ErrorState error={error} onRetry={() => void load()} />
         </PageRegion>
       ) : null}
-      {!info && loading && !error ? <LoadingRows label="Loading the stream" /> : null}
+      {!info && loading && !error ? <LoadingRows label={t(($) => $.stream.loading)} /> : null}
       {info ? (
         <Tabs value={section} onValueChange={(v) => setSection(v as Section)} className="mt-stack-md flex min-h-0 flex-1 flex-col">
-          <TabsList aria-label="Stream views" className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
-            <TabsTrigger value="info">Info</TabsTrigger>
-            <TabsTrigger value="messages">Messages</TabsTrigger>
-            <TabsTrigger value="consumers" count={consumers?.length ?? info.state.consumers} countLabel={["consumer", "consumers"]} showZero>
-              Consumers
+          <TabsList aria-label={t(($) => $.stream.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
+            <TabsTrigger value="info">{t(($) => $.term.info)}</TabsTrigger>
+            <TabsTrigger value="messages">{t(($) => $.term.messagesTitle)}</TabsTrigger>
+            <TabsTrigger value="consumers" count={consumers?.length ?? info.state.consumers} countLabel={[t(($) => $.term.consumerNoun, { count: 1 }), t(($) => $.term.consumerNoun, { count: 2 })]} showZero>
+              {t(($) => $.term.consumersTitle)}
             </TabsTrigger>
           </TabsList>
           <TabsContent value="info" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
@@ -413,7 +418,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
             connId={connId}
             client={client}
             onSaved={(saved) => {
-              notify({ title: `Updated stream ${name}`, type: "success" });
+              notify({ title: t(($) => $.stream.updated, { name }), type: "success" });
               setInfo((i) => (i ? { ...saved, subjectCounts: i.subjectCounts } : saved));
               void load();
             }}
@@ -432,7 +437,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               void action.run(
                 async () => {
                   const out = await client.nats.js.streams.purge({ connId, stream: name, ...input });
-                  notify({ title: `Purged ${formatCount(out.purged)} ${out.purged === 1 ? "message" : "messages"} from ${name}`, type: "success" });
+                  notify({ title: t(($) => $.stream.purged, { messages: t(($) => $.count.messages, { count: out.purged }), name }), type: "success" });
                 },
                 () => {
                   setDialog(null);
@@ -458,12 +463,12 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               void action.run(
                 async () => {
                   await client.nats.js.streams.delete({ connId, stream: name });
-                  notify({ title: `Deleted stream ${name}`, type: "success" });
+                  notify({ title: t(($) => $.stream.deleted, { name }), type: "success" });
                 },
                 () => {
                   setDialog(null);
                   setInfo(null);
-                  setError({ title: `${name} was deleted.`, kind: "NotFound" });
+                  setError({ title: t(($) => $.toast.wasDeleted, { name }), kind: "NotFound" });
                   void reloadStreams(connId, client);
                 },
               )
@@ -477,7 +482,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
             connId={connId}
             client={client}
             onCreated={(created) => {
-              notify({ title: `Created consumer ${created.name}`, type: "success", action: { label: "Open consumer", onClick: () => openTab({ kind: "nats.consumer", params: { stream: name, consumer: created.name }, title: created.name }) } });
+              notify({ title: t(($) => $.stream.createdConsumer, { name: created.name }), type: "success", action: { label: t(($) => $.stream.openConsumer), onClick: () => openTab({ kind: "nats.consumer", params: { stream: name, consumer: created.name }, title: created.name }) } });
               void load();
               void reloadStreams(connId, client);
             }}

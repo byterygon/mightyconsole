@@ -8,13 +8,14 @@ import { Button } from "@/components/ui/button";
 import { DescriptionList } from "@/components/ui/description-list";
 import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatCount } from "@/app/messages";
 import { CopyButton, Page, PageHeader, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
 import { ArrowClockwise } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { Fact } from "./parts";
+import { fixed, fmt, formatCount } from "./format";
+import { useTranslation } from "react-i18next";
 
 /** How long the screen waits for answers (§6.3). */
 export const DISCOVER_MS = 2000;
@@ -22,9 +23,10 @@ export const DISCOVER_MS = 2000;
 /** A handler time in nanoseconds: "850 µs", "12.4 ms", "1.2 s". */
 export function formatNanos(ns: number): string {
   if (ns < 1000) return `${ns} ns`;
-  if (ns < 1_000_000) return `${+(ns / 1000).toFixed(ns < 10_000 ? 1 : 0)} µs`;
-  if (ns < 1_000_000_000) return `${+(ns / 1_000_000).toFixed(ns < 10_000_000 ? 2 : 1)} ms`;
-  return `${+(ns / 1_000_000_000).toFixed(2)} s`;
+  const upTo = (n: number, digits: number) => fmt().number(n, { maximumFractionDigits: digits, useGrouping: false });
+  if (ns < 1_000_000) return `${upTo(ns / 1000, ns < 10_000 ? 1 : 0)} µs`;
+  if (ns < 1_000_000_000) return `${upTo(ns / 1_000_000, ns < 10_000_000 ? 2 : 1)} ms`;
+  return `${upTo(ns / 1_000_000_000, 2)} s`;
 }
 
 const key = (s: { name: string; id: string }) => `${s.name}/${s.id}`;
@@ -38,34 +40,35 @@ interface Found {
 }
 
 function EndpointsPane({ service, stats, ping }: { service: api.NatsServiceInfo; stats: api.NatsServiceStats | undefined; ping: api.NatsServicePing | undefined }) {
+  const { t } = useTranslation("nats");
   const counters = new Map((stats?.endpoints ?? []).map((e) => [`${e.name}:${e.subject}`, e]));
   const metadata = Object.entries(service.metadata);
   return (
-    <section aria-label={`Service ${service.name} ${service.id}`} className="flex flex-col gap-stack-sm border-t border-border-subtle px-inset-lg py-inset-md">
+    <section aria-label={t(($) => $.services.instanceLabel, { name: service.name, id: service.id })} className="flex flex-col gap-stack-sm border-t border-border-subtle px-inset-lg py-inset-md">
       <div className="flex items-center gap-inline-sm">
         <h3 className="text-body-1-strong text-fg">
           {service.name} <span className="font-mono text-fg-muted">{service.id}</span>
         </h3>
-        <CopyButton value={service.id} what="service id" />
+        <CopyButton value={service.id} what={t(($) => $.copy.serviceId)} />
       </div>
-      <DescriptionList aria-label="Instance">
-        <Fact term="Version">{service.version}</Fact>
-        {service.description ? <Fact term="Description">{service.description}</Fact> : null}
-        <Fact term="PING">{ping ? `${ping.rttMs.toFixed(1)} ms` : "no answer"}</Fact>
-        {stats?.started ? <Fact term="Started">{new Date(stats.started).toLocaleString("en-GB")}</Fact> : null}
-        {metadata.length > 0 ? <Fact term="Metadata">{metadata.map(([k, v]) => `${k}=${v}`).join(", ")}</Fact> : null}
+      <DescriptionList aria-label={t(($) => $.services.instance)}>
+        <Fact term={t(($) => $.field.version)}>{service.version}</Fact>
+        {service.description ? <Fact term={t(($) => $.field.description)}>{service.description}</Fact> : null}
+        <Fact term="PING">{ping ? t(($) => $.time.ms, { n: fixed(ping.rttMs, 1) }) : t(($) => $.services.noAnswer)}</Fact>
+        {stats?.started ? <Fact term={t(($) => $.services.started)}>{new Date(stats.started).toLocaleString(fmt().locale)}</Fact> : null}
+        {metadata.length > 0 ? <Fact term={t(($) => $.field.metadata)}>{metadata.map(([k, v]) => `${k}=${v}`).join(", ")}</Fact> : null}
       </DescriptionList>
-      <Table aria-label="Endpoints" size="small">
+      <Table aria-label={t(($) => $.term.endpointsTitle)} size="small">
         <TableHeader>
           <TableRow>
-            <TableHead>Endpoint</TableHead>
-            <TableHead>Subject</TableHead>
-            <TableHead>Queue group</TableHead>
-            <TableHead align="end">Requests</TableHead>
-            <TableHead align="end">Errors</TableHead>
-            <TableHead align="end">Average</TableHead>
-            <TableHead align="end">Total time</TableHead>
-            <TableHead>Last error</TableHead>
+            <TableHead>{t(($) => $.term.endpointTitle)}</TableHead>
+            <TableHead>{t(($) => $.term.subjectTitle)}</TableHead>
+            <TableHead>{t(($) => $.term.queueGroup)}</TableHead>
+            <TableHead align="end">{t(($) => $.services.requests)}</TableHead>
+            <TableHead align="end">{t(($) => $.services.errors)}</TableHead>
+            <TableHead align="end">{t(($) => $.services.average)}</TableHead>
+            <TableHead align="end">{t(($) => $.services.totalTime)}</TableHead>
+            <TableHead>{t(($) => $.services.lastError)}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -98,18 +101,19 @@ function EndpointsPane({ service, stats, ping }: { service: api.NatsServiceInfo;
                 <TableCell align="end" className="tabular-nums">
                   {c ? formatNanos(c.processingTimeNs) : ""}
                 </TableCell>
-                <TableCell className="max-w-panel-xs truncate text-danger-fg">{c?.lastError ?? ""}</TableCell>
+                <TableCell lang="en" className="max-w-panel-xs truncate text-danger-fg">{c?.lastError ?? ""}</TableCell>
               </TableRow>
             );
           })}
         </TableBody>
       </Table>
-      {!stats ? <p className="text-caption-1 text-fg-muted">This instance did not answer STATS.</p> : null}
+      {!stats ? <p className="text-caption-1 text-fg-muted">{t(($) => $.services.noStats)}</p> : null}
     </section>
   );
 }
 
 export function ServicesTab({ profile, connId, client, useTabActions, note }: TabProps) {
+  const { t } = useTranslation("nats");
   const [found, setFound] = useState<Found | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
   const [loading, setLoading] = useState(false);
@@ -149,11 +153,11 @@ export function ServicesTab({ profile, connId, client, useTabActions, note }: Ta
   return (
     <Page>
       <PageHeader
-        title="Services"
-        subtitle={[profile.name, found ? `${names.size} ${names.size === 1 ? "service" : "services"}, ${count} ${count === 1 ? "instance" : "instances"} answered within 2 s` : null].filter(Boolean).join(" · ")}
+        title={t(($) => $.term.servicesTitle)}
+        subtitle={[profile.name, found ? t(($) => $.services.answered, { services: t(($) => $.count.services, { count: names.size }), instances: t(($) => $.count.instances, { count }) }) : null].filter(Boolean).join(" · ")}
         actions={
           <Button appearance="subtle" onClick={() => void load()} loading={loading}>
-            <Icon icon={ArrowClockwise} /> Refresh
+            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
           </Button>
         }
       />
@@ -162,19 +166,19 @@ export function ServicesTab({ profile, connId, client, useTabActions, note }: Ta
           <ErrorState error={error} onRetry={() => void load()} />
         </div>
       ) : null}
-      {found === null && loading ? <LoadingRows label="Asking $SRV.INFO, PING and STATS" /> : null}
-      {found?.partial ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">Some counters are missing: {found.partial}</p> : null}
-      {found !== null && count === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => void load()}>Ask again</Button>}>No services answered within 2 s.</EmptyLine> : null}
+      {found === null && loading ? <LoadingRows label={t(($) => $.services.asking)} /> : null}
+      {found?.partial ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.services.partial, { reason: found.partial })}</p> : null}
+      {found !== null && count === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => void load()}>{t(($) => $.services.askAgain)}</Button>}>{t(($) => $.services.none)}</EmptyLine> : null}
       {found !== null && count > 0 ? (
         <div className="mt-stack-md flex min-h-0 flex-1 flex-col overflow-auto">
-          <Table aria-label="Services" size="small" className={gutterTable}>
+          <Table aria-label={t(($) => $.term.servicesTitle)} size="small" className={gutterTable}>
             <TableHeader>
               <TableRow>
-                <TableHead>Service</TableHead>
+                <TableHead>{t(($) => $.term.serviceTitle)}</TableHead>
                 <TableHead>ID</TableHead>
-                <TableHead>Version</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead align="end">Endpoints</TableHead>
+                <TableHead>{t(($) => $.field.version)}</TableHead>
+                <TableHead>{t(($) => $.field.description)}</TableHead>
+                <TableHead align="end">{t(($) => $.term.endpointsTitle)}</TableHead>
                 <TableHead align="end">PING</TableHead>
               </TableRow>
             </TableHeader>
@@ -195,7 +199,7 @@ export function ServicesTab({ profile, connId, client, useTabActions, note }: Ta
                       {s.endpoints.length}
                     </TableCell>
                     <TableCell align="end" className="tabular-nums">
-                      {ping ? `${ping.rttMs.toFixed(1)} ms` : "no answer"}
+                      {ping ? t(($) => $.time.ms, { n: fixed(ping.rttMs, 1) }) : t(($) => $.services.noAnswer)}
                     </TableCell>
                   </TableRow>
                 );

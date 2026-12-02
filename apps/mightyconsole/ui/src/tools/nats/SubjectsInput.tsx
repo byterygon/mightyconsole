@@ -10,6 +10,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Dismiss } from "@/lib/icons";
 import { validatePattern } from "./profile";
+import { useTranslation } from "react-i18next";
 
 export interface SubjectsInputProps {
   label: string;
@@ -21,7 +22,8 @@ export interface SubjectsInputProps {
   placeholder?: string;
 }
 
-export function SubjectsInput({ label, value, onChange, suggestions = [], disabled = false, placeholder = "Add a subject or pattern" }: SubjectsInputProps) {
+export function SubjectsInput({ label, value, onChange, suggestions = [], disabled = false, placeholder }: SubjectsInputProps) {
+  const { t } = useTranslation("nats");
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const listId = useId();
@@ -47,7 +49,7 @@ export function SubjectsInput({ label, value, onChange, suggestions = [], disabl
             <li key={s}>
               <Badge appearance="tint" variant="neutral" className="gap-inline-xs font-mono">
                 {s}
-                <IconButton size="small" appearance="subtle" aria-label={`Remove ${s}`} disabled={disabled} onClick={() => onChange(value.filter((x) => x !== s))}>
+                <IconButton size="small" appearance="subtle" aria-label={t(($) => $.subjects.remove, { subject: s })} disabled={disabled} onClick={() => onChange(value.filter((x) => x !== s))}>
                   <Icon icon={Dismiss} />
                 </IconButton>
               </Badge>
@@ -55,11 +57,11 @@ export function SubjectsInput({ label, value, onChange, suggestions = [], disabl
           ))}
         </ul>
         <Input
-          aria-label={`${label}: add`}
+          aria-label={t(($) => $.subjects.add, { label })}
           size="small"
           className="min-w-0 flex-1 font-mono"
           value={draft}
-          placeholder={placeholder}
+          placeholder={placeholder ?? t(($) => $.subjects.placeholder)}
           disabled={disabled}
           spellCheck={false}
           autoComplete="off"
@@ -82,7 +84,7 @@ export function SubjectsInput({ label, value, onChange, suggestions = [], disabl
       </div>
       {offered.length > 0 ? (
         <div id={listId} className="flex flex-wrap items-center gap-inline-xs text-caption-1 text-fg-muted">
-          Bookmarks:
+          {t(($) => $.subjects.bookmarks)}
           {offered.map((s) => (
             <Button key={s} size="small" appearance="subtle" className="font-mono" disabled={disabled} onClick={() => add(s)}>
               {s}

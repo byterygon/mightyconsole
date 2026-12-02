@@ -25,7 +25,6 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { liveTimeout, useServices, type MightyClient } from "@/app/client";
-import { formatCount } from "@/app/messages";
 import { CopyButton, NoticeContext, Page, PageBar, PageHeader, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { useStore } from "@/app/store";
@@ -42,7 +41,9 @@ import type { DescribedError, LiveState, TabProps } from "../types";
 import { ConfirmDialog, useAction } from "./JetStreamDialogs";
 import { KvPutSheet } from "./KvPutSheet";
 import { diffLines } from "@/lib/diff";
-import { formatAgo, formatDuration, formatSize } from "./format";
+import { formatAgo, formatCount, formatDuration, formatSize } from "./format";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { validatePattern } from "./profile";
 import { reloadStreams } from "./tree-data";
 import { type ViewDecoding, bucketPlace, useViewDecoding } from "./SchemasTab";
@@ -54,11 +55,12 @@ const text = (v: unknown) => (typeof v === "string" ? v : "");
 export const KV_VIEWS = ["keys", "watch"] as const;
 
 export function kvTitle(params: Record<string, unknown>): string {
-  return text(params["bucket"]) || "Key-Value";
+  return text(params["bucket"]) || i18n.t(($) => $.term.keyValue, { ns: "nats" });
 }
 
 /** The entry's value: JSON that parses in the JSON view (Text first, as a value is read), anything else as plain text. */
 function KvValue({ record, deleted }: { record: api.MessageRecord; deleted: boolean }) {
+  const { t } = useTranslation("nats");
   const text = record.payloadText;
   const json = useMemo(() => {
     if (deleted || record.payloadCodec !== "json" || text === undefined) return false;
@@ -70,17 +72,17 @@ function KvValue({ record, deleted }: { record: api.MessageRecord; deleted: bool
     }
   }, [deleted, record.payloadCodec, text]);
   return json ? (
-    <JsonView modeKey="nats.kv.value" defaultMode="text" text={text!} aria-label="Value" className="max-h-panel-sm" />
+    <JsonView modeKey="nats.kv.value" defaultMode="text" text={text!} aria-label={t(($) => $.field.value)} className="max-h-panel-sm" />
   ) : (
-    <CodeBlock aria-label="Value" code={valueText(record)} language="text" copyable wrap className="max-h-panel-sm" />
+    <CodeBlock aria-label={t(($) => $.field.value)} code={valueText(record)} language="text" copyable wrap className="max-h-panel-sm" />
   );
 }
 
 /** A record's value as text: pretty JSON, other text, or what it is when it is not text. */
 export function valueText(r: Pick<api.MessageRecord, "payloadText" | "payloadCodec" | "payloadSize" | "operation">): string {
-  if (r.operation === "delete") return "(deleted)";
-  if (r.operation === "purge") return "(purged)";
-  if (r.payloadText === undefined) return `(${formatSize(r.payloadSize)}, not text)`;
+  if (r.operation === "delete") return i18n.t(($) => $.kv.deletedValue, { ns: "nats" });
+  if (r.operation === "purge") return i18n.t(($) => $.kv.purgedValue, { ns: "nats" });
+  if (r.payloadText === undefined) return i18n.t(($) => $.kv.notText, { ns: "nats", size: formatSize(r.payloadSize) });
   if (r.payloadCodec === "json") {
     try {
       return JSON.stringify(JSON.parse(r.payloadText), null, 2);
@@ -96,8 +98,9 @@ const revisionOf = (r: api.MessageRecord) => Number(r.sequence ?? 0);
 type Dialog = { kind: "delete" | "purge" } | { kind: "back"; record: api.MessageRecord; latest: number } | { kind: "deleteBucket" } | null;
 
 function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, onPutNew }: { bucket: string; keyName: string; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; onChanged(): void; onPutNew(revision: number | undefined): void }) {
-  const deleteKeyGate = useGateFor("nats.kv.delete", "Deleting a key", profile);
-  const purgeKeyGate = useGateFor("nats.kv.purge", "Purging a key", profile);
+  const { t } = useTranslation("nats");
+  const deleteKeyGate = useGateFor("nats.kv.delete", t(($) => $.refusal.deleteKey), profile);
+  const purgeKeyGate = useGateFor("nats.kv.purge", t(($) => $.refusal.purgeKey), profile);
   const notify = useContext(NoticeContext);
   const [section, setSection] = useState<"entry" | "history">("entry");
   const [history, setHistory] = useState<api.MessageRecord[] | null>(null);
@@ -125,27 +128,29 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
   }, [load]);
   const latest = history?.[history.length - 1];
   const base = history?.find((r) => revisionOf(r) === from);
-  const diff = useMemo(() => (base && latest ? diffLines(valueText(base), valueText(latest)) : []), [base, latest]);
+  // `t` changes with the language, which re-words a deleted or binary value.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const diff = useMemo(() => (base && latest ? diffLines(valueText(base), valueText(latest)) : []), [base, latest, t]);
   const deleted = latest?.operation === "delete" || latest?.operation === "purge";
   return (
-    <aside aria-label={`Key ${keyName}`} className="flex w-panel-md shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">
+    <aside aria-label={t(($) => $.kv.keyPane, { key: keyName })} className="flex w-panel-md shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">
       <div className="flex items-center gap-inline-sm">
         <h3 className="min-w-0 truncate font-mono text-body-1-strong text-fg">{keyName}</h3>
-        <CopyButton value={keyName} what="key" />
+        <CopyButton value={keyName} what={t(($) => $.copy.key)} />
       </div>
       {latest ? (
         <p className="text-caption-1 text-fg-muted">
-          revision {revisionOf(latest)} · {latest.operation ?? "put"} {formatAgo(latest.timestampUs)} · {latest.payloadCodec}
+          {t(($) => $.kv.latest, { revision: String(revisionOf(latest)), operation: latest.operation ?? "put", ago: formatAgo(latest.timestampUs), codec: latest.payloadCodec })}
         </p>
       ) : null}
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
-      {!history && !error ? <LoadingRows label="Loading the key" /> : null}
+      {!history && !error ? <LoadingRows label={t(($) => $.kv.loadingKey)} /> : null}
       {history && latest ? (
         <Tabs value={section} onValueChange={(v) => setSection(v as "entry" | "history")} className="flex min-h-0 flex-col">
-          <TabsList aria-label="Key views">
-            <TabsTrigger value="entry">Entry</TabsTrigger>
-            <TabsTrigger value="history" count={history.length} countLabel={["revision", "revisions"]}>
-              History
+          <TabsList aria-label={t(($) => $.kv.keyViews)}>
+            <TabsTrigger value="entry">{t(($) => $.term.entryTitle)}</TabsTrigger>
+            <TabsTrigger value="history" count={history.length} countLabel={[t(($) => $.term.revisionNoun, { count: 1 }), t(($) => $.term.revisionNoun, { count: 2 })]}>
+              {t(($) => $.field.history)}
             </TabsTrigger>
           </TabsList>
           <TabsContent value="entry" className="flex flex-col gap-stack-sm pt-stack-sm">
@@ -153,12 +158,12 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
             <KvValue record={latest} deleted={deleted} />
           </TabsContent>
           <TabsContent value="history" className="flex flex-col gap-stack-sm pt-stack-sm">
-            <Table aria-label="Revisions" size="small">
+            <Table aria-label={t(($) => $.kv.revisions)} size="small">
               <TableHeader>
                 <TableRow>
-                  <TableHead align="end">Rev</TableHead>
-                  <TableHead>When</TableHead>
-                  <TableHead>Value</TableHead>
+                  <TableHead align="end">{t(($) => $.term.rev)}</TableHead>
+                  <TableHead>{t(($) => $.kv.when)}</TableHead>
+                  <TableHead>{t(($) => $.field.value)}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -171,7 +176,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
                         {isLatest ? (
                           rev
                         ) : (
-                          <Button size="small" appearance="subtle" aria-pressed={rev === from} aria-label={`Compare revision ${rev} with the latest`} onClick={() => setFrom(rev)}>
+                          <Button size="small" appearance="subtle" aria-pressed={rev === from} aria-label={t(($) => $.kv.compare, { revision: String(rev) })} onClick={() => setFrom(rev)}>
                             {rev}
                           </Button>
                         )}
@@ -184,7 +189,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
               </TableBody>
             </Table>
             {base && base !== latest ? (
-              <section aria-label={`Revision ${revisionOf(base)} to ${revisionOf(latest)}`} className="flex flex-col gap-stack-xs">
+              <section aria-label={t(($) => $.kv.diffLabel, { from: String(revisionOf(base)), to: String(revisionOf(latest)) })} className="flex flex-col gap-stack-xs">
                 <h4 className="text-body-1-strong text-fg">
                   {revisionOf(base)} → {revisionOf(latest)}
                 </h4>
@@ -198,12 +203,12 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
                 </pre>
                 <div className="flex flex-wrap gap-inline-sm">
                   <Button appearance="secondary" size="small" onClick={() => setDialog({ kind: "back", record: base, latest: revisionOf(latest) })} disabled={base.operation !== undefined && base.operation !== "put"}>
-                    <Icon icon={ArrowCounterclockwise} /> Put revision {revisionOf(base)} back…
+                    <Icon icon={ArrowCounterclockwise} /> {t(($) => $.kv.putBack, { revision: String(revisionOf(base)) })}
                   </Button>
                 </div>
               </section>
             ) : history.length === 1 ? (
-              <p className="text-body-1 text-fg-muted">One revision kept: nothing to compare.</p>
+              <p className="text-body-1 text-fg-muted">{t(($) => $.kv.oneRevision)}</p>
             ) : null}
           </TabsContent>
         </Tabs>
@@ -211,16 +216,16 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
       {history ? (
         <div className="flex flex-wrap gap-inline-sm border-t border-border-subtle pt-stack-sm">
           <Button appearance="secondary" size="small" onClick={() => onPutNew(latest ? revisionOf(latest) : undefined)}>
-            <Icon icon={Edit} /> Put a new value…
+            <Icon icon={Edit} /> {t(($) => $.kv.putNewValue)}
           </Button>
           <Gated refusal={deleteKeyGate}>
             <Button size="small" appearance="subtle" onClick={() => setDialog({ kind: "delete" })} disabled={deleted}>
-              <Icon icon={Delete} /> Delete key…
+              <Icon icon={Delete} /> {t(($) => $.kv.deleteKeyAction)}
             </Button>
           </Gated>
           <Gated refusal={purgeKeyGate}>
             <Button size="small" appearance="subtle" onClick={() => setDialog({ kind: "purge" })}>
-              <Icon icon={Delete} /> Purge key…
+              <Icon icon={Delete} /> {t(($) => $.kv.purgeKeyAction)}
             </Button>
           </Gated>
         </div>
@@ -228,9 +233,9 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
       <ConfirmDialog
         open={dialog?.kind === "delete"}
         onOpenChange={(o) => !o && (setDialog(null), action.clear())}
-        title={`Delete ${keyName} from ${bucket} on ${profile.name}?`}
-        description="The key reads as deleted; its earlier revisions stay until they age out or the key is purged."
-        confirm="Delete key"
+        title={t(($) => $.kv.deleteTitle, { name: keyName, bucket, profile: profile.name })}
+        description={t(($) => $.kv.deleteDescription)}
+        confirm={t(($) => $.kv.deleteConfirm)}
         disabled={false}
         busy={action.busy}
         error={action.error}
@@ -238,7 +243,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
           void action.run(
             async () => {
               await client.nats.kv.delete({ connId, bucket, key: keyName });
-              notify({ title: `Deleted ${keyName}`, type: "success" });
+              notify({ title: t(($) => $.toast.deleted, { name: keyName }), type: "success" });
             },
             () => {
               setDialog(null);
@@ -251,9 +256,9 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
       <ConfirmDialog
         open={dialog?.kind === "purge"}
         onOpenChange={(o) => !o && (setDialog(null), action.clear())}
-        title={`Purge ${keyName} from ${bucket} on ${profile.name}?`}
-        description="Every revision of the key is removed, leaving one purge marker. This cannot be undone."
-        confirm="Purge key"
+        title={t(($) => $.kv.purgeTitle, { name: keyName, bucket, profile: profile.name })}
+        description={t(($) => $.kv.purgeDescription)}
+        confirm={t(($) => $.kv.purgeConfirm)}
         disabled={false}
         busy={action.busy}
         error={action.error}
@@ -261,7 +266,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
           void action.run(
             async () => {
               await client.nats.kv.purge({ connId, bucket, key: keyName });
-              notify({ title: `Purged ${keyName}`, type: "success" });
+              notify({ title: t(($) => $.kv.purged, { name: keyName }), type: "success" });
             },
             () => {
               setDialog(null);
@@ -276,9 +281,9 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
           open
           danger={false}
           onOpenChange={(o) => !o && (setDialog(null), action.clear())}
-          title={`Put revision ${revisionOf(dialog.record)} of ${keyName} back?`}
-          description={`Its value becomes a new revision. It is written only if the key is still at revision ${dialog.latest}: if someone changed it meanwhile, nothing is written and you see the change first.`}
-          confirm={`Put revision ${revisionOf(dialog.record)} back`}
+          title={t(($) => $.kv.backTitle, { revision: String(revisionOf(dialog.record)), key: keyName })}
+          description={t(($) => $.kv.backDescription, { latest: String(dialog.latest) })}
+          confirm={t(($) => $.kv.backConfirm, { revision: String(revisionOf(dialog.record)) })}
           disabled={false}
           busy={action.busy}
           error={action.error}
@@ -286,7 +291,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
             void action.run(
               async () => {
                 const out = await client.nats.kv.put({ connId, bucket, key: keyName, payload: { codec: "base64", text: dialog.record.payloadRaw }, expectRevision: dialog.latest });
-                notify({ title: `Put revision ${revisionOf(dialog.record)} back as revision ${out.revision}`, type: "success" });
+                notify({ title: t(($) => $.kv.backDone, { revision: String(revisionOf(dialog.record)), as: String(out.revision) }), type: "success" });
               },
               () => {
                 setDialog(null);
@@ -302,6 +307,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
 }
 
 function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut }: { bucket: string; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; refreshKey: number; onPut(key?: string, revision?: number): void }) {
+  const { t } = useTranslation("nats");
   const [filter, setFilter] = useState("");
   const [showDeleted, setShowDeleted] = useState(false);
   const [keys, setKeys] = useState<api.NatsKvKeysOutput | null>(null);
@@ -333,35 +339,35 @@ function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut }: 
   }, [load, refreshKey, version]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageBar aria-label="Keys filter">
-        <SearchInput aria-label="Filter keys" value={filter} onValueChange={setFilter} placeholder="Filter keys, e.g. feature.>" className="max-w-panel-md flex-1 font-mono" />
+      <PageBar aria-label={t(($) => $.kv.keysFilter)}>
+        <SearchInput aria-label={t(($) => $.kv.filterKeys)} value={filter} onValueChange={setFilter} placeholder={t(($) => $.kv.filterPlaceholder)} className="max-w-panel-md flex-1 font-mono" />
         {filterProblem ? <span className="text-caption-1 text-danger-fg">{filterProblem}</span> : null}
         <label className="flex items-center gap-inline-sm text-body-1 text-fg">
-          <Switch checked={showDeleted} onCheckedChange={setShowDeleted} /> Show deleted
+          <Switch checked={showDeleted} onCheckedChange={setShowDeleted} /> {t(($) => $.kv.showDeleted)}
         </label>
-        {loading ? <span className="text-caption-1 text-fg-muted">Loading…</span> : null}
+        {loading ? <span className="text-caption-1 text-fg-muted">{t(($) => $.value.loading)}</span> : null}
       </PageBar>
       {error ? (
         <div className="px-inset-lg py-inset-sm">
           <ErrorState error={error} onRetry={() => void load()} />
         </div>
       ) : null}
-      {keys?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">The first {formatCount(keys.keys.length)} keys are shown. Narrow with a filter.</p> : null}
+      {keys?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.kv.truncated, { n: formatCount(keys.keys.length) })}</p> : null}
       <div className="mt-stack-sm flex min-h-0 flex-1 border-t border-border-subtle">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-          {keys === null && !error ? <LoadingRows label="Loading the keys" /> : null}
+          {keys === null && !error ? <LoadingRows label={t(($) => $.kv.loadingKeys)} /> : null}
           {keys !== null && keys.keys.length === 0 ? (
-            <EmptyLine action={<Button appearance="secondary" onClick={() => onPut()}>Put key</Button>}>{filter.trim() ? `No key matches ${filter.trim()}.` : "No keys in this bucket."}</EmptyLine>
+            <EmptyLine action={<Button appearance="secondary" onClick={() => onPut()}>{t(($) => $.kv.putKey)}</Button>}>{filter.trim() ? t(($) => $.kv.noMatch, { filter: filter.trim() }) : t(($) => $.kv.noKeys)}</EmptyLine>
           ) : null}
           {keys !== null && keys.keys.length > 0 ? (
-            <Table aria-label="Keys" size="small" className={gutterTable}>
+            <Table aria-label={t(($) => $.term.keysTitle)} size="small" className={gutterTable}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Key</TableHead>
-                  <TableHead align="end">Revision</TableHead>
-                  <TableHead>Op</TableHead>
-                  <TableHead>Updated</TableHead>
-                  <TableHead>Value</TableHead>
+                  <TableHead>{t(($) => $.term.keyTitle)}</TableHead>
+                  <TableHead align="end">{t(($) => $.term.revisionTitle)}</TableHead>
+                  <TableHead>{t(($) => $.term.op)}</TableHead>
+                  <TableHead>{t(($) => $.field.updated)}</TableHead>
+                  <TableHead>{t(($) => $.field.value)}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -407,6 +413,7 @@ function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut }: 
 }
 
 function WatchView({ bucket, connId, client, note, onLive, registerActions, decoding, active }: { active: boolean; bucket: string; connId: string; client: MightyClient; note(e: unknown): DescribedError; onLive(live: LiveState | null): void; registerActions(a: { primary: () => void; stop: () => void; pause: () => void }): void; decoding: ViewDecoding }) {
+  const { t } = useTranslation("nats");
   const services = useServices();
   const { state } = useStore();
   const jqTimeoutMs = state.settings.jqFilterTimeoutMs;
@@ -434,23 +441,23 @@ function WatchView({ bucket, connId, client, note, onLive, registerActions, deco
   const running = tail.status === "live" || tail.status === "paused";
   const controls = (
     <>
-      <div data-slot="message-source" className="flex flex-wrap items-end gap-x-inline-lg gap-y-stack-sm border-b border-border-subtle px-inset-sm py-inset-sm" aria-label="Watch">
+      <div data-slot="message-source" className="flex flex-wrap items-end gap-x-inline-lg gap-y-stack-sm border-b border-border-subtle px-inset-sm py-inset-sm" aria-label={t(($) => $.term.watchTitle)}>
         <Field className="w-auto" invalid={problem !== null}>
-          <FieldLabel>Keys</FieldLabel>
+          <FieldLabel>{t(($) => $.term.keysTitle)}</FieldLabel>
           <Input size="small" className="font-mono" value={keys} onValueChange={setKeys} placeholder=">" disabled={running} autoComplete="off" spellCheck={false} />
         </Field>
         <Field className="h-control-sm w-auto justify-center">
           <FieldLabel>
-            <Switch checked={history} onCheckedChange={setHistory} disabled={running} /> History first
+            <Switch checked={history} onCheckedChange={setHistory} disabled={running} /> {t(($) => $.kv.historyFirst)}
           </FieldLabel>
         </Field>
-        <CodecMenu label="Value codec" value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} schemas={decoding.choices} onManage={decoding.onManage} />
+        <CodecMenu label={t(($) => $.field.valueCodec)} value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} schemas={decoding.choices} onManage={decoding.onManage} />
         <span className="flex-1" />
-        <RunButton tail={tail} label="Watch" fresh disabled={problem !== null} />
+        <RunButton tail={tail} label={t(($) => $.term.watchTitle)} fresh disabled={problem !== null} />
       </div>
       {problem ? (
         <p role="alert" className="px-inset-sm py-inset-xs text-caption-1 text-danger-fg">
-          Keys: {problem}
+          {t(($) => $.kv.keysProblem, { problem })}
         </p>
       ) : null}
       <FilterBar system="kv" applied={filter} onApply={setFilter} check={check} />
@@ -460,7 +467,8 @@ function WatchView({ bucket, connId, client, note, onLive, registerActions, deco
 }
 
 export function KvTab({ tab, profile, connId, client, useTabActions, onLive, note, openTab, navigate, updateProfile, active }: TabProps) {
-  const deleteBucketGate = useGateFor("nats.kv.buckets.delete", "Deleting a bucket", profile);
+  const { t } = useTranslation("nats");
+  const deleteBucketGate = useGateFor("nats.kv.buckets.delete", t(($) => $.refusal.deleteBucket), profile);
   const bucket = text(tab.params["bucket"]);
   const place = useCallback(() => bucketPlace(bucket), [bucket]);
   const decoding = useViewDecoding({ client, connId, profile, updateProfile, openTab }, place);
@@ -501,7 +509,7 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
   useTabActions({ refresh, primary: () => (section === "watch" ? live.current.primary?.() : setPut({})), stop: () => live.current.stop?.(), pause: () => live.current.pause?.() });
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const subtitle = info
-    ? [profile.name, `${formatCount(info.values)} ${info.values === 1 ? "entry" : "entries"}`, `history ${info.history}`, info.ttlMs !== undefined ? `TTL ${formatDuration(info.ttlMs)}` : "no TTL", `${info.storage}, ${info.replicas} ${info.replicas === 1 ? "replica" : "replicas"}`, formatSize(info.bytes)].join(" · ")
+    ? [profile.name, t(($) => $.count.entries, { count: info.values }), t(($) => $.kv.historyDepth, { n: String(info.history) }), info.ttlMs !== undefined ? t(($) => $.value.ttl, { ttl: formatDuration(info.ttlMs) }) : t(($) => $.value.noTtl), t(($) => $.value.storageReplicas, { storage: info.storage, replicas: t(($) => $.count.replicas, { count: info.replicas }) }), formatSize(info.bytes)].join(" · ")
     : profile.name;
   return (
     <Page>
@@ -509,13 +517,13 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
         title={bucket}
         adornment={
           <>
-            <CopyButton value={bucket} what="bucket name" />
+            <CopyButton value={bucket} what={t(($) => $.copy.bucketName)} />
             <Badge appearance="tint" variant="neutral">
               KV
             </Badge>
             {info?.mirror ? (
               <Badge appearance="tint" variant="info">
-                mirror of {info.mirror}
+                {t(($) => $.value.mirrorOf, { name: info.mirror })}
               </Badge>
             ) : null}
           </>
@@ -524,13 +532,13 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
         actions={
           <>
             <Button appearance="subtle" onClick={refresh} loading={loading}>
-              <Icon icon={ArrowClockwise} /> Refresh
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
             <Button appearance="primary" onClick={() => setPut({})} disabled={!info}>
-              <Icon icon={Add} /> Put key
+              <Icon icon={Add} /> {t(($) => $.kv.putKey)}
             </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label="More: Delete bucket" disabled={!info} />}>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.moreDeleteBucket)} disabled={!info} />}>
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -541,7 +549,7 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
                     setDeleting(true);
                   }}
                 >
-                  <Icon icon={Delete} /> Delete bucket…
+                  <Icon icon={Delete} /> {t(($) => $.action.deleteBucket)}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -555,9 +563,9 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
       ) : null}
       {info ? (
         <Tabs value={section} onValueChange={(v) => setSection(v as "keys" | "watch")} className="mt-stack-md flex min-h-0 flex-1 flex-col">
-          <TabsList aria-label="Bucket views" className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
-            <TabsTrigger value="keys">Keys</TabsTrigger>
-            <TabsTrigger value="watch">Watch</TabsTrigger>
+          <TabsList aria-label={t(($) => $.kv.bucketViews)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
+            <TabsTrigger value="keys">{t(($) => $.term.keysTitle)}</TabsTrigger>
+            <TabsTrigger value="watch">{t(($) => $.term.watchTitle)}</TabsTrigger>
           </TabsList>
           <TabsContent value="keys" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <KeysView bucket={bucket} profile={profile} connId={connId} client={client} note={note} refreshKey={refreshKey} onPut={(key, revision) => setPut({ ...(key !== undefined ? { key } : {}), ...(revision !== undefined ? { revision } : {}) })} />
@@ -587,7 +595,7 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
         connId={connId}
         client={client}
         onPut={(key, revision) => {
-          notify({ title: `Put ${key} at revision ${revision}`, type: "success" });
+          notify({ title: t(($) => $.kv.putDone, { key, revision: String(revision) }), type: "success" });
           setPut(null);
           refresh();
         }}
@@ -598,9 +606,9 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
           setDeleting(o);
           action.clear();
         }}
-        title={`Delete bucket ${bucket} on ${profile.name}?`}
-        description={`Every key and revision of ${bucket} is deleted from every replica. This cannot be undone.`}
-        confirm="Delete bucket"
+        title={t(($) => $.kv.deleteBucketTitle, { bucket, profile: profile.name })}
+        description={t(($) => $.kv.deleteBucketDescription, { bucket })}
+        confirm={t(($) => $.action.deleteBucketConfirm)}
         disabled={typed !== bucket}
         busy={action.busy}
         error={action.error}
@@ -608,20 +616,20 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
           void action.run(
             async () => {
               await client.nats.kv.buckets.delete({ connId, bucket });
-              notify({ title: `Deleted bucket ${bucket}`, type: "success" });
+              notify({ title: t(($) => $.toast.deletedBucket, { bucket }), type: "success" });
             },
             () => {
               setDeleting(false);
               setInfo(null);
-              setError({ title: `${bucket} was deleted.`, kind: "NotFound" });
+              setError({ title: t(($) => $.toast.wasDeleted, { name: bucket }), kind: "NotFound" });
               void reloadStreams(connId, client);
-              openTab({ kind: "nats.kvs", params: {}, title: "Key-Value" });
+              openTab({ kind: "nats.kvs", params: {}, title: t(($) => $.term.keyValue) });
             },
           )
         }
       >
         <Field>
-          <FieldLabel>Type {bucket} to confirm</FieldLabel>
+          <FieldLabel>{t(($) => $.toast.typeToConfirm, { name: bucket })}</FieldLabel>
           <Input value={typed} onValueChange={setTyped} className="font-mono" autoComplete="off" spellCheck={false} placeholder={bucket} />
         </Field>
       </ConfirmDialog>

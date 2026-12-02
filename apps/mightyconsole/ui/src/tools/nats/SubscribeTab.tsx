@@ -22,12 +22,16 @@ import type { TabProps } from "../types";
 import { bookmarksOf } from "./profile";
 import { subjectPlace, useViewDecoding } from "./SchemasTab";
 import { SubjectsInput } from "./SubjectsInput";
+import { formatCount } from "./format";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 
 /** The tab's title: "Subscribe orders.>", "Subscribe orders.> +1". */
 export function subscribeTitle(params: Record<string, unknown>): string {
   const subjects = subjectsOf(params);
-  if (subjects.length === 0) return "Subscribe";
-  return `Subscribe ${subjects[0]}${subjects.length > 1 ? ` +${subjects.length - 1}` : ""}`;
+  if (subjects.length === 0) return i18n.t(($) => $.subscribe.title, { ns: "nats" });
+  const shown = `${subjects[0]}${subjects.length > 1 ? ` +${subjects.length - 1}` : ""}`;
+  return i18n.t(($) => $.subscribe.tabTitle, { ns: "nats", subjects: shown });
 }
 
 export function subjectsOf(params: Record<string, unknown>): string[] {
@@ -36,6 +40,7 @@ export function subjectsOf(params: Record<string, unknown>): string[] {
 }
 
 export function SubscribeTab({ tab, profile, connId, client, useTabActions, onLive, note, updateProfile, openTab, active }: TabProps) {
+  const { t } = useTranslation("nats");
   const services = useServices();
   const { state } = useStore();
   const jqTimeoutMs = state.settings.jqFilterTimeoutMs;
@@ -76,17 +81,17 @@ export function SubscribeTab({ tab, profile, connId, client, useTabActions, onLi
   const live = tail.status === "idle" ? null : tail.status === "ended" ? { status: "ended" as const } : { status: tail.status, ...(p ? { ratePerSec: p.ratePerSec, dropped: p.dropped } : {}) };
   const subtitle = [
     profile.name,
-    subjects.length > 0 ? subjects.join(", ") : "no subjects yet",
-    queueGroup.trim() ? `queue group ${queueGroup.trim()}` : "no queue group",
-    p ? `${p.scanned.toLocaleString()} received` : null,
-    p && p.dropped > 0 ? `${p.dropped.toLocaleString()} dropped while paused` : null,
+    subjects.length > 0 ? subjects.join(", ") : t(($) => $.subscribe.noSubjects),
+    queueGroup.trim() ? t(($) => $.subscribe.queueGroup, { group: queueGroup.trim() }) : t(($) => $.subscribe.noQueueGroup),
+    p ? t(($) => $.subscribe.received, { n: formatCount(p.scanned) }) : null,
+    p && p.dropped > 0 ? t(($) => $.subscribe.dropped, { n: formatCount(p.dropped) }) : null,
   ]
     .filter(Boolean)
     .join(" · ");
   const controls = (
     <>
       <div data-slot="message-source" className="flex flex-wrap items-end gap-x-inline-lg gap-y-stack-sm border-b border-border-subtle px-inset-sm py-inset-sm">
-        <CodecMenu label="Value codec" value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} schemas={view.choices} onManage={view.onManage} />
+        <CodecMenu label={t(($) => $.field.valueCodec)} value={decode.value ?? { codec: "auto" }} onChange={(value) => setDecode((d) => ({ ...d, value }))} schemas={view.choices} onManage={view.onManage} />
         <span className="flex-1" />
         <RunButton tail={tail} disabled={subjects.length === 0} />
       </div>
@@ -96,7 +101,7 @@ export function SubscribeTab({ tab, profile, connId, client, useTabActions, onLi
   return (
     <Page>
       <PageHeader
-        title="Subscribe"
+        title={t(($) => $.subscribe.title)}
         adornment={live ? <LiveBadge live={live} /> : null}
         subtitle={subtitle}
         actions={
@@ -106,22 +111,22 @@ export function SubscribeTab({ tab, profile, connId, client, useTabActions, onLi
               disabled={unsaved.length === 0}
               onClick={() => void updateProfile((r) => ({ ...r, extras: { ...r.extras, subjects: [...bookmarksOf(r.extras), ...unsaved.filter((s) => !bookmarksOf(r.extras).includes(s))] } }))}
             >
-              <Icon icon={Star} /> Bookmark {unsaved.length === 1 ? "subject" : "subjects"}
+              <Icon icon={Star} /> {t(($) => $.subscribe.bookmark, { count: unsaved.length === 1 ? 1 : 2 })}
             </Button>
           ) : null
         }
       />
-      <PageBar aria-label="Subscription">
-        <SubjectsInput label="Subjects" value={subjects} onChange={setSubjects} suggestions={bookmarks} disabled={running} />
+      <PageBar aria-label={t(($) => $.subscribe.subscription)}>
+        <SubjectsInput label={t(($) => $.term.subjectsTitle)} value={subjects} onChange={setSubjects} suggestions={bookmarks} disabled={running} />
         <Field className="w-auto">
-          <FieldLabel>Queue group</FieldLabel>
-          <Input size="small" value={queueGroup} onValueChange={setQueueGroup} placeholder="Optional" disabled={running} autoComplete="off" spellCheck={false} />
+          <FieldLabel>{t(($) => $.term.queueGroup)}</FieldLabel>
+          <Input size="small" value={queueGroup} onValueChange={setQueueGroup} placeholder={t(($) => $.value.optional)} disabled={running} autoComplete="off" spellCheck={false} />
         </Field>
       </PageBar>
       <PageRegion>
         <MessageViewer paneKey="nats.subscribe" system="nats" tail={tail} maxMessages={state.settings.liveBuffer} controls={controls} onLoadFull={null} loadSchema={loadSchema} {...(view.decodeAs ? { decodeAs: view.decodeAs } : {})} query={view.query} />
         <p className="border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
-          {subjects.length === 0 ? "Add a subject or a pattern (orders.*, orders.>), then Start." : "Core NATS cannot replay: messages before Start are not shown. For stored messages, browse a stream."}
+          {subjects.length === 0 ? t(($) => $.subscribe.hintEmpty) : t(($) => $.subscribe.hintNoReplay)}
         </p>
       </PageRegion>
     </Page>

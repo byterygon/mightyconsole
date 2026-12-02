@@ -11,7 +11,10 @@ Sentence case, as in English. Keyboard keys are written as printed (Ctrl, Shift,
 These are the targets' own nouns, as their docs and CLIs use them.
 
 - Kafka: record, topic, partition, offset, key, header, consumer, group
-- NATS: message, subject, stream, consumer, bucket, entry, revision, sequence, core NATS, JetStream, KV
+- NATS: message, subject, stream, consumer, bucket, entry, revision, sequence, core NATS, JetStream, KV, Key-Value,
+  Object Store, object, chunk, digest, mirror, source, publish, request, reply, queue group, service, endpoint,
+  ack, purge, put, watch, replay, pull, push, durable, retention, discard, rollup, direct get, deny delete,
+  deny purge, lame duck, NKey seed, domain, cluster, leader, metadata, TTL, RTT, schema registry, mapping
 - Docker: container, image, volume, network, compose
 - Kubernetes: context, namespace
 - Temporal: workflow, activity, schedule, namespace, task queue, worker, history, event
@@ -80,3 +83,9 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | value | giá trị |
 | workspace | không gian làm việc |
 | workspace admin | quản trị viên không gian làm việc |
+| browse | duyệt |
+| bookmark | đánh dấu |
+| follow (a stream) | theo dõi |
+| replica | bản sao (a count in a sentence); Replica elsewhere |
+| subscribe | đăng ký |
+| upload / download | tải lên / tải xuống |

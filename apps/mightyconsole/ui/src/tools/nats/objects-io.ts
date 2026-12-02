@@ -5,6 +5,7 @@
 // reads the `nats.obj.get` bytes stream into a Blob. Files never leave for anywhere but the server.
 import type { MightyClient } from "@/app/client";
 import type { NatsObjGetSummary, NatsObjectInfo } from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
 
 /** The largest object uploaded or downloaded (DOC-21 Open question 12). */
 export const MAX_OBJECT_BYTES = 1024 ** 3;
@@ -45,7 +46,7 @@ export interface UploadInput {
 /** Uploads a file in parts; aborts the upload (its chunks purged) when a part fails or `signal` fires. */
 export async function uploadObject(client: MightyClient, input: UploadInput, onProgress: (p: UploadProgress) => void, signal?: AbortSignal): Promise<NatsObjectInfo> {
   const { connId, bucket, name, file } = input;
-  if (file.size > MAX_OBJECT_BYTES) throw new Error("The file is over 1 GiB, the largest upload.");
+  if (file.size > MAX_OBJECT_BYTES) throw new Error(i18n.t(($) => $.upload.tooLarge, { ns: "nats" }));
   const sha256 = await sha256Hex(file);
   signal?.throwIfAborted();
   const opts = signal ? { signal } : {};

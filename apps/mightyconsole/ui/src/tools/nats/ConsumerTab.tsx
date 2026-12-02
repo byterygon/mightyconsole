@@ -11,13 +11,14 @@ import { Icon } from "@/components/ui/icon";
 import { CopyButton, NoticeContext, Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { useActiveInterval } from "@/app/while-active";
-import { formatCount } from "@/app/messages";
 import type { NatsConsumerInfo, NatsStreamState } from "@/gen/api";
 import { Delete, Pause, Play } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { DeleteConsumerDialog, useAction } from "./JetStreamDialogs";
 import { consumerKind } from "./StreamTab";
-import { formatAgo, formatDuration, formatUs } from "./format";
+import { formatAgo, formatCount, formatDuration, formatUs } from "./format";
+import { Trans, useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { Fact } from "./parts";
 import { reloadStreams } from "./tree-data";
 import { Gated, useGateFor } from "@/app/access-ui";
@@ -28,7 +29,7 @@ export const CONSUMER_REFRESH_MS = 2000;
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 export function consumerTitle(params: Record<string, unknown>): string {
-  return text(params["consumer"]) || "Consumer";
+  return text(params["consumer"]) || i18n.t(($) => $.term.consumerTitle, { ns: "nats" });
 }
 
 export interface Position {
@@ -54,34 +55,35 @@ export function positionOf(state: Pick<NatsStreamState, "firstSequence" | "lastS
 }
 
 function PositionBar({ state, info }: { state: NatsStreamState; info: NatsConsumerInfo }) {
+  const { t } = useTranslation("nats");
   const p = positionOf(state, info);
-  const label = `Acknowledged up to stream sequence ${formatCount(info.ackFloor.stream)}, delivered up to ${formatCount(info.delivered.stream)}, of ${formatCount(p.first)} to ${formatCount(p.last)}`;
+  const label = t(($) => $.consumer.positionLabel, { acked: String(info.ackFloor.stream), delivered: String(info.delivered.stream), first: String(p.first), last: String(p.last) });
   return (
-    <section aria-label="Where it is in the stream" className="flex max-w-panel-xl flex-col gap-stack-sm">
-      <h3 className="text-body-1-strong text-fg">Where it is in the stream</h3>
+    <section aria-label={t(($) => $.consumer.position)} className="flex max-w-panel-xl flex-col gap-stack-sm">
+      <h3 className="text-body-1-strong text-fg">{t(($) => $.consumer.position)}</h3>
       <div role="img" aria-label={label} className="flex h-inline-sm w-full overflow-hidden rounded-full bg-inset">
         <span data-part="acked" className="h-full bg-accent-compound" style={{ width: `${p.acked}%` }} />
         <span data-part="delivered" className="h-full bg-warning" style={{ width: `${p.delivered}%` }} />
       </div>
       <div className="flex flex-wrap justify-between gap-inline-md text-caption-1 text-fg-muted tabular-nums">
-        <span>first {formatCount(p.first)}</span>
+        <span>{t(($) => $.consumer.first, { sequence: String(p.first) })}</span>
         <span>
-          ack floor {formatCount(info.ackFloor.stream)} · delivered {formatCount(info.delivered.stream)}
+          {t(($) => $.consumer.floorAndDelivered, { floor: String(info.ackFloor.stream), delivered: String(info.delivered.stream) })}
         </span>
-        <span>last {formatCount(p.last)}</span>
+        <span>{t(($) => $.consumer.last, { sequence: String(p.last) })}</span>
       </div>
       <div className="flex flex-wrap gap-inline-lg text-caption-1 text-fg-muted">
         <span className="flex items-center gap-inline-xs">
-          <span aria-hidden="true" className="size-icon-xs rounded-full bg-accent-compound" /> acknowledged
+          <span aria-hidden="true" className="size-icon-xs rounded-full bg-accent-compound" /> {t(($) => $.consumer.legendAcked)}
         </span>
         <span className="flex items-center gap-inline-xs">
-          <span aria-hidden="true" className="size-icon-xs rounded-full bg-warning" /> delivered, not acknowledged
+          <span aria-hidden="true" className="size-icon-xs rounded-full bg-warning" /> {t(($) => $.consumer.legendDelivered)}
         </span>
         <span className="flex items-center gap-inline-xs">
-          <span aria-hidden="true" className="size-icon-xs rounded-full bg-inset" /> not delivered yet
+          <span aria-hidden="true" className="size-icon-xs rounded-full bg-inset" /> {t(($) => $.consumer.legendRest)}
         </span>
       </div>
-      {info.config.filterSubjects.length > 0 ? <p className="text-caption-1 text-fg-muted">By stream sequence: the stream also holds messages its filter does not take.</p> : null}
+      {info.config.filterSubjects.length > 0 ? <p className="text-caption-1 text-fg-muted">{t(($) => $.consumer.filterNote)}</p> : null}
     </section>
   );
 }
@@ -96,7 +98,8 @@ function Big({ term, value }: { term: string; value: number }) {
 }
 
 export function ConsumerTab({ tab, profile, connId, client, active, useTabActions, note, openTab }: TabProps) {
-  const deleteGate = useGateFor("nats.js.consumers.delete", "Deleting a consumer", profile);
+  const { t } = useTranslation("nats");
+  const deleteGate = useGateFor("nats.js.consumers.delete", t(($) => $.refusal.deleteConsumer), profile);
   const stream = text(tab.params["stream"]);
   const name = text(tab.params["consumer"]);
   const notify = useContext(NoticeContext);
@@ -134,22 +137,22 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const c = info?.config;
   const subtitle = c
     ? [
-        `Consumer of ${stream}`,
-        c.filterSubjects.length > 0 ? `filter ${c.filterSubjects.join(", ")}` : "every subject",
-        c.ackPolicy === "none" ? "no acks" : `ack ${c.ackPolicy}`,
-        c.ackPolicy === "none" ? null : `ack wait ${formatDuration(c.ackWaitMs)}`,
-        c.maxDeliver !== undefined ? `max deliver ${c.maxDeliver}` : null,
+        t(($) => $.consumer.of, { stream }),
+        c.filterSubjects.length > 0 ? t(($) => $.consumer.filter, { subjects: c.filterSubjects.join(", ") }) : t(($) => $.consumer.everySubject),
+        c.ackPolicy === "none" ? t(($) => $.consumer.noAcks) : t(($) => $.consumer.ack, { policy: c.ackPolicy }),
+        c.ackPolicy === "none" ? null : t(($) => $.consumer.ackWait, { wait: formatDuration(c.ackWaitMs) }),
+        c.maxDeliver !== undefined ? t(($) => $.consumer.maxDeliver, { max: String(c.maxDeliver) }) : null,
       ]
         .filter(Boolean)
         .join(" · ")
-    : `Consumer of ${stream}`;
+    : t(($) => $.consumer.of, { stream });
   return (
     <Page>
       <PageHeader
         title={name}
         adornment={
           <>
-            <CopyButton value={name} what="consumer name" />
+            <CopyButton value={name} what={t(($) => $.copy.consumerName)} />
             {info ? (
               <Badge appearance="tint" variant="neutral">
                 {consumerKind(info)}
@@ -157,7 +160,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
             ) : null}
             {info?.paused ? (
               <Badge appearance="tint" variant="warning">
-                paused on the server
+                {t(($) => $.consumer.pausedOnServer)}
               </Badge>
             ) : null}
           </>
@@ -167,15 +170,15 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
           <>
             {refreshing ? (
               <Badge appearance="tint" variant="info">
-                Refreshing every 2 s
+                {t(($) => $.consumer.refreshing)}
               </Badge>
             ) : null}
             <Button appearance="subtle" onClick={() => setPaused((p) => !p)} disabled={gone}>
-              <Icon icon={paused ? Play : Pause} /> {paused ? "Resume refresh" : "Pause refresh"}
+              <Icon icon={paused ? Play : Pause} /> {paused ? t(($) => $.consumer.resumeRefresh) : t(($) => $.consumer.pauseRefresh)}
             </Button>
             <Gated refusal={deleteGate}>
               <Button appearance="secondary" onClick={() => setDeleting(true)} disabled={!info || gone}>
-                <Icon icon={Delete} /> Delete…
+                <Icon icon={Delete} /> {t(($) => $.action.delete)}
               </Button>
             </Gated>
           </>
@@ -183,32 +186,32 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
       />
       <PageRegion className="gap-stack-lg overflow-auto px-inset-lg py-inset-md">
         {error ? <ErrorState error={error} onRetry={() => void load()} onRefresh={() => openTab({ kind: "nats.stream", params: { stream, view: "consumers" }, title: stream })} /> : null}
-        {!info && !error ? <LoadingRows label="Loading the consumer" /> : null}
+        {!info && !error ? <LoadingRows label={t(($) => $.consumer.loading)} /> : null}
         {info && state && c ? (
           <>
-            <div className="flex flex-wrap gap-inline-xl" aria-label="State">
-              <Big term="Pending" value={info.numPending} />
-              <Big term="Ack pending" value={info.numAckPending} />
-              <Big term="Redelivered" value={info.numRedelivered} />
-              <Big term="Waiting pulls" value={info.numWaiting} />
+            <div className="flex flex-wrap gap-inline-xl" aria-label={t(($) => $.consumer.state)}>
+              <Big term={t(($) => $.field.pending)} value={info.numPending} />
+              <Big term={t(($) => $.term.ackPending)} value={info.numAckPending} />
+              <Big term={t(($) => $.field.redelivered)} value={info.numRedelivered} />
+              <Big term={t(($) => $.consumer.waitingPulls)} value={info.numWaiting} />
             </div>
             <PositionBar state={state} info={info} />
             <div className="flex flex-wrap gap-inline-xl">
-              <DescriptionList aria-label="Configuration" className="min-w-panel-xs flex-1">
-                <Fact term="Deliver">{c.deliver === "byStartSequence" ? `from sequence ${formatCount(c.startSequence ?? 0)}` : c.deliver === "byStartTime" ? `from ${formatUs(c.startTimeUs)}` : c.deliver}</Fact>
-                <Fact term="Ack">{c.ackPolicy === "none" ? "none" : `${c.ackPolicy}, wait ${formatDuration(c.ackWaitMs)}`}</Fact>
-                <Fact term="Max deliver">{c.maxDeliver !== undefined ? formatCount(c.maxDeliver) : "no limit"}</Fact>
-                <Fact term="Max ack pending">{c.maxAckPending !== undefined ? formatCount(c.maxAckPending) : "server default"}</Fact>
-                <Fact term="Replay">{c.replay}</Fact>
-                {c.deliverSubject ? <Fact term="Deliver subject">{`${c.deliverSubject}${c.deliverGroup ? ` · group ${c.deliverGroup}` : ""}${info.pushBound ? " · a client listens" : " · no client listens"}`}</Fact> : null}
-                {c.inactiveThresholdMs !== undefined ? <Fact term="Inactive threshold">{formatDuration(c.inactiveThresholdMs)}</Fact> : null}
+              <DescriptionList aria-label={t(($) => $.field.configuration)} className="min-w-panel-xs flex-1">
+                <Fact term={t(($) => $.field.deliver)}>{c.deliver === "byStartSequence" ? t(($) => $.consumer.fromSequence, { sequence: String(c.startSequence ?? 0) }) : c.deliver === "byStartTime" ? t(($) => $.consumer.fromTime, { time: formatUs(c.startTimeUs) }) : c.deliver}</Fact>
+                <Fact term={t(($) => $.term.ack)}>{c.ackPolicy === "none" ? "none" : t(($) => $.consumer.policyWait, { policy: c.ackPolicy, wait: formatDuration(c.ackWaitMs) })}</Fact>
+                <Fact term={t(($) => $.term.maxDeliver)}>{c.maxDeliver !== undefined ? formatCount(c.maxDeliver) : t(($) => $.value.noLimit)}</Fact>
+                <Fact term={t(($) => $.term.maxAckPending)}>{c.maxAckPending !== undefined ? formatCount(c.maxAckPending) : t(($) => $.value.serverDefault)}</Fact>
+                <Fact term={t(($) => $.term.replay)}>{c.replay}</Fact>
+                {c.deliverSubject ? <Fact term={t(($) => $.field.deliverSubject)}>{[c.deliverSubject, c.deliverGroup ? t(($) => $.consumer.group, { group: c.deliverGroup }) : null, info.pushBound ? t(($) => $.consumer.listens) : t(($) => $.consumer.noListener)].filter(Boolean).join(" · ")}</Fact> : null}
+                {c.inactiveThresholdMs !== undefined ? <Fact term={t(($) => $.field.inactiveThreshold)}>{formatDuration(c.inactiveThresholdMs)}</Fact> : null}
               </DescriptionList>
-              <DescriptionList aria-label="Sequences" className="min-w-panel-xs flex-1">
-                <Fact term="Last delivered">{`stream ${formatCount(info.delivered.stream)} · consumer ${formatCount(info.delivered.consumer)}${info.delivered.lastActiveUs ? ` · ${formatAgo(info.delivered.lastActiveUs)}` : ""}`}</Fact>
-                <Fact term="Ack floor">{`stream ${formatCount(info.ackFloor.stream)} · consumer ${formatCount(info.ackFloor.consumer)}${info.ackFloor.lastActiveUs ? ` · ${formatAgo(info.ackFloor.lastActiveUs)}` : ""}`}</Fact>
-                <Fact term="Created">{formatAgo(info.createdUs)}</Fact>
-                <Fact term="Replicas">{c.replicas !== undefined ? String(c.replicas) : "as the stream"}</Fact>
-                {info.cluster?.leader ? <Fact term="Leader">{info.cluster.leader}</Fact> : null}
+              <DescriptionList aria-label={t(($) => $.consumer.sequences)} className="min-w-panel-xs flex-1">
+                <Fact term={t(($) => $.field.lastDelivered)}>{[t(($) => $.consumer.pair, { stream: String(info.delivered.stream), consumer: String(info.delivered.consumer) }), info.delivered.lastActiveUs ? formatAgo(info.delivered.lastActiveUs) : null].filter(Boolean).join(" · ")}</Fact>
+                <Fact term={t(($) => $.term.ackFloor)}>{[t(($) => $.consumer.pair, { stream: String(info.ackFloor.stream), consumer: String(info.ackFloor.consumer) }), info.ackFloor.lastActiveUs ? formatAgo(info.ackFloor.lastActiveUs) : null].filter(Boolean).join(" · ")}</Fact>
+                <Fact term={t(($) => $.field.created)}>{formatAgo(info.createdUs)}</Fact>
+                <Fact term={t(($) => $.field.replicas)}>{c.replicas !== undefined ? String(c.replicas) : t(($) => $.consumer.asStream)}</Fact>
+                {info.cluster?.leader ? <Fact term={t(($) => $.term.leaderTerm)}>{info.cluster.leader}</Fact> : null}
               </DescriptionList>
             </div>
           </>
@@ -229,12 +232,12 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
           void action.run(
             async () => {
               await client.nats.js.consumers.delete({ connId, stream, consumer: name });
-              notify({ title: `Deleted consumer ${name} of ${stream}`, type: "success" });
+              notify({ title: t(($) => $.consumer.deleted, { name, stream }), type: "success" });
             },
             () => {
               setDeleting(false);
               setGone(true);
-              setError({ title: `${name} was deleted.`, kind: "NotFound" });
+              setError({ title: t(($) => $.toast.wasDeleted, { name }), kind: "NotFound" });
               void reloadStreams(connId, client);
             },
           )

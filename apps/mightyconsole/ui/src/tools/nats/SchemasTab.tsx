@@ -15,6 +15,7 @@ import { type SchemaChoice, insertAbove, mappingFromChoice, newId } from "@/mess
 import { saveDecoding, useDecoding } from "@/messaging/schemas/use-decoding";
 import type { ProfileRecord } from "@/profiles/record";
 import type { TabProps } from "../types";
+import { i18n } from "@/i18n/i18n";
 
 /** What a NATS mapping can apply to. */
 export const NATS_TARGETS: readonly MappingTarget["kind"][] = ["subject", "stream", "kvBucket"];
@@ -23,7 +24,7 @@ export const NATS_TARGETS: readonly MappingTarget["kind"][] = ["subject", "strea
 export function SchemasTab({ tab, profile, connId, client, useTabActions, updateProfile }: TabProps) {
   const test = useCallback(
     (mapping: SchemaMapping, schemas: LocalSchema[]) => {
-      if (connId === null) return Promise.reject(new Error("Connect the profile first."));
+      if (connId === null) return Promise.reject(new Error(i18n.t(($) => $.tree.connectFirst, { ns: "nats" })));
       return client.nats.schemas.test({ connId, mapping, schemas, limit: null });
     },
     [client, connId],
@@ -58,7 +59,7 @@ export function useNatsDecoding(
         const mapping = mappingFromChoice(newId("m", mappings.map((m) => m.id)), place.target, "value", choice);
         const issues = await saveDecoding(updateProfile, client, connId, schemas, insertAbove(mappings, mapping, place.where));
         reload();
-        notify({ title: `Mapping saved for ${place.label}`, description: issues.length > 0 ? `${issues.length} schema(s) do not compile.` : "Messages read from now on decode with it; restart to read these again.", type: "success" });
+        notify({ title: i18n.t(($) => $.schemas.mappingSaved, { ns: "nats", place: place.label }), description: issues.length > 0 ? i18n.t(($) => $.schemas.doNotCompile, { ns: "nats", n: issues.length }) : i18n.t(($) => $.schemas.fromNowOn, { ns: "nats" }), type: "success" });
       },
     };
   }, [client, connId, choices, placeOf, mappings, schemas, updateProfile, reload, notify]);
@@ -68,12 +69,12 @@ export function useNatsDecoding(
 /** A core NATS message's place, or a JetStream one's (`stream`): its subject. */
 export function subjectPlace(message: MessageRow, stream: string | null = null): DecodePlace | null {
   const subject = message.subject;
-  return subject ? { target: { kind: "subject", pattern: subject }, where: { kind: "subject", subject, stream }, label: `subject ${subject}` } : null;
+  return subject ? { target: { kind: "subject", pattern: subject }, where: { kind: "subject", subject, stream }, label: i18n.t(($) => $.schemas.subjectPlace, { ns: "nats", subject }) } : null;
 }
 
 /** A KV entry's place: its bucket (mappings apply to whole buckets). */
 export function bucketPlace(bucket: string): DecodePlace {
-  return { target: { kind: "kvBucket", bucket }, where: { kind: "kvBucket", bucket }, label: `bucket ${bucket}` };
+  return { target: { kind: "kvBucket", bucket }, where: { kind: "kvBucket", bucket }, label: i18n.t(($) => $.schemas.bucketPlace, { ns: "nats", bucket }) };
 }
 
 /** What a message view needs for decoding: "Decode as…", the codec menu's schemas, the way to the Schemas tab. */
@@ -88,5 +89,5 @@ export interface ViewDecoding {
 export function useViewDecoding({ client, connId, profile, updateProfile, openTab }: Pick<TabProps, "client" | "connId" | "profile" | "openTab"> & { updateProfile: TabProps["updateProfile"] | undefined }, placeOf: (message: MessageRow) => DecodePlace | null): ViewDecoding {
   const { decodeAs, decoding } = useNatsDecoding(client, connId, profile, updateProfile, placeOf);
   const query = useValueQuery({ client, profile, updateProfile });
-  return { decodeAs, choices: decoding.choices, onManage: () => openTab({ kind: "nats.schemas", params: {}, title: "Schemas" }), query };
+  return { decodeAs, choices: decoding.choices, onManage: () => openTab({ kind: "nats.schemas", params: {}, title: i18n.t(($) => $.term.schemas, { ns: "nats" }) }), query };
 }

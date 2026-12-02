@@ -8,13 +8,16 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { ConnectionFormProps } from "../types";
-import { AUTH_LABELS, DEFAULT_CONNECTION_NAME, DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_SERVER, type NatsAuth, authOf, tlsOf } from "./profile";
+import { useTranslation } from "react-i18next";
+import { AUTHS, authLabel, DEFAULT_CONNECTION_NAME, DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_SERVER, type NatsAuth, authOf, tlsOf } from "./profile";
 import { HintLabel } from "@/app/form-parts";
 
+/** A PEM file's first line, the same in every language. */
+const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
-const AUTHS = Object.keys(AUTH_LABELS) as NatsAuth[];
 
 export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, disabled }: ConnectionFormProps) {
+  const { t } = useTranslation("nats");
   const tls = tlsOf(fields);
   const setTls = (patch: Partial<typeof tls>) => onFields({ tls: { ...tls, ...patch } });
   const auth = authOf(fields);
@@ -25,7 +28,7 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
   return (
     <>
       <Field invalid={errors["servers"] !== undefined}>
-        <HintLabel hint="nats://host:4222, or tls://host:4222 for TLS. Several lines for a cluster.">Servers</HintLabel>
+        <HintLabel hint={t(($) => $.connection.serversHint)}>{t(($) => $.connection.servers)}</HintLabel>
         <Textarea
           value={servers}
           onValueChange={(v) => onFields({ servers: v.split("\n") })}
@@ -34,15 +37,15 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
           placeholder={DEFAULT_SERVER}
           disabled={disabled}
         />
-        <FieldDescription>One per line.</FieldDescription>
+        <FieldDescription>{t(($) => $.connection.onePerLine)}</FieldDescription>
         {error("servers")}
       </Field>
       <Field>
-        <FieldLabel>Authentication</FieldLabel>
-        <Select<NatsAuth> items={AUTHS.map((a) => ({ value: a, label: AUTH_LABELS[a] }))} value={auth} onValueChange={(a) => onFields({ auth: a ?? "none" })} disabled={disabled}>
+        <FieldLabel>{t(($) => $.connection.authentication)}</FieldLabel>
+        <Select<NatsAuth> items={AUTHS.map((a) => ({ value: a, label: authLabel(a) }))} value={auth} onValueChange={(a) => onFields({ auth: a ?? "none" })} disabled={disabled}>
           {AUTHS.map((a) => (
             <SelectItem key={a} value={a}>
-              {AUTH_LABELS[a]}
+              {authLabel(a)}
             </SelectItem>
           ))}
         </Select>
@@ -50,94 +53,94 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
       {auth === "userPassword" ? (
         <>
           <Field invalid={errors["user"] !== undefined}>
-            <FieldLabel>User</FieldLabel>
+            <FieldLabel>{t(($) => $.connection.user)}</FieldLabel>
             <Input value={str(fields["user"])} onValueChange={(v) => onFields({ user: v })} autoComplete="off" spellCheck={false} disabled={disabled} />
             {error("user")}
           </Field>
           <Field invalid={errors["password"] !== undefined}>
-            <FieldLabel>Password</FieldLabel>
-            <SecretControl secretKey="password" noun="password" value={str(secrets["password"])} onValueChange={(v) => onSecrets({ password: v })} placeholder="Not set" disabled={disabled} />
+            <FieldLabel>{t(($) => $.connection.password)}</FieldLabel>
+            <SecretControl secretKey="password" noun={t(($) => $.connection.passwordNoun)} value={str(secrets["password"])} onValueChange={(v) => onSecrets({ password: v })} placeholder={t(($) => $.connection.notSet)} disabled={disabled} />
             {error("password")}
           </Field>
         </>
       ) : null}
       {auth === "token" ? (
         <Field invalid={errors["token"] !== undefined}>
-          <FieldLabel>Token</FieldLabel>
-          <SecretControl secretKey="token" noun="token" value={str(secrets["token"])} onValueChange={(v) => onSecrets({ token: v })} placeholder="Not set" disabled={disabled} />
+          <FieldLabel>{t(($) => $.term.token)}</FieldLabel>
+          <SecretControl secretKey="token" noun={t(($) => $.connection.tokenNoun)} value={str(secrets["token"])} onValueChange={(v) => onSecrets({ token: v })} placeholder={t(($) => $.connection.notSet)} disabled={disabled} />
           {error("token")}
         </Field>
       ) : null}
       {auth === "nkey" ? (
         <Field invalid={errors["nkeySeed"] !== undefined}>
-          <HintLabel hint="As in a .nk file. It signs the server's nonce; it is never sent.">NKey seed</HintLabel>
-          <SecretControl secretKey="nkeySeed" noun="NKey seed" value={str(secrets["nkeySeed"])} onValueChange={(v) => onSecrets({ nkeySeed: v })} placeholder="SUA…" disabled={disabled} />
-          <FieldDescription>The user's seed (SU…).</FieldDescription>
+          <HintLabel hint={t(($) => $.connection.nkeyHint)}>{t(($) => $.term.nkeySeed)}</HintLabel>
+          <SecretControl secretKey="nkeySeed" noun={t(($) => $.term.nkeySeed)} value={str(secrets["nkeySeed"])} onValueChange={(v) => onSecrets({ nkeySeed: v })} placeholder="SUA…" disabled={disabled} />
+          <FieldDescription>{t(($) => $.connection.nkeyDescription)}</FieldDescription>
           {error("nkeySeed")}
         </Field>
       ) : null}
       {auth === "creds" ? (
         <Field invalid={errors["creds"] !== undefined}>
-          <HintLabel hint="The user JWT and its seed, for servers in operator mode.">Credentials file</HintLabel>
-          <SecretControl secretKey="creds" noun="credentials" multiline rows={5} value={str(secrets["creds"])} onValueChange={(v) => onSecrets({ creds: v })} placeholder="-----BEGIN NATS USER JWT-----" disabled={disabled} />
-          <FieldDescription>The text of a .creds file.</FieldDescription>
+          <HintLabel hint={t(($) => $.connection.credsHint)}>{t(($) => $.connection.creds)}</HintLabel>
+          <SecretControl secretKey="creds" noun={t(($) => $.connection.credsNoun)} multiline rows={5} value={str(secrets["creds"])} onValueChange={(v) => onSecrets({ creds: v })} placeholder="-----BEGIN NATS USER JWT-----" disabled={disabled} />
+          <FieldDescription>{t(($) => $.connection.credsDescription)}</FieldDescription>
           {error("creds")}
         </Field>
       ) : null}
       <Field invalid={errors["tls"] !== undefined}>
-        <HintLabel about="Use TLS" hint="Trusts the operating system's roots, or only the CA below. There is no option to skip verification.">
-          <Switch checked={tls.enabled} onCheckedChange={(enabled) => setTls({ enabled })} disabled={disabled} /> Use TLS
+        <HintLabel about={t(($) => $.connection.useTls)} hint={t(($) => $.connection.useTlsHint)}>
+          <Switch checked={tls.enabled} onCheckedChange={(enabled) => setTls({ enabled })} disabled={disabled} /> {t(($) => $.connection.useTls)}
         </HintLabel>
-        <FieldDescription>Also on for tls:// servers.</FieldDescription>
+        <FieldDescription>{t(($) => $.connection.tlsDescription)}</FieldDescription>
         {error("tls")}
       </Field>
       {tls.enabled ? (
         <>
           <Field>
-            <FieldLabel>CA certificate (PEM)</FieldLabel>
-            <Textarea value={tls.caPem ?? ""} onValueChange={(v) => setTls({ caPem: v })} rows={4} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" disabled={disabled} />
-            <FieldDescription>For a private CA: only it is trusted then.</FieldDescription>
+            <FieldLabel>{t(($) => $.connection.ca)}</FieldLabel>
+            <Textarea value={tls.caPem ?? ""} onValueChange={(v) => setTls({ caPem: v })} rows={4} spellCheck={false} placeholder={PEM_CERTIFICATE} disabled={disabled} />
+            <FieldDescription>{t(($) => $.connection.caDescription)}</FieldDescription>
           </Field>
           <Field>
-            <FieldLabel>Client certificate (PEM)</FieldLabel>
-            <Textarea value={tls.clientCertPem ?? ""} onValueChange={(v) => setTls({ clientCertPem: v })} rows={4} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" disabled={disabled} />
-            <FieldDescription>For servers that verify clients (mutual TLS).</FieldDescription>
+            <FieldLabel>{t(($) => $.connection.clientCert)}</FieldLabel>
+            <Textarea value={tls.clientCertPem ?? ""} onValueChange={(v) => setTls({ clientCertPem: v })} rows={4} spellCheck={false} placeholder={PEM_CERTIFICATE} disabled={disabled} />
+            <FieldDescription>{t(($) => $.connection.clientCertDescription)}</FieldDescription>
           </Field>
           <Field>
-            <FieldLabel>Client private key (PEM)</FieldLabel>
-            <SecretControl secretKey="clientKeyPem" noun="private key" multiline rows={4} value={str(secrets["clientKeyPem"])} onValueChange={(v) => onSecrets({ clientKeyPem: v })} disabled={disabled} />
+            <FieldLabel>{t(($) => $.connection.clientKey)}</FieldLabel>
+            <SecretControl secretKey="clientKeyPem" noun={t(($) => $.connection.clientKeyNoun)} multiline rows={4} value={str(secrets["clientKeyPem"])} onValueChange={(v) => onSecrets({ clientKeyPem: v })} disabled={disabled} />
           </Field>
           <Field>
-            <FieldLabel>Server name</FieldLabel>
-            <Input value={tls.serverName ?? ""} onValueChange={(v) => setTls({ serverName: v })} placeholder="The server's host" disabled={disabled} autoComplete="off" spellCheck={false} />
-            <FieldDescription>Only when the certificate names another host.</FieldDescription>
+            <FieldLabel>{t(($) => $.connection.serverName)}</FieldLabel>
+            <Input value={tls.serverName ?? ""} onValueChange={(v) => setTls({ serverName: v })} placeholder={t(($) => $.connection.serverNamePlaceholder)} disabled={disabled} autoComplete="off" spellCheck={false} />
+            <FieldDescription>{t(($) => $.connection.serverNameDescription)}</FieldDescription>
           </Field>
         </>
       ) : null}
       <Field>
-        <FieldLabel>Connection name</FieldLabel>
+        <FieldLabel>{t(($) => $.connection.name)}</FieldLabel>
         <Input value={str(fields["connectionName"])} onValueChange={(v) => onFields({ connectionName: v })} placeholder={DEFAULT_CONNECTION_NAME} autoComplete="off" spellCheck={false} disabled={disabled} />
-        <FieldDescription>How the server's connz shows this connection.</FieldDescription>
+        <FieldDescription>{t(($) => $.connection.nameDescription)}</FieldDescription>
       </Field>
       <div className="flex flex-wrap gap-inline-md">
         <Field className="min-w-0 flex-1">
-          <FieldLabel>JetStream domain</FieldLabel>
-          <Input value={str(js["domain"])} onValueChange={(v) => onFields({ jetstream: { ...js, domain: v } })} placeholder="None" autoComplete="off" spellCheck={false} disabled={disabled} />
+          <FieldLabel>{t(($) => $.term.jetstreamDomain)}</FieldLabel>
+          <Input value={str(js["domain"])} onValueChange={(v) => onFields({ jetstream: { ...js, domain: v } })} placeholder={t(($) => $.connection.none)} autoComplete="off" spellCheck={false} disabled={disabled} />
         </Field>
         <Field className="min-w-0 flex-1">
-          <FieldLabel>JetStream API prefix</FieldLabel>
+          <FieldLabel>{t(($) => $.term.jetstreamApiPrefix)}</FieldLabel>
           <Input value={str(js["apiPrefix"])} onValueChange={(v) => onFields({ jetstream: { ...js, apiPrefix: v } })} placeholder="$JS.API" autoComplete="off" spellCheck={false} disabled={disabled} />
         </Field>
       </div>
       <div className="flex flex-wrap gap-inline-md">
         <Field className="min-w-0 flex-1" invalid={errors["inboxPrefix"] !== undefined}>
-          <FieldLabel>Inbox prefix</FieldLabel>
+          <FieldLabel>{t(($) => $.term.inboxPrefix)}</FieldLabel>
           <Input value={str(fields["inboxPrefix"])} onValueChange={(v) => onFields({ inboxPrefix: v })} placeholder="_INBOX" autoComplete="off" spellCheck={false} disabled={disabled} />
-          <FieldDescription>For accounts that limit where replies may go.</FieldDescription>
+          <FieldDescription>{t(($) => $.connection.inboxDescription)}</FieldDescription>
           {error("inboxPrefix")}
         </Field>
         <Field className="min-w-0 flex-1" invalid={errors["requestTimeoutMs"] !== undefined}>
-          <FieldLabel>Request timeout (ms)</FieldLabel>
+          <FieldLabel>{t(($) => $.connection.requestTimeout)}</FieldLabel>
           <Input
             inputMode="numeric"
             value={typeof timeout === "number" ? String(timeout) : str(timeout)}
@@ -145,7 +148,7 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
             placeholder={String(DEFAULT_REQUEST_TIMEOUT_MS)}
             disabled={disabled}
           />
-          <FieldDescription>Requests and JetStream API calls.</FieldDescription>
+          <FieldDescription>{t(($) => $.connection.requestTimeoutDescription)}</FieldDescription>
           {error("requestTimeoutMs")}
         </Field>
       </div>

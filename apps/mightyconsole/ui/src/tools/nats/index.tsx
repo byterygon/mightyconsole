@@ -28,6 +28,7 @@ import { SubscribeTab, subscribeTitle } from "./SubscribeTab";
 import { bookmarksOf, profile } from "./profile";
 import { natsHrefs, natsRoutes } from "./routes";
 import { TREE_CONSUMER_STREAMS, natsTreeData, treeDataOf } from "./tree-data";
+import { i18n } from "@/i18n/i18n";
 
 const count = (n: number) => <span className="text-caption-1 text-fg-muted">{n}</span>;
 
@@ -37,11 +38,11 @@ function streamsNode(profileId: string, connId: string): ResourceNode {
   const streams = tree.streams ?? [];
   return {
     id: `${profileId}/streams`,
-    label: "Streams",
+    label: i18n.t(($) => $.term.streamsTitle, { ns: "nats" }),
     icon: <Icon icon={Database} />,
     expanded: true,
     ...(tree.streams ? { meta: count(streams.length) } : {}),
-    open: { kind: "nats.streams", params: {}, title: "Streams" },
+    open: { kind: "nats.streams", params: {}, title: i18n.t(($) => $.term.streamsTitle, { ns: "nats" }) },
     children: tree.error
       ? [{ id: `${profileId}/streams/error`, label: tree.error, icon: <Icon icon={Database} /> }]
       : streams.map((s, i) => {
@@ -73,11 +74,11 @@ function kvNode(profileId: string, connId: string): ResourceNode {
   const buckets = tree.buckets ?? [];
   return {
     id: `${profileId}/kv`,
-    label: "Key-Value",
+    label: i18n.t(($) => $.term.keyValue, { ns: "nats" }),
     icon: <Icon icon={Braces} />,
     expanded: true,
     ...(tree.buckets ? { meta: count(buckets.length) } : {}),
-    open: { kind: "nats.kvs", params: {}, title: "Key-Value" },
+    open: { kind: "nats.kvs", params: {}, title: i18n.t(($) => $.term.keyValue, { ns: "nats" }) },
     children: tree.error
       ? []
       : buckets.map((b) => ({ id: `${profileId}/kv/${b}`, label: b, icon: <Icon icon={Braces} />, open: { kind: "nats.kv", params: { bucket: b }, title: b } })),
@@ -90,16 +91,19 @@ function objectsNode(profileId: string, connId: string): ResourceNode {
   const stores = tree.objectStores ?? [];
   return {
     id: `${profileId}/objects`,
-    label: "Object Store",
+    label: i18n.t(($) => $.term.objectStore, { ns: "nats" }),
     icon: <Icon icon={Folder} />,
     expanded: true,
     ...(tree.objectStores ? { meta: count(stores.length) } : {}),
-    open: { kind: "nats.objects", params: {}, title: "Object Store" },
+    open: { kind: "nats.objects", params: {}, title: i18n.t(($) => $.term.objectStore, { ns: "nats" }) },
     children: tree.error
       ? []
       : stores.map((b) => ({ id: `${profileId}/objects/${b}`, label: b, icon: <Icon icon={Folder} />, open: { kind: "nats.object", params: { bucket: b }, title: b } })),
   };
 }
+
+/** "Publish" or "Request": the Publish tab in its two modes. */
+const publishTitle = (params: Record<string, unknown>) => (params["mode"] === "request" ? i18n.t(($) => $.publish.request, { ns: "nats" }) : i18n.t(($) => $.publish.title, { ns: "nats" }));
 
 export const natsTool: ToolModule = {
   id: "nats",
@@ -108,7 +112,9 @@ export const natsTool: ToolModule = {
   mark: NatsMark,
   category: "Messaging",
   order: 10,
-  description: "Subjects, request-reply and the server of a NATS system.",
+  get description() {
+    return i18n.t(($) => $.tool.description, { ns: "nats" });
+  },
   profile,
   ConnectionForm,
   // §6.2: Server · Subjects (bookmarks, "Subscribe to…") · Streams (each with its consumers) ·
@@ -116,15 +122,15 @@ export const natsTool: ToolModule = {
   sidebarTree({ profile: p, connId }): readonly ResourceNode[] {
     const bookmarks = bookmarksOf(p.extras);
     return [
-      { id: `${p.id}/server`, label: "Server", icon: <Icon icon={Server} />, open: { kind: "nats.server", params: {}, title: "Server" } },
+      { id: `${p.id}/server`, label: i18n.t(($) => $.server.title, { ns: "nats" }), icon: <Icon icon={Server} />, open: { kind: "nats.server", params: {}, title: i18n.t(($) => $.server.title, { ns: "nats" }) } },
       {
         id: `${p.id}/subjects`,
-        label: "Subjects",
+        label: i18n.t(($) => $.term.subjectsTitle, { ns: "nats" }),
         icon: <Icon icon={NumberSymbol} />,
         expanded: true,
         ...(bookmarks.length > 0 ? { meta: <span className="text-caption-1 text-fg-muted">{bookmarks.length}</span> } : {}),
         children: [
-          { id: `${p.id}/subjects/new`, label: "Subscribe to…", icon: <Icon icon={Flash} />, open: { kind: "nats.subscribe", params: { subjects: [] }, title: "Subscribe" } },
+          { id: `${p.id}/subjects/new`, label: i18n.t(($) => $.tree.subscribeTo, { ns: "nats" }), icon: <Icon icon={Flash} />, open: { kind: "nats.subscribe", params: { subjects: [] }, title: i18n.t(($) => $.subscribe.title, { ns: "nats" }) } },
           ...bookmarks.map((s) => ({
             id: `${p.id}/subjects/${s}`,
             label: s,
@@ -136,15 +142,15 @@ export const natsTool: ToolModule = {
       streamsNode(p.id, connId),
       kvNode(p.id, connId),
       objectsNode(p.id, connId),
-      { id: `${p.id}/services`, label: "Services", icon: <Icon icon={PlugConnected} />, open: { kind: "nats.services", params: {}, title: "Services" } },
+      { id: `${p.id}/services`, label: i18n.t(($) => $.term.servicesTitle, { ns: "nats" }), icon: <Icon icon={PlugConnected} />, open: { kind: "nats.services", params: {}, title: i18n.t(($) => $.term.servicesTitle, { ns: "nats" }) } },
       {
         id: `${p.id}/schemas`,
-        label: "Schemas",
+        label: i18n.t(($) => $.term.schemas, { ns: "nats" }),
         icon: <Icon icon={Code} />,
         meta: <span className="text-caption-1 text-fg-muted">{schemasOf(p).length + mappingsOf(p).length > 0 ? `${schemasOf(p).length} · ${mappingsOf(p).length}` : ""}</span>,
-        open: { kind: "nats.schemas", params: {}, title: "Schemas" },
+        open: { kind: "nats.schemas", params: {}, title: i18n.t(($) => $.term.schemas, { ns: "nats" }) },
       },
-      { id: `${p.id}/publish`, label: "Publish", icon: <Icon icon={ArrowUp} />, open: { kind: "nats.publish", params: {}, title: "Publish" } },
+      { id: `${p.id}/publish`, label: i18n.t(($) => $.publish.title, { ns: "nats" }), icon: <Icon icon={ArrowUp} />, open: { kind: "nats.publish", params: {}, title: i18n.t(($) => $.publish.title, { ns: "nats" }) } },
     ];
   },
   sidebarData: natsTreeData,
@@ -187,114 +193,138 @@ export const natsTool: ToolModule = {
     }
   },
   tabKinds: {
-    "nats.server": { title: () => "Server", Component: ServerTab, href: natsHrefs["nats.server"]! },
-    "nats.subscribe": { title: subscribeTitle, Component: SubscribeTab, href: natsHrefs["nats.subscribe"]! },
-    "nats.publish": { title: (params) => (params["mode"] === "request" ? "Request" : "Publish"), Component: PublishTab, href: natsHrefs["nats.publish"]! },
-    "nats.streams": { title: () => "Streams", Component: StreamsTab, href: natsHrefs["nats.streams"]! },
+    "nats.server": { title: () => i18n.t(($) => $.server.title, { ns: "nats" }), renderTitle: () => i18n.t(($) => $.server.title, { ns: "nats" }), Component: ServerTab, href: natsHrefs["nats.server"]! },
+    "nats.subscribe": { title: subscribeTitle, renderTitle: subscribeTitle, Component: SubscribeTab, href: natsHrefs["nats.subscribe"]! },
+    "nats.publish": { title: publishTitle, renderTitle: publishTitle, Component: PublishTab, href: natsHrefs["nats.publish"]! },
+    "nats.streams": { title: () => i18n.t(($) => $.term.streamsTitle, { ns: "nats" }), renderTitle: () => i18n.t(($) => $.term.streamsTitle, { ns: "nats" }), Component: StreamsTab, href: natsHrefs["nats.streams"]! },
     "nats.stream": { title: streamTitle, Component: StreamTab, href: natsHrefs["nats.stream"]! },
     "nats.consumer": { title: consumerTitle, Component: ConsumerTab, href: natsHrefs["nats.consumer"]! },
-    "nats.kvs": { title: () => "Key-Value", Component: KvBucketsTab, href: natsHrefs["nats.kvs"]! },
+    "nats.kvs": { title: () => i18n.t(($) => $.term.keyValue, { ns: "nats" }), renderTitle: () => i18n.t(($) => $.term.keyValue, { ns: "nats" }), Component: KvBucketsTab, href: natsHrefs["nats.kvs"]! },
     "nats.kv": { title: kvTitle, Component: KvTab, href: natsHrefs["nats.kv"]! },
-    "nats.objects": { title: () => "Object Store", Component: ObjectBucketsTab, href: natsHrefs["nats.objects"]! },
+    "nats.objects": { title: () => i18n.t(($) => $.term.objectStore, { ns: "nats" }), renderTitle: () => i18n.t(($) => $.term.objectStore, { ns: "nats" }), Component: ObjectBucketsTab, href: natsHrefs["nats.objects"]! },
     "nats.object": { title: objectTitle, Component: ObjectTab, href: natsHrefs["nats.object"]! },
-    "nats.services": { title: () => "Services", Component: ServicesTab, href: natsHrefs["nats.services"]! },
-    "nats.schemas": { title: () => "Schemas", Component: SchemasTab, href: natsHrefs["nats.schemas"]! },
+    "nats.services": { title: () => i18n.t(($) => $.term.servicesTitle, { ns: "nats" }), renderTitle: () => i18n.t(($) => $.term.servicesTitle, { ns: "nats" }), Component: ServicesTab, href: natsHrefs["nats.services"]! },
+    "nats.schemas": { title: () => i18n.t(($) => $.term.schemas, { ns: "nats" }), renderTitle: () => i18n.t(($) => $.term.schemas, { ns: "nats" }), Component: SchemasTab, href: natsHrefs["nats.schemas"]! },
   },
   actions: [
     {
       id: "subscribe",
-      label: "Subscribe to subjects",
+      get label() {
+        return i18n.t(($) => $.action.palette.subscribe, { ns: "nats" });
+      },
       keywords: ["nats", "tail", "live", "wildcard"],
       run({ openTab }) {
-        openTab({ kind: "nats.subscribe", params: { subjects: [] }, title: "Subscribe" });
+        openTab({ kind: "nats.subscribe", params: { subjects: [] }, title: i18n.t(($) => $.subscribe.title, { ns: "nats" }) });
       },
     },
     {
       id: "streams",
-      label: "Show the JetStream streams",
+      get label() {
+        return i18n.t(($) => $.action.palette.streams, { ns: "nats" });
+      },
       keywords: ["nats", "jetstream", "stream", "consumer"],
       run({ openTab }) {
-        openTab({ kind: "nats.streams", params: {}, title: "Streams" });
+        openTab({ kind: "nats.streams", params: {}, title: i18n.t(($) => $.term.streamsTitle, { ns: "nats" }) });
       },
     },
     {
       id: "create-stream",
-      label: "Create a stream",
+      get label() {
+        return i18n.t(($) => $.action.palette.createStream, { ns: "nats" });
+      },
       keywords: ["nats", "jetstream", "new stream"],
       run({ openTab }) {
-        openTab({ kind: "nats.streams", params: { create: true }, title: "Streams" });
+        openTab({ kind: "nats.streams", params: { create: true }, title: i18n.t(($) => $.term.streamsTitle, { ns: "nats" }) });
       },
     },
     {
       id: "kv",
-      label: "Show the KV buckets",
+      get label() {
+        return i18n.t(($) => $.action.palette.kv, { ns: "nats" });
+      },
       keywords: ["nats", "key-value", "kv", "bucket"],
       run({ openTab }) {
-        openTab({ kind: "nats.kvs", params: {}, title: "Key-Value" });
+        openTab({ kind: "nats.kvs", params: {}, title: i18n.t(($) => $.term.keyValue, { ns: "nats" }) });
       },
     },
     {
       id: "create-kv",
-      label: "Create a KV bucket",
+      get label() {
+        return i18n.t(($) => $.action.palette.createKv, { ns: "nats" });
+      },
       keywords: ["nats", "key-value", "kv", "new bucket"],
       run({ openTab }) {
-        openTab({ kind: "nats.kvs", params: { create: true }, title: "Key-Value" });
+        openTab({ kind: "nats.kvs", params: { create: true }, title: i18n.t(($) => $.term.keyValue, { ns: "nats" }) });
       },
     },
     {
       id: "objects",
-      label: "Show the object stores",
+      get label() {
+        return i18n.t(($) => $.action.palette.objects, { ns: "nats" });
+      },
       keywords: ["nats", "object store", "files", "bucket", "upload"],
       run({ openTab }) {
-        openTab({ kind: "nats.objects", params: {}, title: "Object Store" });
+        openTab({ kind: "nats.objects", params: {}, title: i18n.t(($) => $.term.objectStore, { ns: "nats" }) });
       },
     },
     {
       id: "create-object-store",
-      label: "Create an object store",
+      get label() {
+        return i18n.t(($) => $.action.palette.createObjectStore, { ns: "nats" });
+      },
       keywords: ["nats", "object store", "new bucket"],
       run({ openTab }) {
-        openTab({ kind: "nats.objects", params: { create: true }, title: "Object Store" });
+        openTab({ kind: "nats.objects", params: { create: true }, title: i18n.t(($) => $.term.objectStore, { ns: "nats" }) });
       },
     },
     {
       id: "services",
-      label: "Discover the services",
+      get label() {
+        return i18n.t(($) => $.action.palette.services, { ns: "nats" });
+      },
       keywords: ["nats", "micro", "service", "$SRV", "ping", "stats"],
       run({ openTab }) {
-        openTab({ kind: "nats.services", params: {}, title: "Services" });
+        openTab({ kind: "nats.services", params: {}, title: i18n.t(($) => $.term.servicesTitle, { ns: "nats" }) });
       },
     },
     {
       id: "schemas",
-      label: "Manage schemas and mappings",
+      get label() {
+        return i18n.t(($) => $.action.palette.schemas, { ns: "nats" });
+      },
       keywords: ["nats", "decode", "codec", "protobuf", "avro", "json schema", "cbor", "mapping"],
       run({ openTab }) {
-        openTab({ kind: "nats.schemas", params: {}, title: "Schemas" });
+        openTab({ kind: "nats.schemas", params: {}, title: i18n.t(($) => $.term.schemas, { ns: "nats" }) });
       },
     },
     {
       id: "add-schema",
-      label: "Add a schema",
+      get label() {
+        return i18n.t(($) => $.action.palette.addSchema, { ns: "nats" });
+      },
       keywords: ["nats", "protobuf", "proto", "avro", "json schema", "descriptor"],
       run({ openTab }) {
-        openTab({ kind: "nats.schemas", params: { create: "schema" }, title: "Schemas" });
+        openTab({ kind: "nats.schemas", params: { create: "schema" }, title: i18n.t(($) => $.term.schemas, { ns: "nats" }) });
       },
     },
     {
       id: "add-registry",
-      label: "Add a schema registry",
+      get label() {
+        return i18n.t(($) => $.action.palette.addRegistry, { ns: "nats" });
+      },
       keywords: ["nats", "schema registry", "confluent", "apicurio", "redpanda", "wire format"],
       run({ openTab }) {
-        openTab({ kind: "nats.schemas", params: { create: "registry" }, title: "Schemas" });
+        openTab({ kind: "nats.schemas", params: { create: "registry" }, title: i18n.t(($) => $.term.schemas, { ns: "nats" }) });
       },
     },
     {
       id: "publish",
-      label: "Publish a message",
+      get label() {
+        return i18n.t(($) => $.action.palette.publish, { ns: "nats" });
+      },
       keywords: ["nats", "send", "request", "reply"],
       run({ openTab }) {
-        openTab({ kind: "nats.publish", params: {}, title: "Publish" });
+        openTab({ kind: "nats.publish", params: {}, title: i18n.t(($) => $.publish.title, { ns: "nats" }) });
       },
     },
   ],

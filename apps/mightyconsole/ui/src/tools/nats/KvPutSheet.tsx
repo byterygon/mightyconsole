@@ -13,14 +13,17 @@ import { Composer, type ComposerDraft, EMPTY_DRAFT } from "@/messaging/Composer"
 import { describeError, schemaChoices } from "@/messaging/compose-helpers";
 import type { ProfileRecord } from "@/profiles/record";
 import { parseCount } from "./stream-form";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
+import { formatCount } from "./format";
 
 const KEY = /^[-/_=A-Za-z0-9]+(\.[-/_=A-Za-z0-9]+)*$/;
 
 /** Why a key cannot be put, or null. */
 export function validateKey(key: string): string | null {
   const k = key.trim();
-  if (k === "") return "A key is required.";
-  if (!KEY.test(k)) return "Letters, digits, - / _ = and dots; not starting or ending with a dot.";
+  if (k === "") return i18n.t(($) => $.invalid.keyRequired, { ns: "nats" });
+  if (!KEY.test(k)) return i18n.t(($) => $.invalid.keyCharacters, { ns: "nats" });
   return null;
 }
 
@@ -37,6 +40,7 @@ export interface KvPutSheetProps {
 }
 
 export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connId, client, onPut }: KvPutSheetProps) {
+  const { t } = useTranslation("nats");
   const [key, setKey] = useState("");
   const [expect, setExpect] = useState("");
   const [draft, setDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
@@ -59,15 +63,15 @@ export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connI
       throw new Error(problem);
     }
     if (expectN !== null && Number.isNaN(expectN)) {
-      setFieldError({ field: "expectRevision", message: "A revision number, 0, or empty." });
-      throw new Error("A revision number, 0, or empty.");
+      setFieldError({ field: "expectRevision", message: t(($) => $.invalid.revision) });
+      throw new Error(t(($) => $.invalid.revision));
     }
     setFieldError(null);
     try {
       const out = await client.nats.kv.put({ connId, bucket, key: key.trim(), payload: d.value, expectRevision: expectN });
       releaseGuard();
       onPut(key.trim(), out.revision);
-      return `Put ${key.trim()} at revision ${out.revision} (${out.bytes.toLocaleString()} bytes).`;
+      return t(($) => $.kvPut.written, { key: key.trim(), revision: String(out.revision), bytes: formatCount(out.bytes) });
     } catch (e) {
       const err = describeError(e);
       if (err.field === "key" || err.field === "expectRevision") setFieldError({ field: err.field, message: err.title });
@@ -78,8 +82,8 @@ export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connI
     <Sheet open={open} onOpenChange={onOpenChange} size="lg">
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>Put a key in {bucket}</SheetTitle>
-          <SheetDescription>{profile.name} · a new revision of the key</SheetDescription>
+          <SheetTitle>{t(($) => $.kvPut.title, { bucket })}</SheetTitle>
+          <SheetDescription>{t(($) => $.kvPut.subtitle, { profile: profile.name })}</SheetDescription>
         </SheetHeader>
         <SheetBody className="flex min-h-0 flex-col">
           <Composer
@@ -87,14 +91,14 @@ export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connI
             target={
               <>
                 <Field className="min-w-0 flex-1" invalid={fieldError?.field === "key"}>
-                  <FieldLabel>Key</FieldLabel>
+                  <FieldLabel>{t(($) => $.term.keyTitle)}</FieldLabel>
                   <Input value={key} onValueChange={setKey} placeholder="feature.checkout" className="font-mono" spellCheck={false} autoComplete="off" />
                   {fieldError?.field === "key" ? <FieldError match>{fieldError.message}</FieldError> : null}
                 </Field>
                 <Field className="w-auto" invalid={fieldError?.field === "expectRevision"}>
-                  <FieldLabel>Only if at revision</FieldLabel>
-                  <Input value={expect} onValueChange={setExpect} inputMode="numeric" placeholder="Any" className="font-mono" />
-                  <FieldDescription>0: only if the key does not exist.</FieldDescription>
+                  <FieldLabel>{t(($) => $.kvPut.onlyIf)}</FieldLabel>
+                  <Input value={expect} onValueChange={setExpect} inputMode="numeric" placeholder={t(($) => $.kvPut.any)} className="font-mono" />
+                  <FieldDescription>{t(($) => $.kvPut.onlyIfDescription)}</FieldDescription>
                   {fieldError?.field === "expectRevision" ? <FieldError match>{fieldError.message}</FieldError> : null}
                 </Field>
               </>
