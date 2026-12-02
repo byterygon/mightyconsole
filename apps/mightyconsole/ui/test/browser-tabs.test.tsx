@@ -124,6 +124,33 @@ describe("the tab menu's actions (TSK-194 batch 3, Open question 68 (a), (g), (o
     expect(s.activeTab).toBe("b");
   });
 
+  test("a New tab or a copy never takes a closed tab's id, so Reopen closed tab always works", () => {
+    let s = stateOf([tab("a")], "a");
+    s = reducer(s, { type: "newTab", title: "New tab" });
+    const first = s.activeTab!;
+    s = reducer(s, { type: "closeTab", id: first });
+    s = reducer(s, { type: "newTab", title: "New tab" });
+    expect(s.activeTab).not.toBe(first);
+    s = reducer(s, { type: "reopenTab", id: first, step: 0 });
+    expect(ids(s)).toContain(first);
+    s = reducer(s, { type: "duplicateTab", id: "a" });
+    const copy = s.activeTab!;
+    s = reducer(s, { type: "closeTab", id: copy });
+    s = reducer(s, { type: "duplicateTab", id: "a" });
+    expect(s.activeTab).not.toBe(copy);
+    s = reducer(s, { type: "reopenTab", id: copy, step: 0 });
+    expect(ids(s)).toContain(copy);
+  });
+
+  test("a profile moved to the server keeps a tab and its copy apart", () => {
+    let s = stateOf([tab("a", "nats", "old")], "a");
+    s = reducer(s, { type: "duplicateTab", id: "a" });
+    s = reducer(s, { type: "remapProfile", from: "old", to: "new" });
+    expect(new Set(ids(s)).size).toBe(2);
+    expect(s.tabs.every((t) => t.profileId === "new")).toBe(true);
+    expect(ids(s)).toContain(s.activeTab);
+  });
+
   test("Reload counts up and drops the tab's live state", () => {
     let s = stateOf([tab("a")], "a");
     s = reducer(s, { type: "live", id: "a", live: { status: "live" } });
@@ -489,6 +516,7 @@ describe("the + button and the New tab page (TSK-194 batch 3, Open question 68 (
     expect(tabName(selectedTab()!)).toContain("New tab");
     const page = document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden]) [data-testid="new-tab"]')!;
     expect(page).not.toBeNull();
+    expect(await axeViolations(page)).toEqual([]);
     // Recent places: the first tab's; connections: the profile.
     const recent = byRole("link", "First page", page)!;
     expect(recent.tagName).toBe("A");

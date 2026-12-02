@@ -154,7 +154,7 @@ export function TabStrip(props: TabStripProps) {
               onAuxClick={(e) => e.button === 1 && !t.pinned && props.onClose(t.id)}
               onClick={() => t.id === activeTab && props.onRevealAgain()}
               closeLabel={ts(($) => $.strip.closeTab)}
-              title={ts(($) => $.strip.tabTitle, { title: titleOf(t), profile: props.profileName(t.profileId) })}
+              title={t.profileId ? ts(($) => $.strip.tabTitle, { title: titleOf(t), profile: props.profileName(t.profileId) }) : titleOf(t)}
               data-tool={t.tool}
               data-pinned={t.pinned ? "" : undefined}
               className={cn(TILE, t.pinned && "pe-inline-md")}

@@ -298,14 +298,19 @@ export default {
         vitest("test/browser-tabs.test.tsx", "the + button and the New tab page"),
         vitest("test/nav-row.test.tsx", "crumbs, the link, Copy link"),
         browser("Duplicate and navigate on, Pin, Reload and the New tab page in Chrome", async ({ page, origin, until, run, shot }) => {
+          // Walks share one browser: earlier items left tabs of the same titles, so every step names
+          // a tab by its strip value (its id), never by its title.
           const items = `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [data-slot=tabs-item]")]`;
-          const selected = (title: string) => `[...document.querySelectorAll("[role=tab][aria-selected=true]")].some((t) => t.textContent.includes(${JSON.stringify(title)}))`;
-          const tabTitled = (title: string) => `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].find((t) => t.textContent.includes(${JSON.stringify(title)}))`;
+          const itemOf = (value: string) => `${items}.find((i) => i.dataset.value === ${JSON.stringify(value)})`;
+          const selectedValue = `document.querySelector("[role=tablist][aria-label=Tabs] [role=tab][aria-selected=true]")?.closest("[data-slot=tabs-item]")?.dataset.value ?? ""`;
+          const titleIn = (value: string) => `(${itemOf(value)}?.textContent ?? "")`;
           const menuItem = (label: string) => `[...document.querySelectorAll("[role=menu] [role=menuitem]")].find((m) => m.textContent.trim().startsWith(${JSON.stringify(label)}))`;
-          const menuOn = async (title: string) => {
-            await run(`${tabTitled(title)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))`);
-            await until(menuItem("Duplicate"), `the menu of ${title}`);
+          const menuOn = async (value: string) => {
+            await run(`${itemOf(value)}.querySelector("[role=tab]").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))`);
+            await until(menuItem("Duplicate"), "the tab's menu");
           };
+          // An element of the screen itself (the navigation row has no field): a Reload replaces it.
+          const screenField = `document.querySelector("[role=tabpanel]:not([hidden]) textarea, [role=tabpanel]:not([hidden]) input")`;
           await page.navigate(`${origin}/`);
           await until(`__mc.button("Echo")`, "the tool navigation");
           await run(`__mc.click(__mc.button("Echo"))`);
@@ -319,37 +324,45 @@ export default {
           }
           if (!(await run<boolean>(`Boolean(__mc.item("Ping"))`))) await run(`__mc.dblclick(__mc.item("acceptance"))`);
           await until(`__mc.item("Ping")`, "the Echo tree");
+          // A Ping tab of its own, in front: the original.
+          const before = await run<number>(`${items}.length`);
           await run(`__mc.open("Ping")`);
-          await until(selected("Ping"), "Ping in its own tab");
-          const count = await run<number>(`${items}.length`);
+          await until(`${items}.length === ${String(before + 1)} && location.pathname.endsWith("/ping")`, "Ping in a new tab");
+          const original = await run<string>(selectedValue);
           // Duplicate: a copy right of it, focused; a step in the copy leaves the original on Ping.
-          await menuOn("Ping");
+          await menuOn(original);
           await run(`__mc.click(${menuItem("Duplicate")})`);
-          await until(`${items}.length === ${String(count + 1)} && ${selected("Ping")}`, "the copy, focused");
+          await until(`${selectedValue} !== ${JSON.stringify(original)} && ${items}.length === ${String(before + 2)}`, "the copy, focused");
+          const copy = await run<string>(selectedValue);
+          const at = await run<number>(`${items}.findIndex((i) => i.dataset.value === ${JSON.stringify(copy)}) - ${items}.findIndex((i) => i.dataset.value === ${JSON.stringify(original)})`);
+          if (at !== 1) throw new Error(`the copy is not right of the original (${String(at)})`);
           await run(`__mc.click(__mc.item("Composer"))`);
-          await until(`${selected("Composer")} && [...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].some((t) => t.textContent.includes("Ping"))`, "the copy stepped on, the original still on Ping");
+          await until(`${titleIn(copy)}.includes("Composer") && ${titleIn(original)}.includes("Ping")`, "the copy stepped on to Composer, the original still on Ping");
           await shot("a duplicate stepped on to Composer, the original on Ping");
-          // Pin: first, the mark only, no close button.
-          await menuOn("Composer");
+          // Pin the copy: first, the mark only, no close button; then unpin it.
+          await menuOn(copy);
           await run(`__mc.click(${menuItem("Pin")})`);
-          await until(`${items}[0]?.querySelector("[data-pinned]") && !${items}[0].querySelector("[data-slot=tabs-close]")`, "the pinned tab first, with no close button");
-          await menuOn("Composer");
+          await until(`${items}[0]?.dataset.value === ${JSON.stringify(copy)} && ${itemOf(copy)}.querySelector("[data-pinned]") && !${itemOf(copy)}.querySelector("[data-slot=tabs-close]")`, "the copy pinned first, with no close button");
+          await menuOn(copy);
           await run(`__mc.click(${menuItem("Unpin")})`);
-          await until(`!document.querySelector("[role=tablist][aria-label=Tabs] [data-pinned]")`, "unpinned");
-          // Reload: the screen again at its place.
-          await menuOn("Composer");
+          await until(`!${itemOf(copy)}.querySelector("[data-pinned]")`, "the copy unpinned");
+          // Reload the copy: its screen mounted again at its place.
+          await run(`window.__mcBeforeReload = ${screenField}`);
+          await menuOn(copy);
           await run(`__mc.click(${menuItem("Reload")})`);
-          await until(`${selected("Composer")} && location.pathname.endsWith("/compose")`, "Composer reloaded at its place");
+          await until(`${selectedValue} === ${JSON.stringify(copy)} && location.pathname.endsWith("/compose") && window.__mcBeforeReload && !window.__mcBeforeReload.isConnected`, "the copy's Composer mounted again at its place");
           // The + button: the New tab page at the end; a pick is a step, Back returns.
-          await run(`__mc.click(__mc.button("New tab"))`);
+          await run(`__mc.click(document.querySelector('[aria-label="New tab"]:not([role=tab])'))`);
           await until(`document.querySelector("[role=tabpanel]:not([hidden]) [data-testid=new-tab]")`, "the New tab page");
+          const fresh = await run<string>(selectedValue);
+          if ((await run<string>(`${items}.at(-1)?.dataset.value ?? ""`)) !== fresh) throw new Error("the New tab page is not at the end of the strip");
           await shot("the New tab page");
           await run(`__mc.click([...document.querySelectorAll("[role=tabpanel]:not([hidden]) [data-testid=new-tab] a[data-place]")].find((a) => a.textContent.trim().startsWith("Ping")))`);
-          await until(`${selected("Ping")} && !document.querySelector("[role=tabpanel]:not([hidden]) [data-testid=new-tab]")`, "Ping picked as a step");
+          await until(`${selectedValue} === ${JSON.stringify(fresh)} && ${titleIn(fresh)}.includes("Ping")`, "Ping picked as a step in the New tab");
           await run(`__mc.click(document.querySelector("[role=tabpanel]:not([hidden]) button[aria-label=Back]"))`);
           await until(`document.querySelector("[role=tabpanel]:not([hidden]) [data-testid=new-tab]")`, "Back to the New tab page");
           await run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "W", code: "KeyW", altKey: true, shiftKey: true, bubbles: true, cancelable: true }))`);
-          await until(`![...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].some((t) => t.textContent.includes("New tab"))`, "the New tab page closed");
+          await until(`!${itemOf(fresh)}`, "the New tab page closed");
         }),
         manual("Alt+Shift+N reaches the app in Chrome, Edge and Firefox on Windows, macOS and Linux (no browser takes the key first; Open question 68 (t)); a headless browser cannot tell"),
       ],

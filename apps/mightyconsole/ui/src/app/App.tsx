@@ -895,7 +895,12 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     dispatch({ type: "closeTab", id });
   };
   /** Reload (Open question 68 (o)): the screen mounted again at its place; a draft or a running terminal asks first. */
-  const reloadTab = (id: string) => guarded(id, () => dispatch({ type: "reloadTab", id }));
+  const reloadTab = (id: string) =>
+    guarded(id, () => {
+      // As closing does: the screen's stream ends before it goes (it stays stopped until Start).
+      tabActions.current.get(id)?.().stop?.();
+      dispatch({ type: "reloadTab", id });
+    });
   /** Reopen closed tab: the last one closed, where it was, at the step it showed. */
   const reopenLast = () => {
     const last = stateRef.current.closedTabs[0];

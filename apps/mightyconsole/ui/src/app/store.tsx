@@ -302,10 +302,14 @@ function reduce(state: State, action: Action): State {
         const entries = t.history.entries.map((e) => (e.profileId === from ? { ...e, profileId: to } : e));
         return { ...t, profileId: t.profileId === from ? to : t.profileId, history: { entries, index: t.history.index } };
       };
+      const taken = new Set(state.tabs.filter((t) => t.profileId !== from).map((t) => t.id));
       const tabs = state.tabs.map((t) => {
         const moved = remap(t);
         if (t.profileId !== from) return moved;
-        const id = tabIdOf(t.tool, to, t.kind, t.params);
+        const base = tabIdOf(t.tool, to, t.kind, t.params);
+        let id = base;
+        for (let n = 2; taken.has(id); n++) id = `${base}#${n}`;
+        taken.add(id);
         ids.set(t.id, id);
         return { ...moved, id };
       });
@@ -374,7 +378,7 @@ function reduce(state: State, action: Action): State {
       const at = state.tabs.findIndex((t) => t.id === action.id);
       const source = state.tabs[at];
       if (!source) return state;
-      const copy: TabRecord = { ...source, id: freeId(state.tabs, source.id), pinned: false };
+      const copy: TabRecord = { ...source, id: freeId([...state.tabs, ...state.closedTabs], source.id), pinned: false };
       return { ...state, tabs: insertRight(state.tabs, at, copy), activeTab: copy.id, missingLink: null };
     }
     case "pinTab": {
@@ -386,7 +390,7 @@ function reduce(state: State, action: Action): State {
     }
     case "newTab": {
       const entry = newTabEntry(action.title);
-      const tab: TabRecord = { id: freeId(state.tabs, "newtab"), tool: "", profileId: "", kind: entry.kind, params: {}, title: entry.title, pinned: false, history: initialHistory(entry) };
+      const tab: TabRecord = { id: freeId([...state.tabs, ...state.closedTabs], "newtab"), tool: "", profileId: "", kind: entry.kind, params: {}, title: entry.title, pinned: false, history: initialHistory(entry) };
       return { ...state, tabs: [...state.tabs, tab], activeTab: tab.id, missingLink: null };
     }
     case "reloadTab": {
