@@ -309,6 +309,8 @@ export default {
           const newFocused = (before: string[]) => `(() => { const v = ${selectedValue}; return v && !${JSON.stringify(before)}.includes(v) ? v : ""; })()`;
           const menuItem = (label: string) => `[...document.querySelectorAll("[role=menu] [role=menuitem]")].find((m) => m.textContent.trim().startsWith(${JSON.stringify(label)}))`;
           const menuOn = async (value: string) => {
+            // The last menu has gone: one still closing would answer the wait below, and a click on its items does nothing.
+            await until(`!document.querySelector("[role=menu]")`, "the last menu closed");
             await run(`${itemOf(value)}.querySelector("[role=tab]").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))`);
             await until(menuItem("Duplicate"), "the tab's menu");
           };
