@@ -273,7 +273,8 @@
       "actions": "Thao tác",
       "app": "Ứng dụng",
       "connections": "Kết nối",
-      "goTo": "Đi tới"
+      "goTo": "Đi tới",
+      "openTabs": "Tab đang mở"
     },
     "noTool": "{{action}} (chưa có công cụ)",
     "placeholder": "Gõ một lệnh, một tài nguyên hoặc một kết nối",

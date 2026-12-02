@@ -453,6 +453,18 @@ describe("the tab menu (TSK-194 batch 3, Open question 68 (o), (y))", () => {
     await waitFor(() => stripTabs().join() === "Second page,First page", "the pinned tab kept");
   });
 
+  test("the palette lists the open tabs in their own group, and Duplicate and Reopen closed tab as actions", async () => {
+    await threeTabs();
+    await key("k", { ctrlKey: true }, document.body);
+    await waitFor(() => byRole("combobox") !== null, "the palette");
+    const groups = Array.from(document.querySelectorAll('[data-slot="command-palette-group"]'));
+    const openTabs = groups.find((g) => g.querySelector('[data-slot="command-palette-group-label"]')?.textContent === "Open tabs");
+    expect(Array.from(openTabs?.querySelectorAll('[role="option"]') ?? []).map((o) => o.textContent)).toEqual(["Tab: First page", "Tab: Third page", "Tab: Second page"]);
+    const options = Array.from(document.querySelectorAll('[role="option"]')).map((o) => o.textContent ?? "");
+    expect(options.some((o) => o.startsWith("Duplicate tab"))).toBe(true);
+    expect(options.some((o) => o.startsWith("Reopen closed tab"))).toBe(true);
+  });
+
   test("Close tabs of this connection, then Reopen closed tab puts the last one back where it was", async () => {
     await threeTabs();
     await menuOn("First page");

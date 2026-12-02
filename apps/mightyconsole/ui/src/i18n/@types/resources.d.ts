@@ -903,7 +903,8 @@ export default interface Resources {
         "actions": "Actions",
         "app": "App",
         "connections": "Connections",
-        "goTo": "Go to"
+        "goTo": "Go to",
+        "openTabs": "Open tabs"
       },
       "noTool": "{{action}} (no tool)",
       "placeholder": "Type a command, a resource or a connection",

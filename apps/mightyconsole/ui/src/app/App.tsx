@@ -1154,7 +1154,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       };
       walk(t.sidebarTree({ profile: p, connId: conn.connId }));
     }
-    for (const tab of state.tabs) goTo.push({ id: `tab:${tab.id}`, label: ts(($) => $.palette.tab, { title: titleOf(tab) }), onSelect: () => dispatch({ type: "activateTab", id: tab.id }) });
+    // Open tabs, to switch to one (Open question 68 (f), (z)): Go to opens a place in the tab one is in.
+    const openTabs: Item[] = state.tabs.map((tab) => ({ id: `tab:${tab.id}`, label: ts(($) => $.palette.tab, { title: titleOf(tab) }), keywords: [profileById(tab.profileId)?.name ?? ""], onSelect: () => dispatch({ type: "activateTab", id: tab.id }) }));
     for (const a of ACTIONS) {
       if (a.id === "palette") continue;
       const toolIndex = a.id.startsWith("tool") ? Number(a.id.slice(4)) - 1 : -1;
@@ -1196,6 +1197,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     }
     return [
       { label: ts(($) => $.palette.group.goTo), items: goTo },
+      { label: ts(($) => $.palette.group.openTabs), items: openTabs },
       { label: ts(($) => $.palette.group.actions), items: actions },
       { label: ts(($) => $.palette.group.connections), items: connections },
       { label: ts(($) => $.palette.group.app), items: app },
