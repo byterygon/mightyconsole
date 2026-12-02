@@ -881,9 +881,13 @@ export default interface Resources {
     "newTab": {
       "closed": "Recently closed",
       "connections": "Connections",
+      "earlier": "Windows closed earlier",
+      "earlierTabs": "{{count}} tab: {{titles}}" | "{{count}} tabs: {{titles}}",
+      "forget": "Forget",
       "noMatch": "No place matches.",
       "none": "Nothing yet.",
       "recent": "Recent places",
+      "restoreHere": "Restore here",
       "search": "Search places",
       "searchPlaceholder": "A resource of a connected profile",
       "title": "New tab"
@@ -1061,6 +1065,7 @@ export default interface Resources {
       "more": "More tabs",
       "newTab": "New tab",
       "noneClosed": "None yet",
+      "openBrowserTab": "Open in new browser tab",
       "pin": "Pin",
       "recentlyClosed": "Recently closed",
       "reload": "Reload",

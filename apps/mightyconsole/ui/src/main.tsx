@@ -23,6 +23,9 @@ import { i18n } from "./i18n/i18n";
 import { applyAccountLanguage } from "./i18n/account";
 import { followOtherTabs, startLanguage } from "./i18n/language";
 import { I18nRoot } from "./i18n/provider";
+import { announceSets, claimWindow, newWindowId } from "./app/window-sets";
+import { enableBrowserTabs } from "./app/open-intent";
+import type { WorkspaceKey } from "./profiles/storage";
 
 /** The sign-in tab of a running app is done: it tells the app's tab, then closes. */
 function tellOpener(): void {
@@ -63,13 +66,34 @@ async function boot(): Promise<void> {
     return;
   }
   const storage = await openStorage();
+  const routerConfig = readRouterConfig();
+  // Each browser window keeps its own tab set (Open question 68 (h) to (k)) where IndexedDB and Web
+  // Locks are there to keep them apart; elsewhere the one shared set, and no new browser tabs.
+  let tabsKey: WorkspaceKey = "tabs";
+  if (storage.kind === "indexeddb" && routerConfig.mode === "browser" && typeof navigator !== "undefined" && navigator.locks) {
+    const claimed = await claimWindow({
+      storage,
+      locks: navigator.locks,
+      session: window.sessionStorage,
+      path: window.location.pathname.slice(routerConfig.basePath.length) || "/",
+      name: { get: () => window.name, clear: () => void (window.name = "") },
+      now: () => Date.now(),
+      newId: newWindowId,
+    }).catch(() => null);
+    if (claimed) {
+      tabsKey = claimed.key;
+      enableBrowserTabs();
+      // A window going leaves its set for the next window at / (and the New tab pages to list).
+      window.addEventListener("pagehide", announceSets);
+    }
+  }
   const persisted = await loadPersisted(
     storage,
     // The first tool of the navigation is the default selection (DOC-21 §3.1).
     orderedTools(TOOLS).map((t) => t.id),
+    tabsKey,
   );
   applyAppearance(persisted.settings);
-  const routerConfig = readRouterConfig();
   const history = createAppHistory(routerConfig);
   const services = createServices(storage, routerConfig);
   window.addEventListener("beforeunload", () => services.close?.());

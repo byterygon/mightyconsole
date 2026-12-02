@@ -7,7 +7,7 @@ import { type Dispatch, type ReactNode, createContext, useContext, useEffect, us
 import type { AppInfo } from "@/gen/api";
 import type { RecordState } from "@/profiles/migrate";
 import type { ProfileRecord } from "@/profiles/record";
-import type { AppStorage } from "@/profiles/storage";
+import type { AppStorage, WorkspaceKey } from "@/profiles/storage";
 import type { DescribedError, LiveState, TabEntry, TabPlace, TabRecord } from "@/tools/types";
 import { type Appearance, DEFAULT_APPEARANCE, isPreset } from "./presets";
 import type { ServerStatus } from "./supervisor";
@@ -90,6 +90,8 @@ export interface Reveal {
 }
 
 export interface Persisted {
+  /** Where this window's tab set is saved: `tabs:<window id>` (68 (h)), or `tabs` without window sets. */
+  tabsKey?: WorkspaceKey;
   /** In strip order. */
   tabs: TabRecord[];
   activeTab: string | null;
@@ -197,6 +199,8 @@ export type Action =
   | { type: "reloadTab"; id: string }
   /** A New tab page at the end of the strip, focused (68 (n), (q)); `title` in the UI's language. */
   | { type: "newTab"; title: string }
+  /** Another window's saved tabs, restored at the end of this strip (68 (i), Restore here); the first is focused. */
+  | { type: "adoptTabs"; tabs: TabRecord[] }
   | { type: "closeTab"; id: string }
   | { type: "activateTab"; id: string }
   /** A tab moved to `index` in the strip. */
@@ -393,6 +397,17 @@ function reduce(state: State, action: Action): State {
       const tab: TabRecord = { id: freeId([...state.tabs, ...state.closedTabs], "newtab"), tool: "", profileId: "", kind: entry.kind, params: {}, title: entry.title, pinned: false, history: initialHistory(entry) };
       return { ...state, tabs: [...state.tabs, tab], activeTab: tab.id, missingLink: null };
     }
+    case "adoptTabs": {
+      const tabs = [...state.tabs];
+      let first: string | null = null;
+      for (const raw of action.tabs) {
+        // Unpinned: pinned tabs lead the strip, and these come at its end.
+        const tab: TabRecord = { ...fillEntries(raw), id: freeId([...tabs, ...state.closedTabs], raw.id), pinned: false };
+        tabs.push(tab);
+        first ??= tab.id;
+      }
+      return first === null ? state : { ...state, tabs, activeTab: first, missingLink: null };
+    }
     case "reloadTab": {
       if (!state.tabs.some((t) => t.id === action.id)) return state;
       const { [action.id]: _, ...live } = state.live;
@@ -520,24 +535,28 @@ export function inGroupOrder(tabs: readonly TabRecord[], groups: readonly string
   return order.flatMap((g) => tabs.filter((t) => t.tool === g));
 }
 
+/** The tabs of a saved set that this version can show (a tool it has, the fields a tab needs), migrated. */
+export function tabsOfSet(raw: unknown, tools: readonly string[]): TabRecord[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((t): t is TabRecord => {
+      const r = t as Partial<TabRecord>;
+      return typeof r?.id === "string" && typeof r.tool === "string" && (tools.includes(r.tool) || (r.tool === "" && r.kind === NEW_TAB_KIND)) && typeof r.profileId === "string" && typeof r.kind === "string" && typeof r.title === "string" && typeof r.params === "object" && r.params !== null;
+    })
+    .map((t) => migrateTab({ ...t, pinned: t.pinned === true }));
+}
+
 /** Reads the persisted tabs, layout and settings; anything missing or malformed takes its default. */
-export async function loadPersisted(storage: AppStorage, tools: readonly string[]): Promise<Persisted> {
+export async function loadPersisted(storage: AppStorage, tools: readonly string[], tabsKey: WorkspaceKey = "tabs"): Promise<Persisted> {
   const [tabsDoc, layoutDoc, treeDoc, settingsDoc] = await Promise.all([
-    storage.getWorkspace<{ version?: unknown; tabs?: unknown; activeTab?: unknown; groups?: unknown }>("tabs").catch(() => undefined),
+    storage.getWorkspace<{ version?: unknown; tabs?: unknown; activeTab?: unknown; groups?: unknown; tool?: unknown }>(tabsKey).catch(() => undefined),
     storage.getWorkspace<Partial<Layout>>("layout").catch(() => undefined),
     storage.getWorkspace<{ version?: unknown; profiles?: unknown }>("tree").catch(() => undefined),
     storage.getSettings<{ version?: unknown; settings?: Partial<Settings> }>().catch(() => undefined),
   ]);
-  const tabs = Array.isArray(tabsDoc?.tabs)
-    ? (tabsDoc.tabs as unknown[]).filter((t): t is TabRecord => {
-        const r = t as Partial<TabRecord>;
-        // A New tab page names no tool (68 (n)).
-        return typeof r?.id === "string" && typeof r.tool === "string" && (tools.includes(r.tool) || (r.tool === "" && r.kind === NEW_TAB_KIND)) && typeof r.profileId === "string" && typeof r.kind === "string" && typeof r.title === "string" && typeof r.params === "object" && r.params !== null;
-      })
-        // Version 1 tabs (TSK-79) have no history: each gets its one step (DOC-21 §3.7).
-        // Version 3's preview mark goes; every step names its tool and profile (TSK-194).
-        .map((t) => migrateTab({ ...t, pinned: t.pinned === true }))
-    : [];
+  // A New tab page names no tool (68 (n)). Version 1 tabs (TSK-79) get their one step (DOC-21
+  // §3.7); version 3's preview mark goes; every step names its tool and profile (TSK-194).
+  const tabs = tabsOfSet(tabsDoc?.tabs, tools);
   // Version 3 kept groups; its strip read the groups in their order, each tool's tabs in theirs.
   // Version 4 is that strip flattened (Open question 68 (r)): no tab is lost.
   const flat = tabsDoc?.version === 3 ? inGroupOrder(tabs, strings(tabsDoc.groups)) : tabs;
@@ -545,14 +564,17 @@ export async function loadPersisted(storage: AppStorage, tools: readonly string[
   const activeTab = requested ?? flat[0]?.id ?? null;
   const s = settingsDoc?.settings ?? {};
   const sizes = layoutDoc?.shellSizes;
+  // The window's selected tool (68 (w)), else the shared layout's.
+  const tool = typeof tabsDoc?.tool === "string" && tools.includes(tabsDoc.tool) ? tabsDoc.tool : undefined;
   return {
+    tabsKey,
     tabs: flat,
     activeTab,
     treeExpanded: Object.fromEntries(Object.entries(typeof treeDoc?.profiles === "object" && treeDoc.profiles !== null ? (treeDoc.profiles as Record<string, unknown>) : {}).map(([id, list]) => [id, strings(list)])),
     layout: {
       sidebarOpen: layoutDoc?.sidebarOpen !== false,
       shellSizes: Array.isArray(sizes) && sizes.length === 2 && sizes.every((n) => typeof n === "number") ? sizes : [24.45, 75.55],
-      tool: typeof layoutDoc?.tool === "string" && tools.includes(layoutDoc.tool) ? layoutDoc.tool : (tools[0] ?? ""),
+      tool: tool ?? (typeof layoutDoc?.tool === "string" && tools.includes(layoutDoc.tool) ? layoutDoc.tool : (tools[0] ?? "")),
       navCollapsed: typeof layoutDoc?.navCollapsed === "boolean" ? layoutDoc.navCollapsed : null,
       pinnedTools: strings(layoutDoc?.pinnedTools).filter((id) => tools.includes(id)),
       closedCategories: strings(layoutDoc?.closedCategories),
@@ -604,12 +626,23 @@ export function StoreProvider({ persisted, storage, children, saveDelayMs = 200 
       return;
     }
     const timer = setTimeout(() => {
-      void storage.putWorkspace("tabs", { version: TABS_VERSION, tabs: state.tabs, activeTab: state.activeTab }).catch(() => {});
+      // This window's set only (68 (j)): another window's is never written here.
+      void storage.putWorkspace(persisted.tabsKey ?? "tabs", { version: TABS_VERSION, tabs: state.tabs, activeTab: state.activeTab, savedAt: Date.now(), tool: state.layout.tool }).catch(() => {});
       void storage.putWorkspace("layout", state.layout).catch(() => {});
-      void storage.putWorkspace("tree", { version: 1, profiles: state.treeExpanded }).catch(() => {});
+      // The tree is shared by the windows, merged per profile (68 (w)); a deleted profile's goes.
+      const known = state.profiles ? new Set(state.profiles.map((p) => p.id)) : null;
+      void storage
+        .getWorkspace<{ profiles?: Record<string, string[]> }>("tree")
+        .catch(() => undefined)
+        .then((stored) => {
+          const merged = Object.fromEntries(Object.entries({ ...(stored?.profiles ?? {}), ...state.treeExpanded }).filter(([id]) => !known || known.has(id)));
+          return storage.putWorkspace("tree", { version: 1, profiles: merged });
+        })
+        .catch(() => {});
       void storage.putSettings({ version: SETTINGS_VERSION, settings: state.settings }).catch(() => {});
     }, saveDelayMs);
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key and the profiles are read when it saves
   }, [state.tabs, state.activeTab, state.treeExpanded, state.layout, state.settings, storage, saveDelayMs]);
   return <StoreContext.Provider value={{ state, dispatch }}>{children}</StoreContext.Provider>;
 }

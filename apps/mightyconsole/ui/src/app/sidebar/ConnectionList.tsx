@@ -34,7 +34,7 @@ import { LoadingRows } from "../states";
 import type { ConnState, Reveal, TreeExpanded } from "../store";
 import { ResourceActionDialog } from "./ResourceActionDialog";
 import { useTranslation } from "react-i18next";
-import { BROWSER_TABS, type OpenIntent, openIntent } from "../open-intent";
+import { browserTabsOn, type OpenIntent, openIntent } from "../open-intent";
 import { OpenInNewTabButton, PlaceMenuItems } from "../place-link";
 import { isMac } from "../shortcuts";
 import { connStatusText } from "../conn-status";
@@ -654,7 +654,7 @@ export function ConnectionList(props: ConnectionListProps) {
                   href: () => "",
                   open: (_place, intent) => props.onOpenResource(profile.id, placeNode, intent),
                   copy: () => props.onCopyLink?.(profile.id, placeNode),
-                  browser: BROWSER_TABS,
+                  browser: browserTabsOn(),
                 }}
                 place={{ kind: placeNode.open!.kind, params: placeNode.open!.params, title: placeNode.open!.title }}
               />

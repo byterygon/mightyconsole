@@ -5,7 +5,8 @@
 // tabs document version 4 reads versions 1 to 3 without losing a tab.
 import { createMemoryHistory } from "@tanstack/react-router";
 import { useState } from "react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { NewTabPage } from "@/app/new-tab";
 import { App } from "@/app/App";
 import { ServicesContext } from "@/app/client";
 import { useKeepTab } from "@/app/leave-guard";
@@ -17,7 +18,7 @@ import { MemoryStorage } from "@/profiles/storage";
 import { echoTool } from "@/tools/echo";
 import type { TabProps, TabRecord, ToolModule } from "@/tools/types";
 import { createFakeServices } from "./support/fake-services";
-import { act, axeViolations, byRole, cleanup, click, key, render, settle, tabName, type, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, key, render, settle, tabName, type, waitFor } from "./support/render";
 
 afterEach(() => cleanup());
 
@@ -546,5 +547,23 @@ describe("the + button and the New tab page (TSK-194 batch 3, Open question 68 (
     await act(async () => void byRole("tab", /New tab/)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
     await settle(2);
     for (const name of ["Duplicate", "Copy link", "Close tabs of this connection"]) expect(byRole("menuitem", name)!.hasAttribute("data-disabled")).toBe(true);
+  });
+});
+
+describe("the New tab page's windows closed earlier (TSK-194 batch 4, Open question 68 (i), (u))", () => {
+  test("each set with its tabs, Restore here and Forget; the section is absent without tab sets per window", async () => {
+    const restore = vi.fn();
+    const forget = vi.fn();
+    const props = { places: [], recent: [], connections: [], onShowProfile: () => {}, closed: [], onReopen: () => {} };
+    const { unmount } = render(<NewTabPage {...props} earlier={[{ id: "w1", count: 2, titles: "Ping, Composer" }]} onRestoreSet={restore} onForgetSet={forget} />);
+    expect(byText("Windows closed earlier")).not.toBeNull();
+    expect(byText("2 tabs: Ping, Composer")).not.toBeNull();
+    await click(byRole("button", "Restore here"));
+    await click(byRole("button", "Forget"));
+    expect(restore).toHaveBeenCalledWith("w1");
+    expect(forget).toHaveBeenCalledWith("w1");
+    unmount();
+    render(<NewTabPage {...props} />);
+    expect(byText("Windows closed earlier")).toBeNull();
   });
 });

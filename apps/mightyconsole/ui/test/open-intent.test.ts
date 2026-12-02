@@ -1,6 +1,6 @@
 // Where a place opens (DOC-21 §3.2.1, Open question 68 (e), (l)): one rule for every place.
 import { describe, expect, test } from "vitest";
-import { BROWSER_TABS, openIntent, wantsNewTab } from "@/app/open-intent";
+import { browserTabsOn, enableBrowserTabs, openIntent, wantsNewTab } from "@/app/open-intent";
 
 describe("openIntent", () => {
   test("a plain click is a step here; Ctrl or Cmd and the middle button a tab behind; with Shift in front; Shift alone a browser tab", () => {
@@ -16,7 +16,10 @@ describe("openIntent", () => {
     expect(wantsNewTab({})).toBe(false);
   });
 
-  test("new browser tabs wait for the tab sets per window (batch 4)", () => {
-    expect(BROWSER_TABS).toBe(false);
+  test("new browser tabs are off until the window holds its own tab set (batch 4)", () => {
+    expect(browserTabsOn()).toBe(false);
+    enableBrowserTabs();
+    expect(browserTabsOn()).toBe(true);
+    enableBrowserTabs(false);
   });
 });

@@ -12,7 +12,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { IconButton } from "@/components/ui/icon-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ArrowClockwise, ArrowCounterclockwise, Dismiss, Link, Pin, PinOff, TabAdd, TabDesktop, TabDesktopCopy } from "@/lib/icons";
+import { ArrowClockwise, ArrowCounterclockwise, Dismiss, Link, Pin, PinOff, TabAdd, TabDesktop, TabDesktopCopy, WindowNew } from "@/lib/icons";
 import { toolById, toolIcon } from "@/tools/registry";
 import type { LiveState, TabRecord, ToolModule } from "@/tools/types";
 import { bindingOf } from "./shortcuts";
@@ -40,6 +40,8 @@ export interface TabStripProps {
   /** A tab moved to `index` in the strip. */
   onMoveTab: (id: string, index: number) => void;
   onCopyLink: (id: string) => void;
+  /** Opens the tab's place in a new browser tab or window; none while windows share one tab set. */
+  onOpenBrowserTab?: ((id: string) => void) | undefined;
   onDuplicate: (id: string) => void;
   onPin: (id: string, pinned: boolean) => void;
   onReload: (id: string) => void;
@@ -194,6 +196,12 @@ export function TabStrip(props: TabStripProps) {
               <Icon icon={Link} />
               {ts(($) => $.strip.copyLink)}
             </ContextMenuItem>
+            {props.onOpenBrowserTab ? (
+              <ContextMenuItem disabled={placeless} onClick={() => props.onOpenBrowserTab?.(menuTab.id)}>
+                <Icon icon={WindowNew} />
+                {ts(($) => $.strip.openBrowserTab)}
+              </ContextMenuItem>
+            ) : null}
             <ContextMenuSeparator />
             <ContextMenuItem onClick={() => props.onClose(menuTab.id)}>
               <Icon icon={Dismiss} />

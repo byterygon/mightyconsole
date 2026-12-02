@@ -146,7 +146,7 @@ function monacoBundle(dist: string) {
   };
 }
 
-/** Waits until the workspace's saved tabs (IndexedDB "mightyconsole", store "workspace", key "tabs") include `title`. */
+/** Waits until this window's saved tabs (IndexedDB "mightyconsole", store "workspace", key "tabs:<window id>", TSK-194 batch 4) include `title`. */
 async function savedTab(page: Page, title: string, timeoutMs: number): Promise<boolean> {
   const read = `new Promise((resolve) => {
     const open = indexedDB.open("mightyconsole");
@@ -154,7 +154,7 @@ async function savedTab(page: Page, title: string, timeoutMs: number): Promise<b
     open.onsuccess = () => {
       const db = open.result;
       try {
-        const get = db.transaction("workspace").objectStore("workspace").get("tabs");
+        const get = db.transaction("workspace").objectStore("workspace").get(("tabs:" + sessionStorage.getItem("mightyconsole.window")));
         get.onsuccess = () => { db.close(); resolve(JSON.stringify(get.result ?? null).includes(${JSON.stringify(title)})); };
         get.onerror = () => { db.close(); resolve(false); };
       } catch { db.close(); resolve(false); }
@@ -502,7 +502,7 @@ async function main(): Promise<number> {
       await savedTab(page, title, 15_000);
     }
     const stripItems = `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [data-slot=tabs-item]")]`;
-    const savedDoc = () => page.evaluate<{ version?: number; tabs?: unknown[]; groups?: unknown } | null>(`new Promise((resolve) => { const o = indexedDB.open("mightyconsole"); o.onsuccess = () => { const g = o.result.transaction("workspace").objectStore("workspace").get("tabs"); g.onsuccess = () => { resolve(g.result ?? null); o.result.close(); }; }; })`);
+    const savedDoc = () => page.evaluate<{ version?: number; tabs?: unknown[]; groups?: unknown } | null>(`new Promise((resolve) => { const o = indexedDB.open("mightyconsole"); o.onsuccess = () => { const g = o.result.transaction("workspace").objectStore("workspace").get(("tabs:" + sessionStorage.getItem("mightyconsole.window"))); g.onsuccess = () => { resolve(g.result ?? null); o.result.close(); }; }; })`);
     const doc = await savedDoc();
     check((doc?.tabs?.length ?? 0) >= 10, `browser tabs: ${String(doc?.tabs?.length ?? 0)} tabs saved, the walk needs ten`);
     check(doc?.version === 4 && doc.groups === undefined, `browser tabs: the tabs document is version 4 without groups (${JSON.stringify({ version: doc?.version, groups: doc?.groups })})`);
@@ -537,6 +537,41 @@ async function main(): Promise<number> {
     // The Messages tab focused, saved, as the cold loads below expect.
     await savedTab(page, "Messages", 15_000);
     await sleep(600);
+
+    // 3d+. Tab sets per browser window (TSK-194 batch 4, Open question 68 (h) to (k), (u), (v)), in
+    // more pages of this browser: a window opened at a place's URL starts with that one tab; a
+    // window at / while every set is held starts empty; the browser's Duplicate tab (its
+    // sessionStorage copied) gets a fresh id with a copy of the tabs; once a window closes, the next
+    // window at / restores its set.
+    const windowId = (p: Page) => p.evaluate<string | null>(`sessionStorage.getItem("mightyconsole.window")`);
+    const id1 = await windowId(page);
+    check(Boolean(id1), "window sets: this window has no id");
+    const tabs1 = await run(page, `${stripItems}.length`);
+    const linked = await openPage(cdp);
+    await linked.navigate(`${origin}/echo/smoke/ping`);
+    await until(linked, `${selected("Ping")} && ${stripItems}.length === 1`, "a window opened at a place's URL with that one tab");
+    const id2 = await windowId(linked);
+    check(Boolean(id2) && id2 !== id1, `window sets: the linked window shares an id (${String(id2)})`);
+    const blank = await openPage(cdp);
+    await blank.navigate(`${origin}/`);
+    await until(blank, `document.querySelector("[role=tablist][aria-label=Tabs]") && ${stripItems}.length === 0`, "a window at / with every set held starts empty");
+    const copy = await openPage(cdp);
+    await copy.send("Page.addScriptToEvaluateOnNewDocument", { source: `try { sessionStorage.setItem("mightyconsole.window", ${JSON.stringify(id1)}); } catch {}` });
+    await copy.navigate(`${origin}/`);
+    await until(copy, `${stripItems}.length === ${String(tabs1)}`, "the browser's Duplicate tab with a copy of the tabs");
+    const idCopy = await windowId(copy);
+    check(Boolean(idCopy) && idCopy !== id1, `window sets: a duplicate kept its original's id (${String(idCopy)})`);
+    // The linked window goes: its set (Ping) is the one the next window at / restores.
+    await savedTab(linked, "Ping", 15_000);
+    await linked.send("Page.close");
+    await sleep(800);
+    const restored = await openPage(cdp);
+    await restored.navigate(`${origin}/`);
+    await until(restored, `${stripItems}.length === 1 && ${selected("Ping")}`, "a window at / restoring the closed window's set");
+    check((await windowId(restored)) === id2, "window sets: the restored window did not take the closed window's id");
+    for (const p of [blank, copy, restored]) await p.send("Page.close").catch(() => undefined);
+    // This window still has its own set.
+    check((await run(page, `${stripItems}.length`)) === tabs1, "window sets: the first window's strip changed");
 
 
     // 3e. The network map (DOC-23 §10, TSK-145) against the real server: two proxies and a target

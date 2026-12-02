@@ -440,7 +440,8 @@ async function openBrowser(run: Run): Promise<BrowserSession | { skipped: string
       chrome.kill();
       child.kill();
       await cdpModule.sleep(200);
-      rmSync(data, { recursive: true, force: true });
+      // The browser may still be writing its profile as it exits (ENOTEMPTY on the lab, 2026-12-02).
+      rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
   };
 }

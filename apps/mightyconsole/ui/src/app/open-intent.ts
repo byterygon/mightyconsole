@@ -27,10 +27,17 @@ export function openIntent(event: IntentEvent | null | undefined): OpenIntent {
 /** Whether an intent asks for another tab: anything but a step here. */
 export const wantsNewTab = (event: IntentEvent | null | undefined): boolean => openIntent(event) !== "here";
 
+let browserTabs = false;
+
 /**
- * Whether the app offers a new browser tab or window (Open in new browser tab, Shift + click).
- * Off until each browser window keeps its own tabs (TSK-194 batch 4, Open question 68 (h) to (k)):
- * a second window on the one shared tab set would restore every tab and overwrite the first's.
- * Meanwhile the browser intent opens an app tab in front.
+ * Whether the app offers a new browser tab or window (Open in new browser tab, Shift + click): only
+ * while each browser window keeps its own tab set (Open question 68 (h) to (k)), which needs
+ * IndexedDB and Web Locks; a second window on one shared set would overwrite the first's. Without
+ * them the browser intent opens an app tab in front.
  */
-export const BROWSER_TABS = false;
+export const browserTabsOn = (): boolean => browserTabs;
+
+/** Turned on at start once this window holds its own tab set. */
+export function enableBrowserTabs(on = true): void {
+  browserTabs = on;
+}

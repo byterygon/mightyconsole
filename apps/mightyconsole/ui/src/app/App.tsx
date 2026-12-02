@@ -65,14 +65,15 @@ import { ConnectionList, parseNode, profileNodeId } from "./sidebar/ConnectionLi
 import { KeepTabContext, LeaveGuardContext, type LeaveGuardSetter } from "./leave-guard";
 import { MissingProfilePage } from "./missing-profile";
 import { type NavCrumb, NavRow, type NavRowProps, type SiblingMenu } from "./nav-row";
-import { BROWSER_TABS, type OpenIntent, openIntent } from "./open-intent";
+import { browserTabsOn, type OpenIntent, openIntent } from "./open-intent";
+import { FRESH_WINDOW_NAME, type Locks, forgetSet, onSetsChanged, takeSet, unheldSets } from "./window-sets";
 import { PlaceLinkContext, type PlaceLinks, PlaceMenu } from "./place-link";
 import { type EntryState, type RouteCrumb, type RouterConfig, createAppRouter, crumbsOf, placeHref, segment, targetOf, targetOfHref, withParams } from "./router";
 import { DisconnectedState, ErrorState, useLiveText } from "./states";
 import { connStatusText } from "./conn-status";
 import { useTranslation } from "react-i18next";
 import { PRODUCT } from "./auth-shell";
-import { type ConnState, type MissingLink, type State, tabIdOf, useStore } from "./store";
+import { type ConnState, type MissingLink, type State, tabIdOf, tabsOfSet, useStore } from "./store";
 import { Supervisor } from "./supervisor";
 import { canGo, initialHistory, isNewTab } from "./tab-history";
 import { NewTabPage, type NewTabPlace } from "./new-tab";
@@ -598,14 +599,14 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   /**
    * Opens a place of a tab's tool and profile where `intent` says (DOC-21 §3.2.1, Open question 68):
    * a step in the tab, a new tab behind or in front, or a new browser tab (an app tab in front
-   * until each window keeps its own tabs, BROWSER_TABS).
+   * when each window keeps its own tab set, browserTabsOn).
    */
   const openPlace = (tabId: string, profileId: string, place: TabPlace, intent: OpenIntent) => {
     if (intent === "here") return navigateTab(tabId, place);
-    if (intent === "browser" && BROWSER_TABS) {
+    if (intent === "browser" && browserTabsOn()) {
       const profile = profileById(profileId);
       const placeTool = profile ? toolById(tools, profile.tool) : undefined;
-      if (profile && placeTool) window.open(absoluteLink(placeHref(placeTool, profile, place)), "_blank", "noopener");
+      if (profile && placeTool) window.open(absoluteLink(placeHref(placeTool, profile, place)), FRESH_WINDOW_NAME, "noopener");
       return;
     }
     openTabOf(profileId, place, intent === "background" ? "background" : "front");
@@ -957,10 +958,40 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         if (profileId) openPlace(t.id, profileId, place, intent);
       },
       copy: (place) => void copyLink(hrefOf(place)),
-      browser: BROWSER_TABS && routerConfig.mode !== "memory",
+      browser: browserTabsOn() && routerConfig.mode !== "memory",
     };
   };
   /** The New tab page's lists: places of connected profiles, the tabs' newest places, connections, closed tabs. */
+  // The tab sets no open window holds (68 (i), (u)): listed on the New tab page while one is open,
+  // again whenever another window says the sets changed.
+  const [earlier, setEarlier] = useState<{ id: string; count: number; titles: string }[] | undefined>(undefined);
+  const hasNewTab = state.tabs.some((t) => isNewTab(t));
+  const locks = (): Locks | undefined => (browserTabsOn() && typeof navigator !== "undefined" ? navigator.locks : undefined);
+  const loadEarlier = useCallback(() => {
+    const l = locks();
+    if (!l) return;
+    void unheldSets({ storage, locks: l, now: Date.now }).then(
+      (sets) => setEarlier(sets.map(({ id, set }) => ({ id, count: set.tabs.length, titles: tabsOfSet(set.tabs, tools.map((t) => t.id)).map((t) => t.title).slice(0, 4).join(", ") }))),
+      () => undefined,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storage, tools]);
+  useEffect(() => {
+    if (!hasNewTab) return;
+    loadEarlier();
+    return onSetsChanged(loadEarlier);
+  }, [hasNewTab, loadEarlier]);
+  const restoreSet = async (id: string) => {
+    const l = locks();
+    const set = l ? await takeSet({ storage, locks: l }, id) : null;
+    if (set) dispatch({ type: "adoptTabs", tabs: tabsOfSet(set.tabs, tools.map((t) => t.id)) });
+    loadEarlier();
+  };
+  const forgetEarlier = async (id: string) => {
+    const l = locks();
+    if (l) await forgetSet({ storage, locks: l }, id);
+    loadEarlier();
+  };
   const newTabPage = () => {
     const placeOfNode = (p: ProfileRecord, t: ToolModule, n: ResourceNode): NewTabPlace => ({
       key: `${p.id}/${n.id}`,
@@ -1012,6 +1043,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         const c = stateRef.current.closedTabs.find((x) => x.id === id);
         if (c) dispatch({ type: "reopenTab", id, step: c.history.index });
       },
+      earlier: browserTabsOn() ? (earlier ?? []) : undefined,
+      onRestoreSet: (id: string) => void restoreSet(id),
+      onForgetSet: (id: string) => void forgetEarlier(id),
     };
   };
   /** A tab's links to places (DOC-21 §3.2.1, Open question 68 (l)): the tab's tool and profile's URLs. */
@@ -1025,7 +1059,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       href: (place) => absoluteLink(hrefOf(place)),
       open: (place, intent) => openPlace(t.id, t.profileId, place, intent),
       copy: (place) => void copyLink(hrefOf(place)),
-      browser: BROWSER_TABS && routerConfig.mode !== "memory",
+      browser: browserTabsOn() && routerConfig.mode !== "memory",
     };
   };
   const liveSetters = useRef(new Map<string, (live: LiveState | null) => void>());
@@ -1541,6 +1575,14 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
               const c = stateRef.current.closedTabs.find((x) => x.id === id);
               if (c) dispatch({ type: "reopenTab", id, step: c.history.index });
             }}
+            {...(browserTabsOn() && routerConfig.mode !== "memory"
+              ? {
+                  onOpenBrowserTab: (id: string) => {
+                    const t = state.tabs.find((x) => x.id === id);
+                    if (t) openPlace(t.id, t.profileId, t, "browser");
+                  },
+                }
+              : {})}
             onCopyLink={(id) => {
               const t = state.tabs.find((x) => x.id === id);
               const tabTool = t ? toolById(tools, t.tool) : undefined;
