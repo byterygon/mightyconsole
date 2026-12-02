@@ -28,8 +28,8 @@ describe("acceptance checklists", () => {
   test("one per build task of section 18, valid", () => {
     expect(validate(lists)).toEqual([]);
     expect(lists.map((l) => [l.id, l.task, l.items.length])).toEqual([
-      // TSK-171 added i18n; TSK-194 open-in-new-tab and tab-menu.
-      ["foundation", "TSK-79", 15],
+      // TSK-171 added i18n; TSK-194 open-in-new-tab, tab-menu and window-sets.
+      ["foundation", "TSK-79", 16],
       // TSK-143 added filter-worker.
       ["messaging", "TSK-80", 11],
       // TSK-139 added stored-profile to nats, temporal, docker and langgraph.

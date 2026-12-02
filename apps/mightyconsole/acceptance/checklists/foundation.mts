@@ -368,6 +368,18 @@ export default {
       ],
     },
     {
+      id: "window-sets",
+      text: "TSK-194 batch 4 (DOC-21 §3.2.1, Open question 68 (h) to (k), (u) to (w)): each browser window keeps its own tab set; a reload keeps it; the browser's Duplicate tab gets a fresh id with a copy; a window opened at a place's URL starts with that one tab; a new window at / restores the newest set no window holds (never one another window took); sets unused 30 days go; the tree stays shared, merged per profile; Shift+click, Open in new browser tab and the tab menu open a new window; the New tab page lists the windows closed earlier with Restore here and Forget.",
+      checks: [
+        vitest("test/window-sets.test.ts"),
+        vitest("test/window-tree.test.tsx"),
+        vitest("test/browser-tabs.test.tsx", "windows closed earlier"),
+        vitest("test/open-intent.test.ts"),
+        // The window sets in more pages of one browser: browser-check step 3d+, run by csp-offline above and CI's Mightyconsole in Chrome.
+        manual("two real windows in Chrome, Edge and Firefox: a reload, the browser's own Duplicate tab, Shift+click on a link and Open in new browser tab (one tab), a closed window restored at / and from the New tab page"),
+      ],
+    },
+    {
       id: "server-lost",
       text: "Losing the server shows the overlay, and after it returns the UI reconnects and calls connect again for connected profiles.",
       checks: [vitest("test/shell.test.tsx", "losing the server shows the overlay"), vitest("test/units.test.ts", "supervisor")],
