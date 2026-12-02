@@ -4148,6 +4148,37 @@
       ],
       "type": "object"
     },
+    "Folder": {
+      "description": "One of a person's own sidebar folders (DOC-27 OQ 1, OQ 14): a name and the profiles filed in\nit, in one tool's pane and one section of it. It sorts that person's sidebar and grants nothing.",
+      "properties": {
+        "name": {
+          "description": "1 to 64 characters, unique in its tool's section (ignoring case).",
+          "type": "string"
+        },
+        "profiles": {
+          "description": "The profiles filed in it, by id, in order; a profile is in one folder at most.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "section": {
+          "description": "The pane's section: `personal`, `shared` or `workspace:<id>`. An empty folder needs it.",
+          "type": "string"
+        },
+        "tool": {
+          "description": "The tool whose pane shows it (`nats`, `docker`, ...).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "tool",
+        "section",
+        "profiles"
+      ],
+      "type": "object"
+    },
     "FollowHistoryInput": {
       "properties": {
         "connId": {
@@ -6318,6 +6349,16 @@
           "description": "An OIDC user's e-mail; shown only.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "folders": {
+          "description": "The person's own sidebar folders (DOC-27 OQ 14, `app.preferences.set`); left out when\nthey have none.",
+          "items": {
+            "$ref": "#/$defs/Folder"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },
@@ -10672,11 +10713,22 @@
       "type": "object"
     },
     "PreferencesSetInput": {
-      "description": "Input of `app.preferences.set`.",
+      "description": "Input of `app.preferences.set`: each field changes only when it is sent.",
       "properties": {
+        "folders": {
+          "default": null,
+          "description": "Replaces every folder of the caller's (`[]` removes them); left out or `null`, they stay.",
+          "items": {
+            "$ref": "#/$defs/Folder"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "locale": {
           "default": null,
-          "description": "`en` or `vi`; `null` (or left out) clears it, so the UI follows the browser.",
+          "description": "`en` or `vi`; `null` clears it, so the UI follows the browser; left out, it stays.",
           "type": [
             "string",
             "null"
@@ -23731,5 +23783,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:24ed45b9d12c64e57affa327dbb8461530af1f3a6637e1a0f458d9c7498e7c10"
+  "schema_hash": "sha256:cfadef13a8ab9f0385836e856f7a9faf18154ab686589d35212b3a5cdc75e654"
 }

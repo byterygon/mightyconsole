@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:24ed45b9d12c64e57affa327dbb8461530af1f3a6637e1a0f458d9c7498e7c10";
+export const SCHEMA_HASH = "sha256:cfadef13a8ab9f0385836e856f7a9faf18154ab686589d35212b3a5cdc75e654";
 
 // ---- Types
 
@@ -1219,6 +1219,28 @@ part: string, message: string,
  */
 line?: number, column?: number, };
 
+/**
+ * One of a person's own sidebar folders (DOC-27 OQ 1, OQ 14): a name and the profiles filed in
+ * it, in one tool's pane and one section of it. It sorts that person's sidebar and grants nothing.
+ */
+export type Folder = { 
+/**
+ * 1 to 64 characters, unique in its tool's section (ignoring case).
+ */
+name: string, 
+/**
+ * The tool whose pane shows it (`nats`, `docker`, ...).
+ */
+tool: string, 
+/**
+ * The pane's section: `personal`, `shared` or `workspace:<id>`. An empty folder needs it.
+ */
+section: string, 
+/**
+ * The profiles filed in it, by id, in order; a profile is in one folder at most.
+ */
+profiles: Array<string>, };
+
 export type FollowHistoryInput = { connId: string, namespace?: string | null, workflowId: string, runId: string, 
 /**
  * The last event the screen has; only later events are sent.
@@ -1951,7 +1973,12 @@ groups: Array<MyGroup>,
  * an assignment names them (or a group of theirs) in, by name. Not empty is enough to open
  * the app without a tenant role (DOC-27 OQ 16).
  */
-workspaces: Array<MyWorkspace>, };
+workspaces: Array<MyWorkspace>, 
+/**
+ * The person's own sidebar folders (DOC-27 OQ 14, `app.preferences.set`); left out when
+ * they have none.
+ */
+folders?: Array<Folder>, };
 
 /**
  * One §5.1 row as JSON.
@@ -2987,13 +3014,17 @@ published: Array<string>, };
 export type PositionRange = { from?: string | null, to?: string | null, };
 
 /**
- * Input of `app.preferences.set`.
+ * Input of `app.preferences.set`: each field changes only when it is sent.
  */
 export type PreferencesSetInput = { 
 /**
- * `en` or `vi`; `null` (or left out) clears it, so the UI follows the browser.
+ * `en` or `vi`; `null` clears it, so the UI follows the browser; left out, it stays.
  */
-locale?: string | null, };
+locale?: string | null, 
+/**
+ * Replaces every folder of the caller's (`[]` removes them); left out or `null`, they stay.
+ */
+folders?: Array<Folder> | null, };
 
 export type ProfileCreateInput = { tool: string, name: string, color?: string | null, owner: OwnerWire, fields: unknown, extras?: unknown, 
 /**
