@@ -398,12 +398,8 @@
     "hiddenByFilter_one": "+{{count}} bị ẩn do bộ lọc",
     "hiddenByFilter_other": "+{{count}} bị ẩn do bộ lọc",
     "inflowOf": "Lượng vào của {{stream}}, một giờ qua",
-    "inStreams_one": "trong {{count}} stream",
-    "inStreams_other": "trong {{count}} stream",
     "interval": "Chu kỳ làm mới",
     "intervalHint": "Không dưới 5 giây. Tab bị ẩn thì ngừng hỏi.",
-    "kpiBackingHidden_one": "{{count}} ẩn: KV và Object Store",
-    "kpiBackingHidden_other": "{{count}} ẩn: KV và Object Store",
     "kpis": "Tổng số",
     "leftOut": "bỏ ngoài vì quá giới hạn: {{streams}} stream, {{consumers}} consumer",
     "level": {

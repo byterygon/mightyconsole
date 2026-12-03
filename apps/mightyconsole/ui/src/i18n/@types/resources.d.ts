@@ -955,11 +955,9 @@ export default interface Resources {
       "fromStream": "Thresholds: changed for {{stream}}",
       "gridLabel": "Streams and consumers",
       "hiddenByFilter": "+{{count}} hidden by the filter" | "+{{count}} hidden by the filter",
-      "inStreams": "in {{count}} stream" | "in {{count}} streams",
       "inflowOf": "Inflow of {{stream}}, last hour",
       "interval": "Refresh interval",
       "intervalHint": "Never under 5 s. A hidden tab stops asking.",
-      "kpiBackingHidden": "{{count}} hidden: KV and Object Store" | "{{count}} hidden: KV and Object Store",
       "kpis": "Totals",
       "leftOut": "left out beyond the limits: {{streams}} streams, {{consumers}} consumers",
       "level": {

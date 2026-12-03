@@ -408,12 +408,8 @@
     "hiddenByFilter_one": "+{{count}} hidden by the filter",
     "hiddenByFilter_other": "+{{count}} hidden by the filter",
     "inflowOf": "Inflow of {{stream}}, last hour",
-    "inStreams_one": "in {{count}} stream",
-    "inStreams_other": "in {{count}} streams",
     "interval": "Refresh interval",
     "intervalHint": "Never under 5 s. A hidden tab stops asking.",
-    "kpiBackingHidden_one": "{{count}} hidden: KV and Object Store",
-    "kpiBackingHidden_other": "{{count}} hidden: KV and Object Store",
     "kpis": "Totals",
     "leftOut": "left out beyond the limits: {{streams}} streams, {{consumers}} consumers",
     "level": {

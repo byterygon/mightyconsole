@@ -204,7 +204,7 @@ export function MonitorTab({ profile, connId, client, active, onLive, note, open
           </>
         }
       >
-        {h ? <Kpis state={state} level={level} onLevel={setLevel} backingCount={backing ? 0 : backingCount} /> : null}
+        {h ? <Kpis state={state} level={level} onLevel={setLevel} /> : null}
       </PageHeader>
       {h?.error ? <p role="status" className="px-inset-lg pt-stack-sm text-body-1 text-warning-fg">{t(($) => $.monitor.tickFailed, { error: h.error })}</p> : null}
       <PageBar aria-label={t(($) => $.monitor.filters)}>
@@ -267,14 +267,13 @@ function IntervalMenu({ value, onChange }: { value: number; onChange(ms: number)
   );
 }
 
-function Kpis({ state, level, onLevel, backingCount }: { state: MonitorState; level: "warning" | "critical" | null; onLevel(l: "warning" | "critical" | null): void; backingCount: number }) {
+function Kpis({ state, level, onLevel }: { state: MonitorState; level: "warning" | "critical" | null; onLevel(l: "warning" | "critical" | null): void }) {
   const { t } = useTranslation("nats");
   const h = state.header!;
   const a = h.account;
   let messages = 0;
   for (const s of state.streams.values()) messages += s.messages;
-  const withConsumers = new Set([...state.consumers.values()].map((c) => c.stream)).size;
-  // The mockup's strip: seven tiles in one row, quiet borders, notes cut with an ellipsis.
+  // Five tiles in one row (no Streams and Consumers counts: Uy Son, 2026-12-03, DOC-28 OQ 27), quiet borders, notes cut with an ellipsis.
   const tile = "flex min-w-0 flex-col gap-stack-xs rounded-lg border border-border-subtle px-inset-md py-inset-sm text-start text-caption-1";
   const value = "truncate text-subtitle-2 font-semibold";
   const usage = (label: string, used: number, limit: number | undefined) => (
@@ -299,17 +298,7 @@ function Kpis({ state, level, onLevel, backingCount }: { state: MonitorState; le
     </button>
   );
   return (
-    <div role="group" aria-label={t(($) => $.monitor.kpis)} className="grid grid-cols-7 gap-inline-md">
-      <div className={tile}>
-        <span className="text-caption-1 text-fg-muted">{t(($) => $.term.streamsTitle)}</span>
-        <span className={cn(value, "text-fg")}>{formatCount(a?.streams ?? state.streams.size)}</span>
-        {backingCount > 0 ? <span className="truncate text-caption-1 text-fg-muted">{t(($) => $.monitor.kpiBackingHidden, { count: backingCount })}</span> : null}
-      </div>
-      <div className={tile}>
-        <span className="text-caption-1 text-fg-muted">{t(($) => $.term.consumersTitle)}</span>
-        <span className={cn(value, "text-fg")}>{formatCount(a?.consumers ?? state.consumers.size)}</span>
-        <span className="truncate text-caption-1 text-fg-muted">{t(($) => $.monitor.inStreams, { count: withConsumers })}</span>
-      </div>
+    <div role="group" aria-label={t(($) => $.monitor.kpis)} className="grid grid-cols-5 gap-inline-md">
       <div className={tile}>
         <span className="text-caption-1 text-fg-muted">{t(($) => $.term.messagesTitle)}</span>
         <span className={cn(value, "text-fg")}>{formatCount(messages)}</span>
