@@ -1351,6 +1351,31 @@ pub(super) async fn list_streams(
     Ok(out)
 }
 
+/// Every consumer of the stream `name`, in name order.
+pub(super) async fn list_consumers(
+    c: &NatsClient,
+    name: &str,
+) -> Result<Vec<consumer::Info>, ToolError> {
+    let mut out: Vec<consumer::Info> = Vec::new();
+    loop {
+        let page: ConsumerPage = api(
+            c,
+            "list consumers",
+            format!("CONSUMER.LIST.{name}"),
+            &serde_json::json!({ "offset": out.len() }),
+        )
+        .await?;
+        let got = page.consumers.unwrap_or_default();
+        let empty = got.is_empty();
+        out.extend(got);
+        if empty || out.len() >= page.total {
+            break;
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
 pub(super) async fn get_info(c: &NatsClient, name: &str) -> Result<stream::Info, ToolError> {
     api(
         c,
@@ -1966,23 +1991,7 @@ impl NatsConsumersApi {
     async fn list(&self, ctx: Ctx, input: NatsStreamInput) -> ToolResult<Vec<NatsConsumerInfo>> {
         let h = handle(&self.0, &ctx, &input.conn_id)?;
         let name = name_of("stream", "stream", &input.stream)?;
-        let mut out: Vec<consumer::Info> = Vec::new();
-        loop {
-            let page: ConsumerPage = api(
-                &h.value,
-                "list consumers",
-                format!("CONSUMER.LIST.{name}"),
-                &serde_json::json!({ "offset": out.len() }),
-            )
-            .await?;
-            let got = page.consumers.unwrap_or_default();
-            let empty = got.is_empty();
-            out.extend(got);
-            if empty || out.len() >= page.total {
-                break;
-            }
-        }
-        out.sort_by(|a, b| a.name.cmp(&b.name));
+        let out = list_consumers(&h.value, &name).await?;
         Ok(out.iter().map(consumer_info).collect())
     }
 

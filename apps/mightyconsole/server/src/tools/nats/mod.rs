@@ -754,6 +754,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(NatsCoreApi(Arc::clone(hub)))?;
     jetstream::mount(router, hub)?;
     kv::mount(router, hub)?;
+    router.mount(monitor::watch::NatsMonitorApi(Arc::clone(hub)))?;
     objects::mount(router, hub)?;
     services::mount(router, hub)?;
     decoding::mount(router, hub)?;

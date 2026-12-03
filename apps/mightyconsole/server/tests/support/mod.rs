@@ -91,6 +91,7 @@ pub fn config(dir: &Path, ui: Option<std::path::PathBuf>) -> ServeConfig {
         secrets: Default::default(),
         policy: Default::default(),
         outbound: Default::default(),
+        nats_monitor: Default::default(),
     }
 }
 
@@ -515,6 +516,14 @@ impl Tab {
             _ => input,
         };
         self.call_raw(id, procedure, input).await;
+    }
+
+    /// [`Tab::call_raw`] with a deadline of `timeout_ms` (a live stream outlives the default).
+    pub async fn call_for(&mut self, id: u32, procedure: &str, input: Value, timeout_ms: u64) {
+        let wire = self.assign(id);
+        self.client
+            .send(&[call_frame(wire, procedure, input, Some(timeout_ms))])
+            .await;
     }
 
     /// [`Tab::call`] with the input as it is.

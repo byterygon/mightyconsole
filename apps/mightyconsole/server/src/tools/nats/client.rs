@@ -127,6 +127,10 @@ pub struct ConnectNatsProfile {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub schema_registry: Option<RegistryProfile>,
+    /// The Monitor's thresholds (`extras.monitor`, DOC-28 §3.5).
+    #[serde(default)]
+    #[ts(optional = nullable, type = "unknown")]
+    pub monitor: Option<serde_json::Value>,
 }
 
 impl fmt::Debug for ConnectNatsProfile {
@@ -431,10 +435,18 @@ pub fn status_callback(options: ConnectOptions, hub: Arc<Hub>, slot: Slot) -> Co
                     ConnectionState::Connected,
                     Some("a subscription could not keep up; messages were dropped".to_owned()),
                 ),
-                async_nats::Event::ServerError(e) => (
-                    ConnectionState::Connected,
-                    Some(format!("server error: {e}")),
-                ),
+                async_nats::Event::ServerError(e) => {
+                    // A refused advisory subscription belongs to the Monitor's Events view.
+                    if let Ok(h) = hub.get::<NatsClient>(session, TOOL, conn_id)
+                        && h.value.monitor.server_error(&e.to_string())
+                    {
+                        return;
+                    }
+                    (
+                        ConnectionState::Connected,
+                        Some(format!("server error: {e}")),
+                    )
+                }
                 async_nats::Event::ClientError(e) => (
                     ConnectionState::Connected,
                     Some(format!("client error: {e}")),
@@ -455,6 +467,8 @@ pub struct NatsClient {
     pub request_timeout: Duration,
     pub connection_name: String,
     pub servers: Vec<String>,
+    /// The Monitor's poller and thresholds (DOC-28).
+    pub monitor: super::monitor::Shared,
 }
 
 impl NatsClient {
@@ -479,6 +493,10 @@ impl NatsClient {
             request_timeout: prepared.request_timeout,
             connection_name: prepared.connection_name.clone(),
             servers: prepared.server_text.clone(),
+            // The store checked them on every write; a record it could not read is the table.
+            monitor: super::monitor::Shared::new(
+                super::monitor::rules::parse(profile.monitor.as_ref()).unwrap_or_default(),
+            ),
         }
     }
 

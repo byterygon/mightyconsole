@@ -34,6 +34,7 @@ mod langgraph_budget;
 mod langgraph_lab;
 mod limits;
 mod nats_lab;
+mod nats_monitor_lab;
 mod preferences;
 mod profiles;
 mod redaction;

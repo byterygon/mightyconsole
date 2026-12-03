@@ -6671,6 +6671,114 @@
       ],
       "type": "object"
     },
+    "MonitorControlInput": {
+      "description": "Changes an open watch; absent fields stay as they are.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "expanded": {
+          "default": null,
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "intervalMs": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "paused": {
+          "default": null,
+          "description": "A paused watch keeps the poller and its history but sends nothing; the poller does not\ntick while every watch on it is paused (a hidden tab, OQ 22).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "pinned": {
+          "default": null,
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "streamId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "streamId"
+      ],
+      "type": "object"
+    },
+    "MonitorWatchInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "expanded": {
+          "default": null,
+          "description": "Streams expanded in the view: their consumers are asked for every tick.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "intervalMs": {
+          "default": null,
+          "description": "5,000 to 60,000 ms; 10,000 when absent.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "paused": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "pinned": {
+          "default": null,
+          "description": "Pinned streams: the same.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "streamId": {
+          "description": "The stream's id, which `nats.monitor.control` names it by.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "streamId"
+      ],
+      "type": "object"
+    },
     "MyGroup": {
       "description": "A group the person is in.",
       "properties": {
@@ -21497,6 +21605,48 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/MonitorControlInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.monitor.control",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "nats.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/MonitorWatchInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "nats.monitor.watch",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "nats.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 43200000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsObjCreateInput"
       },
       "kind": "mutation",
@@ -23783,5 +23933,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:cfadef13a8ab9f0385836e856f7a9faf18154ab686589d35212b3a5cdc75e654"
+  "schema_hash": "sha256:5980a608b5ca654b37996058d7e5eec521f9d6c0158a5b4ea60a35a2fdf09f79"
 }

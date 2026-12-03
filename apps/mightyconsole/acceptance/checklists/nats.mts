@@ -924,5 +924,15 @@ export default {
       lab: true,
       checks: [lab("a_connect_a_write_a_destroy_and_a_download_are_recorded_in_the_audit_log")],
     },
+    {
+      id: "monitor-server",
+      text: "(TSK-189, DOC-28) The Monitor's server: nats.monitor.watch sends a full update then deltas with health rules, inflow, thresholds from the profile, advisories and dead letters; nats.monitor.control pauses without losing the history. (TSK-193 adds the Monitor's own checklist and walk.)",
+      lab: true,
+      checks: [
+        cargo("the_next_one_is_a_delta_of_changed_fields"),
+        cargo("a_growing_backlog_and_its_drain_time"),
+        lab("the_monitor_shows_health_rates_thresholds_and_dead_letters"),
+      ],
+    },
   ],
 } satisfies Checklist;

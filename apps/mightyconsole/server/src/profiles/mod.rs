@@ -49,6 +49,7 @@ use crate::authz::{ProfileOwner, ProfileOwners, RoleAuthorizer};
 use crate::core::{AppEvent, Hub};
 use crate::secrets::{Owner as SecretOwner, Secret, SecretStatus, Vault, size_limit};
 use crate::store::Store;
+use crate::tools::nats;
 use spec::ToolSpec;
 use table::{Ownership, StoredProfile, WriteError};
 
@@ -286,7 +287,7 @@ fn check_record(spec: &ToolSpec, fields: &Value, extras: &Value) -> Result<(), P
     }
     // The NATS Monitor's thresholds (DOC-28 §3.5): the poller trusts what the store kept.
     if spec.tool == "nats" {
-        crate::tools::nats::monitor::rules::parse(extras.get("monitor"))
+        nats::monitor::rules::parse(extras.get("monitor"))
             .map_err(|e| invalid(&e.field, e.message))?;
     }
     let size = record_bytes(fields, extras);
@@ -536,6 +537,17 @@ impl ProfileService {
         };
         self.hub
             .publish_where(&event, |p| self.access(p, profile) > Access::None);
+        // The Monitor's thresholds take effect at once on every open connection of the profile.
+        if profile.tool == nats::TOOL {
+            let thresholds =
+                nats::monitor::rules::parse(profile.extras.get("monitor")).unwrap_or_default();
+            for client in self
+                .hub
+                .values_on_profile::<nats::client::NatsClient>(nats::TOOL, &profile.id)
+            {
+                client.monitor.set_thresholds(thresholds.clone());
+            }
+        }
     }
 
     fn spec(tool: &str) -> Result<&'static ToolSpec, ProfileError> {
