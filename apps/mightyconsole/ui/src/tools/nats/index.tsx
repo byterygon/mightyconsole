@@ -4,11 +4,11 @@
 // delete) and their consumers (state, position bar, create, delete), and Key-Value (buckets, keys,
 // a key's entry and history with revisions compared, put through the Composer, watch), Object
 // Store (buckets, objects, upload in parts with progress, download, delete), Services
-// (discovered with $SRV.INFO, STATS and PING) and Schemas (the messaging core's schemas and
+// (discovered with $SRV.INFO, STATS and PING), the Monitor (DOC-28) and Schemas (the messaging core's schemas and
 // mappings of the profile, mappings tested on the last messages JetStream keeps). Each tab kind
 // has a URL under /nats/<profile name>/ (routes.ts).
 import { Icon } from "@/components/ui/icon";
-import { ArrowDownload, ArrowUp, Braces, Code, Database, Flash, Folder, NumberSymbol, PlugConnected, Server } from "@/lib/icons";
+import { ArrowDownload, ArrowUp, Braces, Code, Database, Flash, Folder, NumberSymbol, PlugConnected, Server, TableSimple } from "@/lib/icons";
 import { mappingsOf, schemasOf } from "@/messaging/schemas/model";
 import { NatsMark } from "../marks";
 import type { ResourceNode, ToolModule } from "../types";
@@ -16,6 +16,7 @@ import { ConnectionForm } from "./ConnectionForm";
 import { ConsumerTab, consumerTitle } from "./ConsumerTab";
 import { KvBucketsTab } from "./KvBuckets";
 import { KvTab, kvTitle } from "./KvTab";
+import { MonitorTab, monitorTitle } from "./monitor/MonitorTab";
 import { ObjectBucketsTab } from "./ObjectBuckets";
 import { ObjectTab, objectTitle } from "./ObjectTab";
 import { PublishTab } from "./PublishTab";
@@ -122,6 +123,7 @@ export const natsTool: ToolModule = {
   sidebarTree({ profile: p, connId }): readonly ResourceNode[] {
     const bookmarks = bookmarksOf(p.extras);
     return [
+      { id: `${p.id}/monitor`, label: monitorTitle(), icon: <Icon icon={TableSimple} />, open: { kind: "nats.monitor", params: {}, title: monitorTitle() } },
       { id: `${p.id}/server`, label: i18n.t(($) => $.server.title, { ns: "nats" }), icon: <Icon icon={Server} />, open: { kind: "nats.server", params: {}, title: i18n.t(($) => $.server.title, { ns: "nats" }) } },
       {
         id: `${p.id}/subjects`,
@@ -161,6 +163,8 @@ export const natsTool: ToolModule = {
     const at = (...parts: string[]) => parts.map((_, i) => `${p.id}/${parts.slice(0, i + 1).join("/")}`);
     const name = (key: string) => (typeof params[key] === "string" ? (params[key] as string) : "");
     switch (kind) {
+      case "nats.monitor":
+        return at("monitor");
       case "nats.server":
         return at("server");
       case "nats.subscribe": {
@@ -193,6 +197,7 @@ export const natsTool: ToolModule = {
     }
   },
   tabKinds: {
+    "nats.monitor": { title: monitorTitle, renderTitle: monitorTitle, Component: MonitorTab, href: natsHrefs["nats.monitor"]! },
     "nats.server": { title: () => i18n.t(($) => $.server.title, { ns: "nats" }), renderTitle: () => i18n.t(($) => $.server.title, { ns: "nats" }), Component: ServerTab, href: natsHrefs["nats.server"]! },
     "nats.subscribe": { title: subscribeTitle, renderTitle: subscribeTitle, Component: SubscribeTab, href: natsHrefs["nats.subscribe"]! },
     "nats.publish": { title: publishTitle, renderTitle: publishTitle, Component: PublishTab, href: natsHrefs["nats.publish"]! },
@@ -325,6 +330,16 @@ export const natsTool: ToolModule = {
       keywords: ["nats", "send", "request", "reply"],
       run({ openTab }) {
         openTab({ kind: "nats.publish", params: {}, title: i18n.t(($) => $.publish.title, { ns: "nats" }) });
+      },
+    },
+    {
+      id: "monitor",
+      get label() {
+        return i18n.t(($) => $.action.palette.monitor, { ns: "nats" });
+      },
+      keywords: ["nats", "jetstream", "health", "lag", "pending", "dead letters"],
+      run({ openTab }) {
+        openTab({ kind: "nats.monitor", params: {}, title: monitorTitle() });
       },
     },
   ],

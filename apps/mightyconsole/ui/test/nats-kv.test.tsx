@@ -214,11 +214,11 @@ describe("the tree's Key-Value group (spec §6.2)", () => {
   test("buckets come from the KV_ streams", async () => {
     const client = { nats: { js: { streams: { list: vi.fn(async () => [{ name: "KV_config", subjects: ["$KV.config.>"], messages: 7, bytes: 1, consumers: 0, createdUs: 0, storage: "file", retention: "limits", sealed: false }]) }, consumers: { list: vi.fn(async () => []) } } } };
     natsTreeData.load({ profile: record(), connId: "c-kv", client: client as never });
-    await waitFor(() => (natsTool.sidebarTree({ profile: record(), connId: "c-kv" })[3]!.children ?? []).length === 1, "the bucket");
-    const kv = natsTool.sidebarTree({ profile: record(), connId: "c-kv" })[3]!;
+    await waitFor(() => (natsTool.sidebarTree({ profile: record(), connId: "c-kv" })[4]!.children ?? []).length === 1, "the bucket");
+    const kv = natsTool.sidebarTree({ profile: record(), connId: "c-kv" })[4]!;
     expect(kv.label).toBe("Key-Value");
     expect(kv.open).toEqual({ kind: "nats.kvs", params: {}, title: "Key-Value" });
     expect(kv.children![0]!.open).toEqual({ kind: "nats.kv", params: { bucket: "config" }, title: "config" });
-    expect(natsTool.sidebarTree({ profile: record(), connId: "c-kv" })[2]!.children).toEqual([]);
+    expect(natsTool.sidebarTree({ profile: record(), connId: "c-kv" })[3]!.children).toEqual([]);
   });
 });

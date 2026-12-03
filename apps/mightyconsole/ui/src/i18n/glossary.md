@@ -13,7 +13,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 - Kafka: record, topic, partition, offset, key, header, consumer, group
 - NATS: message, subject, stream, consumer, bucket, entry, revision, sequence, core NATS, JetStream, KV, Key-Value,
   Object Store, object, chunk, digest, mirror, source, publish, request, reply, queue group, service, endpoint,
-  ack, purge, put, watch, replay, pull, push, durable, retention, discard, rollup, direct get, deny delete,
+  ack, purge, put, watch, replay, pull, push, durable, dead letter, retention, discard, rollup, direct get, deny delete,
   deny purge, lame duck, NKey seed, domain, cluster, leader, metadata, TTL, RTT, schema registry, mapping
 - Docker: container, image, volume, network, compose
 - Kubernetes: context, namespace
@@ -104,3 +104,10 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | replica | bản sao (a count in a sentence); Replica elsewhere |
 | subscribe | đăng ký |
 | upload / download | tải lên / tải xuống |
+| Monitor (NATS, DOC-28) | Giám sát |
+| health rules | quy tắc tình trạng |
+| health status: OK / warning / critical | ổn / cảnh báo / nghiêm trọng |
+| problems only | chỉ hiện vấn đề |
+| inflow (messages per second) | lượng vào |
+| time to drain | thời gian xử lý hết |
+| deliver again | gửi lại |

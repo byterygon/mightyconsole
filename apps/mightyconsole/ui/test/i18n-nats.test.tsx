@@ -168,7 +168,8 @@ describe("NATS in Vietnamese", () => {
     await useLanguage("vi");
     expect(natsTool.tabKinds["nats.server"]!.renderTitle!({}, "lab")).toBe("Máy chủ");
     expect(natsTool.tabKinds["nats.subscribe"]!.renderTitle!({ subjects: ["orders.>"] }, "lab")).toBe("Đăng ký orders.>");
-    expect(natsTool.sidebarTree({ profile: record(), connId: "conn-1" })[0]!.label).toBe("Máy chủ");
+    expect(natsTool.sidebarTree({ profile: record(), connId: "conn-1" })[0]!.label).toBe("Giám sát");
+    expect(natsTool.sidebarTree({ profile: record(), connId: "conn-1" })[1]!.label).toBe("Máy chủ");
     expect(natsTool.actions[0]!.label).toBe("Đăng ký subject");
     expect(formatSize(1536)).toBe("1,5 KiB");
     expect(formatDuration(90_000)).toBe("1 phút 30 giây");

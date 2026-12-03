@@ -90,6 +90,9 @@ export default defineConfig({
       "nats:term.*",
       // Only a placeholder, punctuation and terms that stay English.
       "nats:connection.tokenNoun",
+      "nats:monitor.badge.discardNew",
+      "nats:monitor.badge.mirror",
+      "nats:monitor.sourceJetStream",
       "nats:consumer.ack",
       "nats:consumer.ackWait",
       "nats:consumer.group",

@@ -1,5 +1,6 @@
 // NATS's places in the URL (DOC-21 §3.7, TSK-85), under /nats/<profile name>/:
 //
+//   monitor                                       the Monitor (DOC-28)
 //   server                                        the Server screen
 //   subscribe?subjects=<a b>&queue=<group>        Subscribe (subjects joined by spaces, which a subject never holds)
 //   publish, request                              Publish, in its two modes (the form stays in the tab)
@@ -78,6 +79,7 @@ function subjectsSearch(value: unknown): string | undefined {
 
 /** Each tab kind's URL. */
 export const natsHrefs: Record<string, (params: Record<string, unknown>) => PlaceHref | null> = {
+  "nats.monitor": () => ({ path: "monitor" }),
   "nats.server": () => ({ path: "server" }),
   "nats.subscribe": (p) => {
     const subjects = subjectsSearch(p["subjects"]);
@@ -124,6 +126,7 @@ export function natsRoutes(parent: AnyRoute): AnyRoute[] {
   const stream = (p: Record<string, string>) => p["stream"] ?? "";
   const bucket = (p: Record<string, string>) => p["bucket"] ?? "";
   return [
+    placeRoute(parent, "monitor", () => i18n.t(($) => $.monitor.title, { ns: "nats" }), () => ({ kind: "nats.monitor", params: {} })),
     placeRoute(parent, "server", () => i18n.t(($) => $.server.title, { ns: "nats" }), () => ({ kind: "nats.server", params: {} })),
     placeRoute(
       parent,
