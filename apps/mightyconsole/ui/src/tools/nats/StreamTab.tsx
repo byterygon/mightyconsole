@@ -392,6 +392,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               onLive={onLive}
               active={active && section === "messages"}
               subject={subject.value}
+              {...(typeof tab.params["seq"] === "number" ? { sequence: tab.params["seq"] } : {})}
               decoding={decoding}
               registerActions={(a) => {
                 live.current = a;

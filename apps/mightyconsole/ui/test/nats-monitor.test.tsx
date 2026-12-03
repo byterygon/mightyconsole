@@ -344,6 +344,19 @@ describe("the Monitor tab", () => {
     expect(client.nats.monitor.watch).toHaveBeenCalledTimes(1);
   });
 
+  test("the Events view and a stream's Health rules", async () => {
+    const { client } = fakeClient();
+    render(<MonitorTab {...props(client, { updateProfile: vi.fn(async () => {}) })} />);
+    await waitFor(() => row("ORDERS") !== null, "rows");
+    await click(byRole("button", "Health rules of ORDERS"));
+    await waitFor(() => byText("Health rules · ORDERS") !== null, "the sheet");
+    expect(byText("billing, shipping")).not.toBeNull();
+    await click(byRole("button", "Cancel"));
+    await click(byRole("tab", /Events/));
+    await waitFor(() => byText("Max deliveries") !== null, "the events");
+    expect(byText("seq 7 · 5 deliveries")).not.toBeNull();
+  });
+
   test("a failing watch shows the error with Retry", async () => {
     const client = {
       nats: {

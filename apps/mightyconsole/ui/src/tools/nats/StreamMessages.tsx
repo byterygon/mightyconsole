@@ -80,6 +80,8 @@ export interface StreamMessagesProps {
   onLive(live: LiveState | null): void;
   /** The subject filter to start with (from Info's busiest subjects). */
   subject?: string;
+  /** The sequence to start at (the Monitor's events, "Show message"). */
+  sequence?: number;
   registerActions(actions: { primary: () => void; stop: () => void; pause: () => void }): void;
   /** The codec menu's schemas and "Decode as…" (the tab's profile). */
   decoding?: ViewDecoding;
@@ -91,12 +93,12 @@ export function consumerlessNote(retention: api.NatsRetention): string | null {
   return retention === "workQueue" ? i18n.t(($) => $.browse.consumerlessWorkQueue, { ns: "nats" }) : i18n.t(($) => $.browse.consumerlessInterest, { ns: "nats" });
 }
 
-export function StreamMessages({ stream, retention, lastSequence, connId, client, note, onLive, subject: initialSubject, registerActions, decoding, active }: StreamMessagesProps) {
+export function StreamMessages({ stream, retention, lastSequence, connId, client, note, onLive, subject: initialSubject, sequence: initialSequence, registerActions, decoding, active }: StreamMessagesProps) {
   const { t } = useTranslation("nats");
   const services = useServices();
   const { state } = useStore();
   const jqTimeoutMs = state.settings.jqFilterTimeoutMs;
-  const [draft, setDraft] = useState<BrowseDraft>({ ...DEFAULT_BROWSE, subject: initialSubject ?? "" });
+  const [draft, setDraft] = useState<BrowseDraft>({ ...DEFAULT_BROWSE, subject: initialSubject ?? "", ...(initialSequence !== undefined ? { from: "sequence" as const, sequence: String(initialSequence) } : {}) });
   const [decode, setDecode] = useState<api.DecodeOptions>({ value: { codec: "auto" } });
   const [filter, setFilter] = useState<api.Filter>({});
   const set = (patch: Partial<BrowseDraft>) => setDraft((d) => ({ ...d, ...patch }));

@@ -23,17 +23,20 @@ import { InfoHint } from "@/components/ui/info-hint";
 import { Progress } from "@/components/ui/progress";
 import { SearchInput } from "@/components/ui/search-input";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableVirtualBody } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import * as api from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { focusRing } from "@/lib/control";
-import { CheckmarkCircle, ChevronDown, ChevronRight, Clock, ErrorCircle, Pause, Pin, PinOff, Play, Warning } from "@/lib/icons";
+import { CheckmarkCircle, ChevronDown, ChevronRight, Clock, ErrorCircle, Options, Pause, Pin, PinOff, Play, Warning } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabProps } from "../../types";
 import { parseLines } from "../../docker/format";
 import { fixed, fmt, formatCount, formatDuration, formatSize } from "../format";
 import { treeDataOf } from "../tree-data";
+import { EventsView } from "./EventsView";
+import { HealthRulesSheet } from "./HealthRulesSheet";
 import { type ConsumerRow, type Finding, type GridStream, type Level, type Line, type MonitorState, type StreamRow, EMPTY_STATE, Groups, applyGroup, capturesDeadLetters, gridRows } from "./model";
 
 /** The intervals offered (§3.2); never under 5 s. */
@@ -76,7 +79,7 @@ export function usePinned(profileId: string): [ReadonlySet<string>, (stream: str
 
 const sorted = (s: Iterable<string>) => [...s].sort();
 
-export function MonitorTab({ profile, connId, client, active, onLive, note, openTab, go: goProp, useTabActions }: TabProps) {
+export function MonitorTab({ profile, connId, client, active, onLive, note, openTab, go: goProp, useTabActions, updateProfile }: TabProps) {
   const { t } = useTranslation("nats");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const [state, setState] = useState<MonitorState>(EMPTY_STATE);
@@ -90,6 +93,8 @@ export function MonitorTab({ profile, connId, client, active, onLive, note, open
   const [problemsOnly, setProblemsOnly] = useState(false);
   const [level, setLevel] = useState<"warning" | "critical" | null>(null);
   const [backing, setBacking] = useState(false);
+  const [view, setView] = useState<"streams" | "events">("streams");
+  const [rulesFor, setRulesFor] = useState<string | null>(null);
 
   // What the server should do; a hidden tab pauses it (OQ 22) and keeps the history.
   const wanted = { intervalMs, paused: paused || !active, expanded: sorted(expanded), pinned: sorted(pinned) };
@@ -167,6 +172,7 @@ export function MonitorTab({ profile, connId, client, active, onLive, note, open
   // The tree's listing has the subjects the rows lack; a new capture stream shows once the tree reloads.
   const captures = new Set((connId ? (treeDataOf(connId).streams ?? []) : []).filter((s) => capturesDeadLetters(s.subjects)).map((s) => s.name));
   const openStream = useCallback((stream: string, e?: LinkEvent) => go({ kind: "nats.stream", params: { stream }, title: stream }, e), [go]);
+  const openRules = useCallback((stream: string) => setRulesFor(stream), []);
   const openConsumer = useCallback((stream: string, consumer: string, e?: LinkEvent) => go({ kind: "nats.consumer", params: { stream, consumer }, title: consumer }, e), [go]);
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
@@ -207,40 +213,65 @@ export function MonitorTab({ profile, connId, client, active, onLive, note, open
         {h ? <Kpis state={state} level={level} onLevel={setLevel} /> : null}
       </PageHeader>
       {h?.error ? <p role="status" className="px-inset-lg pt-stack-sm text-body-1 text-warning-fg">{t(($) => $.monitor.tickFailed, { error: h.error })}</p> : null}
-      <PageBar aria-label={t(($) => $.monitor.filters)}>
-        <SearchInput value={text} onValueChange={setText} placeholder={t(($) => $.monitor.filterPlaceholder)} aria-label={t(($) => $.monitor.filterPlaceholder)} className="w-panel-sm" />
-        <label className="flex items-center gap-inline-xs text-body-1">
-          <Checkbox checked={problemsOnly} onCheckedChange={(v) => setProblemsOnly(v === true)} /> {t(($) => $.monitor.problemsOnly)}
-        </label>
-        <label className="flex items-center gap-inline-xs text-body-1">
-          <Switch checked={backing} onCheckedChange={setBacking} /> {t(($) => $.monitor.showBacking)}
-        </label>
-      </PageBar>
-      <PageRegion className="pt-stack-md">
-        {error ? (
-          <ErrorState error={error} onRetry={() => setRestart((n) => n + 1)} />
-        ) : !h ? (
-          <LoadingRows label={t(($) => $.monitor.loading)} />
-        ) : state.streams.size === 0 ? (
-          <EmptyLine>{t(($) => $.monitor.noStreams, { profile: profile.name })}</EmptyLine>
-        ) : rows.length === 0 ? (
-          <EmptyLine>{t(($) => $.monitor.noMatch)}</EmptyLine>
-        ) : (
-          <div className="@container flex min-h-0 flex-1 flex-col">
-            <Grid rows={rows} expanded={expanded} onToggle={toggle} onPin={togglePin} onOpenStream={openStream} onOpenConsumer={openConsumer} captures={captures} now={now} />
-          </div>
-        )}
-      </PageRegion>
-      {h ? (
-        <footer className="flex shrink-0 items-center gap-inline-md border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
-          <span>
-            {t(($) => $.monitor.footer, { streams: formatCount(state.streams.size - (backing ? 0 : backingCount)), consumers: formatCount(state.consumers.size) })}
-            {!backing && backingCount > 0 ? ` · ${t(($) => $.monitor.backingHidden, { count: backingCount })}` : ""}
-            {h.leftOut.streams + h.leftOut.consumers > 0 ? ` · ${t(($) => $.monitor.leftOut, { streams: formatCount(h.leftOut.streams), consumers: formatCount(h.leftOut.consumers) })}` : ""}
-          </span>
-          <span className="ms-auto">{t(($) => $.monitor.order)}</span>
-        </footer>
-      ) : null}
+      {error || !h ? (
+        <PageRegion className="pt-stack-md">{error ? <ErrorState error={error} onRetry={() => setRestart((n) => n + 1)} /> : <LoadingRows label={t(($) => $.monitor.loading)} />}</PageRegion>
+      ) : (
+        <Tabs value={view} onValueChange={(v) => setView(v as "streams" | "events")} className="mt-stack-md flex min-h-0 flex-1 flex-col">
+          <TabsList aria-label={t(($) => $.monitor.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-item]:first-child]:-ms-inline-md [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md">
+            <TabsTrigger value="streams" count={state.streams.size - (backing ? 0 : backingCount)} showZero>
+              {t(($) => $.term.streamsTitle)}
+            </TabsTrigger>
+            <TabsTrigger value="events" count={state.events.length} showZero>
+              {t(($) => $.monitor.events.title)}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="streams" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+            <PageBar aria-label={t(($) => $.monitor.filters)}>
+              <SearchInput value={text} onValueChange={setText} placeholder={t(($) => $.monitor.filterPlaceholder)} aria-label={t(($) => $.monitor.filterPlaceholder)} className="w-panel-sm" />
+              <label className="flex items-center gap-inline-xs text-body-1">
+                <Checkbox checked={problemsOnly} onCheckedChange={(v) => setProblemsOnly(v === true)} /> {t(($) => $.monitor.problemsOnly)}
+              </label>
+              <label className="flex items-center gap-inline-xs text-body-1">
+                <Switch checked={backing} onCheckedChange={setBacking} /> {t(($) => $.monitor.showBacking)}
+              </label>
+            </PageBar>
+            <PageRegion className="pt-stack-md">
+              {state.streams.size === 0 ? (
+                <EmptyLine>{t(($) => $.monitor.noStreams, { profile: profile.name })}</EmptyLine>
+              ) : rows.length === 0 ? (
+                <EmptyLine>{t(($) => $.monitor.noMatch)}</EmptyLine>
+              ) : (
+                <div className="@container flex min-h-0 flex-1 flex-col">
+                  <Grid rows={rows} expanded={expanded} onToggle={toggle} onPin={togglePin} onRules={openRules} onOpenStream={openStream} onOpenConsumer={openConsumer} captures={captures} now={now} />
+                </div>
+              )}
+            </PageRegion>
+            <footer className="flex shrink-0 items-center gap-inline-md border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
+              <span>
+                {t(($) => $.monitor.footer, { streams: formatCount(state.streams.size - (backing ? 0 : backingCount)), consumers: formatCount(state.consumers.size) })}
+                {!backing && backingCount > 0 ? ` · ${t(($) => $.monitor.backingHidden, { count: backingCount })}` : ""}
+                {h.leftOut.streams + h.leftOut.consumers > 0 ? ` · ${t(($) => $.monitor.leftOut, { streams: formatCount(h.leftOut.streams), consumers: formatCount(h.leftOut.consumers) })}` : ""}
+              </span>
+              <span className="ms-auto">{t(($) => $.monitor.order)}</span>
+            </footer>
+          </TabsContent>
+          <TabsContent value="events" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+            <EventsView events={state.events} denied={h.eventsDenied} go={go} />
+          </TabsContent>
+        </Tabs>
+      )}
+      <HealthRulesSheet
+        open={rulesFor !== null}
+        onOpenChange={(open) => {
+          if (!open) setRulesFor(null);
+        }}
+        stream={rulesFor ?? ""}
+        consumers={rulesFor ? [...state.consumers.values()].filter((c) => c.stream === rulesFor).map((c) => c.name) : []}
+        existing={new Set(state.streams.keys())}
+        profile={profile}
+        updateProfile={updateProfile}
+        note={note}
+      />
     </Page>
   );
 }
@@ -322,13 +353,14 @@ interface GridProps {
   expanded: ReadonlySet<string>;
   onToggle(stream: string): void;
   onPin(stream: string): void;
+  onRules(stream: string): void;
   onOpenStream(stream: string, e?: LinkEvent): void;
   onOpenConsumer(stream: string, consumer: string, e?: LinkEvent): void;
   captures: ReadonlySet<string>;
   now: number;
 }
 
-function Grid({ rows, expanded, onToggle, onPin, onOpenStream, onOpenConsumer, captures, now }: GridProps) {
+function Grid({ rows, expanded, onToggle, onPin, onRules, onOpenStream, onOpenConsumer, captures, now }: GridProps) {
   const { t } = useTranslation("nats");
   const items = useMemo(() => {
     const out: Item[] = [];
@@ -344,7 +376,7 @@ function Grid({ rows, expanded, onToggle, onPin, onOpenStream, onOpenConsumer, c
   const render = (item: Item) => {
     switch (item.kind) {
       case "stream":
-        return <StreamLine key={`s:${item.g.row.name}`} row={item.g.row} pinned={item.g.pinned} expanded={expanded.has(item.g.row.name)} capture={captures.has(item.g.row.name)} onToggle={onToggle} onPin={onPin} onOpen={onOpenStream} now={now} />;
+        return <StreamLine key={`s:${item.g.row.name}`} row={item.g.row} pinned={item.g.pinned} expanded={expanded.has(item.g.row.name)} capture={captures.has(item.g.row.name)} onToggle={onToggle} onPin={onPin} onRules={onRules} onOpen={onOpenStream} now={now} />;
       case "head":
         return <ConsumerHead key={`h:${item.stream}`} stream={item.stream} />;
       case "consumer":
@@ -457,7 +489,7 @@ function measureWord(m: "messages" | "bytes" | "age" | string): string {
   return m === "bytes" ? i18n.t(($) => $.monitor.measure.bytes, { ns: "nats" }) : m === "age" ? i18n.t(($) => $.monitor.measure.age, { ns: "nats" }) : i18n.t(($) => $.monitor.measure.messages, { ns: "nats" });
 }
 
-function Status({ level, worst, findings, from, stream }: { level: Level; worst?: Level | undefined; findings: Finding[]; from: StreamRow["rulesFrom"] | null; stream: string }) {
+function Status({ level, worst, findings, from, stream, onRules }: { level: Level; worst?: Level | undefined; findings: Finding[]; from: StreamRow["rulesFrom"] | null; stream: string; onRules?: (stream: string) => void }) {
   const { t } = useTranslation("nats");
   const word = (
     <span className={cn("inline-flex items-center gap-inline-xs whitespace-nowrap", level === "critical" && "font-semibold text-danger-fg")}>
@@ -484,7 +516,20 @@ function Status({ level, worst, findings, from, stream }: { level: Level; worst?
           {rest.map((f, i) => (
             <span key={i}>{t(($) => $.monitor.tipAlso, { rule: ruleName(f.rule), level: levelWord(f.level).toLowerCase(), text: findingText(f) })}</span>
           ))}
-          {from ? <span className="text-fg-muted">{from === "stream" ? t(($) => $.monitor.fromStream, { stream }) : t(($) => $.monitor.fromProfile)}</span> : null}
+          {from ? (
+            <span className="text-fg-muted">
+              {from === "stream" ? t(($) => $.monitor.fromStream, { stream }) : t(($) => $.monitor.fromProfile)}
+              {onRules ? (
+                <>
+                  {" · "}
+                  {/* The row's Health rules button is the keyboard's way there; this one is for the pointer in the tooltip. */}
+                  <button type="button" tabIndex={-1} className="text-fg-link hover:underline" onClick={() => onRules(stream)}>
+                    {t(($) => $.monitor.rulesLink)}
+                  </button>
+                </>
+              ) : null}
+            </span>
+          ) : null}
         </div>
       </TooltipContent>
     </Tooltip>
@@ -531,13 +576,13 @@ function LimitCell({ row }: { row: StreamRow }) {
 }
 const rate = (v: number | undefined) => (v === undefined ? "—" : fixed(v, 1));
 
-const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, onToggle, onPin, onOpen, now }: { row: StreamRow; pinned: boolean; expanded: boolean; capture: boolean; onToggle(s: string): void; onPin(s: string): void; onOpen(s: string, e?: LinkEvent): void; now: number }) {
+const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, onToggle, onPin, onRules, onOpen, now }: { row: StreamRow; pinned: boolean; expanded: boolean; capture: boolean; onToggle(s: string): void; onPin(s: string): void; onRules(s: string): void; onOpen(s: string, e?: LinkEvent): void; now: number }) {
   const { t } = useTranslation("nats");
   const mirror = row.sources.some((s) => s.mirror);
   return (
     <TableRow data-level={row.level} className="group">
       <TableCell>
-        <Status level={row.level} worst={row.consumersLevel} findings={row.findings} from={row.rulesFrom} stream={row.name} />
+        <Status level={row.level} worst={row.consumersLevel} findings={row.findings} from={row.rulesFrom} stream={row.name} onRules={onRules} />
       </TableCell>
       <TableCell className="relative">
         {/* Row actions over the cell's end, on hover or focus: they take no column of their own. */}
@@ -545,6 +590,9 @@ const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, on
           <span className="flex h-full items-center bg-hover px-inline-xs">
             <IconButton size="small" appearance="subtle" aria-pressed={pinned} aria-label={pinned ? t(($) => $.monitor.unpin, { stream: row.name }) : t(($) => $.monitor.pin, { stream: row.name })} onClick={() => onPin(row.name)}>
               <Icon icon={pinned ? PinOff : Pin} size="xs" />
+            </IconButton>
+            <IconButton size="small" appearance="subtle" aria-label={t(($) => $.monitor.rulesOf, { stream: row.name })} title={t(($) => $.monitor.rulesOf, { stream: row.name })} onClick={() => onRules(row.name)}>
+              <Icon icon={Options} size="xs" />
             </IconButton>
           </span>
         </span>
