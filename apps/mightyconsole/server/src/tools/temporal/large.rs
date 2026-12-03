@@ -111,7 +111,8 @@ impl LargePayloads {
     fn keep_at(&self, kept: Kept, now: Instant) -> String {
         let mut hash = Sha256::new();
         hash.update(kept.encoding.as_bytes());
-        hash.update([0]);
+        // A stored string of JSON read as JSON (TSK-200) is not the same copy as the string.
+        hash.update([u8::from(kept.value.is_string())]);
         hash.update(&kept.stored);
         let id: String = hash
             .finalize()
