@@ -274,12 +274,13 @@ function Kpis({ state, level, onLevel, backingCount }: { state: MonitorState; le
   let messages = 0;
   for (const s of state.streams.values()) messages += s.messages;
   const withConsumers = new Set([...state.consumers.values()].map((c) => c.stream)).size;
-  // One row, as the mockup: tiles share the width and their notes truncate.
-  const tile = "flex min-w-0 flex-1 basis-0 flex-col gap-stack-xs rounded-md border border-border-subtle bg-surface px-inset-md py-inset-sm text-start";
+  // The mockup's strip: seven tiles in one row, quiet borders, notes cut with an ellipsis.
+  const tile = "flex min-w-0 flex-col gap-stack-xs rounded-lg border border-border-subtle px-inset-md py-inset-sm text-start text-caption-1";
+  const value = "truncate text-subtitle-2 font-semibold";
   const usage = (label: string, used: number, limit: number | undefined) => (
     <div className={tile}>
       <span className="truncate text-caption-1 text-fg-muted">{label}</span>
-      <span className="text-subtitle-2 text-fg">{formatSize(used)}</span>
+      <span className={cn(value, "text-fg")}>{formatSize(used)}</span>
       {limit !== undefined && limit > 0 ? (
         <>
           <Progress value={Math.min(100, (used / limit) * 100)} aria-label={label} />
@@ -289,29 +290,29 @@ function Kpis({ state, level, onLevel, backingCount }: { state: MonitorState; le
     </div>
   );
   const press = (which: "warning" | "critical", count: number, icon: ReactNode, label: string) => (
-    <button type="button" aria-pressed={level === which} onClick={() => onLevel(level === which ? null : which)} className={cn(tile, focusRing, "aria-pressed:border-accent aria-pressed:bg-accent-subtle")}>
+    <button type="button" aria-pressed={level === which} onClick={() => onLevel(level === which ? null : which)} className={cn(tile, focusRing, "cursor-pointer hover:bg-layer-alt aria-pressed:border-accent aria-pressed:bg-accent-subtle")}>
       <span className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
         {icon} {label}
       </span>
-      <span className={cn("text-subtitle-2", count > 0 ? (which === "critical" ? "text-danger-fg" : "text-warning-fg") : "text-fg")}>{formatCount(count)}</span>
+      <span className={cn(value, count > 0 ? (which === "critical" ? "text-danger-fg" : "text-warning-fg") : "text-fg")}>{formatCount(count)}</span>
       <span className="text-caption-1 text-fg-muted">{t(($) => $.monitor.rows)}</span>
     </button>
   );
   return (
-    <div role="group" aria-label={t(($) => $.monitor.kpis)} className="flex gap-inline-md">
+    <div role="group" aria-label={t(($) => $.monitor.kpis)} className="grid grid-cols-7 gap-inline-md">
       <div className={tile}>
         <span className="text-caption-1 text-fg-muted">{t(($) => $.term.streamsTitle)}</span>
-        <span className="text-subtitle-2 text-fg">{formatCount(a?.streams ?? state.streams.size)}</span>
+        <span className={cn(value, "text-fg")}>{formatCount(a?.streams ?? state.streams.size)}</span>
         {backingCount > 0 ? <span className="truncate text-caption-1 text-fg-muted">{t(($) => $.monitor.kpiBackingHidden, { count: backingCount })}</span> : null}
       </div>
       <div className={tile}>
         <span className="text-caption-1 text-fg-muted">{t(($) => $.term.consumersTitle)}</span>
-        <span className="text-subtitle-2 text-fg">{formatCount(a?.consumers ?? state.consumers.size)}</span>
+        <span className={cn(value, "text-fg")}>{formatCount(a?.consumers ?? state.consumers.size)}</span>
         <span className="truncate text-caption-1 text-fg-muted">{t(($) => $.monitor.inStreams, { count: withConsumers })}</span>
       </div>
       <div className={tile}>
         <span className="text-caption-1 text-fg-muted">{t(($) => $.term.messagesTitle)}</span>
-        <span className="text-subtitle-2 text-fg">{formatCount(messages)}</span>
+        <span className={cn(value, "text-fg")}>{formatCount(messages)}</span>
       </div>
       {a ? usage(t(($) => $.field.storage), a.storage, a.limits.maxStorage) : null}
       {a ? usage(t(($) => $.field.memory), a.memory, a.limits.maxMemory) : null}
@@ -360,8 +361,8 @@ function Grid({ rows, expanded, onToggle, onPin, onOpenStream, onOpenConsumer, c
       case "hidden":
         return (
           <TableRow key={`x:${item.stream}`}>
-            <TableCell />
-            <TableCell colSpan={8} className="text-caption-1 text-fg-muted">
+            <TableCell className={nested} />
+            <TableCell colSpan={8} className={cn("text-caption-1 text-fg-muted", nested)}>
               <span className="ps-inset-lg">{t(($) => $.monitor.hiddenByFilter, { count: item.n })}</span>
             </TableCell>
           </TableRow>
@@ -372,14 +373,14 @@ function Grid({ rows, expanded, onToggle, onPin, onOpenStream, onOpenConsumer, c
     <Table size="small" aria-label={t(($) => $.monitor.gridLabel)} className={cn("min-h-0 flex-1", gutterTable)}>
       <TableHeader>
         <TableRow>
-          <TableHead>{t(($) => $.monitor.col.status)}</TableHead>
-          <TableHead>{t(($) => $.term.streamTitle)}</TableHead>
-          <TableHead align="end">{t(($) => $.term.messagesTitle)}</TableHead>
-          <TableHead align="end">{t(($) => $.term.bytesTitle)}</TableHead>
-          <TableHead align="end">{t(($) => $.monitor.col.inflow)}</TableHead>
-          <TableHead>{t(($) => $.monitor.col.highestLimit)}</TableHead>
-          <TableHead>{t(($) => $.monitor.col.lastMessage)}</TableHead>
-          <TableHead align="end">{t(($) => $.monitor.col.replicas)}</TableHead>
+          <TableHead className={th}>{t(($) => $.monitor.col.status)}</TableHead>
+          <TableHead className={th}>{t(($) => $.term.streamTitle)}</TableHead>
+          <TableHead align="end" className={th}>{t(($) => $.term.messagesTitle)}</TableHead>
+          <TableHead align="end" className={th}>{t(($) => $.term.bytesTitle)}</TableHead>
+          <TableHead align="end" className={th}>{t(($) => $.monitor.col.inflow)}</TableHead>
+          <TableHead className={th}>{t(($) => $.monitor.col.highestLimit)}</TableHead>
+          <TableHead className={th}>{t(($) => $.monitor.col.lastMessage)}</TableHead>
+          <TableHead align="end" className={th}>{t(($) => $.monitor.col.replicas)}</TableHead>
           <TableHead>
             <span className="sr-only">{t(($) => $.monitor.col.actions)}</span>
           </TableHead>
@@ -389,6 +390,11 @@ function Grid({ rows, expanded, onToggle, onPin, onOpenStream, onOpenConsumer, c
     </Table>
   );
 }
+
+/** The grid's header cells and the consumers' sub-header, as the mockup's: caption, muted, semibold. */
+const th = "text-caption-1 font-semibold text-fg-muted";
+/** Consumer rows sit on the alternate layer under their stream. */
+const nested = "bg-layer-alt";
 
 const LEVEL_ICON = { ok: CheckmarkCircle, warning: Warning, critical: ErrorCircle } as const;
 const LEVEL_TEXT = { ok: "text-success-fg", warning: "text-warning-fg", critical: "text-danger-fg" } as const;
@@ -459,10 +465,10 @@ function measureWord(m: "messages" | "bytes" | "age" | string): string {
 function Status({ level, worst, findings, from, stream }: { level: Level; worst?: Level | undefined; findings: Finding[]; from: StreamRow["rulesFrom"] | null; stream: string }) {
   const { t } = useTranslation("nats");
   const word = (
-    <span className={cn("inline-flex items-center gap-inline-xs", level !== "ok" && LEVEL_TEXT[level], level !== "ok" && "font-semibold")}>
-      <Icon icon={LEVEL_ICON[level]} size="xs" className={LEVEL_TEXT[level]} />
+    <span className={cn("inline-flex items-center gap-inline-xs whitespace-nowrap", level === "critical" && "font-semibold text-danger-fg")}>
+      <Icon icon={LEVEL_ICON[level]} size="md" className={LEVEL_TEXT[level]} />
       {levelWord(level)}
-      {worst && worst !== "ok" ? <span role="img" aria-label={t(($) => $.monitor.worstConsumer, { level: levelWord(worst) })} className={cn("size-icon-xs scale-50 rounded-full", LEVEL_DOT[worst])} /> : null}
+      {worst && worst !== "ok" ? <span role="img" aria-label={t(($) => $.monitor.worstConsumer, { level: levelWord(worst) })} className={cn("ms-inline-xs size-2 rounded-full", LEVEL_DOT[worst])} /> : null}
     </span>
   );
   if (findings.length === 0 && from === null) return word;
@@ -490,28 +496,64 @@ function Status({ level, worst, findings, from, stream }: { level: Level; worst?
   );
 }
 
-const agoText = (ms: number | undefined, now: number) => (ms === undefined || ms <= 0 ? "—" : i18n.t(($) => $.time.ago, { ns: "nats", duration: formatDuration(Math.max(0, now - ms)) }));
+/** "0 s", "22 min", "3 h", "2d": one unit, so the column stays narrow. */
+export function shortDuration(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return i18n.t(($) => $.time.s, { ns: "nats", n: s });
+  if (s < 3600) return i18n.t(($) => $.time.min, { ns: "nats", n: Math.floor(s / 60) });
+  if (s < 48 * 3600) return i18n.t(($) => $.time.h, { ns: "nats", n: Math.floor(s / 3600) });
+  return i18n.t(($) => $.time.d, { ns: "nats", n: Math.floor(s / 86_400) });
+}
+const agoText = (ms: number | undefined, now: number) => (ms === undefined || ms <= 0 ? "—" : i18n.t(($) => $.time.ago, { ns: "nats", duration: shortDuration(Math.max(0, now - ms)) }));
+
+/** The sparkline in the row's tone: the line and a light area, as the mockup's. */
+const SPARK_TONE: Record<Level, string> = {
+  ok: "",
+  // The line is the last path, the area (when drawn) the first.
+  warning: "[&_path:last-child]:stroke-warning [&_path:first-child:not(:last-child)]:fill-warning/15",
+  critical: "[&_path:last-child]:stroke-danger [&_path:first-child:not(:last-child)]:fill-danger/15",
+};
+function Spark({ values, level, label, format }: { values: number[]; level: Level; label: string; format(v: number): string }) {
+  return <ChartSparkline area className={cn("w-12", SPARK_TONE[level])} values={values} aria-label={label} valueFormat={format} />;
+}
+
+/** The highest limit: a short bar in the rule's tone, the percentage and what it measures. */
+function LimitCell({ row }: { row: StreamRow }) {
+  const { t } = useTranslation("nats");
+  const l = row.limit;
+  if (!l) return <span className="text-fg-muted">{t(($) => $.value.noLimit)}</span>;
+  const tone = row.findings.find((f) => f.rule === "nearLimit")?.level ?? "ok";
+  return (
+    <span className="inline-flex items-center gap-inline-sm">
+      <span role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(l.percent)} aria-label={t(($) => $.monitor.col.highestLimit)} className="inline-block h-track w-control-sm overflow-hidden rounded-full bg-inset">
+        <span className={cn("block h-full rounded-full", tone === "critical" ? "bg-danger" : tone === "warning" ? "bg-warning" : "bg-chart-1")} style={{ width: `${Math.min(100, l.percent)}%` }} />
+      </span>
+      <span className="min-w-control-lg text-end tabular-nums">{pct(l.percent)} %</span>
+      <span className="text-caption-1 text-fg-muted">{measureWord(l.measure)}</span>
+      {row.discardNew ? <Badge size="sm">{t(($) => $.monitor.badge.discardNew)}</Badge> : null}
+    </span>
+  );
+}
 const rate = (v: number | undefined) => (v === undefined ? "—" : fixed(v, 1));
 
 const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, onToggle, onPin, onOpen, now }: { row: StreamRow; pinned: boolean; expanded: boolean; capture: boolean; onToggle(s: string): void; onPin(s: string): void; onOpen(s: string, e?: LinkEvent): void; now: number }) {
   const { t } = useTranslation("nats");
   const mirror = row.sources.some((s) => s.mirror);
-  const l = row.limit;
   return (
     <TableRow data-level={row.level} className="group">
       <TableCell>
         <Status level={row.level} worst={row.consumersLevel} findings={row.findings} from={row.rulesFrom} stream={row.name} />
       </TableCell>
       <TableCell>
-        <span className="flex items-center gap-inline-xs">
+        <span className="flex items-center gap-inline-sm whitespace-nowrap">
           {row.consumerCount > 0 ? (
-            <IconButton size="small" appearance="subtle" aria-expanded={expanded} aria-label={expanded ? t(($) => $.monitor.collapse, { stream: row.name }) : t(($) => $.monitor.expand, { stream: row.name })} onClick={() => onToggle(row.name)}>
-              <Icon icon={expanded ? ChevronDown : ChevronRight} size="xs" />
-            </IconButton>
+            <button type="button" aria-expanded={expanded} aria-label={expanded ? t(($) => $.monitor.collapse, { stream: row.name }) : t(($) => $.monitor.expand, { stream: row.name })} onClick={() => onToggle(row.name)} className={cn("inline-flex shrink-0 rounded-sm text-fg-muted hover:text-fg", focusRing)}>
+              <Icon icon={expanded ? ChevronDown : ChevronRight} size="md" />
+            </button>
           ) : (
-            <span className="inline-block w-control-sm" />
+            <span className="inline-block w-icon-md shrink-0" />
           )}
-          {pinned ? <Icon icon={Pin} size="xs" className="text-accent-fg" aria-label={t(($) => $.monitor.pinned)} /> : null}
+          {pinned ? <Icon icon={Pin} size="sm" className="shrink-0 text-accent" aria-label={t(($) => $.monitor.pinned)} /> : null}
           <button type="button" className={cn("truncate rounded-sm font-semibold text-fg hover:underline", focusRing)} {...linkHandlers((e) => onOpen(row.name, e))}>
             {row.name}
           </button>
@@ -531,24 +573,15 @@ const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, on
         {formatSize(row.bytes)}
       </TableCell>
       <TableCell align="end" className="tabular-nums">
-        <span className="inline-flex items-center gap-inline-xs">
+        <span className="inline-flex items-center gap-inline-sm">
           {rate(row.inflow)}
-          <ChartSparkline className="w-control-lg" values={row.series.map((p) => p[1])} aria-label={t(($) => $.monitor.inflowOf, { stream: row.name })} valueFormat={(v) => fixed(v, 1)} />
+          <Spark values={row.series.map((p) => p[1])} level={row.level} label={t(($) => $.monitor.inflowOf, { stream: row.name })} format={(v) => fixed(v, 1)} />
         </span>
       </TableCell>
       <TableCell>
-        {l ? (
-          <span className="inline-flex items-center gap-inline-xs">
-            <Progress value={Math.min(100, l.percent)} aria-label={t(($) => $.monitor.col.highestLimit)} className="w-control-md" />
-            <span className="tabular-nums">{pct(l.percent)} %</span>
-            <span className="text-caption-1 text-fg-muted">{measureWord(l.measure)}</span>
-            {row.discardNew ? <Badge size="sm">{t(($) => $.monitor.badge.discardNew)}</Badge> : null}
-          </span>
-        ) : (
-          <span className="text-fg-muted">{t(($) => $.value.noLimit)}</span>
-        )}
+        <LimitCell row={row} />
       </TableCell>
-      <TableCell>{agoText(row.lastMs, now)}</TableCell>
+      <TableCell className="whitespace-nowrap">{agoText(row.lastMs, now)}</TableCell>
       <TableCell align="end" className="tabular-nums">
         {row.replicas}
       </TableCell>
@@ -565,9 +598,9 @@ const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, on
 
 function ConsumerHead({ stream }: { stream: string }) {
   const { t } = useTranslation("nats");
-  const head = "py-0 text-caption-1 font-semibold text-fg-muted";
+  const head = cn("py-0", th, nested);
   return (
-    <TableRow aria-label={t(($) => $.monitor.consumersOf, { stream })} className="bg-surface-subtle">
+    <TableRow aria-label={t(($) => $.monitor.consumersOf, { stream })}>
       <TableCell className={head} />
       <TableCell className={head}>
         <span className="ps-inset-lg">{t(($) => $.term.consumerTitle)}</span>
@@ -612,11 +645,11 @@ const ConsumerLine = memo(function ConsumerLine({ row, onOpen, now }: { row: Con
   const full = row.maxAckPending > 0 && row.ackPending >= row.maxAckPending;
   return (
     <TableRow data-level={row.level}>
-      <TableCell>
+      <TableCell className={nested}>
         <Status level={row.level} findings={row.findings} from={null} stream={row.stream} />
       </TableCell>
-      <TableCell>
-        <span className="flex items-center gap-inline-xs ps-inset-lg">
+      <TableCell className={nested}>
+        <span className="flex items-center gap-inline-sm whitespace-nowrap ps-inset-lg">
           <button type="button" className={cn("truncate rounded-sm text-fg hover:underline", focusRing)} {...linkHandlers((e) => onOpen(row.stream, row.name, e))}>
             {row.name}
           </button>
@@ -628,27 +661,27 @@ const ConsumerLine = memo(function ConsumerLine({ row, onOpen, now }: { row: Con
           {row.paused ? <Badge size="sm">{t(($) => $.monitor.badge.paused)}</Badge> : null}
         </span>
       </TableCell>
-      <TableCell align="end" className={cn("tabular-nums", full && "font-semibold text-danger-fg")}>
+      <TableCell align="end" className={cn("tabular-nums", nested, full && "font-semibold text-danger-fg")}>
         {formatCount(row.ackPending)}
         {row.maxAckPending > 0 ? <span className={full ? undefined : "text-caption-1 text-fg-muted"}> / {formatCount(row.maxAckPending)}</span> : null}
       </TableCell>
-      <TableCell align="end" className="tabular-nums">
+      <TableCell align="end" className={cn("tabular-nums", nested)}>
         {formatCount(row.redelivered)}
       </TableCell>
-      <TableCell align="end" className="tabular-nums">
-        <span className="inline-flex items-center gap-inline-xs">
+      <TableCell align="end" className={cn("tabular-nums", nested)}>
+        <span className="inline-flex items-center gap-inline-sm">
           {formatCount(row.pending)}
-          <ChartSparkline className="w-control-lg" values={row.series.map((p) => p[1])} aria-label={t(($) => $.monitor.pendingOf, { consumer: row.name })} valueFormat={(v) => formatCount(Math.round(v))} />
+          <Spark values={row.series.map((p) => p[1])} level={row.level} label={t(($) => $.monitor.pendingOf, { consumer: row.name })} format={(v) => formatCount(Math.round(v))} />
         </span>
       </TableCell>
-      <TableCell align="end" className="tabular-nums">
+      <TableCell align="end" className={cn("tabular-nums", nested)}>
         {rate(row.ackRate)}
       </TableCell>
-      <TableCell className={cn(row.drain.kind === "never" && !row.paused && "text-danger-fg")}>{drainText(row)}</TableCell>
-      <TableCell align="end" className="tabular-nums">
+      <TableCell className={cn("whitespace-nowrap", nested, row.drain.kind === "never" && !row.paused && "text-danger-fg")}>{drainText(row)}</TableCell>
+      <TableCell align="end" className={cn("tabular-nums", nested)}>
         {formatCount(row.waiting)}
       </TableCell>
-      <TableCell>{agoText(row.lastActiveMs, now)}</TableCell>
+      <TableCell className={nested}>{agoText(row.lastActiveMs, now)}</TableCell>
     </TableRow>
   );
 });
