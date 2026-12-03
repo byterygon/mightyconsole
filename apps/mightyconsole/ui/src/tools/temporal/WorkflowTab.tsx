@@ -38,12 +38,13 @@ import { CancelDialog, ResetDialog, SignalDialog, TerminateDialog, useAction } f
 import { QueriesPanel } from "./QueriesPanel";
 import { StartWorkflowSheet, type StartPrefill } from "./StartWorkflowSheet";
 import { HistoryPanel } from "./HistoryPanel";
+import { SidePane } from "@/app/side-pane";
 import { KIND_ICON, TimelinePane } from "./TimelinePane";
 import { PendingPanel } from "./PendingPanel";
 import { workflowPlace } from "./places";
 import { statusLabel } from "./WorkflowsTab";
 import { useWorkflow, type HistoryOrder } from "./useWorkflow";
-import { LIMITS, PayloadValues, largeOf, largeStubs, type PayloadContext } from "./LargePayload";
+import { LIMITS, PayloadValues, largeOf, largeStubs, type LargeStub, type PayloadContext } from "./LargePayload";
 import { formatBytes } from "./NamespacesTab";
 import type { MightyClient } from "@/app/client";
 import { deniedItem, useGateFor } from "@/app/access-ui";
@@ -163,6 +164,7 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
       notify({ title: "Could not download the history", description: d.title, type: "warning" });
     }
   };
+  const openPayload = (stub: LargeStub, label: string) => openTab({ kind: "temporal.payload", params: { namespace, payloadId: stub.id, label, workflowId, runId: detail!.workflow.runId }, title: label });
   return (
     <Page>
       <PageHeader
@@ -296,6 +298,7 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
               selected={selected}
               onSelect={(id) => setSelected(id)}
               onOpenWorkflow={(workflowId2, runId2, event) => go(workflowPlace(namespace, workflowId2, runId2), event)}
+              onOpenPayload={openPayload}
             />
           </TabsContent>
           <TabsContent value="history" className="flex min-h-0 flex-1 flex-col">
@@ -322,7 +325,7 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
                   ? undefined
                   : async (eventId) => (await client.temporal.workflows.rawEvent({ connId, namespace, workflowId, runId: detail.workflow.runId, eventId })).attributes
               }
-              onOpenPayload={(stub, label) => openTab({ kind: "temporal.payload", params: { namespace, payloadId: stub.id, label, workflowId, runId: detail.workflow.runId }, title: label })}
+              onOpenPayload={openPayload}
             />
           </TabsContent>
           <TabsContent value="relations" className="flex min-h-0 flex-1 flex-col">
@@ -357,7 +360,7 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
             />
           </TabsContent>
           <TabsContent value="pending" className="flex min-h-0 flex-1 flex-col">
-            <PendingPanel namespace={namespace} detail={detail} now={now} onRefresh={state.refresh} onOpenWorkflow={(workflowId2, runId2, event) => go(workflowPlace(namespace, workflowId2, runId2), event)} />
+            <PendingPanel onOpenPayload={openPayload} namespace={namespace} detail={detail} now={now} onRefresh={state.refresh} onOpenWorkflow={(workflowId2, runId2, event) => go(workflowPlace(namespace, workflowId2, runId2), event)} />
           </TabsContent>
           <TabsContent value="queries" className="min-h-0 flex-1 overflow-auto px-inset-lg py-inset-md">
             <QueriesPanel client={client} connId={connId} namespace={namespace} workflowId={workflowId} runId={detail.workflow.runId} active={section === "queries"} note={note} />
@@ -490,9 +493,10 @@ interface TimelinePanelProps {
   onSelect(id: number): void;
   /** Opens a child workflow in its own tab. */
   onOpenWorkflow(workflowId: string, runId?: string, event?: LinkEvent): void;
+  onOpenPayload(stub: LargeStub, label: string): void;
 }
 
-function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMore, onLoadMore, pending, now, live, workflowId, selected, onSelect, onOpenWorkflow }: TimelinePanelProps) {
+function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMore, onLoadMore, pending, now, live, workflowId, selected, onSelect, onOpenWorkflow, onOpenPayload }: TimelinePanelProps) {
   const version = useSyncExternalStore(store.subscribe, store.getSnapshot);
   // The open items' captions and states at this clock (the closed ones were set as they closed).
   const data = store.timeline.view(now, pending);
@@ -569,25 +573,34 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <Timeline
-        aria-label={`History timeline of ${workflowId}`}
-        lanes={lanes}
-        items={items}
-        now={now}
-        selectedId={selectedId}
-        onSelect={(id) => {
-          const n = itemEventId(id);
-          if (n !== null) onSelect(n);
-        }}
-        defaultAxis="clock"
-        overviewLabel="Whole run"
-        follow={live && follow}
-        onFollowChange={setFollow}
-        toolbar={toolbar}
-        aside={<TimelinePane info={picked} events={store} pending={pending} now={now} onOpenWorkflow={onOpenWorkflow} />}
-        asideLabel={picked ? `${picked.name}, ${picked.what}` : "Selected item"}
-        className="min-h-0 flex-1"
-      />
+      <SidePane
+        paneKey="temporal.timeline"
+        aria-label="Timeline and the selected item"
+        handleLabel="Resize the item detail"
+        detail={
+          <aside data-slot="timeline-aside" aria-label={picked ? `${picked.name}, ${picked.what}` : "Selected item"} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+            <TimelinePane info={picked} events={store} pending={pending} now={now} onOpenWorkflow={onOpenWorkflow} onOpenPayload={onOpenPayload} />
+          </aside>
+        }
+      >
+        <Timeline
+          aria-label={`History timeline of ${workflowId}`}
+          lanes={lanes}
+          items={items}
+          now={now}
+          selectedId={selectedId}
+          onSelect={(id) => {
+            const n = itemEventId(id);
+            if (n !== null) onSelect(n);
+          }}
+          defaultAxis="clock"
+          overviewLabel="Whole run"
+          follow={live && follow}
+          onFollowChange={setFollow}
+          toolbar={toolbar}
+          className="min-h-0 flex-1"
+        />
+      </SidePane>
     </div>
   );
 }

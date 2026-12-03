@@ -220,6 +220,24 @@ describe("Workflow tab (spec §9.3)", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  test("Timeline: the item's input and result show without unfolding, a kept payload opens, and the pane drags wider (TSK-202)", async () => {
+    const stub = { $large: { id: "p9", bytes: 300_000, decodedBytes: 300_000, encoding: "json/plain", preview: '{"orderId"' } };
+    const done = [...events.slice(0, 2), ev(3, "ActivityTaskScheduled", 500, "Activity", { activityType: { name: "charge" }, activityId: "3", input: [{ orderId: "o-1" }] }), ev(4, "ActivityTaskCompleted", 700, "Activity", { scheduledEventId: 3, result: [stub] })];
+    const { container, openTab } = setup({ events: done });
+    await waitFor(() => container.querySelector('[data-slot="timeline-item"]') !== null, "the timeline");
+    const aside = () => container.querySelector<HTMLElement>('[data-slot="timeline-aside"]')!;
+    await click(Array.from(container.querySelectorAll<HTMLElement>('[data-slot="timeline-item"]')).find((i) => i.getAttribute("aria-label")?.startsWith("charge"))!);
+    await waitFor(() => aside().querySelector('[aria-label="Input of event 3"]') !== null, "the input");
+    expect(aside().querySelector('section[aria-label="Input"]')!.textContent).toContain("orderId");
+    await click(byRole("button", "Open result[0]", aside()));
+    expect(openTab).toHaveBeenCalledWith(expect.objectContaining({ kind: "temporal.payload", params: expect.objectContaining({ payloadId: "p9" }) }));
+    const handle = container.querySelector<HTMLElement>('[role="separator"][aria-label="Resize the item detail"]')!;
+    const before = Number(handle.getAttribute("aria-valuenow"));
+    await act(async () => void handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
+    // The value is the chart's share: left makes it smaller, so the detail wider.
+    expect(Number(handle.getAttribute("aria-valuenow"))).toBeLessThan(before);
+  });
+
   test("an event chosen in History selects its item on the Timeline", async () => {
     const withStart = [...events.slice(0, 3), ev(5, "ActivityTaskStarted", 600, "Activity", { scheduledEventId: 3, identity: "worker-1@lab", attempt: 1 }), events[3]!];
     const { container } = setup({ events: withStart });
