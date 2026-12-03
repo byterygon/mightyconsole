@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:cfadef13a8ab9f0385836e856f7a9faf18154ab686589d35212b3a5cdc75e654";
+export const SCHEMA_HASH = "sha256:5980a608b5ca654b37996058d7e5eec521f9d6c0158a5b4ea60a35a2fdf09f79";
 
 // ---- Types
 
@@ -2036,6 +2036,34 @@ export type MineRow = { id: string, name: string, description: string | null,
  * Whether the caller is one of its admins (else they are assigned in it).
  */
 admin: boolean, connections: WorkspaceConnections, };
+
+/**
+ * Changes an open watch; absent fields stay as they are.
+ */
+export type MonitorControlInput = { connId: string, streamId: string, intervalMs?: number | null, 
+/**
+ * A paused watch keeps the poller and its history but sends nothing; the poller does not
+ * tick while every watch on it is paused (a hidden tab, OQ 22).
+ */
+paused?: boolean | null, expanded?: Array<string> | null, pinned?: Array<string> | null, };
+
+export type MonitorWatchInput = { connId: string, 
+/**
+ * The stream's id, which `nats.monitor.control` names it by.
+ */
+streamId: string, 
+/**
+ * 5,000 to 60,000 ms; 10,000 when absent.
+ */
+intervalMs?: number | null, paused?: boolean | null, 
+/**
+ * Streams expanded in the view: their consumers are asked for every tick.
+ */
+expanded?: Array<string> | null, 
+/**
+ * Pinned streams: the same.
+ */
+pinned?: Array<string> | null, };
 
 /**
  * A group the person is in.
@@ -5457,6 +5485,8 @@ export interface Procedures {
   readonly "nats.kv.purge": ProcedureDef<"mutation", NatsKvKeyInput, Empty, ToolError>;
   readonly "nats.kv.put": ProcedureDef<"mutation", NatsKvPutInput, NatsKvPutOutput, ToolError>;
   readonly "nats.kv.watch": ProcedureDef<"stream", NatsKvWatchInput, TailSummary, ToolError>;
+  readonly "nats.monitor.control": ProcedureDef<"mutation", MonitorControlInput, Empty, ToolError>;
+  readonly "nats.monitor.watch": ProcedureDef<"stream", MonitorWatchInput, Empty, ToolError>;
   readonly "nats.obj.buckets.create": ProcedureDef<"mutation", NatsObjCreateInput, NatsObjBucketInfo, ToolError>;
   readonly "nats.obj.buckets.delete": ProcedureDef<"mutation", NatsObjBucketInput, Empty, ToolError>;
   readonly "nats.obj.buckets.info": ProcedureDef<"query", NatsObjBucketInput, NatsObjBucketInfo, ToolError>;
@@ -5818,6 +5848,10 @@ export interface Api {
       readonly purge: Procedures["nats.kv.purge"];
       readonly put: Procedures["nats.kv.put"];
       readonly watch: Procedures["nats.kv.watch"];
+    };
+    readonly monitor: {
+      readonly control: Procedures["nats.monitor.control"];
+      readonly watch: Procedures["nats.monitor.watch"];
     };
     readonly obj: {
       readonly buckets: {
@@ -7682,6 +7716,28 @@ export const procedures: Api = {
       },
       watch: {
         name: "nats.kv.watch",
+        kind: "stream",
+        perm: "nats.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 43200000,
+      },
+    },
+    monitor: {
+      control: {
+        name: "nats.monitor.control",
+        kind: "mutation",
+        perm: "nats.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      watch: {
+        name: "nats.monitor.watch",
         kind: "stream",
         perm: "nats.read",
         risk: "Read",

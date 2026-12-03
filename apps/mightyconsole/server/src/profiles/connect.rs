@@ -173,6 +173,7 @@ fn nats(v: &View<'_>) -> Value {
         "schemas": array_or(v.extra("schemas"), json!([])),
         "mappings": array_or(v.extra("mappings"), json!([])),
         "schemaRegistry": registry(v, true),
+        "monitor": v.extra("monitor"),
     })
 }
 

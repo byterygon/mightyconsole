@@ -24,7 +24,7 @@ fn generated() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../lab/.generated"))
 }
 
-fn creds() -> Value {
+pub(crate) fn creds() -> Value {
     let text = std::fs::read_to_string(generated().join("credentials.json"))
         .expect("lab/.generated/credentials.json: run `lab up nats` first");
     serde_json::from_str::<Value>(&text).unwrap()["nats"].clone()
@@ -34,11 +34,11 @@ fn file(name: &str) -> String {
     std::fs::read_to_string(generated().join(name)).unwrap()
 }
 
-fn s(v: &Value) -> &str {
+pub(crate) fn s(v: &Value) -> &str {
     v.as_str().unwrap()
 }
 
-async fn setup() -> (TestServer, Tab) {
+pub(crate) async fn setup() -> (TestServer, Tab) {
     let t = start().await;
     let browser = t.browser().await;
     let mut tab = t.tab(&browser).await;
@@ -47,7 +47,7 @@ async fn setup() -> (TestServer, Tab) {
 }
 
 /// The password profile with the Protobuf schema mapped to `lab.proto.>`.
-fn lab_profile() -> Value {
+pub(crate) fn lab_profile() -> Value {
     let c = creds();
     json!({
         "name": "lab",
@@ -63,13 +63,13 @@ fn lab_profile() -> Value {
     })
 }
 
-async fn connect(tab: &mut Tab, id: u32, profile: Value) -> Value {
+pub(crate) async fn connect(tab: &mut Tab, id: u32, profile: Value) -> Value {
     tab.call(id, "nats.connect", json!({ "profile": profile }))
         .await;
     tab.result(id).await
 }
 
-async fn call(tab: &mut Tab, id: u32, procedure: &str, input: Value) -> Value {
+pub(crate) async fn call(tab: &mut Tab, id: u32, procedure: &str, input: Value) -> Value {
     tab.call_answered(id, procedure, input).await;
     tab.result(id).await
 }
@@ -480,12 +480,12 @@ async fn read_stream(tab: &mut Tab, id: u32) -> (Vec<RecordBatch>, Value) {
 }
 
 /// A stream of this test run, gone when the test ends.
-fn scratch(tag: &str) -> (String, String) {
+pub(crate) fn scratch(tag: &str) -> (String, String) {
     let id = format!("{}{}", std::process::id(), tag);
     (format!("MC_LABTEST_{id}"), format!("mc.labtest.{id}"))
 }
 
-fn stream_form(name: &str, subjects: &[String]) -> Value {
+pub(crate) fn stream_form(name: &str, subjects: &[String]) -> Value {
     json!({
         "name": name, "subjects": subjects, "storage": "memory", "retention": "limits",
         "discard": "old", "discardNewPerSubject": false, "maxMessages": 100, "replicas": 1,

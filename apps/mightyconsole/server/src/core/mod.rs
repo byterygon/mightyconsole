@@ -450,6 +450,25 @@ impl Hub {
         Ok((handle, guard))
     }
 
+    /// The live values of `tool` opened on the stored profile `profile_id`, in every session
+    /// (a profile's change reaching its open connections, DOC-28 §3.5).
+    pub fn values_on_profile<T: Send + Sync + 'static>(
+        &self,
+        tool: &str,
+        profile_id: &str,
+    ) -> Vec<Arc<T>> {
+        self.lock()
+            .handles
+            .values()
+            .filter(|e| {
+                e.tool == tool
+                    && security_types::ProfileTarget::of(&e.target)
+                        .is_some_and(|t| t.profile == profile_id)
+            })
+            .filter_map(|e| Arc::clone(&e.value).downcast::<T>().ok())
+            .collect()
+    }
+
     /// The tool and target of the handle `conn_id` of `session`; `None` for any other session's
     /// or a released handle.
     pub fn handle_target(&self, session: &str, conn_id: &str) -> Option<(String, TargetRef)> {

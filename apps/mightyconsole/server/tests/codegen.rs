@@ -1077,6 +1077,15 @@ fn the_procedures_of_the_spec() {
         ),
         ("nats.kv.put", Mutation, "nats.write", Risk::Write, defaults),
         ("nats.kv.watch", Stream, "nats.read", Risk::Read, live),
+        // The Monitor, DOC-28 (TSK-189).
+        (
+            "nats.monitor.control",
+            Mutation,
+            "nats.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("nats.monitor.watch", Stream, "nats.read", Risk::Read, live),
         (
             "nats.obj.buckets.create",
             Mutation,

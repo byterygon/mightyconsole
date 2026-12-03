@@ -104,6 +104,43 @@ pub struct FileConfig {
     pub policy: PolicySection,
     #[serde(default)]
     pub outbound: OutboundSection,
+    #[serde(default)]
+    pub nats: NatsSection,
+}
+
+/// `[nats]`: the NATS tool.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NatsSection {
+    #[serde(default)]
+    pub monitor: NatsMonitorSection,
+}
+
+/// `[nats.monitor]` (DOC-28 §3.4): the streams and consumers one Monitor keeps; beyond them the
+/// screen says what was left out.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NatsMonitorSection {
+    /// 2,000 when absent.
+    pub max_streams: Option<usize>,
+    /// 10,000 when absent.
+    pub max_consumers: Option<usize>,
+}
+
+/// The Monitor's limits from `[nats.monitor]`: each from 1 to 100,000.
+pub fn nats_monitor(
+    section: &NatsMonitorSection,
+) -> Result<crate::tools::nats::monitor::Limits, String> {
+    let d = crate::tools::nats::monitor::Limits::default();
+    let check = |name: &str, v: Option<usize>, default: usize| match v {
+        None => Ok(default),
+        Some(n) if (1..=100_000).contains(&n) => Ok(n),
+        Some(n) => Err(format!("[nats.monitor] {name} = {n}: from 1 to 100000")),
+    };
+    Ok(crate::tools::nats::monitor::Limits {
+        max_streams: check("max_streams", section.max_streams, d.max_streams)?,
+        max_consumers: check("max_consumers", section.max_consumers, d.max_consumers)?,
+    })
 }
 
 /// `[outbound]` (TSK-141, DOC-25 Open question 27): what a profile may make the server reach.
@@ -690,6 +727,21 @@ pub fn duration(text: &str) -> Result<Duration, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_nats_monitor_section_has_bounded_limits() {
+        let file: FileConfig = toml::from_str("[nats.monitor]\nmax_streams = 50\n").unwrap();
+        let limits = nats_monitor(&file.nats.monitor).unwrap();
+        assert_eq!((limits.max_streams, limits.max_consumers), (50, 10_000));
+        let zero: FileConfig = toml::from_str("[nats.monitor]\nmax_consumers = 0\n").unwrap();
+        assert!(nats_monitor(&zero.nats.monitor).is_err());
+        assert!(toml::from_str::<FileConfig>("[nats.monitor]\nmax_stream = 5\n").is_err());
+        let none: FileConfig = toml::from_str("").unwrap();
+        assert_eq!(
+            nats_monitor(&none.nats.monitor).unwrap(),
+            Default::default()
+        );
+    }
 
     #[test]
     fn durations() {

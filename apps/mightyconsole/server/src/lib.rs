@@ -258,6 +258,8 @@ pub struct ServeConfig {
     pub policy: config::PolicySettings,
     /// `[outbound]` (TSK-141): what a profile may make the server reach.
     pub outbound: core::outbound::Policy,
+    /// `[nats.monitor]` (DOC-28 §3.4): what one NATS Monitor keeps.
+    pub nats_monitor: tools::nats::monitor::Limits,
 }
 
 impl ServeConfig {
@@ -591,6 +593,7 @@ impl Server {
         let tls = tls::load(&config.tls).map_err(StartError::Tls)?;
         // Every connection a tool opens from now on follows it.
         core::outbound::set_policy(config.outbound.clone());
+        tools::nats::monitor::set_limits(config.nats_monitor);
         let mut ws_config =
             WsConfig::new(config.allowed_hosts.clone(), config.public_origin.clone());
         // DOC-21 §2.3: under a base path the WebSocket is at <base>/rpc/ws, and the cookie keeps

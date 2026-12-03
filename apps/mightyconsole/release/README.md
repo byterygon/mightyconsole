@@ -184,6 +184,14 @@ new chain that names it). Beyond that:
   ```
 
   A refused connection says which rule refused it.
+- **NATS Monitor.** One Monitor keeps at most 2,000 streams and 10,000 consumers, and says what
+  it left out; change it in `DATA/config.toml`:
+
+  ```toml
+  [nats.monitor]
+  max_streams = 2000
+  max_consumers = 10000
+  ```
 - **Limits.** Sign-in is limited per account (5 wrong passwords lock it for 15 minutes) and per
   client address; Test connection with typed credentials is limited to 20 a minute per person;
   a person keeps at most 200 personal profiles (64 MiB). Behind a reverse proxy every request
