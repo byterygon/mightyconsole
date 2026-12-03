@@ -11,7 +11,7 @@ import { CodeBlock } from "@/components/ui/code-block";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { Icon } from "@/components/ui/icon";
 import { JsonView } from "@/app/json-view";
-import { withoutPreviews } from "./LargePayload";
+import { LargeStubCard, largeStubs, withoutPreviews, type LargeStub } from "./LargePayload";
 import { CopyButton, NoticeContext } from "@/app/page";
 import { EmptyLine } from "@/app/states";
 import { cn } from "@/lib/cn";
@@ -42,10 +42,27 @@ export interface TimelinePaneProps {
   now: number;
   /** Opens a child workflow in its own tab. */
   onOpenWorkflow?: ((workflowId: string, runId?: string, event?: LinkEvent) => void) | undefined;
+  /** Opens a payload kept on the server in its own tab. */
+  onOpenPayload?: ((stub: LargeStub, label: string) => void) | undefined;
+}
+
+/** An event's input or result, so it is read without unfolding events (TSK-202). */
+function Data({ title, eventId, value, onOpenPayload }: { title: "Input" | "Result"; eventId: number; value: unknown; onOpenPayload?: ((stub: LargeStub, label: string) => void) | undefined }) {
+  const stubs = largeStubs(value);
+  return (
+    <section aria-label={title} className="flex flex-col gap-stack-xs">
+      <h4 className="text-body-1-strong text-fg">{title}</h4>
+      {stubs.map(({ path, stub }) => (
+        <LargeStubCard key={stub.id + path} stub={stub} label={`${title.toLowerCase()}${path}`} onOpen={() => onOpenPayload?.(stub, `Event ${eventId} · ${title.toLowerCase()}${path}`)} />
+      ))}
+      {/* With stubs, the JSON only says what else there is. */}
+      {stubs.length > 0 && Array.isArray(value) && stubs.length === value.length ? null : <JsonView resizable modeKey={`temporal.timeline.${title.toLowerCase()}`} value={withoutPreviews(value)} defaultExpandDepth={3} aria-label={`${title} of event ${eventId}`} className="max-h-panel-md" />}
+    </section>
+  );
 }
 
 /** The pane's content; the Timeline puts it in its `aside`. Keyed by the item, so its folds reset. */
-export function TimelinePane({ info, events, pending, now, onOpenWorkflow }: TimelinePaneProps) {
+export function TimelinePane({ info, events, pending, now, onOpenWorkflow, onOpenPayload }: TimelinePaneProps) {
   if (!info) {
     return (
       <div className="px-inset-md py-inset-sm">
@@ -53,10 +70,10 @@ export function TimelinePane({ info, events, pending, now, onOpenWorkflow }: Tim
       </div>
     );
   }
-  return <ItemPane key={info.firstEventId} info={info} byId={events} pending={pending} now={now} onOpenWorkflow={onOpenWorkflow} />;
+  return <ItemPane key={info.firstEventId} info={info} byId={events} pending={pending} now={now} onOpenWorkflow={onOpenWorkflow} onOpenPayload={onOpenPayload} />;
 }
 
-function ItemPane({ info, byId, pending, now, onOpenWorkflow }: { info: ItemInfo; byId: { get(id: number): HistoryEvent | undefined }; pending: readonly Record<string, unknown>[]; now: number; onOpenWorkflow?: ((workflowId: string, runId?: string, event?: LinkEvent) => void) | undefined }) {
+function ItemPane({ info, byId, pending, now, onOpenWorkflow, onOpenPayload }: { onOpenPayload?: ((stub: LargeStub, label: string) => void) | undefined; info: ItemInfo; byId: { get(id: number): HistoryEvent | undefined }; pending: readonly Record<string, unknown>[]; now: number; onOpenWorkflow?: ((workflowId: string, runId?: string, event?: LinkEvent) => void) | undefined }) {
   const notify = useContext(NoticeContext);
   const detail = itemDetail(info, byId, pending, now);
   // The first event starts open, as the mockup draws it; the others unfold on a click.
@@ -118,6 +135,12 @@ function ItemPane({ info, byId, pending, now, onOpenWorkflow }: { info: ItemInfo
           <CodeBlock code={detail.failure.text} language="text" wrap appearance="inset" aria-label="Failure chain" />
         </section>
       ) : null}
+      {(["input", "result"] as const).flatMap((key) =>
+        detail.events.flatMap((e) => {
+          const value = e.attributes[key];
+          return value === undefined || value === null || (Array.isArray(value) && value.length === 0) ? [] : [<Data key={`${key}-${e.eventId}`} title={key === "input" ? "Input" : "Result"} eventId={e.eventId} value={value} onOpenPayload={onOpenPayload} />];
+        }),
+      )}
       <section aria-label="Events" className="flex flex-col gap-stack-sm">
         <h4 className="flex items-center gap-inline-sm text-body-1-strong text-fg">
           Events <span className="text-body-1 text-fg-muted">{detail.events.length}</span>

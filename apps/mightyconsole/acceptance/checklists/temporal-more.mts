@@ -269,6 +269,11 @@ export default {
           await run(`__mc.click(${shownButton("Open activity")})`);
           await until(`[...document.querySelectorAll('[data-slot=payload-view] ul[aria-label$="as a tree"] button')].some((b) => b.checkVisibility() && b.textContent.startsWith("walkKey"))`, "the stored activity input as a tree", 30_000);
           await shot("s3-activity-input-as-a-tree");
+          // TSK-202: the tree's frame is made taller by its bottom edge.
+          const box = `[...document.querySelectorAll("[data-slot=payload-box]")].find((b) => b.checkVisibility())`;
+          const boxHeight = await run<number>(`Math.round(${box}.getBoundingClientRect().height)`);
+          await run(`(() => { ${box}.querySelector(":scope > [data-slot=code-block-resize-handle]").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); return true; })()`);
+          await until(`Math.round(${box}.getBoundingClientRect().height) > ${boxHeight}`, "the tree's frame taller");
           // Mightyconsole reads the stored input with the profile's keys.
           await openSeededWorkflow({ page, origin, until, run }, "lab-s3", "big-payload-1");
           await until(`[...document.querySelectorAll("[role=tab]")].some((t) => t.checkVisibility() && t.textContent.trim() === "Input and result")`, "the workflow tab");
@@ -451,6 +456,22 @@ export default {
           await run(`__mc.click(${shownButton("Run jq")})`);
           await until(`__mc.has("on the server,") && [...document.querySelectorAll("[data-slot=payload-view] strong")].some((s) => s.textContent === "312")`, "jq's result from the server", 30_000);
           await shot("payload-view");
+          // TSK-202: on the Timeline the workflow's input is there to open, and the pane drags wider.
+          await run(pick("Timeline"));
+          const bar = `[...document.querySelectorAll("[data-slot=timeline-item]")].find((i) => i.checkVisibility() && i.getAttribute("aria-label")?.startsWith("large-1"))`;
+          await until(bar, "the workflow's bar");
+          await run(`(() => { for (const k of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) ${bar}.dispatchEvent(new (k.startsWith("pointer") ? PointerEvent : MouseEvent)(k, { bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true })); return true; })()`);
+          await until(`__mc.has("Open input[0]")`, "the input to open from the Timeline");
+          const splitter = `[...document.querySelectorAll('[role=separator][aria-label="Resize the item detail"]')].find((h) => h.checkVisibility())`;
+          const paneWidth = `Math.round([...document.querySelectorAll("[data-slot=timeline-aside]")].find((a) => a.checkVisibility()).getBoundingClientRect().width)`;
+          const narrow = await run<number>(paneWidth);
+          const grip = await run<{ x: number; y: number }>(`(() => { const r = ${splitter}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+          const drag = (type: string, x: number) => ctx.page.send("Input.dispatchMouseEvent", { type, x, y: grip.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+          await drag("mousePressed", grip.x);
+          await drag("mouseMoved", grip.x - 150);
+          await drag("mouseReleased", grip.x - 150);
+          await until(`${paneWidth} > ${narrow + 100}`, `the pane wider than ${narrow}`);
+          await shot("timeline-wider");
           await run(pick("History"));
           await until(`[...document.querySelectorAll("th button")].some((b) => b.checkVisibility() && b.textContent.trim() === "Size")`, "History's Size column");
           await run(`__mc.click([...document.querySelectorAll("th button")].find((b) => b.checkVisibility() && b.textContent.trim() === "Size"))`);
@@ -462,6 +483,8 @@ export default {
           const handle = `[...document.querySelectorAll("[data-slot=code-block-resize-handle]")].find((h) => h.checkVisibility())`;
           const height = `Math.round(${handle}.parentElement.getBoundingClientRect().height)`;
           await until(handle, "the resize handle of the event's attributes");
+          // The viewer keeps its height in a short pane: the pane scrolls, the viewer is not squashed.
+          await until(`${handle}.parentElement.getBoundingClientRect().height >= 150`, "the attributes viewer at a readable height");
           await run(`(() => { ${handle}.scrollIntoView({ block: "center" }); return true; })()`);
           const before = await run<number>(height);
           const at = await run<{ x: number; y: number }>(`(() => { const r = ${handle}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);

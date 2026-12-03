@@ -11,6 +11,7 @@
 import { useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SidePane } from "@/app/side-pane";
 import { JsonView } from "@/app/json-view";
 import { CodeBlock } from "@/components/ui/code-block";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -416,7 +417,7 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
           ) : null}
         </div>
       </div>
-      <div className="flex min-h-0 flex-1">
+      <SidePane paneKey="temporal.history" aria-label="Events and the selected one" handleLabel="Resize the event detail" detail={<EventDetail event={picked} start={start} ctx={ctx} onSelect={(id) => void reveal(id)} onOpenPending={onOpenPending} loadRaw={loadRaw} onOpenPayload={onOpenPayload} />}>
         {view === "json" ? (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-md">
             {json && json.shown < model.count ? (
@@ -455,8 +456,7 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
             )}
           </Table>
         )}
-        <EventDetail event={picked} start={start} ctx={ctx} onSelect={(id) => void reveal(id)} onOpenPending={onOpenPending} loadRaw={loadRaw} onOpenPayload={onOpenPayload} />
-      </div>
+      </SidePane>
       <footer className="flex shrink-0 items-center gap-inline-md border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
         {live ? (
           <span className="flex items-center gap-inline-xs">
@@ -511,7 +511,7 @@ function EventDetail({ event, start, ctx, onSelect, onOpenPending, loadRaw, onOp
   }, [form, eventId, loadRaw, raws]);
   if (!event) {
     return (
-      <aside aria-label="Event detail" className="flex w-panel-pane max-w-1/2 min-w-0 shrink-0 flex-col border-s border-border-subtle">
+      <aside aria-label="Event detail" className="flex min-h-0 min-w-0 flex-1 flex-col">
         <EmptyLine>Select an event: its attributes, decoded, show here. J and K step through the events.</EmptyLine>
       </aside>
     );
@@ -532,7 +532,7 @@ function EventDetail({ event, start, ctx, onSelect, onOpenPending, loadRaw, onOp
   };
   const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(new Date(t));
   return (
-    <aside aria-label="Event detail" className="flex w-panel-pane max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">
+    <aside aria-label="Event detail" className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-lg py-inset-md">
       <div className="flex flex-col gap-stack-xs">
         <h3 className="flex items-center gap-inline-md text-body-1-strong text-fg">
           Event {event.eventId} · {event.eventType}
@@ -583,7 +583,7 @@ function EventDetail({ event, start, ctx, onSelect, onOpenPending, loadRaw, onOp
             Could not read the event as stored: {raws.get(event.eventId) as string}
           </p>
         ) : raws.get(event.eventId) ? (
-          <JsonView resizable modeKey="temporal.event.stored" defaultMode="text" value={raws.get(event.eventId)} aria-label={`Event ${event.eventId} as stored`} className="min-h-0 max-h-panel-md" />
+          <JsonView resizable modeKey="temporal.event.stored" defaultMode="text" value={raws.get(event.eventId)} aria-label={`Event ${event.eventId} as stored`} className="max-h-panel-md shrink-0" />
         ) : (
           <p role="status" className="text-body-1 text-fg-muted">
             Reading the event as stored…
@@ -602,9 +602,9 @@ function EventDetail({ event, start, ctx, onSelect, onOpenPending, loadRaw, onOp
           ))}
           {cutOf(a) ? (
             // json-exception: the server cut this event's attributes; what is left is the start of the JSON text, not a JSON value
-            <CodeBlock code={cutOf(a)!.preview} language="json" wrap appearance="inset" aria-label={`Attributes of event ${event.eventId}`} className="min-h-0" />
+            <CodeBlock code={cutOf(a)!.preview} language="json" wrap appearance="inset" aria-label={`Attributes of event ${event.eventId}`} className="shrink-0" />
           ) : (
-            <JsonView resizable modeKey="temporal.event.attributes-text" defaultMode="text" value={withoutPreviews(a)} aria-label={`Attributes of event ${event.eventId}`} className="min-h-0 max-h-panel-md" />
+            <JsonView resizable modeKey="temporal.event.attributes-text" defaultMode="text" value={withoutPreviews(a)} aria-label={`Attributes of event ${event.eventId}`} className="max-h-panel-md shrink-0" />
           )}
         </>
       )}

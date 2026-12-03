@@ -15,7 +15,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { JsonView, useKeptHeight } from "@/app/json-view";
-import { CodeBlock } from "@/components/ui/code-block";
+import { CodeBlock, CodeBlockResizeHandle } from "@/components/ui/code-block";
 import { CodeEditor } from "@/components/ui/code-editor";
 import { HexView } from "@/components/ui/hex-view";
 import { Icon } from "@/components/ui/icon";
@@ -180,13 +180,30 @@ export function PayloadValues({ values, what, "aria-label": ariaLabel, modeKey, 
         const stub = largeOf(v);
         const label = `${what} · argument ${i + 1} of ${list.length}`;
         return stub ? (
-          <div key={i} className="flex h-panel-xl min-h-0 rounded-md border border-border-subtle bg-layer">
+          <TallBox key={i} heightKey={`${modeKey}.large`}>
             <PayloadView client={client} connId={connId} stub={stub} label={label} fileName={`${fileName}-${what.toLowerCase()}-${i + 1}`} context={context} note={note} onReload={onReload} />
-          </div>
+          </TallBox>
         ) : (
           json(v, label, i)
         );
       })}
+    </div>
+  );
+}
+
+/** The frame of an inline payload view, made taller or shorter by its bottom edge (TSK-202). */
+function TallBox({ heightKey, children }: { heightKey: string; children: ReactNode }) {
+  const kept = useKeptHeight(heightKey);
+  const [height, setHeight] = useState(kept.defaultHeight);
+  return (
+    <div data-slot="payload-box" style={height === undefined ? undefined : { height }} className="flex h-panel-xl shrink-0 flex-col rounded-md border border-border-subtle bg-layer">
+      <div className="flex min-h-0 flex-1">{children}</div>
+      <CodeBlockResizeHandle
+        onHeightChange={(next) => {
+          setHeight(next);
+          kept.onHeightChange(next);
+        }}
+      />
     </div>
   );
 }

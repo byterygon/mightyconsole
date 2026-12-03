@@ -9,8 +9,9 @@ import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { Icon } from "@/components/ui/icon";
+import { SidePane } from "@/app/side-pane";
 import { JsonView } from "@/app/json-view";
-import { withoutPreviews } from "./LargePayload";
+import { LargeStubCard, largeStubs, type LargeStub } from "./LargePayload";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CopyButton, LinkButton, NoticeContext, gutterTable } from "@/app/page";
 import { workflowPlace } from "./places";
@@ -101,7 +102,7 @@ export function nextAttemptText(at: number | null, now: number): string {
   return left <= 0 ? "now" : `in ${spanText(Math.ceil(left / 1000) * 1000)}`;
 }
 
-export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow }: { namespace: string; detail: WorkflowDetail; now: number; onRefresh(): void; onOpenWorkflow(workflowId: string, runId: string, event?: LinkEvent): void }) {
+export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow, onOpenPayload }: { namespace: string; detail: WorkflowDetail; now: number; onRefresh(): void; onOpenPayload(stub: LargeStub, label: string): void; onOpenWorkflow(workflowId: string, runId: string, event?: LinkEvent): void }) {
   const notify = useContext(NoticeContext);
   const activities = detail.pendingActivities.map(readPendingActivity);
   const { pendingChildren: children, pendingWorkflowTask: task } = detail;
@@ -116,8 +117,7 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
     }
   };
 
-  return (
-    <div className="flex min-h-0 flex-1">
+  const main = (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
         <div className="flex shrink-0 items-center gap-inline-sm border-b border-border-subtle px-inset-lg py-stack-sm">
           <h3 className="text-body-1-strong text-fg">Activities</h3>
@@ -200,8 +200,15 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
         </div>
         {task ? <JsonView resizable modeKey="temporal.pending.task" value={task} defaultExpandDepth={1} aria-label="Pending workflow task" className="max-h-panel-sm shrink-0 px-inset-lg" /> : null}
       </div>
-      {picked ? (
-        <aside aria-label="Pending activity" className="flex w-panel-pane max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">
+  );
+  if (!picked) return <div className="flex min-h-0 flex-1">{main}</div>;
+  return (
+        <SidePane
+          paneKey="temporal.pending"
+          aria-label="Pending work and the selected activity"
+          handleLabel="Resize the activity detail"
+          detail={
+        <aside aria-label="Pending activity" className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-lg py-inset-md">
           <div className="flex flex-col gap-stack-xs">
             <h3 className="flex items-center gap-inline-xs text-body-1-strong text-fg">
               {picked.type} · activity {picked.activityId}
@@ -226,7 +233,15 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
             </DescriptionListItem>
             <DescriptionListItem>
               <DescriptionListTerm>Heartbeat</DescriptionListTerm>
-              <DescriptionListDetails>{picked.heartbeat === undefined || picked.heartbeat === null ? "No heartbeat details" : <span className="block truncate font-mono text-code">{JSON.stringify(withoutPreviews(picked.heartbeat))}</span>}</DescriptionListDetails>
+              <DescriptionListDetails className="flex min-w-0 flex-col gap-stack-xs">
+                {picked.heartbeat === undefined || picked.heartbeat === null ? (
+                  "No heartbeat details"
+                ) : largeStubs(picked.heartbeat).length > 0 ? (
+                  largeStubs(picked.heartbeat).map(({ path, stub }) => <LargeStubCard key={stub.id + path} stub={stub} label={path || "heartbeat"} onOpen={() => onOpenPayload(stub, `Activity ${picked.activityId} · heartbeat ${path}`.trim())} />)
+                ) : (
+                  <span className="block truncate font-mono text-code">{JSON.stringify(picked.heartbeat)}</span>
+                )}
+              </DescriptionListDetails>
             </DescriptionListItem>
             <DescriptionListItem>
               <DescriptionListTerm>Last worker</DescriptionListTerm>
@@ -255,7 +270,9 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
             </div>
           ) : null}
         </aside>
-      ) : null}
-    </div>
+          }
+        >
+          {main}
+        </SidePane>
   );
 }
