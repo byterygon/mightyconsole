@@ -165,6 +165,55 @@ async fn a_personal_profile_is_its_owners_alone_and_its_secret_is_never_answered
 }
 
 #[tokio::test]
+async fn monitor_thresholds_are_checked_on_every_write() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let mut mia = user_with_role(&t, &mut a, 1, "human:oidc:mia", "member").await;
+    let good = json!({ "monitor": {
+        "defaults": { "nearLimit": { "warning": 85 } },
+        "streams": { "ORDERS": { "quiet": { "on": true, "afterMs": 900000 } } },
+    } });
+    mia.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "nats", "name": "Mine", "owner": { "kind": "personal" },
+                "fields": {}, "extras": good }),
+    )
+    .await;
+    let made = mia.result(1).await;
+    assert_eq!(
+        made["version"], 2,
+        "NATS profiles are at version 2 (DOC-28)"
+    );
+    assert_eq!(made["extras"], good);
+    let id = made["id"].as_str().unwrap().to_owned();
+    let etag = made["etag"].clone();
+    mia.call(
+        2,
+        "profiles.update",
+        json!({ "id": id, "etag": etag,
+                "extras": { "monitor": { "streams": { "ORDERS": { "nearLimit": { "warning": 120 } } } } } }),
+    )
+    .await;
+    let err = mia.error(2, Code::InvalidArgument).await;
+    assert_eq!(
+        err.details.unwrap()["field"],
+        "extras.monitor.streams.ORDERS.nearLimit.warning"
+    );
+    assert_eq!(err.message, "from 1 to 100");
+    // Another tool's extras are not read as thresholds.
+    mia.call(
+        3,
+        "profiles.create",
+        json!({ "tool": "echo", "name": "Echo", "owner": { "kind": "personal" },
+                "fields": {}, "extras": { "monitor": 1 } }),
+    )
+    .await;
+    mia.result(3).await;
+}
+
+#[tokio::test]
 async fn a_viewer_uses_a_shared_profile_whose_password_they_never_see() {
     let t = start().await;
     let admin = t.browser_as(&admin_id(&t), &[]).await;
