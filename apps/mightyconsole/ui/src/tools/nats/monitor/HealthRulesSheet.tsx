@@ -174,8 +174,7 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
         </SheetHeader>
         <SheetBody className="flex flex-col gap-stack-md">
           {readOnly ? (
-            <Alert intent="info">
-              <Icon icon={LockClosed} />
+            <Alert intent="info" icon={<Icon icon={LockClosed} />}>
               <AlertDescription>{t(($) => $.monitor.rules.readOnly, { profile: profile.name })}</AlertDescription>
             </Alert>
           ) : null}

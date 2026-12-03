@@ -140,6 +140,7 @@
     "type": "Gõ <code>{{phrase}}</code> để xác nhận",
     "verb": {
       "delete": "Xoá",
+      "deleteOriginals": "Xoá bản gốc trong",
       "purge": "Xoá sạch",
       "remove": "Gỡ",
       "reset": "Đặt lại",

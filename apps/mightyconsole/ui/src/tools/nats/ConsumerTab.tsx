@@ -3,6 +3,7 @@
 // the first to the last sequence (acknowledged, delivered and not acknowledged, not yet delivered:
 // DOC-21 Open question 45 (o)); the configuration and the last delivered and ack floor sequences
 // (stream and consumer) below. Refreshes every 2 s while the tab is shown; Pause refresh holds it.
+// A second view, Dead letters (DOC-28 §3.7, TSK-192), lists the messages it gave up on.
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,10 @@ import { Icon } from "@/components/ui/icon";
 import { CopyButton, NoticeContext, Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { useActiveInterval } from "@/app/while-active";
-import type { NatsConsumerInfo, NatsStreamState } from "@/gen/api";
+import type { NatsConsumerInfo, NatsStreamConfig, NatsStreamState } from "@/gen/api";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useTabView } from "@/app/tab-view";
+import { DeadLettersView } from "./monitor/DeadLetters";
 import { Delete, Pause, Play } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { DeleteConsumerDialog, useAction } from "./JetStreamDialogs";
@@ -97,7 +101,10 @@ function Big({ term, value }: { term: string; value: number }) {
   );
 }
 
-export function ConsumerTab({ tab, profile, connId, client, active, useTabActions, note, openTab }: TabProps) {
+/** The Consumer tab's views; Info's place is `overview` (routes.ts). */
+export const CONSUMER_VIEWS = ["info", "deadLetters"] as const;
+
+export function ConsumerTab({ tab, profile, connId, client, active, useTabActions, note, openTab, navigate }: TabProps) {
   const { t } = useTranslation("nats");
   const deleteGate = useGateFor("nats.js.consumers.delete", t(($) => $.refusal.deleteConsumer), profile);
   const stream = text(tab.params["stream"]);
@@ -105,6 +112,10 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const notify = useContext(NoticeContext);
   const [info, setInfo] = useState<NatsConsumerInfo | null>(null);
   const [state, setState] = useState<NatsStreamState | null>(null);
+  const [streamConfig, setStreamConfig] = useState<NatsStreamConfig | null>(null);
+  const [view, setView] = useTabView({ tab, navigate }, CONSUMER_VIEWS, "info");
+  const [deadCount, setDeadCount] = useState<number | null>(null);
+  const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<DescribedError | null>(null);
   const [paused, setPaused] = useState(false);
   const [gone, setGone] = useState(false);
@@ -120,6 +131,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
       if (mine !== generation.current) return;
       setInfo(c);
       setState(s.state);
+      setStreamConfig(s.config);
       setError(null);
     } catch (e) {
       if (mine === generation.current) setError(note(e));
@@ -131,7 +143,13 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   // While shown (TSK-107): a hidden tab stops, and asks once at once when shown again.
   const refreshing = active && !paused && !gone && error === null;
   useActiveInterval(() => void load(), CONSUMER_REFRESH_MS, active, !paused && !gone && error === null);
-  useTabActions({ refresh: () => void load(), pause: () => setPaused((p) => !p) });
+  useTabActions({
+    refresh: () => {
+      void load();
+      setReloads((n) => n + 1);
+    },
+    pause: () => setPaused((p) => !p),
+  });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const c = info?.config;
@@ -184,39 +202,52 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
           </>
         }
       />
-      <PageRegion className="gap-stack-lg overflow-auto px-inset-lg py-inset-md">
-        {error ? <ErrorState error={error} onRetry={() => void load()} onRefresh={() => openTab({ kind: "nats.stream", params: { stream, view: "consumers" }, title: stream })} /> : null}
-        {!info && !error ? <LoadingRows label={t(($) => $.consumer.loading)} /> : null}
-        {info && state && c ? (
-          <>
-            <div className="flex flex-wrap gap-inline-xl" aria-label={t(($) => $.consumer.state)}>
-              <Big term={t(($) => $.field.pending)} value={info.numPending} />
-              <Big term={t(($) => $.term.ackPending)} value={info.numAckPending} />
-              <Big term={t(($) => $.field.redelivered)} value={info.numRedelivered} />
-              <Big term={t(($) => $.consumer.waitingPulls)} value={info.numWaiting} />
-            </div>
-            <PositionBar state={state} info={info} />
-            <div className="flex flex-wrap gap-inline-xl">
-              <DescriptionList aria-label={t(($) => $.field.configuration)} className="min-w-panel-xs flex-1">
-                <Fact term={t(($) => $.field.deliver)}>{c.deliver === "byStartSequence" ? t(($) => $.consumer.fromSequence, { sequence: String(c.startSequence ?? 0) }) : c.deliver === "byStartTime" ? t(($) => $.consumer.fromTime, { time: formatUs(c.startTimeUs) }) : c.deliver}</Fact>
-                <Fact term={t(($) => $.term.ack)}>{c.ackPolicy === "none" ? "none" : t(($) => $.consumer.policyWait, { policy: c.ackPolicy, wait: formatDuration(c.ackWaitMs) })}</Fact>
-                <Fact term={t(($) => $.term.maxDeliver)}>{c.maxDeliver !== undefined ? formatCount(c.maxDeliver) : t(($) => $.value.noLimit)}</Fact>
-                <Fact term={t(($) => $.term.maxAckPending)}>{c.maxAckPending !== undefined ? formatCount(c.maxAckPending) : t(($) => $.value.serverDefault)}</Fact>
-                <Fact term={t(($) => $.term.replay)}>{c.replay}</Fact>
-                {c.deliverSubject ? <Fact term={t(($) => $.field.deliverSubject)}>{[c.deliverSubject, c.deliverGroup ? t(($) => $.consumer.group, { group: c.deliverGroup }) : null, info.pushBound ? t(($) => $.consumer.listens) : t(($) => $.consumer.noListener)].filter(Boolean).join(" · ")}</Fact> : null}
-                {c.inactiveThresholdMs !== undefined ? <Fact term={t(($) => $.field.inactiveThreshold)}>{formatDuration(c.inactiveThresholdMs)}</Fact> : null}
-              </DescriptionList>
-              <DescriptionList aria-label={t(($) => $.consumer.sequences)} className="min-w-panel-xs flex-1">
-                <Fact term={t(($) => $.field.lastDelivered)}>{[t(($) => $.consumer.pair, { stream: String(info.delivered.stream), consumer: String(info.delivered.consumer) }), info.delivered.lastActiveUs ? formatAgo(info.delivered.lastActiveUs) : null].filter(Boolean).join(" · ")}</Fact>
-                <Fact term={t(($) => $.term.ackFloor)}>{[t(($) => $.consumer.pair, { stream: String(info.ackFloor.stream), consumer: String(info.ackFloor.consumer) }), info.ackFloor.lastActiveUs ? formatAgo(info.ackFloor.lastActiveUs) : null].filter(Boolean).join(" · ")}</Fact>
-                <Fact term={t(($) => $.field.created)}>{formatAgo(info.createdUs)}</Fact>
-                <Fact term={t(($) => $.field.replicas)}>{c.replicas !== undefined ? String(c.replicas) : t(($) => $.consumer.asStream)}</Fact>
-                {info.cluster?.leader ? <Fact term={t(($) => $.term.leaderTerm)}>{info.cluster.leader}</Fact> : null}
-              </DescriptionList>
-            </div>
-          </>
-        ) : null}
-      </PageRegion>
+      <Tabs value={view} onValueChange={(v) => setView(v as (typeof CONSUMER_VIEWS)[number])} className="mt-stack-md flex min-h-0 flex-1 flex-col">
+        <TabsList aria-label={t(($) => $.consumer.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-item]:first-child]:-ms-inline-md [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md">
+          <TabsTrigger value="info">{t(($) => $.term.info)}</TabsTrigger>
+          <TabsTrigger value="deadLetters" {...(deadCount !== null ? { count: deadCount, showZero: true } : {})}>
+            {t(($) => $.deadLetters.title)}
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="info" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+          <PageRegion className="gap-stack-lg overflow-auto px-inset-lg py-inset-md">
+            {error ? <ErrorState error={error} onRetry={() => void load()} onRefresh={() => openTab({ kind: "nats.stream", params: { stream, view: "consumers" }, title: stream })} /> : null}
+            {!info && !error ? <LoadingRows label={t(($) => $.consumer.loading)} /> : null}
+            {info && state && c ? (
+              <>
+                <div className="flex flex-wrap gap-inline-xl" aria-label={t(($) => $.consumer.state)}>
+                  <Big term={t(($) => $.field.pending)} value={info.numPending} />
+                  <Big term={t(($) => $.term.ackPending)} value={info.numAckPending} />
+                  <Big term={t(($) => $.field.redelivered)} value={info.numRedelivered} />
+                  <Big term={t(($) => $.consumer.waitingPulls)} value={info.numWaiting} />
+                </div>
+                <PositionBar state={state} info={info} />
+                <div className="flex flex-wrap gap-inline-xl">
+                  <DescriptionList aria-label={t(($) => $.field.configuration)} className="min-w-panel-xs flex-1">
+                    <Fact term={t(($) => $.field.deliver)}>{c.deliver === "byStartSequence" ? t(($) => $.consumer.fromSequence, { sequence: String(c.startSequence ?? 0) }) : c.deliver === "byStartTime" ? t(($) => $.consumer.fromTime, { time: formatUs(c.startTimeUs) }) : c.deliver}</Fact>
+                    <Fact term={t(($) => $.term.ack)}>{c.ackPolicy === "none" ? "none" : t(($) => $.consumer.policyWait, { policy: c.ackPolicy, wait: formatDuration(c.ackWaitMs) })}</Fact>
+                    <Fact term={t(($) => $.term.maxDeliver)}>{c.maxDeliver !== undefined ? formatCount(c.maxDeliver) : t(($) => $.value.noLimit)}</Fact>
+                    <Fact term={t(($) => $.term.maxAckPending)}>{c.maxAckPending !== undefined ? formatCount(c.maxAckPending) : t(($) => $.value.serverDefault)}</Fact>
+                    <Fact term={t(($) => $.term.replay)}>{c.replay}</Fact>
+                    {c.deliverSubject ? <Fact term={t(($) => $.field.deliverSubject)}>{[c.deliverSubject, c.deliverGroup ? t(($) => $.consumer.group, { group: c.deliverGroup }) : null, info.pushBound ? t(($) => $.consumer.listens) : t(($) => $.consumer.noListener)].filter(Boolean).join(" · ")}</Fact> : null}
+                    {c.inactiveThresholdMs !== undefined ? <Fact term={t(($) => $.field.inactiveThreshold)}>{formatDuration(c.inactiveThresholdMs)}</Fact> : null}
+                  </DescriptionList>
+                  <DescriptionList aria-label={t(($) => $.consumer.sequences)} className="min-w-panel-xs flex-1">
+                    <Fact term={t(($) => $.field.lastDelivered)}>{[t(($) => $.consumer.pair, { stream: String(info.delivered.stream), consumer: String(info.delivered.consumer) }), info.delivered.lastActiveUs ? formatAgo(info.delivered.lastActiveUs) : null].filter(Boolean).join(" · ")}</Fact>
+                    <Fact term={t(($) => $.term.ackFloor)}>{[t(($) => $.consumer.pair, { stream: String(info.ackFloor.stream), consumer: String(info.ackFloor.consumer) }), info.ackFloor.lastActiveUs ? formatAgo(info.ackFloor.lastActiveUs) : null].filter(Boolean).join(" · ")}</Fact>
+                    <Fact term={t(($) => $.field.created)}>{formatAgo(info.createdUs)}</Fact>
+                    <Fact term={t(($) => $.field.replicas)}>{c.replicas !== undefined ? String(c.replicas) : t(($) => $.consumer.asStream)}</Fact>
+                    {info.cluster?.leader ? <Fact term={t(($) => $.term.leaderTerm)}>{info.cluster.leader}</Fact> : null}
+                  </DescriptionList>
+                </div>
+              </>
+            ) : null}
+          </PageRegion>
+        </TabsContent>
+        <TabsContent value="deadLetters" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+          <DeadLettersView client={client} note={note} connId={connId} profile={profile} stream={stream} consumer={name} streamConfig={streamConfig} reload={reloads} onCount={setDeadCount} />
+        </TabsContent>
+      </Tabs>
       <DeleteConsumerDialog
         open={deleting}
         onOpenChange={(o) => {
