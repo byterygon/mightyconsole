@@ -237,7 +237,7 @@ export function ActivityTab(props: TabProps) {
               </DescriptionList>
             </Section>
             <Section title="Input">
-              <JsonView modeKey="temporal.activity.input" value={detail.input} defaultExpandDepth={3} aria-label="Activity input" className="max-h-panel-sm" />
+              <JsonView resizable modeKey="temporal.activity.input" value={detail.input} defaultExpandDepth={3} aria-label="Activity input" className="max-h-panel-sm" />
             </Section>
             {detail.failure ? (
               <Section title="Failure">
@@ -245,7 +245,7 @@ export function ActivityTab(props: TabProps) {
               </Section>
             ) : detail.result ? (
               <Section title="Result">
-                <JsonView modeKey="temporal.activity.result" value={detail.result} defaultExpandDepth={3} aria-label="Activity result" className="max-h-panel-sm" />
+                <JsonView resizable modeKey="temporal.activity.result" value={detail.result} defaultExpandDepth={3} aria-label="Activity result" className="max-h-panel-sm" />
               </Section>
             ) : (
               <Section title="Result">
@@ -259,7 +259,7 @@ export function ActivityTab(props: TabProps) {
             ) : null}
             {heartbeat !== undefined ? (
               <Section title="Heartbeat details">
-                <JsonView modeKey="temporal.activity.heartbeat" value={heartbeat} defaultExpandDepth={2} aria-label="Heartbeat details" className="max-h-panel-sm" />
+                <JsonView resizable modeKey="temporal.activity.heartbeat" value={heartbeat} defaultExpandDepth={2} aria-label="Heartbeat details" className="max-h-panel-sm" />
               </Section>
             ) : null}
             <Section title="All fields">

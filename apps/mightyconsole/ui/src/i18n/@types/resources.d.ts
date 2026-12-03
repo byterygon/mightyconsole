@@ -2029,7 +2029,8 @@ export default interface Resources {
     "lines": "{{count, number}} line" | "{{count, number}} lines",
     "loading": "Loading",
     "matchOf": "{{index, number}} of {{total, number}}",
-    "noResults": "No results."
+    "noResults": "No results.",
+    "resizeHeight": "Resize height"
   },
   "workspaces": {
     "access": {

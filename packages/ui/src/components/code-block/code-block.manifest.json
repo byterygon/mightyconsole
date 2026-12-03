@@ -91,6 +91,22 @@
       "description": "Names the code region; defaults to a string title or \"Code\"."
     },
     {
+      "name": "resizable",
+      "type": "boolean",
+      "default": false,
+      "description": "A handle on the bottom edge makes it taller or shorter, by drag or keys; a chosen height replaces max-h-*."
+    },
+    {
+      "name": "defaultHeight",
+      "type": "number",
+      "description": "The height in px to start with, one a person chose before (with resizable)."
+    },
+    {
+      "name": "onHeightChange",
+      "type": "(height: number) => void",
+      "description": "Called with the chosen height in px (with resizable)."
+    },
+    {
       "name": "className",
       "type": "string",
       "description": "Extra classes on the frame; give it a height to scroll."
@@ -169,6 +185,7 @@
   "tokens": [
     "color.accent.subtle-fg",
     "color.bg.inset",
+    "color.border.strong",
     "color.border.subtle",
     "color.fg.default",
     "color.fg.disabled",
@@ -190,11 +207,16 @@
     "ring.inner-width",
     "ring.width",
     "size.control.sm",
+    "size.control.xs",
     "size.icon.md",
+    "size.panel.md",
+    "size.panel.sm",
+    "size.track",
     "space.inline.sm",
     "space.inline.xs",
     "space.inset.sm",
     "space.inset.xs",
+    "space.stack.xs",
     "syntax.comment",
     "syntax.constant",
     "syntax.identifier",
@@ -221,6 +243,28 @@
     "Line numbers are aria-hidden, so screen readers read the code, not the numbers.",
     "The copy button is an IconButton (\"Copy code\", then \"Copied\"), and a polite status announces \"Copied to the clipboard\".",
     "Virtualized blocks keep only the lines in view in the DOM; screen readers read those, and Copy gives the whole text.",
-    "Colours are the editor.* and syntax.* roles, which the token build checks for contrast on editor.bg."
+    "Colours are the editor.* and syntax.* roles, which the token build checks for contrast on editor.bg.",
+    "With resizable, the handle is a focusable role=\"separator\" named \"Resize height\" with aria-valuenow in px; ArrowUp and ArrowDown change it by one control height, Home and End take it to the smallest and the window's height."
+  ],
+  "parts": [
+    {
+      "name": "CodeBlockResizeHandle",
+      "slot": "code-block-resize-handle",
+      "description": "The handle on the bottom edge of a resizable CodeBlock or JsonViewer.",
+      "props": [
+        {
+          "name": "aria-label",
+          "type": "string",
+          "default": "Resize height",
+          "description": "Names the handle."
+        },
+        {
+          "name": "onHeightChange",
+          "type": "(height: number) => void",
+          "required": true,
+          "description": "Called with the new height in px."
+        }
+      ]
+    }
   ]
 }

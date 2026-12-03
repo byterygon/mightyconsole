@@ -197,7 +197,7 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
           <h3 className="text-body-1-strong text-fg">Workflow task</h3>
           <span className="text-body-1 text-fg-muted">{task ? stateLabel(obj(task)["state"]) || "Pending" : "None pending"}</span>
         </div>
-        {task ? <JsonView modeKey="temporal.pending.task" value={task} defaultExpandDepth={1} aria-label="Pending workflow task" className="max-h-panel-sm shrink-0 px-inset-lg" /> : null}
+        {task ? <JsonView resizable modeKey="temporal.pending.task" value={task} defaultExpandDepth={1} aria-label="Pending workflow task" className="max-h-panel-sm shrink-0 px-inset-lg" /> : null}
       </div>
       {picked ? (
         <aside aria-label="Pending activity" className="flex w-panel-pane max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">

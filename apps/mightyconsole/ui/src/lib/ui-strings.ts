@@ -15,6 +15,8 @@ export interface UiStrings {
   noResults: string;
   /** Clears a field. */
   clear: string;
+  /** The handle that makes a viewer taller or shorter. */
+  resizeHeight: string;
   /** Copies a block of text. */
   copy: string;
   /** Said once the text was copied. */
@@ -33,6 +35,7 @@ export const DEFAULT_UI_STRINGS: UiStrings = {
   loading: "Loading",
   noResults: "No results.",
   clear: "Clear",
+  resizeHeight: "Resize height",
   copy: "Copy",
   copied: "Copied",
   lines: (count) => plural(count, "line", "lines"),

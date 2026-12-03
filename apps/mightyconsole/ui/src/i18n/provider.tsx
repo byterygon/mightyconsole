@@ -18,6 +18,7 @@ export function uiStringsFor(t: TFunction<"ui">): UiStrings {
     copy: t(($) => $.copy),
     copied: t(($) => $.copied),
     lines: (count) => t(($) => $.lines, { count }),
+    resizeHeight: t(($) => $.resizeHeight),
     matchOf: (index, total) => t(($) => $.matchOf, { index, total }),
   };
 }

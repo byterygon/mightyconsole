@@ -29,7 +29,7 @@ const history = Array.from({ length: 5000 }, (_, i) => `select * from events whe
 export function CodeBlockRealistic() {
   return (
     <div className="flex w-full min-w-0 max-w-panel-xl flex-col gap-stack-md">
-      <CodeBlock title="public.orders.sql" language="sql" code={ddl} highlightLines={[5]} />
+      <CodeBlock title="public.orders.sql" language="sql" code={ddl} highlightLines={[5]} resizable />
       <CodeBlock title="plugin.json" language="json" code={manifest} wrap className="max-w-panel-sm" />
       <CodeBlock title="History (5,000 statements)" language="sql" code={history} className="h-panel-sm" />
     </div>

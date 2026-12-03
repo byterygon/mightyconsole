@@ -1,7 +1,7 @@
 import { Toolbar as ToolbarPrimitive } from "@base-ui/react/toolbar";
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/button/button";
-import { CodeBlock } from "@/components/code-block/code-block";
+import { CodeBlock, CodeBlockResizeHandle } from "@/components/code-block/code-block";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuShortcut, ContextMenuTrigger } from "@/components/context-menu/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu/dropdown-menu";
 import { Icon } from "@/components/icon/icon";
@@ -311,6 +311,12 @@ export interface JsonViewerProps {
   /** Called after something was copied, with what and the text. */
   onCopy?: (kind: JsonViewerCopyKind, text: string) => void;
   /** Extra classes (give it a height: h-panel-sm, or h-full in a sized panel), merged after the component's own. */
+  /** A handle on the bottom edge makes the viewer taller or shorter, by drag or keys; a chosen height replaces `max-h-*`. */
+  resizable?: boolean;
+  /** The height in px to start with, one a person chose before (with `resizable`). */
+  defaultHeight?: number | undefined;
+  /** Called with the chosen height in px (with `resizable`). */
+  onHeightChange?: ((height: number) => void) | undefined;
   className?: string;
   /** Reaches the tree element (null in text mode). */
   ref?: Ref<HTMLDivElement>;
@@ -333,9 +339,13 @@ export function JsonViewer({
   actions,
   maxExpandRows = 200_000,
   onCopy,
+  resizable = false,
+  defaultHeight,
+  onHeightChange,
   className,
   ref,
 }: JsonViewerProps) {
+  const [chosenHeight, setChosenHeight] = useState(defaultHeight);
   const parsed = useMemo((): { ok: true; value: unknown } | { ok: false; error: string } => {
     if (text === undefined) return { ok: true, value: valueProp };
     try {
@@ -674,7 +684,7 @@ export function JsonViewer({
   const countText = deferredQuery === "" ? "" : matchCount === 0 ? "No matches" : `${current + 1} of ${matchCount.toLocaleString()}${capped ? "+" : ""}`;
 
   return (
-    <div ref={root} data-slot="json-viewer" data-mode={mode} onKeyDown={onRootKeyDown} className={cn(classes.root, className)}>
+    <div ref={root} data-slot="json-viewer" data-mode={mode} onKeyDown={onRootKeyDown} style={resizable && chosenHeight !== undefined ? { height: chosenHeight, maxHeight: "none", flexShrink: 0 } : undefined} className={cn(classes.root, className)}>
       {toolbar ? (
         <Toolbar data-slot="json-viewer-toolbar" aria-label={`${label} tools`} variant="plain" className={cn(classes.toolbar)}>
           <ToolbarGroup>
@@ -837,6 +847,14 @@ export function JsonViewer({
         <p data-slot="json-viewer-notice" className={classes.notice}>
           {notice}
         </p>
+      ) : null}
+      {resizable ? (
+        <CodeBlockResizeHandle
+          onHeightChange={(next) => {
+            setChosenHeight(next);
+            onHeightChange?.(next);
+          }}
+        />
       ) : null}
       <span role="status" className={classes.status}>
         {copied}

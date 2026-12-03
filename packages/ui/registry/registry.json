@@ -255,7 +255,9 @@
         "@byterygon/control",
         "@byterygon/icon",
         "@byterygon/icon-button",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/theme-scope",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {

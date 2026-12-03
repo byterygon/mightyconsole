@@ -429,6 +429,28 @@ export default {
           await run(`__mc.click([...document.querySelectorAll("tbody tr")].find((r) => r.checkVisibility() && r.querySelector("td")?.textContent === "1"))`);
           await until(`__mc.has("Open input[0]")`, "the started event's stub card");
           await shot("history-by-size");
+          // TSK-200: the viewer's bottom edge drags and takes the arrow keys, and the height stays
+          // while the tab lives (the History view unmounts when another is shown).
+          const handle = `[...document.querySelectorAll("[data-slot=code-block-resize-handle]")].find((h) => h.checkVisibility())`;
+          const height = `Math.round(${handle}.parentElement.getBoundingClientRect().height)`;
+          await until(handle, "the resize handle of the event's attributes");
+          await run(`(() => { ${handle}.scrollIntoView({ block: "center" }); return true; })()`);
+          const before = await run<number>(height);
+          const at = await run<{ x: number; y: number }>(`(() => { const r = ${handle}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+          const mouse = (type: string, y: number) => ctx.page.send("Input.dispatchMouseEvent", { type, x: at.x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+          await mouse("mousePressed", at.y);
+          await mouse("mouseMoved", at.y + 80);
+          await mouse("mouseReleased", at.y + 80);
+          await until(`Math.abs(${height} - ${before + 80}) <= 2 && ${handle}.getAttribute("aria-valuenow") === String(${height})`, `the viewer 80 px taller than ${before}`);
+          await run(`(() => { ${handle}.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); return true; })()`);
+          await until(`${height} < ${before + 80}`, "the viewer shorter after ArrowUp");
+          const chosen = await run<number>(height);
+          await shot("viewer-resized");
+          await run(pick("Input and result"));
+          await until(`__mc.has("What makes it big")`, "the other view");
+          await run(pick("History"));
+          await run(`(() => { const r = [...document.querySelectorAll("tbody tr")].find((x) => x.checkVisibility() && x.querySelector("td")?.textContent === "1"); if (r && !${handle}) r.click(); return true; })()`);
+          await until(`Boolean(${handle}) && ${height} === ${chosen}`, `the height ${chosen} kept`);
         }),
       ],
     },
