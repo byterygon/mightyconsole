@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { DETAIL_PANE_LIMITS, useStoreIfAny } from "@/app/store";
 
-const DEFAULT_SIZE = 32;
+const DEFAULT_SIZE = 40;
 
 export function SidePane({ paneKey, "aria-label": ariaLabel, handleLabel, children, detail }: { paneKey: string; "aria-label": string; handleLabel: string; children: ReactNode; detail: ReactNode }) {
   const app = useStoreIfAny();

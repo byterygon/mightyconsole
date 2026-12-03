@@ -583,7 +583,7 @@ function EventDetail({ event, start, ctx, onSelect, onOpenPending, loadRaw, onOp
             Could not read the event as stored: {raws.get(event.eventId) as string}
           </p>
         ) : raws.get(event.eventId) ? (
-          <JsonView resizable modeKey="temporal.event.stored" defaultMode="text" value={raws.get(event.eventId)} aria-label={`Event ${event.eventId} as stored`} className="min-h-0 max-h-panel-md" />
+          <JsonView resizable modeKey="temporal.event.stored" defaultMode="text" value={raws.get(event.eventId)} aria-label={`Event ${event.eventId} as stored`} className="max-h-panel-md shrink-0" />
         ) : (
           <p role="status" className="text-body-1 text-fg-muted">
             Reading the event as stored…
@@ -602,9 +602,9 @@ function EventDetail({ event, start, ctx, onSelect, onOpenPending, loadRaw, onOp
           ))}
           {cutOf(a) ? (
             // json-exception: the server cut this event's attributes; what is left is the start of the JSON text, not a JSON value
-            <CodeBlock code={cutOf(a)!.preview} language="json" wrap appearance="inset" aria-label={`Attributes of event ${event.eventId}`} className="min-h-0" />
+            <CodeBlock code={cutOf(a)!.preview} language="json" wrap appearance="inset" aria-label={`Attributes of event ${event.eventId}`} className="shrink-0" />
           ) : (
-            <JsonView resizable modeKey="temporal.event.attributes-text" defaultMode="text" value={withoutPreviews(a)} aria-label={`Attributes of event ${event.eventId}`} className="min-h-0 max-h-panel-md" />
+            <JsonView resizable modeKey="temporal.event.attributes-text" defaultMode="text" value={withoutPreviews(a)} aria-label={`Attributes of event ${event.eventId}`} className="max-h-panel-md shrink-0" />
           )}
         </>
       )}

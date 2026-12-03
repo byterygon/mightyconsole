@@ -483,6 +483,8 @@ export default {
           const handle = `[...document.querySelectorAll("[data-slot=code-block-resize-handle]")].find((h) => h.checkVisibility())`;
           const height = `Math.round(${handle}.parentElement.getBoundingClientRect().height)`;
           await until(handle, "the resize handle of the event's attributes");
+          // The viewer keeps its height in a short pane: the pane scrolls, the viewer is not squashed.
+          await until(`${handle}.parentElement.getBoundingClientRect().height >= 150`, "the attributes viewer at a readable height");
           await run(`(() => { ${handle}.scrollIntoView({ block: "center" }); return true; })()`);
           const before = await run<number>(height);
           const at = await run<{ x: number; y: number }>(`(() => { const r = ${handle}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
