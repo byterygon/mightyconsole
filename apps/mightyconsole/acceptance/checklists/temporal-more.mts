@@ -273,6 +273,18 @@ export default {
           cli(["workflow", "start", "--type", "BigPayload", "--task-queue", "lab", "--workflow-id", wid, "--input-file", inputFile]);
           const result = cli(["workflow", "result", "--workflow-id", wid]);
           if (!result.includes(String(300 * 1024))) throw new Error(`the worker did not read the CLI's stored input:\n${result.slice(0, 2000)}`);
+          // TSK-200: a stored string that holds JSON is a tree, not a quoted string. Nobody runs the
+          // task queue: only the started event matters.
+          const quoted = `acceptance-quoted-${Date.now()}`;
+          writeFileSync(inputFile, JSON.stringify(JSON.stringify({ quotedKey: "q".repeat(300 * 1024) })));
+          cli(["workflow", "start", "--type", "Nobody", "--task-queue", "nobody", "--workflow-id", quoted, "--input-file", inputFile]);
+          await openSeededWorkflow({ page, origin, until, run }, "lab-s3", quoted);
+          const inputTab = `[...document.querySelectorAll("[role=tab]")].find((x) => x.checkVisibility() && x.textContent.trim() === "Input and result")`;
+          await until(inputTab, "the workflow tab");
+          await run(`(() => { const t = ${inputTab}; for (const k of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) t.dispatchEvent(new (k.startsWith("pointer") ? PointerEvent : MouseEvent)(k, { bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true })); return true; })()`);
+          await until(`[...document.querySelectorAll('[data-slot=payload-view] ul[aria-label$="as a tree"] button')].some((b) => b.checkVisibility() && b.textContent.startsWith("quotedKey"))`, "the stored string of JSON as a tree", 30_000);
+          await shot("s3-string-of-json-as-a-tree");
+          cli(["workflow", "terminate", "--workflow-id", quoted]);
         }),
       ],
     },
