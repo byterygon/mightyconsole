@@ -861,7 +861,7 @@ impl Server {
         ));
         let hub = Arc::new(Hub::new(options.clock, options.idle_timeout));
         // Profiles on the server (DOC-25 §3.4.2).
-        let notes = audit::AuditNotes::default();
+        let notes = hub.audit_notes().clone();
         let management = Arc::new(
             management::Management::new(
                 Arc::clone(&store),

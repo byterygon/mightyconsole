@@ -13,6 +13,7 @@
 //!   headers; a request answers with the reply as one `MessageRecord`.
 
 pub mod client;
+pub mod dead_letters;
 pub mod decoding;
 pub mod jetstream;
 pub mod kv;
@@ -755,6 +756,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     jetstream::mount(router, hub)?;
     kv::mount(router, hub)?;
     router.mount(monitor::watch::NatsMonitorApi(Arc::clone(hub)))?;
+    router.mount(dead_letters::NatsDeadLettersApi(Arc::clone(hub)))?;
     objects::mount(router, hub)?;
     services::mount(router, hub)?;
     decoding::mount(router, hub)?;

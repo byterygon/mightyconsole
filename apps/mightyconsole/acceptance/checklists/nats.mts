@@ -934,5 +934,15 @@ export default {
         lab("the_monitor_shows_health_rates_thresholds_and_dead_letters"),
       ],
     },
+    {
+      id: "dead-letters-server",
+      text: "(TSK-190, DOC-28 §3.7, §3.8) Dead letters on the server: nats.deadLetters.list from a capture stream and from the Monitor's advisories, with whether each message is still in the stream; redeliver publishes copies without the Nats-* headers and never counts a duplicate; deleteOriginals deletes only what that redeliver delivered, after the confirmation; the audit log keeps the stream and the sequences, never a payload.",
+      lab: true,
+      checks: [
+        cargo("a_copy_drops_every_server_header_and_says_where_it_came_from"),
+        cargo("too_many_sequences_leave_only_their_count"),
+        lab("dead_letters_are_listed_delivered_again_and_their_originals_deleted"),
+      ],
+    },
   ],
 } satisfies Checklist;

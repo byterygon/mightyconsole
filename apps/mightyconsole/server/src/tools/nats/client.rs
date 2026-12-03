@@ -469,6 +469,8 @@ pub struct NatsClient {
     pub servers: Vec<String>,
     /// The Monitor's poller and thresholds (DOC-28).
     pub monitor: super::monitor::Shared,
+    /// What recent Deliver again calls delivered (DOC-28 OQ 2).
+    pub redeliveries: super::dead_letters::Redeliveries,
 }
 
 impl NatsClient {
@@ -497,6 +499,7 @@ impl NatsClient {
             monitor: super::monitor::Shared::new(
                 super::monitor::rules::parse(profile.monitor.as_ref()).unwrap_or_default(),
             ),
+            redeliveries: Default::default(),
         }
     }
 

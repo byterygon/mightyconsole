@@ -939,6 +939,28 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         ("nats.core.subscribe", Stream, "nats.read", Risk::Read, live),
+        // Dead letters, DOC-28 §3.7, §3.8 (TSK-190).
+        (
+            "nats.deadLetters.deleteOriginals",
+            Mutation,
+            "nats.destroy",
+            Risk::Destructive,
+            defaults,
+        ),
+        (
+            "nats.deadLetters.list",
+            Query,
+            "nats.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "nats.deadLetters.redeliver",
+            Mutation,
+            "nats.write",
+            Risk::Write,
+            defaults,
+        ),
         (
             "nats.disconnect",
             Mutation,
