@@ -16,6 +16,7 @@ pub mod client;
 pub mod decoding;
 pub mod jetstream;
 pub mod kv;
+pub mod monitor;
 pub mod objects;
 pub mod services;
 

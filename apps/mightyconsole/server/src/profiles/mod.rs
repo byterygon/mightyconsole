@@ -284,6 +284,11 @@ fn check_record(spec: &ToolSpec, fields: &Value, extras: &Value) -> Result<(), P
             ));
         }
     }
+    // The NATS Monitor's thresholds (DOC-28 §3.5): the poller trusts what the store kept.
+    if spec.tool == "nats" {
+        crate::tools::nats::monitor::rules::parse(extras.get("monitor"))
+            .map_err(|e| invalid(&e.field, e.message))?;
+    }
     let size = record_bytes(fields, extras);
     if size > MAX_RECORD_BYTES {
         return Err(invalid(

@@ -49,9 +49,11 @@ pub const SPECS: [ToolSpec; 5] = [
         groups: &[],
         host_access: &[],
     },
+    // Version 2 (DOC-28 §3.5): `extras.monitor` holds the Monitor's thresholds. A version 1
+    // record has none, which is the built-in table, so it needs no migration.
     ToolSpec {
         tool: "nats",
-        version: 1,
+        version: 2,
         secrets: &[
             "password",
             "token",

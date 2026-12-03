@@ -105,7 +105,9 @@ export function validateSubject(subject: string): string | null {
 const SECRET_OF: Partial<Record<NatsAuth, string>> = { userPassword: "password", token: "token", nkey: "nkeySeed", creds: "creds" };
 
 export const profile: ProfileSchema = {
-  version: 1,
+  // Version 2 (DOC-28 §3.5): `extras.monitor` holds the Monitor's thresholds; absent is the
+  // built-in table, so a version 1 record moves up unchanged.
+  version: 2,
   defaults: () => ({
     fields: { servers: [DEFAULT_SERVER], auth: "none", tls: { enabled: false }, connectionName: DEFAULT_CONNECTION_NAME, jetstream: {}, inboxPrefix: "_INBOX", requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS },
     secrets: {},
@@ -135,5 +137,5 @@ export const profile: ProfileSchema = {
     if (tls.enabled && (tls.clientCertPem !== undefined) !== hasSecret(rec, "clientKeyPem")) errors["tls"] = tls.clientCertPem === undefined ? i18n.t(($) => $.invalid.keyNeedsCert, { ns: "nats" }) : i18n.t(($) => $.invalid.certNeedsKey, { ns: "nats" });
     return errors;
   },
-  migrations: {},
+  migrations: { 1: (record) => record },
 };
