@@ -29,6 +29,8 @@ async def check_nats():
     expect(info.state.messages == 1051, f"nats: ORDERS has {info.state.messages} messages, not 1051")
     consumer = await js.consumer_info("ORDERS", "billing")
     expect(consumer.num_pending > 0 and consumer.num_ack_pending > 0, f"nats: billing has pending {consumer.num_pending}, ack pending {consumer.num_ack_pending}")
+    dlq = await js.stream_info("PAYMENTS_DLQ")
+    expect(dlq.state.messages == 5, f"nats: PAYMENTS_DLQ has {dlq.state.messages} dead-letter advisories, not 5")
     kv = await js.key_value("config")
     # nats-py's history ends at once when its new consumer briefly reports nothing pending (a race
     # in the client, seen as "NoKeysError" now and then): try again before failing.

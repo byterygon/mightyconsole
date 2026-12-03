@@ -556,6 +556,20 @@ impl Poller {
             .collect()
     }
 
+    /// The dead-letter advisories of one consumer kept in the last hour, oldest first (§3.7).
+    pub fn dead_letter_events(&self, stream: &str, consumer: &str) -> Vec<Arc<MonitorEvent>> {
+        lock(&self.state)
+            .events
+            .iter()
+            .filter(|e| {
+                is_dead_letter(&e.kind)
+                    && e.stream.as_deref() == Some(stream)
+                    && e.consumer.as_deref() == Some(consumer)
+            })
+            .cloned()
+            .collect()
+    }
+
     /// Sparklines for a full snapshot: inflow per stream and pending per consumer, at most
     /// [`SERIES_POINTS`] points, newest last, `[ms, value]`.
     pub fn series(&self) -> (HashMap<String, Value>, HashMap<(String, String), Value>) {
@@ -830,14 +844,16 @@ fn stream_facts(s: &stream::Info) -> StreamFacts {
     }
 }
 
+/// Whether an advisory kind announces a dead letter: max deliveries, or terminated by the client.
+pub fn is_dead_letter(kind: &str) -> bool {
+    matches!(kind, "CONSUMER.MAX_DELIVERIES" | "CONSUMER.MSG_TERMINATED")
+}
+
 /// Max-deliveries and terminated advisories per consumer in the last hour (§3.7).
 fn dead_letters(events: &VecDeque<Arc<MonitorEvent>>, now: i64) -> HashMap<(String, String), u64> {
     let mut out = HashMap::new();
     for e in events.iter().filter(|e| e.t_ms >= now - HOUR_MS) {
-        if !matches!(
-            e.kind.as_str(),
-            "CONSUMER.MAX_DELIVERIES" | "CONSUMER.MSG_TERMINATED"
-        ) {
+        if !is_dead_letter(&e.kind) {
             continue;
         }
         if let (Some(s), Some(c)) = (&e.stream, &e.consumer) {

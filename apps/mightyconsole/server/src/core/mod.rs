@@ -165,6 +165,8 @@ pub struct Hub {
     /// SSH sessions of routes, shared by every profile and tool going through the same jump
     /// hosts (DOC-23 (e)).
     sessions: net_route::SessionPool,
+    /// Where handlers leave their call's audit detail (the router's sink reads it).
+    notes: crate::audit::AuditNotes,
 }
 
 /// A live handle as a tool sees it.
@@ -300,7 +302,13 @@ impl Hub {
             state: Mutex::default(),
             profiles: OnceLock::new(),
             sessions: net_route::SessionPool::new(),
+            notes: crate::audit::AuditNotes::default(),
         }
+    }
+
+    /// Where a tool leaves its call's audit detail ([`crate::audit::AuditNotes`]).
+    pub fn audit_notes(&self) -> &crate::audit::AuditNotes {
+        &self.notes
     }
 
     /// The SSH sessions routes share (DOC-23 (e)).

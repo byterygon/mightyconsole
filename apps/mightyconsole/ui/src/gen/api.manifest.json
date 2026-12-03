@@ -7664,6 +7664,188 @@
       ],
       "type": "object"
     },
+    "NatsDeadLetter": {
+      "properties": {
+        "deliveries": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "inStream": {
+          "description": "Whether the message is still in the stream.",
+          "type": "boolean"
+        },
+        "reason": {
+          "$ref": "#/$defs/NatsDeadLetterReason"
+        },
+        "streamSeq": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "subject": {
+          "description": "Its subject, when it is still in the stream.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tMs": {
+          "description": "Unix milliseconds of the latest advisory about it.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "streamSeq",
+        "reason",
+        "tMs",
+        "inStream"
+      ],
+      "type": "object"
+    },
+    "NatsDeadLetterReason": {
+      "oneOf": [
+        {
+          "const": "maxDeliveries",
+          "description": "Past `max_deliver`.",
+          "type": "string"
+        },
+        {
+          "const": "terminated",
+          "description": "Terminated by the client (`-TERM`).",
+          "type": "string"
+        }
+      ]
+    },
+    "NatsDeadLettersList": {
+      "properties": {
+        "advisoriesLive": {
+          "description": "Whether a Monitor's poller is running on this connection (its advisories are a source).",
+          "type": "boolean"
+        },
+        "captureStreams": {
+          "description": "The capture streams read, by name.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Newest first, at most 500.",
+          "items": {
+            "$ref": "#/$defs/NatsDeadLetter"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "description": "More dead letters than the rows, or a capture stream read only in part.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rows",
+        "captureStreams",
+        "advisoriesLive",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "NatsDeadLettersListInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "consumer": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "stream",
+        "consumer"
+      ],
+      "type": "object"
+    },
+    "NatsDeleteOriginalsInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "redeliveryId": {
+          "type": "string"
+        },
+        "stream": {
+          "description": "The stream of the redeliver call (the phrase of the confirmation).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "stream",
+        "redeliveryId"
+      ],
+      "type": "object"
+    },
+    "NatsDeleteOriginalsOutput": {
+      "properties": {
+        "results": {
+          "items": {
+            "$ref": "#/$defs/NatsDeletedOriginal"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "type": "object"
+    },
+    "NatsDeleteOutcome": {
+      "oneOf": [
+        {
+          "enum": [
+            "deleted",
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "skipped",
+          "description": "Already gone.",
+          "type": "string"
+        }
+      ]
+    },
+    "NatsDeletedOriginal": {
+      "properties": {
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/NatsDeleteOutcome"
+        },
+        "sequence": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sequence",
+        "outcome"
+      ],
+      "type": "object"
+    },
     "NatsDeliverFrom": {
       "enum": [
         "all",
@@ -8862,6 +9044,123 @@
       },
       "required": [
         "bytes"
+      ],
+      "type": "object"
+    },
+    "NatsRedeliverInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "keepMsgId": {
+          "default": null,
+          "description": "Keep `Nats-Msg-Id` (a copy inside the duplicate window is then not stored).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sequences": {
+          "description": "1 to 100 stream sequences.",
+          "items": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "stream": {
+          "type": "string"
+        },
+        "subject": {
+          "default": null,
+          "description": "Publish to this subject instead of each message's own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "stream",
+        "sequences"
+      ],
+      "type": "object"
+    },
+    "NatsRedeliverOutcome": {
+      "oneOf": [
+        {
+          "enum": [
+            "delivered",
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "skipped",
+          "description": "No longer in the stream.",
+          "type": "string"
+        }
+      ]
+    },
+    "NatsRedeliverOutput": {
+      "properties": {
+        "redeliveryId": {
+          "description": "Names the delivered sequences for `deleteOriginals`, for 15 minutes; absent when none\nwas delivered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/NatsRedelivered"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "type": "object"
+    },
+    "NatsRedelivered": {
+      "properties": {
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "newSequence": {
+          "description": "The copy's sequence there.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/NatsRedeliverOutcome"
+        },
+        "sequence": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stream": {
+          "description": "The stream the copy went to (a typed subject may belong to another one).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sequence",
+        "outcome"
       ],
       "type": "object"
     },
@@ -21089,6 +21388,69 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsDeleteOriginalsInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.deadLetters.deleteOriginals",
+      "output": {
+        "$ref": "#/$defs/NatsDeleteOriginalsOutput"
+      },
+      "perm": "nats.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsDeadLettersListInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "nats.deadLetters.list",
+      "output": {
+        "$ref": "#/$defs/NatsDeadLettersList"
+      },
+      "perm": "nats.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsRedeliverInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.deadLetters.redeliver",
+      "output": {
+        "$ref": "#/$defs/NatsRedeliverOutput"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsConnIdInput"
       },
       "kind": "mutation",
@@ -23933,5 +24295,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:5980a608b5ca654b37996058d7e5eec521f9d6c0158a5b4ea60a35a2fdf09f79"
+  "schema_hash": "sha256:87c5db280aa379cf9df119eb368ed9184c9ea177dcf6f0aaf71e22fde7e1e17f"
 }

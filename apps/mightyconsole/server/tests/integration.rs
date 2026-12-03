@@ -33,6 +33,7 @@ mod langgraph;
 mod langgraph_budget;
 mod langgraph_lab;
 mod limits;
+mod nats_dead_letters_lab;
 mod nats_lab;
 mod nats_monitor_lab;
 mod preferences;

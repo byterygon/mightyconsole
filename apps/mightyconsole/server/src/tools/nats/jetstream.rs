@@ -1789,7 +1789,7 @@ const DIRECT_GET_HEADERS: [&str; 7] = [
 /// The stored message at `sequence`, or with `next` the first one at or after it on that
 /// subject (wildcards allowed); `None` when there is none. Direct get when the stream allows it,
 /// `STREAM.MSG.GET` otherwise. Neither creates a consumer nor acknowledges anything.
-async fn stored_get(
+pub(super) async fn stored_get(
     c: &NatsClient,
     stream: &str,
     direct: bool,

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:5980a608b5ca654b37996058d7e5eec521f9d6c0158a5b4ea60a35a2fdf09f79";
+export const SCHEMA_HASH = "sha256:87c5db280aa379cf9df119eb368ed9184c9ea177dcf6f0aaf71e22fde7e1e17f";
 
 // ---- Types
 
@@ -2313,6 +2313,54 @@ pushBound: boolean, paused: boolean, cluster?: NatsClusterInfo, };
 
 export type NatsConsumerInput = { connId: string, stream: string, consumer: string, };
 
+export type NatsDeadLetter = { streamSeq: number, reason: NatsDeadLetterReason, 
+/**
+ * Unix milliseconds of the latest advisory about it.
+ */
+tMs: number, deliveries?: number, 
+/**
+ * Whether the message is still in the stream.
+ */
+inStream: boolean, 
+/**
+ * Its subject, when it is still in the stream.
+ */
+subject?: string, };
+
+export type NatsDeadLetterReason = "maxDeliveries" | "terminated";
+
+export type NatsDeadLettersList = { 
+/**
+ * Newest first, at most 500.
+ */
+rows: Array<NatsDeadLetter>, 
+/**
+ * The capture streams read, by name.
+ */
+captureStreams: Array<string>, 
+/**
+ * Whether a Monitor's poller is running on this connection (its advisories are a source).
+ */
+advisoriesLive: boolean, 
+/**
+ * More dead letters than the rows, or a capture stream read only in part.
+ */
+truncated: boolean, };
+
+export type NatsDeadLettersListInput = { connId: string, stream: string, consumer: string, };
+
+export type NatsDeleteOriginalsInput = { connId: string, 
+/**
+ * The stream of the redeliver call (the phrase of the confirmation).
+ */
+stream: string, redeliveryId: string, };
+
+export type NatsDeleteOriginalsOutput = { results: Array<NatsDeletedOriginal>, };
+
+export type NatsDeleteOutcome = "deleted" | "skipped" | "failed";
+
+export type NatsDeletedOriginal = { sequence: number, outcome: NatsDeleteOutcome, error?: string, };
+
 export type NatsDeliverFrom = "all" | "last" | "new" | "byStartSequence" | "byStartTime" | "lastPerSubject";
 
 export type NatsDiscard = "old" | "new";
@@ -2559,6 +2607,39 @@ export type NatsPublishOutput = {
  * Payload bytes sent.
  */
 bytes: number, schemaRef?: string, };
+
+export type NatsRedeliverInput = { connId: string, stream: string, 
+/**
+ * 1 to 100 stream sequences.
+ */
+sequences: Array<number>, 
+/**
+ * Publish to this subject instead of each message's own.
+ */
+subject?: string | null, 
+/**
+ * Keep `Nats-Msg-Id` (a copy inside the duplicate window is then not stored).
+ */
+keepMsgId?: boolean | null, };
+
+export type NatsRedeliverOutcome = "delivered" | "skipped" | "failed";
+
+export type NatsRedeliverOutput = { 
+/**
+ * Names the delivered sequences for `deleteOriginals`, for 15 minutes; absent when none
+ * was delivered.
+ */
+redeliveryId?: string, results: Array<NatsRedelivered>, };
+
+export type NatsRedelivered = { sequence: number, outcome: NatsRedeliverOutcome, 
+/**
+ * The stream the copy went to (a typed subject may belong to another one).
+ */
+stream?: string, 
+/**
+ * The copy's sequence there.
+ */
+newSequence?: number, error?: string, };
 
 export type NatsReplayPolicy = "instant" | "original";
 
@@ -5461,6 +5542,9 @@ export interface Procedures {
   readonly "nats.core.publish": ProcedureDef<"mutation", NatsPublishInput, NatsPublishOutput, ToolError>;
   readonly "nats.core.request": ProcedureDef<"mutation", NatsRequestInput, NatsRequestOutput, ToolError>;
   readonly "nats.core.subscribe": ProcedureDef<"stream", NatsSubscribeInput, TailSummary, ToolError>;
+  readonly "nats.deadLetters.deleteOriginals": ProcedureDef<"mutation", NatsDeleteOriginalsInput, NatsDeleteOriginalsOutput, ToolError>;
+  readonly "nats.deadLetters.list": ProcedureDef<"query", NatsDeadLettersListInput, NatsDeadLettersList, ToolError>;
+  readonly "nats.deadLetters.redeliver": ProcedureDef<"mutation", NatsRedeliverInput, NatsRedeliverOutput, ToolError>;
   readonly "nats.disconnect": ProcedureDef<"mutation", NatsConnIdInput, Empty, ToolError>;
   readonly "nats.js.consumers.create": ProcedureDef<"mutation", NatsConsumerCreateInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.delete": ProcedureDef<"mutation", NatsConsumerInput, Empty, ToolError>;
@@ -5814,6 +5898,11 @@ export interface Api {
       readonly publish: Procedures["nats.core.publish"];
       readonly request: Procedures["nats.core.request"];
       readonly subscribe: Procedures["nats.core.subscribe"];
+    };
+    readonly deadLetters: {
+      readonly deleteOriginals: Procedures["nats.deadLetters.deleteOriginals"];
+      readonly list: Procedures["nats.deadLetters.list"];
+      readonly redeliver: Procedures["nats.deadLetters.redeliver"];
     };
     readonly disconnect: Procedures["nats.disconnect"];
     readonly js: {
@@ -7473,6 +7562,38 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 43200000,
+      },
+    },
+    deadLetters: {
+      deleteOriginals: {
+        name: "nats.deadLetters.deleteOriginals",
+        kind: "mutation",
+        perm: "nats.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "nats.deadLetters.list",
+        kind: "query",
+        perm: "nats.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      redeliver: {
+        name: "nats.deadLetters.redeliver",
+        kind: "mutation",
+        perm: "nats.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
       },
     },
     disconnect: {

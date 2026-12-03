@@ -74,6 +74,31 @@ async def seed_nats():
         if n < 3:
             await msg.ack_sync()
 
+    # Dead letters (DOC-28 §3.7, TSK-190): the consumer charger gives up on every PAYMENTS message
+    # (max_deliver 1; one terminated by the client), and PAYMENTS_DLQ keeps the advisories.
+    # Message 2 is deleted afterwards: "no longer in the stream". DEAD_LETTERS stays free for the
+    # UI's "Create a dead-letter stream".
+    for name in ("PAYMENTS", "PAYMENTS_DLQ"):
+        try:
+            await js.delete_stream(name)
+        except NotFoundError:
+            pass
+    await js.add_stream(StreamConfig(name="PAYMENTS_DLQ", subjects=["$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.PAYMENTS.>", "$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.PAYMENTS.>"]))
+    await js.add_stream(StreamConfig(name="PAYMENTS", subjects=["payments.>"], allow_direct=True))
+    for i in range(5):
+        await js.publish("payments.charge", json.dumps({"payment": i, "amount": 10 + i}).encode(), headers={"Lab-Seq": str(i)})
+    await js.add_consumer("PAYMENTS", ConsumerConfig(durable_name="charger", max_deliver=1, ack_wait=1))
+    charger = await js.pull_subscribe("payments.>", durable="charger", stream="PAYMENTS")
+    taken = await charger.fetch(5, timeout=5)
+    await taken[-1].term()
+    await asyncio.sleep(1.5)
+    try:
+        # Past the ack wait, the next fetch is when the server gives up on the other four.
+        await charger.fetch(5, timeout=1)
+    except nats.errors.TimeoutError:
+        pass
+    await js.delete_msg("PAYMENTS", 2)
+
     try:
         await js.delete_key_value("config")
     except NotFoundError:
@@ -95,7 +120,7 @@ async def seed_nats():
     await store.put("blob-5MiB.bin", blob)
     await store.put("readme.txt", b"Files of the Mightyconsole lab.\n")
     await nc.close()
-    log("nats: stream ORDERS (1,051 messages, one of 1.5 MiB), consumer billing, work queue JOBS (17 jobs, 2 held by workers), KV config, object store files")
+    log("nats: stream ORDERS (1,051 messages, one of 1.5 MiB), consumer billing, work queue JOBS (17 jobs, 2 held by workers), PAYMENTS with 5 dead letters of charger in PAYMENTS_DLQ, KV config, object store files")
 
 
 # --------------------------------------------------------------------------------------------
