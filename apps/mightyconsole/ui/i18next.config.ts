@@ -90,6 +90,12 @@ export default defineConfig({
       "nats:term.*",
       // Only a placeholder, punctuation and terms that stay English.
       "nats:connection.tokenNoun",
+      "nats:deadLetters.codec",
+      "nats:deadLetters.limits",
+      "nats:deadLetters.messageHead",
+      "nats:deadLetters.retention",
+      "nats:deadLetters.sequence",
+      "nats:deadLetters.subject",
       "nats:monitor.badge.discardNew",
       "nats:monitor.events.detail.leader",
       "nats:monitor.events.detail.seq",

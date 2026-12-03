@@ -114,6 +114,8 @@ function verbOf(action: string): string {
       return i18n.t(($) => $.confirm.verb.reset, { ns: "shell" });
     case "rollback":
       return i18n.t(($) => $.confirm.verb.rollback, { ns: "shell" });
+    case "deleteOriginals":
+      return i18n.t(($) => $.confirm.verb.deleteOriginals, { ns: "shell" });
     default:
       return last.charAt(0).toUpperCase() + last.slice(1);
   }

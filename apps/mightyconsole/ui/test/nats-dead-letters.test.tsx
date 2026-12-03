@@ -1,0 +1,180 @@
+// Dead letters in the Consumer tab (DOC-28 §3.7, §3.8, TSK-192 batch 3): the list from
+// `nats.deadLetters.list`, Dismiss kept in the browser, the selected message read with decoding,
+// Create a dead-letter stream, Deliver again (the subject, other consumers that also take it,
+// Nats-Msg-Id, delete the originals with the server's confirmation, the result per sequence),
+// a role without nats.destroy, and Vietnamese and the pseudo-language.
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { AccessProvider } from "@/app/access-ui";
+import type { MightyClient } from "@/app/client";
+import { describeError } from "@/app/messages";
+import type { Me, NatsConsumerInfo, NatsDeadLettersList, NatsStreamConfig, PermissionGrant } from "@/gen/api";
+import type { ProfileRecord } from "@/profiles/record";
+import { CAPTURE_SUBJECTS, DeadLettersView, alsoReceive } from "@/tools/nats/monitor/DeadLetters";
+import { profile as schema } from "@/tools/nats/profile";
+import { resetTreeData } from "@/tools/nats/tree-data";
+import { DATA, NOT_YET, leftovers } from "./support/pseudo";
+import { axeViolations, byRole, byText, cleanup, click, render, settle, type, useLanguage, waitFor } from "./support/render";
+
+afterEach(async () => {
+  cleanup();
+  resetTreeData();
+  localStorage.clear();
+  await useLanguage("en");
+});
+
+const T0 = 1_794_000_000_000;
+const LIST: NatsDeadLettersList = {
+  rows: [
+    { streamSeq: 412, reason: "maxDeliveries", tMs: T0 - 1000, deliveries: 5, inStream: true, subject: "orders.paid" },
+    { streamSeq: 355, reason: "terminated", tMs: T0 - 2000, deliveries: 2, inStream: true, subject: "orders.paid" },
+    { streamSeq: 101, reason: "maxDeliveries", tMs: T0 - 9000, deliveries: 5, inStream: false },
+  ],
+  captureStreams: [],
+  advisoriesLive: true,
+  truncated: false,
+};
+
+const consumer = (name: string, filterSubjects: string[]): NatsConsumerInfo => ({ name, config: { filterSubjects } }) as unknown as NatsConsumerInfo;
+const CONSUMERS = [consumer("fraud-check", ["orders.>"]), consumer("billing", ["orders.paid"]), consumer("shipping", ["orders.shipped"]), consumer("analytics", [])];
+const STREAM = { replicas: 3, duplicateWindowMs: 120_000 } as NatsStreamConfig;
+
+function fakeClient(list: NatsDeadLettersList = LIST) {
+  const calls: Record<string, unknown[]> = { redeliver: [], deleteOriginals: [], create: [] };
+  const client = {
+    nats: {
+      deadLetters: {
+        list: vi.fn(async () => list),
+        redeliver: vi.fn(async (input: { sequences: number[] }) => {
+          calls["redeliver"]!.push(input);
+          return { redeliveryId: "rd-1", results: input.sequences.map((sequence, i) => (i === 0 ? { sequence, outcome: "delivered", newSequence: 900 + i } : { sequence, outcome: "failed", error: "no JetStream ack within 5 s" })) };
+        }),
+        deleteOriginals: vi.fn(async (input: unknown) => {
+          calls["deleteOriginals"]!.push(input);
+          return { results: [] };
+        }),
+      },
+      js: {
+        consumers: { list: vi.fn(async () => CONSUMERS) },
+        streams: {
+          getMessage: vi.fn(async () => ({ source: "ORDERS", subject: "orders.paid", sequence: "412", timestampUs: T0 * 1000, timestampKind: "stored", headers: [{ name: "Nats-Msg-Id", value: "a", encoding: "text" }], payloadRaw: btoa('{"orderId":"48230"}'), payloadSize: 19, payloadTruncated: false, payloadText: '{"orderId":"48230"}', payloadCodec: "json" })),
+          create: vi.fn(async (input: unknown) => {
+            calls["create"]!.push(input);
+            return {};
+          }),
+          list: vi.fn(async () => []),
+        },
+      },
+    },
+  };
+  return { client: client as unknown as MightyClient, calls, raw: client };
+}
+
+const record = (): ProfileRecord => ({ id: "01N", tool: "nats", version: 2, name: "edge-nats", createdAt: "x", updatedAt: "x", ...schema.defaults() });
+
+function view(client: MightyClient, wrap: (ui: ReactNode) => ReactNode = (ui) => ui) {
+  return render(<>{wrap(<DeadLettersView client={client} note={describeError} connId="conn-1" profile={record()} stream="ORDERS" consumer="fraud-check" streamConfig={STREAM} reload={0} onCount={() => {}} />)}</>);
+}
+
+const rowOf = (seq: number) => [...document.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes(String(seq))) ?? null;
+const check = (seq: number) => click(byRole("checkbox", `Select sequence ${seq}`));
+
+test("other consumers that also take the subject get the copies too", () => {
+  expect(alsoReceive(CONSUMERS, "fraud-check", ["orders.paid"])).toEqual(["analytics", "billing"]);
+  expect(alsoReceive(CONSUMERS, "fraud-check", ["retry.fraud"])).toEqual(["analytics"]);
+});
+
+describe("the Dead letters view", () => {
+  test("lists the dead letters, says where they come from, dismisses in this browser and reads a message", async () => {
+    const { client } = fakeClient();
+    view(client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    expect(byText("Only advisories seen in the last hour")).not.toBeNull();
+    expect(rowOf(412)!.textContent).toContain("still in the stream");
+    expect(rowOf(101)!.textContent).toContain("no longer in the stream");
+    await click(byRole("button", "412"));
+    await waitFor(() => byText("seq 412 · orders.paid") !== null, "the message");
+    expect(byText("Nats-Msg-Id")).not.toBeNull();
+    await check(101);
+    await click(byRole("button", "Dismiss"));
+    await waitFor(() => rowOf(101) === null, "dismissed");
+    expect(localStorage.getItem("mightyconsole.natsDeadLetters.01N.ORDERS.fraud-check")).toContain("101");
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  test("Create a dead-letter stream: the capture subjects, 7 days, 256 MiB, the stream's replicas", async () => {
+    const { client, calls } = fakeClient();
+    view(client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    await click(byRole("button", /Create a dead-letter stream/));
+    await waitFor(() => byText("Create stream") !== null, "the dialog");
+    await click(byRole("button", "Create stream"));
+    await waitFor(() => calls["create"]!.length === 1, "created");
+    const { config } = calls["create"]![0] as { config: NatsStreamConfig };
+    expect(config).toMatchObject({ name: "DEAD_LETTERS", subjects: CAPTURE_SUBJECTS, storage: "file", retention: "limits", maxAgeMs: 7 * 86_400_000, maxBytes: 256 * 1024 ** 2, replicas: 3 });
+  });
+
+  test("Deliver again: the warning for other consumers, copies of the chosen ones, delete after, the result", async () => {
+    const { client, calls } = fakeClient();
+    view(client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    await check(412);
+    await check(355);
+    await click(byRole("button", /Deliver again/));
+    await waitFor(() => byText(/analytics, billing also take orders.paid/) !== null, "the warning");
+    expect(byText("Off: inside the 2 min duplicate window the copy would be ignored.")).not.toBeNull();
+    await click(byRole("checkbox", "Delete the originals after delivery"));
+    await click(byRole("button", /Deliver and delete/));
+    await waitFor(() => byText("Delivered 1 of 2 messages again") !== null, "the result");
+    expect(calls["redeliver"]![0]).toMatchObject({ connId: "conn-1", stream: "ORDERS", sequences: [355, 412], keepMsgId: false });
+    expect(calls["deleteOriginals"]![0]).toEqual({ connId: "conn-1", stream: "ORDERS", redeliveryId: "rd-1" });
+    expect(byText("failed: no JetStream ack within 5 s")).not.toBeNull();
+    await click(byRole("button", "Close"));
+    await waitFor(() => rowOf(355)?.textContent?.includes("delivered again as 900") ?? false, "marked");
+  });
+
+  test("another subject must be a plain subject", async () => {
+    const { client } = fakeClient();
+    view(client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    await check(412);
+    await click(byRole("button", /Deliver again/));
+    await waitFor(() => byText("Another subject") !== null, "the dialog");
+    await click([...document.querySelectorAll("[role=radio]")][1] ?? null);
+    await type(byRole("textbox", "Another subject") as HTMLInputElement, "retry.*");
+    await waitFor(() => (byRole("button", "Deliver 1 message") as HTMLButtonElement | null)?.disabled === true, "refused");
+  });
+
+  test("without nats.destroy, deleting the originals is off with the reason", async () => {
+    const grant = (perm: string): PermissionGrant => ({ perm, everywhere: false, scope: ["profile:01N"] });
+    const me = { user: "human:local:bob", displayName: "Bob", tenant: "default", groups: [], workspaces: [], roles: [{ role: "operator", scope: ["profile:01N"], via: "direct" }], permissions: [grant("nats.read"), grant("nats.write")] } as unknown as Me;
+    const { client } = fakeClient();
+    view(client, (ui) => <AccessProvider value={{ me, admins: null, openMyAccess: () => undefined }}>{ui}</AccessProvider>);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    await check(412);
+    await click(byRole("button", /Deliver again/));
+    await waitFor(() => byRole("checkbox", "Delete the originals after delivery") !== null, "the dialog");
+    expect(byRole("checkbox", "Delete the originals after delivery")!.getAttribute("aria-disabled") ?? (byRole("checkbox", "Delete the originals after delivery") as HTMLButtonElement).disabled).toBeTruthy();
+    expect(byText(/nats\.destroy/)).not.toBeNull();
+  });
+});
+
+describe("in other languages", () => {
+  test("Vietnamese", async () => {
+    await useLanguage("vi");
+    const { client } = fakeClient();
+    view(client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    expect(byText("Chỉ có advisory trong một giờ qua")).not.toBeNull();
+    expect(rowOf(412)!.textContent).toContain("còn trong stream");
+  });
+
+  test("pseudo-language: no hard-coded words", async () => {
+    await useLanguage("pseudo");
+    const { client } = fakeClient();
+    view(client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    await settle();
+    expect(leftovers(document.body, [...DATA, ...NOT_YET, "orders.paid", "x"])).toEqual([]);
+  });
+});

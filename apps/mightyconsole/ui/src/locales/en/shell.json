@@ -142,6 +142,7 @@
     "type": "Type <code>{{phrase}}</code> to confirm",
     "verb": {
       "delete": "Delete",
+      "deleteOriginals": "Delete the originals in",
       "purge": "Purge",
       "remove": "Remove",
       "reset": "Reset",

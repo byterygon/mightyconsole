@@ -1,0 +1,598 @@
+// The Consumer tab's Dead letters view (DOC-28 §3.7, §3.8, OQ 18, 19, mockup frames dl-list,
+// dl-none, dl-create, dl-viewer, dr-dialog, dr-confirm, dr-result, dr-nodestroy): the messages a
+// consumer gave up on, from `nats.deadLetters.list` (the Monitor's advisories of the last hour and
+// every dead-letter capture stream), newest first. A row shows whether its message is still in
+// the stream; selecting one reads it with decoding. Dismiss hides rows in this browser (the capture
+// stream is never changed); Deliver again publishes copies (`nats.deadLetters.redeliver`) and can
+// delete the originals after (`deleteOriginals`, the server's typed confirmation). Without a
+// capture stream, "Create a dead-letter stream" makes one. Each action is off with its reason when
+// the person's role does not allow it.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
+import { JsonView } from "@/app/json-view";
+import { CopyButton, gutterTable } from "@/app/page";
+import { ErrorState, LoadingRows } from "@/app/states";
+import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DescriptionList } from "@/components/ui/description-list";
+import { CodeBlock } from "@/components/ui/code-block";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Icon } from "@/components/ui/icon";
+import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { MessageRecord, NatsConsumerInfo, NatsDeadLetter, NatsDeadLettersList, NatsRedelivered, NatsStreamConfig } from "@/gen/api";
+import { cn } from "@/lib/cn";
+import { focusRing } from "@/lib/control";
+import { Add, ArrowCounterclockwise, CheckmarkCircle, Database, DismissCircle, ErrorCircle, EyeOff, History, Info, ArrowRedo, Warning } from "@/lib/icons";
+import { subjectMatches } from "@/messaging/schemas/model";
+import type { ProfileRecord } from "@/profiles/record";
+import type { DescribedError, TabProps } from "../../types";
+import { fmt, formatCount, formatDuration } from "../format";
+import { Fact } from "../parts";
+import { replyText } from "../PublishTab";
+import { validateSubject } from "../profile";
+import { EMPTY_STREAM, configOf, streamErrors } from "../stream-form";
+import { reloadStreams } from "../tree-data";
+
+/** What a consumer's dead letters are captured from (§3.7): every consumer's, in this account. */
+export const CAPTURE_SUBJECTS = ["$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.>", "$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.>"];
+/** The server's cap per call (§3.8). */
+export const MAX_REDELIVER = 100;
+
+interface Kept {
+  dismissed: number[];
+  /** Sequence → its copy's sequence. */
+  delivered: Record<string, number>;
+}
+
+/** What this browser keeps of a consumer's dead letters: dismissed rows and delivered ones (§3.7). */
+function useKept(profileId: string, stream: string, consumer: string): [Kept, (change: (k: Kept) => Kept) => void] {
+  const key = `mightyconsole.natsDeadLetters.${profileId}.${stream}.${consumer}`;
+  const read = (): Kept => {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) ?? "null") as Partial<Kept> | null;
+      return { dismissed: Array.isArray(v?.dismissed) ? v.dismissed.filter((n) => typeof n === "number") : [], delivered: v?.delivered && typeof v.delivered === "object" ? v.delivered : {} };
+    } catch {
+      return { dismissed: [], delivered: {} };
+    }
+  };
+  const [kept, setKept] = useState<Kept>(read);
+  const update = useCallback(
+    (change: (k: Kept) => Kept) =>
+      setKept((k) => {
+        const next = change(k);
+        try {
+          localStorage.setItem(key, JSON.stringify(next));
+        } catch {
+          // A private window or blocked storage: kept for this tab only.
+        }
+        return next;
+      }),
+    [key],
+  );
+  return [kept, update];
+}
+
+export interface DeadLettersViewProps extends Pick<TabProps, "client" | "note"> {
+  connId: string;
+  profile: ProfileRecord;
+  stream: string;
+  consumer: string;
+  /** The stream's configuration: its replicas and duplicate window. */
+  streamConfig: NatsStreamConfig | null;
+  /** Bumped by the tab's Refresh. */
+  reload: number;
+  /** The count for the view's tab. */
+  onCount(n: number): void;
+}
+
+export function DeadLettersView({ client, note, connId, profile, stream, consumer, streamConfig, reload, onCount }: DeadLettersViewProps) {
+  const { t } = useTranslation("nats");
+  const [list, setList] = useState<NatsDeadLettersList | null>(null);
+  const [error, setError] = useState<DescribedError | null>(null);
+  const [kept, setKept] = useKept(profile.id, stream, consumer);
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const [focus, setFocus] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [delivering, setDelivering] = useState<NatsDeadLetter[] | null>(null);
+  const [again, setAgain] = useState(0);
+  const redeliverGate = useGateFor("nats.deadLetters.redeliver", t(($) => $.refusal.redeliver), profile);
+  const createGate = useGateFor("nats.js.streams.create", t(($) => $.refusal.createStream), profile);
+
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    client.nats.deadLetters
+      .list({ connId, stream, consumer })
+      .then((l) => {
+        if (live) setList(l);
+      })
+      .catch((e: unknown) => {
+        if (live) setError(note(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [client, connId, stream, consumer, note, reload, again]);
+
+  const rows = useMemo(() => (list?.rows ?? []).filter((r) => !kept.dismissed.includes(r.streamSeq)), [list, kept.dismissed]);
+  useEffect(() => onCount(rows.length), [rows.length, onCount]);
+  const chosen = rows.filter((r) => selected.has(r.streamSeq));
+  const deliverable = chosen.filter((r) => r.inStream && kept.delivered[r.streamSeq] === undefined);
+  const focused = rows.find((r) => r.streamSeq === focus) ?? null;
+
+  if (error) return <ErrorState error={error} onRetry={() => setAgain((n) => n + 1)} />;
+  if (!list) return <LoadingRows label={t(($) => $.deadLetters.loading)} />;
+
+  const toggle = (seq: number, on: boolean) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (on) next.add(seq);
+      else next.delete(seq);
+      return next;
+    });
+  const dismiss = () => {
+    setKept((k) => ({ ...k, dismissed: [...new Set([...k.dismissed, ...selected])] }));
+    setSelected(new Set());
+  };
+  const all = rows.length > 0 && rows.every((r) => selected.has(r.streamSeq));
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-col gap-stack-sm px-inset-lg pt-stack-md">
+        {list.captureStreams.length > 0 ? (
+          <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+            <Icon icon={Database} size="sm" /> {t(($) => $.deadLetters.from, { streams: list.captureStreams.join(", ") })}
+          </p>
+        ) : (
+          <Alert intent="info">
+            <AlertTitle>{t(($) => $.deadLetters.onlyAdvisories)}</AlertTitle>
+            <AlertDescription>{t(($) => $.deadLetters.onlyAdvisoriesHint)}</AlertDescription>
+            <AlertActions>
+              <Gated refusal={createGate}>
+                <Button size="small" appearance="outline" onClick={() => setCreating(true)}>
+                  <Icon icon={Add} /> {t(($) => $.deadLetters.create)}
+                </Button>
+              </Gated>
+            </AlertActions>
+          </Alert>
+        )}
+        <div className="flex items-center gap-inline-md">
+          {list.truncated ? <span className="text-caption-1 text-warning-fg">{t(($) => $.deadLetters.truncated)}</span> : null}
+          <span className="flex-1" />
+          {selected.size > 0 ? <span className="text-body-1 text-fg-muted">{t(($) => $.deadLetters.selected, { count: selected.size })}</span> : null}
+          <Button appearance="outline" disabled={selected.size === 0} onClick={dismiss} title={t(($) => $.deadLetters.dismissHint)}>
+            <Icon icon={EyeOff} /> {t(($) => $.deadLetters.dismiss)}
+          </Button>
+          <Gated refusal={redeliverGate}>
+            <Button appearance="primary" disabled={deliverable.length === 0 || deliverable.length > MAX_REDELIVER} onClick={() => setDelivering(deliverable)}>
+              <Icon icon={ArrowRedo} /> {t(($) => $.deadLetters.deliverAgain)}
+            </Button>
+          </Gated>
+        </div>
+      </div>
+      {rows.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-stack-sm px-inset-lg py-inset-xl text-center">
+          <Icon icon={CheckmarkCircle} size="xl" className="text-fg-muted" />
+          <h3 className="text-subtitle-2 text-fg">{t(($) => $.deadLetters.none)}</h3>
+          <p className="text-body-1 text-fg-muted">{t(($) => $.deadLetters.noneHint, { consumer })}</p>
+        </div>
+      ) : (
+        <Table size="small" aria-label={t(($) => $.deadLetters.title)} className={cn("mt-stack-sm min-h-0", focused ? "max-h-panel-xs shrink-0" : "flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-control-lg">
+                <Checkbox checked={all} onCheckedChange={(on) => setSelected(on ? new Set(rows.map((r) => r.streamSeq)) : new Set())} aria-label={t(($) => $.deadLetters.selectAll)} />
+              </TableHead>
+              <TableHead align="end" className={TH}>
+                {t(($) => $.deadLetters.sequence)}
+              </TableHead>
+              <TableHead className={TH}>{t(($) => $.deadLetters.subject)}</TableHead>
+              <TableHead className={TH}>{t(($) => $.deadLetters.advisoryAt)}</TableHead>
+              <TableHead align="end" className={TH}>
+                {t(($) => $.deadLetters.deliveries)}
+              </TableHead>
+              <TableHead className={TH}>{t(($) => $.deadLetters.reason)}</TableHead>
+              <TableHead className={TH}>{t(($) => $.deadLetters.inStream)}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => {
+              const copy = kept.delivered[r.streamSeq];
+              return (
+                <TableRow key={r.streamSeq} selected={selected.has(r.streamSeq)} data-focused={focus === r.streamSeq || undefined} className={cn(!r.inStream && "text-fg-muted")}>
+                  <TableCell>
+                    <Checkbox checked={selected.has(r.streamSeq)} onCheckedChange={(on) => toggle(r.streamSeq, on === true)} aria-label={t(($) => $.deadLetters.select, { seq: String(r.streamSeq) })} />
+                  </TableCell>
+                  <TableCell align="end" className="font-mono">
+                    <button type="button" className={cn("rounded-sm hover:underline", focusRing)} onClick={() => setFocus(r.streamSeq)} aria-pressed={focus === r.streamSeq}>
+                      {String(r.streamSeq)}
+                    </button>
+                  </TableCell>
+                  <TableCell className="font-mono">{r.subject ?? "—"}</TableCell>
+                  <TableCell>{fmt().time(new Date(r.tMs))}</TableCell>
+                  <TableCell align="end">{r.deliveries !== undefined ? formatCount(r.deliveries) : "—"}</TableCell>
+                  <TableCell>{r.reason === "terminated" ? t(($) => $.deadLetters.terminated) : t(($) => $.deadLetters.maxDeliveries)}</TableCell>
+                  <TableCell>
+                    <span className="inline-flex items-center gap-inline-xs">
+                      {copy !== undefined ? (
+                        <>
+                          <Icon icon={CheckmarkCircle} size="sm" className="text-accent" /> {t(($) => $.deadLetters.deliveredAs, { seq: String(copy) })}
+                        </>
+                      ) : r.inStream ? (
+                        <>
+                          <Icon icon={Database} size="sm" /> {t(($) => $.deadLetters.still)}
+                        </>
+                      ) : (
+                        <>
+                          <Icon icon={DismissCircle} size="sm" /> {t(($) => $.deadLetters.gone)}
+                        </>
+                      )}
+                    </span>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
+      {focused ? <MessagePane key={focused.streamSeq} client={client} note={note} connId={connId} stream={stream} row={focused} /> : null}
+      <CreateCaptureDialog open={creating} onOpenChange={setCreating} client={client} note={note} connId={connId} replicas={streamConfig?.replicas ?? 1} servesStream={stream} onCreated={() => setAgain((n) => n + 1)} />
+      {delivering ? (
+        <DeliverAgainDialog
+          rows={delivering}
+          onClose={() => setDelivering(null)}
+          client={client}
+          note={note}
+          connId={connId}
+          profile={profile}
+          stream={stream}
+          consumer={consumer}
+          duplicateWindowMs={streamConfig?.duplicateWindowMs ?? null}
+          onDelivered={(results) => {
+            setKept((k) => {
+              const delivered = { ...k.delivered };
+              for (const r of results) if (r.outcome === "delivered" && r.newSequence !== undefined) delivered[r.sequence] = r.newSequence;
+              return { ...k, delivered };
+            });
+            setSelected(new Set());
+          }}
+          onRetry={(seqs) => setDelivering(rows.filter((r) => seqs.includes(r.streamSeq)))}
+          onDone={() => setAgain((n) => n + 1)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const TH = "text-caption-1 font-semibold text-fg-muted";
+
+/** The selected dead letter's message, decoded (DOC-21 §5). */
+function MessagePane({ client, note, connId, stream, row }: Pick<TabProps, "client" | "note"> & { connId: string; stream: string; row: NatsDeadLetter }) {
+  const { t } = useTranslation("nats");
+  const [message, setMessage] = useState<MessageRecord | null>(null);
+  const [error, setError] = useState<DescribedError | null>(null);
+  useEffect(() => {
+    if (!row.inStream) return;
+    client.nats.js.streams
+      .getMessage({ connId, stream, sequence: row.streamSeq, decode: { value: { codec: "auto" } } })
+      .then(setMessage)
+      .catch((e: unknown) => setError(note(e)));
+  }, [client, connId, stream, row, note]);
+  if (!row.inStream) return <p className="px-inset-lg py-stack-md text-body-1 text-fg-muted">{t(($) => $.deadLetters.goneHint)}</p>;
+  if (error) return <ErrorState error={error} />;
+  if (!message) return <LoadingRows label={t(($) => $.deadLetters.reading)} />;
+  const shown = replyText(message);
+  const headers = message.headers ?? [];
+  return (
+    <section aria-label={t(($) => $.deadLetters.message)} className="flex min-h-0 flex-1 flex-col gap-stack-sm border-t border-border-subtle px-inset-lg py-stack-md">
+      <div className="flex items-center gap-inline-md">
+        <span className="text-body-1-strong">{t(($) => $.deadLetters.messageHead, { seq: String(row.streamSeq), subject: message.subject ?? "" })}</span>
+        <span className="text-caption-1 text-fg-muted">{t(($) => $.deadLetters.stored, { time: fmt().dateTime(new Date(message.timestampUs / 1000)), codec: message.payloadCodec })}</span>
+        <span className="flex-1" />
+        <CopyButton value={shown.text} what={t(($) => $.deadLetters.value)} />
+      </div>
+      <div className="flex min-h-0 flex-1 gap-inline-xl">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {shown.json ? <JsonView modeKey="nats.deadLetters.value" defaultMode="text" text={shown.text} aria-label={t(($) => $.deadLetters.value)} className="min-h-0 flex-1" /> : <CodeBlock aria-label={t(($) => $.deadLetters.value)} code={shown.text} language="text" copyable wrap className="min-h-0 flex-1" />}
+        </div>
+        <DescriptionList aria-label={t(($) => $.deadLetters.message)} className="w-panel-xs shrink-0">
+          <Fact term={t(($) => $.deadLetters.codec)}>{message.payloadCodec}</Fact>
+          <Fact term={t(($) => $.deadLetters.headers)}>
+            <span className="font-mono">{headers.length > 0 ? headers.map((h) => h.name).join(", ") : "—"}</span>
+          </Fact>
+          <Fact term={t(($) => $.deadLetters.deliveries)}>
+            {t(($) => $.deadLetters.deliveriesLine, { count: row.deliveries ?? 0, reason: row.reason === "terminated" ? t(($) => $.deadLetters.terminated) : t(($) => $.deadLetters.maxDeliveries), time: fmt().time(new Date(row.tMs)) })}
+          </Fact>
+        </DescriptionList>
+      </div>
+    </section>
+  );
+}
+
+/** Create a dead-letter stream (§3.7, OQ 8): DEAD_LETTERS, file, limits, 7 days, 256 MiB. */
+function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replicas, servesStream, onCreated }: Pick<TabProps, "client" | "note"> & { open: boolean; onOpenChange(open: boolean): void; connId: string; replicas: number; servesStream: string; onCreated(): void }) {
+  const { t } = useTranslation("nats");
+  const [name, setName] = useState("DEAD_LETTERS");
+  const [storage, setStorage] = useState<"file" | "memory">("file");
+  const [maxAge, setMaxAge] = useState("7d");
+  const [maxBytes, setMaxBytes] = useState("256 MiB");
+  const [reps, setReps] = useState(String(replicas));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<DescribedError | null>(null);
+  useEffect(() => setReps(String(replicas)), [replicas]);
+  const draft = { ...EMPTY_STREAM, name, subjects: CAPTURE_SUBJECTS, storage, maxAge, maxBytes, replicas: reps };
+  const problems = streamErrors(draft);
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await client.nats.js.streams.create({ connId, config: configOf(draft) });
+      void reloadStreams(connId, client);
+      onOpenChange(false);
+      onCreated();
+    } catch (e) {
+      setError(note(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t(($) => $.deadLetters.createTitle)}</DialogTitle>
+          <DialogDescription>{t(($) => $.deadLetters.createLead)}</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="flex flex-col gap-stack-md">
+          <Field invalid={problems.name !== undefined}>
+            <FieldLabel>{t(($) => $.field.name)}</FieldLabel>
+            <Input value={name} onValueChange={setName} className="font-mono" />
+            {problems.name ? <FieldError>{problems.name}</FieldError> : null}
+          </Field>
+          <div className="flex flex-col gap-stack-xs">
+            <span className="text-body-1-strong">{t(($) => $.term.subjectsTitle)}</span>
+            {CAPTURE_SUBJECTS.map((s) => (
+              <code key={s} className="w-fit rounded-sm bg-inset px-inline-xs font-mono text-caption-1">
+                {s}
+              </code>
+            ))}
+            <span className="text-caption-1 text-fg-muted">{t(($) => $.deadLetters.subjectsFixed)}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-inline-lg">
+            <Field>
+              <FieldLabel>{t(($) => $.field.storage)}</FieldLabel>
+              <ToggleGroup value={[storage]} onValueChange={(v) => setStorage(v[0] === "memory" ? "memory" : "file")} aria-label={t(($) => $.field.storage)}>
+                <ToggleGroupItem value="file">{t(($) => $.deadLetters.file)}</ToggleGroupItem>
+                <ToggleGroupItem value="memory">{t(($) => $.field.memory)}</ToggleGroupItem>
+              </ToggleGroup>
+            </Field>
+            <Field>
+              <FieldLabel>{t(($) => $.deadLetters.retention)}</FieldLabel>
+              <span className="text-body-1">{t(($) => $.deadLetters.limits)}</span>
+            </Field>
+            <Field invalid={problems.maxAge !== undefined}>
+              <FieldLabel>{t(($) => $.deadLetters.maxAge)}</FieldLabel>
+              <Input value={maxAge} onValueChange={setMaxAge} className="font-mono" />
+              {problems.maxAge ? <FieldError>{problems.maxAge}</FieldError> : null}
+            </Field>
+            <Field invalid={problems.maxBytes !== undefined}>
+              <FieldLabel>{t(($) => $.deadLetters.maxSize)}</FieldLabel>
+              <Input value={maxBytes} onValueChange={setMaxBytes} className="font-mono" />
+              {problems.maxBytes ? <FieldError>{problems.maxBytes}</FieldError> : null}
+            </Field>
+            <Field invalid={problems.replicas !== undefined}>
+              <FieldLabel>{t(($) => $.field.replicas)}</FieldLabel>
+              <Input value={reps} onValueChange={setReps} inputMode="numeric" />
+              {problems.replicas ? <FieldError>{problems.replicas}</FieldError> : <FieldDescription>{t(($) => $.deadLetters.replicasHint, { count: replicas, stream: servesStream })}</FieldDescription>}
+            </Field>
+          </div>
+          <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+            <Icon icon={Info} size="sm" /> {t(($) => $.deadLetters.recognised)}
+          </p>
+          {error ? <ErrorState error={error} /> : null}
+        </DialogBody>
+        <DialogFooter>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>
+            {t(($) => $.action.cancel, { ns: "common" })}
+          </Button>
+          <Button appearance="primary" loading={busy} disabled={Object.keys(problems).length > 0} onClick={() => void create()}>
+            {t(($) => $.deadLetters.createButton)}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface DeliverProps extends Pick<TabProps, "client" | "note"> {
+  rows: NatsDeadLetter[];
+  onClose(): void;
+  connId: string;
+  profile: ProfileRecord;
+  stream: string;
+  consumer: string;
+  duplicateWindowMs: number | null;
+  onDelivered(results: NatsRedelivered[]): void;
+  onRetry(sequences: number[]): void;
+  onDone(): void;
+}
+
+/** The other consumers of the stream that take `subjects` (they get the copies too). */
+export function alsoReceive(consumers: readonly Pick<NatsConsumerInfo, "name" | "config">[], self: string, subjects: readonly string[]): string[] {
+  return consumers
+    .filter((c) => c.name !== self)
+    .filter((c) => {
+      const filters = c.config.filterSubjects;
+      return subjects.some((s) => filters.length === 0 || filters.some((f) => subjectMatches(f, s)));
+    })
+    .map((c) => c.name)
+    .sort();
+}
+
+/** Deliver again (§3.8, OQ 19, 25): publish copies, then maybe delete the originals; the result per sequence. */
+function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stream, consumer, duplicateWindowMs, onDelivered, onRetry, onDone }: DeliverProps) {
+  const { t } = useTranslation("nats");
+  const destroyGate = useGateFor("nats.deadLetters.deleteOriginals", t(($) => $.refusal.deleteOriginals), profile);
+  const [mode, setMode] = useState<"original" | "other">("original");
+  const [subject, setSubject] = useState("");
+  const [keepMsgId, setKeepMsgId] = useState(false);
+  const [deleteAfter, setDeleteAfter] = useState(false);
+  const [consumers, setConsumers] = useState<NatsConsumerInfo[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<DescribedError | null>(null);
+  const [results, setResults] = useState<NatsRedelivered[] | null>(null);
+  useEffect(() => {
+    client.nats.js.consumers
+      .list({ connId, stream })
+      .then(setConsumers)
+      .catch(() => setConsumers([]));
+  }, [client, connId, stream]);
+
+  const originals = [...new Set(rows.map((r) => r.subject).filter((s): s is string => s !== undefined))];
+  const target = mode === "other" ? [subject.trim()] : originals;
+  const subjectProblem = mode === "other" ? (subject.trim() === "" ? t(($) => $.deadLetters.subjectRequired) : validateSubject(subject.trim())) : null;
+  const others = subjectProblem ? [] : alsoReceive(consumers, consumer, target);
+  const sequences = rows.map((r) => r.streamSeq).sort((a, b) => a - b);
+  const denied = destroyGate ? deniedItem(destroyGate).title : null;
+
+  const deliver = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await client.nats.deadLetters.redeliver({ connId, stream, sequences, ...(mode === "other" ? { subject: subject.trim() } : {}), keepMsgId });
+      onDelivered(out.results);
+      setResults(out.results);
+      if (deleteAfter && out.redeliveryId && out.results.some((r) => r.outcome === "delivered")) {
+        // The server asks for its typed confirmation (the stream's name) before it deletes.
+        await client.nats.deadLetters.deleteOriginals({ connId, stream, redeliveryId: out.redeliveryId });
+      }
+      onDone();
+    } catch (e) {
+      const d = note(e);
+      if (d.code !== "Cancelled") setError(d);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (results) {
+    const delivered = results.filter((r) => r.outcome === "delivered").length;
+    const failed = results.filter((r) => r.outcome === "failed").map((r) => r.sequence);
+    return (
+      <Dialog open onOpenChange={(o) => !o && onClose()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t(($) => $.deadLetters.resultTitle, { delivered, count: results.length })}</DialogTitle>
+          </DialogHeader>
+          <DialogBody className="flex flex-col gap-stack-md">
+            <ul className="flex flex-col rounded-md border border-border-subtle">
+              {results.map((r) => (
+                <li key={r.sequence} className="flex items-center gap-inline-md border-b border-border-subtle px-inline-md py-stack-sm last:border-b-0">
+                  <Icon icon={r.outcome === "delivered" ? CheckmarkCircle : r.outcome === "skipped" ? DismissCircle : ErrorCircle} size="md" className={r.outcome === "delivered" ? "text-success-fg" : r.outcome === "skipped" ? "text-warning-fg" : "text-danger-fg"} />
+                  <span className="font-mono">{String(r.sequence)}</span>
+                  <span>
+                    {r.outcome === "delivered" ? t(($) => $.deadLetters.resultDelivered, { seq: String(r.newSequence ?? "?") }) : r.outcome === "skipped" ? t(($) => $.deadLetters.resultSkipped) : t(($) => $.deadLetters.resultFailed, { error: r.error ?? "" })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+              <Icon icon={Info} size="sm" /> {t(($) => $.deadLetters.resultNote, { subject: target.join(", "), stream })}
+            </p>
+            {error ? <ErrorState error={error} /> : null}
+          </DialogBody>
+          <DialogFooter>
+            {failed.length > 0 ? (
+              <Button appearance="outline" className="me-auto" onClick={() => onRetry(failed)}>
+                <Icon icon={ArrowCounterclockwise} /> {t(($) => $.deadLetters.retryFailed, { count: failed.length })}
+              </Button>
+            ) : null}
+            <Button appearance="primary" onClick={onClose}>
+              {t(($) => $.action.close, { ns: "common" })}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t(($) => $.deadLetters.deliverTitle, { count: rows.length })}</DialogTitle>
+          <DialogDescription>{t(($) => $.deadLetters.deliverLead)}</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="flex flex-col gap-stack-md">
+          <DescriptionList className="rounded-md bg-inset px-inset-md py-inset-sm">
+            <Fact term={t(($) => $.term.streamTitle)}>
+              <b>{stream}</b> · {profile.name}
+            </Fact>
+            <Fact term={t(($) => $.deadLetters.sequence)}>
+              <span className="font-mono">{sequences.join(", ")}</span>
+            </Fact>
+          </DescriptionList>
+          <Field>
+            <FieldLabel>{t(($) => $.deadLetters.subject)}</FieldLabel>
+            <RadioGroup value={mode} onValueChange={(v) => setMode(v === "other" ? "other" : "original")} aria-label={t(($) => $.deadLetters.subject)} className="gap-stack-xs">
+              <label className="flex items-center gap-inline-sm">
+                <RadioGroupItem value="original" /> {t(($) => $.deadLetters.originalSubject)} <span className="font-mono text-fg-muted">{originals.join(", ")}</span>
+              </label>
+              <label className="flex items-center gap-inline-sm">
+                <RadioGroupItem value="other" /> {t(($) => $.deadLetters.anotherSubject)}
+              </label>
+            </RadioGroup>
+            {mode === "other" ? (
+              <>
+                <Input value={subject} onValueChange={setSubject} placeholder={t(($) => $.deadLetters.subjectPlaceholder)} aria-label={t(($) => $.deadLetters.anotherSubject)} className="ms-inset-lg max-w-panel-sm font-mono" />
+                {subjectProblem && subject !== "" ? <FieldError>{subjectProblem}</FieldError> : null}
+              </>
+            ) : null}
+          </Field>
+          {others.length > 0 ? (
+            <Alert intent="warning" icon={<Icon icon={Warning} />}>
+              <AlertDescription>{t(($) => $.deadLetters.alsoMatch, { consumers: others.join(", "), subject: target.join(", ") })}</AlertDescription>
+            </Alert>
+          ) : null}
+          <div className="flex flex-col gap-stack-xs">
+            <span className="text-body-1-strong">{t(($) => $.deadLetters.headers)}</span>
+            <label className="flex items-center gap-inline-sm">
+              <Checkbox checked={keepMsgId} onCheckedChange={(v) => setKeepMsgId(v === true)} /> {t(($) => $.deadLetters.keepMsgId)}
+            </label>
+            <span className="ps-inset-lg text-caption-1 text-fg-muted">
+              {duplicateWindowMs ? t(($) => $.deadLetters.keepMsgIdHint, { window: formatDuration(duplicateWindowMs) }) : t(($) => $.deadLetters.keepMsgIdHintNoWindow)}
+            </span>
+            <span className="text-caption-1 text-fg-muted">{t(($) => $.deadLetters.addedHeaders)}</span>
+          </div>
+          <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+            <Icon icon={History} size="sm" /> {t(($) => $.deadLetters.order, { stream })}
+          </p>
+          <div className="flex flex-col gap-stack-xs">
+            <label className={cn("flex items-center gap-inline-sm", denied && "text-fg-disabled")}>
+              <Checkbox checked={deleteAfter && !denied} disabled={denied !== null} onCheckedChange={(v) => setDeleteAfter(v === true)} /> {t(($) => $.deadLetters.deleteAfter)}
+            </label>
+            <span className="ps-inset-lg text-caption-1 text-fg-muted">{denied ?? t(($) => $.deadLetters.deleteAfterHint)}</span>
+          </div>
+          {error ? <ErrorState error={error} /> : null}
+        </DialogBody>
+        <DialogFooter>
+          <span className="me-auto flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+            <Icon icon={History} size="sm" /> {t(($) => $.deadLetters.audited)}
+          </span>
+          <Button appearance="secondary" onClick={onClose}>
+            {t(($) => $.action.cancel, { ns: "common" })}
+          </Button>
+          <Button appearance="primary" loading={busy} disabled={subjectProblem !== null} onClick={() => void deliver()}>
+            <Icon icon={ArrowRedo} /> {deleteAfter && !denied ? t(($) => $.deadLetters.deliverAndDelete) : t(($) => $.deadLetters.deliverN, { count: rows.length })}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

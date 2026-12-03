@@ -7,7 +7,7 @@
 //   streams                                       the streams
 //   streams/<stream>/<view>                       a stream at a view: info, messages, consumers
 //   streams/<stream>/consumers/<consumer>/overview
-//                                                 a consumer
+//                                                 a consumer (dead-letters: its Dead letters, DOC-28 §3.7)
 //   kv                                            the KV buckets
 //   kv/<bucket>/<view>                            a bucket at a view: keys, watch
 //   objects                                       the object stores
@@ -96,7 +96,7 @@ export const natsHrefs: Record<string, (params: Record<string, unknown>) => Plac
     const view = viewOf(p, STREAM_VIEWS, viewOf({ view: p["section"] }, STREAM_VIEWS, "info"));
     return { path: path("streams", stream, view) };
   },
-  "nats.consumer": (p) => (str(p["stream"]) && str(p["consumer"]) ? { path: path("streams", str(p["stream"]), "consumers", str(p["consumer"]), "overview") } : null),
+  "nats.consumer": (p) => (str(p["stream"]) && str(p["consumer"]) ? { path: path("streams", str(p["stream"]), "consumers", str(p["consumer"]), p["view"] === "deadLetters" ? "dead-letters" : "overview") } : null),
   "nats.kvs": () => ({ path: "kv" }),
   "nats.kv": (p) => {
     const bucket = str(p["bucket"]);
@@ -157,7 +157,10 @@ export function natsRoutes(parent: AnyRoute): AnyRoute[] {
                           consumers,
                           "$consumer",
                           (p) => p["consumer"] ?? "",
-                          (consumer) => [placeRoute(consumer, "overview", () => i18n.t(($) => $.routes.overview, { ns: "nats" }), (p) => ({ kind: "nats.consumer", params: { stream: stream(p), consumer: p["consumer"] ?? "" } }))],
+                          (consumer) => [
+                            placeRoute(consumer, "overview", () => i18n.t(($) => $.routes.overview, { ns: "nats" }), (p) => ({ kind: "nats.consumer", params: { stream: stream(p), consumer: p["consumer"] ?? "" } })),
+                            placeRoute(consumer, "dead-letters", () => i18n.t(($) => $.deadLetters.title, { ns: "nats" }), (p) => ({ kind: "nats.consumer", params: { stream: stream(p), consumer: p["consumer"] ?? "", view: "deadLetters" } })),
+                          ],
                           consumerSiblings,
                         ),
                       ],
