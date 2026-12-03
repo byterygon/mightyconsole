@@ -1,0 +1,12 @@
+{
+  "nearLimit": { "on": true, "warning": 80, "critical": 95, "criticalDiscardNew": 90 },
+  "quiet": { "on": false, "afterMs": 900000 },
+  "replicas": { "on": true },
+  "sourceBehind": { "on": true, "lag": 1000, "activeMs": 60000 },
+  "backlogGrows": { "on": true, "samples": 6, "drainMs": 1800000 },
+  "ackPending": { "on": true, "warning": 80 },
+  "redeliveries": { "on": true, "windowMs": 300000, "risingSamples": 6 },
+  "deadLetters": { "on": true },
+  "idleWithWork": { "on": true, "afterMs": 300000 },
+  "paused": { "on": false }
+}

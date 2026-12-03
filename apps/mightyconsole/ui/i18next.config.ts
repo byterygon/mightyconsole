@@ -91,6 +91,11 @@ export default defineConfig({
       // Only a placeholder, punctuation and terms that stay English.
       "nats:connection.tokenNoun",
       "nats:monitor.badge.discardNew",
+      "nats:monitor.events.detail.leader",
+      "nats:monitor.events.detail.seq",
+      "nats:monitor.events.detail.terminatedReason",
+      "nats:monitor.events.kind.snapshot",
+      "nats:monitor.rules.atMaxAckPending",
       "nats:monitor.badge.mirror",
       "nats:monitor.sourceJetStream",
       "nats:consumer.ack",

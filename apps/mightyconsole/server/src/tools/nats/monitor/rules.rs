@@ -838,6 +838,16 @@ mod tests {
 
     const MIN: i64 = 60_000;
 
+    /// The UI's Health rules sheet shows the built-in table from its own copy (TSK-192).
+    #[test]
+    fn the_uis_copy_of_the_built_in_table_matches() {
+        let ui: Value = serde_json::from_str(include_str!(
+            "../../../../../ui/src/tools/nats/monitor/default-rules.json"
+        ))
+        .unwrap();
+        assert_eq!(serde_json::to_value(Rules::default()).unwrap(), ui);
+    }
+
     #[test]
     fn absent_thresholds_are_the_table() {
         let t = parse(None).unwrap();
