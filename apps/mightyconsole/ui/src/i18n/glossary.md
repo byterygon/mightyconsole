@@ -84,6 +84,21 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | workspace | không gian làm việc |
 | workspace admin | quản trị viên không gian làm việc |
 | browse | duyệt |
+| breadcrumb | đường dẫn điều hướng |
+| chart / graph (nodes and edges) / legend | biểu đồ / đồ thị / chú giải |
+| command palette | bảng lệnh |
+| dismiss (a message) | đóng |
+| editor (code, jq, JSON) | trình chỉnh sửa (the Composer stays "Trình soạn") |
+| encoding | mã hoá |
+| file | tệp |
+| log | nhật ký |
+| node / edge (of a graph) | nút / cạnh |
+| notification | thông báo |
+| pagination | phân trang |
+| sidebar | thanh bên |
+| status: success / danger / warning / neutral | thành công / lỗi / cảnh báo / bình thường |
+| terminal | cửa sổ dòng lệnh |
+| zoom / fit | thu phóng / vừa khung |
 | bookmark | đánh dấu |
 | follow (a stream) | theo dõi |
 | replica | bản sao (a count in a sentence); Replica elsewhere |

@@ -166,6 +166,13 @@ export function uiStringsFor(t: TFunction<"ui">): UiStrings {
     clock: t(($) => $.clock),
     sinceStart: t(($) => $.sinceStart),
     now: (time) => t(($) => $.now, { time }),
+    timelineItem: (label, status, duration) => t(($) => $.timelineItem, { label, status, duration }),
+    statusRunning: t(($) => $.statusRunning),
+    statusSuccess: t(($) => $.statusSuccess),
+    statusDanger: t(($) => $.statusDanger),
+    statusWarning: t(($) => $.statusWarning),
+    statusInfo: t(($) => $.statusInfo),
+    statusNeutral: t(($) => $.statusNeutral),
     notifications: t(($) => $.notifications),
   };
 }

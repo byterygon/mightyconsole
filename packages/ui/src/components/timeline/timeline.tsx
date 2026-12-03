@@ -265,6 +265,8 @@ const INSTANT_GAP = 2;
 const OVERVIEW_MARKS = 400;
 const SPANS: ReadonlySet<TimelineShape> = new Set(["bar", "hatched", "dashed"]);
 
+const STATUS_WORD = { running: "statusRunning", success: "statusSuccess", danger: "statusDanger", warning: "statusWarning", info: "statusInfo", neutral: "statusNeutral" } as const satisfies Record<TimelineStatus, string>;
+
 /**
  * Spans and instants over time in lanes, for a workflow's history: the workflow, its activities,
  * timers, child workflows, signals and markers. Pure DOM, bars positioned by percentage of the
@@ -416,7 +418,7 @@ export function Timeline({
   const tickLabel = (t: number) => (axis === "clock" ? formatTime(t, step) : formatOffset(t - zero));
   const nowAt = percent(now);
 
-  const describe = describeItem ?? ((item: TimelineItem, end: number) => `${item.label}, ${item.status}, ${formatOffset(end - item.start)}`);
+  const describe = describeItem ?? ((item: TimelineItem, end: number) => s.timelineItem(item.label, s[STATUS_WORD[item.status]], formatOffset(end - item.start)));
   let extentEnd = items.length > 0 ? -Infinity : now;
   for (const item of items) extentEnd = Math.max(extentEnd, item.end ?? now);
   const overviewMarks = items.length <= OVERVIEW_MARKS ? items : items.filter((_, i) => i % Math.ceil(items.length / OVERVIEW_MARKS) === 0);

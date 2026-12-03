@@ -142,6 +142,7 @@ export default defineConfig({
       // A column of keys and values (glossary: key stays English); only placeholders.
       "ui:key",
       "ui:withKey",
+      "ui:timelineItem",
       // A role and a place; the IdP's own name; a route (glossary: stays English).
       "workspaces:general.access",
       "workspaces:who.idp",

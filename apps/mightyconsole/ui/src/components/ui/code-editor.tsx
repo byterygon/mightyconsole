@@ -408,6 +408,7 @@ export function CodeEditor({
 
         instance.addAction({
           id: "byterygon.code-editor.submit",
+          // shortcut: Monaco keeps an action's name from the mount, so a language change reaches it at the next mount.
           label: s.submit,
           keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
           run: () => latest.current.onSubmit?.(model.getValue()),

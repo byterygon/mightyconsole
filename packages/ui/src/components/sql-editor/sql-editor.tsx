@@ -337,6 +337,7 @@ export function SqlEditor({
           const request = sqlRunFor(sql, a, b);
           if (request) latest.current.onRun?.(request);
         };
+        // shortcut: Monaco keeps an action's name from the mount, so a language change reaches it at the next mount.
         instance.addAction({ id: "byterygon.sql-editor.run", label: s.runSelection, keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter], run });
 
         const changes = model.onDidChangeContent(() => {

@@ -218,6 +218,14 @@ export interface UiStrings {
   clock: string;
   sinceStart: string;
   now(time: string): string;
+  /** A Timeline item's name: what it is, its status (one of the six below) and how long it took. */
+  timelineItem(label: string, status: string, duration: string): string;
+  statusRunning: string;
+  statusSuccess: string;
+  statusDanger: string;
+  statusWarning: string;
+  statusInfo: string;
+  statusNeutral: string;
 
   notifications: string;
 }
@@ -395,6 +403,13 @@ export const DEFAULT_UI_STRINGS: UiStrings = {
   clock: "Clock",
   sinceStart: "Since start",
   now: (time) => `now ${time}`,
+  timelineItem: (label, status, duration) => `${label}, ${status}, ${duration}`,
+  statusRunning: "running",
+  statusSuccess: "success",
+  statusDanger: "danger",
+  statusWarning: "warning",
+  statusInfo: "info",
+  statusNeutral: "neutral",
 
   notifications: "Notifications",
 };
