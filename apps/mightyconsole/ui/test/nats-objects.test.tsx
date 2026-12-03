@@ -315,13 +315,13 @@ describe("the tree's Object Store and Services (spec §6.2)", () => {
     };
     natsTreeData.load({ profile: record(), connId: "c-obj", client: client as never });
     const tree = () => natsTool.sidebarTree({ profile: record(), connId: "c-obj" });
-    await waitFor(() => (tree()[4]!.children ?? []).length === 1, "the object store");
-    const objects = tree()[4]!;
+    await waitFor(() => (tree()[5]!.children ?? []).length === 1, "the object store");
+    const objects = tree()[5]!;
     expect(objects.label).toBe("Object Store");
     expect(objects.open).toEqual({ kind: "nats.objects", params: {}, title: "Object Store" });
     expect(objects.children![0]!.open).toEqual({ kind: "nats.object", params: { bucket: "files" }, title: "files" });
-    expect(tree()[3]!.children!.map((c) => c.label)).toEqual(["config"]);
-    expect(tree()[5]!.open).toEqual({ kind: "nats.services", params: {}, title: "Services" });
-    expect(tree()[2]!.children).toEqual([]);
+    expect(tree()[4]!.children!.map((c) => c.label)).toEqual(["config"]);
+    expect(tree()[6]!.open).toEqual({ kind: "nats.services", params: {}, title: "Services" });
+    expect(tree()[3]!.children).toEqual([]);
   });
 });

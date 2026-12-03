@@ -1,0 +1,393 @@
+// The NATS Monitor (DOC-28 §3.2 to §3.4, TSK-192): the watch's lines applied as whole groups
+// (deltas, nulls, sparkline points, removals, events), the grid's order and filters, and the tab
+// against a fake watch: rows, a status tooltip's words, the KPI filter, expanding a stream and
+// hiding the tab sent to the server with `nats.monitor.control`, in English, Vietnamese and the
+// pseudo-language.
+import type { StreamCall } from "@byterygon/ambidex";
+import { RpcError } from "@byterygon/ambidex";
+import { useState } from "react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { MightyClient } from "@/app/client";
+import { describeError } from "@/app/messages";
+import type { MonitorControlInput, MonitorWatchInput } from "@/gen/api";
+import type { ProfileRecord } from "@/profiles/record";
+import { natsTool } from "@/tools/nats";
+import { MonitorTab, findingText } from "@/tools/nats/monitor/MonitorTab";
+import { EMPTY_STATE, type Header, type Line, type MonitorState, Groups, applyGroup, consumerKey, gridRows, withPoint } from "@/tools/nats/monitor/model";
+import { profile as schema } from "@/tools/nats/profile";
+import { resetTreeData } from "@/tools/nats/tree-data";
+import type { TabProps } from "@/tools/types";
+import { DATA, NOT_YET, leftovers } from "./support/pseudo";
+import { axeViolations, byRole, byText, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
+
+afterEach(async () => {
+  cleanup();
+  resetTreeData();
+  localStorage.clear();
+  await useLanguage("en");
+});
+
+const T0 = 1_794_000_000_000;
+const header = (patch: Partial<Header> = {}): Header => ({
+  version: 1,
+  tMs: T0,
+  source: "jetStream",
+  intervalMs: 10_000,
+  skipped: 0,
+  leftOut: { streams: 0, consumers: 0 },
+  warnings: 2,
+  criticals: 2,
+  eventsDenied: false,
+  account: { memory: 120 * 1024 ** 2, storage: 8 * 1024 ** 3, streams: 4, consumers: 2, limits: { maxStorage: 10 * 1024 ** 3, maxMemory: 1024 ** 3 }, api: { total: 10, errors: 0 } } as never,
+  ...patch,
+});
+
+const stream = (name: string, patch: Record<string, unknown> = {}) => ({
+  t: "stream" as const,
+  name,
+  level: "ok",
+  consumersLevel: "ok",
+  findings: [],
+  rulesFrom: "builtIn",
+  messages: 100,
+  bytes: 2048,
+  lastSeq: 100,
+  inflow: 1.5,
+  discardNew: false,
+  lastMs: T0 - 2000,
+  replicas: 1,
+  sources: [],
+  consumerCount: 0,
+  backing: false,
+  createdMs: T0 - 1e6,
+  sampledMs: T0,
+  series: [[T0 - 60_000, 1], [T0, 1.5]],
+  ...patch,
+});
+
+const consumer = (s: string, name: string, patch: Record<string, unknown> = {}) => ({
+  t: "consumer" as const,
+  stream: s,
+  name,
+  level: "ok",
+  findings: [],
+  pending: 10,
+  ackPending: 0,
+  maxAckPending: 1000,
+  redelivered: 0,
+  waiting: 0,
+  ackRate: 2,
+  drain: { kind: "ms", ms: 5000 },
+  lastActiveMs: T0 - 1000,
+  paused: false,
+  deadLetters: 0,
+  createdMs: T0 - 1e6,
+  sampledMs: T0,
+  series: [[T0, 10]],
+  ...patch,
+});
+
+const ACK_FULL = { rule: "ackPending", level: "critical", measure: "ackPending", value: 10, threshold: 80, limit: 10 };
+
+/** A full update: the lab-like account of the mockup, in short. */
+const FULL: Line[] = [
+  { t: "begin", full: true, header: header() },
+  stream("ORDERS", { level: "warning", consumersLevel: "critical", consumerCount: 2, findings: [{ rule: "nearLimit", level: "warning", measure: "bytes", value: 850 * 1024 ** 2, threshold: 80, limit: 1024 ** 3 }], limit: { measure: "bytes", used: 850 * 1024 ** 2, limit: 1024 ** 3, percent: 83 } }) as never,
+  stream("INVENTORY", { level: "critical", findings: [{ rule: "nearLimit", level: "critical", measure: "messages", value: 4_802_113, threshold: 95, limit: 5_000_000 }], limit: { measure: "messages", used: 4_802_113, limit: 5_000_000, percent: 96 }, discardNew: true }) as never,
+  stream("PAYMENTS") as never,
+  stream("KV_config", { backing: true }) as never,
+  consumer("ORDERS", "billing", { level: "critical", findings: [ACK_FULL], ackPending: 10, maxAckPending: 10, drain: { kind: "never" } }) as never,
+  consumer("ORDERS", "shipping", { level: "ok" }) as never,
+  { t: "event", seq: 1, tMs: T0 - 5000, kind: "CONSUMER.MAX_DELIVERIES", stream: "ORDERS", consumer: "billing", streamSeq: 7, deliveries: 5 },
+  { t: "end", version: 1 },
+];
+
+const state = (lines: Line[] = FULL): MonitorState => applyGroup(EMPTY_STATE, lines);
+
+describe("the watch's lines", () => {
+  test("a group spanning chunks is applied only at its end", () => {
+    const g = new Groups();
+    expect(g.push(FULL.slice(0, 3))).toEqual([]);
+    const done = g.push([...FULL.slice(3), { t: "begin", full: false, header: header({ version: 2 }) }]);
+    expect(done).toHaveLength(1);
+    expect(done[0]!.at(-1)).toEqual({ t: "end", version: 1 });
+    // The open group stays for the next chunk.
+    expect(g.push([{ t: "end", version: 2 }])).toHaveLength(1);
+  });
+
+  test("a full update replaces everything; a delta merges, removes with null, and adds sparkline points", () => {
+    const s1 = state();
+    expect([...s1.streams.keys()]).toEqual(["ORDERS", "INVENTORY", "PAYMENTS", "KV_config"]);
+    expect(s1.streams.get("ORDERS")!.series).toHaveLength(2);
+    const payments = s1.streams.get("PAYMENTS");
+    const s2 = applyGroup(s1, [
+      { t: "begin", full: false, header: header({ version: 2, tMs: T0 + 10_000 }) },
+      // Inflow absent: unchanged; a new sample time is a new point with the merged value.
+      { t: "stream", name: "ORDERS", messages: 200, sampledMs: T0 + 10_000 },
+      { t: "stream", name: "INVENTORY", limit: null },
+      { t: "consumer", stream: "ORDERS", name: "billing", pending: 25, sampledMs: T0 + 10_000 },
+      { t: "consumerRemoved", stream: "ORDERS", name: "shipping" },
+      { t: "event", seq: 1, tMs: T0, kind: "dup" } as never,
+      { t: "event", seq: 2, tMs: T0 + 9000, kind: "STREAM.LEADER_ELECTED", stream: "ORDERS" },
+      { t: "end", version: 2 },
+    ]);
+    const orders = s2.streams.get("ORDERS")!;
+    expect(orders.messages).toBe(200);
+    expect(orders.inflow).toBe(1.5);
+    expect(orders.series.at(-1)).toEqual([T0 + 10_000, 1.5]);
+    expect(s2.streams.get("INVENTORY")!.limit).toBeUndefined();
+    expect(s2.consumers.get(consumerKey("ORDERS", "billing"))!.series.at(-1)).toEqual([T0 + 10_000, 25]);
+    expect(s2.consumers.has(consumerKey("ORDERS", "shipping"))).toBe(false);
+    expect(s2.events.map((e) => e.seq)).toEqual([1, 2]);
+    // A row the delta did not name keeps its identity (its memoized line does not render again).
+    expect(s2.streams.get("PAYMENTS")).toBe(payments);
+    expect(s2.header!.version).toBe(2);
+  });
+
+  test("a removed stream takes its consumers with it", () => {
+    const s = applyGroup(state(), [{ t: "begin", full: false, header: header({ version: 2 }) }, { t: "streamRemoved", name: "ORDERS" }, { t: "end", version: 2 }]);
+    expect(s.streams.has("ORDERS")).toBe(false);
+    expect(s.consumers.size).toBe(0);
+  });
+
+  test("sparkline points stay a minute apart, the newest sample always last, at most an hour", () => {
+    let series = withPoint([], [0, 1]);
+    series = withPoint(series, [10_000, 2]);
+    series = withPoint(series, [20_000, 3]);
+    expect(series).toEqual([
+      [0, 1],
+      [20_000, 3],
+    ]);
+    series = withPoint(series, [60_000, 4]);
+    expect(series).toEqual([
+      [0, 1],
+      [20_000, 3],
+      [60_000, 4],
+    ]);
+    for (let t = 120_000; t <= 3 * 3_600_000; t += 60_000) series = withPoint(series, [t, 5]);
+    expect(series.length).toBeLessThanOrEqual(60);
+    expect(series[0]![0]).toBeGreaterThanOrEqual(3 * 3_600_000 - 3_600_000);
+  });
+});
+
+describe("the grid's order and filters", () => {
+  const base = { text: "", problemsOnly: false, level: null, backing: false, pinned: new Set<string>() };
+  const names = (f: Partial<typeof base> = {}) => gridRows(state(), { ...base, ...f }).map((g) => g.row.name);
+
+  test("pinned first, then the worst of the stream and its consumers, then by name; backing streams only with the switch", () => {
+    expect(names()).toEqual(["INVENTORY", "ORDERS", "PAYMENTS"]);
+    expect(names({ pinned: new Set(["PAYMENTS"]) })).toEqual(["PAYMENTS", "INVENTORY", "ORDERS"]);
+    expect(names({ backing: true })).toContain("KV_config");
+  });
+
+  test("Problems only, a KPI level and the text filter", () => {
+    expect(names({ problemsOnly: true })).toEqual(["INVENTORY", "ORDERS"]);
+    const critical = gridRows(state(), { ...base, level: "critical" });
+    expect(critical.map((g) => g.row.name)).toEqual(["INVENTORY", "ORDERS"]);
+    // ORDERS stays for billing; shipping (OK) is counted as hidden.
+    expect(critical[1]!.consumers.map((c) => c.name)).toEqual(["billing"]);
+    expect(critical[1]!.hidden).toBe(1);
+    expect(names({ text: "ship" })).toEqual(["ORDERS"]);
+  });
+});
+
+test("a finding in words: the numbers that set it", () => {
+  expect(findingText(ACK_FULL as never)).toBe("10 of 10 ack pending (max ack pending 10): delivery has stopped");
+  expect(findingText({ rule: "nearLimit", level: "critical", measure: "messages", value: 4_802_113, threshold: 95, limit: 5_000_000 })).toBe("messages 4,802,113 of 5,000,000: 96 % (threshold 95 %)");
+});
+
+// ---- The tab against a fake watch -----------------------------------------------------------
+
+/** A `jsonl` stream call: `first` as one chunk, then what the test pushes until it is cancelled. */
+function watchCall(first: readonly object[]) {
+  const encoder = new TextEncoder();
+  const encode = (lines: readonly object[]) => encoder.encode(lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
+  const queue: Uint8Array[] = [encode(first)];
+  let wake: (() => void) | null = null;
+  let cancelled = false;
+  let reject!: (e: unknown) => void;
+  const result = new Promise((_, rej) => (reject = rej));
+  result.catch(() => {});
+  return {
+    push(lines: object[]) {
+      queue.push(encode(lines));
+      wake?.();
+    },
+    call: {
+      result,
+      cancel() {
+        cancelled = true;
+        reject(new RpcError("Cancelled", "cancelled", { local: true }));
+        wake?.();
+      },
+      async *chunks() {
+        for (;;) {
+          if (cancelled) return;
+          const next = queue.shift();
+          if (next) {
+            yield next;
+            continue;
+          }
+          await new Promise<void>((r) => (wake = r));
+          wake = null;
+        }
+      },
+    } as unknown as StreamCall<unknown, Uint8Array>,
+  };
+}
+
+function fakeClient() {
+  const watches: { input: MonitorWatchInput; push(lines: object[]): void }[] = [];
+  const controls: MonitorControlInput[] = [];
+  const client = {
+    nats: {
+      monitor: {
+        watch: vi.fn((input: MonitorWatchInput) => {
+          const w = watchCall(FULL);
+          watches.push({ input, push: w.push });
+          return w.call;
+        }),
+        control: vi.fn(async (input: MonitorControlInput) => {
+          controls.push(input);
+          return {};
+        }),
+      },
+    },
+  };
+  return { client: client as unknown as MightyClient, watches, controls };
+}
+
+const record = (): ProfileRecord => ({ id: "01N", tool: "nats", version: 2, name: "edge-nats", createdAt: "x", updatedAt: "x", ...schema.defaults() });
+
+function props(client: MightyClient, patch: Partial<TabProps> = {}): TabProps {
+  return {
+    tab: { id: "t1", tool: "nats", profileId: "01N", kind: "nats.monitor", params: {}, title: "Monitor", pinned: false },
+    profile: record(),
+    connId: "conn-1",
+    client,
+    active: true,
+    useTabActions: () => {},
+    onLive: () => {},
+    note: describeError,
+    openTab: vi.fn(),
+    ...patch,
+  };
+}
+
+const row = (name: string) => [...document.querySelectorAll("tbody tr")].find((tr) => tr.textContent?.includes(name)) ?? null;
+
+describe("the Monitor tab", () => {
+  test("is a tab kind with a route, a tree node and a palette action", () => {
+    expect(natsTool.tabKinds["nats.monitor"]).toBeDefined();
+    expect(natsTool.tabKinds["nats.monitor"]!.href!({})).toEqual({ path: "monitor" });
+    const tree = natsTool.sidebarTree!({ profile: record(), connId: "conn-1" } as never);
+    expect(tree[0]!.open).toMatchObject({ kind: "nats.monitor" });
+    expect(natsTool.nodeOfTab!({ kind: "nats.monitor", params: {} } as never, record())).toEqual(["01N/monitor"]);
+    expect(natsTool.actions!.some((a) => a.id === "monitor")).toBe(true);
+  });
+
+  test("shows the rows by status, the tooltip's numbers, and filters by a KPI tile", async () => {
+    const { client, watches } = fakeClient();
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => row("INVENTORY") !== null, "rows");
+    expect(watches[0]!.input).toMatchObject({ connId: "conn-1", intervalMs: 10_000, paused: false, expanded: [], pinned: [] });
+    const order = [...document.querySelectorAll("tbody tr")].map((tr) => tr.querySelector("td:nth-child(2)")?.textContent ?? "");
+    expect(order[0]).toContain("INVENTORY");
+    expect(order[1]).toContain("ORDERS");
+    // KV_config is behind the switch; the footer says so.
+    expect(row("KV_config")).toBeNull();
+    expect(byText(/1 KV and Object Store stream hidden/)).not.toBeNull();
+    expect(row("INVENTORY")!.textContent).toContain("discard new");
+    await click(byRole("button", /Critical/));
+    expect(byRole("button", /Critical/)!.getAttribute("aria-pressed")).toBe("true");
+    expect(row("PAYMENTS")).toBeNull();
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  test("expanding a stream, the interval and a hidden tab reach the server with control, after the first update", async () => {
+    const { client, controls } = fakeClient();
+    const view = render(<MonitorTab {...props(client)} />);
+    await waitFor(() => row("ORDERS") !== null, "rows");
+    expect(controls).toEqual([]);
+    await click(byRole("button", "Show the consumers of ORDERS"));
+    await waitFor(() => controls.length === 1, "control");
+    expect(controls[0]).toMatchObject({ connId: "conn-1", expanded: ["ORDERS"], paused: false });
+    expect(controls[0]!.streamId).toBe((client.nats.monitor.watch as ReturnType<typeof vi.fn>).mock.calls[0]![0].streamId);
+    const billing = row("billing")!;
+    expect(billing.textContent).toContain("10 / 10");
+    expect(billing.textContent).toContain("never at this rate");
+    view.unmount();
+  });
+
+  test("a hidden tab pauses its watch on the server and keeps it open; Pause does the same", async () => {
+    const { client, controls } = fakeClient();
+    function Harness() {
+      const [active, setActive] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setActive((a) => !a)}>
+            switch tab
+          </button>
+          <MonitorTab {...props(client, { active })} />
+        </>
+      );
+    }
+    render(<Harness />);
+    await waitFor(() => row("ORDERS") !== null, "rows");
+    await click(byRole("button", "switch tab"));
+    await waitFor(() => controls.at(-1)?.paused === true, "hidden");
+    await click(byRole("button", "switch tab"));
+    await waitFor(() => controls.at(-1)?.paused === false, "shown");
+    await click(byRole("button", "Pause"));
+    await waitFor(() => controls.at(-1)?.paused === true, "paused");
+    expect(byRole("button", "Resume")).not.toBeNull();
+    expect(client.nats.monitor.watch).toHaveBeenCalledTimes(1);
+  });
+
+  test("a failing watch shows the error with Retry", async () => {
+    const client = {
+      nats: {
+        monitor: {
+          watch: vi.fn(() => {
+            const result = Promise.reject(new RpcError("Unavailable", "connection closed"));
+            result.catch(() => {});
+            return {
+              result,
+              cancel() {},
+              async *chunks() {
+                throw new RpcError("Unavailable", "connection closed");
+              },
+            };
+          }),
+          control: vi.fn(),
+        },
+      },
+    } as unknown as MightyClient;
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => byRole("button", /Retry/) !== null, "retry");
+    await click(byRole("button", /Retry/));
+    await settle();
+    expect(client.nats.monitor.watch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the Monitor in other languages", () => {
+  test("Vietnamese", async () => {
+    await useLanguage("vi");
+    const { client } = fakeClient();
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => row("INVENTORY") !== null, "rows");
+    expect(byText("Giám sát")).not.toBeNull();
+    expect(row("INVENTORY")!.textContent).toContain("Nghiêm trọng");
+    expect(byText("Chỉ hiện vấn đề")).not.toBeNull();
+  });
+
+  test("pseudo-language: no hard-coded words", async () => {
+    await useLanguage("pseudo");
+    const { client } = fakeClient();
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => row("INVENTORY") !== null, "rows");
+    await click(byRole("button", /ORDERS/));
+    expect(leftovers(document.body, [...DATA, ...NOT_YET, "ORDERS", "INVENTORY", "PAYMENTS", "billing", "shipping", "edge-nats", "KiB", "MiB", "GiB", "JetStream", "API", "msg", "s", "x" /* Base UI's hidden measuring span (a Progress) */])).toEqual([]);
+  });
+});

@@ -81,6 +81,7 @@ describe("URLs (DOC-21 §3.7)", () => {
     { tool: "docker", place: { kind: "docker.containers", params: {} }, href: "/docker/prod.eu%2F1/containers" },
     { tool: "docker", place: { kind: "docker.container", params: { id: "shop-web-1", view: "logs" } }, href: "/docker/prod.eu%2F1/containers/shop-web-1/logs" },
     { tool: "docker", place: { kind: "docker.container", params: { id: "web.v2_a-b", view: "inspect" } }, href: "/docker/prod.eu%2F1/containers/web.v2_a-b/inspect" },
+    { tool: "nats", place: { kind: "nats.monitor", params: {} }, href: "/nats/prod.eu%2F1/monitor" },
     { tool: "nats", place: { kind: "nats.server", params: {} }, href: "/nats/prod.eu%2F1/server" },
     { tool: "nats", place: { kind: "nats.subscribe", params: { subjects: [] } }, href: "/nats/prod.eu%2F1/subscribe" },
     {

@@ -378,18 +378,18 @@ describe("the tree (spec §6.2)", () => {
       },
     };
     natsTreeData.load({ profile: record(), connId: "c-tree", client: client as never });
-    await waitFor(() => (natsTool.sidebarTree({ profile: record(), connId: "c-tree" })[2]!.children ?? []).some((n) => (n.children ?? []).length > 0), "the consumers");
-    const streams = natsTool.sidebarTree({ profile: record(), connId: "c-tree" })[2]!;
+    await waitFor(() => (natsTool.sidebarTree({ profile: record(), connId: "c-tree" })[3]!.children ?? []).some((n) => (n.children ?? []).length > 0), "the consumers");
+    const streams = natsTool.sidebarTree({ profile: record(), connId: "c-tree" })[3]!;
     expect(streams.open).toEqual({ kind: "nats.streams", params: {}, title: "Streams" });
     expect(streams.children!.map((n) => n.label)).toEqual(["ORDERS"]);
     expect(streams.children![0]!.children![0]!.open).toEqual({ kind: "nats.consumer", params: { stream: "ORDERS", consumer: "billing" }, title: "billing" });
-    expect(Object.keys(natsTool.tabKinds)).toEqual(["nats.server", "nats.subscribe", "nats.publish", "nats.streams", "nats.stream", "nats.consumer", "nats.kvs", "nats.kv", "nats.objects", "nats.object", "nats.services", "nats.schemas"]);
+    expect(Object.keys(natsTool.tabKinds)).toEqual(["nats.monitor", "nats.server", "nats.subscribe", "nats.publish", "nats.streams", "nats.stream", "nats.consumer", "nats.kvs", "nats.kv", "nats.objects", "nats.object", "nats.services", "nats.schemas"]);
   });
 
   test("JetStream off: the group says why", async () => {
     const client = { nats: { js: { streams: { list: vi.fn(async () => Promise.reject(new RpcError("Unavailable", "JetStream did not answer: it is not enabled on this server or for this account"))) } } } };
     natsTreeData.load({ profile: record(), connId: "c-off", client: client as never });
-    await waitFor(() => (natsTool.sidebarTree({ profile: record(), connId: "c-off" })[2]!.children ?? []).length === 1, "the reason");
-    expect(natsTool.sidebarTree({ profile: record(), connId: "c-off" })[2]!.children![0]!.label).toMatch(/not enabled/);
+    await waitFor(() => (natsTool.sidebarTree({ profile: record(), connId: "c-off" })[3]!.children ?? []).length === 1, "the reason");
+    expect(natsTool.sidebarTree({ profile: record(), connId: "c-off" })[3]!.children![0]!.label).toMatch(/not enabled/);
   });
 });

@@ -1,0 +1,654 @@
+// `nats.monitor {}` (DOC-28 §3.1, §3.2, mockup frames mon-streams, mon-tooltip, mon-problems,
+// mon-critical, mon-controls, st-*): every stream of the connection with its consumers, live
+// from `nats.monitor.watch`. The KPI strip (Warnings and Critical filter the grid), the grid
+// (pinned first, then by status, then by name; a stream expands to its consumers, which the
+// server then asks for every tick), status tooltips naming the rule and its numbers, sparklines
+// of the last hour, a text filter, Problems only, the KV and Object Store switch, the interval
+// and Pause. A hidden tab pauses its watch on the server (`nats.monitor.control`, DOC-28 OQ 22)
+// and keeps the hour of history. The grid is a Table, not the data-grid package (DOC-28 OQ 26).
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { linkTo } from "@/app/tab-view";
+import { liveTimeout } from "@/app/client";
+import { Page, PageBar, PageHeader, PageRegion, gutterTable, linkHandlers } from "@/app/page";
+import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ChartSparkline } from "@/components/ui/chart";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
+import { InfoHint } from "@/components/ui/info-hint";
+import { Progress } from "@/components/ui/progress";
+import { SearchInput } from "@/components/ui/search-input";
+import { Switch } from "@/components/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableVirtualBody } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import * as api from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
+import { focusRing } from "@/lib/control";
+import { CheckmarkCircle, ChevronDown, ChevronRight, Clock, ErrorCircle, Pause, Pin, PinOff, Play, Warning } from "@/lib/icons";
+import { cn } from "@/lib/cn";
+import type { DescribedError, LinkEvent, TabProps } from "../../types";
+import { parseLines } from "../../docker/format";
+import { fixed, fmt, formatCount, formatDuration, formatSize } from "../format";
+import { treeDataOf } from "../tree-data";
+import { type ConsumerRow, type Finding, type GridStream, type Level, type Line, type MonitorState, type StreamRow, EMPTY_STATE, Groups, applyGroup, capturesDeadLetters, gridRows } from "./model";
+
+/** The intervals offered (§3.2); never under 5 s. */
+export const INTERVALS = [5_000, 10_000, 30_000, 60_000] as const;
+export const DEFAULT_INTERVAL = 10_000;
+/** Rows past which the grid renders only the rows in view. */
+const VIRTUAL_FROM = 200;
+
+/** The tab's title: "Monitor". */
+export const monitorTitle = () => i18n.t(($) => $.monitor.title, { ns: "nats" });
+
+/** Pinned streams, kept in this browser per profile (§3.2). */
+export function usePinned(profileId: string): [ReadonlySet<string>, (stream: string) => void] {
+  const key = `mightyconsole.natsMonitor.pinned.${profileId}`;
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      const list: unknown = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(list) ? list.filter((s): s is string => typeof s === "string") : []);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = useCallback(
+    (stream: string) =>
+      setPinned((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(stream)) next.add(stream);
+        try {
+          localStorage.setItem(key, JSON.stringify([...next].sort()));
+        } catch {
+          // A private window or blocked storage: the pins last for this tab only.
+        }
+        return next;
+      }),
+    [key],
+  );
+  return [pinned, toggle];
+}
+
+const sorted = (s: Iterable<string>) => [...s].sort();
+
+export function MonitorTab({ profile, connId, client, active, onLive, note, openTab, go: goProp, useTabActions }: TabProps) {
+  const { t } = useTranslation("nats");
+  const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
+  const [state, setState] = useState<MonitorState>(EMPTY_STATE);
+  const [error, setError] = useState<DescribedError | null>(null);
+  const [restart, setRestart] = useState(0);
+  const [intervalMs, setIntervalMs] = useState(DEFAULT_INTERVAL);
+  const [paused, setPaused] = useState(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [pinned, togglePin] = usePinned(profile.id);
+  const [text, setText] = useState("");
+  const [problemsOnly, setProblemsOnly] = useState(false);
+  const [level, setLevel] = useState<"warning" | "critical" | null>(null);
+  const [backing, setBacking] = useState(false);
+
+  // What the server should do; a hidden tab pauses it (OQ 22) and keeps the history.
+  const wanted = { intervalMs, paused: paused || !active, expanded: sorted(expanded), pinned: sorted(pinned) };
+  const wantedKey = JSON.stringify(wanted);
+  const latest = useRef(wanted);
+  latest.current = wanted;
+  const watch = useRef<{ streamId: string; sent: string } | null>(null);
+  const [ready, setReady] = useState(0);
+
+  useEffect(() => {
+    if (connId === null) return undefined;
+    const streamId = crypto.randomUUID();
+    const first = latest.current;
+    const call = client.nats.monitor.watch({ connId, streamId, ...first }, liveTimeout(api.procedures.nats.monitor.watch));
+    const me = { streamId, sent: JSON.stringify(first) };
+    let stopped = false;
+    let registered = false;
+    setState(EMPTY_STATE);
+    setError(null);
+    const groups = new Groups();
+    const decoder = new TextDecoder();
+    void (async () => {
+      try {
+        for await (const chunk of call.chunks()) {
+          if (stopped) return;
+          const done = groups.push(parseLines<Line>(chunk, decoder));
+          if (done.length === 0) continue;
+          setState((prev) => done.reduce(applyGroup, prev));
+          // Control calls only after the first update: before it the server may not know the watch.
+          if (!registered) {
+            registered = true;
+            watch.current = me;
+            setReady((n) => n + 1);
+          }
+        }
+        await call.result;
+        if (!stopped) setError({ title: i18n.t(($) => $.monitor.stopped, { ns: "nats" }) });
+      } catch (e) {
+        if (stopped) return;
+        const d = note(e);
+        if (d.code !== "Cancelled") setError(d);
+      }
+    })();
+    return () => {
+      stopped = true;
+      if (watch.current === me) watch.current = null;
+      call.cancel();
+    };
+  }, [client, connId, note, restart]);
+
+  useEffect(() => {
+    const w = watch.current;
+    if (!w || connId === null || w.sent === wantedKey) return;
+    w.sent = wantedKey;
+    client.nats.monitor.control({ connId, streamId: w.streamId, ...latest.current }).catch((e: unknown) => note(e));
+  }, [client, connId, note, wantedKey, ready]);
+
+  const live = state.header !== null && error === null;
+  useEffect(() => {
+    onLive(live ? { status: paused ? "paused" : "live" } : null);
+  }, [live, paused, onLive]);
+  useEffect(() => () => onLive(null), [onLive]);
+  useTabActions({ pause: () => setPaused((p) => !p), refresh: () => setRestart((n) => n + 1) });
+
+  const rows = useMemo(() => gridRows(state, { text, problemsOnly, level, backing, pinned }), [state, text, problemsOnly, level, backing, pinned]);
+  const toggle = useCallback(
+    (stream: string) =>
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(stream)) next.add(stream);
+        return next;
+      }),
+    [],
+  );
+  // The tree's listing has the subjects the rows lack; a new capture stream shows once the tree reloads.
+  const captures = new Set((connId ? (treeDataOf(connId).streams ?? []) : []).filter((s) => capturesDeadLetters(s.subjects)).map((s) => s.name));
+  const openStream = useCallback((stream: string, e?: LinkEvent) => go({ kind: "nats.stream", params: { stream }, title: stream }, e), [go]);
+  const openConsumer = useCallback((stream: string, consumer: string, e?: LinkEvent) => go({ kind: "nats.consumer", params: { stream, consumer }, title: consumer }, e), [go]);
+
+  if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
+  const h = state.header;
+  const now = h?.tMs ?? 0;
+  const backingCount = [...state.streams.values()].filter((s) => s.backing).length;
+
+  return (
+    <Page>
+      <PageHeader
+        title={t(($) => $.monitor.title)}
+        adornment={
+          h ? (
+            <Badge appearance="tint" variant={paused ? "neutral" : "success"}>
+              {paused ? t(($) => $.monitor.paused) : t(($) => $.monitor.liveEvery, { interval: formatDuration(h.intervalMs) })}
+            </Badge>
+          ) : null
+        }
+        subtitle={h ? t(($) => $.monitor.updated, { profile: profile.name, time: fmt().time(new Date(h.tMs)) }) : profile.name}
+        actions={
+          <>
+            <span className="flex items-center gap-inline-xs text-body-1 text-fg-muted">
+              {t(($) => $.monitor.source)} <b className="text-fg">{h?.source === "jsz" ? t(($) => $.monitor.sourceJsz) : t(($) => $.monitor.sourceJetStream)}</b>
+              <InfoHint label={t(($) => $.monitor.sourceAbout)}>{t(($) => $.monitor.sourceHint)}</InfoHint>
+            </span>
+            {h && h.skipped > 0 ? (
+              <Badge appearance="tint" variant="warning">
+                {t(($) => $.monitor.slow, { count: h.skipped })}
+              </Badge>
+            ) : null}
+            <IntervalMenu value={intervalMs} onChange={setIntervalMs} />
+            <Button appearance="outline" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
+              <Icon icon={paused ? Play : Pause} /> {paused ? t(($) => $.monitor.resume) : t(($) => $.monitor.pause)}
+            </Button>
+          </>
+        }
+      >
+        {h ? <Kpis state={state} level={level} onLevel={setLevel} backingCount={backing ? 0 : backingCount} /> : null}
+      </PageHeader>
+      {h?.error ? <p role="status" className="px-inset-lg pt-stack-sm text-body-1 text-warning-fg">{t(($) => $.monitor.tickFailed, { error: h.error })}</p> : null}
+      <PageBar aria-label={t(($) => $.monitor.filters)}>
+        <SearchInput value={text} onValueChange={setText} placeholder={t(($) => $.monitor.filterPlaceholder)} aria-label={t(($) => $.monitor.filterPlaceholder)} className="w-panel-sm" />
+        <label className="flex items-center gap-inline-xs text-body-1">
+          <Checkbox checked={problemsOnly} onCheckedChange={(v) => setProblemsOnly(v === true)} /> {t(($) => $.monitor.problemsOnly)}
+        </label>
+        <label className="flex items-center gap-inline-xs text-body-1">
+          <Switch checked={backing} onCheckedChange={setBacking} /> {t(($) => $.monitor.showBacking)}
+        </label>
+      </PageBar>
+      <PageRegion className="pt-stack-md">
+        {error ? (
+          <ErrorState error={error} onRetry={() => setRestart((n) => n + 1)} />
+        ) : !h ? (
+          <LoadingRows label={t(($) => $.monitor.loading)} />
+        ) : state.streams.size === 0 ? (
+          <EmptyLine>{t(($) => $.monitor.noStreams, { profile: profile.name })}</EmptyLine>
+        ) : rows.length === 0 ? (
+          <EmptyLine>{t(($) => $.monitor.noMatch)}</EmptyLine>
+        ) : (
+          <Grid rows={rows} expanded={expanded} onToggle={toggle} onPin={togglePin} onOpenStream={openStream} onOpenConsumer={openConsumer} captures={captures} now={now} />
+        )}
+      </PageRegion>
+      {h ? (
+        <footer className="flex shrink-0 items-center gap-inline-md border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
+          <span>
+            {t(($) => $.monitor.footer, { streams: formatCount(state.streams.size - (backing ? 0 : backingCount)), consumers: formatCount(state.consumers.size) })}
+            {!backing && backingCount > 0 ? ` · ${t(($) => $.monitor.backingHidden, { count: backingCount })}` : ""}
+            {h.leftOut.streams + h.leftOut.consumers > 0 ? ` · ${t(($) => $.monitor.leftOut, { streams: formatCount(h.leftOut.streams), consumers: formatCount(h.leftOut.consumers) })}` : ""}
+          </span>
+          <span className="ms-auto">{t(($) => $.monitor.order)}</span>
+        </footer>
+      ) : null}
+    </Page>
+  );
+}
+
+function IntervalMenu({ value, onChange }: { value: number; onChange(ms: number): void }) {
+  const { t } = useTranslation("nats");
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button appearance="outline" />}>
+        <Icon icon={Clock} /> {t(($) => $.monitor.every, { interval: formatDuration(value) })} <Icon icon={ChevronDown} size="xs" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t(($) => $.monitor.interval)}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={value} onValueChange={(v) => onChange(Number(v))}>
+            {INTERVALS.map((ms) => (
+              <DropdownMenuRadioItem key={ms} value={ms}>
+                {t(($) => $.monitor.every, { interval: formatDuration(ms) })}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+        <p className="max-w-panel-xs px-inset-sm py-inset-xs text-caption-1 text-fg-muted">{t(($) => $.monitor.intervalHint)}</p>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function Kpis({ state, level, onLevel, backingCount }: { state: MonitorState; level: "warning" | "critical" | null; onLevel(l: "warning" | "critical" | null): void; backingCount: number }) {
+  const { t } = useTranslation("nats");
+  const h = state.header!;
+  const a = h.account;
+  let messages = 0;
+  for (const s of state.streams.values()) messages += s.messages;
+  const withConsumers = new Set([...state.consumers.values()].map((c) => c.stream)).size;
+  // One row, as the mockup: tiles share the width and their notes truncate.
+  const tile = "flex min-w-0 flex-1 basis-0 flex-col gap-stack-xs rounded-md border border-border-subtle bg-surface px-inset-md py-inset-sm text-start";
+  const usage = (label: string, used: number, limit: number | undefined) => (
+    <div className={tile}>
+      <span className="truncate text-caption-1 text-fg-muted">{label}</span>
+      <span className="text-subtitle-2 text-fg">{formatSize(used)}</span>
+      {limit !== undefined && limit > 0 ? (
+        <>
+          <Progress value={Math.min(100, (used / limit) * 100)} aria-label={label} />
+          <span className="truncate text-caption-1 text-fg-muted">{t(($) => $.monitor.ofLimit, { limit: formatSize(limit) })}</span>
+        </>
+      ) : null}
+    </div>
+  );
+  const press = (which: "warning" | "critical", count: number, icon: ReactNode, label: string) => (
+    <button type="button" aria-pressed={level === which} onClick={() => onLevel(level === which ? null : which)} className={cn(tile, focusRing, "aria-pressed:border-accent aria-pressed:bg-accent-subtle")}>
+      <span className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+        {icon} {label}
+      </span>
+      <span className={cn("text-subtitle-2", count > 0 ? (which === "critical" ? "text-danger-fg" : "text-warning-fg") : "text-fg")}>{formatCount(count)}</span>
+      <span className="text-caption-1 text-fg-muted">{t(($) => $.monitor.rows)}</span>
+    </button>
+  );
+  return (
+    <div role="group" aria-label={t(($) => $.monitor.kpis)} className="flex gap-inline-md">
+      <div className={tile}>
+        <span className="text-caption-1 text-fg-muted">{t(($) => $.term.streamsTitle)}</span>
+        <span className="text-subtitle-2 text-fg">{formatCount(a?.streams ?? state.streams.size)}</span>
+        {backingCount > 0 ? <span className="truncate text-caption-1 text-fg-muted">{t(($) => $.monitor.kpiBackingHidden, { count: backingCount })}</span> : null}
+      </div>
+      <div className={tile}>
+        <span className="text-caption-1 text-fg-muted">{t(($) => $.term.consumersTitle)}</span>
+        <span className="text-subtitle-2 text-fg">{formatCount(a?.consumers ?? state.consumers.size)}</span>
+        <span className="truncate text-caption-1 text-fg-muted">{t(($) => $.monitor.inStreams, { count: withConsumers })}</span>
+      </div>
+      <div className={tile}>
+        <span className="text-caption-1 text-fg-muted">{t(($) => $.term.messagesTitle)}</span>
+        <span className="text-subtitle-2 text-fg">{formatCount(messages)}</span>
+      </div>
+      {a ? usage(t(($) => $.field.storage), a.storage, a.limits.maxStorage) : null}
+      {a ? usage(t(($) => $.field.memory), a.memory, a.limits.maxMemory) : null}
+      {press("warning", h.warnings, <Icon icon={Warning} size="xs" className="text-warning-fg" />, t(($) => $.monitor.warnings))}
+      {press("critical", h.criticals, <Icon icon={ErrorCircle} size="xs" className="text-danger-fg" />, t(($) => $.monitor.critical))}
+    </div>
+  );
+}
+
+// ---- The grid --------------------------------------------------------------------------------
+
+type Item = { kind: "stream"; g: GridStream } | { kind: "head"; stream: string } | { kind: "consumer"; c: ConsumerRow } | { kind: "hidden"; stream: string; n: number };
+
+interface GridProps {
+  rows: GridStream[];
+  expanded: ReadonlySet<string>;
+  onToggle(stream: string): void;
+  onPin(stream: string): void;
+  onOpenStream(stream: string, e?: LinkEvent): void;
+  onOpenConsumer(stream: string, consumer: string, e?: LinkEvent): void;
+  captures: ReadonlySet<string>;
+  now: number;
+}
+
+function Grid({ rows, expanded, onToggle, onPin, onOpenStream, onOpenConsumer, captures, now }: GridProps) {
+  const { t } = useTranslation("nats");
+  const items = useMemo(() => {
+    const out: Item[] = [];
+    for (const g of rows) {
+      out.push({ kind: "stream", g });
+      if (!expanded.has(g.row.name) || g.row.consumerCount === 0) continue;
+      if (g.consumers.length > 0) out.push({ kind: "head", stream: g.row.name });
+      for (const c of g.consumers) out.push({ kind: "consumer", c });
+      if (g.hidden > 0) out.push({ kind: "hidden", stream: g.row.name, n: g.hidden });
+    }
+    return out;
+  }, [rows, expanded]);
+  const render = (item: Item) => {
+    switch (item.kind) {
+      case "stream":
+        return <StreamLine key={`s:${item.g.row.name}`} row={item.g.row} pinned={item.g.pinned} expanded={expanded.has(item.g.row.name)} capture={captures.has(item.g.row.name)} onToggle={onToggle} onPin={onPin} onOpen={onOpenStream} now={now} />;
+      case "head":
+        return <ConsumerHead key={`h:${item.stream}`} stream={item.stream} />;
+      case "consumer":
+        return <ConsumerLine key={`c:${item.c.stream}/${item.c.name}`} row={item.c} onOpen={onOpenConsumer} now={now} />;
+      case "hidden":
+        return (
+          <TableRow key={`x:${item.stream}`}>
+            <TableCell />
+            <TableCell colSpan={8} className="text-caption-1 text-fg-muted">
+              <span className="ps-inset-lg">{t(($) => $.monitor.hiddenByFilter, { count: item.n })}</span>
+            </TableCell>
+          </TableRow>
+        );
+    }
+  };
+  return (
+    <Table size="small" aria-label={t(($) => $.monitor.gridLabel)} className={cn("min-h-0 flex-1", gutterTable)}>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{t(($) => $.monitor.col.status)}</TableHead>
+          <TableHead>{t(($) => $.term.streamTitle)}</TableHead>
+          <TableHead align="end">{t(($) => $.term.messagesTitle)}</TableHead>
+          <TableHead align="end">{t(($) => $.term.bytesTitle)}</TableHead>
+          <TableHead align="end">{t(($) => $.monitor.col.inflow)}</TableHead>
+          <TableHead>{t(($) => $.monitor.col.highestLimit)}</TableHead>
+          <TableHead>{t(($) => $.monitor.col.lastMessage)}</TableHead>
+          <TableHead align="end">{t(($) => $.monitor.col.replicas)}</TableHead>
+          <TableHead>
+            <span className="sr-only">{t(($) => $.monitor.col.actions)}</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      {items.length > VIRTUAL_FROM ? <TableVirtualBody count={items.length} renderRow={(i) => render(items[i]!)} /> : <TableBody>{items.map(render)}</TableBody>}
+    </Table>
+  );
+}
+
+const LEVEL_ICON = { ok: CheckmarkCircle, warning: Warning, critical: ErrorCircle } as const;
+const LEVEL_TEXT = { ok: "text-success-fg", warning: "text-warning-fg", critical: "text-danger-fg" } as const;
+const LEVEL_DOT = { ok: "", warning: "bg-warning", critical: "bg-danger" } as const;
+
+export function levelWord(level: Level): string {
+  switch (level) {
+    case "ok":
+      return i18n.t(($) => $.monitor.level.ok, { ns: "nats" });
+    case "warning":
+      return i18n.t(($) => $.monitor.level.warning, { ns: "nats" });
+    case "critical":
+      return i18n.t(($) => $.monitor.level.critical, { ns: "nats" });
+  }
+}
+
+/** A rule's name, as the tooltip and the Health rules sheet write it. */
+export function ruleName(rule: Finding["rule"]): string {
+  return i18n.t(($) => $.monitor.rule[rule], { ns: "nats" });
+}
+
+const pct = (n: number) => fixed(n, n >= 10 ? 0 : 1);
+
+/** The numbers behind a finding, in words (the tooltip's lines, §3.2). */
+export function findingText(f: Finding): string {
+  const n = (v: number | undefined) => formatCount(Math.round(v ?? 0));
+  switch (f.measure) {
+    case "messages":
+    case "bytes":
+    case "age": {
+      const show = f.measure === "bytes" ? formatSize : f.measure === "age" ? formatDuration : n;
+      const percent = f.limit ? pct((f.value / f.limit) * 100) : "";
+      return i18n.t(($) => $.monitor.finding.nearLimit, { ns: "nats", measure: measureWord(f.measure), used: show(f.value), limit: show(f.limit ?? 0), percent, threshold: n(f.threshold) });
+    }
+    case "sinceLastMs":
+      return i18n.t(($) => $.monitor.finding.quiet, { ns: "nats", since: formatDuration(f.value), after: formatDuration(f.threshold ?? 0) });
+    case "noLeader":
+      return i18n.t(($) => $.monitor.finding.noLeader, { ns: "nats" });
+    case "replica":
+      return f.level === "critical" ? i18n.t(($) => $.monitor.finding.replicaOffline, { ns: "nats", name: f.name ?? "" }) : i18n.t(($) => $.monitor.finding.replicaBehind, { ns: "nats", name: f.name ?? "", lag: n(f.value), active: formatDuration(f.limit ?? 0) });
+    case "lag":
+      return i18n.t(($) => $.monitor.finding.sourceLag, { ns: "nats", name: f.name ?? "", lag: n(f.value), threshold: n(f.threshold) });
+    case "activeMs":
+      return i18n.t(($) => $.monitor.finding.sourceActive, { ns: "nats", name: f.name ?? "", active: formatDuration(f.value), threshold: formatDuration(f.threshold ?? 0) });
+    case "pending":
+      return i18n.t(($) => $.monitor.finding.backlog, { ns: "nats", samples: n(f.threshold), from: n(f.limit), to: n(f.value) });
+    case "drainMs":
+      return i18n.t(($) => $.monitor.finding.drain, { ns: "nats", drain: formatDuration(f.value), threshold: formatDuration(f.threshold ?? 0) });
+    case "ackPending":
+      return f.level === "critical" ? i18n.t(($) => $.monitor.finding.ackFull, { ns: "nats", value: n(f.value), max: n(f.limit) }) : i18n.t(($) => $.monitor.finding.ackHigh, { ns: "nats", value: n(f.value), max: n(f.limit), threshold: n(f.threshold) });
+    case "redeliveryRate":
+      return i18n.t(($) => $.monitor.finding.redeliveryRate, { ns: "nats", samples: n(f.threshold), from: fixed(f.limit ?? 0, 1), to: fixed(f.value, 1) });
+    case "redelivered":
+      return i18n.t(($) => $.monitor.finding.redelivered, { ns: "nats", count: Math.round(f.value), window: formatDuration(f.threshold ?? 0) });
+    case "deadLetters":
+      return i18n.t(($) => $.monitor.finding.deadLetters, { ns: "nats", count: Math.round(f.value) });
+    case "idleMs":
+      return i18n.t(($) => $.monitor.finding.idle, { ns: "nats", idle: formatDuration(f.value), after: formatDuration(f.threshold ?? 0) });
+    default:
+      return i18n.t(($) => $.monitor.finding.paused, { ns: "nats" });
+  }
+}
+
+function measureWord(m: "messages" | "bytes" | "age" | string): string {
+  return m === "bytes" ? i18n.t(($) => $.monitor.measure.bytes, { ns: "nats" }) : m === "age" ? i18n.t(($) => $.monitor.measure.age, { ns: "nats" }) : i18n.t(($) => $.monitor.measure.messages, { ns: "nats" });
+}
+
+function Status({ level, worst, findings, from, stream }: { level: Level; worst?: Level | undefined; findings: Finding[]; from: StreamRow["rulesFrom"] | null; stream: string }) {
+  const { t } = useTranslation("nats");
+  const word = (
+    <span className={cn("inline-flex items-center gap-inline-xs", level !== "ok" && LEVEL_TEXT[level], level !== "ok" && "font-semibold")}>
+      <Icon icon={LEVEL_ICON[level]} size="xs" className={LEVEL_TEXT[level]} />
+      {levelWord(level)}
+      {worst && worst !== "ok" ? <span role="img" aria-label={t(($) => $.monitor.worstConsumer, { level: levelWord(worst) })} className={cn("size-icon-xs scale-50 rounded-full", LEVEL_DOT[worst])} /> : null}
+    </span>
+  );
+  if (findings.length === 0 && from === null) return word;
+  const [top, ...rest] = findings;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span tabIndex={0} className={cn("rounded-sm", focusRing)} />}>{word}</TooltipTrigger>
+      <TooltipContent side="bottom" align="start">
+        <div className="flex max-w-panel-sm flex-col gap-stack-xs">
+          {top ? (
+            <>
+              <b>{t(($) => $.monitor.tipStatus, { level: levelWord(level), rule: ruleName(top.rule) })}</b>
+              <span>{findingText(top)}</span>
+            </>
+          ) : (
+            <b>{t(($) => $.monitor.tipOk)}</b>
+          )}
+          {rest.map((f, i) => (
+            <span key={i}>{t(($) => $.monitor.tipAlso, { rule: ruleName(f.rule), level: levelWord(f.level).toLowerCase(), text: findingText(f) })}</span>
+          ))}
+          {from ? <span className="text-fg-muted">{from === "stream" ? t(($) => $.monitor.fromStream, { stream }) : t(($) => $.monitor.fromProfile)}</span> : null}
+        </div>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+const agoText = (ms: number | undefined, now: number) => (ms === undefined || ms <= 0 ? "—" : i18n.t(($) => $.time.ago, { ns: "nats", duration: formatDuration(Math.max(0, now - ms)) }));
+const rate = (v: number | undefined) => (v === undefined ? "—" : fixed(v, 1));
+
+const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, onToggle, onPin, onOpen, now }: { row: StreamRow; pinned: boolean; expanded: boolean; capture: boolean; onToggle(s: string): void; onPin(s: string): void; onOpen(s: string, e?: LinkEvent): void; now: number }) {
+  const { t } = useTranslation("nats");
+  const mirror = row.sources.some((s) => s.mirror);
+  const l = row.limit;
+  return (
+    <TableRow data-level={row.level} className="group">
+      <TableCell>
+        <Status level={row.level} worst={row.consumersLevel} findings={row.findings} from={row.rulesFrom} stream={row.name} />
+      </TableCell>
+      <TableCell>
+        <span className="flex items-center gap-inline-xs">
+          {row.consumerCount > 0 ? (
+            <IconButton size="small" appearance="subtle" aria-expanded={expanded} aria-label={expanded ? t(($) => $.monitor.collapse, { stream: row.name }) : t(($) => $.monitor.expand, { stream: row.name })} onClick={() => onToggle(row.name)}>
+              <Icon icon={expanded ? ChevronDown : ChevronRight} size="xs" />
+            </IconButton>
+          ) : (
+            <span className="inline-block w-control-sm" />
+          )}
+          {pinned ? <Icon icon={Pin} size="xs" className="text-accent-fg" aria-label={t(($) => $.monitor.pinned)} /> : null}
+          <button type="button" className={cn("truncate rounded-sm font-semibold text-fg hover:underline", focusRing)} {...linkHandlers((e) => onOpen(row.name, e))}>
+            {row.name}
+          </button>
+          {mirror ? <Badge size="sm">{t(($) => $.monitor.badge.mirror)}</Badge> : null}
+          {capture ? (
+            <Badge size="sm" appearance="tint" variant="info">
+              {t(($) => $.monitor.badge.deadLetterStream)}
+            </Badge>
+          ) : null}
+          {row.backing ? <Badge size="sm">{row.name.startsWith("KV_") ? "KV" : t(($) => $.term.objectStore)}</Badge> : null}
+        </span>
+      </TableCell>
+      <TableCell align="end" className="tabular-nums">
+        {formatCount(row.messages)}
+      </TableCell>
+      <TableCell align="end" className="tabular-nums">
+        {formatSize(row.bytes)}
+      </TableCell>
+      <TableCell align="end" className="tabular-nums">
+        <span className="inline-flex items-center gap-inline-xs">
+          {rate(row.inflow)}
+          <ChartSparkline className="w-control-lg" values={row.series.map((p) => p[1])} aria-label={t(($) => $.monitor.inflowOf, { stream: row.name })} valueFormat={(v) => fixed(v, 1)} />
+        </span>
+      </TableCell>
+      <TableCell>
+        {l ? (
+          <span className="inline-flex items-center gap-inline-xs">
+            <Progress value={Math.min(100, l.percent)} aria-label={t(($) => $.monitor.col.highestLimit)} className="w-control-md" />
+            <span className="tabular-nums">{pct(l.percent)} %</span>
+            <span className="text-caption-1 text-fg-muted">{measureWord(l.measure)}</span>
+            {row.discardNew ? <Badge size="sm">{t(($) => $.monitor.badge.discardNew)}</Badge> : null}
+          </span>
+        ) : (
+          <span className="text-fg-muted">{t(($) => $.value.noLimit)}</span>
+        )}
+      </TableCell>
+      <TableCell>{agoText(row.lastMs, now)}</TableCell>
+      <TableCell align="end" className="tabular-nums">
+        {row.replicas}
+      </TableCell>
+      <TableCell align="end">
+        <span className="invisible inline-flex group-focus-within:visible group-hover:visible">
+          <IconButton size="small" appearance="subtle" aria-pressed={pinned} aria-label={pinned ? t(($) => $.monitor.unpin, { stream: row.name }) : t(($) => $.monitor.pin, { stream: row.name })} onClick={() => onPin(row.name)}>
+            <Icon icon={pinned ? PinOff : Pin} size="xs" />
+          </IconButton>
+        </span>
+      </TableCell>
+    </TableRow>
+  );
+});
+
+function ConsumerHead({ stream }: { stream: string }) {
+  const { t } = useTranslation("nats");
+  const head = "py-0 text-caption-1 font-semibold text-fg-muted";
+  return (
+    <TableRow aria-label={t(($) => $.monitor.consumersOf, { stream })} className="bg-surface-subtle">
+      <TableCell className={head} />
+      <TableCell className={head}>
+        <span className="ps-inset-lg">{t(($) => $.term.consumerTitle)}</span>
+      </TableCell>
+      <TableCell align="end" className={head}>
+        {t(($) => $.term.ackPending)}
+      </TableCell>
+      <TableCell align="end" className={head}>
+        {t(($) => $.monitor.col.redelivered)}
+      </TableCell>
+      <TableCell align="end" className={head}>
+        {t(($) => $.monitor.col.pending)}
+      </TableCell>
+      <TableCell align="end" className={head}>
+        {t(($) => $.monitor.col.ackRate)}
+      </TableCell>
+      <TableCell className={head}>{t(($) => $.monitor.col.drain)}</TableCell>
+      <TableCell align="end" className={head}>
+        {t(($) => $.monitor.col.waiting)}
+      </TableCell>
+      <TableCell className={head}>{t(($) => $.monitor.col.lastActive)}</TableCell>
+    </TableRow>
+  );
+}
+
+export function drainText(row: Pick<ConsumerRow, "drain" | "paused">): string {
+  if (row.paused) return i18n.t(($) => $.monitor.badge.paused, { ns: "nats" });
+  switch (row.drain.kind) {
+    case "empty":
+      return "—";
+    case "never":
+      return i18n.t(($) => $.monitor.neverAtThisRate, { ns: "nats" });
+    case "unknown":
+      return "…";
+    case "ms":
+      return formatDuration(Math.round(row.drain.ms));
+  }
+}
+
+const ConsumerLine = memo(function ConsumerLine({ row, onOpen, now }: { row: ConsumerRow; onOpen(stream: string, consumer: string, e?: LinkEvent): void; now: number }) {
+  const { t } = useTranslation("nats");
+  const full = row.maxAckPending > 0 && row.ackPending >= row.maxAckPending;
+  return (
+    <TableRow data-level={row.level}>
+      <TableCell>
+        <Status level={row.level} findings={row.findings} from={null} stream={row.stream} />
+      </TableCell>
+      <TableCell>
+        <span className="flex items-center gap-inline-xs ps-inset-lg">
+          <button type="button" className={cn("truncate rounded-sm text-fg hover:underline", focusRing)} {...linkHandlers((e) => onOpen(row.stream, row.name, e))}>
+            {row.name}
+          </button>
+          {row.deadLetters > 0 ? (
+            <Badge size="sm" appearance="tint" variant="warning">
+              {t(($) => $.monitor.badge.deadLetters, { count: row.deadLetters })}
+            </Badge>
+          ) : null}
+          {row.paused ? <Badge size="sm">{t(($) => $.monitor.badge.paused)}</Badge> : null}
+        </span>
+      </TableCell>
+      <TableCell align="end" className={cn("tabular-nums", full && "font-semibold text-danger-fg")}>
+        {formatCount(row.ackPending)}
+        {row.maxAckPending > 0 ? <span className={full ? undefined : "text-caption-1 text-fg-muted"}> / {formatCount(row.maxAckPending)}</span> : null}
+      </TableCell>
+      <TableCell align="end" className="tabular-nums">
+        {formatCount(row.redelivered)}
+      </TableCell>
+      <TableCell align="end" className="tabular-nums">
+        <span className="inline-flex items-center gap-inline-xs">
+          {formatCount(row.pending)}
+          <ChartSparkline className="w-control-lg" values={row.series.map((p) => p[1])} aria-label={t(($) => $.monitor.pendingOf, { consumer: row.name })} valueFormat={(v) => formatCount(Math.round(v))} />
+        </span>
+      </TableCell>
+      <TableCell align="end" className="tabular-nums">
+        {rate(row.ackRate)}
+      </TableCell>
+      <TableCell className={cn(row.drain.kind === "never" && !row.paused && "text-danger-fg")}>{drainText(row)}</TableCell>
+      <TableCell align="end" className="tabular-nums">
+        {formatCount(row.waiting)}
+      </TableCell>
+      <TableCell>{agoText(row.lastActiveMs, now)}</TableCell>
+    </TableRow>
+  );
+});

@@ -10,7 +10,8 @@ import { Icon } from "@/components/ui/icon";
 import { CopyButton, Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import type { NatsServerInfoOutput } from "@/gen/api";
-import { ArrowClockwise } from "@/lib/icons";
+import { ArrowClockwise, TableSimple } from "@/lib/icons";
+import { monitorTitle } from "./monitor/MonitorTab";
 import type { DescribedError, TabProps } from "../types";
 import { fixed, formatCount, formatSize } from "./format";
 import { useTranslation } from "react-i18next";
@@ -18,7 +19,7 @@ import { Fact, Usage } from "./parts";
 
 export { formatSize };
 
-export function ServerTab({ profile, connId, client, useTabActions, note }: TabProps) {
+export function ServerTab({ profile, connId, client, useTabActions, note, openTab }: TabProps) {
   const { t } = useTranslation("nats");
   const [info, setInfo] = useState<NatsServerInfoOutput | null>(null);
   const [loading, setLoading] = useState(false);
@@ -67,9 +68,14 @@ export function ServerTab({ profile, connId, client, useTabActions, note }: TabP
         }
         subtitle={subtitle}
         actions={
-          <Button appearance="subtle" onClick={() => void load()} loading={loading}>
-            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
-          </Button>
+          <>
+            <Button appearance="subtle" onClick={() => openTab({ kind: "nats.monitor", params: {}, title: monitorTitle() })}>
+              <Icon icon={TableSimple} /> {monitorTitle()}
+            </Button>
+            <Button appearance="subtle" onClick={() => void load()} loading={loading}>
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
+            </Button>
+          </>
         }
       />
       <PageRegion className="gap-stack-lg overflow-auto px-inset-lg py-inset-md">
