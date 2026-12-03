@@ -4,6 +4,7 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { ChevronRight, MoreHorizontal } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Where the user is in a hierarchy, as a trail of links: a <nav> with an ordered list, on Base UI's
 // useRender (no Base UI part exists). Breadcrumb > BreadcrumbList > BreadcrumbItem >
@@ -36,7 +37,9 @@ type WithClass<P> = Omit<P, "className"> & {
 export type BreadcrumbProps = WithClass<ComponentProps<"nav">>;
 
 /** The trail: a <nav> named "Breadcrumb" (aria-label) holding a BreadcrumbList. */
-export function Breadcrumb({ className, "aria-label": label = "Breadcrumb", ...props }: BreadcrumbProps) {
+export function Breadcrumb({ className, "aria-label": labelProp, ...props }: BreadcrumbProps) {
+  const { s } = useUiStrings();
+  const label = labelProp === undefined ? s.breadcrumb : labelProp;
   return <nav data-slot="breadcrumb" aria-label={label} className={cn("min-w-0", className)} {...props} />;
 }
 
@@ -73,10 +76,11 @@ export function BreadcrumbSeparator({ className, children, ...props }: WithClass
 
 /** Stands for collapsed items; put it in a BreadcrumbItem, or render a DropdownMenuTrigger listing them. */
 export function BreadcrumbEllipsis({ className, ...props }: WithClass<ComponentProps<"span">>) {
+  const { s } = useUiStrings();
   return (
     <span data-slot="breadcrumb-ellipsis" role="presentation" className={cn(classes.ellipsis, className)} {...props}>
       <Icon icon={MoreHorizontal} />
-      <span className="sr-only">More places</span>
+      <span className="sr-only">{s.morePlaces}</span>
     </span>
   );
 }

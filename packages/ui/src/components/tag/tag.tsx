@@ -5,6 +5,7 @@ import { Icon } from "@/components/icon/icon";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { Dismiss } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A label the user applied and can remove (a saved query's labels, a filter chip), on Base UI's
 // useRender with a Base UI Button for removal. `swatch` adds a categorical colour dot from the
@@ -78,7 +79,8 @@ export interface TagProps extends Omit<useRender.ComponentProps<"span">, "classN
 
 /** One tag: a `<span>` with the label, an optional swatch and an optional remove button. The ref reaches the span. */
 export function Tag({ variant = "neutral", size = "sm", swatch, onRemove, removeLabel, disabled = false, className, render, children, ...props }: TagProps) {
-  const name = removeLabel ?? (typeof children === "string" ? `Remove ${children}` : "Remove");
+  const { s } = useUiStrings();
+  const name = removeLabel ?? (typeof children === "string" ? s.removeNamed(children) : s.remove);
   return useRender({
     defaultTagName: "span",
     render,

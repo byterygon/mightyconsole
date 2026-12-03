@@ -122,6 +122,7 @@ export default {
         vitest("test/i18n-echo.test.tsx"),
         vitest("test/i18n-detail.test.tsx"),
         vitest("test/i18n-shell.test.tsx"),
+        vitest("test/i18n-ui.test.tsx"),
         browser(
           "the sign-in page, the shell, Settings → Language and Echo in Vietnamese",
           async ({ page, origin, until, run, shot, signedOutPage }) => {
@@ -151,6 +152,22 @@ export default {
             await run(`__mc.click(__mc.button("Bắt đầu"))`);
             await until(`__mc.has("tick 3") && __mc.has("Trực tiếp")`, "ticks streamed, the badge in Vietnamese");
             await shot("Echo ticks, vi");
+            // The shared components' own words (TSK-175): the Composer's headers and editor, and the
+            // JSON view's toolbar in a record's detail.
+            await run(`__mc.dblclick(__mc.item("Trình soạn"))`);
+            await until(`document.querySelector("[data-slot=composer] [data-slot=code-editor]:not([data-loading])")`, "the Composer in Vietnamese");
+            await shot("Echo composer, vi");
+            await run(`__mc.click([...document.querySelectorAll("[data-slot=composer] button")].find((b) => b.textContent.trim() === "Gửi"))`);
+            await until(`__mc.has("Đã ghi vào partition")`, "a record written");
+            await run(`__mc.dblclick(__mc.item("Danh sách record"))`);
+            const runRecords = `[...document.querySelectorAll("[data-slot=message-viewer-run]")].find((b) => b.getClientRects().length > 0)`;
+            await until(runRecords, "the records tab in Vietnamese");
+            await run(`__mc.click(${runRecords})`);
+            const cell = `[...document.querySelectorAll("[data-slot=message-viewer] .bdg-body [role=gridcell]")].find((c) => c.getClientRects().length > 0)`;
+            await until(cell, "the record in the grid");
+            await run(`(() => { const c = ${cell}; for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) c.dispatchEvent(new (t.startsWith("pointer") ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true })); return true; })()`);
+            await until(`document.querySelector("[data-slot=json-viewer-toolbar] [aria-label='Sao chép giá trị']")`, "the JSON view's toolbar in Vietnamese");
+            await shot("record detail, the shared JSON view, vi");
             await run(`__mc.click(__mc.button("Cài đặt"))`);
             await until(`document.querySelector("[data-testid=settings-appearance] [role=combobox][aria-label='Ngôn ngữ']")?.textContent.includes("Tiếng Việt")`, "Settings → Language, Tiếng Việt chosen");
             await shot("Settings, Appearance, vi");

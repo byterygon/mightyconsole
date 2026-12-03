@@ -3,6 +3,7 @@ import { Icon } from "@/components/icon/icon";
 import { cn } from "@/lib/cn";
 import { controlSize, fieldAppearance, fieldAppearances, fieldFrame, fieldSizes, type ControlSizeProp, type FieldAppearance } from "@/lib/control";
 import { Add, Subtract } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A number input on Base UI's NumberField: the text control (inputmode decimal, formatted for the
 // locale) followed by decrement and increment buttons inside one frame. Arrow keys step by
@@ -72,11 +73,14 @@ export function NumberInput({
   size,
   placeholder,
   "aria-label": ariaLabel,
-  decrementLabel = "Decrease",
-  incrementLabel = "Increase",
+  decrementLabel: decrementLabelProp,
+  incrementLabel: incrementLabelProp,
   className,
   ...props
 }: NumberInputProps) {
+  const { s } = useUiStrings();
+  const decrementLabel = decrementLabelProp === undefined ? s.decrease : decrementLabelProp;
+  const incrementLabel = incrementLabelProp === undefined ? s.increase : incrementLabelProp;
   const look = fieldAppearance(appearance);
   const height = controlSize(size);
   return (

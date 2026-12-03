@@ -4,6 +4,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { tokenPx } from "@/lib/theme-scope";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Log lines as they arrive (Mightyconsole spec §12, TSK-81): container and pod logs, a Compose
 // project's merged logs. Lines go in through `ref.append` and live in a plain array, not in React
@@ -386,12 +387,15 @@ export function LogViewer({
   streamColors = DEFAULT_STREAM_COLORS,
   streamColumn = false,
   onDownload,
-  emptyText = "No log lines yet.",
-  "aria-label": label = "Log",
+  emptyText: emptyTextProp,
+  "aria-label": labelProp,
   overscan = 12,
   className,
   ref,
 }: LogViewerProps) {
+  const { s, locale } = useUiStrings();
+  const emptyText = emptyTextProp === undefined ? s.noLogLines : emptyTextProp;
+  const label = labelProp === undefined ? s.log : labelProp;
   const entries = useRef<Entry[]>([]);
   const dropped = useRef(0);
   const heights = useRef<number[]>([]);
@@ -727,7 +731,8 @@ export function LogViewer({
     );
   }
 
-  const status = `${count.toLocaleString("en")} ${count === 1 ? "line" : "lines"}${dropped.current > 0 ? `, ${dropped.current.toLocaleString("en")} older dropped` : ""}`;
+  const shown = count.toLocaleString(locale ?? "en");
+  const status = dropped.current > 0 ? s.linesDropped(count, shown, dropped.current.toLocaleString(locale ?? "en")) : s.lines(count, shown);
 
   return (
     <div data-slot="log-viewer" data-follow={following ? "" : undefined} className={cn(classes.root, className)} onKeyDown={onKeyDown}>
@@ -736,7 +741,7 @@ export function LogViewer({
           <SearchInput
             ref={searchInput}
             size="small"
-            aria-label="Search the log"
+            aria-label={s.searchLog}
             aria-describedby={countId}
             value={query}
             onValueChange={setQuery}
@@ -752,16 +757,16 @@ export function LogViewer({
             className="min-w-0 flex-1"
           />
           <span id={countId} aria-live="polite" className={classes.searchCount}>
-            {query === "" ? "" : matches.length === 0 ? "No matches" : `${Math.min(currentIndex, matches.length - 1) + 1} of ${matches.length}`}
+            {query === "" ? "" : matches.length === 0 ? s.noMatches : s.matchOf(String(Math.min(currentIndex, matches.length - 1) + 1), String(matches.length))}
           </span>
           <Button appearance="subtle" size="small" disabled={matches.length === 0} onClick={() => step(-1)}>
-            Previous
+            {s.previous}
           </Button>
           <Button appearance="subtle" size="small" disabled={matches.length === 0} onClick={() => step(1)}>
-            Next
+            {s.next}
           </Button>
           <Button appearance="subtle" size="small" onClick={closeSearch}>
-            Close
+            {s.close}
           </Button>
         </div>
       ) : null}
@@ -796,12 +801,12 @@ export function LogViewer({
               scrollToEnd();
             }}
           >
-            Follow
+            {s.follow}
           </Button>
         )}
         {onDownload ? (
           <Button appearance="subtle" size="small" disabled={count === 0} onClick={() => onDownload(entries.current.map(lineText).join("\n"))}>
-            Download
+            {s.download}
           </Button>
         ) : null}
       </div>

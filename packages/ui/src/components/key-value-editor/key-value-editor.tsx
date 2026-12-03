@@ -6,6 +6,7 @@ import { Input } from "@/components/input/input";
 import { Select, SelectItem } from "@/components/select/select";
 import { cn } from "@/lib/cn";
 import { Add, Delete } from "@/lib/icons";
+import { DEFAULT_UI_STRINGS, useUiStrings, type UiStrings } from "@/lib/ui-strings";
 
 // Edit a list of key and value pairs (Mightyconsole spec section 12, TSK-80): message headers in
 // the Composer, labels, environment variables. Each row is a key Input, a value Input, an
@@ -48,12 +49,12 @@ export function isBase64(text: string): boolean {
 }
 
 /** The problems of each row: a duplicate key, an empty key with a value, a value that is not base64. */
-export function keyValueProblems(entries: readonly KeyValueEntry[], allowDuplicates: boolean): { key: string | undefined; value: string | undefined }[] {
+export function keyValueProblems(entries: readonly KeyValueEntry[], allowDuplicates: boolean, s: UiStrings = DEFAULT_UI_STRINGS): { key: string | undefined; value: string | undefined }[] {
   const seen = new Map<string, number>();
   for (const e of entries) if (e.key !== "") seen.set(e.key, (seen.get(e.key) ?? 0) + 1);
   return entries.map((e) => ({
-    key: e.key === "" && e.value !== "" ? "A key is needed" : !allowDuplicates && e.key !== "" && (seen.get(e.key) ?? 0) > 1 ? "Duplicate key" : undefined,
-    value: e.encoding === "base64" && !isBase64(e.value) ? "Not valid base64" : undefined,
+    key: e.key === "" && e.value !== "" ? s.keyNeeded : !allowDuplicates && e.key !== "" && (seen.get(e.key) ?? 0) > 1 ? s.duplicateKey : undefined,
+    value: e.encoding === "base64" && !isBase64(e.value) ? s.badBase64 : undefined,
   }));
 }
 
@@ -84,8 +85,6 @@ export interface KeyValueEditorProps {
   ref?: Ref<HTMLDivElement> | undefined;
 }
 
-const ENCODING_LABELS: Record<KeyValueEncoding, string> = { text: "Text", base64: "Base64" };
-
 const NONE: readonly KeyValueEntry[] = [];
 const ignore = () => {};
 
@@ -96,20 +95,26 @@ export function KeyValueEditor({
   keySuggestions,
   allowDuplicates = true,
   valueEncodings,
-  keyLabel = "Key",
-  valueLabel = "Value",
-  addLabel = "Add",
+  keyLabel: keyLabelProp,
+  valueLabel: valueLabelProp,
+  addLabel: addLabelProp,
   readOnly = false,
   size = "medium",
-  "aria-label": label = "Key and value pairs",
+  "aria-label": labelProp,
   className,
   ref,
 }: KeyValueEditorProps) {
+  const { s } = useUiStrings();
+  const keyLabel = keyLabelProp === undefined ? s.key : keyLabelProp;
+  const valueLabel = valueLabelProp === undefined ? s.value : valueLabelProp;
+  const addLabel = addLabelProp === undefined ? s.add : addLabelProp;
+  const label = labelProp === undefined ? s.keyValuePairs : labelProp;
   const id = useId();
   const listId = `${id}-keys`;
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const pendingFocus = useRef<string | null>(null);
-  const problems = keyValueProblems(value, allowDuplicates);
+  const problems = keyValueProblems(value, allowDuplicates, s);
+  const encodingLabels: Record<KeyValueEncoding, string> = { text: s.encodingText, base64: "Base64" };
   const encodings = valueEncodings && valueEncodings.length > 1 ? valueEncodings : null;
 
   useEffect(() => {
@@ -153,7 +158,7 @@ export function KeyValueEditor({
           <span className={classes.headerCell}>{valueLabel}</span>
         </div>
       ) : (
-        <p className={classes.empty}>None</p>
+        <p className={classes.empty}>{s.none}</p>
       )}
       {keySuggestions?.length ? (
         <datalist id={listId}>
@@ -214,21 +219,21 @@ export function KeyValueEditor({
               <Select<KeyValueEncoding>
                 size={size}
                 className={classes.encoding}
-                aria-label={`Encoding of ${valueLabel.toLowerCase()} ${n}`}
-                items={encodings.map((e) => ({ value: e, label: ENCODING_LABELS[e] }))}
+                aria-label={s.encodingOf(valueLabel, n)}
+                items={encodings.map((e) => ({ value: e, label: encodingLabels[e] }))}
                 value={entry.encoding ?? "text"}
                 disabled={readOnly}
                 onValueChange={(next) => update(index, { encoding: (next ?? "text") as KeyValueEncoding })}
               >
                 {encodings.map((e) => (
                   <SelectItem key={e} value={e}>
-                    {ENCODING_LABELS[e]}
+                    {encodingLabels[e]}
                   </SelectItem>
                 ))}
               </Select>
             ) : null}
             {readOnly ? null : (
-              <IconButton size={size} aria-label={`Remove row ${n}`} aria-keyshortcuts="Control+Backspace" onClick={() => remove(index)}>
+              <IconButton size={size} aria-label={s.removeRow(n)} aria-keyshortcuts="Control+Backspace" onClick={() => remove(index)}>
                 <Icon icon={Delete} />
               </IconButton>
             )}

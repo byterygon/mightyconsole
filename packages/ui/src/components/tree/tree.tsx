@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { ChevronRight } from "@/lib/icons";
 import { tokenPx } from "@/lib/theme-scope";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A virtualized, keyboard-navigable tree (DBee's schema browser) following the ARIA treeview
 // pattern; Base UI has no tree, so it is built here. Data-driven: `nodes` with `children`, or
@@ -286,16 +287,21 @@ export function Tree({
   onAction,
   onRetry,
   filter = "",
-  "aria-label": label = "Tree",
+  "aria-label": labelProp,
   size = "small",
   overscan = 8,
-  loadingText = "Loading…",
-  retryText = "Retry",
-  emptyText = "Nothing to show",
+  loadingText: loadingTextProp,
+  retryText: retryTextProp,
+  emptyText: emptyTextProp,
   scrollTo = null,
   className,
   ref,
 }: TreeProps) {
+  const { s } = useUiStrings();
+  const label = labelProp === undefined ? s.tree : labelProp;
+  const loadingText = loadingTextProp === undefined ? s.loadingMore : loadingTextProp;
+  const retryText = retryTextProp === undefined ? s.retry : retryTextProp;
+  const emptyText = emptyTextProp === undefined ? s.nothingToShow : emptyTextProp;
   const [expandedState, setExpandedState] = useState<readonly string[]>(defaultExpanded);
   const [selectedState, setSelectedState] = useState<string | null>(defaultSelected);
   const expandedList = expandedProp ?? expandedState;

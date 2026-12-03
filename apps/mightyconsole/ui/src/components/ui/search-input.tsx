@@ -5,6 +5,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, inputGr
 import { cn } from "@/lib/cn";
 import type { ControlSizeProp, FieldAppearance } from "@/lib/control";
 import { Dismiss, Search } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Fluent 2's SearchBox: an InputGroup with a search icon, Base UI's Input as type="search" (so it works
 // inside a Field and gets role searchbox), and a Clear button while there is text. Escape clears
@@ -51,7 +52,7 @@ export function SearchInput({
   onValueChange,
   appearance,
   size,
-  clearLabel = "Clear search",
+  clearLabel: clearLabelProp,
   disabled,
   readOnly,
   onKeyDown,
@@ -59,6 +60,8 @@ export function SearchInput({
   className,
   ...props
 }: SearchInputProps) {
+  const { s } = useUiStrings();
+  const clearLabel = clearLabelProp === undefined ? s.clearSearch : clearLabelProp;
   const [own, setOwn] = useState(defaultValue);
   const text = value ?? own;
   const input = useRef<HTMLInputElement | null>(null);

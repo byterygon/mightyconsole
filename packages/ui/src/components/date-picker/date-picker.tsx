@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import type { ControlSizeProp, FieldAppearance } from "@/lib/control";
 import { CalendarLtr } from "@/lib/icons";
 import { useThemeScope } from "@/lib/theme-scope";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A date (or a range of dates) typed into a text field or picked from a Calendar in a popup, on
 // InputGroup (so a Field labels, describes and validates the text field) and Base UI's Popover.
@@ -121,6 +122,7 @@ const sameValue = (a: Value | undefined, b: Value | undefined) => {
  * the label, description and validity. The ref reaches the text `<input>`.
  */
 export function DatePicker(props: DatePickerProps) {
+  const { s } = useUiStrings();
   const {
     mode = "single",
     value,
@@ -136,7 +138,7 @@ export function DatePicker(props: DatePickerProps) {
     appearance,
     size,
     placeholder,
-    calendarLabel = mode === "range" ? "Choose dates" : "Choose date",
+    calendarLabel: calendarLabelProp,
     open: openProp,
     defaultOpen = false,
     onOpenChange,
@@ -148,6 +150,7 @@ export function DatePicker(props: DatePickerProps) {
     ...inputProps
   } = props;
   const range = mode === "range";
+  const calendarLabel = calendarLabelProp ?? (range ? s.chooseDates : s.chooseDate);
   const report = onValueChange as ((value: Value) => void) | undefined;
 
   // exactOptionalPropertyTypes: date-fns takes no `locale: undefined`.

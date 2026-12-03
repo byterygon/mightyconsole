@@ -6,6 +6,7 @@ import { menuClasses } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { Search } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // The searchable list of every action, opened with a shortcut (Ctrl+K), on Base UI: a Dialog whose
 // content is an Autocomplete rendered inline (the list sits under the search field, not in a
@@ -140,12 +141,16 @@ export function CommandPalette({
   defaultOpen = false,
   onOpenChange,
   hotkeys,
-  placeholder = "Type a command",
-  emptyText = "No matching commands",
-  title = "Command palette",
+  placeholder: placeholderProp,
+  emptyText: emptyTextProp,
+  title: titleProp,
   footer,
   className,
 }: CommandPaletteProps) {
+  const { s } = useUiStrings();
+  const placeholder = placeholderProp === undefined ? s.commandPlaceholder : placeholderProp;
+  const emptyText = emptyTextProp === undefined ? s.noCommands : emptyTextProp;
+  const title = titleProp === undefined ? s.commandPalette : titleProp;
   const [openState, setOpenState] = useState(defaultOpen);
   const open = openProp ?? openState;
   const setOpen = (next: boolean) => {

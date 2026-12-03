@@ -10,7 +10,7 @@ function Probe() {
   const { locale, s } = useUiStrings();
   return (
     <p>
-      {locale ?? "browser"}|{s.close}|{s.lines(1)}|{s.lines(1240)}|{s.matchOf(3, 12)}
+      {locale ?? "browser"}|{s.close}|{s.lines(1, "1")}|{s.lines(1240, "1,240")}|{s.matchOf("3", "12")}
     </p>
   );
 }
@@ -24,10 +24,10 @@ describe("ui-strings", () => {
 
   it("reads the app's words and locale, and English for the words it left out", () => {
     const { container } = render(
-      <UiStringsProvider locale="vi-VN" strings={{ close: "Đóng", lines: (n) => `${n.toLocaleString("vi-VN")} dòng` }}>
+      <UiStringsProvider locale="vi-VN" strings={{ close: "Đóng", lines: (_n, shown) => `${shown} dòng` }}>
         <Probe />
       </UiStringsProvider>,
     );
-    expect(container.textContent).toBe("vi-VN|Đóng|1 dòng|1.240 dòng|3 of 12");
+    expect(container.textContent).toBe("vi-VN|Đóng|1 dòng|1,240 dòng|3 of 12");
   });
 });

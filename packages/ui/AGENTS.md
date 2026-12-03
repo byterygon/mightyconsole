@@ -202,6 +202,16 @@ Byterygon UI follows Fluent 2's anatomy and prop names on Base UI (DOC-17 open q
   Toast leads with the same filled intent icon instead of a coloured edge. Warning is always the
   orange status role and Fluent's Warning icon; Tag gains a `warning` tone, Badge already has one.
 
+## Words (DOC-26 §3.8)
+
+A component writes no English of its own: a word it says (text, `aria-label`, `title`,
+`placeholder`) is a key of `UiStrings` in `src/lib/ui-strings.ts`, with today's English as its
+default, read with `useUiStrings()`. A label prop wins (`labelProp === undefined ? s.x : labelProp`,
+so `null` still hides). A sentence with a value is one function of that value. A number is
+formatted by the component in `locale`, keeping its own fallback locale when there is none, and
+passed on as text; a plural takes the count too. Brands and key names stay in the component. A new
+key also goes into Mightyconsole's `uiStringsFor` and its `ui.json` in en and vi.
+
 ## Forms
 
 - Every control goes in a `Field` (`FieldLabel`, the control, `FieldDescription`, `FieldError`) on

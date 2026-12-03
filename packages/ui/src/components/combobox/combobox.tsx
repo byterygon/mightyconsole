@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { controlSize, fieldAppearance, fieldAppearances, fieldFrame, fieldSizes, focusRing, type ControlSizeProp, type FieldAppearance } from "@/lib/control";
 import { ChevronDown, Dismiss } from "@/lib/icons";
 import { useThemeScope } from "@/lib/theme-scope";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A text input that filters a list (Fluent 2's Combobox), on Base UI's Combobox: the frame holds the input, a clear
 // button (shown while there is a value) and a chevron that opens the list; the popup holds the
@@ -90,9 +91,9 @@ export function Combobox<Value, Item = Value>({
   size,
   placeholder,
   "aria-label": ariaLabel,
-  emptyMessage = "No results.",
+  emptyMessage: emptyMessageProp,
   status,
-  clearLabel = "Clear",
+  clearLabel: clearLabelProp,
   children,
   className,
   ref,
@@ -100,6 +101,9 @@ export function Combobox<Value, Item = Value>({
   onOpenChange,
   ...props
 }: ComboboxProps<Value, Item>) {
+  const { s } = useUiStrings();
+  const emptyMessage = emptyMessageProp === undefined ? s.noResults : emptyMessageProp;
+  const clearLabel = clearLabelProp === undefined ? s.clear : clearLabelProp;
   const { ref: anchorRef, anchor, scope, refresh } = useThemeScope<HTMLDivElement>();
   const look = fieldAppearance(appearance);
   const height = controlSize(size);

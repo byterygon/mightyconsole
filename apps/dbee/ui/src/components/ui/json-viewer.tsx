@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { ChevronDown, ChevronRight, ChevronUp, Copy, Dismiss, Search, TextWrap } from "@/lib/icons";
 import { tokenPx } from "@/lib/theme-scope";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Explore a JSON value (DBee's cell value viewer for json and jsonb, a plugin manifest, every
 // payload, inspect and schema of Mightyconsole) as a tree or as text, with one toolbar for both
@@ -322,6 +323,9 @@ export interface JsonViewerProps {
   ref?: Ref<HTMLDivElement>;
 }
 
+/** The match-case button's glyph: letters as a symbol, the same in every language. */
+const MATCH_CASE = "Aa";
+
 /** A JSON value as a keyboard-navigable, virtualized tree (role="tree") or as text, with a toolbar and Find. */
 export function JsonViewer({
   value: valueProp,
@@ -331,7 +335,7 @@ export function JsonViewer({
   onActiveChange,
   maxStringLength = 1000,
   overscan = 10,
-  invalidText = "Not valid JSON:",
+  invalidText: invalidTextProp,
   mode: modeProp,
   defaultMode = "tree",
   onModeChange,
@@ -345,6 +349,8 @@ export function JsonViewer({
   className,
   ref,
 }: JsonViewerProps) {
+  const { s, locale } = useUiStrings();
+  const invalidText = invalidTextProp === undefined ? s.jsonInvalid : invalidTextProp;
   const [chosenHeight, setChosenHeight] = useState(defaultHeight);
   const parsed = useMemo((): { ok: true; value: unknown } | { ok: false; error: string } => {
     if (text === undefined) return { ok: true, value: valueProp };
@@ -456,13 +462,13 @@ export function JsonViewer({
     async (kind: JsonViewerCopyKind, textToCopy: string) => {
       try {
         await navigator.clipboard?.writeText(textToCopy);
-        setCopied(`Copied ${kind === "formatted" ? "the value, formatted" : kind === "minified" ? "the value, minified" : kind === "value" ? "the value" : kind === "path" ? "the path" : "the key"}`);
+        setCopied(kind === "formatted" ? s.jsonCopiedFormatted : kind === "minified" ? s.jsonCopiedMinified : kind === "value" ? s.jsonCopiedValue : kind === "path" ? s.jsonCopiedPath : s.jsonCopiedKey);
         onCopy?.(kind, textToCopy);
       } catch {
         setCopied("");
       }
     },
-    [onCopy],
+    [onCopy, s],
   );
   const copyRow = (kind: "value" | "path" | "key", path: string) => {
     if (kind === "value") void copy("value", copyText(valueAtPointer(value, path)));
@@ -680,38 +686,38 @@ export function JsonViewer({
 
   const modifier = isMac() ? "⌘" : "Ctrl+";
   const menuRow = menuPath === null ? undefined : rows.find((row) => row.path === menuPath);
-  const notice = mode === "tree" && expansion.capped ? `Opened ${expansion.capped.shown.toLocaleString()} of ${expansion.capped.total.toLocaleString()} rows; the rest stay collapsed.` : "";
-  const countText = deferredQuery === "" ? "" : matchCount === 0 ? "No matches" : `${current + 1} of ${matchCount.toLocaleString()}${capped ? "+" : ""}`;
+  const notice = mode === "tree" && expansion.capped ? s.jsonExpandCapped(expansion.capped.shown.toLocaleString(locale), expansion.capped.total.toLocaleString(locale)) : "";
+  const countText = deferredQuery === "" ? "" : matchCount === 0 ? s.noMatches : s.matchOf(String(current + 1), `${matchCount.toLocaleString(locale)}${capped ? "+" : ""}`);
 
   return (
     <div ref={root} data-slot="json-viewer" data-mode={mode} onKeyDown={onRootKeyDown} style={resizable && chosenHeight !== undefined ? { height: chosenHeight, maxHeight: "none", flexShrink: 0 } : undefined} className={cn(classes.root, className)}>
       {toolbar ? (
-        <Toolbar data-slot="json-viewer-toolbar" aria-label={`${label} tools`} variant="plain" className={cn(classes.toolbar)}>
+        <Toolbar data-slot="json-viewer-toolbar" aria-label={s.toolsFor(label)} variant="plain" className={cn(classes.toolbar)}>
           <ToolbarGroup>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<ToolbarButton aria-label="Copy the value" title="Copy the value" />}>
+              <DropdownMenuTrigger render={<ToolbarButton aria-label={s.copyTheValue} title={s.copyTheValue} />}>
                 <Icon icon={Copy} />
                 <Icon icon={ChevronDown} size="xs" />
               </DropdownMenuTrigger>
               <DropdownMenuContent>
-                <DropdownMenuItem onClick={() => void copy("formatted", stringify(value, 2))}>Copy formatted</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void copy("minified", stringify(value))}>Copy minified</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void copy("formatted", stringify(value, 2))}>{s.copyFormatted}</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void copy("minified", stringify(value))}>{s.copyMinified}</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </ToolbarGroup>
           {mode === "tree" ? (
             <ToolbarGroup>
-              <ToolbarButton onClick={() => expandTo(Infinity)}>Expand all</ToolbarButton>
-              <ToolbarButton onClick={collapseAll}>Collapse all</ToolbarButton>
+              <ToolbarButton onClick={() => expandTo(Infinity)}>{s.expandAll}</ToolbarButton>
+              <ToolbarButton onClick={collapseAll}>{s.collapseAll}</ToolbarButton>
               <DropdownMenu>
-                <DropdownMenuTrigger render={<ToolbarButton aria-label="Expand to depth" title="Expand to depth" />}>
-                  Depth
+                <DropdownMenuTrigger render={<ToolbarButton aria-label={s.expandToDepth} title={s.expandToDepth} />}>
+                  {s.depth}
                   <Icon icon={ChevronDown} size="xs" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
                   {DEPTHS.map((depth) => (
                     <DropdownMenuItem key={depth} onClick={() => expandTo(depth)}>
-                      {depth === 1 ? "1 level" : `${depth} levels`}
+                      {s.levels(depth)}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>
@@ -722,8 +728,8 @@ export function JsonViewer({
               <ToolbarButton
                 aria-pressed={wrap && !virtualText}
                 disabled={virtualText}
-                title={virtualText ? `Lines are not wrapped above ${TEXT_VIRTUALIZE_AFTER.toLocaleString()} lines` : "Wrap long lines"}
-                aria-label="Wrap lines"
+                title={virtualText ? s.notWrappedAbove(TEXT_VIRTUALIZE_AFTER.toLocaleString(locale)) : s.wrapLongLines}
+                aria-label={s.wrapLines}
                 data-pressed={wrap && !virtualText ? "" : undefined}
                 onClick={() => setWrap((on) => !on)}
                 className={classes.toggle}
@@ -734,17 +740,17 @@ export function JsonViewer({
           )}
           <ToolbarSeparator />
           <ToolbarGroup>
-            <ToolbarButton aria-label="Find" aria-pressed={findOpen} data-pressed={findOpen ? "" : undefined} title={`Find (${modifier}F)`} onClick={() => (findOpen ? closeFind() : openFind())} className={classes.toggle}>
+            <ToolbarButton aria-label={s.find} aria-pressed={findOpen} data-pressed={findOpen ? "" : undefined} title={s.findWithKey(`${modifier}F`)} onClick={() => (findOpen ? closeFind() : openFind())} className={classes.toggle}>
               <Icon icon={Search} />
             </ToolbarButton>
           </ToolbarGroup>
           <ToolbarSeparator />
-          <ToggleGroup aria-label="View" appearance="outline" size="small" value={[mode]} onValueChange={(next: string[]) => next[0] && changeMode(next[0] as JsonViewerMode)}>
+          <ToggleGroup aria-label={s.view} appearance="outline" size="small" value={[mode]} onValueChange={(next: string[]) => next[0] && changeMode(next[0] as JsonViewerMode)}>
             <ToggleGroupItem value="tree" render={<ToolbarPrimitive.Button />}>
-              Tree
+              {s.tree}
             </ToggleGroupItem>
             <ToggleGroupItem value="text" render={<ToolbarPrimitive.Button />}>
-              Text
+              {s.text}
             </ToggleGroupItem>
           </ToggleGroup>
           {actions ? (
@@ -760,9 +766,9 @@ export function JsonViewer({
           <SearchInput
             ref={findInput}
             size="small"
-            aria-label={`Find in ${label}`}
+            aria-label={s.findIn(label)}
             aria-describedby={countId}
-            placeholder={mode === "tree" ? "Find a key or a value" : "Find in the text"}
+            placeholder={mode === "tree" ? s.findKeyOrValue : s.findInText}
             value={query}
             onValueChange={setQuery}
             className={classes.findInput}
@@ -782,16 +788,16 @@ export function JsonViewer({
           <span id={countId} aria-live="polite" data-slot="json-viewer-count" className={classes.findCount}>
             {countText}
           </span>
-          <IconButton appearance="subtle" size="small" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled={matchCount === 0} onClick={() => step(-1)}>
+          <IconButton appearance="subtle" size="small" aria-label={s.previousMatch} title={s.withKey(s.previousMatch, "Shift+Enter")} disabled={matchCount === 0} onClick={() => step(-1)}>
             <Icon icon={ChevronUp} />
           </IconButton>
-          <IconButton appearance="subtle" size="small" aria-label="Next match" title="Next match (Enter)" disabled={matchCount === 0} onClick={() => step(1)}>
+          <IconButton appearance="subtle" size="small" aria-label={s.nextMatch} title={s.withKey(s.nextMatch, "Enter")} disabled={matchCount === 0} onClick={() => step(1)}>
             <Icon icon={ChevronDown} />
           </IconButton>
-          <Button appearance="subtle" size="small" aria-label="Match case" aria-pressed={matchCase} data-pressed={matchCase ? "" : undefined} title="Match case" onClick={() => setMatchCase((on) => !on)} className={classes.toggle}>
-            Aa
+          <Button appearance="subtle" size="small" aria-label={s.matchCase} aria-pressed={matchCase} data-pressed={matchCase ? "" : undefined} title={s.matchCase} onClick={() => setMatchCase((on) => !on)} className={classes.toggle}>
+            {MATCH_CASE}
           </Button>
-          <IconButton appearance="subtle" size="small" aria-label="Close find" title="Close (Escape)" onClick={closeFind}>
+          <IconButton appearance="subtle" size="small" aria-label={s.closeFind} title={s.withKey(s.close, "Escape")} onClick={closeFind}>
             <Icon icon={Dismiss} />
           </IconButton>
         </div>
@@ -828,15 +834,15 @@ export function JsonViewer({
             </ContextMenuTrigger>
             <ContextMenuContent>
               <ContextMenuItem onClick={() => menuRow && copyRow("value", menuRow.path)}>
-                Copy value
+                {s.copyValue}
                 <ContextMenuShortcut>{modifier}C</ContextMenuShortcut>
               </ContextMenuItem>
               <ContextMenuItem onClick={() => menuRow && copyRow("path", menuRow.path)}>
-                Copy path
+                {s.copyPath}
                 <ContextMenuShortcut>{modifier}⇧C</ContextMenuShortcut>
               </ContextMenuItem>
               <ContextMenuItem disabled={!menuRow || menuRow.path === ""} onClick={() => menuRow && copyRow("key", menuRow.path)}>
-                Copy key
+                {s.copyKey}
                 <ContextMenuShortcut>{modifier}⌥C</ContextMenuShortcut>
               </ContextMenuItem>
             </ContextMenuContent>

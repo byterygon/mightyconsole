@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 import { cn } from "@/lib/cn";
 import { applyTheme, isEditorStylesheet, loadMonaco, MONACO_SCOPE_ATTRIBUTE, monacoMetrics, monacoTheme, tokenReader, type Monaco, type MonacoEditor, type MonacoThemeData, overflowWidgetsNode } from "@/lib/monaco";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // SqlEditor is Monaco (spec section 7; Uy Son, 2026-11-13), loaded lazily through @/lib/monaco.
 // Until Monaco has loaded, a plain textarea with the same value, colours and keys stands in, so
@@ -250,6 +251,7 @@ export function SqlEditor({
   ref,
   ...props
 }: SqlEditorProps) {
+  const { s } = useUiStrings();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
@@ -295,7 +297,7 @@ export function SqlEditor({
         const instance = monaco.editor.create(surface, {
           model,
           ...monacoMetrics(reader),
-          ariaLabel: o.ariaLabel ?? "SQL editor",
+          ariaLabel: o.ariaLabel ?? s.sqlEditor,
           readOnly: o.readOnly,
           placeholder: o.placeholder,
           lineNumbers: o.lineNumbers ? "on" : "off",
@@ -335,7 +337,7 @@ export function SqlEditor({
           const request = sqlRunFor(sql, a, b);
           if (request) latest.current.onRun?.(request);
         };
-        instance.addAction({ id: "byterygon.sql-editor.run", label: "Run selection or statement", keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter], run });
+        instance.addAction({ id: "byterygon.sql-editor.run", label: s.runSelection, keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter], run });
 
         const changes = model.onDidChangeContent(() => {
           if (applying.current) return;
@@ -415,8 +417,8 @@ export function SqlEditor({
 
   // Options after mount.
   useEffect(() => {
-    editor?.editor.updateOptions({ readOnly, placeholder, lineNumbers: lineNumbers ? "on" : "off", tabFocusMode: tabMovesFocus, accessibilitySupport: screenReaderOptimized ? "on" : "auto", ariaLabel: ariaLabel ?? "SQL editor" });
-  }, [editor, readOnly, placeholder, lineNumbers, tabMovesFocus, screenReaderOptimized, ariaLabel]);
+    editor?.editor.updateOptions({ readOnly, placeholder, lineNumbers: lineNumbers ? "on" : "off", tabFocusMode: tabMovesFocus, accessibilitySupport: screenReaderOptimized ? "on" : "auto", ariaLabel: ariaLabel ?? s.sqlEditor });
+  }, [editor, readOnly, placeholder, lineNumbers, tabMovesFocus, screenReaderOptimized, ariaLabel, s.sqlEditor]);
 
   useEffect(() => {
     const model = editor?.editor.getModel();
@@ -498,7 +500,7 @@ export function SqlEditor({
         hidden={editor !== null}
         aria-hidden={editor ? true : undefined}
         tabIndex={editor ? -1 : undefined}
-        aria-label={ariaLabelledBy ? undefined : (ariaLabel ?? "SQL editor")}
+        aria-label={ariaLabelledBy ? undefined : (ariaLabel ?? s.sqlEditor)}
         aria-labelledby={ariaLabelledBy}
         spellCheck={false}
         autoCapitalize="off"

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import { cn } from "@/lib/cn";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Bar, line and area charts drawn as SVG from data, in the colour-blind-safe chart.cat.1..8 roles
 // (Base UI has no charts, and the project builds what it lacks itself rather than adding a chart
@@ -99,7 +100,7 @@ export function decimate(values: readonly number[], width: number): number[] {
 }
 
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
-const defaultFormat = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+const formatValue = (locale: string | undefined) => (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 2 });
 
 function Marker({ shape, x, y, className }: { shape: (typeof MARKERS)[number]; x: number; y: number; className: string }) {
   const r = 3.5;
@@ -151,7 +152,7 @@ export function Chart({
   x = "x",
   series = [],
   stacked = false,
-  valueFormat = defaultFormat,
+  valueFormat: valueFormatProp,
   xFormat = (value: unknown) => String(value ?? ""),
   legend,
   grid = true,
@@ -159,10 +160,13 @@ export function Chart({
   defaultActiveIndex = null,
   onActiveIndexChange,
   "aria-label": label,
-  emptyText = "No data",
+  emptyText: emptyTextProp,
   className,
   ref,
 }: ChartProps) {
+  const { s: words, locale } = useUiStrings();
+  const valueFormat = valueFormatProp ?? formatValue(locale);
+  const emptyText = emptyTextProp === undefined ? words.chartNoData : emptyTextProp;
   const id = useId();
   const plot = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 480, height: 240 });
@@ -279,7 +283,7 @@ export function Chart({
   return (
     <div ref={ref} data-slot="chart" data-type={type} className={cn(classes.root, className)}>
       {empty ? (
-        <div data-slot="chart-empty" role="img" aria-label={`${label}: no data`} className={classes.empty}>
+        <div data-slot="chart-empty" role="img" aria-label={words.chartEmpty(String(label))} className={classes.empty}>
           {emptyText}
         </div>
       ) : (
@@ -287,7 +291,7 @@ export function Chart({
           ref={plot}
           data-slot="chart-plot"
           role="group"
-          aria-roledescription="chart"
+          aria-roledescription={words.chartRole}
           aria-label={label}
           aria-describedby={`${id}-table`}
           tabIndex={0}
@@ -370,7 +374,7 @@ export function Chart({
           </table>
         ) : (
           <p id={`${id}-table`} className={classes.hidden}>
-            {`${data.length.toLocaleString()} points. ${series.map((s, k) => `${s.label}: from ${valueFormat(Math.min(...columns[k]!))} to ${valueFormat(Math.max(...columns[k]!))}`).join(". ")}.`}
+            {words.chartPoints(data.length, data.length.toLocaleString(locale), series.map((item, k) => words.chartSeries(item.label, valueFormat(Math.min(...columns[k]!)), valueFormat(Math.max(...columns[k]!)))).join(". "))}
           </p>
         )
       ) : null}
@@ -397,8 +401,9 @@ export interface ChartLegendProps {
 
 /** The legend under the plot, a list of each series' swatch (its colour and dash) and name; Chart renders it. */
 export function ChartLegend({ children, className }: ChartLegendProps) {
+  const { s } = useUiStrings();
   return (
-    <ul data-slot="chart-legend" aria-label="Legend" className={cn(classes.legend, className)}>
+    <ul data-slot="chart-legend" aria-label={s.chartLegend} className={cn(classes.legend, className)}>
       {children}
     </ul>
   );
@@ -437,7 +442,9 @@ export interface ChartSparklineProps {
 }
 
 /** A tiny inline line (role="img") for a table cell, a Stat or a card; its label says the range in words. */
-export function ChartSparkline({ values, "aria-label": label, color = 1, area = false, valueFormat = defaultFormat, className }: ChartSparklineProps) {
+export function ChartSparkline({ values, "aria-label": label, color = 1, area = false, valueFormat: valueFormatProp, className }: ChartSparklineProps) {
+  const { s, locale } = useUiStrings();
+  const valueFormat = valueFormatProp ?? formatValue(locale);
   const w = 100;
   const h = 24;
   const lo = values.length ? Math.min(...values) : 0;
@@ -446,7 +453,7 @@ export function ChartSparkline({ values, "aria-label": label, color = 1, area = 
   const xAt = (i: number) => (values.length > 1 ? (i / (values.length - 1)) * w : w / 2);
   const yAt = (v: number) => h - 2 - ((v - lo) / (hi - lo || 1)) * (h - 4);
   const line = keep.map((i, j) => `${j ? "L" : "M"}${xAt(i).toFixed(2)} ${yAt(values[i]!).toFixed(2)}`).join("");
-  const summary = values.length ? `${label}: from ${valueFormat(values[0]!)} to ${valueFormat(values[values.length - 1]!)}, lowest ${valueFormat(lo)}, highest ${valueFormat(hi)}` : `${label}: no data`;
+  const summary = values.length ? s.chartSparkline(label, valueFormat(values[0]!), valueFormat(values[values.length - 1]!), valueFormat(lo), valueFormat(hi)) : s.chartEmpty(label);
   return (
     <svg data-slot="chart-sparkline" role="img" aria-label={summary} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className={cn(classes.sparkline, className)}>
       {area && values.length ? <path d={`${line}L${w} ${h}L0 ${h}Z`} className={softFillClass[color]} /> : null}

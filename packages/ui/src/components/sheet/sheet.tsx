@@ -4,6 +4,7 @@ import { dialogClasses, ScopeAnchor, useDialogScope, useInitialFocus, XIcon } fr
 import { IconButton } from "@/components/icon-button/icon-button";
 import { cn } from "@/lib/cn";
 import type { ThemeScope } from "@/lib/theme-scope";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A panel that slides in from an edge of the window, over a scrim, on Base UI's Dialog: the same
 // focus, Escape and outside-press behaviour as Dialog, laid out as a full-height (or full-width)
@@ -104,7 +105,9 @@ export interface SheetContentProps extends Omit<DialogPrimitive.Popup.Props, "cl
 }
 
 /** The portal with the scrim and the sheet (role="dialog"), sliding in from its side. */
-export function SheetContent({ showClose = true, closeLabel = "Close", className, children, initialFocus, ref, ...props }: SheetContentProps) {
+export function SheetContent({ showClose = true, closeLabel: closeLabelProp, className, children, initialFocus, ref, ...props }: SheetContentProps) {
+  const { s } = useUiStrings();
+  const closeLabel = closeLabelProp === undefined ? s.close : closeLabelProp;
   const { side, size, scope, anchorRef } = useContext(SheetContext);
   const focus = useInitialFocus<HTMLDivElement>(initialFocus, ref);
   const sized = side === "left" || side === "right" ? sheetVariants.size[size] : undefined;

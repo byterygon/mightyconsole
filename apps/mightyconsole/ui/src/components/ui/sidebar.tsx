@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { PanelLeft } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // The side panel of an app shell (DBee's connections and schema tree): SidebarProvider holds the
 // open state (and Ctrl/Cmd+B), Sidebar is the panel, SidebarInset the main area beside it,
@@ -115,7 +116,9 @@ export interface SidebarProps extends Omit<ComponentProps<"aside">, "className">
 }
 
 /** The side panel (an <aside>), size.panel.xs wide; collapsed, an icon rail or hidden. */
-export function Sidebar({ side = "left", collapsible = "offcanvas", className, "aria-label": label = "Sidebar", ...props }: SidebarProps) {
+export function Sidebar({ side = "left", collapsible = "offcanvas", className, "aria-label": labelProp, ...props }: SidebarProps) {
+  const { s } = useUiStrings();
+  const label = labelProp === undefined ? s.sidebar : labelProp;
   const { open, sidebarId } = useContext(SidebarContext);
   const collapsed = !open && collapsible !== "none" ? collapsible : undefined;
   return (
@@ -236,7 +239,9 @@ export interface SidebarTriggerProps extends Omit<IconButtonProps, "aria-label" 
 }
 
 /** Toggles the sidebar: an IconButton with aria-expanded and aria-controls (Ctrl/Cmd+B does the same). */
-export function SidebarTrigger({ "aria-label": label = "Toggle sidebar", onClick, ...props }: SidebarTriggerProps) {
+export function SidebarTrigger({ "aria-label": labelProp, onClick, ...props }: SidebarTriggerProps) {
+  const { s } = useUiStrings();
+  const label = labelProp === undefined ? s.toggleSidebar : labelProp;
   const { open, setOpen, sidebarId } = useContext(SidebarContext);
   return (
     <IconButton

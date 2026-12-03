@@ -3,6 +3,7 @@ import { Button } from "@/components/button/button";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { tokenPx } from "@/lib/theme-scope";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Bytes as a hex dump (Mightyconsole spec section 12, TSK-80): an offset column, the bytes in
 // hex and the same bytes as ASCII, a row per `bytesPerRow` bytes. Virtualized like JsonViewer:
@@ -76,7 +77,9 @@ export interface HexViewProps {
 const EMPTY = new Uint8Array();
 
 /** Bytes as a virtualized, keyboard-navigable hex dump with selection and copy (role="grid"). */
-export function HexView({ bytes: bytesProp = EMPTY, bytesPerRow = 16, baseOffset = 0, onCopy, "aria-label": label = "Bytes", overscan = 8, className, ref }: HexViewProps) {
+export function HexView({ bytes: bytesProp = EMPTY, bytesPerRow = 16, baseOffset = 0, onCopy, "aria-label": labelProp, overscan = 8, className, ref }: HexViewProps) {
+  const { s } = useUiStrings();
+  const label = labelProp === undefined ? s.bytes : labelProp;
   const bytes = useMemo(() => (bytesProp instanceof Uint8Array ? bytesProp : Uint8Array.from(bytesProp)), [bytesProp]);
   const perRow = Math.max(1, Math.floor(bytesPerRow));
   const rowCount = Math.ceil(bytes.length / perRow);
@@ -238,7 +241,7 @@ export function HexView({ bytes: bytesProp = EMPTY, bytesPerRow = 16, baseOffset
           {(baseOffset + start).toString(16).padStart(offsetDigits, "0")}
         </span>
         <span className={classes.bytes}>{cells}</span>
-        <span role="gridcell" aria-label={`text: ${bytesToText(bytes.subarray(start, end))}`} className={classes.ascii}>
+        <span role="gridcell" aria-label={s.hexText(bytesToText(bytes.subarray(start, end)))} className={classes.ascii}>
           {ascii}
         </span>
       </div>,
@@ -250,7 +253,7 @@ export function HexView({ bytes: bytesProp = EMPTY, bytesPerRow = 16, baseOffset
   return (
     <div data-slot="hex-view" ref={ref} className={cn(classes.root, className)}>
       {count === 0 ? (
-        <p className={classes.empty}>No bytes</p>
+        <p className={classes.empty}>{s.noBytes}</p>
       ) : (
         <div
           ref={scroller}
@@ -272,16 +275,16 @@ export function HexView({ bytes: bytesProp = EMPTY, bytesPerRow = 16, baseOffset
       <div data-slot="hex-view-footer" className={classes.footer}>
         <span className={classes.footerText} aria-live="polite">
           {count === 0
-            ? "0 bytes"
+            ? s.zeroBytes
             : selection > 1
-              ? `${selection} of ${count} bytes selected, from 0x${(baseOffset + lo).toString(16)}`
-              : `${count} ${count === 1 ? "byte" : "bytes"}, at 0x${(baseOffset + focus).toString(16)}`}
+              ? s.bytesSelected(selection, count, `0x${(baseOffset + lo).toString(16)}`)
+              : s.bytesAt(count, `0x${(baseOffset + focus).toString(16)}`)}
         </span>
         <Button appearance="subtle" size="small" disabled={count === 0} onClick={() => copy("hex")}>
-          Copy hex
+          {s.copyHex}
         </Button>
         <Button appearance="subtle" size="small" disabled={count === 0} onClick={() => copy("text")}>
-          Copy text
+          {s.copyText}
         </Button>
       </div>
     </div>

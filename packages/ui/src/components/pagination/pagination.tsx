@@ -5,6 +5,7 @@ import { Icon } from "@/components/icon/icon";
 import { cn } from "@/lib/cn";
 import { controlSize, type ControlSizeProp } from "@/lib/control";
 import { ChevronLeft, ChevronRight } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Moving between pages of a long list: a <nav> with Previous, page numbers (the first, the last,
 // the current one and its neighbours, an ellipsis for the gaps) and Next, built from Button and
@@ -62,7 +63,8 @@ export interface PaginationProps extends Omit<ComponentProps<"nav">, "className"
 
 /** Previous, page numbers with gaps, and Next, in a <nav> named "Pagination". */
 export function Pagination({ page, pageCount, onPageChange, siblingCount = 1, size: sizeProp, labels = {}, disabled = false, className, ...props }: PaginationProps) {
-  const { nav = "Pagination", previous = "Previous page", next = "Next page", page: pageLabel = (n: number) => `Page ${n}` } = labels;
+  const { s } = useUiStrings();
+  const { nav = s.pagination, previous = s.previousPage, next = s.nextPage, page: pageLabel = s.page } = labels;
   const size = controlSize(sizeProp);
   const go = (target: number) => {
     if (target !== page && target >= 1 && target <= pageCount) onPageChange?.(target);

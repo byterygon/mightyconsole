@@ -2,6 +2,7 @@ import { useRender } from "@base-ui/react/use-render";
 import { useRef, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { tokenMs, useLoopAnimation } from "@/lib/motion";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // An indeterminate activity indicator: a ring with a turning arc, sized by size.icon.* and
 // coloured by `currentColor` (or a role). It turns through the Web Animations API (@/lib/motion),
@@ -43,7 +44,9 @@ export interface SpinnerProps extends Omit<useRender.ComponentProps<"span">, "cl
 }
 
 /** A turning ring; a `<span role="status">` with hidden text when labelled. The ref reaches the span. */
-export function Spinner({ label = "Loading", variant = "current", size = "md", className, render, ...props }: SpinnerProps) {
+export function Spinner({ label: labelProp, variant = "current", size = "md", className, render, ...props }: SpinnerProps) {
+  const { s } = useUiStrings();
+  const label = labelProp === undefined ? s.loading : labelProp;
   const arc = useRef<SVGSVGElement>(null);
   useLoopAnimation(arc, [{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], {
     duration: (element) => tokenMs(element, "--by-motion-duration-slow", 3, 720),

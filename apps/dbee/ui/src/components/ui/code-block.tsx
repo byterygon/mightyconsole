@@ -225,6 +225,7 @@ export function CodeBlock({
   className,
   ref,
 }: CodeBlockProps) {
+  const { s } = useUiStrings();
   const [height, setHeight] = useState(defaultHeight);
   const text = code ?? "";
   const { starts, longest } = useMemo(() => lineIndex(text), [text]);
@@ -390,7 +391,7 @@ export function CodeBlock({
   }, [text, onCopy]);
 
   const copyButton = copyable ? (
-    <IconButton aria-label={copied ? "Copied" : "Copy code"} size="small" onClick={copy} className={classes.copy}>
+    <IconButton aria-label={copied ? s.copied : s.copyCode} size="small" onClick={copy} className={classes.copy}>
       <Icon icon={copied ? Checkmark : Copy} />
     </IconButton>
   ) : null;
@@ -408,7 +409,7 @@ export function CodeBlock({
         data-slot="code-block-scroller"
         role="region"
         tabIndex={0}
-        aria-label={ariaLabel ?? (typeof title === "string" ? title : "Code")}
+        aria-label={ariaLabel ?? (typeof title === "string" ? title : s.codeRegion)}
         data-numbers={showNumbers ? "true" : "false"}
         className={cn(classes.scroller)}
       >
@@ -421,7 +422,7 @@ export function CodeBlock({
         </pre>
       </div>
       <span id={statusId} role="status" className={classes.status}>
-        {copied ? "Copied to the clipboard" : ""}
+        {copied ? s.copiedToClipboard : ""}
       </span>
       {resizable ? (
         <CodeBlockResizeHandle
