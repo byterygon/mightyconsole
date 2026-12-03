@@ -10,6 +10,7 @@ import { CodeBlock } from "@/components/ui/code-block";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { Icon } from "@/components/ui/icon";
 import { JsonView } from "@/app/json-view";
+import { withoutPreviews } from "./LargePayload";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CopyButton, LinkButton, NoticeContext, gutterTable } from "@/app/page";
 import { workflowPlace } from "./places";
@@ -225,7 +226,7 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
             </DescriptionListItem>
             <DescriptionListItem>
               <DescriptionListTerm>Heartbeat</DescriptionListTerm>
-              <DescriptionListDetails>{picked.heartbeat === undefined || picked.heartbeat === null ? "No heartbeat details" : <span className="block truncate font-mono text-code">{JSON.stringify(picked.heartbeat)}</span>}</DescriptionListDetails>
+              <DescriptionListDetails>{picked.heartbeat === undefined || picked.heartbeat === null ? "No heartbeat details" : <span className="block truncate font-mono text-code">{JSON.stringify(withoutPreviews(picked.heartbeat))}</span>}</DescriptionListDetails>
             </DescriptionListItem>
             <DescriptionListItem>
               <DescriptionListTerm>Last worker</DescriptionListTerm>

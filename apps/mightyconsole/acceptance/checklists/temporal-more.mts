@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browser, cargo, type Checklist, command, vitest } from "../checklist.mts";
-import { typeInEditor } from "../editors.mts";
+import { pasteInEditor, typeInEditor } from "../editors.mts";
 
 /** One cargo check per test function, against the lab. */
 const lab = (...names: string[]) => names.map((name) => cargo(name, { features: ["lab-tests"] }));
@@ -253,6 +253,22 @@ export default {
           await until(`__mc.item("lab-s3")`, "the saved profile");
           await run(`__mc.dblclick(__mc.item("lab-s3"))`);
           await until(itemOf("lab-s3", "Workers"), "temporal.connect with External Storage");
+          // TSK-200: an activity input stored in S3 is a tree in the Activity tab, not the text of a
+          // preview. Nobody runs the task queue.
+          await run(`__mc.dblclick(${itemOf("lab-s3", "Activities")})`);
+          await until(shownButton("Run activity"), "the Activities tab");
+          await run(`__mc.click(${shownButton("Run activity")})`);
+          await until(ra("Activity type"), "the Run activity sheet");
+          const stored = `acceptance-stored-${Date.now()}`;
+          await run(`__mc.type(${ra("Activity type")}, "nobody")`);
+          await run(`__mc.type(${ra("Task queue")}, "nobody")`);
+          await run(`__mc.type(${ra("Activity ID")}, ${JSON.stringify(stored)})`);
+          await pasteInEditor({ page, until, run }, "Input", JSON.stringify([{ walkKey: Array.from({ length: 300 }, () => "w".repeat(1000)) }], null, 1));
+          await run(`__mc.click(document.querySelector('button[form="run-activity"]'))`);
+          await until(`__mc.has(${JSON.stringify(`Started ${stored}`)}) && ${shownButton("Open activity")}`, "the toast with Open activity");
+          await run(`__mc.click(${shownButton("Open activity")})`);
+          await until(`[...document.querySelectorAll('[data-slot=payload-view] ul[aria-label$="as a tree"] button')].some((b) => b.checkVisibility() && b.textContent.startsWith("walkKey"))`, "the stored activity input as a tree", 30_000);
+          await shot("s3-activity-input-as-a-tree");
           // Mightyconsole reads the stored input with the profile's keys.
           await openSeededWorkflow({ page, origin, until, run }, "lab-s3", "big-payload-1");
           await until(`[...document.querySelectorAll("[role=tab]")].some((t) => t.checkVisibility() && t.textContent.trim() === "Input and result")`, "the workflow tab");

@@ -150,6 +150,47 @@ export interface PayloadContext {
   onGoToEvent?: ((eventId: number) => void) | undefined;
 }
 
+export interface PayloadValuesProps {
+  values: unknown;
+  what: "Input" | "Result" | "Heartbeat";
+  /** Names the plain JSON view, and the settings key of its Tree | Text choice. */
+  "aria-label": string;
+  modeKey: string;
+  resizable?: boolean;
+  defaultExpandDepth?: number;
+  client: MightyClient;
+  connId: string | null;
+  note(e: unknown): DescribedError;
+  fileName: string;
+  context?: PayloadContext | undefined;
+  onReload(): void;
+}
+
+/**
+ * Arguments or results: the payload view for one the server kept (over 64 KiB, so everything stored
+ * in External Storage), else the JSON. A stub shown as JSON reads as a string (TSK-200).
+ */
+export function PayloadValues({ values, what, "aria-label": ariaLabel, modeKey, resizable = false, defaultExpandDepth = 3, client, connId, note, fileName, context, onReload }: PayloadValuesProps) {
+  const list = Array.isArray(values) ? values : [values];
+  const json = (value: unknown, label: string, key?: number) => <JsonView key={key} resizable={resizable} modeKey={modeKey} value={value} defaultExpandDepth={defaultExpandDepth} aria-label={label} className="max-h-panel-sm" />;
+  if (connId === null || !list.some((v) => largeOf(v) !== null)) return json(values, ariaLabel);
+  return (
+    <div className="flex flex-col gap-stack-md">
+      {list.map((v, i) => {
+        const stub = largeOf(v);
+        const label = `${what} · argument ${i + 1} of ${list.length}`;
+        return stub ? (
+          <div key={i} className="flex h-panel-xl min-h-0 rounded-md border border-border-subtle bg-layer">
+            <PayloadView client={client} connId={connId} stub={stub} label={label} fileName={`${fileName}-${what.toLowerCase()}-${i + 1}`} context={context} note={note} onReload={onReload} />
+          </div>
+        ) : (
+          json(v, label, i)
+        );
+      })}
+    </div>
+  );
+}
+
 export interface PayloadViewProps {
   client: MightyClient;
   connId: string;

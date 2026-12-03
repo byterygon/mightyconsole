@@ -97,6 +97,16 @@ describe("One activity", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  test("a payload too big to send (anything stored in S3) is a tree, not its preview text (TSK-200)", async () => {
+    const stub = { $large: { id: "p1", bytes: 300_000, decodedBytes: 300_000, encoding: "json/plain", preview: '{\n  "orderId": "o-1"' } };
+    const node = vi.fn(async () => ({ path: "", kind: "object", length: 1, bytes: 300_000, cut: false, offset: 0, total: 1, children: [{ key: "orderId", path: "/orderId", kind: "string", length: 3, bytes: 5, preview: '"o-1"' }] }));
+    const p = props({ temporal: { activities: { describe: async () => detail({ input: [stub], result: [stub] }) }, payload: { node } } }, { kind: "temporal.activity", params: { namespace: "lab", activityId: "sa-charge-1" } });
+    const { container } = render(<ActivityTab {...p} />);
+    await waitFor(() => container.querySelectorAll('ul[aria-label$="as a tree"]').length === 2, "input and result as trees");
+    expect(byText("orderId")).not.toBeNull();
+    expect(container.textContent).not.toContain("$large");
+  });
+
   test("a running one is cancelled or terminated with a reason; a failure shows its message", async () => {
     let current = detail({ activity: row({ status: "Running", closeTime: undefined }), runState: "Started", result: undefined });
     const cancel = vi.fn(async () => ({}));
