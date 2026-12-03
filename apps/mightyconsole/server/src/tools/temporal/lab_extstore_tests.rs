@@ -214,3 +214,53 @@ async fn read_only_credentials_cannot_store_an_input() {
     assert_eq!(e.kind, ToolErrorKind::Forbidden, "{}", e.message);
     assert!(e.message.contains("External Storage"), "{}", e.message);
 }
+
+/// TSK-200: what other producers store (raw bytes, a string that holds JSON) reads as JSON too.
+#[tokio::test]
+async fn a_stored_payload_whose_bytes_are_json_is_read_as_json() {
+    use crate::tools::temporal::proto::temporal::api::common::v1::{Payload, Payloads};
+    let client = lab(Some(&s3())).await;
+    let pad = "p".repeat(300 * 1024); // over the store's threshold
+    let object = json!({ "pad": pad });
+    let array = json!([pad]);
+    let text = format!("not json {pad}");
+    let cases = [
+        ("binary/plain", object.to_string(), object.clone()),
+        ("binary/plain", array.to_string(), array.clone()),
+        (
+            "json/plain",
+            json!(object.to_string()).to_string(),
+            object.clone(),
+        ),
+        ("json/plain", json!(array.to_string()).to_string(), array),
+        ("json/plain", json!(pad).to_string(), json!(pad)),
+        ("binary/plain", text.clone(), json!(text)),
+    ];
+    let mut payloads = Vec::new();
+    for (encoding, data, _) in &cases {
+        let payload = Payload {
+            metadata: [("encoding".to_owned(), encoding.as_bytes().to_vec())].into(),
+            data: data.clone().into_bytes(),
+            external_payloads: Vec::new(),
+        };
+        let stored = client.external.as_deref().unwrap().store(payload).await;
+        payloads.push(stored.unwrap());
+    }
+    let read = detail::to_json_resolved(
+        &client,
+        "lab",
+        "temporal.api.common.v1.Payloads",
+        &Payloads { payloads },
+    )
+    .await
+    .unwrap();
+    for (i, (encoding, _, expected)) in cases.iter().enumerate() {
+        let got = resolved(&client, &read[i]);
+        // Not assert_eq: a failure would print 300 KiB.
+        assert!(
+            got == *expected,
+            "case {i} ({encoding}): got {}",
+            &got.to_string()[..60]
+        );
+    }
+}

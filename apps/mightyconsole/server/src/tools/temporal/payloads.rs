@@ -19,7 +19,8 @@
 //! decoded JSON is over 64 KiB becomes `{ "$large": … }` and its value stays on the server.
 //!
 //! External Storage (TSK-103): [`super::extstore::resolve_json`] runs first and swaps a reference for
-//! the payload it stands for, marked `$external`; that payload decodes as any other. A reference it
+//! the payload it stands for, marked `$external`; that payload decodes as any other, and one whose
+//! bytes are JSON becomes JSON even as `binary/plain` or inside a string (TSK-200). A reference it
 //! could not read (or one never resolved) becomes `{ "$external": { driver, bucket, key, bytes,
 //! error } }`.
 
@@ -213,6 +214,9 @@ fn payload_value(
         return Some(json!({ "$external": info }));
     }
     let mut decoded = decode(&encoding, &data, message_type.as_deref());
+    if object.contains_key("$external") {
+        decoded = stored_json(&encoding, decoded);
+    }
     // The payload codec could not read it: as stored, saying why.
     if let Some(error) = object
         .get("$codecError")
@@ -241,6 +245,23 @@ fn payload_value(
         }
     }
     Some(decoded)
+}
+
+/// A payload read from External Storage, as JSON when its bytes are (TSK-200): `binary/plain`
+/// text that is JSON, and a string that itself holds an object or an array. Other text stays text.
+fn stored_json(encoding: &str, decoded: Value) -> Value {
+    let decoded = match decoded {
+        Value::String(text) if encoding == "binary/plain" => {
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
+        }
+        other => other,
+    };
+    if let Value::String(text) = &decoded
+        && let Ok(inner @ (Value::Object(_) | Value::Array(_))) = serde_json::from_str(text)
+    {
+        return inner;
+    }
+    decoded
 }
 
 /// One payload by its encoding (spec §9.5).
@@ -320,6 +341,29 @@ mod tests {
         assert_eq!(v["$opaque"], "binary/encrypted");
         assert_eq!(v["base64"], "CQk=");
         assert!(v["note"].as_str().unwrap().contains("codec server"));
+    }
+
+    #[test]
+    fn a_payload_from_external_storage_is_json_when_its_bytes_are() {
+        let cases: [(&str, &[u8], Value); 7] = [
+            ("json/plain", br#"{"a":1}"#, json!({ "a": 1 })),
+            ("binary/plain", br#"{"a":1}"#, json!({ "a": 1 })),
+            ("binary/plain", b"[1,2]", json!([1, 2])),
+            ("json/plain", br#""{\"a\":1}""#, json!({ "a": 1 })),
+            ("json/plain", br#""[1,2]""#, json!([1, 2])),
+            ("json/plain", br#""12""#, json!("12")),
+            ("binary/plain", b"{not json", json!("{not json")),
+        ];
+        for (encoding, data, expected) in cases {
+            let mut v = payload(encoding, data);
+            v["$external"] = json!({ "driver": "aws.s3driver" });
+            decode_payloads(&mut v);
+            assert_eq!(v, expected, "{encoding}");
+        }
+        // Not stored outside: as before.
+        let mut v = payload("binary/plain", br#"{"a":1}"#);
+        decode_payloads(&mut v);
+        assert_eq!(v, json!(r#"{"a":1}"#));
     }
 
     #[test]
