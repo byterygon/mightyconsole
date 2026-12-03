@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { JsonView } from "@/app/json-view";
+import { JsonView, useKeptHeight } from "@/app/json-view";
 import { CodeBlock } from "@/components/ui/code-block";
 import { CodeEditor } from "@/components/ui/code-editor";
 import { HexView } from "@/components/ui/hex-view";
@@ -150,6 +150,47 @@ export interface PayloadContext {
   onGoToEvent?: ((eventId: number) => void) | undefined;
 }
 
+export interface PayloadValuesProps {
+  values: unknown;
+  what: "Input" | "Result" | "Heartbeat";
+  /** Names the plain JSON view, and the settings key of its Tree | Text choice. */
+  "aria-label": string;
+  modeKey: string;
+  resizable?: boolean;
+  defaultExpandDepth?: number;
+  client: MightyClient;
+  connId: string | null;
+  note(e: unknown): DescribedError;
+  fileName: string;
+  context?: PayloadContext | undefined;
+  onReload(): void;
+}
+
+/**
+ * Arguments or results: the payload view for one the server kept (over 64 KiB, so everything stored
+ * in External Storage), else the JSON. A stub shown as JSON reads as a string (TSK-200).
+ */
+export function PayloadValues({ values, what, "aria-label": ariaLabel, modeKey, resizable = false, defaultExpandDepth = 3, client, connId, note, fileName, context, onReload }: PayloadValuesProps) {
+  const list = Array.isArray(values) ? values : [values];
+  const json = (value: unknown, label: string, key?: number) => <JsonView key={key} resizable={resizable} modeKey={modeKey} value={value} defaultExpandDepth={defaultExpandDepth} aria-label={label} className="max-h-panel-sm" />;
+  if (connId === null || !list.some((v) => largeOf(v) !== null)) return json(values, ariaLabel);
+  return (
+    <div className="flex flex-col gap-stack-md">
+      {list.map((v, i) => {
+        const stub = largeOf(v);
+        const label = `${what} · argument ${i + 1} of ${list.length}`;
+        return stub ? (
+          <div key={i} className="flex h-panel-xl min-h-0 rounded-md border border-border-subtle bg-layer">
+            <PayloadView client={client} connId={connId} stub={stub} label={label} fileName={`${fileName}-${what.toLowerCase()}-${i + 1}`} context={context} note={note} onReload={onReload} />
+          </div>
+        ) : (
+          json(v, label, i)
+        );
+      })}
+    </div>
+  );
+}
+
 export interface PayloadViewProps {
   client: MightyClient;
   connId: string;
@@ -192,6 +233,7 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
   const [stored, setStored] = useState<Uint8Array | null>(null);
   const [text, setText] = useState<string | null>(stub.preview ?? null);
   const [goTo, setGoTo] = useState<Record<string, string>>({});
+  const textHeight = useKeptHeight("temporal.payload.text");
   const live = useRef(true);
   useEffect(
     () => () => {
@@ -501,7 +543,7 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
                   {rows}
                 </ul>
               ) : (
-                <JsonView modeKey="temporal.payload.value" value={root.node.value} aria-label={label} className="max-h-panel-sm" />
+                <JsonView resizable modeKey="temporal.payload.value" value={root.node.value} aria-label={label} className="max-h-panel-sm" />
               )
             ) : !error ? (
               <p role="status" className="px-inset-sm text-body-1 text-fg-muted">
@@ -513,7 +555,7 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
               <div className="flex flex-col gap-stack-xs">
                 <p className="px-inset-sm text-caption-1 text-fg-muted">The first {formatBytes(Math.min(new TextEncoder().encode(text).byteLength, 64 * 1024))} of {formatBytes(stub.decodedBytes)} of JSON; download the decoded JSON for all of it.</p>
                 {/* json-exception: the first 64 KiB of the JSON, cut mid-text, so not a JSON value */}
-                <CodeBlock code={text} language="json" appearance="inset" lineNumbers aria-label={`${label} as text`} virtualizeAfter={2000} />
+                <CodeBlock code={text} language="json" appearance="inset" lineNumbers aria-label={`${label} as text`} virtualizeAfter={2000} resizable {...textHeight} />
               </div>
             ) : (
               <p role="status" className="px-inset-sm text-body-1 text-fg-muted">

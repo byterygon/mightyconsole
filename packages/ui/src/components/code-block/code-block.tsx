@@ -1,11 +1,13 @@
 import { jsonLanguage } from "@codemirror/lang-json";
 import { PostgreSQL } from "@codemirror/lang-sql";
 import { highlightCode, tagHighlighter, tags as t } from "@lezer/highlight";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import { Icon } from "@/components/icon/icon";
 import { IconButton } from "@/components/icon-button/icon-button";
 import { cn } from "@/lib/cn";
-import { focusRing } from "@/lib/control";
+import { tokenPx } from "@/lib/theme-scope";
+import { useUiStrings } from "@/lib/ui-strings";
+import { focusRing, focusRingInset } from "@/lib/control";
 import { Checkmark, Copy } from "@/lib/icons";
 
 // Read-only code: a statement in the history, the DDL of a table, a plugin's manifest, the About
@@ -45,6 +47,8 @@ const classes = {
   content: "min-w-0 flex-1 pe-inset-sm in-data-[numbers=false]:ps-inset-sm",
   copy: "shrink-0",
   status: "sr-only",
+  resize: ["flex shrink-0 cursor-row-resize touch-none select-none justify-center border-t border-border-subtle py-stack-xs hover:bg-hover", focusRingInset],
+  grip: "h-track w-control-xs rounded-full bg-border-strong",
   mark: "rounded-xs bg-editor-match text-editor-fg data-current:bg-editor-selection",
 } as const;
 
@@ -79,6 +83,85 @@ function lineIndex(code: string): { starts: number[]; longest: number } {
 }
 
 
+export interface CodeBlockResizeHandleProps {
+  /** Names the handle. */
+  "aria-label"?: string;
+  /** Called with the new height in px while the user drags or presses keys. */
+  onHeightChange: (height: number) => void;
+}
+
+/**
+ * The handle on the bottom edge that makes its parent taller or shorter (CodeBlock's and
+ * JsonViewer's `resizable`): drag, or ArrowUp/ArrowDown, Home and End. The parent applies the height.
+ */
+export function CodeBlockResizeHandle({ "aria-label": ariaLabel, onHeightChange }: CodeBlockResizeHandleProps) {
+  const { s } = useUiStrings();
+  const element = useRef<HTMLDivElement | null>(null);
+  const [value, setValue] = useState({ now: 0, min: 0, max: 0 });
+  const measure = () => {
+    const el = element.current;
+    if (!el?.parentElement) return value;
+    const now = Math.round(el.parentElement.getBoundingClientRect().height);
+    // Three rows at least, a window at most.
+    return { now, min: 3 * tokenPx(el, "--by-size-control-sm", 24), max: Math.max(now, window.innerHeight) };
+  };
+  useEffect(() => {
+    const next = measure();
+    if (next.now !== value.now || next.max !== value.max) setValue(next);
+  });
+  const set = (height: number) => {
+    const { min, max } = measure();
+    const now = Math.round(Math.min(max, Math.max(min, height)));
+    setValue({ now, min, max });
+    onHeightChange(now);
+  };
+  const startDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const target = event.currentTarget;
+    target.setPointerCapture?.(event.pointerId);
+    target.focus();
+    const from = event.clientY;
+    const start = measure().now;
+    const move = (e: globalThis.PointerEvent) => set(start + e.clientY - from);
+    const end = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", end);
+      target.removeEventListener("pointercancel", end);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+  };
+  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const { now, min, max } = measure();
+    const step = tokenPx(event.currentTarget, "--by-size-control-sm", 24);
+    const next = event.key === "ArrowDown" ? now + step : event.key === "ArrowUp" ? now - step : event.key === "Home" ? min : event.key === "End" ? max : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    set(next);
+  };
+  return (
+    <div
+      ref={element}
+      role="separator"
+      tabIndex={0}
+      aria-orientation="horizontal"
+      aria-label={ariaLabel ?? s.resizeHeight}
+      aria-valuenow={value.now}
+      aria-valuemin={value.min}
+      aria-valuemax={value.max}
+      data-slot="code-block-resize-handle"
+      onPointerDown={startDrag}
+      onKeyDown={keyDown}
+      className={cn(classes.resize)}
+    >
+      <span aria-hidden="true" className={classes.grip} />
+    </div>
+  );
+}
+
 export interface CodeBlockProps {
   /** The text to show. */
   code: string;
@@ -108,6 +191,12 @@ export interface CodeBlockProps {
   currentMark?: number | undefined;
   /** Names the code region (focusable, so keyboard users can scroll it). */
   "aria-label"?: string;
+  /** A handle on the bottom edge makes the block taller or shorter, by drag or keys; a chosen height replaces `max-h-*`. */
+  resizable?: boolean;
+  /** The height in px to start with, one a person chose before (with `resizable`). */
+  defaultHeight?: number | undefined;
+  /** Called with the chosen height in px (with `resizable`). */
+  onHeightChange?: ((height: number) => void) | undefined;
   /** Extra classes on the frame (give it a height or a max-h-* class to scroll), merged after the component's own. */
   className?: string;
   /** Reaches the frame. */
@@ -130,9 +219,13 @@ export function CodeBlock({
   marks,
   currentMark,
   "aria-label": ariaLabel,
+  resizable = false,
+  defaultHeight,
+  onHeightChange,
   className,
   ref,
 }: CodeBlockProps) {
+  const [height, setHeight] = useState(defaultHeight);
   const text = code ?? "";
   const { starts, longest } = useMemo(() => lineIndex(text), [text]);
   const count = starts.length;
@@ -303,7 +396,7 @@ export function CodeBlock({
   ) : null;
 
   return (
-    <div ref={ref} data-slot="code-block" data-appearance={appearance} data-language={language} data-virtual={virtual ? "" : undefined} className={cn(classes.root, codeBlockVariants.appearance[appearance], className)}>
+    <div ref={ref} data-slot="code-block" data-appearance={appearance} data-language={language} data-virtual={virtual ? "" : undefined} style={resizable && height !== undefined ? { height, maxHeight: "none", flexShrink: 0 } : undefined} className={cn(classes.root, codeBlockVariants.appearance[appearance], className)}>
       {title !== undefined || copyable ? (
         <div data-slot="code-block-header" className={classes.header}>
           <span className={classes.title}>{title}</span>
@@ -330,6 +423,14 @@ export function CodeBlock({
       <span id={statusId} role="status" className={classes.status}>
         {copied ? "Copied to the clipboard" : ""}
       </span>
+      {resizable ? (
+        <CodeBlockResizeHandle
+          onHeightChange={(next) => {
+            setHeight(next);
+            onHeightChange?.(next);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

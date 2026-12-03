@@ -22,6 +22,7 @@ import { CancelDialog, TerminateDialog, useAction } from "./ActionDialogs";
 import { activityStatusLabel } from "./ActivitiesTab";
 import { STATUS_TONE, formatDuration, formatTime } from "./format";
 import { failureChain } from "./history";
+import { PayloadValues } from "./LargePayload";
 import { namespaceOf } from "./profile";
 import { Gated, useGateFor } from "@/app/access-ui";
 import { taskQueuePlace } from "./places";
@@ -237,7 +238,7 @@ export function ActivityTab(props: TabProps) {
               </DescriptionList>
             </Section>
             <Section title="Input">
-              <JsonView modeKey="temporal.activity.input" value={detail.input} defaultExpandDepth={3} aria-label="Activity input" className="max-h-panel-sm" />
+              <PayloadValues resizable modeKey="temporal.activity.input" values={detail.input} what="Input" aria-label="Activity input" client={client} connId={connId} note={note} fileName={activityId} onReload={() => void load()} />
             </Section>
             {detail.failure ? (
               <Section title="Failure">
@@ -245,7 +246,7 @@ export function ActivityTab(props: TabProps) {
               </Section>
             ) : detail.result ? (
               <Section title="Result">
-                <JsonView modeKey="temporal.activity.result" value={detail.result} defaultExpandDepth={3} aria-label="Activity result" className="max-h-panel-sm" />
+                <PayloadValues resizable modeKey="temporal.activity.result" values={detail.result} what="Result" aria-label="Activity result" client={client} connId={connId} note={note} fileName={activityId} onReload={() => void load()} />
               </Section>
             ) : (
               <Section title="Result">
@@ -259,7 +260,7 @@ export function ActivityTab(props: TabProps) {
             ) : null}
             {heartbeat !== undefined ? (
               <Section title="Heartbeat details">
-                <JsonView modeKey="temporal.activity.heartbeat" value={heartbeat} defaultExpandDepth={2} aria-label="Heartbeat details" className="max-h-panel-sm" />
+                <PayloadValues resizable modeKey="temporal.activity.heartbeat" values={heartbeat} what="Heartbeat" aria-label="Heartbeat details" defaultExpandDepth={2} client={client} connId={connId} note={note} fileName={activityId} onReload={() => void load()} />
               </Section>
             ) : null}
             <Section title="All fields">

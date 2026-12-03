@@ -21,6 +21,7 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { AppEvent, HostKeyDetails, HostKeyFingerprint } from "@/gen/api";
 import { cn } from "@/lib/cn";
+import { KeptHeights } from "@/app/json-view";
 import { layerSurface } from "@/lib/control";
 import { Add, ArrowImport, Info, Options, Person, QuestionCircle, Search, Server, Settings as SettingsIcon, Window } from "@/lib/icons";
 import { loadProfiles, recordStatesOf } from "@/profiles/migrate";
@@ -1780,48 +1781,50 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                 ) : (
                   state.tabs.map((t) => (
                     <TabsContent key={t.id} value={t.id} keepMounted className="min-h-0 flex-1 p-0">
-                      <section aria-label={titleOf(t)} className={cn(layerSurface, "flex h-full min-h-0 flex-col")}>
-                        {isNewTab(t) ? (
-                          <PlaceLinkContext value={newTabLinks(t)}>
-                            <PlaceMenu className="flex min-h-0 flex-1 flex-col">
-                              <NewTabPage {...newTabPage()} />
-                            </PlaceMenu>
-                          </PlaceLinkContext>
-                        ) : (
-                        <TabBody
-                          tab={t}
-                          tools={tools}
-                          profile={profiles.find((p) => p.id === t.profileId)}
-                          conn={state.conns[t.profileId] ?? DISCONNECTED}
-                          active={state.activeTab === t.id}
-                          connect={() => void connectProfile(t.profileId)}
-                          cancelConnect={() => dispatch({ type: "conn", profileId: t.profileId, conn: DISCONNECTED })}
-                          editProfile={() => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.tool, editId: t.profileId } })}
-                          nav={navOf(t, profiles.find((p) => p.id === t.profileId))}
-                          guard={guardFor(t.id)}
-                          holds={holdsFor(t.id)}
-                          links={linksFor(t)}
-                          reload={state.reloads[t.id] ?? 0}
-                          trust={() => {
-                            const details = state.conns[t.profileId]?.error?.hostKey;
-                            if (details) setHostKeyPrompt({ profileId: t.profileId, details });
-                          }}
-                          tabProps={{
-                            client,
-                            useTabActions: hookFor(t.id),
-                            onLive: liveFor(t.id),
-                            note,
-                            openTab: (open) => openTabOf(t.profileId, open),
-                            navigate: (place, options) => navigateTab(t.id, place, options),
-                            go: (place, event) => openPlace(t.id, t.profileId, place, openIntent(event)),
-                            updateProfile: async (change) => {
-                              const record = profileById(t.profileId);
-                              if (record) await saveProfile({ ...change(record), updatedAt: new Date().toISOString() });
-                            },
-                          }}
-                        />
-                        )}
-                      </section>
+                      <KeptHeights>
+                        <section aria-label={titleOf(t)} className={cn(layerSurface, "flex h-full min-h-0 flex-col")}>
+                          {isNewTab(t) ? (
+                            <PlaceLinkContext value={newTabLinks(t)}>
+                              <PlaceMenu className="flex min-h-0 flex-1 flex-col">
+                                <NewTabPage {...newTabPage()} />
+                              </PlaceMenu>
+                            </PlaceLinkContext>
+                          ) : (
+                          <TabBody
+                            tab={t}
+                            tools={tools}
+                            profile={profiles.find((p) => p.id === t.profileId)}
+                            conn={state.conns[t.profileId] ?? DISCONNECTED}
+                            active={state.activeTab === t.id}
+                            connect={() => void connectProfile(t.profileId)}
+                            cancelConnect={() => dispatch({ type: "conn", profileId: t.profileId, conn: DISCONNECTED })}
+                            editProfile={() => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.tool, editId: t.profileId } })}
+                            nav={navOf(t, profiles.find((p) => p.id === t.profileId))}
+                            guard={guardFor(t.id)}
+                            holds={holdsFor(t.id)}
+                            links={linksFor(t)}
+                            reload={state.reloads[t.id] ?? 0}
+                            trust={() => {
+                              const details = state.conns[t.profileId]?.error?.hostKey;
+                              if (details) setHostKeyPrompt({ profileId: t.profileId, details });
+                            }}
+                            tabProps={{
+                              client,
+                              useTabActions: hookFor(t.id),
+                              onLive: liveFor(t.id),
+                              note,
+                              openTab: (open) => openTabOf(t.profileId, open),
+                              navigate: (place, options) => navigateTab(t.id, place, options),
+                              go: (place, event) => openPlace(t.id, t.profileId, place, openIntent(event)),
+                              updateProfile: async (change) => {
+                                const record = profileById(t.profileId);
+                                if (record) await saveProfile({ ...change(record), updatedAt: new Date().toISOString() });
+                              },
+                            }}
+                          />
+                          )}
+                        </section>
+                      </KeptHeights>
                     </TabsContent>
                   ))
                 )}

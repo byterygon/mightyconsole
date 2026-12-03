@@ -43,7 +43,7 @@ import { PendingPanel } from "./PendingPanel";
 import { workflowPlace } from "./places";
 import { statusLabel } from "./WorkflowsTab";
 import { useWorkflow, type HistoryOrder } from "./useWorkflow";
-import { LIMITS, PayloadView, largeOf, largeStubs, type PayloadContext } from "./LargePayload";
+import { LIMITS, PayloadValues, largeOf, largeStubs, type PayloadContext } from "./LargePayload";
 import { formatBytes } from "./NamespacesTab";
 import type { MightyClient } from "@/app/client";
 import { deniedItem, useGateFor } from "@/app/access-ui";
@@ -609,29 +609,6 @@ export function largestPayloads(events: readonly HistoryEvent[]): { eventId: num
     .sort((a, b) => b.bytes - a.bytes);
 }
 
-/** One argument or result: the payload view for a large one, else the JSON. */
-function Values({ values, what, client, connId, note, workflowId, context, onReload }: { values: unknown; what: "Input" | "Result"; client: MightyClient; connId: string | null; note(e: unknown): DescribedError; workflowId: string; context: PayloadContext; onReload(): void }) {
-  const list = Array.isArray(values) ? values : [values];
-  if (connId === null || !list.some((v) => largeOf(v) !== null)) {
-    return <JsonView modeKey="temporal.workflow.payload" value={values} defaultExpandDepth={3} aria-label={`Workflow ${what.toLowerCase()}`} className="max-h-panel-sm" />;
-  }
-  return (
-    <div className="flex flex-col gap-stack-md">
-      {list.map((v, i) => {
-        const stub = largeOf(v);
-        const label = `${what} · argument ${i + 1} of ${list.length}`;
-        return stub ? (
-          <div key={i} className="flex h-panel-xl min-h-0 rounded-md border border-border-subtle bg-layer">
-            <PayloadView client={client} connId={connId} stub={stub} label={label} fileName={`${workflowId}-${what.toLowerCase()}-${i + 1}`} context={context} note={note} onReload={onReload} />
-          </div>
-        ) : (
-          <JsonView modeKey="temporal.workflow.payload" key={i} value={v} defaultExpandDepth={3} aria-label={label} className="max-h-panel-sm" />
-        );
-      })}
-    </div>
-  );
-}
-
 function InputResultPanel({ store, shown, detail, client, connId, note, workflowId, onReload, onGoToEvent }: { store: HistoryStore; shown: boolean; detail: WorkflowDetail; client: MightyClient; connId: string | null; note(e: unknown): DescribedError; workflowId: string; onReload(): void; onGoToEvent(id: number): void }) {
   const version = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const io = inputAndResultOf(store.first, store.facts.closing);
@@ -641,14 +618,14 @@ function InputResultPanel({ store, shown, detail, client, connId, note, workflow
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [store, shown, version, detail, onGoToEvent],
   );
-  const shared = { client, connId, note, workflowId, context, onReload };
+  const shared = { client, connId, note, fileName: workflowId, context, onReload };
   const chain = failureChain(io.failure);
   const hasMemo = Object.keys(detail.memo).length > 0;
   const hasSearch = Object.keys(detail.searchAttributes).length > 0;
   return (
     <div className="flex flex-col">
       <Section title="Input">
-        <Values values={io.input} what="Input" {...shared} />
+        <PayloadValues modeKey="temporal.workflow.payload" aria-label="Workflow input" values={io.input} what="Input" {...shared} />
       </Section>
       {io.closedBy === undefined ? (
         <Section title="Result">
@@ -670,7 +647,7 @@ function InputResultPanel({ store, shown, detail, client, connId, note, workflow
         </Section>
       ) : "result" in io ? (
         <Section title="Result">
-          <Values values={io.result} what="Result" {...shared} />
+          <PayloadValues modeKey="temporal.workflow.payload" aria-label="Workflow result" values={io.result} what="Result" {...shared} />
         </Section>
       ) : (
         <Section title="Result">

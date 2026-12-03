@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browser, cargo, type Checklist, command, vitest } from "../checklist.mts";
-import { typeInEditor } from "../editors.mts";
+import { pasteInEditor, typeInEditor } from "../editors.mts";
 
 /** One cargo check per test function, against the lab. */
 const lab = (...names: string[]) => names.map((name) => cargo(name, { features: ["lab-tests"] }));
@@ -253,6 +253,22 @@ export default {
           await until(`__mc.item("lab-s3")`, "the saved profile");
           await run(`__mc.dblclick(__mc.item("lab-s3"))`);
           await until(itemOf("lab-s3", "Workers"), "temporal.connect with External Storage");
+          // TSK-200: an activity input stored in S3 is a tree in the Activity tab, not the text of a
+          // preview. Nobody runs the task queue.
+          await run(`__mc.dblclick(${itemOf("lab-s3", "Activities")})`);
+          await until(shownButton("Run activity"), "the Activities tab");
+          await run(`__mc.click(${shownButton("Run activity")})`);
+          await until(ra("Activity type"), "the Run activity sheet");
+          const stored = `acceptance-stored-${Date.now()}`;
+          await run(`__mc.type(${ra("Activity type")}, "nobody")`);
+          await run(`__mc.type(${ra("Task queue")}, "nobody")`);
+          await run(`__mc.type(${ra("Activity ID")}, ${JSON.stringify(stored)})`);
+          await pasteInEditor({ page, until, run }, "Input", JSON.stringify([{ walkKey: Array.from({ length: 300 }, () => "w".repeat(1000)) }], null, 1));
+          await run(`__mc.click(document.querySelector('button[form="run-activity"]'))`);
+          await until(`__mc.has(${JSON.stringify(`Started ${stored}`)}) && ${shownButton("Open activity")}`, "the toast with Open activity");
+          await run(`__mc.click(${shownButton("Open activity")})`);
+          await until(`[...document.querySelectorAll('[data-slot=payload-view] ul[aria-label$="as a tree"] button')].some((b) => b.checkVisibility() && b.textContent.startsWith("walkKey"))`, "the stored activity input as a tree", 30_000);
+          await shot("s3-activity-input-as-a-tree");
           // Mightyconsole reads the stored input with the profile's keys.
           await openSeededWorkflow({ page, origin, until, run }, "lab-s3", "big-payload-1");
           await until(`[...document.querySelectorAll("[role=tab]")].some((t) => t.checkVisibility() && t.textContent.trim() === "Input and result")`, "the workflow tab");
@@ -441,6 +457,28 @@ export default {
           await run(`__mc.click([...document.querySelectorAll("tbody tr")].find((r) => r.checkVisibility() && r.querySelector("td")?.textContent === "1"))`);
           await until(`__mc.has("Open input[0]")`, "the started event's stub card");
           await shot("history-by-size");
+          // TSK-200: the viewer's bottom edge drags and takes the arrow keys, and the height stays
+          // while the tab lives (the History view unmounts when another is shown).
+          const handle = `[...document.querySelectorAll("[data-slot=code-block-resize-handle]")].find((h) => h.checkVisibility())`;
+          const height = `Math.round(${handle}.parentElement.getBoundingClientRect().height)`;
+          await until(handle, "the resize handle of the event's attributes");
+          await run(`(() => { ${handle}.scrollIntoView({ block: "center" }); return true; })()`);
+          const before = await run<number>(height);
+          const at = await run<{ x: number; y: number }>(`(() => { const r = ${handle}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+          const mouse = (type: string, y: number) => ctx.page.send("Input.dispatchMouseEvent", { type, x: at.x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+          await mouse("mousePressed", at.y);
+          await mouse("mouseMoved", at.y + 80);
+          await mouse("mouseReleased", at.y + 80);
+          await until(`Math.abs(${height} - ${before + 80}) <= 2 && ${handle}.getAttribute("aria-valuenow") === String(${height})`, `the viewer 80 px taller than ${before}`);
+          await run(`(() => { ${handle}.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); return true; })()`);
+          await until(`${height} < ${before + 80}`, "the viewer shorter after ArrowUp");
+          const chosen = await run<number>(height);
+          await shot("viewer-resized");
+          await run(pick("Input and result"));
+          await until(`__mc.has("What makes it big")`, "the other view");
+          await run(pick("History"));
+          await run(`(() => { const r = [...document.querySelectorAll("tbody tr")].find((x) => x.checkVisibility() && x.querySelector("td")?.textContent === "1"); if (r && !${handle}) r.click(); return true; })()`);
+          await until(`Boolean(${handle}) && ${height} === ${chosen}`, `the height ${chosen} kept`);
         }),
       ],
     },

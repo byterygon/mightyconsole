@@ -103,7 +103,7 @@ export function QueriesPanel({ client, connId, namespace, workflowId, runId, act
           <PayloadView client={client} connId={connId} stub={largeOf(result.value)!} label="Query result" fileName={`${workflowId}-query`} note={note} />
         </div>
       ) : result ? (
-        <JsonView modeKey="temporal.query.result" value={result.value} defaultExpandDepth={3} aria-label="Query result" className="max-h-panel-md" />
+        <JsonView resizable modeKey="temporal.query.result" value={result.value} defaultExpandDepth={3} aria-label="Query result" className="max-h-panel-md" />
       ) : error ? null : (
         <EmptyLine>The result shows here.</EmptyLine>
       )}

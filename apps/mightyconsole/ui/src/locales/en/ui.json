@@ -23,5 +23,6 @@
   "lines_other": "{{count, number}} lines",
   "loading": "Loading",
   "matchOf": "{{index, number}} of {{total, number}}",
-  "noResults": "No results."
+  "noResults": "No results.",
+  "resizeHeight": "Resize height"
 }

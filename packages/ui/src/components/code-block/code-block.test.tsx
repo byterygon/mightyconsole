@@ -109,3 +109,34 @@ describe("CodeBlock", () => {
     expect(scroller.scrollTop).toBeGreaterThan(0);
   });
 });
+
+describe("CodeBlock resizable", () => {
+  test("the handle changes the height by keys and drag, and reports it", () => {
+    const onHeightChange = vi.fn();
+    const view = render(<CodeBlock code="select 1;" resizable defaultHeight={200} onHeightChange={onHeightChange} className="max-h-panel-sm" />);
+    const block = view.container.querySelector<HTMLElement>('[data-slot="code-block"]')!;
+    const handle = view.container.querySelector<HTMLElement>('[role="separator"]')!;
+    expect(block.style.height).toBe("200px");
+    expect(block.style.maxHeight).toBe("none");
+    // jsdom lays nothing out: the block is as tall as its style says.
+    block.getBoundingClientRect = () => ({ height: parseFloat(block.style.height) }) as DOMRect;
+    const key = (name: string) => act(() => void handle.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })));
+    key("ArrowDown");
+    expect(block.style.height).toBe("224px");
+    expect(handle.getAttribute("aria-valuenow")).toBe("224");
+    key("ArrowUp");
+    expect(onHeightChange).toHaveBeenLastCalledWith(200);
+    key("Home");
+    expect(block.style.height).toBe("72px");
+    const pointer = (type: string, clientY: number) => act(() => void handle.dispatchEvent(new MouseEvent(type, { clientY, button: 0, bubbles: true })));
+    pointer("pointerdown", 100);
+    pointer("pointermove", 180);
+    pointer("pointerup", 180);
+    expect(onHeightChange).toHaveBeenLastCalledWith(152);
+  });
+
+  test("without resizable there is no handle", () => {
+    const view = render(<CodeBlock code="select 1;" />);
+    expect(view.container.querySelector('[role="separator"]')).toBeNull();
+  });
+});

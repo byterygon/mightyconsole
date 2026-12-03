@@ -10,6 +10,7 @@ import { CodeBlock } from "@/components/ui/code-block";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { Icon } from "@/components/ui/icon";
 import { JsonView } from "@/app/json-view";
+import { withoutPreviews } from "./LargePayload";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CopyButton, LinkButton, NoticeContext, gutterTable } from "@/app/page";
 import { workflowPlace } from "./places";
@@ -197,7 +198,7 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
           <h3 className="text-body-1-strong text-fg">Workflow task</h3>
           <span className="text-body-1 text-fg-muted">{task ? stateLabel(obj(task)["state"]) || "Pending" : "None pending"}</span>
         </div>
-        {task ? <JsonView modeKey="temporal.pending.task" value={task} defaultExpandDepth={1} aria-label="Pending workflow task" className="max-h-panel-sm shrink-0 px-inset-lg" /> : null}
+        {task ? <JsonView resizable modeKey="temporal.pending.task" value={task} defaultExpandDepth={1} aria-label="Pending workflow task" className="max-h-panel-sm shrink-0 px-inset-lg" /> : null}
       </div>
       {picked ? (
         <aside aria-label="Pending activity" className="flex w-panel-pane max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">
@@ -225,7 +226,7 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
             </DescriptionListItem>
             <DescriptionListItem>
               <DescriptionListTerm>Heartbeat</DescriptionListTerm>
-              <DescriptionListDetails>{picked.heartbeat === undefined || picked.heartbeat === null ? "No heartbeat details" : <span className="block truncate font-mono text-code">{JSON.stringify(picked.heartbeat)}</span>}</DescriptionListDetails>
+              <DescriptionListDetails>{picked.heartbeat === undefined || picked.heartbeat === null ? "No heartbeat details" : <span className="block truncate font-mono text-code">{JSON.stringify(withoutPreviews(picked.heartbeat))}</span>}</DescriptionListDetails>
             </DescriptionListItem>
             <DescriptionListItem>
               <DescriptionListTerm>Last worker</DescriptionListTerm>

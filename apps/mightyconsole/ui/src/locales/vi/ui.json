@@ -16,5 +16,6 @@
   "lines_other": "{{count, number}} dòng",
   "loading": "Đang tải",
   "matchOf": "{{index, number}} / {{total, number}}",
-  "noResults": "Không có kết quả."
+  "noResults": "Không có kết quả.",
+  "resizeHeight": "Đổi chiều cao"
 }

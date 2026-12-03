@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { JsonViewer, type JsonViewerMode, type JsonViewerProps } from "@/components/ui/json-viewer";
 import { useStoreIfAny } from "@/app/store";
 
@@ -15,7 +15,23 @@ export interface JsonViewProps extends Omit<JsonViewerProps, "mode" | "onModeCha
   modeKey: string;
 }
 
-export function JsonView({ modeKey, defaultMode = "tree", ...props }: JsonViewProps) {
+// The heights a person gave resizable viewers, kept while the app tab lives: a viewer that is
+// hidden (another sub-view of the tab) unmounts and comes back as tall as it was left.
+const Heights = createContext<Map<string, number> | null>(null);
+
+export function KeptHeights({ children }: { children: ReactNode }) {
+  const [heights] = useState(() => new Map<string, number>());
+  return <Heights value={heights}>{children}</Heights>;
+}
+
+/** The `defaultHeight` and `onHeightChange` of a resizable CodeBlock or JsonViewer at `key`. */
+export function useKeptHeight(key: string) {
+  const heights = useContext(Heights);
+  return { defaultHeight: heights?.get(key), onHeightChange: (height: number) => void heights?.set(key, height) };
+}
+
+export function JsonView({ modeKey, defaultMode = "tree", ...rest }: JsonViewProps) {
+  const props = { ...useKeptHeight(modeKey), ...rest };
   const app = useStoreIfAny();
   const chosen = app?.state.settings.jsonModes[modeKey];
   const dispatch = app?.dispatch;
