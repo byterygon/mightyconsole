@@ -5,6 +5,7 @@ import { InputGroup, InputGroupButton, InputGroupInput, inputGroupVariants } fro
 import { cn } from "@/lib/cn";
 import type { ControlSizeProp, FieldAppearance } from "@/lib/control";
 import { Eye, EyeOff } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A password field: an InputGroup with Base UI's Input (so it works inside a Field) and a button
 // that shows or hides the text. The button keeps one name ("Show password") and reports its state
@@ -47,12 +48,14 @@ export function PasswordInput({
   visible,
   defaultVisible = false,
   onVisibleChange,
-  toggleLabel = "Show password",
+  toggleLabel: toggleLabelProp,
   autoComplete = "current-password",
   disabled,
   className,
   ...props
 }: PasswordInputProps) {
+  const { s } = useUiStrings();
+  const toggleLabel = toggleLabelProp === undefined ? s.showPassword : toggleLabelProp;
   const [own, setOwn] = useState(defaultVisible);
   const shown = visible ?? own;
   const toggle = () => {

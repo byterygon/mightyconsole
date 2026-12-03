@@ -6,6 +6,7 @@ import { IconButton } from "@/components/icon-button/icon-button";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { Add, Subtract } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A read-only directed graph: a LangGraph assistant's nodes and edges, a workflow, a pipeline.
 // dagre (MIT) computes a layered layout; the component draws the edges in SVG and the nodes as
@@ -222,7 +223,9 @@ const clampZoom = (k: number) => Math.min(GEOMETRY.maxZoom, Math.max(GEOMETRY.mi
 const NONE: readonly never[] = [];
 
 /** A read-only directed graph laid out in layers, with pan, zoom and keyboard navigation along its edges. */
-export function GraphView({ nodes = NONE, edges = NONE, groups = NONE, direction = "TB", activeIds = NONE, visitedIds = NONE, selectedId = null, onNodeSelect, onNodeOpen, "aria-label": ariaLabel = "Graph", className, ref }: GraphViewProps) {
+export function GraphView({ nodes = NONE, edges = NONE, groups = NONE, direction = "TB", activeIds = NONE, visitedIds = NONE, selectedId = null, onNodeSelect, onNodeOpen, "aria-label": ariaLabelProp, className, ref }: GraphViewProps) {
+  const { s } = useUiStrings();
+  const ariaLabel = ariaLabelProp === undefined ? s.graph : ariaLabelProp;
   // Laid out again only when the graph itself changes, not when a caller passes equal arrays anew
   // (the layout effect below fits the view, which would otherwise render forever).
   const key = JSON.stringify([nodes, edges, groups, direction]);
@@ -365,15 +368,15 @@ export function GraphView({ nodes = NONE, edges = NONE, groups = NONE, direction
   if (nodes.length === 0) {
     return (
       <div ref={ref} data-slot="graph-view" data-empty="" className={cn(classes.root, className)} role="group" aria-label={ariaLabel}>
-        <p className={classes.empty}>No nodes to draw.</p>
+        <p className={classes.empty}>{s.noNodes}</p>
       </div>
     );
   }
 
-  const state = (id: string) => (active.has(id) ? ", running" : visited.has(id) ? ", done" : "");
+  const named = (id: string, name: string) => (active.has(id) ? s.graphRunning(name) : visited.has(id) ? s.graphDone(name) : name);
 
   return (
-    <div ref={ref} data-slot="graph-view" className={cn(classes.root, className)} role="group" aria-roledescription="graph" aria-label={ariaLabel}>
+    <div ref={ref} data-slot="graph-view" className={cn(classes.root, className)} role="group" aria-roledescription={s.graphRole} aria-label={ariaLabel}>
       <div
         ref={viewportRef}
         data-slot="graph-view-viewport"
@@ -447,7 +450,7 @@ export function GraphView({ nodes = NONE, edges = NONE, groups = NONE, direction
                 data-detail={n.node.detail ? "" : undefined}
                 data-emphasis={n.node.emphasis ? "" : undefined}
                 aria-pressed={onNodeSelect ? selectedId === id : undefined}
-                aria-label={`${n.node.label}${n.node.detail ? `, ${n.node.detail}` : ""}${state(id)}`}
+                aria-label={named(id, `${n.node.label}${n.node.detail ? `, ${n.node.detail}` : ""}`)}
                 title={n.node.detail ? `${n.node.label}\n${n.node.detail}` : n.node.label}
                 tabIndex={id === tabStop ? 0 : -1}
                 className={cn(classes.node)}
@@ -473,24 +476,23 @@ export function GraphView({ nodes = NONE, edges = NONE, groups = NONE, direction
           })}
         </div>
       </div>
-      <ul className={classes.hidden} aria-label={`${ariaLabel}: edges`}>
+      <ul className={classes.hidden} aria-label={s.graphEdges(ariaLabel)}>
         {layout.edges.map((e) => (
           <li key={e.index}>
-            {byId.get(e.edge.source)?.node.label ?? e.edge.source} to {byId.get(e.edge.target)?.node.label ?? e.edge.target}
-            {e.edge.conditional ? " (conditional)" : ""}
+            {(e.edge.conditional ? s.graphConditionalEdge : s.graphEdge)(byId.get(e.edge.source)?.node.label ?? e.edge.source, byId.get(e.edge.target)?.node.label ?? e.edge.target)}
             {e.edge.label ? `: ${e.edge.label}` : ""}
           </li>
         ))}
       </ul>
       <div data-slot="graph-view-controls" className={classes.controls}>
-        <IconButton aria-label="Zoom in" size="small" appearance="secondary" onClick={() => zoomBy(1.2)}>
+        <IconButton aria-label={s.zoomIn} size="small" appearance="secondary" onClick={() => zoomBy(1.2)}>
           <Icon icon={Add} />
         </IconButton>
-        <IconButton aria-label="Zoom out" size="small" appearance="secondary" onClick={() => zoomBy(1 / 1.2)}>
+        <IconButton aria-label={s.zoomOut} size="small" appearance="secondary" onClick={() => zoomBy(1 / 1.2)}>
           <Icon icon={Subtract} />
         </IconButton>
         <Button size="small" appearance="secondary" onClick={fit}>
-          Fit
+          {s.fit}
         </Button>
       </div>
     </div>

@@ -7,6 +7,7 @@ import { IconButton } from "@/components/icon-button/icon-button";
 import { cn } from "@/lib/cn";
 import { controlAppearance, controlSize, focusRing, focusRingInset, type ControlSizeProp } from "@/lib/control";
 import { Dismiss, MoreHorizontal } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Tabs on Base UI's Tabs: `Tabs` is the root, TabsList the tab strip, TabsTrigger a tab, TabsContent
 // its panel. For DBee's query tabs a tab can also be closed (onClose: a close button outside the
@@ -61,11 +62,11 @@ const COUNT_UNITS = [
  * decimal and cut, never rounded up ("12.4k", "48k", "1.2M"). The full number goes in the badge's
  * title and in the tab's accessible name.
  */
-export function formatTabCount(count: number): string {
+export function formatTabCount(count: number, locale = "en"): string {
   const n = Math.max(0, Math.trunc(count));
-  if (n < COUNT_FULL_BELOW) return n.toLocaleString("en");
+  if (n < COUNT_FULL_BELOW) return n.toLocaleString(locale);
   const [size, suffix] = COUNT_UNITS.find(([unit]) => n >= unit)!;
-  return `${Math.floor(n / (size / 10)) / 10}${suffix}`;
+  return `${(Math.floor(n / (size / 10)) / 10).toLocaleString(locale)}${suffix}`;
 }
 
 const listVariants = {
@@ -262,7 +263,9 @@ const sameTabs = (a: readonly HiddenTab[], b: readonly HiddenTab[]) => a.length 
  * The tab strip (role="tablist"). Horizontal tabs that do not fit are listed in a "More tabs" menu
  * at the end of the strip; the selected tab always stays visible. The ref reaches the tablist.
  */
-export function TabsList({ onReorder, moreLabel = "More tabs", moreFooter, className, ref, ...props }: TabsListProps) {
+export function TabsList({ onReorder, moreLabel: moreLabelProp, moreFooter, className, ref, ...props }: TabsListProps) {
+  const { s } = useUiStrings();
+  const moreLabel = moreLabelProp === undefined ? s.moreTabs : moreLabelProp;
   const registry = useContext(RegistryContext);
   const { appearance, orientation } = useContext(TabsContext);
   const stripRef = useRef<HTMLDivElement | null>(null);
@@ -441,7 +444,9 @@ export interface TabsTriggerProps extends Omit<TabsPrimitive.Tab.Props, "classNa
 }
 
 /** A tab (role="tab"): its icon, its title, its count and, when closable, a close button. */
-export function TabsTrigger({ value, icon, children, count, countLabel, countMore = false, countTone = "neutral", showZero = false, keepVisible = false, onClose, closeLabel = "Close tab", className, onKeyDown, ...props }: TabsTriggerProps) {
+export function TabsTrigger({ value, icon, children, count, countLabel, countMore = false, countTone = "neutral", showZero = false, keepVisible = false, onClose, closeLabel: closeLabelProp, className, onKeyDown, ...props }: TabsTriggerProps) {
+  const { s, locale } = useUiStrings();
+  const closeLabel = closeLabelProp === undefined ? s.closeTab : closeLabelProp;
   const { appearance, size, orientation, reorder, order, dragging, drop } = useContext(TabsContext);
   const registry = useContext(RegistryContext);
   registry?.values.set(String(value), value);
@@ -450,7 +455,8 @@ export function TabsTrigger({ value, icon, children, count, countLabel, countMor
   const shownCount = whole !== null && (whole >= 1 || showZero) ? whole : null;
   // What the badge's title and the tab's name say: "1,234 events", or "at least 50 runs" for a first page.
   const noun = typeof countLabel === "string" || countLabel === undefined ? countLabel : shownCount === 1 ? countLabel[0] : countLabel[1];
-  const counts = shownCount === null ? "" : [countMore ? "at least" : "", shownCount.toLocaleString("en"), noun ?? ""].filter(Boolean).join(" ");
+  const counted = shownCount === null ? "" : [shownCount.toLocaleString(locale ?? "en"), noun ?? ""].filter(Boolean).join(" ");
+  const counts = countMore && counted ? s.atLeast(counted) : counted;
 
   const tabs = () => [...(itemRef.current?.parentElement?.querySelectorAll<HTMLElement>('[data-slot="tabs-trigger"]') ?? [])];
 
@@ -535,7 +541,7 @@ export function TabsTrigger({ value, icon, children, count, countLabel, countMor
             {/* One name for the tab: "History, 1,234 events". The badge is only for the eyes. */}
             <span className="sr-only">, {counts}</span>
             <Badge aria-hidden="true" data-slot="tabs-count" variant={countTone} title={counts} className={classes.count}>
-              {formatTabCount(shownCount)}
+              {formatTabCount(shownCount, locale)}
               {countMore ? "+" : ""}
             </Badge>
           </>

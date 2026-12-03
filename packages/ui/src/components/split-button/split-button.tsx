@@ -6,6 +6,7 @@ import { IconButton } from "@/components/icon-button/icon-button";
 import { cn } from "@/lib/cn";
 import { controlAppearance, controlSize, type ControlSizeProp } from "@/lib/control";
 import { ChevronDown } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Fluent 2's SplitButton: a primary action with a menu of its variants, joined into one control: a
 // Button and a chevron IconButton that opens a DropdownMenu (Base UI's Menu). DBee's Run is one:
@@ -77,7 +78,7 @@ export function SplitButton({
   children,
   onClick,
   menu,
-  menuLabel = "More options",
+  menuLabel: menuLabelProp,
   appearance,
   variant,
   size,
@@ -91,6 +92,8 @@ export function SplitButton({
   ref,
   ...props
 }: SplitButtonProps) {
+  const { s } = useUiStrings();
+  const menuLabel = menuLabelProp === undefined ? s.moreOptions : menuLabelProp;
   const look = controlAppearance(appearance, variant, VARIANT_ALIASES, "primary");
   const height = controlSize(size);
   const menuState = { ...(open === undefined ? {} : { open }), ...(defaultOpen === undefined ? {} : { defaultOpen }), ...(onOpenChange ? { onOpenChange } : {}) };

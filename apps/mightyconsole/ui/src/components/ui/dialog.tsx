@@ -5,6 +5,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/cn";
 import { Dismiss } from "@/lib/icons";
 import { useMergedRef, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A modal dialog on Base UI's Dialog: `Dialog` is the root (no element of its own) and the parts
 // compose it as shadcn's do: DialogTrigger, DialogContent (portal, scrim, centred popup and a
@@ -184,7 +185,9 @@ export interface DialogContentProps extends Omit<DialogPrimitive.Popup.Props, "c
  * The dialog itself: a portal with the scrim, the viewport and the popup (role="dialog", named by
  * its DialogTitle and described by its DialogDescription; the page behind is made inert).
  */
-export function DialogContent({ showClose = true, closeLabel = "Close", className, children, initialFocus, ref, ...props }: DialogContentProps) {
+export function DialogContent({ showClose = true, closeLabel: closeLabelProp, className, children, initialFocus, ref, ...props }: DialogContentProps) {
+  const { s } = useUiStrings();
+  const closeLabel = closeLabelProp === undefined ? s.close : closeLabelProp;
   const { size, anchorRef } = useContext(DialogContext);
   const focus = useInitialFocus<HTMLDivElement>(initialFocus, ref);
   return (

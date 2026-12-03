@@ -1,6 +1,7 @@
 import { Children, cloneElement, createContext, isValidElement, useCallback, useContext, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactElement, type ReactNode, type Ref } from "react";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Panes the user resizes by dragging or by keyboard (DBee's sidebar | editor / results layout),
 // following the ARIA window splitter pattern; Base UI has no splitter, so it is built here.
@@ -274,7 +275,9 @@ export interface ResizableHandleProps {
 }
 
 /** The boundary between two panels: a focusable role="separator" the user drags or moves with the keys. */
-export function ResizableHandle({ withGrip = false, disabled = false, onDoubleClick, "aria-label": ariaLabel = "Resize", className, ref, __index = 1 }: ResizableHandleProps) {
+export function ResizableHandle({ withGrip = false, disabled = false, onDoubleClick, "aria-label": ariaLabelProp, className, ref, __index = 1 }: ResizableHandleProps) {
+  const { s } = useUiStrings();
+  const ariaLabel = ariaLabelProp === undefined ? s.resize : ariaLabelProp;
   const { orientation, sizes, ids, limits, dragging, startDrag, keyDown } = useGroup("ResizableHandle");
   const before = __index - 1;
   return (

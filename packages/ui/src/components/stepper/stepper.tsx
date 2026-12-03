@@ -3,6 +3,7 @@ import { Icon } from "@/components/icon/icon";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { Checkmark, ErrorCircle } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // The steps of a task done in order (add a connection, then approve access, then connect): an
 // ordered list of numbered steps that shows which are done, which is current and which failed.
@@ -62,7 +63,7 @@ export function stepStatus(steps: readonly Step[], index: number, value: number)
   return index === value ? "current" : "upcoming";
 }
 
-const STATUS_TEXT: Record<StepStatus, string> = { complete: "completed", current: "current step", upcoming: "not started", error: "failed" };
+const STATUS_TEXT = { complete: "stepCompleted", current: "stepCurrent", upcoming: "stepUpcoming", error: "stepFailed" } as const satisfies Record<StepStatus, string>;
 
 export interface StepperItemProps {
   /** The step. */
@@ -81,6 +82,7 @@ export interface StepperItemProps {
 
 /** One step: its indicator, title, description and connector. Stepper renders one per step. */
 export function StepperItem({ step, index, status, orientation, last, onSelect }: StepperItemProps) {
+  const { s } = useUiStrings();
   const indicator = (
     <span data-slot="stepper-indicator" data-status={status} aria-hidden="true" className={cn(classes.indicator)}>
       {status === "error" ? <Icon icon={ErrorCircle} /> : status === "complete" ? <Icon icon={Checkmark} /> : index + 1}
@@ -96,7 +98,7 @@ export function StepperItem({ step, index, status, orientation, last, onSelect }
           {step.description}
         </span>
       ) : null}
-      <span className="sr-only">, {STATUS_TEXT[status]}</span>
+      <span className="sr-only">, {s[STATUS_TEXT[status]]}</span>
     </span>
   );
   const connector = last ? null : <span data-slot="stepper-connector" data-status={status} data-orientation={orientation} aria-hidden="true" className={cn(classes.connector)} />;
@@ -141,7 +143,9 @@ export interface StepperProps extends Omit<ComponentProps<"ol">, "className" | "
 }
 
 /** Numbered steps joined by lines: done (accent, check), current, upcoming, failed. */
-export function Stepper({ steps = [], value, onValueChange, orientation = "horizontal", className, "aria-label": label = "Progress", ...props }: StepperProps) {
+export function Stepper({ steps = [], value, onValueChange, orientation = "horizontal", className, "aria-label": labelProp, ...props }: StepperProps) {
+  const { s } = useUiStrings();
+  const label = labelProp === undefined ? s.progress : labelProp;
   return (
     <ol data-slot="stepper" data-orientation={orientation} aria-label={label} className={cn(classes.root, stepperVariants.orientation[orientation], className)} {...props}>
       {steps.map((step, index) => (

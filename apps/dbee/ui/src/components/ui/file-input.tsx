@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { controlSize, fieldAppearance, fieldAppearances, fieldFrame, fieldSizes, type ControlSizeProp, type FieldAppearance } from "@/lib/control";
 import { Dismiss } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Base UI has no file input, so this is a native <input type="file"> rendered by Base UI's Input
 // (Field.Control: it takes a Field's label, description and validity) inside a styled frame. The
@@ -98,10 +99,10 @@ export function FileInput({
   size,
   onFilesChange,
   onChange,
-  chooseLabel = "Choose file",
-  emptyLabel = "No file chosen",
-  dropLabel = "Drop a file here, or",
-  clearLabel = "Clear file",
+  chooseLabel: chooseLabelProp,
+  emptyLabel: emptyLabelProp,
+  dropLabel: dropLabelProp,
+  clearLabel: clearLabelProp,
   accept,
   multiple,
   disabled,
@@ -109,6 +110,11 @@ export function FileInput({
   className,
   ...props
 }: FileInputProps) {
+  const { s } = useUiStrings();
+  const chooseLabel = chooseLabelProp === undefined ? s.chooseFile : chooseLabelProp;
+  const emptyLabel = emptyLabelProp === undefined ? s.noFile : emptyLabelProp;
+  const dropLabel = dropLabelProp === undefined ? s.dropFile : dropLabelProp;
+  const clearLabel = clearLabelProp === undefined ? s.clearFile : clearLabelProp;
   const input = useRef<HTMLInputElement | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);

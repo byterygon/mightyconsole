@@ -3,6 +3,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
+import { useUiStrings } from "@/lib/ui-strings";
 
 /** How an item is drawn: its status colour. `running` is an item that has no end yet. */
 export type TimelineStatus = "running" | "success" | "danger" | "warning" | "info" | "neutral";
@@ -192,10 +193,10 @@ export function formatSpan(ms: number): string {
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /** A clock time for the axis, local: "10:42:20", "10:42:20.250" under a second, "10:40" from an hour, the date added from a day. */
-export function formatClock(t: number, step = 1000): string {
+export function formatClock(t: number, step = 1000, locale = "en-GB"): string {
   const d = new Date(t);
   const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  if (step >= 86_400_000) return `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })}`;
+  if (step >= 86_400_000) return `${d.getDate()} ${d.toLocaleString(locale, { month: "short" })}`;
   if (step >= 3_600_000) return hm;
   const hms = `${hm}:${pad2(d.getSeconds())}`;
   return step < 1000 ? `${hms}.${String(d.getMilliseconds()).padStart(3, "0")}` : hms;
@@ -264,6 +265,8 @@ const INSTANT_GAP = 2;
 const OVERVIEW_MARKS = 400;
 const SPANS: ReadonlySet<TimelineShape> = new Set(["bar", "hatched", "dashed"]);
 
+const STATUS_WORD = { running: "statusRunning", success: "statusSuccess", danger: "statusDanger", warning: "statusWarning", info: "statusInfo", neutral: "statusNeutral" } as const satisfies Record<TimelineStatus, string>;
+
 /**
  * Spans and instants over time in lanes, for a workflow's history: the workflow, its activities,
  * timers, child workflows, signals and markers. Pure DOM, bars positioned by percentage of the
@@ -281,18 +284,23 @@ export function Timeline({
   onSelect,
   origin,
   describeItem,
-  emptyLabel = "Nothing to show",
+  emptyLabel: emptyLabelProp,
   defaultAxis = "offset",
-  formatTime = formatClock,
+  formatTime: formatTimeProp,
   controls = true,
   toolbar,
-  overviewLabel = "Whole range",
+  overviewLabel: overviewLabelProp,
   follow = false,
   onFollowChange,
   aside,
-  asideLabel = "Selected item",
+  asideLabel: asideLabelProp,
   className,
 }: TimelineProps) {
+  const { s, locale } = useUiStrings();
+  const formatTime = formatTimeProp ?? ((t: number, step?: number) => formatClock(t, step, locale));
+  const emptyLabel = emptyLabelProp === undefined ? s.nothingToShow : emptyLabelProp;
+  const overviewLabel = overviewLabelProp === undefined ? s.wholeRange : overviewLabelProp;
+  const asideLabel = asideLabelProp === undefined ? s.selectedItem : asideLabelProp;
   const [range, setRange] = useState<TimelineRange | null>(null);
   const [axis, setAxis] = useState<TimelineAxis>(defaultAxis);
   const [scrollTop, setScrollTop] = useState(0);
@@ -410,7 +418,7 @@ export function Timeline({
   const tickLabel = (t: number) => (axis === "clock" ? formatTime(t, step) : formatOffset(t - zero));
   const nowAt = percent(now);
 
-  const describe = describeItem ?? ((item: TimelineItem, end: number) => `${item.label}, ${item.status}, ${formatOffset(end - item.start)}`);
+  const describe = describeItem ?? ((item: TimelineItem, end: number) => s.timelineItem(item.label, s[STATUS_WORD[item.status]], formatOffset(end - item.start)));
   let extentEnd = items.length > 0 ? -Infinity : now;
   for (const item of items) extentEnd = Math.max(extentEnd, item.end ?? now);
   const overviewMarks = items.length <= OVERVIEW_MARKS ? items : items.filter((_, i) => i % Math.ceil(items.length / OVERVIEW_MARKS) === 0);
@@ -529,30 +537,30 @@ export function Timeline({
   return (
     <div role="group" aria-label={ariaLabel} aria-describedby={hintId} tabIndex={0} data-slot="timeline" onKeyDown={onKeyDown} onWheel={onWheel} className={cn(classes.root, className)}>
       <span id={hintId} className="sr-only">
-        Plus and minus zoom, left and right arrows pan, Home fits everything.
+        {s.timelineHelp}
       </span>
       {controls ? (
         <div data-slot="timeline-toolbar" className={cn(classes.toolbar)}>
-          <div role="group" aria-label="Zoom" className={cn(classes.zoom)}>
+          <div role="group" aria-label={s.zoom} className={cn(classes.zoom)}>
             <Tooltip>
-              <TooltipTrigger render={<button type="button" aria-keyshortcuts="Home" className={cn(classes.zoomPart, classes.zoomButton, focusRing)} onClick={() => setRange(null)} />}>Fit</TooltipTrigger>
+              <TooltipTrigger render={<button type="button" aria-keyshortcuts="Home" className={cn(classes.zoomPart, classes.zoomButton, focusRing)} onClick={() => setRange(null)} />}>{s.fit}</TooltipTrigger>
               <TooltipContent>
-                Fit everything <TooltipShortcut>Home</TooltipShortcut>
+                {s.fitEverything} <TooltipShortcut>Home</TooltipShortcut>
               </TooltipContent>
             </Tooltip>
-            <button type="button" aria-label="Zoom out" className={cn(classes.zoomPart, classes.zoomButton, focusRing)} onClick={() => zoom(2)}>
+            <button type="button" aria-label={s.zoomOut} className={cn(classes.zoomPart, classes.zoomButton, focusRing)} onClick={() => zoom(2)}>
               <span aria-hidden="true">−</span>
             </button>
             <span aria-live="polite" data-slot="timeline-zoom-label" className={cn(classes.zoomPart, classes.zoomLabel)}>
               {formatSpan(span)}
             </span>
-            <button type="button" aria-label="Zoom in" className={cn(classes.zoomPart, classes.zoomButton, focusRing)} onClick={() => zoom(0.5)}>
+            <button type="button" aria-label={s.zoomIn} className={cn(classes.zoomPart, classes.zoomButton, focusRing)} onClick={() => zoom(0.5)}>
               <span aria-hidden="true">+</span>
             </button>
           </div>
-          <ToggleGroup aria-label="Axis" size="small" value={[axis]} onValueChange={(v) => v[0] && setAxis(v[0] as TimelineAxis)}>
-            <ToggleGroupItem value="clock">Clock</ToggleGroupItem>
-            <ToggleGroupItem value="offset">Since start</ToggleGroupItem>
+          <ToggleGroup aria-label={s.axis} size="small" value={[axis]} onValueChange={(v) => v[0] && setAxis(v[0] as TimelineAxis)}>
+            <ToggleGroupItem value="clock">{s.clock}</ToggleGroupItem>
+            <ToggleGroupItem value="offset">{s.sinceStart}</ToggleGroupItem>
           </ToggleGroup>
           {toolbar ? <span aria-hidden="true" className={cn(classes.divider)} /> : null}
           {toolbar}
@@ -571,7 +579,7 @@ export function Timeline({
                   <span key={item.id} className={cn(classes.overviewMark)} style={{ left: `${((item.start - fitted.start) / fitSpan) * 100}%` }} />
                 ))}
                 <span data-slot="timeline-window" className={cn(classes.overviewWindow)} style={{ left: `${windowLeft}%`, width: `${Math.max(windowRight - windowLeft, 0.5)}%` }} />
-                {running ? <span className="absolute right-0 top-1/2 -translate-y-1/2 pe-inline-sm text-caption-1 text-fg-muted">now {formatTime(now, 1000)}</span> : null}
+                {running ? <span className="absolute right-0 top-1/2 -translate-y-1/2 pe-inline-sm text-caption-1 text-fg-muted">{s.now(formatTime(now, 1000))}</span> : null}
               </div>
             </div>
           ) : null}

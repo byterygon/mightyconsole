@@ -4,6 +4,7 @@ import { Icon } from "@/components/icon/icon";
 import { IconButton } from "@/components/icon-button/icon-button";
 import { cn } from "@/lib/cn";
 import { CheckmarkCircle, Dismiss, ErrorCircle, Info, Warning } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A message in the page flow that needs to be read: a query error under the editor, a plaintext
 // connection warning in a form, a notice across the top of the app. Alert > AlertTitle,
@@ -72,7 +73,9 @@ export interface AlertProps extends Omit<useRender.ComponentProps<"div">, "class
 }
 
 /** A message in the flow: icon, then the title, description and actions, then an optional close button. The ref reaches the `<div>`. */
-export function Alert({ intent, variant, layout = "inline", icon, onDismiss, dismissLabel = "Dismiss", className, render, children, ...props }: AlertProps) {
+export function Alert({ intent, variant, layout = "inline", icon, onDismiss, dismissLabel: dismissLabelProp, className, render, children, ...props }: AlertProps) {
+  const { s } = useUiStrings();
+  const dismissLabel = dismissLabelProp === undefined ? s.dismiss : dismissLabelProp;
   const tone = intent ?? variant ?? "neutral";
   const shownIcon = icon === false ? null : (icon ?? icons[tone]);
   return useRender({

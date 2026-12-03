@@ -31,9 +31,7 @@ const NOT_CONVERTED = [
   "src/tools/registry.ts",
   "src/tools/marks.ts",
   "src/tools/types.ts",
-  // Not text a person reads: the shared components (TSK-175 converts their words through
-  // ui-strings), the libraries, the generated API.
-  "src/components/**",
+  // Not text a person reads: the libraries, the generated API.
   "src/lib/**",
   "src/gen/**",
 ];
@@ -141,6 +139,10 @@ export default defineConfig({
       // A title and a button made of the server's verb, noun and name only.
       "shell:confirm.title",
       "shell:confirm.button",
+      // A column of keys and values (glossary: key stays English); only placeholders.
+      "ui:key",
+      "ui:withKey",
+      "ui:timelineItem",
       // A role and a place; the IdP's own name; a route (glossary: stays English).
       "workspaces:general.access",
       "workspaces:who.idp",

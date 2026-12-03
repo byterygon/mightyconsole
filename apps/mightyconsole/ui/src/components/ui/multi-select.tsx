@@ -4,6 +4,7 @@ import { ChevronIcon, ClearIcon, ComboboxPopup, frameButtonClasses } from "@/com
 import { cn } from "@/lib/cn";
 import { controlSize, fieldAppearance, fieldAppearances, fieldFrame, focusRing, type ControlSizeProp, type FieldAppearance } from "@/lib/control";
 import { useThemeScope } from "@/lib/theme-scope";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Several choices from a list, on Base UI's Combobox with `multiple`: each chosen item is a chip
 // (with a remove button) before the text input, which filters the list as in Combobox. The list
@@ -102,10 +103,10 @@ export function MultiSelect<Value, Item = Value>({
   size,
   placeholder,
   "aria-label": ariaLabel,
-  emptyMessage = "No results.",
+  emptyMessage: emptyMessageProp,
   status,
-  clearLabel = "Clear all",
-  removeLabel = (label) => `Remove ${label}`,
+  clearLabel: clearLabelProp,
+  removeLabel: removeLabelProp,
   children,
   className,
   ref,
@@ -114,6 +115,10 @@ export function MultiSelect<Value, Item = Value>({
   onOpenChange,
   ...props
 }: MultiSelectProps<Value, Item>) {
+  const { s } = useUiStrings();
+  const emptyMessage = emptyMessageProp === undefined ? s.noResults : emptyMessageProp;
+  const clearLabel = clearLabelProp === undefined ? s.clearAll : clearLabelProp;
+  const removeLabel = removeLabelProp === undefined ? s.removeNamed : removeLabelProp;
   const { ref: anchorRef, anchor, scope, refresh } = useThemeScope<HTMLDivElement>();
   const look = fieldAppearance(appearance);
   const height = controlSize(size);

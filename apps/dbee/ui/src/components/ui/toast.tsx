@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { CheckmarkCircle, Dismiss, ErrorCircle, Info, Warning } from "@/lib/icons";
 import { useThemeScope } from "@/lib/theme-scope";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // Notifications on Base UI's Toast. `Toast` is the region: put one near the root of the app. Add
 // toasts with `useToast().add({ title, description, type, timeout, priority, actionProps })` inside
@@ -89,7 +90,9 @@ export interface ToastItemProps {
 }
 
 /** One toast: its title and description, its action as a Button, and a close IconButton. Toast renders one per toast. */
-export function ToastItem({ toast, closeLabel = "Dismiss" }: ToastItemProps) {
+export function ToastItem({ toast, closeLabel: closeLabelProp }: ToastItemProps) {
+  const { s } = useUiStrings();
+  const closeLabel = closeLabelProp === undefined ? s.dismiss : closeLabelProp;
   return (
     <ToastPrimitive.Root toast={toast} data-slot="toast-item" className={cn(classes.root)}>
       {toast.type && Object.hasOwn(INTENTS, toast.type) ? (
@@ -139,7 +142,10 @@ function Region({ placement, closeLabel, label, className }: { placement: ToastP
 }
 
 /** The notification region on Base UI's Toast; children can call useToast. */
-export function Toast({ toastManager, limit = 3, timeout = 5000, placement = "bottom-end", closeLabel = "Dismiss", "aria-label": label = "Notifications", children, className }: ToastProps) {
+export function Toast({ toastManager, limit = 3, timeout = 5000, placement = "bottom-end", closeLabel: closeLabelProp, "aria-label": labelProp, children, className }: ToastProps) {
+  const { s } = useUiStrings();
+  const label = labelProp === undefined ? s.notifications : labelProp;
+  const closeLabel = closeLabelProp === undefined ? s.dismiss : closeLabelProp;
   return (
     <ToastPrimitive.Provider limit={limit} timeout={timeout} {...(toastManager ? { toastManager } : {})}>
       {children}

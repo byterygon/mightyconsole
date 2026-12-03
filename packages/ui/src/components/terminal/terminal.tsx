@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import { cn } from "@/lib/cn";
 import { tokenReader } from "@/lib/token-reader";
 import { loadXterm, xtermMetrics, xtermTheme } from "@/lib/xterm";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A terminal (Mightyconsole spec §12, TSK-81): xterm.js loaded lazily from the app's own bundle
 // (@/lib/xterm), themed from the terminal.* roles of its region and rethemed when the region's
@@ -80,7 +81,9 @@ function binaryBytes(text: string): Uint8Array {
 const modShift = (event: KeyboardEvent, code: string) => event.type === "keydown" && event.shiftKey && (event.ctrlKey || event.metaKey) && event.code === code;
 
 /** An interactive terminal on xterm.js, themed from the terminal.* tokens; the app wires its bytes to a process. */
-export function Terminal({ onData, onResize, onReady, fontSize, scrollback = 5000, readOnly = false, screenReaderMode = false, "aria-label": label = "Terminal", className, ref }: TerminalProps) {
+export function Terminal({ onData, onResize, onReady, fontSize, scrollback = 5000, readOnly = false, screenReaderMode = false, "aria-label": labelProp, className, ref }: TerminalProps) {
+  const { s } = useUiStrings();
+  const label = labelProp === undefined ? s.terminal : labelProp;
   const rootRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<XtermTerminal | null>(null);
@@ -272,7 +275,7 @@ export function Terminal({ onData, onResize, onReady, fontSize, scrollback = 500
       className={cn(classes.root, className)}
     >
       <div data-slot="terminal-fallback" hidden={loaded} className={classes.fallback}>
-        {failed ? `The terminal could not load: ${failed}` : "Loading the terminal…"}
+        {failed ? s.terminalFailed(failed) : s.terminalLoading}
       </div>
       <div ref={surfaceRef} data-slot="terminal-surface" data-foreign-dom="" className={classes.surface} />
     </div>

@@ -2,6 +2,7 @@ import { useEffect, useState, type Ref } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // A time relative to now ("in 14 min", "2 s ago") in a <time datetime>, kept current while it is
 // on screen, with the absolute time in a Tooltip and as hidden text for screen readers (a
@@ -72,7 +73,10 @@ export interface RelativeTimeProps {
 }
 
 /** A relative time in a `<time datetime>`, with the absolute time in a Tooltip and as hidden text. */
-export function RelativeTime({ date, now: fixedNow, live = true, locale, style = "short", timeZone, tooltip = true, className, ref }: RelativeTimeProps) {
+export function RelativeTime({ date, now: fixedNow, live = true, locale: localeProp, style = "short", timeZone, tooltip = true, className, ref }: RelativeTimeProps) {
+  // The prop wins; else the app's format locale; else the browser's.
+  const { locale: appLocale } = useUiStrings();
+  const locale = localeProp ?? appLocale;
   const [clock, setClock] = useState(() => Date.now());
   const now = fixedNow ?? clock;
   const moment = toDate(date);

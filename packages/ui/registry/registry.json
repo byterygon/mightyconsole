@@ -36,7 +36,8 @@
         "@byterygon/cn",
         "@byterygon/icon",
         "@byterygon/icon-button",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -114,7 +115,8 @@
         "@byterygon/cn",
         "@byterygon/control",
         "@byterygon/icon",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -192,7 +194,8 @@
       "description": "Bar, line and area charts drawn as SVG from data in the colour-blind-safe chart.cat roles, with axes, legend, keyboard-readable tooltip, a hidden data table, decimation for long series, and an inline sparkline.",
       "dependencies": [],
       "registryDependencies": [
-        "@byterygon/cn"
+        "@byterygon/cn",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -277,7 +280,8 @@
       "registryDependencies": [
         "@byterygon/cn",
         "@byterygon/control",
-        "@byterygon/monaco"
+        "@byterygon/monaco",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -346,7 +350,8 @@
         "@byterygon/icon",
         "@byterygon/icons",
         "@byterygon/select",
-        "@byterygon/theme-scope"
+        "@byterygon/theme-scope",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -368,7 +373,8 @@
         "@byterygon/dialog",
         "@byterygon/dropdown-menu",
         "@byterygon/icon",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -414,7 +420,8 @@
         "@byterygon/icons",
         "@byterygon/input-group",
         "@byterygon/select",
-        "@byterygon/theme-scope"
+        "@byterygon/theme-scope",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -454,7 +461,8 @@
         "@byterygon/icon",
         "@byterygon/icon-button",
         "@byterygon/icons",
-        "@byterygon/theme-scope"
+        "@byterygon/theme-scope",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -536,7 +544,8 @@
         "@byterygon/cn",
         "@byterygon/control",
         "@byterygon/icon",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -578,7 +587,8 @@
         "@byterygon/control",
         "@byterygon/icon",
         "@byterygon/icon-button",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -597,7 +607,8 @@
         "@byterygon/button",
         "@byterygon/cn",
         "@byterygon/control",
-        "@byterygon/theme-scope"
+        "@byterygon/theme-scope",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -747,7 +758,8 @@
         "@byterygon/search-input",
         "@byterygon/theme-scope",
         "@byterygon/toggle-group",
-        "@byterygon/toolbar"
+        "@byterygon/toolbar",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -789,7 +801,8 @@
         "@byterygon/icon-button",
         "@byterygon/icons",
         "@byterygon/input",
-        "@byterygon/select"
+        "@byterygon/select",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -809,7 +822,8 @@
         "@byterygon/cn",
         "@byterygon/control",
         "@byterygon/search-input",
-        "@byterygon/theme-scope"
+        "@byterygon/theme-scope",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -851,7 +865,8 @@
         "@byterygon/cn",
         "@byterygon/combobox",
         "@byterygon/control",
-        "@byterygon/theme-scope"
+        "@byterygon/theme-scope",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -894,7 +909,8 @@
         "@byterygon/cn",
         "@byterygon/control",
         "@byterygon/icon",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -915,7 +931,8 @@
         "@byterygon/control",
         "@byterygon/icon",
         "@byterygon/icon-button",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -937,7 +954,8 @@
         "@byterygon/control",
         "@byterygon/icon",
         "@byterygon/icons",
-        "@byterygon/input-group"
+        "@byterygon/input-group",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1015,7 +1033,8 @@
       "registryDependencies": [
         "@byterygon/cn",
         "@byterygon/control",
-        "@byterygon/tooltip"
+        "@byterygon/tooltip",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1032,7 +1051,8 @@
       "dependencies": [],
       "registryDependencies": [
         "@byterygon/cn",
-        "@byterygon/control"
+        "@byterygon/control",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1073,7 +1093,8 @@
         "@byterygon/control",
         "@byterygon/icon",
         "@byterygon/icons",
-        "@byterygon/input-group"
+        "@byterygon/input-group",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1134,7 +1155,8 @@
         "@byterygon/cn",
         "@byterygon/dialog",
         "@byterygon/icon-button",
-        "@byterygon/theme-scope"
+        "@byterygon/theme-scope",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1157,7 +1179,8 @@
         "@byterygon/icon",
         "@byterygon/icon-button",
         "@byterygon/icons",
-        "@byterygon/tooltip"
+        "@byterygon/tooltip",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1214,7 +1237,8 @@
       ],
       "registryDependencies": [
         "@byterygon/cn",
-        "@byterygon/motion"
+        "@byterygon/motion",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1236,7 +1260,8 @@
         "@byterygon/dropdown-menu",
         "@byterygon/icon",
         "@byterygon/icon-button",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1255,7 +1280,8 @@
       ],
       "registryDependencies": [
         "@byterygon/cn",
-        "@byterygon/monaco"
+        "@byterygon/monaco",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1275,7 +1301,8 @@
       "registryDependencies": [
         "@byterygon/cn",
         "@byterygon/icon",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1313,7 +1340,8 @@
         "@byterygon/cn",
         "@byterygon/control",
         "@byterygon/icon",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1376,7 +1404,8 @@
         "@byterygon/dropdown-menu",
         "@byterygon/icon",
         "@byterygon/icon-button",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1397,7 +1426,8 @@
         "@byterygon/cn",
         "@byterygon/control",
         "@byterygon/icon",
-        "@byterygon/icons"
+        "@byterygon/icons",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1415,6 +1445,7 @@
       "registryDependencies": [
         "@byterygon/cn",
         "@byterygon/token-reader",
+        "@byterygon/ui-strings",
         "@byterygon/xterm"
       ],
       "files": [
@@ -1473,7 +1504,8 @@
         "@byterygon/cn",
         "@byterygon/control",
         "@byterygon/toggle-group",
-        "@byterygon/tooltip"
+        "@byterygon/tooltip",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1498,7 +1530,8 @@
         "@byterygon/icon",
         "@byterygon/icon-button",
         "@byterygon/icons",
-        "@byterygon/theme-scope"
+        "@byterygon/theme-scope",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {
@@ -1596,7 +1629,8 @@
         "@byterygon/control",
         "@byterygon/icon",
         "@byterygon/icons",
-        "@byterygon/theme-scope"
+        "@byterygon/theme-scope",
+        "@byterygon/ui-strings"
       ],
       "files": [
         {

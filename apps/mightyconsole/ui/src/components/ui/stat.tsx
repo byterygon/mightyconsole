@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { ArrowDown, ArrowUp, Subtract } from "@/lib/icons";
+import { useUiStrings } from "@/lib/ui-strings";
 
 // One number that matters, with its label and change: rows returned, query time, a table's size.
 // Stat > StatLabel, StatValue, StatDelta, StatDescription, on Base UI's useRender. StatValue
@@ -67,8 +68,9 @@ export interface StatDeltaProps extends Omit<useRender.ComponentProps<"span">, "
 
 /** The change since the last value ("12 %", "4 ms"), with an arrow and the trend in words for screen readers. */
 export function StatDelta({ trend, intent, trendLabel, className, render, children, ...props }: StatDeltaProps) {
+  const { s } = useUiStrings();
   const tone = intent ?? (trend === "up" ? "positive" : trend === "down" ? "negative" : "neutral");
-  const words = trendLabel ?? (trend === "up" ? "Up" : trend === "down" ? "Down" : "No change");
+  const words = trendLabel ?? (trend === "up" ? s.trendUp : trend === "down" ? s.trendDown : s.trendNone);
   return useRender({
     defaultTagName: "span",
     render,

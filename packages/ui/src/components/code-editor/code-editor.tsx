@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 import { cn } from "@/lib/cn";
 import { fieldAppearances, fieldFrame, fieldPadding, fieldSizes } from "@/lib/control";
+import { useUiStrings } from "@/lib/ui-strings";
 import {
   applyTheme,
   isEditorStylesheet,
@@ -208,9 +209,9 @@ export interface CodeEditorProps extends Omit<ComponentProps<"div">, "className"
 const SEVERITY = { error: 8, warning: 4, info: 2 } as const;
 const FROM_SEVERITY = (n: number): CodeDiagnostic["severity"] => (n >= 8 ? "error" : n >= 4 ? "warning" : "info");
 const MONACO_LANGUAGES: Record<CodeLanguage, string> = { json: "json", yaml: "yaml", protobuf: "proto", plaintext: "plaintext", jq: "jq" };
-const LABELS: Record<CodeLanguage, string> = { json: "JSON editor", yaml: "YAML editor", protobuf: "Protobuf editor", plaintext: "Text editor", jq: "jq editor" };
+const LABELS = { json: "jsonEditor", yaml: "yamlEditor", protobuf: "protobufEditor", plaintext: "textEditor", jq: "jqEditor" } as const satisfies Record<CodeLanguage, string>;
 const monacoLanguage = (language: string) => (MONACO_LANGUAGES as Record<string, string>)[language] ?? language;
-const defaultLabel = (language: string) => (LABELS as Record<string, string>)[language] ?? "Code editor";
+const labelKey = (language: string) => (LABELS as Record<string, (typeof LABELS)[CodeLanguage]>)[language] ?? "codeEditor";
 /** Monaco's CompletionItemKind (and so its codicon) per kind. */
 const COMPLETION_KIND: Record<CodeCompletionKind, string> = {
   keyword: "Keyword",
@@ -315,6 +316,7 @@ export function CodeEditor({
   ref,
   ...props
 }: CodeEditorProps) {
+  const { s } = useUiStrings();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
@@ -333,7 +335,7 @@ export function CodeEditor({
   const text = value ?? fallbackText;
   const textRef = useRef(text);
   textRef.current = text;
-  const label = ariaLabel ?? defaultLabel(language);
+  const label = ariaLabel ?? s[labelKey(language)];
   const showLineNumbers = lineNumbers && !singleLine;
   const fit = !singleLine && rows !== undefined ? { min: Math.max(1, rows), max: Math.max(1, rows, maxRows ?? rows * 2) } : undefined;
   const optionsRef = useRef({ readOnly, language, placeholder, lineNumbers: showLineNumbers, tabMovesFocus, label, diff, singleLine, size, fit });
@@ -406,7 +408,8 @@ export function CodeEditor({
 
         instance.addAction({
           id: "byterygon.code-editor.submit",
-          label: "Submit",
+          // shortcut: Monaco keeps an action's name from the mount, so a language change reaches it at the next mount.
+          label: s.submit,
           keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
           run: () => latest.current.onSubmit?.(model.getValue()),
         });
