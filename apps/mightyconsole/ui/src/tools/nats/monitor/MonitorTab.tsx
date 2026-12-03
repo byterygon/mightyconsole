@@ -226,7 +226,9 @@ export function MonitorTab({ profile, connId, client, active, onLive, note, open
         ) : rows.length === 0 ? (
           <EmptyLine>{t(($) => $.monitor.noMatch)}</EmptyLine>
         ) : (
-          <Grid rows={rows} expanded={expanded} onToggle={toggle} onPin={togglePin} onOpenStream={openStream} onOpenConsumer={openConsumer} captures={captures} now={now} />
+          <div className="@container flex min-h-0 flex-1 flex-col">
+            <Grid rows={rows} expanded={expanded} onToggle={toggle} onPin={togglePin} onOpenStream={openStream} onOpenConsumer={openConsumer} captures={captures} now={now} />
+          </div>
         )}
       </PageRegion>
       {h ? (
@@ -359,20 +361,18 @@ function Grid({ rows, expanded, onToggle, onPin, onOpenStream, onOpenConsumer, c
     }
   };
   return (
-    <Table size="small" aria-label={t(($) => $.monitor.gridLabel)} className={cn("min-h-0 flex-1", gutterTable)}>
+    <Table size="small" aria-label={t(($) => $.monitor.gridLabel)} className={cn("min-h-0 flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
       <TableHeader>
         <TableRow>
           <TableHead className={th}>{t(($) => $.monitor.col.status)}</TableHead>
           <TableHead className={th}>{t(($) => $.term.streamTitle)}</TableHead>
           <TableHead align="end" className={th}>{t(($) => $.term.messagesTitle)}</TableHead>
-          <TableHead align="end" className={th}>{t(($) => $.term.bytesTitle)}</TableHead>
+          <TableHead align="end" className={cn(th, wide)}>{t(($) => $.term.bytesTitle)}</TableHead>
           <TableHead align="end" className={th}>{t(($) => $.monitor.col.inflow)}</TableHead>
           <TableHead className={th}>{t(($) => $.monitor.col.highestLimit)}</TableHead>
           <TableHead className={th}>{t(($) => $.monitor.col.lastMessage)}</TableHead>
-          <TableHead align="end" className={th}>{t(($) => $.monitor.col.replicas)}</TableHead>
-          <TableHead>
-            <span className="sr-only">{t(($) => $.monitor.col.actions)}</span>
-          </TableHead>
+          <TableHead align="end" className={cn(th, wide)}>{t(($) => $.monitor.col.replicas)}</TableHead>
+          <TableHead className={wide} />
         </TableRow>
       </TableHeader>
       {items.length > VIRTUAL_FROM ? <TableVirtualBody count={items.length} renderRow={(i) => render(items[i]!)} /> : <TableBody>{items.map(render)}</TableBody>}
@@ -384,6 +384,12 @@ function Grid({ rows, expanded, onToggle, onPin, onOpenStream, onOpenConsumer, c
 const th = "text-caption-1 font-semibold text-fg-muted";
 /** Consumer rows sit on the alternate layer under their stream. */
 const nested = "bg-layer-alt";
+/**
+ * Left out while the grid is narrower than 64rem (the tool list and the resource panel open):
+ * Bytes and Redelivered, Replicas and Waiting pulls, the consumers' Last active, the limit's
+ * measure word. The tooltips still name what a finding measured.
+ */
+const wide = "@max-5xl:hidden";
 
 const LEVEL_ICON = { ok: CheckmarkCircle, warning: Warning, critical: ErrorCircle } as const;
 const LEVEL_TEXT = { ok: "text-success-fg", warning: "text-warning-fg", critical: "text-danger-fg" } as const;
@@ -518,7 +524,7 @@ function LimitCell({ row }: { row: StreamRow }) {
         <span className={cn("block h-full rounded-full", tone === "critical" ? "bg-danger" : tone === "warning" ? "bg-warning" : "bg-chart-1")} style={{ width: `${Math.min(100, l.percent)}%` }} />
       </span>
       <span className="min-w-control-lg text-end tabular-nums">{pct(l.percent)} %</span>
-      <span className="text-caption-1 text-fg-muted">{measureWord(l.measure)}</span>
+      <span className={cn("text-caption-1 text-fg-muted", wide)}>{measureWord(l.measure)}</span>
       {row.discardNew ? <Badge size="sm">{t(($) => $.monitor.badge.discardNew)}</Badge> : null}
     </span>
   );
@@ -533,7 +539,15 @@ const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, on
       <TableCell>
         <Status level={row.level} worst={row.consumersLevel} findings={row.findings} from={row.rulesFrom} stream={row.name} />
       </TableCell>
-      <TableCell>
+      <TableCell className="relative">
+        {/* Row actions over the cell's end, on hover or focus: they take no column of their own. */}
+        <span className="invisible absolute inset-y-0 end-0 bg-surface group-focus-within:visible group-hover:visible">
+          <span className="flex h-full items-center bg-hover px-inline-xs">
+            <IconButton size="small" appearance="subtle" aria-pressed={pinned} aria-label={pinned ? t(($) => $.monitor.unpin, { stream: row.name }) : t(($) => $.monitor.pin, { stream: row.name })} onClick={() => onPin(row.name)}>
+              <Icon icon={pinned ? PinOff : Pin} size="xs" />
+            </IconButton>
+          </span>
+        </span>
         <span className="flex items-center gap-inline-sm whitespace-nowrap">
           {row.consumerCount > 0 ? (
             <button type="button" aria-expanded={expanded} aria-label={expanded ? t(($) => $.monitor.collapse, { stream: row.name }) : t(($) => $.monitor.expand, { stream: row.name })} onClick={() => onToggle(row.name)} className={cn("inline-flex shrink-0 rounded-sm text-fg-muted hover:text-fg", focusRing)}>
@@ -543,7 +557,7 @@ const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, on
             <span className="inline-block w-icon-md shrink-0" />
           )}
           {pinned ? <Icon icon={Pin} size="sm" className="shrink-0 text-accent" aria-label={t(($) => $.monitor.pinned)} /> : null}
-          <button type="button" className={cn("truncate rounded-sm font-semibold text-fg hover:underline", focusRing)} {...linkHandlers((e) => onOpen(row.name, e))}>
+          <button type="button" title={row.name} className={cn("max-w-panel-xs truncate rounded-sm font-semibold text-fg hover:underline", focusRing)} {...linkHandlers((e) => onOpen(row.name, e))}>
             {row.name}
           </button>
           {mirror ? <Badge size="sm">{t(($) => $.monitor.badge.mirror)}</Badge> : null}
@@ -558,7 +572,7 @@ const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, on
       <TableCell align="end" className="tabular-nums">
         {formatCount(row.messages)}
       </TableCell>
-      <TableCell align="end" className="tabular-nums">
+      <TableCell align="end" className={cn("tabular-nums", wide)}>
         {formatSize(row.bytes)}
       </TableCell>
       <TableCell align="end" className="tabular-nums">
@@ -571,16 +585,10 @@ const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, on
         <LimitCell row={row} />
       </TableCell>
       <TableCell className="whitespace-nowrap">{agoText(row.lastMs, now)}</TableCell>
-      <TableCell align="end" className="tabular-nums">
+      <TableCell align="end" className={cn("tabular-nums", wide)}>
         {row.replicas}
       </TableCell>
-      <TableCell align="end">
-        <span className="invisible inline-flex group-focus-within:visible group-hover:visible">
-          <IconButton size="small" appearance="subtle" aria-pressed={pinned} aria-label={pinned ? t(($) => $.monitor.unpin, { stream: row.name }) : t(($) => $.monitor.pin, { stream: row.name })} onClick={() => onPin(row.name)}>
-            <Icon icon={pinned ? PinOff : Pin} size="xs" />
-          </IconButton>
-        </span>
-      </TableCell>
+      <TableCell className={wide} />
     </TableRow>
   );
 });
@@ -597,7 +605,7 @@ function ConsumerHead({ stream }: { stream: string }) {
       <TableCell align="end" className={head}>
         {t(($) => $.term.ackPending)}
       </TableCell>
-      <TableCell align="end" className={head}>
+      <TableCell align="end" className={cn(head, wide)}>
         {t(($) => $.monitor.col.redelivered)}
       </TableCell>
       <TableCell align="end" className={head}>
@@ -607,10 +615,10 @@ function ConsumerHead({ stream }: { stream: string }) {
         {t(($) => $.monitor.col.ackRate)}
       </TableCell>
       <TableCell className={head}>{t(($) => $.monitor.col.drain)}</TableCell>
-      <TableCell align="end" className={head}>
+      <TableCell align="end" className={cn(head, wide)}>
         {t(($) => $.monitor.col.waiting)}
       </TableCell>
-      <TableCell className={head}>{t(($) => $.monitor.col.lastActive)}</TableCell>
+      <TableCell className={cn(head, wide)}>{t(($) => $.monitor.col.lastActive)}</TableCell>
     </TableRow>
   );
 }
@@ -639,7 +647,7 @@ const ConsumerLine = memo(function ConsumerLine({ row, onOpen, now }: { row: Con
       </TableCell>
       <TableCell className={nested}>
         <span className="flex items-center gap-inline-sm whitespace-nowrap ps-inset-lg">
-          <button type="button" className={cn("truncate rounded-sm text-fg hover:underline", focusRing)} {...linkHandlers((e) => onOpen(row.stream, row.name, e))}>
+          <button type="button" title={row.name} className={cn("max-w-panel-xs truncate rounded-sm text-fg hover:underline", focusRing)} {...linkHandlers((e) => onOpen(row.stream, row.name, e))}>
             {row.name}
           </button>
           {row.deadLetters > 0 ? (
@@ -654,7 +662,7 @@ const ConsumerLine = memo(function ConsumerLine({ row, onOpen, now }: { row: Con
         {formatCount(row.ackPending)}
         {row.maxAckPending > 0 ? <span className={full ? undefined : "text-caption-1 text-fg-muted"}> / {formatCount(row.maxAckPending)}</span> : null}
       </TableCell>
-      <TableCell align="end" className={cn("tabular-nums", nested)}>
+      <TableCell align="end" className={cn("tabular-nums", nested, wide)}>
         {formatCount(row.redelivered)}
       </TableCell>
       <TableCell align="end" className={cn("tabular-nums", nested)}>
@@ -667,10 +675,10 @@ const ConsumerLine = memo(function ConsumerLine({ row, onOpen, now }: { row: Con
         {rate(row.ackRate)}
       </TableCell>
       <TableCell className={cn("whitespace-nowrap", nested, row.drain.kind === "never" && !row.paused && "text-danger-fg")}>{drainText(row)}</TableCell>
-      <TableCell align="end" className={cn("tabular-nums", nested)}>
+      <TableCell align="end" className={cn("tabular-nums", nested, wide)}>
         {formatCount(row.waiting)}
       </TableCell>
-      <TableCell className={nested}>{agoText(row.lastActiveMs, now)}</TableCell>
+      <TableCell className={cn(nested, wide)}>{agoText(row.lastActiveMs, now)}</TableCell>
     </TableRow>
   );
 });

@@ -352,7 +352,6 @@
     },
     "col": {
       "ackRate": "Tốc độ ack msg/s",
-      "actions": "Thao tác",
       "drain": "Thời gian xử lý hết",
       "highestLimit": "Giới hạn cao nhất",
       "inflow": "Lượng vào msg/s",

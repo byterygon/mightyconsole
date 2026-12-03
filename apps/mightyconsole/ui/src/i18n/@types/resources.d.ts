@@ -913,7 +913,6 @@ export default interface Resources {
       },
       "col": {
         "ackRate": "Ack rate msg/s",
-        "actions": "Actions",
         "drain": "Time to drain",
         "highestLimit": "Highest limit",
         "inflow": "Inflow msg/s",
