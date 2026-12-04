@@ -27,6 +27,7 @@ import { namespaceOf, pageSizeOf } from "./profile";
 import { statusOf, withStatus } from "./query";
 import { RunActivitySheet } from "./RunActivitySheet";
 import { useSheetRequest } from "./sheet-parts";
+import { useListPlace } from "./list-parts";
 import { VISIBILITY_LANGUAGE, registerVisibilityLanguage } from "./visibility";
 import { taskQueuePlace } from "./places";
 import { PlaceRowButton } from "@/app/place-link";
@@ -50,10 +51,7 @@ export function ActivitiesTab(props: TabProps) {
   const { tab, profile, connId, client, active, useTabActions, note } = props;
   const go = linkTo(props);
   const notify = useContext(NoticeContext);
-  const [namespace, setNamespace] = useState(typeof tab.params["namespace"] === "string" ? tab.params["namespace"] : namespaceOf(profile));
-  const initial = typeof tab.params["query"] === "string" ? tab.params["query"] : "";
-  const [draft, setDraft] = useState(initial);
-  const [query, setQuery] = useState(initial);
+  const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns) => `Activities · ${ns}`);
   const [namespaces, setNamespaces] = useState<NamespaceSummary[]>([]);
   const [rows, setRows] = useState<ActivityRow[]>([]);
   const [count, setCount] = useState<number | null>(null);
@@ -147,7 +145,7 @@ export function ActivitiesTab(props: TabProps) {
   const run = () => {
     const q = draft.trim();
     if (q === query) void load(namespace, q);
-    else setQuery(q);
+    else show(namespace, q);
   };
   const refresh = () => void load(namespace, query);
   useTabActions({ primary: run, refresh });
@@ -159,7 +157,7 @@ export function ActivitiesTab(props: TabProps) {
     const q = withStatus(draft, picked);
     setDraft(q);
     if (q === query) void load(namespace, q);
-    else setQuery(q);
+    else show(namespace, q);
   };
   const names = namespaces.length > 0 ? namespaces.map((n) => n.name) : [namespace];
   if (!names.includes(namespace)) names.push(namespace);
@@ -239,7 +237,7 @@ export function ActivitiesTab(props: TabProps) {
       >
         <Field>
           <div className="flex items-center gap-inline-md">
-            <Select aria-label="Namespace" value={namespace} onValueChange={(v) => setNamespace(String(v))} className="w-panel-xs shrink-0">
+            <Select aria-label="Namespace" value={namespace} onValueChange={(v) => show(String(v), query)} className="w-panel-xs shrink-0">
               {names.map((n) => (
                 <SelectItem key={n} value={n}>
                   {n}

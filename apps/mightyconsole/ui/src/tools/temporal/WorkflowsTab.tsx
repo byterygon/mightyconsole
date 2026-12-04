@@ -29,7 +29,7 @@ import { formatDuration, formatShortTime, formatTime } from "./format";
 import { namespaceOf, pageSizeOf, savedQueriesOf } from "./profile";
 import { STATUS_CHIPS, statusOf, withStatus } from "./query";
 import { useSheetRequest } from "./sheet-parts";
-import { ColumnsButton, SaveQueryButton, WORKFLOW_COLUMNS, shownColumns, useColumnChoice, withSaved, type WorkflowColumn } from "./list-parts";
+import { ColumnsButton, SaveQueryButton, WORKFLOW_COLUMNS, shownColumns, useColumnChoice, useListPlace, withSaved, type WorkflowColumn } from "./list-parts";
 import { StartWorkflowSheet } from "./StartWorkflowSheet";
 import { VISIBILITY_LANGUAGE, collectValues, queryErrorMarker, recentQueries, registerVisibilityLanguage, rememberQuery, visibilityCompletion } from "./visibility";
 import { taskQueuePlace } from "./places";
@@ -75,11 +75,7 @@ export function WorkflowsTab(props: TabProps) {
   const [choice, setChoice] = useColumnChoice("temporal.workflows");
   const [menuRow, setMenuRow] = useState<WorkflowRow | null>(null);
   const links = usePlaceLinks();
-  const [namespace, setNamespace] = useState(typeof tab.params["namespace"] === "string" ? tab.params["namespace"] : namespaceOf(profile));
-  const initial = typeof tab.params["query"] === "string" ? tab.params["query"] : "";
-  const [draft, setDraft] = useState(initial);
-  // The query the table shows: what Run last sent.
-  const [query, setQuery] = useState(initial);
+  const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns, q) => `${(ns === namespaceOf(profile) ? savedQueriesOf(profile.extras).find((s) => s.query === q)?.name : undefined) ?? "Workflows"} · ${ns}`);
   const [namespaces, setNamespaces] = useState<NamespaceSummary[]>([]);
   const [rows, setRows] = useState<WorkflowRow[]>([]);
   const [count, setCount] = useState<number | null>(null);
@@ -212,7 +208,7 @@ export function WorkflowsTab(props: TabProps) {
   const run = () => {
     const q = draft.trim();
     if (q === query) void load(namespace, q);
-    else setQuery(q);
+    else show(namespace, q);
   };
   const refresh = () => void load(namespace, query);
   useTabActions({ primary: run, refresh });
@@ -233,7 +229,7 @@ export function WorkflowsTab(props: TabProps) {
     const q = withStatus(draft, picked);
     setDraft(q);
     if (q === query) void load(namespace, q);
-    else setQuery(q);
+    else show(namespace, q);
   };
 
   const columns = shownColumns(choice);
@@ -376,7 +372,7 @@ export function WorkflowsTab(props: TabProps) {
             <Select
               aria-label="Namespace"
               value={namespace}
-              onValueChange={(v) => setNamespace(String(v))}
+              onValueChange={(v) => show(String(v), query)}
               items={Object.fromEntries(names.map((n) => [n, <FolderLabel key={n} name={n} />]))}
               className="w-auto max-w-panel-xs shrink-0"
             >

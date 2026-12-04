@@ -2,6 +2,7 @@
 // a stub client: the list, a server without them, one activity with its input, result and actions,
 // the Run activity request and its CLI command.
 import { RpcError } from "@byterygon/ambidex";
+import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { describeError } from "@/app/messages";
 import type { MightyClient } from "@/app/client";
@@ -13,7 +14,7 @@ import { activityDraft, activityInputOf } from "@/tools/temporal/RunActivityShee
 import { activityStartCommand, goDuration } from "@/tools/temporal/cli";
 import { profile as schema } from "@/tools/temporal/profile";
 import type { TabProps, TabView } from "@/tools/types";
-import { axeViolations, byRole, byText, cleanup, click, dialogWith, render, settle, type, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, dialogWith, render, settle, type, waitFor } from "./support/render";
 
 afterEach(cleanup);
 
@@ -53,6 +54,22 @@ function props(client: unknown, tab: Partial<TabView> & { kind: string; params: 
 const namespaces = { list: async () => [{ name: "lab" }] };
 
 describe("Activities list", () => {
+  test("the tab stepped to another namespace's activities shows them (TSK-204)", async () => {
+    const list = vi.fn(async (_input: unknown) => ({ executions: [row()] }));
+    const p = props({ temporal: { activities: { list, count: async () => ({ count: 1 }) }, namespaces } }, { kind: "temporal.activities", params: { namespace: "lab", query: "" } });
+    let step = (_params: Record<string, unknown>) => {};
+    function Shell() {
+      const [tab, setTab] = useState(p.tab);
+      step = (params) => setTab((t) => ({ ...t, params }));
+      return <ActivitiesTab {...p} tab={tab} />;
+    }
+    render(<Shell />);
+    await waitFor(() => byText("sa-charge-1") !== null, "the rows");
+    await act(async () => step({ namespace: "other", query: 'ActivityType = "hold"' }));
+    await settle();
+    expect(list.mock.lastCall![0]).toMatchObject({ namespace: "other", query: 'ActivityType = "hold"' });
+  });
+
   test("lists standalone activities with their count; a row opens its tab", async () => {
     const list = vi.fn(async (_input: unknown) => ({ executions: [row(), row({ activityId: "sa-hold", status: "Running", closeTime: undefined, durationMs: undefined, activityType: "hold" })] }));
     const count = vi.fn(async () => ({ count: 2 }));

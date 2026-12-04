@@ -2,6 +2,7 @@
 // count, status chips rewriting the query, paging by token, the server's message for an invalid
 // query under the bar, an error in place of the list, and no calls while disconnected.
 import { RpcError } from "@byterygon/ambidex";
+import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { describeError } from "@/app/messages";
 import type { MightyClient } from "@/app/client";
@@ -9,9 +10,9 @@ import type { WorkflowRow, WorkflowsListInput } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { WorkflowsTab } from "@/tools/temporal/WorkflowsTab";
 import { profile as schema } from "@/tools/temporal/profile";
-import type { TabProps, TabView } from "@/tools/types";
+import type { TabPlace, TabProps, TabView } from "@/tools/types";
 import { fake, suggest } from "../../../../packages/ui/test/fakes/monaco.ts";
-import { axeViolations, byRole, byText, cleanup, click, editorArea, key, render, settle, type, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, editorArea, key, render, settle, type, waitFor } from "./support/render";
 
 afterEach(cleanup);
 afterEach(() => fake.reset());
@@ -59,8 +60,20 @@ function setup(options: { list?: (input: WorkflowsListInput) => Promise<{ execut
     openTab: opened,
     ...(options.updateProfile ? { updateProfile: options.updateProfile } : {}),
   };
-  const view = render(<WorkflowsTab {...props} />);
-  return { list, count, namespaces, searchAttributes, ...view };
+  // As the shell does: the tab takes a step (a tree node clicked) and its screen stays mounted.
+  const shell = { place: tab as TabPlace, step: (_place: TabPlace) => {} };
+  function Shell() {
+    const [current, setCurrent] = useState(tab);
+    shell.place = current;
+    shell.step = (place) => setCurrent((t) => ({ ...t, ...place }));
+    return <WorkflowsTab {...props} tab={current} navigate={shell.step} />;
+  }
+  const view = render(<Shell />);
+  const open = async (params: Record<string, unknown>) => {
+    await act(async () => shell.step({ kind: tab.kind, params, title: "x" }));
+    await settle();
+  };
+  return { list, count, namespaces, searchAttributes, shell, open, ...view };
 }
 
 const queryInput = () => editorArea("Visibility query")!;
@@ -138,6 +151,40 @@ describe("Workflows (spec §9.3)", () => {
     await click(byRole("button", "Run"));
     await waitFor(() => list.mock.calls.length > 0, "the query");
     expect(list.mock.calls[0]![0]).toMatchObject({ query: 'WorkflowType = "Order"' });
+  });
+
+  test("a saved query opened in the tab that already shows the list is applied (TSK-204)", async () => {
+    const { list, open } = setup();
+    await waitFor(() => byText("order-1") !== null, "the rows");
+    for (const query of ['ExecutionStatus = "Failed"', "ExecutionDuration > 1"]) {
+      await open({ namespace: "default", query });
+      expect(list.mock.lastCall![0]).toMatchObject({ namespace: "default", query });
+      expect(queryInput().value).toBe(query);
+    }
+    await open({ namespace: "lab", query: "" });
+    expect(list.mock.lastCall![0]).toMatchObject({ namespace: "lab", query: "" });
+    expect(queryInput().value).toBe("");
+  });
+
+  test("a query being typed stays when the tab changes but not its list", async () => {
+    const { open } = setup();
+    await waitFor(() => byText("order-1") !== null, "the rows");
+    await type(queryInput(), "Workfl");
+    await open({ namespace: "default", query: "" });
+    expect(queryInput().value).toBe("Workfl");
+  });
+
+  test("what Run sends is the tab's place, so the same saved query applies again after an edit", async () => {
+    const saved = 'ExecutionStatus = "Failed"';
+    const { list, open, shell } = setup({ query: saved });
+    await waitFor(() => byText("order-1") !== null, "the rows");
+    await type(queryInput(), 'WorkflowType = "Order"');
+    await click(byRole("button", "Run"));
+    await settle();
+    expect(shell.place.params).toEqual({ namespace: "default", query: 'WorkflowType = "Order"' });
+    await open({ namespace: "default", query: saved });
+    expect(list.mock.lastCall![0]).toMatchObject({ query: saved });
+    expect(queryInput().value).toBe(saved);
   });
 
   test("Next asks for the next page by its token; Previous reuses the first token (Open question 45 (i))", async () => {
