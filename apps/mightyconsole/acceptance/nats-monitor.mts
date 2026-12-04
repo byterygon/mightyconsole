@@ -1,0 +1,478 @@
+// DOC-28 section 6, the NATS Monitor and Dead letters (TSK-193): items of the NATS checklist, in
+// their own file for size. Not here: the system-account (JSZ) item, because DOC-28 OQ 1 decided
+// there is no system account in this version (TSK-191).
+//
+// The walks make their own streams and consumers (`nats-wire.mts`) and delete them, so the lab's
+// seed stays as it is and a run can be repeated.
+import { setTimeout as sleep } from "node:timers/promises";
+import { browser, type BrowserContext, cargo, confirmDestroy, type Item, manual, vitest } from "./checklist.mts";
+import { natsWire, type NatsWire } from "./nats-wire.mts";
+
+const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
+const q = JSON.stringify;
+const TEXT = `((el) => (el.textContent || "").replace(/\\s+/g, " ").trim())`;
+const visible = `((el) => el.getClientRects().length > 0)`;
+/** A button on screen by its text or accessible name (tabs stay mounted). */
+const button = (label: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => (${TEXT}(b) === ${q(label)} || b.getAttribute("aria-label") === ${q(label)}) && ${visible}(b))`;
+/** A visible checkbox, radio or switch by its accessible name or its label's text. */
+const control = (label: string) => `[...document.querySelectorAll("[role=checkbox], [role=switch]")].find((c) => (c.getAttribute("aria-label") === ${q(label)} || (c.closest("label") && ${TEXT}(c.closest("label")) === ${q(label)})) && ${visible}(c))`;
+/** A visible row of the Monitor's grid or of the Dead letters table whose cell `column` is `name`. */
+const row = (name: string, column = 2) => `[...document.querySelectorAll("tbody tr")].find((r) => { const c = r.querySelector("td:nth-child(${String(column)})"); return c && ${visible}(r) && ${TEXT}(c).startsWith(${q(name)}); })`;
+const cell = (name: string, column: number) => `((r) => r ? ${TEXT}(r.querySelector("td:nth-child(${String(column)})")) : "")(${row(name)})`;
+const appTab = (title: string) => `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].find((t) => ${TEXT}(t).includes(${q(title)}))`;
+/** A view's tab inside a screen (Events, Dead letters), by the start of its text. */
+const view = (title: string) => `[...document.querySelectorAll("[role=tab]")].find((t) => ${TEXT}(t).startsWith(${q(title)}) && ${visible}(t))`;
+/** The grid's columns (DOC-28 §3.2): status, name, messages, bytes, inflow, highest limit. */
+const STATUS = 1;
+const INFLOW = 5;
+
+type Walk = Pick<BrowserContext, "page" | "origin" | "run" | "until" | "shot">;
+
+/** Closes the app tabs this browser restored from earlier walks, all but the one on screen, so one
+ * of each is there to find. */
+async function closeOtherAppTabs({ run, until }: Pick<Walk, "run" | "until">): Promise<void> {
+  const others = `[...document.querySelectorAll('[role=tablist][aria-label=Tabs] [role=tab][aria-selected=false]')]`;
+  for (let left = await run<number>(`${others}.length`); left > 0; left--) {
+    await run(`${others}[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })) || true`);
+    await until(`${others}.length < ${String(left)}`, "a restored tab closed", 5_000);
+  }
+}
+
+/** The lab's connection (added when this browser has none), then its Monitor. */
+async function openMonitor({ page, origin, run, until }: Walk): Promise<void> {
+  await page.navigate(`${origin}/`);
+  await until(`__mc.button("NATS")`, "the tool list");
+  await run(`__mc.click(__mc.button("NATS"))`);
+  await until(`__mc.has("No NATS connections yet") || __mc.item("lab")`, "the NATS connection list");
+  if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
+    await run(`__mc.click(__mc.button("Add connection"))`);
+    await until(`__mc.field("Name")`, "the profile sheet");
+    await run(`__mc.type(__mc.field("Name"), "lab")`);
+    await run(`__mc.click(__mc.button("Save"))`);
+    await until(`__mc.item("lab")`, "the saved profile");
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await until(`__mc.item("Monitor")`, "the resource tree", 4_000);
+      break;
+    } catch {
+      await run(`__mc.dblclick(__mc.item("lab"))`);
+    }
+  }
+  await until(`__mc.item("Monitor")`, "Monitor in the tree");
+  await run(`__mc.dblclick(__mc.item("Monitor"))`);
+  await closeOtherAppTabs({ run, until });
+  await until(row("ORDERS"), "the Monitor's rows", 20_000);
+}
+
+/** The Monitor refreshing every 5 s, the shortest. */
+async function everyFiveSeconds({ run, until }: Pick<Walk, "run" | "until">): Promise<void> {
+  const item = (label: string) => `[...document.querySelectorAll("[role=menuitemradio]")].find((m) => ${TEXT}(m) === ${q(label)})`;
+  await run(`__mc.click([...document.querySelectorAll("button")].find((b) => /^Every \\d/.test(${TEXT}(b)) && ${visible}(b)))`);
+  await until(item("Every 5 s"), "the intervals");
+  await run(`__mc.click(${item("Every 5 s")})`);
+  await until(`__mc.has("Live · every 5 s")`, "the 5 s interval", 20_000);
+}
+
+/** Runs a walk with a NATS client and streams of its own, which are deleted whatever happens. */
+async function withScratch(ctx: BrowserContext, walk: (nats: NatsWire, name: string, create: (stream: string, config: Record<string, unknown>) => Promise<void>) => Promise<void>): Promise<void> {
+  const nats = await natsWire(ctx.lab!.nats as { url: string; user: string; password: string });
+  const name = `MC_MON_${Date.now().toString(36).toUpperCase()}`;
+  const made: string[] = [];
+  try {
+    await walk(nats, name, async (stream, config) => {
+      await nats.request(`$JS.API.STREAM.CREATE.${stream}`, { name: stream, ...config });
+      made.push(stream);
+    });
+  } finally {
+    // Leaving the app ends this page's watches, so they do not poll under later walks.
+    await ctx.page.navigate("about:blank");
+    for (const stream of made) await nats.request(`$JS.API.STREAM.DELETE.${stream}`).catch(() => {});
+    nats.close();
+  }
+}
+
+const consumer = (nats: NatsWire, stream: string, name: string, config: Record<string, unknown>) =>
+  nats.request(`$JS.API.CONSUMER.CREATE.${stream}.${name}`, { stream_name: stream, config: { durable_name: name, ack_policy: "explicit", ...config } });
+
+const publish = async (nats: NatsWire, subject: string, n: number) => {
+  for (let i = 0; i < n; i++) await nats.request(subject, { n: i });
+};
+
+/** The consumer takes `n` messages once and gives up on them (max_deliver 1): the next pull after
+ * the ack wait is when the server sends the max-deliveries advisories (TSK-188). */
+async function giveUp(nats: NatsWire, stream: string, name: string, n: number): Promise<void> {
+  await consumer(nats, stream, name, { max_deliver: 1, ack_wait: 1e9 });
+  nats.pull(stream, name, n);
+  await sleep(1_500);
+  nats.pull(stream, name, n);
+  await sleep(500);
+}
+
+/** A stream with three dead letters of `charger`, kept in a capture stream of its own; the second
+ * message is deleted afterwards. */
+async function deadLetters(nats: NatsWire, name: string, create: (stream: string, config: Record<string, unknown>) => Promise<void>): Promise<string> {
+  const subject = `${name.toLowerCase()}.charge`;
+  await create(`${name}_DLQ`, { subjects: [`$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.${name}.>`, `$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.${name}.>`] });
+  await create(name, { subjects: [`${name.toLowerCase()}.>`], allow_direct: true });
+  await publish(nats, subject, 3);
+  await giveUp(nats, name, "charger", 3);
+  await nats.request(`$JS.API.STREAM.MSG.DELETE.${name}`, { seq: 2 });
+  return subject;
+}
+
+/** From the Monitor: the stream expanded, its consumer opened in an app tab of its own, on the
+ * Dead letters view. A plain click would take the Monitor's tab there, which ends its watch and
+ * with it the advisories the server kept (DOC-28 OQ 29). */
+async function openDeadLetters({ run, until }: Pick<Walk, "run" | "until">, stream: string, name: string): Promise<void> {
+  await until(row(stream), `${stream} in the Monitor`, 20_000);
+  await run(`__mc.click(${button(`Show the consumers of ${stream}`)})`);
+  await until(button(name), `the consumer ${name}`, 20_000);
+  await run(`${button(name)}.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, shiftKey: true }))`);
+  await until(view("Dead letters"), "the consumer's views");
+  await run(`__mc.click(${view("Dead letters")})`);
+}
+
+/** A stream at 96 % of its 100 messages with a consumer holding all 10 of its max ack pending. */
+async function nearItsLimits(nats: NatsWire, name: string, create: (stream: string, config: Record<string, unknown>) => Promise<void>): Promise<void> {
+  await create(name, { subjects: [`${name.toLowerCase()}.>`], max_msgs: 100 });
+  await publish(nats, `${name.toLowerCase()}.a`, 96);
+  await consumer(nats, name, "stuck", { max_ack_pending: 10, ack_wait: 3600e9 });
+  nats.pull(name, "stuck", 10);
+  await sleep(500);
+}
+
+async function hover({ page, run }: Pick<Walk, "page" | "run">, element: string): Promise<void> {
+  const [x, y] = await run<[number, number]>(`((r) => [r.x + r.width / 2, r.y + r.height / 2])(${element}.getBoundingClientRect())`);
+  await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+}
+
+export const monitorItems: Item[] = [
+  {
+    id: "monitor-list",
+    text: "(DOC-28 §6) The Monitor of the lab's NATS lists every stream and its consumers; KV and Object Store backing streams appear only with the switch.",
+    lab: true,
+    checks: [
+      vitest("test/nats-monitor.test.tsx", "pinned first, then the worst of the stream and its consumers"),
+      vitest("test/nats-monitor.test.tsx", "shows the rows by status"),
+      browser("the lab's streams and consumers; the backing streams with the switch", async (ctx) => {
+        const { run, until, shot, page } = ctx;
+        await openMonitor(ctx);
+        for (const stream of ["ORDERS", "JOBS", "PAYMENTS", "PAYMENTS_DLQ"]) await until(row(stream), `${stream} in the Monitor`);
+        if (await run<boolean>(`Boolean(${row("KV_config")} || ${row("OBJ_files")})`)) throw new Error("a backing stream shows without the switch");
+        await run(`__mc.click(${button("Show the consumers of ORDERS")})`);
+        await until(row("billing"), "ORDERS' consumer billing", 20_000);
+        await shot("streams with a stream's consumers");
+        await run(`__mc.click(${control("Show KV and Object Store streams")})`);
+        await until(`${row("KV_config")} && ${row("OBJ_files")}`, "the backing streams");
+        await shot("with the KV and Object Store streams");
+        await page.navigate("about:blank");
+      }),
+    ],
+  },
+  {
+    id: "monitor-rates",
+    text: "(DOC-28 §6) Publishing raises a stream's inflow and sparkline within two ticks; a purge or a recreated stream does not show a negative rate. (The walk uses a stream of its own: other walks count ORDERS' messages.)",
+    lab: true,
+    checks: [
+      cargo("inflow_is_the_rise_of_last_seq"),
+      cargo("a_recreated_stream_restarts_its_history"),
+      cargo("a_consumer_restarts_when_a_counter_falls"),
+      browser("inflow rises with publishing; none negative after a purge and a recreation", async (ctx) => {
+        await withScratch(ctx, async (nats, name, create) => {
+          const { run, until, shot } = ctx;
+          const config = { subjects: [`${name.toLowerCase()}.>`] };
+          await create(name, config);
+          await openMonitor(ctx);
+          await everyFiveSeconds(ctx);
+          await until(row(name), "the walk's stream", 20_000);
+          const negative = async () => {
+            const shown = await run<string>(cell(name, INFLOW));
+            if (/[-−]\s*\d/.test(shown)) throw new Error(`a negative inflow: ${shown}`);
+          };
+          // Two ticks of 5 s, and a little for the update to arrive.
+          const rising = `/[1-9]/.test(${cell(name, INFLOW)}) && Boolean(${row(name)}.querySelector("td:nth-child(${String(INFLOW)}) svg"))`;
+          let stop = false;
+          const feed = (async () => {
+            while (!stop) {
+              await publish(nats, `${name.toLowerCase()}.a`, 5);
+              await sleep(500);
+            }
+          })();
+          try {
+            await until(rising, "the inflow and its sparkline", 12_000);
+          } finally {
+            stop = true;
+            await feed;
+          }
+          await shot("inflow rising");
+          await nats.request(`$JS.API.STREAM.PURGE.${name}`);
+          await until(`${cell(name, 3)} === "0"`, "the purged stream", 15_000);
+          await negative();
+          await nats.request(`$JS.API.STREAM.DELETE.${name}`);
+          await nats.request(`$JS.API.STREAM.CREATE.${name}`, { name, ...config });
+          await publish(nats, `${name.toLowerCase()}.a`, 3);
+          await until(`${cell(name, 3)} === "3"`, "the recreated stream", 15_000);
+          await negative();
+          await shot("after a purge and a recreation");
+        });
+      }),
+    ],
+  },
+  {
+    id: "monitor-ack-saturated",
+    text: "(DOC-28 §6) A consumer with max ack pending 10 and no acks turns critical with \"Ack pending saturated\", and its tooltip shows 10 / 10.",
+    lab: true,
+    checks: [
+      cargo("ack_pending_saturated"),
+      vitest("test/nats-monitor.test.tsx", "a finding in words"),
+      browser("a consumer holding 10 of 10 is critical, its tooltip names the numbers", async (ctx) => {
+        await withScratch(ctx, async (nats, name, create) => {
+          const { run, until, shot } = ctx;
+          await nearItsLimits(nats, name, create);
+          await openMonitor(ctx);
+          await until(row(name), "the walk's stream", 20_000);
+          await run(`__mc.click(${button(`Show the consumers of ${name}`)})`);
+          await until(`${cell("stuck", STATUS)}.startsWith("Critical")`, "the consumer critical", 20_000);
+          await hover(ctx, `${row("stuck")}.querySelector("td [tabindex='0']")`);
+          await until(`__mc.has("Ack pending saturated") && __mc.has("10 of 10 ack pending")`, "the tooltip's numbers");
+          await shot("ack pending saturated, the tooltip");
+        });
+      }),
+    ],
+  },
+  {
+    id: "monitor-thresholds",
+    text: "(DOC-28 §6) A stream at 96% of max messages is critical (at 85% with discard new, warning); with its thresholds changed in the Health rules sheet it is OK, and the change is still there after a reload and for another user of the shared profile.",
+    lab: true,
+    checks: [
+      cargo("near_a_limit"),
+      cargo("thresholds_on_a_shared_profile_are_the_same_for_everyone_who_uses_it"),
+      lab("the_monitor_shows_health_rates_thresholds_and_dead_letters"),
+      vitest("test/nats-monitor-rules-events.test.tsx", "shows the stream's values as changed"),
+      vitest("test/nats-monitor-rules-events.test.tsx", "who may change them"),
+      browser("96 % is critical; the stream's own thresholds make it OK, also after a reload", async (ctx) => {
+        await withScratch(ctx, async (nats, name, create) => {
+          const { run, until, shot } = ctx;
+          const status = (level: string) => `${cell(name, STATUS)}.startsWith(${q(level)})`;
+          const field = (label: string) => `[...document.querySelectorAll("[role=dialog] input")].find((i) => i.getAttribute("aria-label") === ${q(label)})`;
+          await nearItsLimits(nats, name, create);
+          await openMonitor(ctx);
+          await until(status("Critical"), "the stream critical at 96 %", 20_000);
+          await run(`__mc.click(${button(`Health rules of ${name}`)})`);
+          await until(field("Near a limit · Critical at"), "the Health rules sheet");
+          await run(`__mc.type(${field("Near a limit · Critical at")}, "99")`);
+          await run(`__mc.type(${field("Near a limit · Warning at")}, "97")`);
+          await run(`${field("Near a limit · Warning at")}.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))`);
+          await shot("health rules changed for one stream");
+          await run(`__mc.click(${button("Save")})`);
+          await until(`!document.querySelector("[role=dialog]") && ${status("OK")}`, "OK under the stream's thresholds", 20_000);
+          await shot("OK under its own thresholds");
+          await openMonitor(ctx);
+          await until(row(name), "the walk's stream after a reload", 20_000);
+          await until(status("OK"), "still OK after a reload", 20_000);
+        });
+      }),
+    ],
+  },
+  {
+    id: "monitor-polling",
+    text: "(DOC-28 §6) The interval changes the poll rhythm; a hidden tab stops polling (no STREAM.LIST on the server while hidden); closing the last Monitor stops the poller.",
+    lab: true,
+    checks: [
+      vitest("test/nats-monitor.test.tsx", "expanding a stream, the interval and a hidden tab"),
+      vitest("test/nats-monitor.test.tsx", "a hidden tab pauses its watch on the server"),
+      browser("STREAM.LIST on the NATS server: every 5 s, none while the tab is hidden or closed", async (ctx) => {
+        await withScratch(ctx, async (nats) => {
+          const { run, until, page } = ctx;
+          // Earlier walks leave no watch behind, and the tree has loaded before counting starts.
+          await openMonitor(ctx);
+          await everyFiveSeconds(ctx);
+          const asked = nats.count("$JS.API.STREAM.LIST");
+          const during = async (ms: number) => {
+            const before = asked();
+            await sleep(ms);
+            return asked() - before;
+          };
+          const shown = await during(12_000);
+          if (shown < 2) throw new Error(`every 5 s: ${String(shown)} STREAM.LIST in 12 s`);
+          await run(`__mc.open("Server")`);
+          await until(`__mc.has("JetStream on")`, "the Server tab over the Monitor");
+          await sleep(6_000);
+          const hidden = await during(12_000);
+          if (hidden !== 0) throw new Error(`hidden: ${String(hidden)} STREAM.LIST in 12 s`);
+          await run(`__mc.click(${appTab("Monitor")})`);
+          if ((await during(8_000)) < 1) throw new Error("shown again: no STREAM.LIST in 8 s");
+          await page.navigate("about:blank");
+          await sleep(6_000);
+          const closed = await during(12_000);
+          if (closed !== 0) throw new Error(`closed: ${String(closed)} STREAM.LIST in 12 s`);
+        });
+      }),
+    ],
+  },
+  {
+    id: "monitor-limits",
+    text: "(DOC-28 §6) 2,000 streams: the screen says what was left out beyond the limit; no frame over the budget. (Shown with small limits, not 2,000 real streams.)",
+    checks: [
+      cargo("the_nats_monitor_section_has_bounded_limits"),
+      cargo("rows_beyond_the_limits_are_left_out"),
+      cargo("lines_are_packed_under_the_chunk_size"),
+      vitest("test/nats-monitor.test.tsx", "the footer says what was left out beyond the limits"),
+    ],
+  },
+  {
+    id: "monitor-i18n",
+    text: "(DOC-28 §6) Every string of the Monitor, Health rules, Events and Dead letters in English and Vietnamese (the pseudo-language tests); the walks above run in English.",
+    lab: true,
+    checks: [
+      vitest("test/nats-monitor.test.tsx", "the Monitor in other languages"),
+      vitest("test/nats-monitor-rules-events.test.tsx", "in other languages"),
+      vitest("test/nats-dead-letters.test.tsx", "in other languages"),
+      browser(
+        "the Monitor in Vietnamese",
+        async ({ page, origin, run, until, shot }) => {
+          await page.navigate(`${origin}/`);
+          await until(`document.documentElement.lang === "vi" && __mc.button("NATS")`, "the page in Vietnamese");
+          await run(`__mc.click(__mc.button("NATS"))`);
+          await until(`__mc.item("lab")`, "the lab connection");
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              await until(`__mc.item("Giám sát")`, "the resource tree", 4_000);
+              break;
+            } catch {
+              await run(`__mc.dblclick(__mc.item("lab"))`);
+            }
+          }
+          await run(`__mc.dblclick(__mc.item("Giám sát"))`);
+          await until(`${row("ORDERS")} && __mc.has("Chỉ hiện vấn đề")`, "the Monitor in Vietnamese", 20_000);
+          await shot("Monitor, vi");
+          await page.navigate("about:blank");
+        },
+        { locale: "vi" },
+      ),
+    ],
+  },
+  {
+    id: "dead-letters-advisories",
+    text: "(DOC-28 §6) A consumer that fails messages produces max-deliveries advisories, shown in Events and in its Dead letters view, with the message readable and decoded. (The failing consumer is the walk's own; the seeded charger gave up before any Monitor was open.)",
+    lab: true,
+    checks: [
+      cargo("advisories_become_events"),
+      vitest("test/nats-monitor-rules-events.test.tsx", "each kind in words"),
+      vitest("test/nats-dead-letters.test.tsx", "lists the dead letters"),
+      browser("a consumer gives up while the Monitor is open: Events, then its Dead letters with the message", async (ctx) => {
+        await withScratch(ctx, async (nats, name, create) => {
+          const { run, until, shot } = ctx;
+          await create(name, { subjects: [`${name.toLowerCase()}.>`], allow_direct: true });
+          await openMonitor(ctx);
+          await until(row(name), "the walk's stream", 20_000);
+          await publish(nats, `${name.toLowerCase()}.charge`, 2);
+          await giveUp(nats, name, "charger", 2);
+          await run(`__mc.click(${view("Events")})`);
+          await until(`__mc.has("Max deliveries") && __mc.has(${q(name)})`, "the advisories in Events", 20_000);
+          await shot("max deliveries advisories in Events");
+          await run(`__mc.click(${view("Streams")})`);
+          await openDeadLetters(ctx, name, "charger");
+          await until(`__mc.has("Only advisories seen in the last hour") && ${button("1")}`, "the dead letters from the advisories", 20_000);
+          await run(`__mc.click(${button("1")})`);
+          await until(`__mc.has(${q(`seq 1 · ${name.toLowerCase()}.charge`)}) && __mc.has("json")`, "the message, decoded");
+          await shot("a dead letter's message from the advisories");
+        });
+      }),
+    ],
+  },
+  {
+    id: "dead-letters-capture",
+    text: "(DOC-28 §6) \"Create a dead-letter stream\" creates it; after a server restart of Mightyconsole the Dead letters view still lists the earlier dead letters from it. (A view with no Monitor open holds no advisories, as after a restart. The lab's PAYMENTS_DLQ overlaps the subjects Create uses, so NATS refuses it there: DOC-28 OQ 28, left manual by Uy Son's choice on 2026-12-04.)",
+    lab: true,
+    checks: [
+      vitest("test/nats-dead-letters.test.tsx", "Create a dead-letter stream"),
+      browser("dead letters listed from a capture stream; the Create dialog and NATS's overlap error", async (ctx) => {
+        await withScratch(ctx, async (nats, name, create) => {
+          const { run, until, shot } = ctx;
+          await deadLetters(nats, name, create);
+          await create(`${name}_NEW`, { subjects: [`${name.toLowerCase()}new.>`] });
+          await publish(nats, `${name.toLowerCase()}new.a`, 1);
+          await consumer(nats, `${name}_NEW`, "idle", {});
+          await openMonitor(ctx);
+          await openDeadLetters(ctx, name, "charger");
+          await until(`__mc.has(${q(`From ${name}_DLQ`)}) && ${button("3")}`, "the list from the capture stream", 20_000);
+          await shot("dead letters from a capture stream");
+          await run(`__mc.click(${appTab("Monitor")})`);
+          await openDeadLetters(ctx, `${name}_NEW`, "idle");
+          await until(button("Create a dead-letter stream…"), "a consumer with no capture stream", 20_000);
+          await run(`__mc.click(${button("Create a dead-letter stream…")})`);
+          await until(button("Create stream"), "the dialog");
+          await shot("create a dead-letter stream");
+          await run(`__mc.click(${button("Create stream")})`);
+          await until(`__mc.has("overlap")`, "NATS's overlap error (DOC-28 OQ 28)");
+          await shot("create refused next to another capture stream");
+        });
+      }),
+      manual("on a NATS with no other capture stream: Create a dead-letter stream creates DEAD_LETTERS, and the view lists from it (DOC-28 OQ 28)"),
+    ],
+  },
+  {
+    id: "dead-letters-redeliver",
+    text: "(DOC-28 §6) Deliver again to the original subject: the consumer receives the copies with Mightyconsole-Redelivered-From; the audit log has one Write entry with the sequences, and no payload. With \"delete the original\", the originals are gone after the confirmation.",
+    lab: true,
+    checks: [
+      lab("dead_letters_are_listed_delivered_again_and_their_originals_deleted"),
+      cargo("a_copy_drops_every_server_header_and_says_where_it_came_from"),
+      vitest("test/nats-dead-letters.test.tsx", "Deliver again: the warning"),
+      browser("deliver again and delete the original after the confirmation", async (ctx) => {
+        await withScratch(ctx, async (nats, name, create) => {
+          const { run, until, shot } = ctx;
+          await deadLetters(nats, name, create);
+          await openMonitor(ctx);
+          await openDeadLetters(ctx, name, "charger");
+          await until(control("Select sequence 1"), "the dead letters", 20_000);
+          await run(`__mc.click(${control("Select sequence 1")})`);
+          await until(`${button("Deliver again…")} && !${button("Deliver again…")}.disabled`, "Deliver again");
+          await run(`__mc.click(${button("Deliver again…")})`);
+          await until(control("Delete the originals after delivery"), "the dialog");
+          await run(`__mc.click(${control("Delete the originals after delivery")})`);
+          await until(button("Deliver and delete…"), "delete after");
+          await shot("deliver again and delete the original");
+          await run(`__mc.click(${button("Deliver and delete…")})`);
+          await confirmDestroy({ run, until }, "deleting the original");
+          await until(`__mc.has("delivered as 4")`, "the result");
+          await shot("delivered again");
+          const copy = (await nats.request(`$JS.API.STREAM.MSG.GET.${name}`, { seq: 4 })) as { message: { hdrs?: string } };
+          const headers = Buffer.from(copy.message.hdrs ?? "", "base64").toString();
+          if (!headers.includes(`Mightyconsole-Redelivered-From: ${name}/1`)) throw new Error(`the copy's headers: ${headers}`);
+          await nats.request(`$JS.API.STREAM.MSG.GET.${name}`, { seq: 1 }).then(
+            () => {
+              throw new Error("the original is still in the stream");
+            },
+            () => {},
+          );
+        });
+      }),
+    ],
+  },
+  {
+    id: "dead-letters-no-destroy",
+    text: "(DOC-28 §6) A person without nats.destroy sees \"delete the original\" off with the reason.",
+    checks: [vitest("test/nats-dead-letters.test.tsx", "without nats.destroy")],
+  },
+  {
+    id: "dead-letters-gone",
+    text: "(DOC-28 §6) A message already removed from the stream is shown as no longer in the stream and is skipped.",
+    lab: true,
+    // The lab test of dead-letters-redeliver covers "skipped"; the UI never sends a removed one.
+    checks: [
+      browser("the lab's PAYMENTS: the deleted message is no longer in the stream", async (ctx) => {
+        const { run, until, shot, page } = ctx;
+        await openMonitor(ctx);
+        await openDeadLetters(ctx, "PAYMENTS", "charger");
+        await until(`__mc.has("no longer in the stream") && ${button("2")}`, "the removed message", 20_000);
+        await run(`__mc.click(${button("2")})`);
+        await until(`__mc.has("This message is no longer in the stream")`, "it can only be dismissed");
+        await shot("a message no longer in the stream");
+        await page.navigate("about:blank");
+      }),
+    ],
+  },
+];

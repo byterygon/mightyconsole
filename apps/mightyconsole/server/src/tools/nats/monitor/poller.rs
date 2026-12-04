@@ -1071,6 +1071,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rows_beyond_the_limits_are_left_out() {
+        let at = "2026-01-01T00:00:00Z";
+        let stream = |name: &str| -> stream::Info {
+            serde_json::from_value(serde_json::json!({
+                "config": { "name": name, "subjects": [], "retention": "limits", "max_consumers": -1,
+                    "max_msgs": -1, "max_bytes": -1, "max_age": 0, "storage": "file", "num_replicas": 1, "discard": "old" },
+                "created": at,
+                "state": { "messages": 0, "bytes": 0, "first_seq": 0, "first_ts": at, "last_seq": 0, "last_ts": at, "consumer_count": 0 },
+            }))
+            .unwrap()
+        };
+        let mut state = State::default();
+        let limits = Limits {
+            max_streams: 2,
+            max_consumers: 10,
+        };
+        apply(
+            &mut state,
+            vec![stream("A"), stream("B"), stream("C")],
+            2,
+            Vec::new(),
+            1,
+            limits,
+        );
+        let mut names: Vec<_> = state.streams.keys().cloned().collect();
+        names.sort();
+        assert_eq!(names, ["A", "B"]);
+    }
+
+    #[test]
     fn advisories_become_events() {
         let e = event_of(
             "$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.ORDERS.billing",
