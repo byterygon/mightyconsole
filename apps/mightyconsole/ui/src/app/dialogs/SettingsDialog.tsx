@@ -17,6 +17,7 @@ import { Gated, type Refusal } from "../access-ui";
 import { PRESETS, type Preset } from "../presets";
 import type { TFunction } from "i18next";
 import type { MightyClient } from "../client";
+import { ErrorBoundary } from "../error-boundary";
 import { NetworkMap } from "../map/NetworkMap";
 import { DiscardChangesDialog } from "./ProfileDialogs";
 import type { Settings } from "../store";
@@ -210,7 +211,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
             </TabsContent>
             {props.client ? (
               <TabsContent value="networkMap" className="flex min-w-0 flex-col gap-stack-sm">
-                <NetworkMap client={props.client} profiles={props.profiles ?? []} onUnsavedChange={setMapUnsaved} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} />
+                <ErrorBoundary what="The network map">
+                  <NetworkMap client={props.client} profiles={props.profiles ?? []} onUnsavedChange={setMapUnsaved} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} />
+                </ErrorBoundary>
               </TabsContent>
             ) : null}
             <TabsContent value="advanced" data-testid="settings-advanced" className="flex flex-col gap-stack-sm">
