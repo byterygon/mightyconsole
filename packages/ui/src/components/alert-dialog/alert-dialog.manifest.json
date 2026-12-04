@@ -119,12 +119,12 @@
     {
       "name": "AlertDialogBody",
       "slot": "alert-dialog-body",
-      "description": "What the decision is about; scrolls when long."
+      "description": "What the decision is about, under a divider across the popup; it alone scrolls when long."
     },
     {
       "name": "AlertDialogFooter",
       "slot": "alert-dialog-footer",
-      "description": "Cancel, then the action, at the end of the row."
+      "description": "Cancel, then the action, at the end of the row, on color.bg.canvas behind a divider across the popup; the last part."
     },
     {
       "name": "AlertDialogCancel",
@@ -159,6 +159,7 @@
     "color.accent.bg-active",
     "color.accent.bg-hover",
     "color.accent.fg",
+    "color.bg.canvas",
     "color.bg.disabled",
     "color.bg.inset",
     "color.bg.layer-alt",
@@ -199,6 +200,7 @@
     "space.inline.md",
     "space.inline.sm",
     "space.inset.lg",
+    "space.inset.md",
     "space.inset.sm",
     "space.stack.md",
     "space.stack.xs",

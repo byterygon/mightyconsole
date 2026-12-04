@@ -116,12 +116,12 @@
     {
       "name": "SheetBody",
       "slot": "sheet-body",
-      "description": "The content; takes the free height and scrolls."
+      "description": "The content, under a divider across the sheet; takes the free height and alone scrolls."
     },
     {
       "name": "SheetFooter",
       "slot": "sheet-footer",
-      "description": "The actions, pinned at the bottom of the sheet."
+      "description": "The actions, pinned at the bottom of the sheet on color.bg.canvas behind a divider across it."
     },
     {
       "name": "SheetClose",
@@ -147,6 +147,7 @@
     "color.accent.bg-hover",
     "color.accent.fg",
     "color.accent.subtle-fg",
+    "color.bg.canvas",
     "color.bg.disabled",
     "color.bg.layer-alt",
     "color.bg.overlay",

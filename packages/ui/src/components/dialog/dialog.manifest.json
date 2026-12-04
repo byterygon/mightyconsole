@@ -131,12 +131,12 @@
     {
       "name": "DialogBody",
       "slot": "dialog-body",
-      "description": "The content between header and footer; scrolls when the dialog is taller than the viewport."
+      "description": "The content between header and footer, under a divider across the popup; it alone scrolls when the dialog is taller than the viewport."
     },
     {
       "name": "DialogFooter",
       "slot": "dialog-footer",
-      "description": "The actions at the end of the row, the primary action last."
+      "description": "The actions at the end of the row, the primary action last, on color.bg.canvas behind a divider across the popup; the last part."
     },
     {
       "name": "DialogClose",
@@ -162,6 +162,7 @@
     "color.accent.bg-hover",
     "color.accent.fg",
     "color.accent.subtle-fg",
+    "color.bg.canvas",
     "color.bg.disabled",
     "color.bg.layer-alt",
     "color.bg.overlay",
@@ -198,6 +199,7 @@
     "space.inline.sm",
     "space.inline.xs",
     "space.inset.lg",
+    "space.inset.md",
     "space.stack.md",
     "space.stack.sm",
     "space.stack.xs",

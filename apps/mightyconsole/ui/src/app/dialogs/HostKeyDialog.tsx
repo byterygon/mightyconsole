@@ -5,7 +5,7 @@
 // and the presented keys side by side, and "Replace the trusted key". There is no "connect once
 // anyway": Cancel leaves the profile as it was and the connection closed.
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Code } from "@/components/ui/code";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { Icon } from "@/components/ui/icon";
@@ -82,7 +82,7 @@ export function HostKeyDialog({ open, name, target, details, onCancel, onTrust }
               )}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <div className="flex flex-col gap-stack-md">
+        <AlertDialogBody className="flex flex-col gap-stack-md">
           {changed ? (
             <Alert intent="danger">
               <AlertDescription>The host may have been reinstalled, or someone may be in the middle of the connection. Nothing was sent to it.</AlertDescription>
@@ -119,7 +119,7 @@ export function HostKeyDialog({ open, name, target, details, onCancel, onTrust }
             <Code>ssh-keygen -lf {hostKeyFile(algorithm)}</Code>
             {changed ? " on the host." : " prints it."} {changed ? "" : "Trusting stores the key in the profile; a different key later stops the connection."}
           </p>
-        </div>
+        </AlertDialogBody>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           {changed ? (
