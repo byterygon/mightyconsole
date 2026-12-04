@@ -11,6 +11,7 @@ import { App } from "./app/App";
 import { Gate, gateApi, gateDecision } from "./app/account-gate";
 import { ServicesContext, createServices } from "./app/client";
 import { ConfirmationHost } from "./app/confirmations";
+import { ErrorBoundary } from "./app/error-boundary";
 import { DEFAULT_APPEARANCE, applyAppearance } from "./app/presets";
 import { createAppHistory, readRouterConfig } from "./app/router";
 import { signOut } from "./app/session";
@@ -117,7 +118,9 @@ async function boot(): Promise<void> {
       <I18nRoot>
         <ServicesContext.Provider value={services}>
           <StoreProvider persisted={persisted} storage={storage}>
-            <App history={history} routerConfig={routerConfig} />
+            <ErrorBoundary what="Mightyconsole">
+              <App history={history} routerConfig={routerConfig} />
+            </ErrorBoundary>
             {services.confirmations ? <ConfirmationHost gate={services.confirmations} client={services.client} onSignInAgain={() => void signOut(routerConfig.basePath)} /> : null}
           </StoreProvider>
         </ServicesContext.Provider>

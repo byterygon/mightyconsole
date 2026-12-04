@@ -86,11 +86,11 @@ export interface NetworkMapProps {
 type Selection = { t: "n" | "e" | "r"; id: string } | null;
 
 const NODE_CLASS: Record<MapNode["kind"], string> = {
-  server: "fill-layer-alt",
-  host: "fill-layer",
-  socks: "fill-layer",
-  http: "fill-layer",
-  target: "fill-layer",
+  server: "fill-raised",
+  host: "fill-surface",
+  socks: "fill-surface",
+  http: "fill-surface",
+  target: "fill-surface",
 };
 
 const cut = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, chars - 1)}…` : text);
@@ -575,7 +575,7 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
         <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} strokeWidth={14} className="stroke-transparent" />
         <line x1={p1.x} y1={p1.y} x2={q2.x} y2={q2.y} strokeWidth={isSel || pathEdges.has(e.id) ? 2.5 : 1.5} strokeDasharray={alt && !isSel ? "5 4" : undefined} className={`ln ${stroke}`} />
         <polygon points={arrow} className={fill} />
-        <rect x={mx - lw / 2} y={my - 10} width={lw} height={20} rx={10} className="fill-layer stroke-border" />
+        <rect x={mx - lw / 2} y={my - 10} width={lw} height={20} rx={10} className="fill-surface stroke-border" />
         <text x={mx + (e.unconfirmed ? 6 : 0)} y={my + 4} textAnchor="middle" className="fill-fg-muted text-caption-2">
           {label}
         </text>
@@ -612,7 +612,7 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
         <text x={10} y={37} className="fill-fg-muted font-mono text-caption-2">
           {cut(n.kind === "server" ? "Mightyconsole" : n.address, 23)}
         </text>
-        {n.kind !== "target" ? <circle data-hd={n.id} cx={hw * 2} cy={hh} r={6.5} className="cursor-crosshair fill-accent-compound stroke-layer" strokeWidth={2} /> : null}
+        {n.kind !== "target" ? <circle data-hd={n.id} cx={hw * 2} cy={hh} r={6.5} className="cursor-crosshair fill-accent-compound stroke-surface" strokeWidth={2} /> : null}
       </g>
     );
   });
@@ -665,7 +665,8 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
       </div>
       {/* The map takes the room left and the panel sits beside it, scrolling on its own, so what a click opens is in view; only a narrow window puts the panel under the map. */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-inline-md @3xl:flex-row">
-        <div ref={boxRef} className="relative flex min-h-panel-sm min-w-0 flex-1 overflow-auto rounded-md border border-border-subtle bg-layer-alt">
+        {/* The map sits a little below the panel beside it (inset), on a dot grid that moves with the nodes (TSK-205). */}
+        <div ref={boxRef} className="relative flex min-h-panel-sm min-w-0 flex-1 overflow-auto rounded-md border border-border-subtle bg-inset">
           <svg
             ref={svgRef}
             viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
@@ -680,6 +681,10 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
             onPointerCancel={onPointerUp}
             onKeyDown={onKeyDown}
           >
+            <pattern id="network-map-dots" width={20} height={20} patternUnits="userSpaceOnUse">
+              <circle cx={10} cy={10} r={1.25} className="fill-border" />
+            </pattern>
+            <rect data-testid="map-grid" x={view.x} y={view.y} width={view.w} height={view.h} fill="url(#network-map-dots)" />
             <g>{edgeLines}</g>
             {conn ? <line x1={at(conn.from).x} y1={at(conn.from).y} x2={conn.x} y2={conn.y} strokeWidth={2} strokeDasharray="4 3" className="stroke-accent-compound" /> : null}
             <g>{nodeBoxes}</g>

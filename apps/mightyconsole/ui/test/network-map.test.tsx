@@ -464,6 +464,49 @@ describe("Settings → Network map", () => {
   });
 });
 
+describe("a map that fails to render (TSK-205)", () => {
+  test("shows its error in Settings instead of blanking the whole app, and Try again renders it again", async () => {
+    const { fake } = await setup();
+    // A profile without fields makes the graph throw while the map renders.
+    const broken = [{ id: "p1", tool: "temporal", name: "broken", fields: null as unknown as Record<string, unknown> }];
+    const settings = (profiles: typeof broken) => (
+      <ServicesContext.Provider value={fake.services}>
+        <SettingsDialog
+          open
+          onOpenChange={() => undefined}
+          settings={DEFAULT_SETTINGS}
+          onChange={() => undefined}
+          serverAddress="https://localhost"
+          storageKind="indexeddb"
+          profileCount={0}
+          storageUsed={async () => 0}
+          onExportAll={() => undefined}
+          onImport={() => undefined}
+          onForgetEverything={async () => undefined}
+          client={fake.services.client}
+          profiles={profiles}
+        />
+      </ServicesContext.Provider>
+    );
+    const quiet = console.error;
+    console.error = () => undefined; // React reports the caught error; the alert is what is checked.
+    try {
+      render(settings(broken));
+      await settle();
+      await click(byRole("tab", "Network"));
+      await waitFor(() => document.body.textContent?.includes("The network map stopped with an error") ?? false, "the error in place of the map");
+      expect(document.querySelector("[data-testid='network-map']")).toBeNull();
+      expect(document.querySelector("[role='dialog']")).not.toBeNull();
+      await click(byRole("button", "Try again"));
+      expect(document.body.textContent).toContain("The network map stopped with an error");
+      await click(byRole("tab", "Appearance"));
+      expect(document.querySelector("[data-testid='settings-appearance']")).not.toBeNull();
+    } finally {
+      console.error = quiet;
+    }
+  });
+});
+
 describe("Routes and SSH hosts beside the map (TSK-165)", () => {
   /** corp → bastion → docker1 as a saved route, used by one profile. */
   async function withRoute(fake: Awaited<ReturnType<typeof setup>>["fake"]) {

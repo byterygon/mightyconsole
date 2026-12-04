@@ -26,7 +26,8 @@
 //     the server still has the links and refuses to remove one a route uses; then at 1280 × 720
 //     (TSK-165) every node in view without the dialog scrolling, the panel beside the map, a link
 //     lighting the route through itself, a saved route chosen in the list beside the map lighting its
-//     links, Discard changes? on leaving a link with changes, and a refusal inside the panel;
+//     links, Discard changes? on leaving a link with changes, and a refusal inside the panel; a node
+//     clicked with the real mouse opens its panel and the map has its dot grid (TSK-205);
 //   - Monaco (TSK-93: every query, JSON and jq input) is in chunks of its own that the page loads
 //     on demand, and the report gives their size and the time to the first keystroke in the
 //     Messages tab's jq editor (median of three cold loads), as packages/ui's check does for
@@ -689,6 +690,12 @@ async function main(): Promise<number> {
     await until(page, `document.querySelector("[data-testid=map-node-panel]")`, "the target's panel at 1280 × 720");
     check(await inside("aside[aria-label=Details]", dialogSel), "at 1280 × 720 the panel is not inside the dialog");
     check(await inside("[data-testid=map-node-panel] h3", "aside[aria-label=Details]"), "at 1280 × 720 the panel's heading is out of view");
+    // A node clicked with the mouse, as a person does (TSK-205, feedback 14: a click on a node turned
+    // the page white); the other steps dispatch pointer events, which skip the browser's own input.
+    const nodeBCentre = await centre(`[data-n="${nodeB}"] rect`);
+    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await mouse(type, nodeBCentre.x, nodeBCentre.y);
+    await until(page, `document.querySelector("[data-testid=map-node-panel] h3")?.textContent === "corp-b"`, "corp-b's panel after a mouse click on its node");
+    check(await page.evaluate<boolean>(`!!document.querySelector("[data-testid=network-map] [data-testid=map-grid]")`), "the network map has no dot grid");
     const lit = () => page.evaluate<string>(`[...document.querySelectorAll("[data-e][data-path]")].map((g) => g.getAttribute("aria-label").split(",")[0]).sort().join(" | ")`);
     const clickLink = (label: string) => run(page, `(() => { const g = document.querySelector('[data-e][aria-label^="Link ${label},"]'); g.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 })); return true; })()`);
     await clickLink("corp-a to corp-b");
