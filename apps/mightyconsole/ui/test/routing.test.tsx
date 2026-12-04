@@ -363,6 +363,50 @@ describe("the shell on the router (DOC-21 §3.7)", () => {
     expect(document.querySelectorAll("[role=tab]")).toHaveLength(1);
   });
 
+  test("a tab picked while the profiles load stays picked when the URL arrives (TSK-131)", async () => {
+    // The saved tabs draw at once; the URL that loaded the page arrives with the profiles. A press
+    // in between (the lab's press right after history.forward() loaded a page) was undone by it.
+    const fake = createFakeServices();
+    const p = profile();
+    await fake.storage.putProfile(p);
+    const tab = (n: string) => ({ id: `t${n}`, tool: "walk", profileId: p.id, kind: "walk.page", params: { n }, title: `Page ${n}`, pinned: false });
+    await fake.storage.putWorkspace("tabs", { tabs: [tab("1"), tab("2")], activeTab: "t2" });
+    const list = fake.storage.listProfiles.bind(fake.storage);
+    let release = () => {};
+    const loaded = new Promise<void>((resolve) => (release = resolve));
+    fake.storage.listProfiles = async () => (await loaded, list());
+    const { history } = await mount(fake, "/walk/lab/pages/2/view");
+    await waitFor(() => tabNamed("Page 1") !== null, "the saved tabs");
+    await click(tabNamed("Page 1"));
+    expect(tabNamed("Page 1")?.getAttribute("aria-selected")).toBe("true");
+    await act(async () => release());
+    await waitFor(() => history.location.href === "/walk/lab/pages/1/view", "the URL of the picked tab");
+    await settle(4);
+    expect(tabNamed("Page 1")?.getAttribute("aria-selected")).toBe("true");
+    expect(history.location.href).toBe("/walk/lab/pages/1/view");
+    // A later URL still arrives as before.
+    await act(async () => history.push("/walk/lab/pages/3/view"));
+    await act(async () => history.push("/walk/lab/pages/4/view"));
+    await act(async () => history.back());
+    await waitFor(() => tabNamed("Page 3")?.getAttribute("aria-selected") === "true", "a pasted URL's tab");
+  });
+
+  test("a tool picked on the rail while the profiles load stays picked (TSK-131)", async () => {
+    const fake = createFakeServices();
+    await fake.storage.putProfile(profile());
+    const list = fake.storage.listProfiles.bind(fake.storage);
+    let release = () => {};
+    const loaded = new Promise<void>((resolve) => (release = resolve));
+    fake.storage.listProfiles = async () => (await loaded, list());
+    await mount(fake, "/walk/lab/pages/2/view");
+    await click(byRole("button", "Echo"));
+    expect(byRole("button", "Echo")?.getAttribute("aria-current")).toBe("page");
+    await act(async () => release());
+    await waitFor(() => fake.server.calls.some((c) => c.procedure === "profiles.list"), "the profiles");
+    await settle(4);
+    expect(byRole("button", "Echo")?.getAttribute("aria-current")).toBe("page");
+  });
+
   test("the tabs' history survives a reload; version 1 tabs migrate", async () => {
     const fake = createFakeServices();
     const p = profile();
