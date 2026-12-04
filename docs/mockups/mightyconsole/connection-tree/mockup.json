@@ -7,7 +7,9 @@
   "specs": [
     "DOC-29"
   ],
-  "status": "in review",
+  "status": "approved",
+  "approved": "2026-12-04",
+  "approvedVersion": "git c6237f0 (PR #332), Uy Son 2026-12-04; tokens frozen in tokens.snapshot.css at approval",
   "artifact": "none (mockups are kept in git, not published as artifacts)",
   "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact",
   "fonts": "none",
@@ -15,7 +17,7 @@
   "sha256": "0531b108aedbd74d72659abaa063decbce766a4ffda9fb448b3dc6e611df2f4d",
   "parts": [
     "head.html",
-    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "tokens.snapshot.css",
     "tokens.dark.css",
     "page.css",
     "tree.css",
