@@ -117,6 +117,9 @@ fn assignment_entry(a: &WorkspaceAssignment) -> String {
 
 // ---- wire types ------------------------------------------------------------------------------
 
+/// Every known person's display name and whether they are disabled, by principal id.
+type Names = BTreeMap<String, (String, bool)>;
+
 /// A person, as a workspace's screens show them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -159,10 +162,7 @@ pub struct AssignmentView {
 }
 
 impl AssignmentView {
-    fn of(
-        a: &WorkspaceAssignment,
-        given: Option<(&Stamp, &BTreeMap<String, (String, bool)>)>,
-    ) -> AssignmentView {
+    fn of(a: &WorkspaceAssignment, given: Option<(&Stamp, &Names)>) -> AssignmentView {
         AssignmentView {
             who: a.who.clone(),
             role: a.role.clone(),
@@ -186,16 +186,6 @@ pub struct AdminView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub by: Option<Person>,
-}
-
-impl From<&WorkspaceAssignment> for AssignmentWire {
-    fn from(a: &WorkspaceAssignment) -> AssignmentWire {
-        AssignmentWire {
-            who: a.who.clone(),
-            role: a.role.clone(),
-            at: a.at.clone(),
-        }
-    }
 }
 
 /// How many connections a workspace owns.
