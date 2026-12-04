@@ -24,6 +24,7 @@ import {
   routeNameFor,
   targetNodeId,
   testPlan,
+  viewOf,
   whyNot,
 } from "@/app/map/model";
 
@@ -222,6 +223,22 @@ describe("where nodes are drawn", () => {
     const chain = [link("a", SERVER, H("B"), "tcp"), link("b", H("B"), H("D"), "ssh"), link("c", H("D"), H("L"), "ssh"), link("d", H("L"), P("S"), "ssh"), link("e", P("S"), H("X"), "connect")];
     const deep = buildGraph(source({ hosts, links: chain, routes: [], profiles: [] }));
     expect(mapWidth(deep, resolveVia(deep, {}))).toBeGreaterThan(960);
+  });
+
+  test("the view fits the nodes to the box: their own size when they fit, shrunk to 75% at most, centred", () => {
+    const g = buildGraph(source({ hosts: [], proxies: [], links: [], routes: [], profiles: [] }));
+    const at = { [SERVER_ID]: { x: 100, y: 300 } };
+    // Only the server: its box (116 × 46) and a margin of 40, not the whole 960 × 610 map.
+    expect(viewOf(g, at, null)).toEqual({ x: 2, y: 237, w: 196, h: 126, scale: 1 });
+    // A big box: drawn at scale 1, the spare room around the node, centred on it.
+    expect(viewOf(g, at, { w: 800, h: 500 })).toEqual({ x: -300, y: 50, w: 800, h: 500, scale: 1 });
+    const wide = buildGraph(source());
+    const pos = layout(wide, resolveVia(wide, {}), {});
+    const v = viewOf(wide, pos, { w: 400, h: 300 });
+    // Too wide for the box: shrunk, but never below 75%, so the map scrolls instead.
+    expect(v.scale).toBe(0.75);
+    expect(v.w * v.scale).toBeGreaterThan(400);
+    for (const p of Object.values(pos)) expect(p.x > v.x && p.x < v.x + v.w && p.y > v.y && p.y < v.y + v.h).toBe(true);
   });
 
   test("a profile's target shows its own address; NATS shows its first server", () => {

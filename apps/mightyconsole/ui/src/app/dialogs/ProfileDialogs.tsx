@@ -390,13 +390,13 @@ export function CloseTabDialog({ title, open, onCancel, onClose }: { title: stri
 }
 
 /** Leaving a tab whose sheet has changes that are not saved (DOC-21 §3.7, TSK-105). */
-export function DiscardChangesDialog({ open, onKeep, onDiscard }: { open: boolean; onKeep: () => void; onDiscard: () => void }) {
+export function DiscardChangesDialog({ open, onKeep, onDiscard, description }: { open: boolean; onKeep: () => void; onDiscard: () => void; description?: string | undefined }) {
   return (
     <AlertDialog open={open} onOpenChange={(o) => !o && onKeep()}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Discard changes?</AlertDialogTitle>
-          <AlertDialogDescription>A sheet in this tab has changes that are not saved. Leaving drops them.</AlertDialogDescription>
+          <AlertDialogDescription>{description ?? "A sheet in this tab has changes that are not saved. Leaving drops them."}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep editing</AlertDialogCancel>

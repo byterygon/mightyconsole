@@ -447,6 +447,40 @@ export function layout(g: MapGraph, via: Via, saved: Record<string, Point>): Rec
 
 export const clampPoint = (p: Point, width: number = MAP_W): Point => ({ x: Math.max(70, Math.min(width - 70, p.x)), y: Math.max(30, Math.min(MAP_H - 30, p.y)) });
 
+/** The part of the map that is drawn and the scale it is drawn at. */
+export interface MapView {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  scale: number;
+}
+
+/** The least scale the map is drawn at; below it the map scrolls, so its text stays readable. */
+export const MIN_SCALE = 0.75;
+
+/**
+ * What the map shows in a box of `box` pixels (TSK-165): the nodes with a margin, drawn at their
+ * own size when they fit, shrunk to fit down to MIN_SCALE, and the box's spare room around them,
+ * so the map fills its box and nothing in it is drawn larger than life. Without a box, the nodes.
+ */
+export function viewOf(g: MapGraph, pos: Record<string, Point>, box: { w: number; h: number } | null): MapView {
+  const M = 40;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const n of g.nodes) {
+    const [hw, hh] = halfOf(n);
+    const c = pos[n.id] ?? { x: 80, y: 80 };
+    [x0, y0, x1, y1] = [Math.min(x0, c.x - hw), Math.min(y0, c.y - hh), Math.max(x1, c.x + hw), Math.max(y1, c.y + hh)];
+  }
+  if (x0 === Infinity) [x0, y0, x1, y1] = [0, 0, MAP_W, MAP_H];
+  const bw = x1 - x0 + 2 * M;
+  const bh = y1 - y0 + 2 * M;
+  const scale = box && box.w > 0 && box.h > 0 ? Math.max(MIN_SCALE, Math.min(1, box.w / bw, box.h / bh)) : 1;
+  const w = box ? Math.max(bw, box.w / scale) : bw;
+  const h = box ? Math.max(bh, box.h / scale) : bh;
+  return { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h, scale };
+}
+
 /** The owner of a link between two nodes: a personal node and a shared one cannot be joined (DOC-23 (ae)). */
 export function ownerOfLink(a: MapNode, b: MapNode): { owner: "personal" | "shared" } | { reason: string } {
   const owners = new Set([a.owner, b.owner].filter((o) => o !== undefined));
