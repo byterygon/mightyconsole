@@ -3,7 +3,9 @@
 //! It exists while at least one `nats.monitor.watch` holds it: the handle's client keeps only a
 //! [`Weak`] to it, every watch an [`Arc`], and its tick task upgrades the weak for the length of
 //! one tick. When the last watch ends the poller drops, its token fires, the tick task and the
-//! advisory subscription stop, and the history is gone (§3.4).
+//! advisory subscription stop, and the history is gone (§3.4). Only its dead-letter advisories stay
+//! on the handle for 10 minutes, so following a link out of the Monitor does not lose them
+//! (DOC-28 OQ 29).
 //!
 //! Each tick asks ACCOUNT.INFO, every STREAM.LIST page and CONSUMER.LIST for the streams whose
 //! consumers are needed (expanded or pinned in a watch, not OK at the last pass, or all of them on
@@ -103,10 +105,54 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 // ---- The handle's side -----------------------------------------------------------------------
 
+/// How long the dead-letter advisories of an ended poller are kept (DOC-28 OQ 29).
+const KEEP_LEFT: Duration = Duration::from_secs(10 * 60);
+
+/// The dead-letter advisories ended pollers saw, and when the last of them ended.
+#[derive(Default)]
+struct Left(Option<(Instant, Vec<Arc<MonitorEvent>>)>);
+
+impl Left {
+    fn add(&mut self, events: impl Iterator<Item = Arc<MonitorEvent>>, now: Instant) {
+        let mut all = match self.0.take() {
+            Some((at, old)) if now.duration_since(at) < KEEP_LEFT => old,
+            _ => Vec::new(),
+        };
+        all.extend(events.filter(|e| is_dead_letter(&e.kind)));
+        all.drain(..all.len().saturating_sub(MAX_EVENTS));
+        self.0 = Some((now, all));
+    }
+
+    fn of(
+        &self,
+        stream: &str,
+        consumer: &str,
+        now: Instant,
+        now_ms: i64,
+    ) -> Vec<Arc<MonitorEvent>> {
+        match &self.0 {
+            Some((at, events)) if now.duration_since(*at) < KEEP_LEFT => events
+                .iter()
+                .filter(|e| e.t_ms >= now_ms - HOUR_MS && is_for(e, stream, consumer))
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// Whether `e` announces a dead letter of this consumer.
+fn is_for(e: &MonitorEvent, stream: &str, consumer: &str) -> bool {
+    is_dead_letter(&e.kind)
+        && e.stream.as_deref() == Some(stream)
+        && e.consumer.as_deref() == Some(consumer)
+}
+
 /// What a NATS handle keeps for the Monitor: its poller while one runs, and the profile's
 /// thresholds (replaced when the profile changes).
 pub struct Shared {
     poller: Mutex<Weak<Poller>>,
+    left: Mutex<Left>,
     thresholds: RwLock<Arc<Thresholds>>,
 }
 
@@ -114,8 +160,14 @@ impl Shared {
     pub fn new(thresholds: Thresholds) -> Shared {
         Shared {
             poller: Mutex::new(Weak::new()),
+            left: Mutex::default(),
             thresholds: RwLock::new(Arc::new(thresholds)),
         }
+    }
+
+    /// The dead-letter advisories of one consumer that pollers now ended had seen.
+    pub fn left_behind(&self, stream: &str, consumer: &str) -> Vec<Arc<MonitorEvent>> {
+        lock(&self.left).of(stream, consumer, Instant::now(), now_ms())
     }
 
     pub fn set_thresholds(&self, thresholds: Thresholds) {
@@ -458,6 +510,11 @@ pub struct Poller {
 impl Drop for Poller {
     fn drop(&mut self) {
         self.stop.cancel();
+        let state = self
+            .state
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        lock(&self.client.monitor.left).add(state.events.drain(..), Instant::now());
     }
 }
 
@@ -561,11 +618,7 @@ impl Poller {
         lock(&self.state)
             .events
             .iter()
-            .filter(|e| {
-                is_dead_letter(&e.kind)
-                    && e.stream.as_deref() == Some(stream)
-                    && e.consumer.as_deref() == Some(consumer)
-            })
+            .filter(|e| is_for(e, stream, consumer))
             .cloned()
             .collect()
     }
@@ -1069,6 +1122,58 @@ async fn advisories(weak: Weak<Poller>, stop: CancellationToken) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rows_beyond_the_limits_are_left_out() {
+        let at = "2026-01-01T00:00:00Z";
+        let stream = |name: &str| -> stream::Info {
+            serde_json::from_value(serde_json::json!({
+                "config": { "name": name, "subjects": [], "retention": "limits", "max_consumers": -1,
+                    "max_msgs": -1, "max_bytes": -1, "max_age": 0, "storage": "file", "num_replicas": 1, "discard": "old" },
+                "created": at,
+                "state": { "messages": 0, "bytes": 0, "first_seq": 0, "first_ts": at, "last_seq": 0, "last_ts": at, "consumer_count": 0 },
+            }))
+            .unwrap()
+        };
+        let mut state = State::default();
+        let limits = Limits {
+            max_streams: 2,
+            max_consumers: 10,
+        };
+        apply(
+            &mut state,
+            vec![stream("A"), stream("B"), stream("C")],
+            2,
+            Vec::new(),
+            1,
+            limits,
+        );
+        let mut names: Vec<_> = state.streams.keys().cloned().collect();
+        names.sort();
+        assert_eq!(names, ["A", "B"]);
+    }
+
+    #[test]
+    fn an_ended_pollers_dead_letters_are_kept_for_a_while() {
+        let seen = |subject: &str, t_ms| {
+            Arc::new(event_of(subject, br#"{"stream":"S","consumer":"c"}"#, t_ms).unwrap())
+        };
+        let dead = "$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.S.c";
+        let (start, mut left) = (Instant::now(), Left::default());
+        let events = [
+            seen(dead, HOUR_MS),
+            seen("$JS.EVENT.ADVISORY.CONSUMER.CREATED.S.c", HOUR_MS),
+        ];
+        left.add(events.into_iter(), start);
+        assert_eq!(left.of("S", "c", start, HOUR_MS).len(), 1);
+        assert!(left.of("S", "other", start, HOUR_MS).is_empty());
+        // The next poller to end adds to them; nothing survives its hour or the wait.
+        let soon = start + KEEP_LEFT / 2;
+        left.add([seen(dead, 2 * HOUR_MS)].into_iter(), soon);
+        assert_eq!(left.of("S", "c", soon, 2 * HOUR_MS).len(), 2);
+        assert_eq!(left.of("S", "c", soon, 2 * HOUR_MS + 1).len(), 1);
+        assert!(left.of("S", "c", soon + KEEP_LEFT, 2 * HOUR_MS).is_empty());
+    }
 
     #[test]
     fn advisories_become_events() {

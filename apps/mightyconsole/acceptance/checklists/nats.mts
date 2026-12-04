@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { browser, type BrowserContext, cargo, type Checklist, manual, vitest, confirmDestroy } from "../checklist.mts";
+import { monitorItems } from "../nats-monitor.mts";
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
 
@@ -924,25 +925,6 @@ export default {
       lab: true,
       checks: [lab("a_connect_a_write_a_destroy_and_a_download_are_recorded_in_the_audit_log")],
     },
-    {
-      id: "monitor-server",
-      text: "(TSK-189, DOC-28) The Monitor's server: nats.monitor.watch sends a full update then deltas with health rules, inflow, thresholds from the profile, advisories and dead letters; nats.monitor.control pauses without losing the history. (TSK-193 adds the Monitor's own checklist and walk.)",
-      lab: true,
-      checks: [
-        cargo("the_next_one_is_a_delta_of_changed_fields"),
-        cargo("a_growing_backlog_and_its_drain_time"),
-        lab("the_monitor_shows_health_rates_thresholds_and_dead_letters"),
-      ],
-    },
-    {
-      id: "dead-letters-server",
-      text: "(TSK-190, DOC-28 §3.7, §3.8) Dead letters on the server: nats.deadLetters.list from a capture stream and from the Monitor's advisories, with whether each message is still in the stream; redeliver publishes copies without the Nats-* headers and never counts a duplicate; deleteOriginals deletes only what that redeliver delivered, after the confirmation; the audit log keeps the stream and the sequences, never a payload.",
-      lab: true,
-      checks: [
-        cargo("a_copy_drops_every_server_header_and_says_where_it_came_from"),
-        cargo("too_many_sequences_leave_only_their_count"),
-        lab("dead_letters_are_listed_delivered_again_and_their_originals_deleted"),
-      ],
-    },
+    ...monitorItems,
   ],
 } satisfies Checklist;

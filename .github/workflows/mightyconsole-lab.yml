@@ -128,7 +128,7 @@ jobs:
               ;;
           esac
           case " $lists " in *" temporal "*) more="all"; detail="relations,schedule-detail" ;; esac
-          case " $LAB_TOOLS " in " all "|*" nats "*) nats_only="stored-profile,connect,core,streams,consumers,kv-objects,services,schemas,audit,monitor-server,dead-letters-server" ;; esac
+          case " $LAB_TOOLS " in " all "|*" nats "*) nats_only="stored-profile,connect,core,streams,consumers,kv-objects,services,schemas,audit,monitor-list,monitor-rates,monitor-ack-saturated,monitor-thresholds,monitor-polling,monitor-limits,monitor-i18n,dead-letters-advisories,dead-letters-capture,dead-letters-redeliver,dead-letters-no-destroy,dead-letters-gone" ;; esac
           echo "checklists: ${lists:-none}${more:+, temporal-more ($more)}${detail:+, temporal-detail ($detail)}${nats_only:+, nats ($nats_only)}"
           echo "lists=$lists" >> "$GITHUB_OUTPUT"
           echo "more=$more" >> "$GITHUB_OUTPUT"

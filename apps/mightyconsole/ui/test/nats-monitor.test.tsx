@@ -304,6 +304,14 @@ describe("the Monitor tab", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  test("the footer says what was left out beyond the limits", async () => {
+    const { client, watches } = fakeClient();
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => row("ORDERS") !== null, "rows");
+    watches[0]!.push(FULL.map((l) => (l.t === "begin" ? { ...l, header: header({ leftOut: { streams: 3, consumers: 12 } }) } : l)));
+    await waitFor(() => byText(/left out beyond the limits: 3 streams, 12 consumers/) !== null, "the footer");
+  });
+
   test("expanding a stream, the interval and a hidden tab reach the server with control, after the first update", async () => {
     const { client, controls } = fakeClient();
     const view = render(<MonitorTab {...props(client)} />);

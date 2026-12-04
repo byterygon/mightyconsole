@@ -111,6 +111,23 @@ fn ids(list: &Value) -> Vec<String> {
         .collect()
 }
 
+/// DOC-28 §6 (TSK-193): the Monitor's thresholds are the profile's, so another person who uses a
+/// shared profile reads the same ones.
+#[tokio::test]
+async fn thresholds_on_a_shared_profile_are_the_same_for_everyone_who_uses_it() {
+    let t = start().await;
+    let (mut a, _) = payments(&t).await;
+    let monitor =
+        json!({ "streams": { "ORDERS": { "nearLimit": { "warning": 97, "critical": 99 } } } });
+    let mut shared = nats("Bus", json!({ "kind": "shared" }));
+    shared["extras"] = json!({ "monitor": monitor });
+    a.call(1, "profiles.create", shared).await;
+    let id = a.result(1).await["id"].clone();
+    let mut d = tab_of(&t, DAN, &[]).await;
+    d.call(2, "profiles.get", json!({ "id": id })).await;
+    assert_eq!(d.result(2).await["extras"]["monitor"], monitor);
+}
+
 #[tokio::test]
 async fn workspace_records_follow_their_rules() {
     let t = start().await;
