@@ -944,6 +944,8 @@ mod tests {
         assert_eq!(stream_findings(&r, &s, 0)[0].level, Level::Warning);
         s.discard_new = true;
         assert_eq!(stream_findings(&r, &s, 0)[0].level, Level::Critical);
+        s.messages = 850;
+        assert_eq!(stream_findings(&r, &s, 0)[0].level, Level::Warning);
         // The worst limit counts; -1 is unlimited.
         let s = StreamFacts {
             messages: 10,

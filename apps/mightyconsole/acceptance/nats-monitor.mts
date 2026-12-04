@@ -178,6 +178,8 @@ export const monitorItems: Item[] = [
       cargo("inflow_is_the_rise_of_last_seq"),
       cargo("a_recreated_stream_restarts_its_history"),
       cargo("a_consumer_restarts_when_a_counter_falls"),
+      cargo("the_next_one_is_a_delta_of_changed_fields"),
+      cargo("a_growing_backlog_and_its_drain_time"),
       browser("inflow rises with publishing; none negative after a purge and a recreation", async (ctx) => {
         await withScratch(ctx, async (nats, name, create) => {
           const { run, until, shot } = ctx;
@@ -335,7 +337,14 @@ export const monitorItems: Item[] = [
           await page.navigate(`${origin}/`);
           await until(`document.documentElement.lang === "vi" && __mc.button("NATS")`, "the page in Vietnamese");
           await run(`__mc.click(__mc.button("NATS"))`);
-          await until(`__mc.item("lab")`, "the lab connection");
+          await until(`__mc.has("Chưa có kết nối NATS nào") || __mc.item("lab")`, "the NATS connection list");
+          if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
+            await run(`__mc.click(__mc.button("Thêm kết nối"))`);
+            await until(`__mc.field("Name")`, "the profile sheet");
+            await run(`__mc.type(__mc.field("Name"), "lab")`);
+            await run(`__mc.click(__mc.button("Save"))`);
+            await until(`__mc.item("lab")`, "the saved profile");
+          }
           for (let attempt = 0; attempt < 3; attempt++) {
             try {
               await until(`__mc.item("Giám sát")`, "the resource tree", 4_000);
@@ -355,7 +364,7 @@ export const monitorItems: Item[] = [
   },
   {
     id: "dead-letters-advisories",
-    text: "(DOC-28 §6) A consumer that fails messages produces max-deliveries advisories, shown in Events and in its Dead letters view, with the message readable and decoded. (The failing consumer is the walk's own; the seeded charger gave up before any Monitor was open.)",
+    text: "(DOC-28 §6) A consumer that fails messages produces max-deliveries advisories, shown in Events and in its Dead letters view, with the message readable and decoded. (The failing consumer is the walk's own; the seeded charger gave up before any Monitor was open. The consumer is opened in an app tab of its own: a plain click ends the Monitor's watch and its advisories, DOC-28 OQ 29.)",
     lab: true,
     checks: [
       cargo("advisories_become_events"),
@@ -420,6 +429,7 @@ export const monitorItems: Item[] = [
     checks: [
       lab("dead_letters_are_listed_delivered_again_and_their_originals_deleted"),
       cargo("a_copy_drops_every_server_header_and_says_where_it_came_from"),
+      cargo("too_many_sequences_leave_only_their_count"),
       vitest("test/nats-dead-letters.test.tsx", "Deliver again: the warning"),
       browser("deliver again and delete the original after the confirmation", async (ctx) => {
         await withScratch(ctx, async (nats, name, create) => {
