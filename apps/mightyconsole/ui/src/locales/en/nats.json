@@ -736,9 +736,11 @@
     "deleteObject": "Deleting an object",
     "deleteOriginals": "Deleting the original messages",
     "deleteStream": "Deleting a stream",
+    "publish": "Publishing a message",
     "purgeKey": "Purging a key",
     "purgeStream": "Purging a stream",
-    "redeliver": "Delivering messages again"
+    "redeliver": "Delivering messages again",
+    "request": "Sending a request"
   },
   "routes": {
     "allBuckets": "All buckets…",

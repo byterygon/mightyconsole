@@ -12,7 +12,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
@@ -31,7 +31,9 @@ import { useAccess } from "../access-ui";
 import type { MightyClient } from "../client";
 import { SettingRow } from "../dialogs/SettingsDialog";
 import { describeError } from "../messages";
+import { RouteEditor } from "../routes/RouteEditor";
 import { RoutesSection } from "../routes/RoutesSection";
+import { HostEditor } from "../ssh-hosts/HostEditor";
 import { HostsSection } from "../ssh-hosts/HostsSection";
 import { ErrorState, LoadingRows } from "../states";
 import { AssignmentDialog, PersonPicker, groupKind, nameOf, rememberNames, resolveNames, useNames } from "./AssignmentDialog";
@@ -117,6 +119,8 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
   const admin = view?.admin === true;
   const runs = admin || tenant;
   const owner = `workspace:${workspaceId}`;
+  // Add SSH host / Add route from the Connections tab (TSK-198); the new one shows in its own tab.
+  const [adding, setAdding] = useState<"host" | "route" | null>(null);
   const connections = useMemo(() => profiles.filter((p) => ownerKey(p.owner) === owner).sort((a, b) => a.name.localeCompare(b.name)), [profiles, owner]);
 
   const load = async () => {
@@ -174,7 +178,8 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
       setBusy(false);
     }
   };
-  const setAssignments = (next: AssignmentWire[]) => view && change(() => client.workspaces.assignments.set({ id: workspaceId, etag: view.etag, assignments: next }));
+  // Only who, role and where go back: who gave each and when is the server's to stamp, and it refuses other fields.
+  const setAssignments = (next: AssignmentWire[]) => view && change(() => client.workspaces.assignments.set({ id: workspaceId, etag: view.etag, assignments: next.map(({ who, role, where }) => ({ who, role, where })) }));
   const setAdmins = (next: string[]) => change(() => client.workspaces.setAdmins({ id: workspaceId, admins: next }));
 
   const whoLabel = (who: string): ReactNode => {
@@ -322,6 +327,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
             <TableHead>{t(($) => $.access.who)}</TableHead>
             <TableHead>{t(($) => $.access.role)}</TableHead>
             <TableHead>{t(($) => $.access.where)}</TableHead>
+            <TableHead>{t(($) => $.access.givenBy)}</TableHead>
             <TableHead align="end">
               <span className="sr-only">{t(($) => $.actions)}</span>
             </TableHead>
@@ -330,7 +336,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
         <TableBody>
           {shownAssignments.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={4} className="text-fg-muted">
+              <TableCell colSpan={5} className="text-fg-muted">
                 {view.assignments.length === 0 ? t(($) => $.access.none) : t(($) => $.access.noMatch)}
               </TableCell>
             </TableRow>
@@ -346,6 +352,9 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
                     {a.where === "workspace" ? <Icon icon={Cube} tone="muted" /> : null}
                     {whereText(t, a.where, profiles)}
                   </span>
+                </TableCell>
+                <TableCell className="text-fg-muted" {...(a.givenMs != null ? { title: format.dateTime(new Date(a.givenMs)) } : {})}>
+                  {a.givenBy ? a.givenBy.displayName || a.givenBy.id : t(($) => $.unknown)}
                 </TableCell>
                 <TableCell align="end">
                   <span className="inline-flex gap-inline-xs">
@@ -378,6 +387,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
         <TableHeader>
           <TableRow>
             <TableHead>{t(($) => $.admins.person)}</TableHead>
+            <TableHead>{t(($) => $.admins.since)}</TableHead>
             <TableHead align="end">
               <span className="sr-only">{t(($) => $.actions)}</span>
             </TableHead>
@@ -386,7 +396,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
         <TableBody>
           {view.admins.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={2} className="text-fg-muted">
+              <TableCell colSpan={3} className="text-fg-muted">
                 {t(($) => $.admins.none)}
               </TableCell>
             </TableRow>
@@ -394,6 +404,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
             view.admins.map((p) => (
               <TableRow key={p.id}>
                 <TableCell>{whoLabel(`user:${p.id}`)}</TableCell>
+                <TableCell className="text-fg-muted">{p.sinceMs != null ? (p.by ? t(($) => $.admins.sinceBy, { date: format.date(new Date(p.sinceMs)), name: p.by.displayName || p.by.id }) : format.date(new Date(p.sinceMs))) : t(($) => $.unknown)}</TableCell>
                 <TableCell align="end">
                   <IconButton aria-label={t(($) => $.admins.remove, { name: p.displayName })} title={t(($) => $.admins.remove, { name: p.displayName })} size="small" appearance="subtle" disabled={busy} onClick={() => void setAdmins(view.admins.filter((x) => x.id !== p.id).map((x) => x.id))}>
                     <Icon icon={Delete} />
@@ -418,23 +429,28 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
           <h3 className="text-subtitle-2">{t(($) => $.conns.title)}</h3>
           <p className="text-body-1 text-fg-muted">{runs ? t(($) => $.conns.line, { count: connections.length }) : t(($) => $.conns.lineMember, { count: connections.length })}</p>
         </div>
-        {admin && onAddProfile ? (
+        {admin ? (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button appearance="primary" />}>
               <Icon icon={Add} /> {t(($) => $.conns.add)} <Icon icon={ChevronDown} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" aria-label={t(($) => $.conns.add)}>
-              {tools.map((tool) => (
-                <DropdownMenuItem
-                  key={tool.id}
-                  onClick={() => {
-                    onOpenChange(false);
-                    onAddProfile(tool.id, owner);
-                  }}
-                >
-                  <Icon icon={toolIcon(tool)} /> {t(($) => $.conns.addTool, { tool: tool.label })}
-                </DropdownMenuItem>
-              ))}
+              {onAddProfile
+                ? tools.map((tool) => (
+                    <DropdownMenuItem
+                      key={tool.id}
+                      onClick={() => {
+                        onOpenChange(false);
+                        onAddProfile(tool.id, owner);
+                      }}
+                    >
+                      <Icon icon={toolIcon(tool)} /> {t(($) => $.conns.addTool, { tool: tool.label })}
+                    </DropdownMenuItem>
+                  ))
+                : null}
+              {onAddProfile ? <DropdownMenuSeparator /> : null}
+              <DropdownMenuItem onClick={() => setAdding("host")}>{t(($) => $.conns.addHost)}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setAdding("route")}>{t(($) => $.conns.addRoute)}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
@@ -578,6 +594,31 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
               const next = assigning.index === null ? [...view.assignments, a] : view.assignments.map((x, i) => (i === assigning.index ? a : x));
               const ok = await setAssignments(next);
               if (ok) setAssigning(null);
+            }}
+          />
+        ) : null}
+        {adding === "host" ? (
+          <HostEditor
+            open
+            onOpenChange={(o) => !o && setAdding(null)}
+            client={client}
+            ownerByDefault={owner}
+            onSaved={() => {
+              setAdding(null);
+              setTab("sshHosts");
+            }}
+          />
+        ) : null}
+        {adding === "route" ? (
+          <RouteEditor
+            open
+            onOpenChange={(o) => !o && setAdding(null)}
+            client={client}
+            kind="path"
+            ownerByDefault={owner}
+            onSaved={() => {
+              setAdding(null);
+              setTab("routes");
             }}
           />
         ) : null}

@@ -139,7 +139,7 @@ describe("the account menu and the status bar", () => {
 
   test("Your workspaces: each one the person takes part in, marked Workspace admin or Assigned (DOC-27 §3.7)", async () => {
     const fake = createFakeServices();
-    fake.server.me = { ...fake.server.me, workspaces: [{ id: "w1", name: "payments", admin: true }, { id: "w2", name: "support", admin: false }] };
+    fake.server.me = { ...fake.server.me, workspaces: [{ id: "w1", name: "payments", admin: true, roles: [], permissions: [] }, { id: "w2", name: "support", admin: false, roles: [], permissions: [] }] };
     await mount(fake);
     await click(accountButton());
     await waitFor(() => document.querySelector('[data-testid="account-workspaces"]') !== null, "the workspaces");

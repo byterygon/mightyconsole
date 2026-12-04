@@ -3,6 +3,7 @@
     "admins": "{{list}} (administrators)",
     "anAdmin": "An administrator",
     "aToolProfile": "a {{tool}} profile",
+    "aWorkspaceAdmin": "A workspace admin of {{workspace}}",
     "because": {
       "elsewhereNotHere": "{{perm}} is granted to you elsewhere, not here.",
       "elsewhereNotOn": "{{perm}} is granted to you elsewhere, not on {{where}}.",
@@ -13,7 +14,10 @@
       "rolesHere_other": "Your roles here, {{roles}}, do not include {{perm}}.",
       "rolesThere_one": "Your role there, {{roles}}, does not include {{perm}}.",
       "rolesThere_other": "Your roles there, {{roles}}, do not include {{perm}}.",
-      "unknown": "{{perm}} is not a permission this server knows, so nothing grants it."
+      "unknown": "{{perm}} is not a permission this server knows, so nothing grants it.",
+      "workspaceNone": "Nothing assigned to you in {{workspace}} covers this.",
+      "workspaceRoles_one": "Your role in {{workspace}}, {{roles}}, does not include {{perm}}.",
+      "workspaceRoles_other": "Your roles in {{workspace}}, {{roles}}, do not include {{perm}}."
     },
     "becauseAndGranters": "{{because}} {{granters}}",
     "below": {
@@ -31,7 +35,8 @@
     "granters": {
       "anyAdmin": "An administrator can grant it.",
       "named": "Who can grant it: {{list}} (administrators).",
-      "namedMore": "Who can grant it: {{list}} and {{more}} more (administrators)."
+      "namedMore": "Who can grant it: {{list}} and {{more}} more (administrators).",
+      "workspace": "A workspace admin of {{workspace}} can grant it."
     },
     "missing": "Missing",
     "myAccess": "My access",

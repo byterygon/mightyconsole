@@ -1436,6 +1436,81 @@ mod tests {
         );
     }
 
+    /// DOC-27 OQ 18 (a): what `app.me.workspaces[]` tells the UI, read the way `access.ts` reads it
+    /// (a permission of the connection's tool; an admin holds them all, else `everywhere` or a
+    /// scope entry covering the target), says yes exactly where the authorizer allows.
+    #[test]
+    fn app_me_workspace_grants_agree_with_the_authorizer() {
+        let mut parts = payments(&[
+            ("user:human:account:C", "operator", "profile:PAYK/ns:web"),
+            ("group:local:dev", "viewer", "profile:PAY"),
+            ("group:idp:eng", "viewer", "workspace"),
+            ("user:human:account:G", "gone-admin", "workspace"),
+            ("user:human:account:X", "operator", "workspace"),
+        ]);
+        parts.custom_roles.push(CustomRole {
+            id: "gone-admin".into(),
+            name: "Gone admin".into(),
+            description: String::new(),
+            permissions: ["nats.read", "admin.users.read"].map(str::to_owned).into(),
+        });
+        parts.disabled.insert("human:account:X".into());
+        let f = fixture(parts);
+        let people = [
+            ("human:account:A", &[][..]),
+            ("human:account:C", &[]),
+            ("human:account:D", &[]),
+            ("human:account:G", &[]),
+            ("human:account:V", &[]),
+            ("human:account:X", &[]),
+            ("human:oidc:erin", &["eng"][..]),
+        ];
+        let targets = [
+            ("nats", "PAY"),
+            ("k8s", "PAYK"),
+            ("k8s", "PAYK/ns:web"),
+            ("k8s", "PAYK/ns:db"),
+            ("k8s", "PAYK/ctx:new/ns:web"),
+        ];
+        let perms = [
+            "nats.read",
+            "nats.write",
+            "nats.destroy",
+            "k8s.read",
+            "k8s.write",
+            "k8s.destroy",
+            "term.write",
+            "docker.read",
+        ];
+        let policy = f.policy.current();
+        for (user, groups) in people {
+            let p = f.user(user, groups);
+            let idp: Vec<String> = groups.iter().map(|g| (*g).to_owned()).collect();
+            let admin = policy.is_workspace_admin(user, "W1");
+            let (_, grants) = crate::admin_api::workspace_grants(&policy, user, &idp, "W1");
+            for (tool, id) in targets {
+                let target = shared(id);
+                for perm in perms {
+                    // The UI asks only a connection's own tool's permissions there.
+                    let ui = catalogue::belongs_to(perm, tool)
+                        && (admin
+                            || grants.iter().any(|g| {
+                                g.perm == perm
+                                    && (g.everywhere
+                                        || g.scope.iter().any(|e| {
+                                            e.parse::<ScopeEntry>().unwrap().covers(&target, false)
+                                        }))
+                            }));
+                    let server = matches!(
+                        f.check(&p, "x", perm, Some(&target)),
+                        Decision::Allow | Decision::NeedsApproval { .. }
+                    );
+                    assert_eq!(ui, server, "{user} {perm} on {id}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn an_assigned_role_with_administration_or_no_tool_grants_nothing() {
         let mut parts = payments(&[

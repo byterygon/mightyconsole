@@ -1510,6 +1510,10 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     admins: null,
     openMyAccess: () => setMyAccessOpen(true),
     profileName: (id) => stateRef.current.profiles?.find((p) => p.id === id)?.name,
+    profileWorkspace: (id) => {
+      const owner = stateRef.current.profiles?.find((p) => p.id === id)?.owner;
+      return owner?.kind === "workspace" ? owner.id : undefined;
+    },
   };
 
   return (

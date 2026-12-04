@@ -13,6 +13,7 @@ import { CodeBlock } from "@/components/ui/code-block";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useGateFor } from "@/app/access-ui";
 import { CopyButton, Page, PageHeader } from "@/app/page";
 import { DisconnectedState, EmptyLine } from "@/app/states";
 import type * as api from "@/gen/api";
@@ -90,6 +91,8 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
   );
   const inspect = useCallback((schema: api.SchemaRef, messageType: string | null) => client.messaging.schemas.inspect({ connId, schema, messageType }), [client, connId]);
   const suggestions = bookmarksOf(profile.extras).filter((s) => validateSubject(s) === null && s !== subject.trim());
+  const what = mode === "publish" ? t(($) => $.refusal.publish) : t(($) => $.refusal.request);
+  const sendRefusal = useGateFor(mode === "publish" ? "nats.core.publish" : "nats.core.request", what, profile);
   useTabActions({ primary: () => document.querySelector<HTMLFormElement>(`[data-tab="${tab.id}"] [data-slot=composer]`)?.requestSubmit() });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
@@ -193,6 +196,8 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
             onSend={send}
             templates={templates}
             describe={describeSend}
+            sendRefusal={sendRefusal}
+            sendWhat={what}
             {...(updateProfile
               ? {
                   onSaveTemplate: (name: string, d: ComposerDraft) =>

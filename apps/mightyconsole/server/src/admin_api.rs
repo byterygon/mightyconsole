@@ -177,6 +177,62 @@ pub fn permission_grants(policy: &Policy, in_force: &[InForce]) -> Vec<Permissio
         .collect()
 }
 
+/// What `user`'s assignments in workspace `id` grant there (`app.me.workspaces[]`, DOC-27 OQ 18
+/// (a)): the roles, scope `null` for the whole workspace, `via` `direct` or the group; and their
+/// tool permissions, `everywhere` for the whole workspace. The same assignments, and the same
+/// filter, as [`Policy::workspace_access`]; a workspace admin's are empty (they hold everything).
+pub fn workspace_grants(
+    policy: &Policy,
+    user: &str,
+    idp_groups: &[String],
+    id: &str,
+) -> (Vec<RoleGrant>, Vec<PermissionGrant>) {
+    let mut roles = Vec::new();
+    let mut by_perm: BTreeMap<String, (bool, BTreeSet<String>)> = BTreeMap::new();
+    if policy.is_workspace_admin(user, id) {
+        return (roles, Vec::new());
+    }
+    for a in policy.assignments_of(user, idp_groups, id) {
+        if crate::authz::policy::Where::parse(&a.at).is_none() {
+            continue;
+        }
+        let whole = a.at == "workspace";
+        roles.push(RoleGrant {
+            role: a.role.clone(),
+            scope: (!whole).then(|| vec![a.at.clone()]),
+            via: if a.who.starts_with("user:") {
+                "direct".into()
+            } else {
+                a.who.clone()
+            },
+        });
+        // Only a tool's own permissions act on a workspace connection (`catalogue::belongs_to`).
+        let perms = policy.role_permissions(&a.role).into_iter().flatten();
+        for perm in perms.filter(|p| catalogue::tool_of(p).is_some() || *p == catalogue::TERM_WRITE)
+        {
+            let entry = by_perm.entry(perm.clone()).or_default();
+            if whole {
+                entry.0 = true;
+            } else {
+                entry.1.insert(a.at.clone());
+            }
+        }
+    }
+    let permissions = by_perm
+        .into_iter()
+        .map(|(perm, (everywhere, scope))| PermissionGrant {
+            perm,
+            everywhere,
+            scope: if everywhere {
+                Vec::new()
+            } else {
+                scope.into_iter().collect()
+            },
+        })
+        .collect();
+    (roles, permissions)
+}
+
 /// A user as the administrator sees them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]

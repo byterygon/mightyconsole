@@ -50,8 +50,8 @@ const meOf = (over: Partial<Me> = {}): Me => ({
   locale: null,
   groups: [],
   workspaces: [
-    { id: "W1", name: "payments", admin: true },
-    { id: "W2", name: "support", admin: false },
+    { id: "W1", name: "payments", admin: true, roles: [], permissions: [] },
+    { id: "W2", name: "support", admin: false, roles: [], permissions: [] },
   ],
   ...over,
 });
@@ -82,6 +82,9 @@ function fakeClient(view: WorkspaceView | null = null) {
       workspaces: { update: rec("admin.workspaces.update", (i: { name: string }) => (current = { ...current!, name: i.name })), delete: rec("admin.workspaces.delete", () => ({})) },
     },
     profiles: { move: rec("profiles.move", () => ({})) },
+    sshHosts: { move: rec("sshHosts.move", () => ({})), list: rec("sshHosts.list", () => ({ hosts: [] })) },
+    routes: { move: rec("routes.move", () => ({})), list: rec("routes.list", () => ({ routes: [] })) },
+    proxies: { list: rec("proxies.list", () => ({ proxies: [] })) },
   } as unknown as MightyClient;
   return { client, calls };
 }
@@ -90,9 +93,9 @@ const VIEW: WorkspaceView = {
   id: "W1",
   name: "payments",
   description: "Payment streams.",
-  admins: [{ id: "human:account:01B", displayName: "Bob Nguyen" }],
+  admins: [{ id: "human:account:01B", displayName: "Bob Nguyen", sinceMs: Date.parse("2026-11-28T10:00:00Z"), by: { id: "human:account:01A", displayName: "Alice Martin" } }],
   assignments: [
-    { who: "group:local:payments-dev", role: "viewer", where: "workspace" },
+    { who: "group:local:payments-dev", role: "viewer", where: "workspace", givenBy: { id: "human:account:01B", displayName: "Bob Nguyen" }, givenMs: Date.parse("2026-11-29T09:00:00Z") },
     { who: "user:human:account:01C", role: "operator", where: "profile:P2" },
   ],
   etag: 7,
@@ -293,11 +296,18 @@ describe("Workspace settings", () => {
     expect(table.textContent).toContain("Local");
     expect(table.textContent).toContain("Whole workspace");
     expect(table.textContent).toContain("pay-echo");
+    // Given by: the person who made it (an assignment from an older store: a dash); Since: when and by whom.
+    const dev = table.querySelector<HTMLElement>('[data-assignment="group:local:payments-dev"]')!;
+    expect(dev.textContent).toContain("Bob Nguyen");
+    expect(table.querySelector<HTMLElement>('[data-assignment="user:human:account:01C"]')!.textContent).toContain("—");
+    const admins = document.querySelector<HTMLElement>('table[aria-label="Workspace admins"]')!;
+    expect(admins.textContent).toMatch(/28 Nov 2026 · by Alice Martin/);
     expect(await axeViolations()).toEqual([]);
     const carol = table.querySelector<HTMLElement>('[data-assignment="user:human:account:01C"]')!;
     await click(carol.querySelector<HTMLElement>('button[aria-label="Remove the assignment"]'));
     await waitFor(() => calls.some((c) => c.name === "workspaces.assignments.set"), "the change");
-    expect(calls.find((c) => c.name === "workspaces.assignments.set")!.input).toEqual({ id: "W1", etag: 7, assignments: [VIEW.assignments[0]] });
+    // Only who, role and where go back: the server stamps who gave it.
+    expect(calls.find((c) => c.name === "workspaces.assignments.set")!.input).toEqual({ id: "W1", etag: 7, assignments: [{ who: "group:local:payments-dev", role: "viewer", where: "workspace" }] });
   });
 
   test("Add assignment: a person from the directory, viewer on the whole workspace by default", async () => {
@@ -318,12 +328,12 @@ describe("Workspace settings", () => {
     await waitFor(() => !add.disabled, "a person picked");
     await click(add);
     await waitFor(() => calls.some((c) => c.name === "workspaces.assignments.set"), "the change");
-    expect((calls.find((c) => c.name === "workspaces.assignments.set")!.input as { assignments: unknown[] }).assignments).toEqual([...VIEW.assignments, { who: "user:human:account:01H", role: "viewer", where: "workspace" }]);
+    expect((calls.find((c) => c.name === "workspaces.assignments.set")!.input as { assignments: unknown[] }).assignments).toEqual([...VIEW.assignments.map(({ who, role, where }) => ({ who, role, where })), { who: "user:human:account:01H", role: "viewer", where: "workspace" }]);
   });
 
   test("someone with only an assignment: General with their access, Connections with their role, nothing else", async () => {
     const { client } = fakeClient({ ...VIEW, admin: false, admins: [], assignments: [VIEW.assignments[0]!] });
-    render(<Settings client={client} me={meOf({ workspaces: [{ id: "W1", name: "payments", admin: false }] })} />);
+    render(<Settings client={client} me={meOf({ workspaces: [{ id: "W1", name: "payments", admin: false, roles: [], permissions: [] }] })} />);
     await waitFor(() => tabs().length === 2, "the tabs");
     expect(tabs()).toEqual(["General", "Connections"]);
     expect(document.querySelector('[data-testid="your-access"]')?.textContent).toContain("viewer · Whole workspace · from payments-dev");
@@ -423,6 +433,67 @@ describe("Settings → SSH hosts", () => {
     expect(document.querySelectorAll("[data-owner-cell]").length).toBe(0);
     expect(document.querySelector('table[aria-label="SSH hosts"]')?.textContent).toContain("bastion-pay");
     expect(document.querySelector('table[aria-label="SSH hosts"]')?.textContent).not.toContain("lab-jump");
+  });
+});
+
+describe("moving SSH hosts and routes (TSK-198)", () => {
+  const wrap = (child: React.ReactNode, me = meOf()) => <AccessProvider value={{ me, admins: null, openMyAccess: () => undefined }}>{child}</AccessProvider>;
+
+  test("a personal route into a workspace the person runs: each hop the workspace does not own is replaced, its commands confirmed again", async () => {
+    resetSshHosts([host("H1", "lab-jump", { kind: "personal" }), host("H2", "bastion-pay", { kind: "workspace", id: "W1" })]);
+    const hop = (over: object) => ({ kind: "ssh", label: "lab-jump", linkId: Math.random().toString(), args: [], env: [], needsConfirmation: false, ...over });
+    const route = { id: "R1", name: "to-prod", kind: "path", hops: [hop({ sshHostId: "H1" }), hop({ kind: "command", label: "kubectl", command: "kubectl port-forward" })], owner: { kind: "personal" }, confirmed: true, access: "owner", etag: "1", createdAt: "", updatedAt: "", createdBy: "", updatedBy: "", usedBy: [], usedByHidden: 0 };
+    resetRoutes([route] as never);
+    const { client, calls } = fakeClient();
+    render(wrap(<OwnerMoveDialog open onOpenChange={() => undefined} client={client} route={route as never} />));
+    await waitFor(() => document.querySelector('[data-testid="owner-move"]') !== null, "the dialog");
+    expect(byText("Move to-prod")).not.toBeNull();
+    expect(byText("Its commands are confirmed again")).not.toBeNull();
+    const move = byRole("button", "Move to payments") as HTMLButtonElement;
+    expect(move.disabled).toBe(true);
+    await click(byRole("combobox", "SSH host instead of lab-jump"));
+    await waitFor(() => byRole("option", "bastion-pay") !== null, "the workspace's hosts");
+    expect(byRole("option", "lab-jump")).toBeNull();
+    await click(byRole("option", "bastion-pay"));
+    await waitFor(() => !move.disabled, "a host picked");
+    await click(move);
+    await waitFor(() => calls.some((c) => c.name === "routes.move"), "the move");
+    expect(calls.find((c) => c.name === "routes.move")!.input).toEqual({ id: "R1", owner: { kind: "workspace", id: "W1" }, replacements: { H1: "H2" } });
+  });
+
+  test("a host something uses stays where it is; Move… is offered only where it can go", async () => {
+    const used = { ...host("H1", "lab-jump", { kind: "personal" }), usedBy: [{ id: "P1", name: "lab-docker", tool: "docker" }] };
+    resetSshHosts([used, host("H2", "spare", { kind: "personal" }), host("H3", "bastion-prod", { kind: "shared" })] as never);
+    const { client, calls } = fakeClient();
+    render(wrap(<HostsSection client={client} />));
+    // A shared host goes nowhere for someone without profiles.manage in a workspace; personal ones go to payments.
+    expect(byRole("button", "Move bastion-prod…")).toBeNull();
+    await click(byRole("button", "Move lab-jump…"));
+    await waitFor(() => document.querySelector('[data-testid="move-nowhere"]') !== null, "nowhere while in use");
+    expect(byText("In use: it stays where it is")).not.toBeNull();
+    expect(byText(/lab-docker/)).not.toBeNull();
+    cleanup();
+    render(wrap(<HostsSection client={client} />));
+    await click(byRole("button", "Move spare…"));
+    await click(byRole("button", "Move to payments"));
+    await waitFor(() => calls.some((c) => c.name === "sshHosts.move"), "the move");
+    expect(calls.find((c) => c.name === "sshHosts.move")!.input).toEqual({ id: "H2", owner: { kind: "workspace", id: "W1" } });
+  });
+
+  test("the Connections tab adds an SSH host or a route, owned by the workspace", async () => {
+    resetSshHosts([]);
+    resetRoutes([]);
+    const { client } = fakeClient(VIEW);
+    render(<Settings client={client} />);
+    await waitFor(() => tabs().length === 5, "the tabs");
+    await openTab("Connections");
+    await click(byRole("button", /^Add/));
+    await waitFor(() => byRole("menuitem", "SSH host…") !== null, "the Add menu");
+    expect(byRole("menuitem", "Route…")).not.toBeNull();
+    expect(document.querySelector('[data-testid="owner-choice"]')).toBeNull();
+    await click(byRole("menuitem", "SSH host…"));
+    const radio = () => document.querySelector('[data-testid="owner-choice"] [data-owner-option="workspace:W1"] [role=radio]');
+    await waitFor(() => radio()?.getAttribute("aria-checked") === "true", "the host editor, owned by payments");
   });
 });
 
