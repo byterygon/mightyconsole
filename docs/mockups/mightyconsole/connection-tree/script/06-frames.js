@@ -26,8 +26,13 @@
   add("map", "net-drag", "Network · dragging a new line replaces the old one", () => net({
     map: mapView({ handle: "b", cls: { lab: "ok", temporal: "ok", px: "ok", dock: "ok", nats: "ok", kafka: "ok", srv: "no", c: "no" }, ghost: '<path class="ghost" d="M415 174 C 520 174, 200 464, 259 464"/>' }),
     status: "Release on lab-nats to reach it from jump-b (SSH channel). Its line from This server is replaced." }), [
-    ["One way in", "<p>A drop never adds a second line: it moves the thing. Because lab-nats is a connection, releasing opens the question about its password (frame <code>safe-secret</code>).</p>"],
+    ["One way in", "<p>A drop never adds a second line: it moves the thing. Because lab-nats is a connection, releasing opens the question about its password (frame <code>net-drop</code>).</p>"],
     ["What can take the drop", "<p>Dimmed while dragging; hovering says why. Here: This server (nothing reaches it) and host-c (already reached from jump-b). Also off: a loop, another owner, a socket dragged to from a proxy.</p>"]]);
+  add("map", "net-drop", "Network · dropping a line onto a connection asks about its password", () => net({ map: mapView({ cls: { lab: "sel" } }) }, dlg(
+    `<h2 class="dt">Reach lab-nats from jump-b?</h2><p class="dd">Now: from This server, over TCP.</p>${path([["jump-b", "TCP"], ["lab-nats", "SSH channel"]])}
+     ${al("warn", "warning", "Its saved password is removed", "Set it again here, or later in the connection's form.")}${field("Password", secret("Set a password"), "Write-only.")}
+     <div class="df"><button class="b">Cancel</button><button class="b primary">Move lab-nats</button></div>`)), [
+    ["A drop is a save", "<p>The same rule as the form: changing a connection's own Reached from removes its secrets unless they are set in the same step.</p>"]]);
   add("map", "net-unconfirmed", "Network · a command nobody has confirmed", () => net({ map: mapView({ cls: { c: "sel" }, lcls: { c: "wait" }, flags: { nats: bdg("warn", "Waiting"), kafka: bdg("warn", "Waiting"), dock: bdg("warn", "Waiting") } }), side: nodeSide({ unconfirmed: true }) }), [
     ["Blocked below", "<p>Everything behind an unconfirmed line is marked and cannot be tested or connected. It never falls back to Direct.</p>"]]);
 
@@ -36,6 +41,11 @@
     ["Same edit, no map", "<p>The form and the map change the same line. Test now logs in through jump-b; today it dials host-c from the server and fails.</p>"]]);
   add("forms", "form-pick", "Reached from · the picker", () => scr(hostSheet({ menu: true })), [
     ["What is listed", "<p>This server, then SSH hosts and proxies of the same owner. A choice that would make a loop is off, with the reason.</p>"]]);
+  add("forms", "form-local", "Reached from this server · a local command (ProxyCommand)", () => scr(localSheet()), [
+    ["This server", "<p>Three ways: TCP, a local command (cloudflared, tsh, ssh -W) and the system proxy. A Docker connection may also be a unix socket on this server's own machine.</p>"],
+    ["Confirmation", "<p>As today: not confirmed until read, then Test works.</p>"]]);
+  add("forms", "form-local-no", "Reached from this server · without profiles.hostAccess", () => scr(localSheet({ allowed: false })), [
+    ["Off, with the reason", "<p>Only TCP can be chosen. The rule is unchanged (DOC-23 (bn)).</p>"]]);
   add("forms", "form-proxy", "Proxy · reached from an SSH host", () => scr(proxySheet()), [
     ["Proxies", "<p>The same field. A thing reached from a proxy has one method, CONNECT, so no How is shown.</p>"]]);
   add("forms", "form-nats", "Connection · reached from host-c", () => scr(natsSheet()), [
