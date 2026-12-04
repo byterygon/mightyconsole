@@ -10,6 +10,8 @@
 // in and the targets added here are kept in this browser (`mapState.ts`).
 // The map fills the room Settings gives it, its nodes drawn at their own size when they fit
 // (`viewOf`), with the panel beside it; leaving a link with changes not saved asks first (TSK-165).
+// It is Settings → Network (DOC-23 (cq) to (cs)): with nothing selected the panel lists the routes
+// and the SSH hosts; a route selected lights its links and offers Edit, Duplicate and Delete.
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertDialog, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -18,10 +20,10 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Select, SelectItem } from "@/components/ui/select";
-import type { ProxyKind, SshHostView } from "@/gen/api";
-import { Add, ArrowRight, Info } from "@/lib/icons";
+import type { ProxyKind, RouteKind, RouteView, SshHostView } from "@/gen/api";
+import { Add, ArrowLeft, ArrowRight, Info } from "@/lib/icons";
 import { type LinkDraft, confirmLink, createLink, deleteLink, draftForMethod, reloadLinks, specOfDraft, splitAddress, updateLink, useLinks } from "@/profiles/links";
-import { deleteProxy, emptyRouteDraft, hopKey, reloadRoutes, saveRoute, testRoute, useProxies, useRoutes } from "@/profiles/routes";
+import { deleteProxy, duplicateRoute, emptyRouteDraft, hopKey, reloadRoutes, saveRoute, testRoute, useProxies, useRoutes } from "@/profiles/routes";
 import { deleteHost, useSshHosts } from "@/profiles/ssh-hosts";
 import type { DescribedError } from "@/tools/types";
 import type { MightyClient } from "../client";
@@ -30,7 +32,9 @@ import { ErrorState } from "../states";
 import { DiscardChangesDialog } from "../dialogs/ProfileDialogs";
 import { ProxyForm } from "../routes/HopForms";
 import { HostEditor } from "../ssh-hosts/HostEditor";
-import { LinkPanel, NodePanel } from "./MapPanel";
+import { RouteEditor } from "../routes/RouteEditor";
+import { DeleteRouteDialog, NewRouteMenu, copyName } from "../routes/RoutesSection";
+import { LinkPanel, NetworkLists, NodePanel, RoutePanel } from "./MapPanel";
 import { type MapLocal, loadLocal, saveLocal } from "./mapState";
 import {
   type EdgeResult,
@@ -49,6 +53,7 @@ import {
   edgeLabel,
   edgeResults,
   halfOf,
+  hostNodeId,
   layout,
   mapWidth,
   methodsOf,
@@ -57,6 +62,7 @@ import {
   pathTo,
   planOfEdges,
   resolveVia,
+  routeEdges,
   routeHops,
   routeNameFor,
   testPlan,
@@ -76,7 +82,8 @@ export interface NetworkMapProps {
   onUnsavedChange?: ((unsaved: boolean) => void) | undefined;
 }
 
-type Selection = { t: "n" | "e"; id: string } | null;
+/** A node, a link or a saved route. */
+type Selection = { t: "n" | "e" | "r"; id: string } | null;
 
 const NODE_CLASS: Record<MapNode["kind"], string> = {
   server: "fill-layer-alt",
@@ -121,6 +128,8 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
   const [proxyKind, setProxyKind] = useState<ProxyKind>("socks5");
   const [editingHost, setEditingHost] = useState<SshHostView | null>(null);
   const [removing, setRemoving] = useState<MapNode | null>(null);
+  const [routeEditing, setRouteEditing] = useState<{ route?: RouteView; kind: RouteKind } | null>(null);
+  const [deletingRoute, setDeletingRoute] = useState<RouteView | null>(null);
   const [unsaved, setUnsaved] = useState(false);
   const [leaving, setLeaving] = useState<Selection | undefined>(undefined);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
@@ -168,10 +177,11 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
 
   const selected = sel?.t === "n" ? nodeById(graph, sel.id) : undefined;
   const selectedEdge = sel?.t === "e" ? edgeById(graph, sel.id) : undefined;
-  // A selection whose node or link is gone falls back to nothing.
+  const selectedRoute = sel?.t === "r" ? routes.find((r) => r.id === sel.id) : undefined;
+  // A selection whose node, link or route is gone falls back to nothing.
   useEffect(() => {
-    if (sel && !selected && !selectedEdge) setSel(null);
-  }, [sel, selected, selectedEdge]);
+    if (sel && !selected && !selectedEdge && !selectedRoute) setSel(null);
+  }, [sel, selected, selectedEdge, selectedRoute]);
 
   const select = (next: Selection, force = false) => {
     if (unsaved && !force && (next?.t !== sel?.t || next?.id !== sel?.id)) return setLeaving(next);
@@ -196,8 +206,10 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
 
   // ---- drawing helpers -------------------------------------------------------------------------
 
-  // A node lights the route to it; a link lights the route to its start and itself.
-  const focusPath = selected
+  // A node lights the route to it; a link lights the route to its start and itself; a saved route its links.
+  const focusPath = selectedRoute
+    ? { ok: true, edges: routeEdges(graph, selectedRoute) }
+    : selected
     ? selected.id !== SERVER_ID
       ? pathTo(graph, via, selected.id)
       : null
@@ -490,23 +502,28 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
         />
       );
     }
-    return (
-      <div className="flex flex-col gap-stack-sm text-body-1">
-        <h3 className="text-subtitle-2">Network map</h3>
-        <p className="text-fg-muted">Every machine you reach is a node. A link says how one node opens a stream to the next: an SSH channel, a proxy CONNECT, a command. A route is a path of links from this server.</p>
-        <ul className="list-disc ps-inset-lg">
-          <li>
-            <b>Connect</b> two nodes: drag from the dot on the right of a node to another node, or use Connect to… on the node.
-          </li>
-          <li>
-            <b>Set a method</b> or a command: click a link.
-          </li>
-          <li>
-            <b>See a route</b>: click the node you want to reach.
-          </li>
-        </ul>
-      </div>
-    );
+    if (selectedRoute) {
+      return (
+        <RoutePanel
+          graph={graph}
+          route={selectedRoute}
+          edges={focusPath?.edges ?? []}
+          busy={busy}
+          onSelectEdge={(e) => select({ t: "e", id: e })}
+          onEdit={() => setRouteEditing({ route: selectedRoute, kind: selectedRoute.kind })}
+          onDuplicate={() =>
+            void run(async () => {
+              const copy = await duplicateRoute(client, selectedRoute, copyName(selectedRoute.name, routes.map((r) => r.name)));
+              select({ t: "r", id: copy.id });
+              setMessage(`Duplicated as "${copy.name}".`);
+            })
+          }
+          onDelete={() => setDeletingRoute(selectedRoute)}
+          onOpenProfile={onOpenProfile}
+        />
+      );
+    }
+    return <NetworkLists routes={routes} hosts={hosts} onSelectRoute={(id) => select({ t: "r", id })} onSelectHost={(id) => select({ t: "n", id: hostNodeId(id) })} />;
   })();
 
   // ---- the SVG ----------------------------------------------------------------------------------------------------
@@ -606,10 +623,12 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
     <div className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-stack-sm" data-testid="network-map">
       <div className="flex flex-wrap items-center gap-inline-sm">
         <div className="min-w-0 flex-1 basis-panel-xs">
-          <h3 className="text-subtitle-2">Network map</h3>
+          <h3 className="text-subtitle-2">Network</h3>
           <p className="text-caption-1 text-fg-muted">
-            {graph.nodes.length} nodes · {graph.edges.length} links{" "}
-            <InfoHint label="About the network map">Machines are nodes; the way one reaches the next is the link. A route is a path of links from this server.</InfoHint>
+            {graph.nodes.length} nodes · {graph.edges.length} links · {routes.length} route{routes.length === 1 ? "" : "s"}{" "}
+            <InfoHint label="About the network">
+              Machines are nodes; the way one reaches the next is the link. A route is a path of links from this server: choose one in the list to see it on the map. Drag from the dot on a node to another node to link them; click a link to set its method; click a node to see, test and save the route to it.
+            </InfoHint>
           </p>
         </div>
         <span className="text-caption-1 text-fg-muted">Add</span>
@@ -625,6 +644,7 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
           <Icon icon={Add} size="sm" />
           Target
         </Button>
+        <NewRouteMenu label="Route" appearance="secondary" size="small" onNew={(kind) => setRouteEditing({ kind })} />
       </div>
       <div role="status" className="flex min-h-control-md items-center gap-inline-sm text-body-1">
         {conn ? (
@@ -667,6 +687,14 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
           {onlyServer ? <p className="pointer-events-none absolute inset-x-inset-md bottom-inset-md text-center text-body-1 text-fg-muted">Nothing to connect yet. Add an SSH host, a proxy or a target above, then drag a link from this server to it.</p> : null}
         </div>
         <aside aria-label="Details" className="flex shrink-0 flex-col gap-stack-md rounded-md border border-border-subtle p-inset-md @3xl:min-h-0 @3xl:w-panel-sm @3xl:overflow-y-auto">
+          {sel ? (
+            <div>
+              <Button size="small" appearance="subtle" onClick={() => select(null)}>
+                <Icon icon={ArrowLeft} size="sm" />
+                Routes and SSH hosts
+              </Button>
+            </div>
+          ) : null}
           {panel}
           {/* A refusal sits with the form that caused it, not above the map. */}
           {error ? (
@@ -736,6 +764,28 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
           select({ t: "n", id });
           setMessage("Target added. It is kept in this browser: link a path to it to test it or save it as a route.");
         }}
+      />
+      {routeEditing ? (
+        <RouteEditor
+          open
+          onOpenChange={(open) => {
+            if (!open) setRouteEditing(null);
+          }}
+          client={client}
+          route={routeEditing.route}
+          kind={routeEditing.kind}
+        />
+      ) : null}
+      <DeleteRouteDialog
+        client={client}
+        route={deletingRoute}
+        onClose={() => setDeletingRoute(null)}
+        onError={setError}
+        onDeleted={() => {
+          select(null, true);
+          setMessage("Route deleted.");
+        }}
+        {...(onOpenProfile ? { onOpenProfile } : {})}
       />
       <DiscardChangesDialog
         open={leaving !== undefined}

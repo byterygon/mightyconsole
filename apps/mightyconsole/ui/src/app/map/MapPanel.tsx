@@ -6,6 +6,8 @@
 //   line with the live "what will run", the confirmation a command waits for, Test this link, Remove.
 // A command is not confirmed until a person has read it here; saving a change to what it runs clears
 // the confirmation.
+// - A saved route (TSK-165, DOC-23 (cr)): its links in order, who uses it, Edit, Duplicate, Delete.
+// - Nothing selected (DOC-23 (cq)): the Routes and SSH hosts lists, each row selects its route or node.
 import { type ReactNode, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,8 +19,12 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { LinkView } from "@/gen/api";
-import { Checkmark, Delete, Edit, Play, Warning } from "@/lib/icons";
+import type { LinkView, RouteView, SshHostView } from "@/gen/api";
+import { Checkmark, Copy, Delete, Edit, Play, Warning } from "@/lib/icons";
+import { hopChip, routeUsedByText } from "@/profiles/routes";
+import { addressOf } from "@/profiles/ssh-hosts";
+import { focusRing } from "@/lib/control";
+import { cn } from "@/lib/cn";
 import { type LinkDraft, METHOD_LABELS, changesWhatRuns, draftForMethod, draftOfLink, previewOfDraft } from "@/profiles/links";
 import { type EdgeResult, type MapEdge, type MapGraph, type MapNode, type MapPath, NODE_KIND_LABELS, edgeLabel, linkTargets, methodsOf, nodeById } from "./model";
 import { HintLabel } from "@/app/form-parts";
@@ -357,3 +363,158 @@ export function LinkPanel({ graph, edge, result, busy, onSave, onConfirm, onTest
   );
 }
 
+
+export interface RoutePanelProps {
+  graph: MapGraph;
+  route: RouteView;
+  /** The links it lights, in order (`routeEdges`). */
+  edges: readonly MapEdge[];
+  busy: boolean;
+  onSelectEdge: (edgeId: string) => void;
+  onEdit: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  onOpenProfile?: ((profileId: string, tool: string) => void) | undefined;
+}
+
+export function RoutePanel({ graph, route, edges, busy, onSelectEdge, onEdit, onDuplicate, onDelete, onOpenProfile }: RoutePanelProps) {
+  const editable = route.access === "owner" || route.access === "edit";
+  return (
+    <div className="flex flex-col gap-stack-md" data-testid="map-route-panel">
+      <div className="flex items-center gap-inline-sm">
+        <h3 className="min-w-0 flex-1 truncate text-subtitle-2">{route.name}</h3>
+        {!route.confirmed ? <Badge variant="warning">Not confirmed</Badge> : null}
+        <Badge>{route.kind === "system" ? "System proxy" : "Route"}</Badge>
+      </div>
+      {route.kind === "system" ? (
+        <Hint>The server's HTTPS_PROXY, ALL_PROXY and NO_PROXY: there is no path of links to draw.</Hint>
+      ) : (
+        <section className="flex flex-col gap-stack-xs" aria-label="Links of the route">
+          <h4 className="text-caption-1-strong text-fg-muted">Links, in order</h4>
+          {edges.length > 0 ? (
+            <ol className="flex flex-col gap-stack-xs text-body-1">
+              {edges.map((e, i) => (
+                <li key={e.id}>
+                  <button type="button" className="flex items-center gap-inline-sm text-start" onClick={() => onSelectEdge(e.id)}>
+                    <span className="w-control-xs text-fg-muted">{i + 1}</span>
+                    <span className="min-w-0 flex-1">
+                      {nodeById(graph, e.from)?.name} → {nodeById(graph, e.to)?.name} <span className="text-fg-muted">· {edgeLabel(graph, e)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <span className="text-body-1 text-fg-muted">Its hops: {route.hops.map(hopChip).join(" → ")}.</span>
+          )}
+          {edges.length > 0 && !edges.some((e) => nodeById(graph, e.to)?.kind === "target") ? <Hint>Its last link, into a target, is drawn where a profile uses the route.</Hint> : null}
+        </section>
+      )}
+      <section className="flex flex-col gap-stack-xs" aria-label="Used by">
+        <h4 className="text-caption-1-strong text-fg-muted">Used by</h4>
+        {route.usedBy.length > 0 ? (
+          <ul className="flex flex-col gap-stack-xs text-body-1">
+            {route.usedBy.map((u) => (
+              <li key={u.id} className="flex items-center gap-inline-sm">
+                <span className="min-w-0 flex-1 truncate">
+                  {u.name} <span className="text-fg-muted">({u.tool})</span>
+                </span>
+                {onOpenProfile ? (
+                  <Button size="small" appearance="subtle" onClick={() => onOpenProfile(u.id, u.tool)}>
+                    Open
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+            {route.usedByHidden > 0 ? <li className="text-caption-1 text-fg-muted">and {route.usedByHidden} you do not see</li> : null}
+          </ul>
+        ) : (
+          <span className="text-body-1 text-fg-muted">{routeUsedByText(route)}</span>
+        )}
+      </section>
+      <div className="flex flex-wrap gap-inline-sm">
+        <Button size="small" appearance="secondary" onClick={onEdit}>
+          <Icon icon={Edit} size="sm" />
+          Edit route
+        </Button>
+        <Button size="small" appearance="subtle" disabled={busy || !editable} onClick={onDuplicate}>
+          <Icon icon={Copy} size="sm" />
+          Duplicate
+        </Button>
+        <Button size="small" appearance="subtle" className="text-danger-fg" disabled={busy || !editable} onClick={onDelete}>
+          <Icon icon={Delete} size="sm" />
+          Delete
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export interface NetworkListsProps {
+  routes: readonly RouteView[];
+  hosts: readonly SshHostView[];
+  onSelectRoute: (routeId: string) => void;
+  onSelectHost: (hostId: string) => void;
+}
+
+/** What the panel shows with nothing selected (DOC-23 (cq)): the routes and the SSH hosts, filtered by one field. */
+export function NetworkLists({ routes, hosts, onSelectRoute, onSelectHost }: NetworkListsProps) {
+  const [filter, setFilter] = useState("");
+  const f = filter.trim().toLowerCase();
+  const has = (...texts: string[]) => f === "" || texts.some((t) => t.toLowerCase().includes(f));
+  const shownRoutes = routes.filter((r) => has(r.name, ...r.hops.map(hopChip)));
+  const shownHosts = hosts.filter((h) => has(h.name, addressOf(h.fields), h.fields.username));
+  const row = cn("flex w-full flex-col items-start gap-stack-xs rounded-md px-inset-sm py-inset-xs text-start hover:bg-hover", focusRing);
+  return (
+    <div className="flex flex-col gap-stack-md" data-testid="map-lists">
+      <Input size="small" aria-label="Filter routes and SSH hosts" value={filter} onValueChange={setFilter} placeholder="Filter by name, hop or address" />
+      <section className="flex flex-col gap-stack-xs" aria-label="Routes">
+        <h3 className="text-subtitle-2">
+          Routes <span className="text-body-1 text-fg-muted">{routes.length}</span>
+        </h3>
+        {shownRoutes.length === 0 ? (
+          <span className="text-body-1 text-fg-muted">{routes.length === 0 ? "No route yet: click a node and Save as route, or add one with Route above." : "No route matches the filter."}</span>
+        ) : (
+          <ul className="flex flex-col">
+            {shownRoutes.map((r) => (
+              <li key={r.id}>
+                <button type="button" className={row} onClick={() => onSelectRoute(r.id)}>
+                  <span className="flex w-full items-center gap-inline-sm">
+                    <b className="min-w-0 flex-1 truncate">{r.name}</b>
+                    {!r.confirmed ? <Badge variant="warning">Not confirmed</Badge> : null}
+                  </span>
+                  <span className="text-caption-1 text-fg-muted">{r.kind === "system" ? "System proxy" : r.hops.map(hopChip).join(" → ")}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="flex flex-col gap-stack-xs" aria-label="SSH hosts">
+        <h3 className="text-subtitle-2">
+          SSH hosts <span className="text-body-1 text-fg-muted">{hosts.length}</span>
+        </h3>
+        {shownHosts.length === 0 ? (
+          <span className="text-body-1 text-fg-muted">{hosts.length === 0 ? "No SSH host yet: add one with SSH host above." : "No SSH host matches the filter."}</span>
+        ) : (
+          <ul className="flex flex-col">
+            {shownHosts.map((h) => {
+              const used = h.usedBy.length + h.usedByHidden;
+              return (
+                <li key={h.id}>
+                  <button type="button" className={row} onClick={() => onSelectHost(h.id)}>
+                    <b className="w-full truncate">{h.name}</b>
+                    <span className="font-mono text-caption-1 text-fg-muted">
+                      {h.fields.username}@{addressOf(h.fields)}
+                    </span>
+                    <span className="text-caption-1 text-fg-muted">{used === 0 ? "Not used" : `Used by ${used}`}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

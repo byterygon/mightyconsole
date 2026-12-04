@@ -21,6 +21,7 @@ import {
   proxyNodeId,
   resolveVia,
   routeHops,
+  routeEdges,
   routeNameFor,
   targetNodeId,
   testPlan,
@@ -198,6 +199,17 @@ describe("a test colours the links", () => {
     if ("reason" in plan) throw new Error(plan.reason);
     const out = edgeResults(confirmed, plan, [line(0, "command", true, { ms: 7 }), line(1, "target", false, { failure: "Connect", error: { kind: "Remote", system: "routes", message: "no route", retryable: false } as NonNullable<RouteTestLine["error"]> })]);
     expect(out.e4).toMatchObject({ s: "bad" });
+  });
+});
+
+describe("a saved route on the map (TSK-165)", () => {
+  test("lights the link from this server to its first node, then its hops' links in order", () => {
+    const g = buildGraph(source());
+    // e1 is TCP from the server (no hop); the hops leave corp-socks (e2) and bastion (e3).
+    expect(routeEdges(g, { hops: [{ linkId: "e2" }, { linkId: "e3" }] as RouteView["hops"] }).map((e) => e.id)).toEqual(["e1", "e2", "e3"]);
+    // A leading command is a link from the server itself: nothing goes before it.
+    expect(routeEdges(g, { hops: [{ linkId: "e4" }] as RouteView["hops"] }).map((e) => e.id)).toEqual(["e4"]);
+    expect(routeEdges(g, { hops: [] })).toEqual([]);
   });
 });
 

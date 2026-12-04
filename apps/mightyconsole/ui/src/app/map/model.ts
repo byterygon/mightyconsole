@@ -447,6 +447,19 @@ export function layout(g: MapGraph, via: Via, saved: Record<string, Point>): Rec
 
 export const clampPoint = (p: Point, width: number = MAP_W): Point => ({ x: Math.max(70, Math.min(width - 70, p.x)), y: Math.max(30, Math.min(MAP_H - 30, p.y)) });
 
+/**
+ * The links a saved route lights (TSK-165, DOC-23 (cr)), in its order: the link from this server to
+ * its first node (TCP from the server is no hop, (cl)), then each hop's link. A route's link into
+ * a target is drawn only where a profile uses the route, once per profile.
+ */
+export function routeEdges(g: MapGraph, route: Pick<RouteView, "hops">): MapEdge[] {
+  const out: MapEdge[] = [];
+  for (const h of route.hops) for (const e of g.edges) if (e.link?.id === h.linkId && !out.includes(e)) out.push(e);
+  const first = route.hops[0] ? g.edges.find((e) => e.link?.id === route.hops[0]!.linkId) : undefined;
+  const lead = first && first.from !== SERVER_ID ? g.edges.find((e) => e.from === SERVER_ID && e.to === first.from) : undefined;
+  return lead && !out.includes(lead) ? [lead, ...out] : out;
+}
+
 /** The part of the map that is drawn and the scale it is drawn at. */
 export interface MapView {
   x: number;

@@ -20,13 +20,13 @@
 //     logged;
 //   - jq on a message's value (TSK-113): a snippet's group by on a 2,000-order message, a program
 //     that never ends stopped at the time limit, and the Profile;
-//   - the network map (DOC-23 §10, TSK-145): proxies and a target added in Settings → Network map,
+//   - the network map (DOC-23 §10, TSK-145): proxies and a target added in Settings → Network,
 //     links dragged with the mouse (and the refusal of one into the server, with its reason), Test
 //     route through them (the first hop fails: nothing listens), Save as route, and after a reload
 //     the server still has the links and refuses to remove one a route uses; then at 1280 × 720
 //     (TSK-165) every node in view without the dialog scrolling, the panel beside the map, a link
-//     lighting the route through itself, Discard changes? on leaving a link with changes, and a
-//     refusal inside the panel;
+//     lighting the route through itself, a saved route chosen in the list beside the map lighting its
+//     links, Discard changes? on leaving a link with changes, and a refusal inside the panel;
 //   - Monaco (TSK-93: every query, JSON and jq input) is in chunks of its own that the page loads
 //     on demand, and the report gives their size and the time to the first keystroke in the
 //     Messages tab's jq editor (median of three cold loads), as packages/ui's check does for
@@ -588,8 +588,8 @@ async function main(): Promise<number> {
     const openMap = async () => {
       await until(page, `__mc.button("Settings")`, "the Settings button");
       await run(page, `__mc.click(__mc.button("Settings"))`);
-      await until(page, `[...document.querySelectorAll("[role=tab]")].some((t) => t.textContent.trim() === "Network map")`, "Settings → Network map");
-      await run(page, `__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Network map"))`);
+      await until(page, `[...document.querySelectorAll("[role=tab]")].some((t) => t.textContent.trim() === "Network")`, "Settings → Network");
+      await run(page, `__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Network"))`);
       await until(page, `document.querySelector("[data-testid=network-map]")`, "the network map");
     };
     const typeIn = (placeholder: string, value: string) => run(page, `__mc.type([...document.querySelectorAll("[role=dialog]")].at(-1).querySelector('input[placeholder="${placeholder}"]'), ${JSON.stringify(value)})`);
@@ -617,14 +617,14 @@ async function main(): Promise<number> {
     const dialogBox = () => page.evaluate<string>(`(() => { const r = [...document.querySelectorAll("[role=dialog]")].at(-1).getBoundingClientRect(); return Math.round(r.width) + "x" + Math.round(r.height); })()`);
     await sleep(600); // the popup's open animation scales it for a moment
     const mapBox = await dialogBox();
-    for (const tab of ["Appearance", "Routes", "SSH hosts", "Advanced"]) {
+    for (const tab of ["Appearance", "Live views", "Profiles", "Advanced"]) {
       await run(page, `__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === ${JSON.stringify(tab)}))`);
       await sleep(300);
       const box = await dialogBox();
       if (box !== mapBox) throw new Error(`Settings changed size on the ${tab} tab: ${mapBox} on the map, ${box} here`);
     }
     if (process.env["MIGHTYCONSOLE_SHOTS"]) await page.screenshot(join(process.env["MIGHTYCONSOLE_SHOTS"], "settings-advanced.png"));
-    await run(page, `__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Network map"))`);
+    await run(page, `__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Network"))`);
     await until(page, `document.querySelector("[data-testid=network-map]")`, "the network map again");
     for (const [name, host] of [["corp-a", "127.0.0.1"], ["corp-b", "127.0.0.2"]] as const) {
       await run(page, `__mc.click([...document.querySelectorAll("[data-testid=network-map] button")].find((b) => b.textContent.trim() === "Proxy"))`);
@@ -691,6 +691,12 @@ async function main(): Promise<number> {
     await clickLink("corp-a to corp-b");
     await until(page, `document.querySelector("[data-testid=map-link-panel] h3")?.textContent.includes("corp-a → corp-b")`, "the link's panel at 1280 × 720");
     check((await lit()) === "Link This server to corp-a | Link corp-a to corp-b", `a link lights the route through itself: ${await lit()}`);
+    // Routes are listed beside the map (TSK-165): the route saved above lights its links, the one from this server first.
+    await run(page, `__mc.click([...document.querySelectorAll("aside[aria-label=Details] button")].find((b) => b.textContent.trim() === "Routes and SSH hosts"))`);
+    await until(page, `document.querySelector("[data-testid=map-lists]")`, "the routes and SSH hosts beside the map");
+    await run(page, `__mc.click([...document.querySelectorAll("[data-testid=map-lists] [aria-label=Routes] button")].find((b) => b.textContent.trim().startsWith("svc")))`);
+    await until(page, `document.querySelector("[data-testid=map-route-panel]")`, "the route's panel");
+    check((await lit()) === "Link This server to corp-a | Link corp-a to corp-b", `the route svc lights its links: ${await lit()}`);
     // A local command picked but not saved: another link asks; Keep editing keeps it.
     await clickLink("This server to corp-a");
     await until(page, `document.querySelector("[data-testid=map-link-panel] h3")?.textContent.includes("This server → corp-a")`, "the first link's panel");

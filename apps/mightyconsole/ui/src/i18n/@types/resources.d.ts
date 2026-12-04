@@ -1647,10 +1647,8 @@ export default interface Resources {
       "advanced": "Advanced",
       "appearance": "Appearance",
       "live": "Live views",
-      "networkMap": "Network map",
-      "profiles": "Profiles",
-      "routes": "Routes",
-      "sshHosts": "SSH hosts"
+      "networkMap": "Network",
+      "profiles": "Profiles"
     },
     "sections": "Settings sections",
     "theme": {
