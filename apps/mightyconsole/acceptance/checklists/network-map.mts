@@ -1,5 +1,5 @@
-// TSK-145, the network map (DOC-23 section 10 "The network map", (aa) to (ad), (bl)): Settings →
-// Network map draws this server, SSH hosts, proxies and the profiles' targets as nodes and the saved
+// TSK-145, the network map (DOC-23 section 10 "The network map", (aa) to (ad), (bl)), and since
+// TSK-165 the one Network section ((cq) to (cs)): Settings → Network draws this server, SSH hosts, proxies and the profiles' targets as nodes and the saved
 // links between them; a link is dragged from a node's dot, a command link is read and confirmed, a
 // path is tested link by link and saved as a route. The server's checks: tests/routes.rs (links.*
 // over the wire). The UI's: test/network-map-model.test.ts (path, loops, way in, hops) and
@@ -23,7 +23,7 @@ export default {
     },
     {
       id: "draw",
-      text: "(DOC-23 §10) Settings → Network map draws every node and link from the server's rows (inline SVG, no graph library), a profile's target from its route, and a node with two ways in has the one chosen, which lights the route to it.",
+      text: "(DOC-23 §10) Settings → Network draws every node and link from the server's rows (inline SVG, no graph library), a profile's target from its route, and a node with two ways in has the one chosen, which lights the route to it.",
       lab: false,
       checks: [vitest("test/network-map.test.tsx", "the map"), vitest("test/network-map.test.tsx", "Settings → Network map"), vitest("test/network-map-model.test.ts", "the graph"), vitest("test/network-map-model.test.ts", "ways in and paths")],
     },
@@ -50,6 +50,12 @@ export default {
       text: "(DOC-23 §10) Nodes are added (an SSH host or a proxy through its own editor, a target kept in this browser) and removed (refused while a route uses it, listing the routes); positions and chosen ways in are kept in this browser.",
       lab: false,
       checks: [vitest("test/network-map.test.tsx", "adding nodes"), vitest("test/network-map-model.test.ts", "where nodes are drawn")],
+    },
+    {
+      id: "one-section",
+      text: "(DOC-23 (cq) to (cs), TSK-165) Routes, SSH hosts and the map are one Settings section, Network: with nothing selected the panel beside the map lists the routes and the SSH hosts; a route chosen lights its links (the one from this server first) and offers Edit, Duplicate and Delete (listing the profiles that then show Route missing); a host chosen selects its node; Back returns to the lists.",
+      lab: false,
+      checks: [vitest("test/network-map.test.tsx", "Routes and SSH hosts beside the map (TSK-165)"), vitest("test/network-map-model.test.ts", "a saved route on the map (TSK-165)")],
     },
   ],
 } satisfies Checklist;

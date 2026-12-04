@@ -75,7 +75,7 @@ export default {
     },
     {
       id: "editor",
-      text: "(DOC-23 §10, (p)) Settings → Routes lists the routes with their hops; the route editor reorders hops by drag, keyboard and buttons, tests the draft one line per hop and saves; every profile sheet of a tool that takes routes has Connect through (Direct, the routes, New route…, Route missing with its own confirmation).",
+      text: "(DOC-23 §10, (p)) A workspace's Routes (and, since TSK-165, Settings → Network beside the map) lists the routes with their hops; the route editor reorders hops by drag, keyboard and buttons, tests the draft one line per hop and saves; every profile sheet of a tool that takes routes has Connect through (Direct, the routes, New route…, Route missing with its own confirmation).",
       lab: false,
       checks: [vitest("test/routes.test.tsx", "Settings → Routes"), vitest("test/routes.test.tsx", "the route editor"), vitest("test/routes.test.tsx", "Connect through")],
     },

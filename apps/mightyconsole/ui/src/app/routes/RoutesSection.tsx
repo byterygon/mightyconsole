@@ -55,7 +55,6 @@ export function RoutesSection({ client, onOpenProfile, owner, canAdd = true }: R
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<{ route?: RouteView; kind?: RouteKind } | null>(null);
   const [deleting, setDeleting] = useState<RouteView | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
@@ -81,20 +80,6 @@ export function RoutesSection({ client, onOpenProfile, owner, canAdd = true }: R
     }
   };
 
-  const remove = async () => {
-    if (!deleting) return;
-    setBusy(true);
-    try {
-      await deleteRoute(client, deleting);
-      setDeleting(null);
-    } catch (e) {
-      setError(describeError(e));
-      setDeleting(null);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="flex flex-col gap-stack-sm">
       <div className="flex items-start gap-inline-md">
@@ -104,17 +89,7 @@ export function RoutesSection({ client, onOpenProfile, owner, canAdd = true }: R
             {routes.length} route{routes.length === 1 ? "" : "s"} · {depending} profile{depending === 1 ? "" : "s"} use one; the others connect Direct.
           </p>
         </div>
-        {canAdd ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button appearance="primary" />}>
-            <Icon icon={Add} /> New route <Icon icon={ChevronDown} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" aria-label="New route">
-            <DropdownMenuItem onClick={() => setEditing({ kind: "path" })}>A route of hops</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setEditing({ kind: "system" })}>System proxy (the server's HTTPS_PROXY, ALL_PROXY, NO_PROXY)</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        ) : null}
+        {canAdd ? <NewRouteMenu onNew={(kind) => setEditing({ kind })} /> : null}
       </div>
       <div className="flex flex-wrap items-center gap-inline-sm">
         <Input aria-label="Filter routes" value={filter} onValueChange={setFilter} placeholder="Filter by name or hop" className="w-panel-xs" />
@@ -214,57 +189,110 @@ export function RoutesSection({ client, onOpenProfile, owner, canAdd = true }: R
           kind={editing.kind ?? "path"}
         />
       ) : null}
-      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete route {deleting?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleting && deleting.usedBy.length + deleting.usedByHidden > 0
-                ? (
-                  <>
-                    These profiles then show Route missing until someone picks another route.{" "}
-                    <InfoHint label="About deleting a route in use">None is turned into Direct, which would send its connection around the route.</InfoHint>
-                  </>
-                ) : (
-                  "No profile uses it. Its proxies and SSH hosts stay; only the route and its commands' secrets go."
-                )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {deleting && deleting.usedBy.length + deleting.usedByHidden > 0 ? (
-            <AlertDialogBody>
-              <ul className="flex flex-col gap-stack-xs" aria-label="Used by">
-                {deleting.usedBy.map((u) => (
-                  <li key={u.id} className="flex items-center gap-inline-sm text-body-1">
-                    <span>
-                      <b>{u.name}</b> <span className="text-fg-muted">({u.tool})</span>
-                    </span>
-                    {onOpenProfile ? (
-                      <Button
-                        size="small"
-                        appearance="subtle"
-                        className="ms-auto"
-                        onClick={() => {
-                          setDeleting(null);
-                          onOpenProfile(u.id, u.tool);
-                        }}
-                      >
-                        Open
-                      </Button>
-                    ) : null}
-                  </li>
-                ))}
-                {deleting.usedByHidden > 0 ? <li className="text-caption-1 text-fg-muted">and {deleting.usedByHidden} you do not see</li> : null}
-              </ul>
-            </AlertDialogBody>
-          ) : null}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <Button appearance="danger" loading={busy} onClick={() => void remove()}>
-              Delete route
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <DeleteRouteDialog client={client} route={deleting} onClose={() => setDeleting(null)} onError={setError} {...(onOpenProfile ? { onOpenProfile } : {})} />
     </div>
+  );
+}
+
+/** New route: a route of hops, or the System proxy route (shared with the network map, TSK-165). */
+export function NewRouteMenu({ onNew, label = "New route", appearance = "primary", size }: { onNew: (kind: RouteKind) => void; label?: string; appearance?: "primary" | "secondary"; size?: "small" }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button appearance={appearance} {...(size ? { size } : {})} />}>
+        <Icon icon={Add} size={size === "small" ? "sm" : "md"} /> {label} <Icon icon={ChevronDown} size={size === "small" ? "sm" : "md"} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" aria-label="New route">
+        <DropdownMenuItem onClick={() => onNew("path")}>A route of hops</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onNew("system")}>System proxy (the server's HTTPS_PROXY, ALL_PROXY, NO_PROXY)</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * Delete route …? with the profiles that then show Route missing (shared with the network map,
+ * TSK-165). `onDeleted` runs once the route is gone; a refusal goes to `onError`.
+ */
+export function DeleteRouteDialog({
+  client,
+  route,
+  onClose,
+  onError,
+  onDeleted,
+  onOpenProfile,
+}: {
+  client: MightyClient;
+  route: RouteView | null;
+  onClose: () => void;
+  onError: (error: DescribedError) => void;
+  onDeleted?: () => void;
+  onOpenProfile?: (profileId: string, tool: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const remove = async () => {
+    if (!route) return;
+    setBusy(true);
+    try {
+      await deleteRoute(client, route);
+      onDeleted?.();
+    } catch (e) {
+      onError(describeError(e));
+    } finally {
+      setBusy(false);
+      onClose();
+    }
+  };
+  const used = route ? route.usedBy.length + route.usedByHidden : 0;
+  return (
+    <AlertDialog open={route !== null} onOpenChange={(open) => !open && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete route {route?.name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {used > 0 ? (
+              <>
+                These profiles then show Route missing until someone picks another route.{" "}
+                <InfoHint label="About deleting a route in use">None is turned into Direct, which would send its connection around the route.</InfoHint>
+              </>
+            ) : (
+              "No profile uses it. Its proxies and SSH hosts stay; only the route and its commands' secrets go."
+            )}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {route && used > 0 ? (
+          <AlertDialogBody>
+            <ul className="flex flex-col gap-stack-xs" aria-label="Used by">
+              {route.usedBy.map((u) => (
+                <li key={u.id} className="flex items-center gap-inline-sm text-body-1">
+                  <span>
+                    <b>{u.name}</b> <span className="text-fg-muted">({u.tool})</span>
+                  </span>
+                  {onOpenProfile ? (
+                    <Button
+                      size="small"
+                      appearance="subtle"
+                      className="ms-auto"
+                      onClick={() => {
+                        onClose();
+                        onOpenProfile(u.id, u.tool);
+                      }}
+                    >
+                      Open
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+              {route.usedByHidden > 0 ? <li className="text-caption-1 text-fg-muted">and {route.usedByHidden} you do not see</li> : null}
+            </ul>
+          </AlertDialogBody>
+        ) : null}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <Button appearance="danger" loading={busy} onClick={() => void remove()}>
+            Delete route
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

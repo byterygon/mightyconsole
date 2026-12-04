@@ -9,7 +9,7 @@ import { ServicesContext } from "@/app/client";
 import { SettingsDialog } from "@/app/dialogs/SettingsDialog";
 import { NetworkMap } from "@/app/map/NetworkMap";
 import { DEFAULT_SETTINGS } from "@/app/store";
-import type { LinkView, Method, Node, ProxyView } from "@/gen/api";
+import type { LinkView, Method, Node, ProxyView, RouteView } from "@/gen/api";
 import { reloadLinks, resetLinks } from "@/profiles/links";
 import { reloadRoutes, resetRoutes } from "@/profiles/routes";
 import { reloadSshHosts, resetSshHosts } from "@/profiles/ssh-hosts";
@@ -412,11 +412,14 @@ describe("Settings → Network map", () => {
     const popup = () => document.querySelector<HTMLElement>("[data-slot='dialog-popup']") ?? document.querySelector<HTMLElement>("[role='dialog']")!;
     const size = () => ["h-full", "max-w-none"].map((c) => popup().className.includes(c));
     expect(size()).toEqual([true, true]);
-    await click(byRole("tab", "Network map"));
+    await click(byRole("tab", "Network"));
     await waitFor(() => document.querySelector("[data-testid='network-map']") !== null, "the map");
     expect(size()).toEqual([true, true]);
     expect(document.body.textContent).toContain("5 nodes · 4 links");
-    await click(byRole("tab", "Routes"));
+    // Routes and SSH hosts are beside the map, not tabs of their own (TSK-165).
+    expect(byRole("tab", "Routes")).toBeNull();
+    expect(byRole("tab", "SSH hosts")).toBeNull();
+    await click(byRole("tab", "Appearance"));
     expect(size()).toEqual([true, true]);
   });
 
@@ -443,11 +446,11 @@ describe("Settings → Network map", () => {
       </ServicesContext.Provider>,
     );
     await settle();
-    await click(byRole("tab", "Network map"));
+    await click(byRole("tab", "Network"));
     await waitFor(() => document.querySelector("[data-testid='network-map']") !== null, "the map");
     await click(edge("bastion", "docker1"));
     await click([...panel().querySelectorAll("button")].find((b) => b.textContent === "SSH command")!);
-    await click(byRole("tab", "Routes"));
+    await click(byRole("tab", "Appearance"));
     await waitFor(() => byRole("button", "Keep editing") !== null, "the question on another section");
     await click(byRole("button", "Keep editing"));
     await settle();
@@ -458,5 +461,59 @@ describe("Settings → Network map", () => {
     await click(byRole("button", "Discard changes"));
     await settle();
     expect(closes).toEqual([false]);
+  });
+});
+
+describe("Routes and SSH hosts beside the map (TSK-165)", () => {
+  /** corp → bastion → docker1 as a saved route, used by one profile. */
+  async function withRoute(fake: Awaited<ReturnType<typeof setup>>["fake"]) {
+    const hop = (linkId: string, kind: "socks5" | "ssh", label: string): RouteView["hops"][number] => ({ kind, label, nodeName: label, linkId, needsConfirmation: false, args: [], env: [] });
+    const prod: RouteView = { id: "R1", name: "prod", kind: "path", hops: [hop("e2", "socks5", "corp"), hop("e3", "ssh", "bastion")], confirmed: true, owner: { kind: "personal" }, etag: "1", createdAt: "", updatedAt: "", createdBy: "", updatedBy: "", access: "owner", usedBy: [{ id: "T1", tool: "temporal", name: "Prod" }], usedByHidden: 0 };
+    fake.server.routes = [prod];
+    await reloadRoutes(fake.services.client);
+  }
+  const lit = () => [...document.querySelectorAll("[data-e][data-path]")].map((g) => g.getAttribute("aria-label")!.split(",")[0]).sort();
+
+  test("with nothing selected the panel lists the routes and the SSH hosts; no axe violations", async () => {
+    const { fake } = await setup();
+    await withRoute(fake);
+    await open(fake);
+    const lists = panel().querySelector<HTMLElement>("[data-testid='map-lists']")!;
+    expect(lists.querySelector("[aria-label='Routes']")!.textContent).toContain("prod");
+    expect(lists.querySelector("[aria-label='SSH hosts']")!.textContent).toContain("bastion");
+    expect(lists.querySelector("[aria-label='SSH hosts']")!.textContent).toContain("deploy@lab-gw.internal:22");
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  test("a route chosen lights its links (with the one from this server), says who uses it, and goes back to the lists", async () => {
+    const { fake } = await setup();
+    await withRoute(fake);
+    await open(fake);
+    await click([...panel().querySelectorAll("button")].find((b) => b.textContent?.startsWith("prod"))!);
+    expect(panel().querySelector("[data-testid='map-route-panel']")!.textContent).toContain("prod");
+    expect(lit()).toEqual(["Link This server to corp", "Link bastion to docker1", "Link corp to bastion"]);
+    expect(panel().textContent).toContain("Prod (temporal)");
+    // A link of the route opens the link.
+    await click([...panel().querySelectorAll("ol button")].find((b) => b.textContent?.includes("bastion → docker1"))!);
+    expect(panel().textContent).toContain("bastion → docker1");
+    await click(byRole("button", "Routes and SSH hosts", panel()));
+    expect(panel().querySelector("[data-testid='map-lists']")).not.toBeNull();
+    expect(lit()).toEqual([]);
+  });
+
+  test("an SSH host chosen selects its node; a route is deleted from its panel", async () => {
+    const { fake } = await setup();
+    await withRoute(fake);
+    await open(fake);
+    await click([...panel().querySelectorAll("[aria-label='SSH hosts'] button")].find((b) => b.textContent?.startsWith("lab"))!);
+    expect(panel().querySelector("[data-testid='map-node-panel'] h3")!.textContent).toBe("lab");
+    await click(byRole("button", "Routes and SSH hosts", panel()));
+    await click([...panel().querySelectorAll("button")].find((b) => b.textContent?.startsWith("prod"))!);
+    await click(byRole("button", "Delete", panel()));
+    await waitFor(() => byRole("button", "Delete route") !== null, "the delete dialog");
+    expect(byRole("alertdialog")!.textContent).toContain("Route missing");
+    await click(byRole("button", "Delete route"));
+    await waitFor(() => calls(fake, "routes.delete").length === 1, "the delete");
+    await waitFor(() => panel().querySelector("[data-testid='map-lists']") !== null, "back to the lists");
   });
 });

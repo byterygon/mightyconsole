@@ -44,10 +44,8 @@
     "advanced": "Nâng cao",
     "appearance": "Giao diện",
     "live": "Xem trực tiếp",
-    "networkMap": "Sơ đồ mạng",
-    "profiles": "Hồ sơ",
-    "routes": "Route",
-    "sshHosts": "Máy SSH"
+    "networkMap": "Mạng",
+    "profiles": "Hồ sơ"
   },
   "sections": "Các mục cài đặt",
   "theme": {

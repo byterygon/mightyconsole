@@ -9,7 +9,8 @@ import { HostKeyDialog, hostKeyFile, keyTypeLabel } from "@/app/dialogs/HostKeyD
 import { StoreProvider, loadPersisted } from "@/app/store";
 import type { ProfileRecord } from "@/profiles/record";
 import { containerCounts, formatMemory, hostSubtitle } from "@/tools/docker/HostTab";
-import { resetSshHosts } from "@/profiles/ssh-hosts";
+import { reloadSshHosts, resetSshHosts } from "@/profiles/ssh-hosts";
+import { HostsSection } from "@/app/ssh-hosts/HostsSection";
 import { profile, targetOf } from "@/tools/docker/profile";
 import { FAKE_HOST_KEY, createFakeServices, fakeHostInfo } from "./support/fake-services";
 import { act, axeViolations, byRole, byText, cleanup, click, dialogWith, key, render, settle, waitFor } from "./support/render";
@@ -173,22 +174,25 @@ async function connectHostTab() {
   await settle(2);
 }
 
+// Settings → Network lists the hosts beside the map since TSK-165; the table is a workspace's SSH hosts section.
 describe("Settings → SSH hosts (TSK-144)", () => {
   test("lists the hosts with who uses them; a host in use is not deleted and says by whom; no axe violations", async () => {
     const fake = createFakeServices();
     const used = fake.storeSshHost("build-host", { ...LOGIN, hostKey: FAKE_HOST_KEY }, KEY);
     fake.storeSshHost("spare", { ...LOGIN, host: "spare.lan", auth: "agent" });
     await fake.storage.putProfile(record({}, { sshHostId: used }));
-    await mount(fake);
-    await key(",", { ctrlKey: true });
-    await waitFor(() => dialogWith("Changes apply at once") !== null, "Settings");
-    await click(byRole("tab", "SSH hosts"));
+    await reloadSshHosts(fake.services.client);
+    render(
+      <ServicesContext.Provider value={fake.services}>
+        <HostsSection client={fake.services.client} />
+      </ServicesContext.Provider>,
+    );
     await waitFor(() => byText("spare.lan:22") !== null, "the hosts table");
     const table = document.querySelector<HTMLElement>("[aria-label='SSH hosts'] table, table[aria-label='SSH hosts']") ?? byRole("table", "SSH hosts");
     expect(table?.textContent).toContain("build-host.lan:22");
     expect(table?.textContent).toContain("Docker build-host");
     expect(table?.textContent).toContain("ssh-agent");
-    expect(await axeViolations(dialogWith("Changes apply at once")!)).toEqual([]);
+    expect(await axeViolations(document.body)).toEqual([]);
 
     await click(byRole("button", "Delete build-host"));
     await waitFor(() => dialogWith("build-host is in use") !== null, "the in-use dialog");

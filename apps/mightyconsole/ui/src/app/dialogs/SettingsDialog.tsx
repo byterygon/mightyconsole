@@ -1,5 +1,5 @@
-// Settings (Mightyconsole spec §3.6): Appearance, Live views, Profiles, Routes (DOC-23 §10, TSK-117),
-// Network map (DOC-23 §10, TSK-145), SSH hosts (DOC-23 §10, TSK-144) and Advanced, one setting
+// Settings (Mightyconsole spec §3.6): Appearance, Live views, Profiles, Network (DOC-23 §10: the
+// network map with the routes and SSH hosts beside it, TSK-145, TSK-165) and Advanced, one setting
 // per row as in DBee's Settings (TSK-64). "Forget everything in this browser" deletes the IndexedDB
 // database after the user types FORGET.
 import { type ReactNode, useEffect, useState } from "react";
@@ -19,8 +19,6 @@ import type { TFunction } from "i18next";
 import type { MightyClient } from "../client";
 import { NetworkMap } from "../map/NetworkMap";
 import { DiscardChangesDialog } from "./ProfileDialogs";
-import { RoutesSection } from "../routes/RoutesSection";
-import { HostsSection } from "../ssh-hosts/HostsSection";
 import type { Settings } from "../store";
 import { useTranslation } from "react-i18next";
 import { chooseLanguage } from "@/i18n/account";
@@ -148,9 +146,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               <TabsTrigger value="appearance">{t(($) => $.section.appearance)}</TabsTrigger>
               <TabsTrigger value="live">{t(($) => $.section.live)}</TabsTrigger>
               <TabsTrigger value="profiles">{t(($) => $.section.profiles)}</TabsTrigger>
-              {props.client ? <TabsTrigger value="routes">{t(($) => $.section.routes)}</TabsTrigger> : null}
               {props.client ? <TabsTrigger value="networkMap">{t(($) => $.section.networkMap)}</TabsTrigger> : null}
-              {props.client ? <TabsTrigger value="sshHosts">{t(($) => $.section.sshHosts)}</TabsTrigger> : null}
               <TabsTrigger value="advanced">{t(($) => $.section.advanced)}</TabsTrigger>
             </TabsList>
             <TabsContent value="appearance" data-testid="settings-appearance" className="flex flex-col gap-stack-sm">
@@ -213,18 +209,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
               </SettingRow>
             </TabsContent>
             {props.client ? (
-              <TabsContent value="routes" className="flex min-w-0 flex-col gap-stack-sm">
-                <RoutesSection client={props.client} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} />
-              </TabsContent>
-            ) : null}
-            {props.client ? (
               <TabsContent value="networkMap" className="flex min-w-0 flex-col gap-stack-sm">
                 <NetworkMap client={props.client} profiles={props.profiles ?? []} onUnsavedChange={setMapUnsaved} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} />
-              </TabsContent>
-            ) : null}
-            {props.client ? (
-              <TabsContent value="sshHosts" className="flex min-w-0 flex-col gap-stack-sm">
-                <HostsSection client={props.client} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} />
               </TabsContent>
             ) : null}
             <TabsContent value="advanced" data-testid="settings-advanced" className="flex flex-col gap-stack-sm">
