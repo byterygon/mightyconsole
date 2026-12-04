@@ -14,6 +14,13 @@ fields and validation (Field/Form and the inputs wired to it) use TanStack Form
 else Base UI lacks is built on `useRender` and its parts; record the choice in the spec's Open
 questions.
 
+**Dialog sections, a Byterygon rule beyond Fluent 2 (Uy Son, 2026-12-04; DOC-17 OQ 129).** Dialogs,
+alert dialogs and sheets set the header and footer apart from the body: a `color.border.subtle`
+divider above the body, which alone scrolls, and the footer on `color.bg.canvas` behind its own
+divider. `dialogClasses` in `packages/ui/src/components/dialog/dialog.tsx` carries it, so build every
+popup from the shared Header/Body/Footer parts as direct children of the popup (a `<form>` around
+them takes `className="contents"`), never from plain divs.
+
 Data grid (TSK-39): `pnpm --filter @byterygon/data-grid test` (jsdom: buffers decoded by the real
 `decodeArrow`, streaming with credits, keyboard, axe, conventions) and `check:browser` (Chromium over CDP:
 1M x 10 rows streamed from a Worker while scrolling, frame intervals and work, JS heap without per-row
