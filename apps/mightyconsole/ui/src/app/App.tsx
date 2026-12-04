@@ -154,11 +154,13 @@ function useRouteSync(options: {
   missingProfile: (tool: ToolModule, name: string, place: Omit<TabPlace, "title"> | null) => void;
   /** Set when the router's blocker held a browser move: its notification is not a move. */
   heldPop: { current: boolean };
-}): { pushNext: (tabId: string) => void } {
+}): { pushNext: (tabId: string) => void; personMoved: () => void } {
   const { router, config, tools, state, stateRef, dispatch, missingProfile, heldPop } = options;
   const history: RouterHistory = router.history;
   const ready = state.profiles !== null;
   const arrived = useRef(false);
+  // The person picked a tab or a tool before the first URL arrived (TSK-131): their pick wins.
+  const movedFirst = useRef(false);
   const pendingPush = useRef<string | null>(null);
   const seeded = useRef(false);
   const publicHref = (href: string) => (config.mode === "browser" ? config.basePath + href : href);
@@ -223,7 +225,9 @@ function useRouteSync(options: {
     if (!ready) return;
     if (!arrived.current) {
       arrived.current = true;
-      arrive(history.location);
+      // The saved tabs draw before the profiles load; a press in between was undone by the URL that
+      // loaded the page. The URL follows the pick instead (the effect below).
+      if (!movedFirst.current) arrive(history.location);
     }
     return history.subscribe(({ location, action }) => {
       // The blocker reverted a held move and still notifies it.
@@ -276,6 +280,9 @@ function useRouteSync(options: {
     pushNext: (tabId: string) => {
       // Only the active tab's steps reach the URL; a tab in the background moves silently.
       pendingPush.current = tabId === stateRef.current.activeTab ? tabId : null;
+    },
+    personMoved: () => {
+      if (!arrived.current) movedFirst.current = true;
     },
   });
   return api.current;
@@ -1522,7 +1529,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     <SidebarProvider open={state.layout.sidebarOpen} onOpenChange={(open) => dispatch({ type: "layout", layout: { sidebarOpen: open } })} className="h-full">
       <Tabs value={missingLink ? LINK_TAB : (state.activeTab ?? "")} onValueChange={(v) => {
           const value = String(v);
-          if (value !== LINK_TAB) dispatch({ type: "activateTab", id: value });
+          if (value === LINK_TAB) return;
+          routes.personMoved();
+          dispatch({ type: "activateTab", id: value });
         }} size="medium" className="mc-root flex h-full min-h-0 w-full flex-col gap-0 text-fg">
         {expiry ? (
           <ExpiryBar
@@ -1622,6 +1631,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
             tools={tools}
             selected={tool.id}
             onSelect={(id) => {
+              routes.personMoved();
               dispatch({ type: "layout", layout: { tool: id, ...(navOverlay ? { navCollapsed: null } : {}) } });
             }}
             stateOf={toolState}

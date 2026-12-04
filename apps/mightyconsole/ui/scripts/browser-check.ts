@@ -92,9 +92,12 @@ const stripTab = (title: string) => `[...document.querySelectorAll("[role=tablis
 /**
  * Presses `el` until `expression` holds, at most three times, and says on stderr when one press was
  * not enough (TSK-121). In CI a press on a tab or the tool rail right after a load or a history move
- * sometimes left the page as it was (13 of about 30 lab failures in the week to 2026-11-22); only
- * presses that change nothing when repeated (picking a tab, picking a tool) go through here, and the
- * evidence keeps the count, so a lost press is seen rather than hidden.
+ * sometimes left the page as it was (13 of about 30 lab failures in the week to 2026-11-22). TSK-131
+ * found why, and it was the app's, not headless Chrome's: Back and Forward across this walk's loads
+ * load the page again, the saved tabs draw before the profiles arrive, and the URL's own tab, focused
+ * when they did, undid a press made in between (6 of 147 lab runs, always the tab after
+ * history.forward()). A person's pick now wins (test/routing.test.tsx). Only presses that change
+ * nothing when repeated go through here, and a "needed N presses" line now means a new cause.
  */
 const pressUntil = async (page: Page, el: string, expression: string, what: string) => {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
