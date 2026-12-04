@@ -81,10 +81,14 @@ export function NodePanel(p: NodePanelProps) {
           <h4 className="text-caption-1-strong text-fg-muted">Reach it via</h4>
           {p.incoming.length === 0 ? (
             <span className="text-body-1 text-fg-muted">No link reaches it yet. Drag a link from another node onto it, or choose Connect to… on that node.</span>
+          ) : p.incoming.length === 1 ? (
+            <span className="text-body-1">
+              {nodeById(p.graph, p.incoming[0]!.from)?.name ?? p.incoming[0]!.from} · {edgeLabel(p.graph, p.incoming[0]!)}
+            </span>
           ) : (
             <ToggleGroup aria-label="Way in" orientation="vertical" value={p.via ? [p.via] : []} onValueChange={(v) => v[0] && p.onChooseWayIn(v[0])}>
               {p.incoming.map((e) => (
-                <ToggleGroupItem key={e.id} value={e.id} disabled={p.incoming.length === 1}>
+                <ToggleGroupItem key={e.id} value={e.id}>
                   {nodeById(p.graph, e.from)?.name ?? e.from} · {edgeLabel(p.graph, e)}
                 </ToggleGroupItem>
               ))}
@@ -125,7 +129,7 @@ export function NodePanel(p: NodePanelProps) {
           ) : (
             <span className="text-body-1 text-fg-muted">{p.path.ok ? "This server reaches it directly." : "No path from this server reaches it yet."}</span>
           )}
-          {p.testBlocked ? <span className="text-caption-1 text-fg-muted">{p.testBlocked}</span> : null}
+          {p.testBlocked && p.path.ok ? <span className="text-caption-1 text-fg-muted">{p.testBlocked}</span> : null}
           <div>
             <Button size="small" appearance="primary" disabled={p.busy || p.testBlocked !== null} onClick={p.onTest}>
               <Icon icon={Play} size="sm" />
@@ -134,8 +138,8 @@ export function NodePanel(p: NodePanelProps) {
           </div>
           <div className="flex items-end gap-inline-sm">
             <Field className="min-w-0 flex-1">
-              <FieldLabel className="sr-only">Route name</FieldLabel>
-              <Input aria-label="Route name" value={p.routeName} onValueChange={p.onRouteName} placeholder="Route name" />
+              <FieldLabel>Route name</FieldLabel>
+              <Input size="small" value={p.routeName} onValueChange={p.onRouteName} placeholder="Route name" />
             </Field>
             <Button appearance="secondary" size="small" disabled={p.busy || p.routeName.trim() === "" || !p.path.ok} onClick={p.onSaveRoute}>
               Save as route
@@ -190,22 +194,30 @@ export interface LinkPanelProps {
   onTest: () => void;
   onRemove: () => void;
   onFix: () => void;
+  /** Whether the form holds changes not saved (the map asks before it leaves them). */
+  onDirtyChange?: ((dirty: boolean) => void) | undefined;
 }
 
-export function LinkPanel({ graph, edge, result, busy, onSave, onConfirm, onTest, onRemove, onFix }: LinkPanelProps) {
+/** Give it a `key` per link and saved version: the form starts from the link and keeps its edits until then. */
+export function LinkPanel({ graph, edge, result, busy, onSave, onConfirm, onTest, onRemove, onFix, onDirtyChange }: LinkPanelProps) {
   const from = nodeById(graph, edge.from);
   const to = nodeById(graph, edge.to);
   const link: LinkView | undefined = edge.link;
   const base = link ? draftOfLink(link) : draftForMethod(edge.method);
   const [draft, setDraft] = useState<LinkDraft>(base);
+  const dirty = link !== undefined && JSON.stringify(draft) !== JSON.stringify(draftOfLink(link));
   useEffect(() => {
-    setDraft(link ? draftOfLink(link) : draftForMethod(edge.method));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edge.id, link?.etag]);
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(
+    () => () => {
+      onDirtyChange?.(false);
+    },
+    [onDirtyChange],
+  );
   if (!from || !to) return null;
   const methods = methodsOf(from);
   const editable = link !== undefined && (link.access === "owner" || link.access === "edit") && edge.link?.to.kind !== "target";
-  const dirty = link !== undefined && JSON.stringify(draft) !== JSON.stringify(draftOfLink(link));
   const cmd = draft.method === "command" || draft.method === "sshCommand";
   const clears = link !== undefined && dirty && cmd && changesWhatRuns(link, draft) && link.confirmed !== undefined && link.confirmed !== null;
   const set = (patch: Partial<LinkDraft>) => setDraft((d) => ({ ...d, ...patch }));
@@ -221,6 +233,9 @@ export function LinkPanel({ graph, edge, result, busy, onSave, onConfirm, onTest
       </div>
       <section className="flex flex-col gap-stack-xs" aria-label="Method">
         <h4 className="text-caption-1-strong text-fg-muted">How {from.kind === "server" ? "this server" : from.name} reaches {to.name}</h4>
+        {methods.length === 1 ? (
+          <span className="text-body-1">{METHOD_LABELS[draft.method]}</span>
+        ) : (
         <ToggleGroup
           aria-label="Method"
           value={[draft.method]}
@@ -239,6 +254,7 @@ export function LinkPanel({ graph, edge, result, busy, onSave, onConfirm, onTest
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        )}
         {methods.length === 1 ? <Hint>A proxy has one way: the CONNECT request. Its login is the proxy's own setting.</Hint> : null}
         {readOnlyWhy ? <Hint>{readOnlyWhy}</Hint> : null}
       </section>
@@ -253,6 +269,7 @@ export function LinkPanel({ graph, edge, result, busy, onSave, onConfirm, onTest
             <Textarea className="font-mono" rows={4} value={draft.args} disabled={!editable} onValueChange={(args) => set({ args })} spellCheck={false} />
             <FieldDescription>One per line, no shell.</FieldDescription>
           </Field>
+          <Hint>It runs on the machine that runs Mightyconsole: saving or confirming it needs profiles.hostAccess (administrators by default).</Hint>
         </section>
       ) : null}
       {draft.method === "sshCommand" ? (
@@ -268,7 +285,7 @@ export function LinkPanel({ graph, edge, result, busy, onSave, onConfirm, onTest
       ) : null}
       <section className="flex flex-col gap-stack-xs" aria-label="What will run">
         <h4 className="text-caption-1-strong text-fg-muted">What will run</h4>
-        <Code className="break-all whitespace-pre-wrap">{previewOfDraft(draft, { from: from.id, to: to.id, fromName: from.name, user: from.user, next: to.address || to.name })}</Code>
+        <Code className="wrap-break-word whitespace-pre-wrap">{previewOfDraft(draft, { from: from.id, to: to.id, fromName: from.name, user: from.user, next: to.address || to.name })}</Code>
       </section>
       {draft.method === "ssh" ? (
         <p className="text-body-1 text-fg-muted">

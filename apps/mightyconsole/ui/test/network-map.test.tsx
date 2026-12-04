@@ -229,6 +229,50 @@ describe("a command link", () => {
     await waitFor(() => calls(fake, "links.update").length === 1, "the update");
     expect(calls(fake, "links.update")[0]!.input).toMatchObject({ id: "e3", spec: { method: "sshCommand", command: "nc {host} {port}" } });
   });
+
+  test("a link's changes not saved: another link asks first, Keep editing keeps them, Discard drops them (TSK-165)", async () => {
+    const { fake } = await setup();
+    await open(fake);
+    await click(edge("bastion", "docker1"));
+    await click([...panel().querySelectorAll("button")].find((b) => b.textContent === "SSH command")!);
+    const command = () => panel().querySelector<HTMLInputElement>('input[placeholder="nc {host} {port}"]');
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      set.call(command()!, "nc -q0 {host} {port}");
+      command()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    // A click on the link one is on changes nothing, and does not forget the changes.
+    await click(edge("bastion", "docker1"));
+    expect(byRole("alertdialog")).toBeNull();
+    await click(edge("corp", "bastion"));
+    await waitFor(() => byRole("alertdialog") !== null, "the question");
+    expect(byRole("alertdialog")!.textContent).toContain("bastion → docker1 has changes that are not saved");
+    await click(byRole("button", "Keep editing"));
+    await settle();
+    expect(panel().textContent).toContain("bastion → docker1");
+    expect(command()!.value).toBe("nc -q0 {host} {port}");
+    await click(edge("corp", "bastion"));
+    await waitFor(() => byRole("button", "Discard changes") !== null, "the question again");
+    await click(byRole("button", "Discard changes"));
+    await settle();
+    expect(panel().textContent).toContain("corp → bastion");
+    expect(calls(fake, "links.update")).toEqual([]);
+    // Back on the link, the form starts from what the server has.
+    await click(edge("bastion", "docker1"));
+    expect(command()).toBeNull();
+  });
+
+  test("a link lights the route to its start and itself, not its end's chosen way in (TSK-165)", async () => {
+    const { fake } = await setup();
+    await open(fake);
+    const lit = () => [...document.querySelectorAll("[data-e][data-path]")].map((g) => g.getAttribute("aria-label")!.split(",")[0]);
+    // docker1's way in is through bastion; the direct link is the other one.
+    await click(edge("This server", "docker1"));
+    expect(lit()).toEqual(["Link This server to docker1"]);
+    await click(edge("bastion", "docker1"));
+    expect(lit().sort()).toEqual(["Link This server to corp", "Link bastion to docker1", "Link corp to bastion"]);
+  });
 });
 
 describe("Test and Save as route", () => {
@@ -374,5 +418,45 @@ describe("Settings → Network map", () => {
     expect(document.body.textContent).toContain("5 nodes · 4 links");
     await click(byRole("tab", "Routes"));
     expect(size()).toEqual([true, true]);
+  });
+
+  test("Settings asks before it closes or moves on from a link with changes not saved (TSK-165)", async () => {
+    const { fake } = await setup();
+    const closes: boolean[] = [];
+    render(
+      <ServicesContext.Provider value={fake.services}>
+        <SettingsDialog
+          open
+          onOpenChange={(o) => closes.push(o)}
+          settings={DEFAULT_SETTINGS}
+          onChange={() => undefined}
+          serverAddress="https://localhost"
+          storageKind="indexeddb"
+          profileCount={0}
+          storageUsed={async () => 0}
+          onExportAll={() => undefined}
+          onImport={() => undefined}
+          onForgetEverything={async () => undefined}
+          client={fake.services.client}
+          profiles={[]}
+        />
+      </ServicesContext.Provider>,
+    );
+    await settle();
+    await click(byRole("tab", "Network map"));
+    await waitFor(() => document.querySelector("[data-testid='network-map']") !== null, "the map");
+    await click(edge("bastion", "docker1"));
+    await click([...panel().querySelectorAll("button")].find((b) => b.textContent === "SSH command")!);
+    await click(byRole("tab", "Routes"));
+    await waitFor(() => byRole("button", "Keep editing") !== null, "the question on another section");
+    await click(byRole("button", "Keep editing"));
+    await settle();
+    expect(document.querySelector("[data-testid='network-map']")).not.toBeNull();
+    await click([...document.querySelectorAll<HTMLElement>("[data-slot='dialog-footer'] button")].find((b) => b.textContent === "Close")!);
+    await waitFor(() => byRole("button", "Discard changes") !== null, "the question on Close");
+    expect(closes).toEqual([]);
+    await click(byRole("button", "Discard changes"));
+    await settle();
+    expect(closes).toEqual([false]);
   });
 });

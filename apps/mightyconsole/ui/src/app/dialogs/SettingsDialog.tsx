@@ -18,6 +18,7 @@ import { PRESETS, type Preset } from "../presets";
 import type { TFunction } from "i18next";
 import type { MightyClient } from "../client";
 import { NetworkMap } from "../map/NetworkMap";
+import { DiscardChangesDialog } from "./ProfileDialogs";
 import { RoutesSection } from "../routes/RoutesSection";
 import { HostsSection } from "../ssh-hosts/HostsSection";
 import type { Settings } from "../store";
@@ -122,6 +123,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [confirm, setConfirm] = useState("");
   const [forgetting, setForgetting] = useState(false);
   const [tab, setTab] = useState("appearance");
+  // A link on the network map with changes not saved: closing or another section asks first (TSK-165).
+  const [mapUnsaved, setMapUnsaved] = useState(false);
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  const leave = (go: () => void) => (mapUnsaved ? setLeaving(() => go) : go());
   useEffect(() => {
     if (!open) return;
     setConfirm("");
@@ -129,7 +134,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} size="xl">
+    <Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(o) : leave(() => onOpenChange(false)))} size="xl">
       {/* One size for every section, so the dialog does not grow and shrink as a person moves between them: the room the network map needs, the window's size at most, and each section scrolls inside. */}
       <DialogContent className="h-full max-w-none">
         <DialogHeader>
@@ -137,7 +142,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
           <DialogDescription>{t(($) => $.description)}</DialogDescription>
         </DialogHeader>
         <DialogBody>
-          <Tabs value={tab} onValueChange={(v) => setTab(String(v))} orientation="vertical" className="min-h-panel-xs">
+          {/* flex-1: a section may fill the body, as the network map does; a longer one scrolls it. */}
+          <Tabs value={tab} onValueChange={(v) => leave(() => setTab(String(v)))} orientation="vertical" className="min-h-panel-xs flex-1">
             <TabsList aria-label={t(($) => $.sections)} moreLabel={t(($) => $.moreSections)}>
               <TabsTrigger value="appearance">{t(($) => $.section.appearance)}</TabsTrigger>
               <TabsTrigger value="live">{t(($) => $.section.live)}</TabsTrigger>
@@ -213,7 +219,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             ) : null}
             {props.client ? (
               <TabsContent value="networkMap" className="flex min-w-0 flex-col gap-stack-sm">
-                <NetworkMap client={props.client} profiles={props.profiles ?? []} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} />
+                <NetworkMap client={props.client} profiles={props.profiles ?? []} onUnsavedChange={setMapUnsaved} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} />
               </TabsContent>
             ) : null}
             {props.client ? (
@@ -255,6 +261,17 @@ export function SettingsDialog(props: SettingsDialogProps) {
           <DialogClose render={<Button appearance="primary" />}>{t(($) => $.action.close, { ns: "common" })}</DialogClose>
         </DialogFooter>
       </DialogContent>
+      <DiscardChangesDialog
+        open={leaving !== null}
+        description="A link on the network map has changes that are not saved. Leaving drops them."
+        onKeep={() => setLeaving(null)}
+        onDiscard={() => {
+          const go = leaving;
+          setLeaving(null);
+          setMapUnsaved(false);
+          go?.();
+        }}
+      />
     </Dialog>
   );
 }

@@ -23,7 +23,10 @@
 //   - the network map (DOC-23 §10, TSK-145): proxies and a target added in Settings → Network map,
 //     links dragged with the mouse (and the refusal of one into the server, with its reason), Test
 //     route through them (the first hop fails: nothing listens), Save as route, and after a reload
-//     the server still has the links and refuses to remove one a route uses;
+//     the server still has the links and refuses to remove one a route uses; then at 1280 × 720
+//     (TSK-165) every node in view without the dialog scrolling, the panel beside the map, a link
+//     lighting the route through itself, Discard changes? on leaving a link with changes, and a
+//     refusal inside the panel;
 //   - Monaco (TSK-93: every query, JSON and jq input) is in chunks of its own that the page loads
 //     on demand, and the report gives their size and the time to the first keystroke in the
 //     Messages tab's jq editor (median of three cold loads), as packages/ui's check does for
@@ -604,6 +607,12 @@ async function main(): Promise<number> {
     };
     const nodeId = (name: string) => page.evaluate<string>(`document.querySelector('[data-n][aria-label^="${name},"]')?.getAttribute("data-n") ?? ""`);
     await openMap();
+    // The empty map's hint is not drawn over the server's node (TSK-165).
+    await sleep(300);
+    check(
+      await page.evaluate<boolean>(`(() => { const a = [...document.querySelectorAll("[data-testid=network-map] p")].find((p) => p.textContent.startsWith("Nothing to connect yet")).getBoundingClientRect(); const b = document.querySelector("[data-n] rect").getBoundingClientRect(); return a.bottom <= b.top || b.bottom <= a.top || a.right <= b.left || b.right <= a.left; })()`),
+      "the empty map's hint overlaps the server's node",
+    );
     // The dialog keeps one size from section to section (TSK-170), at the window's size here.
     const dialogBox = () => page.evaluate<string>(`(() => { const r = [...document.querySelectorAll("[role=dialog]")].at(-1).getBoundingClientRect(); return Math.round(r.width) + "x" + Math.round(r.height); })()`);
     await sleep(600); // the popup's open animation scales it for a moment
@@ -634,13 +643,13 @@ async function main(): Promise<number> {
     await until(page, `document.querySelector('[data-n][aria-label^="svc,"]')`, "svc is a node");
     const [fromServer, nodeA, nodeB, nodeSvc] = [await nodeId("This server"), await nodeId("corp-a"), await nodeId("corp-b"), await nodeId("svc")];
     await drag(fromServer, nodeA);
-    check((await mapStatus()).includes("Linked This server to corp-a"), `a link dragged from the server to corp-a: "${await mapStatus()}"`);
+    await until(page, `document.querySelector("[data-testid=network-map] [role=status]").textContent.includes("Linked This server to corp-a")`, `a link dragged from the server to corp-a`);
     await drag(nodeA, nodeB);
-    check((await mapStatus()).includes("Linked corp-a to corp-b"), `a link dragged from corp-a to corp-b: "${await mapStatus()}"`);
+    await until(page, `document.querySelector("[data-testid=network-map] [role=status]").textContent.includes("Linked corp-a to corp-b")`, `a link dragged from corp-a to corp-b`);
     await drag(nodeB, nodeSvc);
-    check((await mapStatus()).includes("Linked corp-b to svc"), `a link dragged from corp-b to the target: "${await mapStatus()}"`);
+    await until(page, `document.querySelector("[data-testid=network-map] [role=status]").textContent.includes("Linked corp-b to svc")`, `a link dragged from corp-b to the target`);
     await drag(nodeB, fromServer);
-    check((await mapStatus()).includes("Nothing connects into this server"), `a link into the server is refused with its reason: "${await mapStatus()}"`);
+    await until(page, `document.querySelector("[data-testid=network-map] [role=status]").textContent.includes("Nothing connects into this server")`, `a link into the server is refused with its reason`);
     await run(page, `(() => { const g = document.querySelector('[data-n="${nodeSvc}"]'); g.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 })); g.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 })); return true; })()`);
     await until(page, `document.querySelector("[data-testid=map-node-panel]")`, "the target's panel");
     await run(page, `__mc.click([...document.querySelectorAll("[data-testid=map-node-panel] button")].find((x) => x.textContent.trim() === "Test route"))`);
@@ -656,6 +665,65 @@ async function main(): Promise<number> {
     await run(page, `(() => { const g = document.querySelector('[data-e][aria-label^="Link corp-a to corp-b"]'); g.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 })); return true; })()`);
     await until(page, `document.querySelector("[data-testid=map-link-panel]")`, "the link's panel");
     check(await page.evaluate<boolean>(`[...document.querySelectorAll("[data-testid=map-link-panel] button")].find((x) => x.textContent.trim() === "Remove link")?.disabled ?? false`), "a link a route uses cannot be removed");
+
+    // 3e'. The map and its form in a smaller window (TSK-165, feedback 6), 1280 × 720: the map fits
+    // the room with every node in view, the panel is beside it with its own scroll, a link lights the
+    // route through itself, leaving a link with changes asks first, and a refusal sits in the panel.
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await sleep(600);
+    const rectOf = (selector: string) => `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; })()`;
+    const inside = (inner: string, outer: string) => page.evaluate<boolean>(`(() => { const a = ${rectOf(inner)}; const b = ${rectOf(outer)}; return a.l >= b.l - 1 && a.t >= b.t - 1 && a.r <= b.r + 1 && a.b <= b.b + 1; })()`);
+    const mapBoxSel = "[data-testid=network-map] svg[role=group]";
+    const dialogSel = "[role=dialog]";
+    check(await page.evaluate<boolean>(`(() => { const body = document.querySelector("[data-slot=dialog-body]"); return body.scrollHeight <= body.clientHeight + 1; })()`), "at 1280 × 720 the Settings body scrolls: the map does not fit its room");
+    for (const name of ["This server", "corp-a", "corp-b", "svc"]) {
+      check(
+        await page.evaluate<boolean>(`(() => { const n = document.querySelector('[data-n][aria-label^="${name},"] rect').getBoundingClientRect(); const box = document.querySelector("${mapBoxSel}").parentElement.getBoundingClientRect(); return n.left >= box.left && n.right <= box.right && n.top >= box.top && n.bottom <= box.bottom; })()`),
+        `at 1280 × 720 the node ${name} is not in view`,
+      );
+    }
+    await run(page, `(() => { const g = document.querySelector('[data-n="${nodeSvc}"]'); g.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 })); g.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 })); return true; })()`);
+    await until(page, `document.querySelector("[data-testid=map-node-panel]")`, "the target's panel at 1280 × 720");
+    check(await inside("aside[aria-label=Details]", dialogSel), "at 1280 × 720 the panel is not inside the dialog");
+    check(await inside("[data-testid=map-node-panel] h3", "aside[aria-label=Details]"), "at 1280 × 720 the panel's heading is out of view");
+    const lit = () => page.evaluate<string>(`[...document.querySelectorAll("[data-e][data-path]")].map((g) => g.getAttribute("aria-label").split(",")[0]).sort().join(" | ")`);
+    const clickLink = (label: string) => run(page, `(() => { const g = document.querySelector('[data-e][aria-label^="Link ${label},"]'); g.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 })); return true; })()`);
+    await clickLink("corp-a to corp-b");
+    await until(page, `document.querySelector("[data-testid=map-link-panel] h3")?.textContent.includes("corp-a → corp-b")`, "the link's panel at 1280 × 720");
+    check((await lit()) === "Link This server to corp-a | Link corp-a to corp-b", `a link lights the route through itself: ${await lit()}`);
+    // A local command picked but not saved: another link asks; Keep editing keeps it.
+    await clickLink("This server to corp-a");
+    await until(page, `document.querySelector("[data-testid=map-link-panel] h3")?.textContent.includes("This server → corp-a")`, "the first link's panel");
+    await run(page, `__mc.click([...document.querySelectorAll("[data-testid=map-link-panel] button")].find((b) => b.textContent.trim() === "Local command"))`);
+    await until(page, `[...document.querySelectorAll("[data-testid=map-link-panel] button")].some((b) => b.textContent.trim() === "Save link")`, "Save link for the local command");
+    await clickLink("corp-a to corp-b");
+    await until(page, `__mc.button("Keep editing")`, "Discard changes? on leaving the link");
+    await run(page, `__mc.click(__mc.button("Keep editing"))`);
+    await sleep(300);
+    check(await page.evaluate<boolean>(`document.querySelector("[data-testid=map-link-panel] h3").textContent.includes("This server → corp-a") && !!document.querySelector('[data-testid=map-link-panel] input[placeholder="tsh"]')`), "Keep editing did not keep the local command");
+    // The check's account is a member: saving a local command is refused, next to the form.
+    await run(page, `__mc.click([...document.querySelectorAll("[data-testid=map-link-panel] button")].find((b) => b.textContent.trim() === "Save link"))`);
+    await until(page, `document.querySelector("aside[aria-label=Details] [role=alert]")`, "the refusal of the local command in the panel");
+    await sleep(300);
+    check(await inside("aside[aria-label=Details] [role=alert]", "aside[aria-label=Details]"), "the refusal is wider than the panel");
+    check(!(await page.evaluate<boolean>(`[...document.querySelectorAll("[data-testid=network-map] [role=alert]")].some((a) => !a.closest("aside"))`)), "a refusal is shown outside the panel");
+    if (process.env["MIGHTYCONSOLE_SHOTS"]) await page.screenshot(join(process.env["MIGHTYCONSOLE_SHOTS"], "network-map-1280.png"));
+    await run(page, `__mc.click([...document.querySelectorAll("[data-testid=map-link-panel] button")].find((b) => b.textContent.trim() === "Discard"))`);
+    await sleep(300);
+    // At 1024 × 768 the panel was under the map, out of view, so a click seemed to do nothing: it
+    // stays beside the map, in the window, and the dialog does not scroll (the map may, inside).
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+    await sleep(600);
+    await run(page, `(() => { const g = document.querySelector('[data-n="${nodeA}"]'); g.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 })); g.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 })); return true; })()`);
+    await until(page, `document.querySelector("[data-testid=map-node-panel] h3")?.textContent === "corp-a"`, "corp-a's panel at 1024 × 768");
+    check(
+      await page.evaluate<boolean>(`(() => { const a = document.querySelector("aside[aria-label=Details]").getBoundingClientRect(); const m = document.querySelector("${mapBoxSel}").parentElement.getBoundingClientRect(); const h = document.querySelector("[data-testid=map-node-panel] h3").getBoundingClientRect(); return a.left >= m.right && h.bottom <= innerHeight; })()`),
+      "at 1024 × 768 the panel is not beside the map, in view",
+    );
+    check(await page.evaluate<boolean>(`["dialog-content", "dialog-body"].every((slot) => { const el = document.querySelector("[data-slot=" + slot + "]"); return el.scrollHeight <= el.clientHeight + 1; })`), "at 1024 × 768 the Settings dialog scrolls");
+    // Nothing is left unsaved: Settings closes without asking.
+    await run(page, `__mc.click([...document.querySelectorAll("[data-slot=dialog-footer] button")].find((b) => b.textContent.trim() === "Close"))`);
+    await until(page, `!document.querySelector("[data-testid=network-map]")`, "Settings closes once the link's changes are discarded");
     await page.send("Emulation.clearDeviceMetricsOverride", {});
 
     // 3b. Monaco cold (TSK-93): the restored Messages tab's jq editor, three loads.
