@@ -206,8 +206,15 @@ export function LinkPanel({ graph, edge, result, busy, onSave, onConfirm, onTest
   const base = link ? draftOfLink(link) : draftForMethod(edge.method);
   const [draft, setDraft] = useState<LinkDraft>(base);
   const dirty = link !== undefined && JSON.stringify(draft) !== JSON.stringify(draftOfLink(link));
-  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
-  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(
+    () => () => {
+      onDirtyChange?.(false);
+    },
+    [onDirtyChange],
+  );
   if (!from || !to) return null;
   const methods = methodsOf(from);
   const editable = link !== undefined && (link.access === "owner" || link.access === "edit") && edge.link?.to.kind !== "target";

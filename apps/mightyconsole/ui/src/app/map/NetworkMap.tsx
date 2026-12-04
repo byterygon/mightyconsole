@@ -136,9 +136,19 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
   }, [client]);
   useEffect(() => saveLocal(local), [local]);
   // A refusal is scrolled into view once, when it comes (jsdom has no scrollIntoView).
-  useEffect(() => errorRef.current?.scrollIntoView?.({ block: "nearest" }), [error]);
-  useEffect(() => onUnsavedChange?.(unsaved), [unsaved, onUnsavedChange]);
-  useEffect(() => () => onUnsavedChange?.(false), [onUnsavedChange]);
+  // A block body: newer browsers' scrollIntoView returns a Promise, which React would call as a cleanup.
+  useEffect(() => {
+    void errorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
+  useEffect(() => {
+    onUnsavedChange?.(unsaved);
+  }, [unsaved, onUnsavedChange]);
+  useEffect(
+    () => () => {
+      onUnsavedChange?.(false);
+    },
+    [onUnsavedChange],
+  );
   // The room the map has, so it is drawn at its own size when it fits (jsdom has no ResizeObserver).
   useEffect(() => {
     const el = boxRef.current;
