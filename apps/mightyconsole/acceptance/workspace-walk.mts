@@ -347,6 +347,9 @@ async function main(server: string, evidence: string): Promise<number> {
     await tap(bob, button(dialog("assignment-dialog"), "Add assignment"));
     const carolRow = `[...document.querySelectorAll('[data-testid="workspace-settings"] tr[data-assignment^="user:"]')].find((r) => r.textContent.includes("Carol"))`;
     must(await until(bob, `!${dialog("assignment-dialog")} && ${carolRow}?.textContent.includes("operator") && ${carolRow}?.textContent.includes(${JSON.stringify(EU)})`, 10_000), `Carol is operator on ${EU}`);
+    // Given by and Since (TSK-198): stamped by the server from who made the change.
+    check(await run<boolean>(bob, `${carolRow}.textContent.includes("Bob Viewer")`), "Carol's assignment is given by Bob Viewer");
+    check(await run<boolean>(bob, `/· by Alice Admin/.test(document.querySelector('[data-testid="workspace-settings"] table[aria-label="Workspace admins"]')?.textContent ?? "")`), "Bob has been a workspace admin since Alice Admin appointed him");
     await shot(bob, "access");
 
     // --- 5. Carol writes on nats-eu, reads nats-prod; Dan sees nothing of Payments ------------

@@ -490,8 +490,10 @@ describe("moving SSH hosts and routes (TSK-198)", () => {
     await click(byRole("button", /^Add/));
     await waitFor(() => byRole("menuitem", "SSH host…") !== null, "the Add menu");
     expect(byRole("menuitem", "Route…")).not.toBeNull();
+    expect(document.querySelector('[data-testid="owner-choice"]')).toBeNull();
     await click(byRole("menuitem", "SSH host…"));
-    await waitFor(() => byText("New SSH host") !== null || document.querySelector('[data-owner-option="workspace:W1"]') !== null, "the host editor");
+    const radio = () => document.querySelector('[data-testid="owner-choice"] [data-owner-option="workspace:W1"] [role=radio]');
+    await waitFor(() => radio()?.getAttribute("aria-checked") === "true", "the host editor, owned by payments");
   });
 });
 

@@ -212,6 +212,11 @@ describe("a workspace's connections (DOC-27 §3.3, OQ 18)", () => {
     // A workspace they take no part in: nothing, whatever their tenant roles say.
     expect(holds(carol, "nats.read", { profileId: "PX", workspace: "W9" })).toBe(false);
     expect(mayCall(carol, "nats.core.publish", pay)).toBe(false);
+    // Not a tool's own permission: the tenant roles decide there too, as on the server.
+    const tenantAdmin = { ...carol, permissions: [grant("profiles.manage", "everywhere")], workspaces: [] };
+    expect(holds(tenantAdmin, "profiles.manage", pay)).toBe(true);
+    expect(holds(carol, "profiles.manage", pay)).toBe(false);
+    expect(refusalBefore(carol, "profiles.manage", null, { place: pay }).workspace).toBeUndefined();
   });
 
   test("a tool opens for what an assignment grants, or for a workspace's admin", () => {

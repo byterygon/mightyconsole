@@ -21,6 +21,14 @@ export interface Place {
   workspace?: string | undefined;
 }
 
+/** The tools, as the server's `catalogue::TOOLS` lists them: on a workspace's connection only their own permissions (and `term.write` on their terminals) come from the workspace. */
+const TOOL_IDS = new Set(["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "echo"]);
+
+/** Whether a workspace decides `perm` on its connections (`catalogue::belongs_to`); every other permission comes from the tenant roles there too. */
+export function isToolPerm(perm: string): boolean {
+  return perm === "term.write" || TOOL_IDS.has(perm.slice(0, perm.indexOf(".")));
+}
+
 /** What `holds` reads: the tenant grants, and each workspace's. */
 type Grants = Pick<Me, "permissions"> & Partial<Pick<Me, "workspaces">>;
 
@@ -105,7 +113,7 @@ export function holds(me: Grants, perm: string, place?: Place): boolean {
   if (place === undefined) return holdsAnywhere(me, perm);
   if (place.personal === true && holdsAnywhere(me, "profiles.personal")) return true;
   // A workspace's connection: only that workspace's grants count, never the tenant's (DOC-27 §3.3). Its admins hold every permission of the tool.
-  if (place.workspace !== undefined) {
+  if (place.workspace !== undefined && isToolPerm(perm)) {
     const ws = workspaceAt(me, place);
     if (ws === undefined) return false;
     if (ws.admin) return true;
@@ -228,16 +236,16 @@ function reasonOf(value: string | undefined): Refusal["reason"] {
   return value === "missing" || value === "scope" || value === "unknown" ? value : "policy";
 }
 
-/** The grants and roles that decide at `place`: its workspace's, or the tenant's. */
-function decidingAt(me: Pick<Me, "roles" | "permissions"> & Partial<Pick<Me, "workspaces">>, place?: Place): { grants: Pick<Me, "roles" | "permissions">; workspace?: string } {
-  if (place?.workspace === undefined) return { grants: me };
+/** The grants and roles that decide `perm` at `place`: its workspace's for a tool's own permission, else the tenant's. */
+function decidingAt(me: Pick<Me, "roles" | "permissions"> & Partial<Pick<Me, "workspaces">>, perm: string, place?: Place): { grants: Pick<Me, "roles" | "permissions">; workspace?: string } {
+  if (place?.workspace === undefined || !isToolPerm(perm)) return { grants: me };
   const ws = workspaceAt(me, place);
   return ws === undefined ? { grants: { roles: [], permissions: [] } } : { grants: ws, workspace: ws.name };
 }
 
 /** The refusal of a call the UI knows it cannot make: the person's roles at `where` lack `perm`. */
 export function refusalBefore(me: Pick<Me, "roles" | "permissions"> & Partial<Pick<Me, "workspaces">>, perm: string, what: string | null, where?: Where, now: Date = new Date()): Refusal {
-  const { grants, workspace } = decidingAt(me, where?.place);
+  const { grants, workspace } = decidingAt(me, perm, where?.place);
   return {
     perm,
     what,
@@ -253,7 +261,7 @@ export function refusalBefore(me: Pick<Me, "roles" | "permissions"> & Partial<Pi
 /** The refusal the server sent, worded with what the caller knows about the place. */
 export function refusalAfter(me: Pick<Me, "roles" | "permissions"> & Partial<Pick<Me, "workspaces">>, details: DeniedDetails, what: string | null, where?: Where, now: Date = new Date()): Refusal {
   const target = details.target?.id ?? targetId(where?.place ?? {});
-  const { grants, workspace } = decidingAt(me, where?.place);
+  const { grants, workspace } = decidingAt(me, details.perm, where?.place);
   return { perm: details.perm, what, where: whereText(where, target), target, reason: reasonOf(details.reason), roles: rolesAt(grants, where?.place), ...(workspace !== undefined ? { workspace } : {}), at: now };
 }
 
