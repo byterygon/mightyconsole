@@ -6,6 +6,7 @@
     "captionHint": "Only the assignments here and the workspace admins reach {{name}}'s connections. Losing an assignment ends the person's sessions.",
     "changeRole": "Change the role",
     "filter": "Filter by person, group or connection",
+    "givenBy": "Given by",
     "line_one": "{{count}} assignment · whole-workspace ones also cover connections added later",
     "line_other": "{{count}} assignments · whole-workspace ones also cover connections added later",
     "noMatch": "No assignment matches the filter.",
@@ -27,6 +28,8 @@
     "none": "No workspace admin: tenant administrators run it.",
     "person": "Person",
     "remove": "Remove {{name}} as workspace admin",
+    "since": "Since",
+    "sinceBy": "{{date}} · by {{name}}",
     "title": "Workspace admins"
   },
   "assign": {
@@ -217,6 +220,7 @@
     "sshHosts": "SSH hosts"
   },
   "title": "Workspace settings",
+  "unknown": "—",
   "where": {
     "workspace": "Whole workspace"
   },

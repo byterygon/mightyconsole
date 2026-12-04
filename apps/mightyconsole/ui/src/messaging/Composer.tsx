@@ -5,6 +5,7 @@
 // gives "Insert example"). Validate encodes on the server (messaging.encode) and shows the size and
 // the first bytes; Send (Mod+Enter) is the tool's. Templates are saved with the profile.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { AccessNotice, Gated, type Refusal, useRefusals } from "@/app/access-ui";
 import { useDraftChanged, useKeepTab } from "@/app/leave-guard";
 import { Button } from "@/components/ui/button";
 import { CodeEditor, type CodeDiagnostic } from "@/components/ui/code-editor";
@@ -72,9 +73,13 @@ export interface ComposerProps {
   onSaveTemplate?: (name: string, draft: ComposerDraft) => void;
   /** Describes a failure as the UI shows it. */
   describe(error: unknown): { title: string; field?: string; line?: number; column?: number };
+  /** Why the person may not send here (their roles, or the workspace's assignments, lack the permission): Send is off with the reason. */
+  sendRefusal?: Refusal | null;
+  /** What sending is, before "needs", for a refusal the server sends: "Publishing a message". */
+  sendWhat?: string;
 }
 
-export function Composer({ target, withKey = false, withHeaders = true, schemas, draft, onDraftChange, encode, inspect, onSend, templates, onSaveTemplate, describe }: ComposerProps) {
+export function Composer({ target, withKey = false, withHeaders = true, schemas, draft, onDraftChange, encode, inspect, onSend, templates, onSaveTemplate, describe, sendRefusal = null, sendWhat }: ComposerProps) {
   // A draft changed since the tab showed it is state to lose: a step away from the tab asks first (DOC-21 §3.2.1).
   useKeepTab(useDraftChanged(true, draft), "draft");
   const { t } = useTranslation("messaging");
@@ -85,6 +90,8 @@ export function Composer({ target, withKey = false, withHeaders = true, schemas,
   const [problem, setProblem] = useState<ReturnType<ComposerProps["describe"]> | null>(null);
   const [result, setResult] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<Refusal | null>(null);
+  const refuse = useRefusals();
   const [templateName, setTemplateName] = useState("");
   const value = draft.value;
   const schemaCodec = SCHEMA_CODECS.has(value.codec);
@@ -126,13 +133,18 @@ export function Composer({ target, withKey = false, withHeaders = true, schemas,
     }
   };
   const send = async () => {
+    if (sendRefusal !== null) return;
     setBusy(true);
     setProblem(null);
+    setRefused(null);
     setResult(null);
     try {
       setResult(await onSend(draft));
     } catch (e) {
-      setProblem(describe(e));
+      // A refusal says what is missing and whom to ask, with Copy access request (DOC-25 §3.3.4).
+      const r = refuse(e, sendWhat ?? null);
+      if (r !== null) setRefused(r);
+      else setProblem(describe(e));
     } finally {
       setBusy(false);
     }
@@ -296,9 +308,11 @@ export function Composer({ target, withKey = false, withHeaders = true, schemas,
         {problem ? <FieldError match>{problem.title}</FieldError> : null}
       </Field>
       <div className="flex flex-wrap items-center gap-inline-sm">
-        <Button type="submit" appearance="primary" loading={busy} aria-keyshortcuts="Control+Enter">
-          <Icon icon={Send} /> {t(($) => $.action.send, { ns: "common" })}
-        </Button>
+        <Gated refusal={sendRefusal}>
+          <Button type="submit" appearance="primary" loading={busy} aria-keyshortcuts="Control+Enter">
+            <Icon icon={Send} /> {t(($) => $.action.send, { ns: "common" })}
+          </Button>
+        </Gated>
         <Button type="button" appearance="secondary" onClick={() => void validate()}>
           {t(($) => $.action.validate, { ns: "common" })}
         </Button>
@@ -319,6 +333,7 @@ export function Composer({ target, withKey = false, withHeaders = true, schemas,
           </>
         ) : null}
       </div>
+      {refused ? <AccessNotice refusal={refused} onClose={() => setRefused(null)} /> : null}
       {validated && firstBytes ? (
         <div data-slot="composer-validated" className="flex flex-col gap-stack-xs">
           <p className="text-body-1 text-fg" role="status">

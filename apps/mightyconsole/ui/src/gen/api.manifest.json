@@ -442,6 +442,41 @@
       },
       "type": "object"
     },
+    "AdminView": {
+      "description": "A workspace admin, with who appointed them and when (absent from an older store).",
+      "properties": {
+        "by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Person"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "id": {
+          "description": "The principal id.",
+          "type": "string"
+        },
+        "sinceMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "displayName"
+      ],
+      "type": "object"
+    },
     "AppEvent": {
       "description": "Pushed on `app.events` (spec §2.7). One subscription per page.",
       "oneOf": [
@@ -757,6 +792,44 @@
       },
       "required": [
         "role"
+      ],
+      "type": "object"
+    },
+    "AssignmentView": {
+      "description": "An assignment as a workspace's admins and tenant administrators see it: who gave it and when\n(DOC-27 OQ 18 (c)), absent for one from an older store and for an assigned person's own view.",
+      "properties": {
+        "givenBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Person"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "givenMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "role": {
+          "type": "string"
+        },
+        "where": {
+          "type": "string"
+        },
+        "who": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "who",
+        "role",
+        "where"
       ],
       "type": "object"
     },
@@ -6801,7 +6874,7 @@
       "description": "A workspace the person takes part in.",
       "properties": {
         "admin": {
-          "description": "Whether they are one of its admins (else an assignment names them).",
+          "description": "Whether they are one of its admins (else an assignment names them). An admin holds every\npermission of a connection's tool on the workspace's connections.",
           "type": "boolean"
         },
         "id": {
@@ -6809,12 +6882,28 @@
         },
         "name": {
           "type": "string"
+        },
+        "permissions": {
+          "description": "What those grant on the workspace's connections, and where (`everywhere`: the whole\nworkspace), for the UI to grey what the server refuses. Empty for an admin.",
+          "items": {
+            "$ref": "#/$defs/PermissionGrant"
+          },
+          "type": "array"
+        },
+        "roles": {
+          "description": "The assignments naming them (or a group of theirs) here, as roles: scope `null` is the\nwhole workspace. Empty for an admin (DOC-27 OQ 18 (a)).",
+          "items": {
+            "$ref": "#/$defs/RoleGrant"
+          },
+          "type": "array"
         }
       },
       "required": [
         "id",
         "name",
-        "admin"
+        "admin",
+        "roles",
+        "permissions"
       ],
       "type": "object"
     },
@@ -18282,13 +18371,13 @@
         },
         "admins": {
           "items": {
-            "$ref": "#/$defs/Person"
+            "$ref": "#/$defs/AdminView"
           },
           "type": "array"
         },
         "assignments": {
           "items": {
-            "$ref": "#/$defs/AssignmentWire"
+            "$ref": "#/$defs/AssignmentView"
           },
           "type": "array"
         },
@@ -24295,5 +24384,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:87c5db280aa379cf9df119eb368ed9184c9ea177dcf6f0aaf71e22fde7e1e17f"
+  "schema_hash": "sha256:7d1518dbebd17af15b958f1a80549a6b64389bd712aec697dc4b38389cb1ad80"
 }

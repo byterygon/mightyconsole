@@ -36,7 +36,9 @@ use crate::authz::policy::{
 use crate::core::{Empty, ToolError, ToolErrorKind, ToolResult};
 use crate::management::{ChangeError, Management};
 use crate::store::groups::MAX_DESCRIPTION_CHARS;
-use crate::store::workspaces::{MAX_ASSIGNMENTS, MAX_NAME_CHARS, WorkspaceError, WorkspaceRecord};
+use crate::store::workspaces::{
+    MAX_ASSIGNMENTS, MAX_NAME_CHARS, Stamp, WorkspaceError, WorkspaceRecord,
+};
 
 const SYSTEM: &str = "workspaces";
 
@@ -138,6 +140,54 @@ pub struct AssignmentWire {
     pub at: String,
 }
 
+/// An assignment as a workspace's admins and tenant administrators see it: who gave it and when
+/// (DOC-27 OQ 18 (c)), absent for one from an older store and for an assigned person's own view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignmentView {
+    pub who: String,
+    pub role: String,
+    #[serde(rename = "where")]
+    #[ts(rename = "where")]
+    pub at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub given_by: Option<Person>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub given_ms: Option<u64>,
+}
+
+impl AssignmentView {
+    fn of(
+        a: &WorkspaceAssignment,
+        given: Option<(&Stamp, &BTreeMap<String, (String, bool)>)>,
+    ) -> AssignmentView {
+        AssignmentView {
+            who: a.who.clone(),
+            role: a.role.clone(),
+            at: a.at.clone(),
+            given_by: given.map(|(s, names)| person(names, &s.by)),
+            given_ms: given.map(|(s, _)| s.ms),
+        }
+    }
+}
+
+/// A workspace admin, with who appointed them and when (absent from an older store).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminView {
+    /// The principal id.
+    pub id: String,
+    pub display_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub since_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub by: Option<Person>,
+}
+
 impl From<&WorkspaceAssignment> for AssignmentWire {
     fn from(a: &WorkspaceAssignment) -> AssignmentWire {
         AssignmentWire {
@@ -165,8 +215,8 @@ pub struct WorkspaceView {
     pub id: String,
     pub name: String,
     pub description: Option<String>,
-    pub admins: Vec<Person>,
-    pub assignments: Vec<AssignmentWire>,
+    pub admins: Vec<AdminView>,
+    pub assignments: Vec<AssignmentView>,
     /// Send it back with `workspaces.assignments.set`; a stale one is a conflict.
     pub etag: u64,
     /// Whether the caller is one of its admins.
@@ -462,11 +512,24 @@ fn full_view(
         id: id.to_owned(),
         name: record.name.clone(),
         description: record.description.clone(),
-        admins: record.admins.iter().map(|a| person(names, a)).collect(),
+        admins: record
+            .admins
+            .iter()
+            .map(|a| {
+                let since = record.admins_since.get(a);
+                let Person { id, display_name } = person(names, a);
+                AdminView {
+                    id,
+                    display_name,
+                    since_ms: since.map(|s| s.ms),
+                    by: since.map(|s| person(names, &s.by)),
+                }
+            })
+            .collect(),
         assignments: record
             .assignments
             .iter()
-            .map(AssignmentWire::from)
+            .map(|a| AssignmentView::of(a, record.given_of(a).map(|s| (s, names))))
             .collect(),
         etag: record.assignments_etag,
         admin,
@@ -564,7 +627,7 @@ async fn set_record(
                         r.description = d;
                     }
                     if let Some(admins) = stored_admins {
-                        r.admins = admins;
+                        r.replace_admins(admins, by, now);
                     }
                 })
                 .map_err(workspace_error)
@@ -608,6 +671,19 @@ impl AdminWorkspacesApi {
             created_ms: now,
             created_by: by.clone(),
             updated_ms: now,
+            given: Vec::new(),
+            admins_since: admins
+                .iter()
+                .map(|a| {
+                    (
+                        a.clone(),
+                        crate::store::workspaces::Stamp {
+                            by: by.clone(),
+                            ms: now,
+                        },
+                    )
+                })
+                .collect(),
         };
         let grants = record.grants();
         m.try_change(
@@ -821,7 +897,7 @@ impl WorkspacesApi {
                 .assignments
                 .iter()
                 .filter(|a| policy.names(&a.who, &user, &groups))
-                .map(AssignmentWire::from)
+                .map(|a| AssignmentView::of(a, None))
                 .collect(),
             etag: 0,
             admin: false,
@@ -988,6 +1064,7 @@ impl WorkspaceAssignmentsApi {
                         &id,
                         input.etag,
                         &stored.lock().unwrap_or_else(|e| e.into_inner()),
+                        &by,
                         now,
                     )
                     .map_err(workspace_error)

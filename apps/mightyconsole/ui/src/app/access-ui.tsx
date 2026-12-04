@@ -28,6 +28,8 @@ export interface AccessValue {
   openMyAccess(): void;
   /** The name of a stored profile, to say "on nats-prod" rather than an id. */
   profileName?(id: string): string | undefined;
+  /** The workspace a stored profile is in, so a refusal there is worded with the workspace's grants. */
+  profileWorkspace?(id: string): string | undefined;
 }
 
 const AccessContext = createContext<AccessValue>({ me: null, admins: null, openMyAccess: () => undefined });
@@ -45,7 +47,7 @@ export function useAccess(): AccessValue {
 export function useGate(procedure: string, what: string | null, where?: Where): Refusal | null {
   const { me } = useAccess();
   const place = where?.place;
-  const key = `${place?.profileId ?? ""}|${place?.context ?? ""}|${place?.namespace ?? ""}|${place?.personal ? 1 : 0}|${place?.workspace ? 1 : 0}`;
+  const key = `${place?.profileId ?? ""}|${place?.context ?? ""}|${place?.namespace ?? ""}|${place?.personal ? 1 : 0}|${place?.workspace ?? ""}`;
   return useMemo(() => {
     if (me === null || mayCall(me, procedure, place)) return null;
     const perm = permOf(procedure);
@@ -59,7 +61,7 @@ export function useGate(procedure: string, what: string | null, where?: Where): 
  * `useGate` for a call on a stored profile (and a namespace below it): the refusal says "on
  * <profile name>". `what` is the phrase before "needs".
  */
-export function useGateFor(procedure: string, what: string, profile: { id: string; name: string; owner?: { kind: string; user?: string | null } | undefined }, below?: { namespace?: string | undefined; context?: string | undefined }): Refusal | null {
+export function useGateFor(procedure: string, what: string, profile: { id: string; name: string; owner?: { kind: string; user?: string | null; id?: string } | undefined }, below?: { namespace?: string | undefined; context?: string | undefined }): Refusal | null {
   const label = belowText(below);
   return useGate(procedure, what, { place: placeOfProfile(profile, below), profile: profile.name, ...(label ? { below: label } : {}) });
 }
@@ -129,7 +131,7 @@ export function RefusalLines({ refusal }: { refusal: Refusal }) {
     <>
       <span className="text-body-1-strong">{headline(refusal)}</span>
       <span>{becauseText(refusal)}</span>
-      <span className="text-fg-muted">{grantersText(admins)}</span>
+      <span className="text-fg-muted">{grantersText(admins, refusal.workspace)}</span>
     </>
   );
 }
@@ -144,7 +146,7 @@ export function AccessNotice({ refusal, onClose, className }: { refusal: Refusal
       <AlertDescription>
         <span className="flex flex-col gap-stack-xs">
           <span>{t(($) => $.access.nothingDone, { because: becauseText(refusal) })}</span>
-          <AccessGranters />
+          <AccessGranters workspace={refusal.workspace} />
           <span className="text-caption-1 text-fg-muted">{t(($) => $.access.recorded, { time: fmt.time(refusal.at) })}</span>
         </span>
       </AlertDescription>
@@ -161,9 +163,9 @@ export function AccessNotice({ refusal, onClose, className }: { refusal: Refusal
   );
 }
 
-function AccessGranters() {
+function AccessGranters({ workspace }: { workspace?: string | undefined }) {
   const { admins } = useAccess();
-  return <span>{grantersText(admins)}</span>;
+  return <span>{grantersText(admins, workspace)}</span>;
 }
 
 /**
@@ -195,7 +197,7 @@ export function AccessPage({ refusal, title, onBack, onRefresh }: { refusal: Ref
         </DescriptionListItem>
         <DescriptionListItem>
           <DescriptionListTerm>{t(($) => $.access.whoCanGrant)}</DescriptionListTerm>
-          <DescriptionListDetails>{admins && admins.length > 0 ? t(($) => $.access.admins, { list: fmt.list(admins.slice(0, 3), "unit") }) : t(($) => $.access.anAdmin)}</DescriptionListDetails>
+          <DescriptionListDetails>{refusal.workspace !== undefined ? t(($) => $.access.aWorkspaceAdmin, { workspace: refusal.workspace }) : admins && admins.length > 0 ? t(($) => $.access.admins, { list: fmt.list(admins.slice(0, 3), "unit") }) : t(($) => $.access.anAdmin)}</DescriptionListDetails>
         </DescriptionListItem>
         <DescriptionListItem>
           <DescriptionListTerm>{t(($) => $.access.when)}</DescriptionListTerm>
@@ -260,7 +262,7 @@ function DeniedControl({ refusal, children }: { refusal: Refusal; children: Reac
       <TooltipContent side="bottom" align="end" className="flex-col items-start py-inline-sm">
         <span className="text-caption-1-strong">{headline(refusal)}</span>
         <span>{becauseText(refusal)}</span>
-        <span className="text-fg-muted">{grantersText(admins)}</span>
+        <span className="text-fg-muted">{grantersText(admins, refusal.workspace)}</span>
       </TooltipContent>
     </Tooltip>
   );
@@ -271,21 +273,23 @@ function DeniedControl({ refusal, children }: { refusal: Refusal; children: Reac
  * else `null` and the caller shows the error as before.
  */
 export function useRefusals(): (error: unknown, what?: string | null, where?: Where) => Refusal | null {
-  const { me, profileName } = useAccess();
+  const { me, profileName, profileWorkspace } = useAccess();
   return useCallback(
     (error, what = null, where) => {
       const details: DeniedDetails | null = error !== null && typeof error === "object" && "perm" in error ? (error as DeniedDetails) : denialOf(error);
       if (details === null || me === null) return null;
-      return refusalAfter(me, details, what, where ?? whereOf(details, profileName));
+      return refusalAfter(me, details, what, where ?? whereOf(details, profileName, profileWorkspace));
     },
-    [me, profileName],
+    [me, profileName, profileWorkspace],
   );
 }
 
 /** What the server named, in the person's words: the profile's name, and the namespace below it. */
-function whereOf(details: DeniedDetails, profileName: AccessValue["profileName"]): Where | undefined {
+function whereOf(details: DeniedDetails, profileName: AccessValue["profileName"], profileWorkspace: AccessValue["profileWorkspace"]): Where | undefined {
   if (details.target?.kind !== "profile") return undefined;
-  const place = placeOf(details.target.id);
+  const placed = placeOf(details.target.id);
+  const workspace = placed.profileId ? profileWorkspace?.(placed.profileId) : undefined;
+  const place = workspace ? { ...placed, workspace } : placed;
   const name = place.profileId ? profileName?.(place.profileId) : undefined;
   if (!name) return { place };
   const below = belowText(place);
@@ -299,7 +303,7 @@ function whereOf(details: DeniedDetails, profileName: AccessValue["profileName"]
 export function refusalToast(refusal: Refusal, me: Me | null, admins: readonly string[] | null) {
   return {
     title: i18n.t(($) => $.access.refused, { ns: "shell", headline: headline(refusal) }),
-    description: i18n.t(($) => $.access.becauseAndGranters, { ns: "shell", because: becauseText(refusal), granters: grantersText(admins) }),
+    description: i18n.t(($) => $.access.becauseAndGranters, { ns: "shell", because: becauseText(refusal), granters: grantersText(admins, refusal.workspace) }),
     type: "danger",
     timeout: 0,
     actionProps: {

@@ -715,9 +715,11 @@
     "deleteObject": "Xoá object",
     "deleteOriginals": "Xoá message gốc",
     "deleteStream": "Xoá stream",
+    "publish": "Publish một message",
     "purgeKey": "Purge key",
     "purgeStream": "Purge stream",
-    "redeliver": "Gửi lại message"
+    "redeliver": "Gửi lại message",
+    "request": "Gửi một request"
   },
   "routes": {
     "allBuckets": "Tất cả bucket…",

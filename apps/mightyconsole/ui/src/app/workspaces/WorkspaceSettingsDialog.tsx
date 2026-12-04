@@ -174,7 +174,8 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
       setBusy(false);
     }
   };
-  const setAssignments = (next: AssignmentWire[]) => view && change(() => client.workspaces.assignments.set({ id: workspaceId, etag: view.etag, assignments: next }));
+  // Only who, role and where go back: who gave each and when is the server's to stamp, and it refuses other fields.
+  const setAssignments = (next: AssignmentWire[]) => view && change(() => client.workspaces.assignments.set({ id: workspaceId, etag: view.etag, assignments: next.map(({ who, role, where }) => ({ who, role, where })) }));
   const setAdmins = (next: string[]) => change(() => client.workspaces.setAdmins({ id: workspaceId, admins: next }));
 
   const whoLabel = (who: string): ReactNode => {
@@ -322,6 +323,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
             <TableHead>{t(($) => $.access.who)}</TableHead>
             <TableHead>{t(($) => $.access.role)}</TableHead>
             <TableHead>{t(($) => $.access.where)}</TableHead>
+            <TableHead>{t(($) => $.access.givenBy)}</TableHead>
             <TableHead align="end">
               <span className="sr-only">{t(($) => $.actions)}</span>
             </TableHead>
@@ -330,7 +332,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
         <TableBody>
           {shownAssignments.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={4} className="text-fg-muted">
+              <TableCell colSpan={5} className="text-fg-muted">
                 {view.assignments.length === 0 ? t(($) => $.access.none) : t(($) => $.access.noMatch)}
               </TableCell>
             </TableRow>
@@ -346,6 +348,9 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
                     {a.where === "workspace" ? <Icon icon={Cube} tone="muted" /> : null}
                     {whereText(t, a.where, profiles)}
                   </span>
+                </TableCell>
+                <TableCell className="text-fg-muted" {...(a.givenMs != null ? { title: format.dateTime(new Date(a.givenMs)) } : {})}>
+                  {a.givenBy ? a.givenBy.displayName || a.givenBy.id : t(($) => $.unknown)}
                 </TableCell>
                 <TableCell align="end">
                   <span className="inline-flex gap-inline-xs">
@@ -378,6 +383,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
         <TableHeader>
           <TableRow>
             <TableHead>{t(($) => $.admins.person)}</TableHead>
+            <TableHead>{t(($) => $.admins.since)}</TableHead>
             <TableHead align="end">
               <span className="sr-only">{t(($) => $.actions)}</span>
             </TableHead>
@@ -386,7 +392,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
         <TableBody>
           {view.admins.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={2} className="text-fg-muted">
+              <TableCell colSpan={3} className="text-fg-muted">
                 {t(($) => $.admins.none)}
               </TableCell>
             </TableRow>
@@ -394,6 +400,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
             view.admins.map((p) => (
               <TableRow key={p.id}>
                 <TableCell>{whoLabel(`user:${p.id}`)}</TableCell>
+                <TableCell className="text-fg-muted">{p.sinceMs != null ? (p.by ? t(($) => $.admins.sinceBy, { date: format.date(new Date(p.sinceMs)), name: p.by.displayName || p.by.id }) : format.date(new Date(p.sinceMs))) : t(($) => $.unknown)}</TableCell>
                 <TableCell align="end">
                   <IconButton aria-label={t(($) => $.admins.remove, { name: p.displayName })} title={t(($) => $.admins.remove, { name: p.displayName })} size="small" appearance="subtle" disabled={busy} onClick={() => void setAdmins(view.admins.filter((x) => x.id !== p.id).map((x) => x.id))}>
                     <Icon icon={Delete} />

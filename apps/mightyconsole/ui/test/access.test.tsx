@@ -183,6 +183,63 @@ function provide(value: Partial<AccessValue>, children: React.ReactNode) {
 
 const refusal = (): Refusal => refusalBefore(ME, "nats.destroy", "Deleting a stream", { place: { profileId: "PNATS" }, profile: "nats-prod" }, new Date("2026-11-26T10:44:02Z"));
 
+describe("a workspace's connections (DOC-27 §3.3, OQ 18)", () => {
+  // Payments (W1): Carol is a viewer on the whole workspace and an operator on one namespace of PK8S; she also holds operator everywhere in the tenant, which never reaches the workspace.
+  const carol: Me = {
+    ...ME,
+    roles: [role("operator")],
+    permissions: [grant("nats.read", "everywhere"), grant("nats.write", "everywhere"), grant("nats.destroy", "everywhere")],
+    workspaces: [
+      {
+        id: "W1",
+        name: "payments",
+        admin: false,
+        roles: [role("viewer"), role("operator", ["profile:PK8S/ns:web"], "group:local:dev")],
+        permissions: [grant("nats.read", "everywhere"), grant("k8s.read", "everywhere"), grant("k8s.write", ["profile:PK8S/ns:web"])],
+      },
+      { id: "W2", name: "search", admin: true, roles: [], permissions: [] },
+    ],
+  };
+  const pay = placeOfProfile({ id: "PNATS", owner: { kind: "workspace", id: "W1" } });
+
+  test("only the workspace's grants count there; its admins hold everything; elsewhere nothing", () => {
+    expect(pay.workspace).toBe("W1");
+    expect(holds(carol, "nats.read", pay)).toBe(true);
+    expect(holds(carol, "nats.write", pay)).toBe(false);
+    expect(holds(carol, "k8s.write", { profileId: "PK8S", workspace: "W1", namespace: "web" })).toBe(true);
+    expect(holds(carol, "k8s.write", { profileId: "PK8S", workspace: "W1", namespace: "db" })).toBe(false);
+    expect(holds(carol, "nats.destroy", { profileId: "PS", workspace: "W2" })).toBe(true);
+    // A workspace they take no part in: nothing, whatever their tenant roles say.
+    expect(holds(carol, "nats.read", { profileId: "PX", workspace: "W9" })).toBe(false);
+    expect(mayCall(carol, "nats.core.publish", pay)).toBe(false);
+  });
+
+  test("a tool opens for what an assignment grants, or for a workspace's admin", () => {
+    const assigned = { ...carol, permissions: [], workspaces: [carol.workspaces[0]!] };
+    expect(toolOpen(assigned, "k8s")).toBe(true);
+    expect(toolOpen(assigned, "docker")).toBe(false);
+    expect(toolOpen({ ...assigned, workspaces: [carol.workspaces[1]!] }, "docker")).toBe(true);
+  });
+
+  test("the refusal names the workspace's role, its admins as granters, and the request lists the roles there", () => {
+    const r = refusalBefore(carol, "nats.write", "Publishing", { place: pay, profile: "nats-prod" }, new Date("2026-12-04T10:00:00Z"));
+    expect(r.workspace).toBe("payments");
+    expect(headline(r)).toBe("Publishing needs nats.write on nats-prod");
+    expect(becauseText(r)).toBe("Your role in payments, viewer, does not include nats.write.");
+    expect(grantersText(["Alice"], r.workspace)).toBe("A workspace admin of payments can grant it.");
+    const text = requestOf(carol, r);
+    expect(text).toContain("Workspace: payments");
+    expect(text).toContain("Roles there: viewer (the whole workspace)");
+    // The server's refusal of the same call reads the same.
+    const after = refusalAfter(carol, { perm: "nats.write", target: { kind: "profile", id: "PNATS" }, reason: "missing" }, "Publishing", { place: pay, profile: "nats-prod" });
+    expect(becauseText(after)).toBe(becauseText(r));
+    // A workspace they take no part in (its name unknown to them): no role of theirs covers it, not their tenant roles.
+    const away = refusalBefore(carol, "nats.read", null, { place: { profileId: "PX", workspace: "W9" } });
+    expect(away.roles).toEqual([]);
+    expect(becauseText(away)).toBe("None of your roles covers PX.");
+  });
+});
+
 describe("a control the roles do not cover", () => {
   test("it is shown, off, focusable and described by the reason; pressing it shows the refusal with Copy access request", async () => {
     const writeText = vi.fn(async () => undefined);

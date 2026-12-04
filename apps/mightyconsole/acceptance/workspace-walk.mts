@@ -19,8 +19,10 @@
 //  4. Bob assigns payments-dev viewer on the whole workspace and Carol operator on nats-eu (Access);
 //     the Who picker opens on typing alone.
 //  5. Carol checks again and the app opens on her workspace's section: she publishes through
-//     nats-eu, and nats-prod refuses it (nats.write). Dan, viewer everywhere, sees neither, and a
-//     link to one says no such profile exists for him.
+//     nats-eu; on nats-prod, where Payments makes her a viewer, Publish and a stream's Purge are
+//     off with the reason (nats.write, nats.destroy; her role in Payments; a workspace admin
+//     grants it) and pressing Publish offers Copy access request (TSK-198). Dan, viewer
+//     everywhere, sees neither, and a link to one says no such profile exists for him.
 //  6. Carol makes a folder in Payments with nats-prod in it; after a reload it is still there (her
 //     preferences on the server).
 //  7. Bob removes Carol's assignment: her session ends.
@@ -244,6 +246,10 @@ async function main(server: string, evidence: string): Promise<number> {
     await until(page, `document.querySelector("[data-slot=composer-result]") || document.querySelector("[data-slot=composer] [data-slot=field-error]")`, 30_000);
     return run<{ result: string; error: string }>(page, `({ result: document.querySelector("[data-slot=composer-result]")?.innerText ?? "", error: document.querySelector("[data-slot=composer] [data-slot=field-error]")?.innerText ?? "" })`);
   };
+  /** A control the person's grants do not cover: its permission, and the reason it is described by. */
+  const denied = (page: Page, selector: string) =>
+    run<{ perm: string; disabled: boolean; why: string } | null>(page, `(() => { const b = ${selector}; if (!b) return null; const id = b.getAttribute("aria-describedby"); return { perm: b.dataset.denied ?? "", disabled: b.disabled || b.getAttribute("aria-disabled") === "true", why: (id && document.getElementById(id)?.textContent) || "" }; })()`);
+  const sendButton = `[...document.querySelectorAll("[data-slot=composer] button[type=submit]")].find((b) => b.checkVisibility())`;
   const ended = (page: Page) => until(page, `[...document.querySelectorAll("[role=alertdialog]")].some((d) => (d.textContent || "").includes("Your session ended"))`, 30_000);
 
   try {
@@ -354,10 +360,22 @@ async function main(server: string, evidence: string): Promise<number> {
     const wrote = await publish(carol, EU);
     check(/Published/.test(wrote.result), `operator on ${EU}: Carol publishes on ${SUBJECT} (${wrote.result || wrote.error})`);
     await shot(carol, "carol-publishes");
-    const refused = await publish(carol, PROD);
-    // shortcut: the Publish form says only "permission denied", not the permission (no write gate in the NATS UI yet); match nats.write once it does.
-    check(refused.result === "" && /permission denied|nats\.write/i.test(refused.error), `viewer on ${PROD} (through ${GROUP}): the server refuses the publish (${refused.error || refused.result})`);
+    // On nats-prod Payments makes her a viewer: the UI says so before the call (app.me lists the workspace's grants).
+    await carol.navigate(`${ORIGIN}/nats/${PROD}/publish`);
+    must(await until(carol, `${sendButton}?.dataset.denied`, 30_000), `${PROD}: the Publish form, its Send off`);
+    const send = await denied(carol, sendButton);
+    check(send?.perm === "nats.write" && send.disabled, `viewer on ${PROD} (through ${GROUP}): Send is off for nats.write (${JSON.stringify(send)})`);
+    check(Boolean(send?.why.includes(`Your role in ${WORKSPACE}, viewer, does not include nats.write`)), `the reason names her role in ${WORKSPACE} (${send?.why})`);
+    await run(carol, `${sendButton}.parentElement.click()`);
+    check(await until(carol, `__mc.has("A workspace admin of ${WORKSPACE} can grant it.") && __mc.has("Copy access request")`, 10_000), `pressing Send says who grants it, with Copy access request`);
     await shot(carol, "carol-refused");
+    // A stream's Purge, the TSK-168 finding: off too.
+    await carol.navigate(`${ORIGIN}/nats/${PROD}/streams/ORDERS/info`);
+    const purge = `[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && (b.textContent || "").trim().startsWith("Purge"))`;
+    must(await until(carol, `${purge}?.dataset.denied`, 30_000), `${PROD}: the ORDERS stream with Purge off`);
+    const purged = await denied(carol, purge);
+    check(purged?.perm === "nats.destroy" && purged.disabled, `viewer on ${PROD}: Purge is off for nats.destroy (${JSON.stringify(purged)})`);
+    await shot(carol, "carol-purge-off");
 
     must(await natsPane(dan), "Dan's NATS pane");
     await cdp.sleep(1_000);

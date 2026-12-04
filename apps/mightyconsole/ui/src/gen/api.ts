@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:87c5db280aa379cf9df119eb368ed9184c9ea177dcf6f0aaf71e22fde7e1e17f";
+export const SCHEMA_HASH = "sha256:7d1518dbebd17af15b958f1a80549a6b64389bd712aec697dc4b38389cb1ad80";
 
 // ---- Types
 
@@ -121,6 +121,15 @@ export type ActivityStatus = "Running" | "Completed" | "Failed" | "Canceled" | "
 export type AdminRevokeInput = { sessionId?: string | null, userId?: string | null, all?: boolean | null, };
 
 /**
+ * A workspace admin, with who appointed them and when (absent from an older store).
+ */
+export type AdminView = { 
+/**
+ * The principal id.
+ */
+id: string, displayName: string, sinceMs?: number, by?: Person, };
+
+/**
  * Pushed on `app.events` (spec §2.7). One subscription per page.
  */
 export type AppEvent = { "kind": "ConnectionStatus", tool: string, connId: string, status: ConnectionState, message?: string, } | { "kind": "StreamProgress", streamId: string, 
@@ -186,6 +195,12 @@ export type AssignmentInput = { role: string,
  * `null` or left out: everywhere.
  */
 scope?: Array<string> | null, };
+
+/**
+ * An assignment as a workspace's admins and tenant administrators see it: who gave it and when
+ * (DOC-27 OQ 18 (c)), absent for one from an older store and for an assigned person's own view.
+ */
+export type AssignmentView = { who: string, role: string, where: string, givenBy?: Person, givenMs?: number, };
 
 /**
  * An assignment on the wire (DOC-27 §3.1).
@@ -2084,9 +2099,20 @@ admin: boolean, };
  */
 export type MyWorkspace = { id: string, name: string, 
 /**
- * Whether they are one of its admins (else an assignment names them).
+ * Whether they are one of its admins (else an assignment names them). An admin holds every
+ * permission of a connection's tool on the workspace's connections.
  */
-admin: boolean, };
+admin: boolean, 
+/**
+ * The assignments naming them (or a group of theirs) here, as roles: scope `null` is the
+ * whole workspace. Empty for an admin (DOC-27 OQ 18 (a)).
+ */
+roles: Array<RoleGrant>, 
+/**
+ * What those grant on the workspace's connections, and where (`everywhere`: the whole
+ * workspace), for the UI to grey what the server refuses. Empty for an admin.
+ */
+permissions: Array<PermissionGrant>, };
 
 export type NamedIdInput = { id: string, 
 /**
@@ -5327,7 +5353,7 @@ admins?: Array<string> | null, };
  * A workspace as its admins and tenant administrators see it; an assigned person gets its name
  * and description, no admins, and only the assignments that name them or their groups.
  */
-export type WorkspaceView = { id: string, name: string, description: string | null, admins: Array<Person>, assignments: Array<AssignmentWire>, 
+export type WorkspaceView = { id: string, name: string, description: string | null, admins: Array<AdminView>, assignments: Array<AssignmentView>, 
 /**
  * Send it back with `workspaces.assignments.set`; a stale one is a conflict.
  */

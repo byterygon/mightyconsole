@@ -283,8 +283,15 @@ pub struct Me {
 pub struct MyWorkspace {
     pub id: String,
     pub name: String,
-    /// Whether they are one of its admins (else an assignment names them).
+    /// Whether they are one of its admins (else an assignment names them). An admin holds every
+    /// permission of a connection's tool on the workspace's connections.
     pub admin: bool,
+    /// The assignments naming them (or a group of theirs) here, as roles: scope `null` is the
+    /// whole workspace. Empty for an admin (DOC-27 OQ 18 (a)).
+    pub roles: Vec<crate::admin_api::RoleGrant>,
+    /// What those grant on the workspace's connections, and where (`everywhere`: the whole
+    /// workspace), for the UI to grey what the server refuses. Empty for an admin.
+    pub permissions: Vec<crate::admin_api::PermissionGrant>,
 }
 
 /// A group the person is in.
@@ -554,7 +561,19 @@ impl MeApi {
                     .into_iter()
                     .filter_map(|(id, admin)| {
                         let name = parts.workspaces.get(&id)?.name.clone();
-                        Some(MyWorkspace { id, name, admin })
+                        let (roles, permissions) = crate::admin_api::workspace_grants(
+                            &policy,
+                            &user,
+                            &session.groups,
+                            &id,
+                        );
+                        Some(MyWorkspace {
+                            id,
+                            name,
+                            admin,
+                            roles,
+                            permissions,
+                        })
                     })
                     .collect();
                 workspaces.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));

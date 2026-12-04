@@ -50,8 +50,8 @@ const meOf = (over: Partial<Me> = {}): Me => ({
   locale: null,
   groups: [],
   workspaces: [
-    { id: "W1", name: "payments", admin: true },
-    { id: "W2", name: "support", admin: false },
+    { id: "W1", name: "payments", admin: true, roles: [], permissions: [] },
+    { id: "W2", name: "support", admin: false, roles: [], permissions: [] },
   ],
   ...over,
 });
@@ -90,9 +90,9 @@ const VIEW: WorkspaceView = {
   id: "W1",
   name: "payments",
   description: "Payment streams.",
-  admins: [{ id: "human:account:01B", displayName: "Bob Nguyen" }],
+  admins: [{ id: "human:account:01B", displayName: "Bob Nguyen", sinceMs: Date.parse("2026-11-28T10:00:00Z"), by: { id: "human:account:01A", displayName: "Alice Martin" } }],
   assignments: [
-    { who: "group:local:payments-dev", role: "viewer", where: "workspace" },
+    { who: "group:local:payments-dev", role: "viewer", where: "workspace", givenBy: { id: "human:account:01B", displayName: "Bob Nguyen" }, givenMs: Date.parse("2026-11-29T09:00:00Z") },
     { who: "user:human:account:01C", role: "operator", where: "profile:P2" },
   ],
   etag: 7,
@@ -293,11 +293,18 @@ describe("Workspace settings", () => {
     expect(table.textContent).toContain("Local");
     expect(table.textContent).toContain("Whole workspace");
     expect(table.textContent).toContain("pay-echo");
+    // Given by: the person who made it (an assignment from an older store: a dash); Since: when and by whom.
+    const dev = table.querySelector<HTMLElement>('[data-assignment="group:local:payments-dev"]')!;
+    expect(dev.textContent).toContain("Bob Nguyen");
+    expect(table.querySelector<HTMLElement>('[data-assignment="user:human:account:01C"]')!.textContent).toContain("—");
+    const admins = document.querySelector<HTMLElement>('table[aria-label="Workspace admins"]')!;
+    expect(admins.textContent).toMatch(/28 Nov 2026 · by Alice Martin/);
     expect(await axeViolations()).toEqual([]);
     const carol = table.querySelector<HTMLElement>('[data-assignment="user:human:account:01C"]')!;
     await click(carol.querySelector<HTMLElement>('button[aria-label="Remove the assignment"]'));
     await waitFor(() => calls.some((c) => c.name === "workspaces.assignments.set"), "the change");
-    expect(calls.find((c) => c.name === "workspaces.assignments.set")!.input).toEqual({ id: "W1", etag: 7, assignments: [VIEW.assignments[0]] });
+    // Only who, role and where go back: the server stamps who gave it.
+    expect(calls.find((c) => c.name === "workspaces.assignments.set")!.input).toEqual({ id: "W1", etag: 7, assignments: [{ who: "group:local:payments-dev", role: "viewer", where: "workspace" }] });
   });
 
   test("Add assignment: a person from the directory, viewer on the whole workspace by default", async () => {
@@ -318,12 +325,12 @@ describe("Workspace settings", () => {
     await waitFor(() => !add.disabled, "a person picked");
     await click(add);
     await waitFor(() => calls.some((c) => c.name === "workspaces.assignments.set"), "the change");
-    expect((calls.find((c) => c.name === "workspaces.assignments.set")!.input as { assignments: unknown[] }).assignments).toEqual([...VIEW.assignments, { who: "user:human:account:01H", role: "viewer", where: "workspace" }]);
+    expect((calls.find((c) => c.name === "workspaces.assignments.set")!.input as { assignments: unknown[] }).assignments).toEqual([...VIEW.assignments.map(({ who, role, where }) => ({ who, role, where })), { who: "user:human:account:01H", role: "viewer", where: "workspace" }]);
   });
 
   test("someone with only an assignment: General with their access, Connections with their role, nothing else", async () => {
     const { client } = fakeClient({ ...VIEW, admin: false, admins: [], assignments: [VIEW.assignments[0]!] });
-    render(<Settings client={client} me={meOf({ workspaces: [{ id: "W1", name: "payments", admin: false }] })} />);
+    render(<Settings client={client} me={meOf({ workspaces: [{ id: "W1", name: "payments", admin: false, roles: [], permissions: [] }] })} />);
     await waitFor(() => tabs().length === 2, "the tabs");
     expect(tabs()).toEqual(["General", "Connections"]);
     expect(document.querySelector('[data-testid="your-access"]')?.textContent).toContain("viewer · Whole workspace · from payments-dev");

@@ -1272,9 +1272,11 @@ export default interface Resources {
       "deleteObject": "Deleting an object",
       "deleteOriginals": "Deleting the original messages",
       "deleteStream": "Deleting a stream",
+      "publish": "Publishing a message",
       "purgeKey": "Purging a key",
       "purgeStream": "Purging a stream",
-      "redeliver": "Delivering messages again"
+      "redeliver": "Delivering messages again",
+      "request": "Sending a request"
     },
     "routes": {
       "allBuckets": "All buckets…",
@@ -1669,6 +1671,7 @@ export default interface Resources {
   "shell": {
     "access": {
       "aToolProfile": "a {{tool}} profile",
+      "aWorkspaceAdmin": "A workspace admin of {{workspace}}",
       "admins": "{{list}} (administrators)",
       "anAdmin": "An administrator",
       "because": {
@@ -1679,7 +1682,9 @@ export default interface Resources {
         "policy": "The server's policy refuses this for your session, whatever your roles say.",
         "rolesHere": "Your role here, {{roles}}, does not include {{perm}}." | "Your roles here, {{roles}}, do not include {{perm}}.",
         "rolesThere": "Your role there, {{roles}}, does not include {{perm}}." | "Your roles there, {{roles}}, do not include {{perm}}.",
-        "unknown": "{{perm}} is not a permission this server knows, so nothing grants it."
+        "unknown": "{{perm}} is not a permission this server knows, so nothing grants it.",
+        "workspaceNone": "Nothing assigned to you in {{workspace}} covers this.",
+        "workspaceRoles": "Your role in {{workspace}}, {{roles}}, does not include {{perm}}." | "Your roles in {{workspace}}, {{roles}}, do not include {{perm}}."
       },
       "becauseAndGranters": "{{because}} {{granters}}",
       "below": {
@@ -1697,7 +1702,8 @@ export default interface Resources {
       "granters": {
         "anyAdmin": "An administrator can grant it.",
         "named": "Who can grant it: {{list}} (administrators).",
-        "namedMore": "Who can grant it: {{list}} and {{more}} more (administrators)."
+        "namedMore": "Who can grant it: {{list}} and {{more}} more (administrators).",
+        "workspace": "A workspace admin of {{workspace}} can grant it."
       },
       "missing": "Missing",
       "myAccess": "My access",
@@ -2471,6 +2477,7 @@ export default interface Resources {
       "captionHint": "Only the assignments here and the workspace admins reach {{name}}'s connections. Losing an assignment ends the person's sessions.",
       "changeRole": "Change the role",
       "filter": "Filter by person, group or connection",
+      "givenBy": "Given by",
       "line": "{{count}} assignment · whole-workspace ones also cover connections added later" | "{{count}} assignments · whole-workspace ones also cover connections added later",
       "noMatch": "No assignment matches the filter.",
       "none": "No assignment yet: only the workspace admins use its connections.",
@@ -2491,6 +2498,8 @@ export default interface Resources {
       "none": "No workspace admin: tenant administrators run it.",
       "person": "Person",
       "remove": "Remove {{name}} as workspace admin",
+      "since": "Since",
+      "sinceBy": "{{date}} · by {{name}}",
       "title": "Workspace admins"
     },
     "assign": {
@@ -2678,6 +2687,7 @@ export default interface Resources {
       "sshHosts": "SSH hosts"
     },
     "title": "Workspace settings",
+    "unknown": "—",
     "where": {
       "workspace": "Whole workspace"
     },

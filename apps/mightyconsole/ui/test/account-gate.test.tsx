@@ -62,8 +62,8 @@ describe("gateDecision", () => {
     expect(gateDecision({ ...ME, roles: [], permissions: [{ perm: "nats.read", everywhere: true, scope: [] }] })).toBe("ready");
   });
   it("lets in someone whose only access is a workspace: an assignment or being its admin (DOC-27 OQ 16)", () => {
-    expect(gateDecision({ ...ME, roles: [], permissions: [], workspaces: [{ id: "w1", name: "payments", admin: false }] })).toBe("ready");
-    expect(gateDecision({ ...ME, roles: [], permissions: [], workspaces: [{ id: "w1", name: "payments", admin: true }] })).toBe("ready");
+    expect(gateDecision({ ...ME, roles: [], permissions: [], workspaces: [{ id: "w1", name: "payments", admin: false, roles: [], permissions: [] }] })).toBe("ready");
+    expect(gateDecision({ ...ME, roles: [], permissions: [], workspaces: [{ id: "w1", name: "payments", admin: true, roles: [], permissions: [] }] })).toBe("ready");
     expect(gateDecision({ ...ME, roles: [], permissions: [], groups: [{ group: "idp:finance", admin: false }] })).toBe("noRole");
   });
 });

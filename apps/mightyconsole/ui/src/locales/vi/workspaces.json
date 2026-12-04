@@ -6,6 +6,7 @@
     "captionHint": "Chỉ các phân quyền ở đây và quản trị viên không gian làm việc tới được các kết nối của {{name}}. Mất phân quyền sẽ kết thúc phiên của người đó.",
     "changeRole": "Đổi vai trò",
     "filter": "Lọc theo người, nhóm hoặc kết nối",
+    "givenBy": "Người cấp",
     "line_other": "{{count}} phân quyền · phân quyền toàn bộ không gian làm việc cũng áp dụng cho kết nối thêm sau",
     "noMatch": "Không phân quyền nào khớp bộ lọc.",
     "none": "Chưa có phân quyền: chỉ quản trị viên không gian làm việc dùng các kết nối của nó.",
@@ -26,6 +27,8 @@
     "none": "Chưa có quản trị viên không gian làm việc: quản trị viên tenant điều hành.",
     "person": "Người",
     "remove": "Bỏ {{name}} khỏi quản trị viên không gian làm việc",
+    "since": "Từ",
+    "sinceBy": "{{date}} · bởi {{name}}",
     "title": "Quản trị viên không gian làm việc"
   },
   "assign": {
@@ -213,6 +216,7 @@
     "sshHosts": "Máy SSH"
   },
   "title": "Cài đặt không gian làm việc",
+  "unknown": "—",
   "where": {
     "workspace": "Toàn bộ không gian làm việc"
   },

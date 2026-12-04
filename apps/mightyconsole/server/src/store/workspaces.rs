@@ -43,9 +43,88 @@ pub struct WorkspaceRecord {
     pub created_ms: u64,
     pub created_by: String,
     pub updated_ms: u64,
+    /// Who gave each assignment and when (DOC-27 OQ 18 (c)), kept beside `assignments` so the
+    /// policy's type stays who + role + where. An assignment from an older store has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<Given>,
+    /// Who appointed each admin and when; none for admins from an older store.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub admins_since: BTreeMap<String, Stamp>,
+}
+
+/// Who did something, and when (Unix ms): stamped by the server from the caller, never read from
+/// a call's input.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stamp {
+    pub by: String,
+    pub ms: u64,
+}
+
+/// The stamp of one assignment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Given {
+    #[serde(flatten)]
+    pub assignment: WorkspaceAssignment,
+    #[serde(flatten)]
+    pub stamp: Stamp,
 }
 
 impl WorkspaceRecord {
+    /// The stamp of `assignment`, if it has one.
+    pub fn given_of(&self, assignment: &WorkspaceAssignment) -> Option<&Stamp> {
+        self.given
+            .iter()
+            .find(|g| &g.assignment == assignment)
+            .map(|g| &g.stamp)
+    }
+
+    /// Replaces the assignments: one already there keeps its stamp (or none), a new one is
+    /// stamped `by` at `now`.
+    pub fn replace_assignments(&mut self, next: Vec<WorkspaceAssignment>, by: &str, now: u64) {
+        let given = next
+            .iter()
+            .filter_map(|a| {
+                if self.assignments.contains(a) {
+                    self.given_of(a).cloned()
+                } else {
+                    Some(Stamp {
+                        by: by.to_owned(),
+                        ms: now,
+                    })
+                }
+                .map(|stamp| Given {
+                    assignment: a.clone(),
+                    stamp,
+                })
+            })
+            .collect();
+        self.assignments = next;
+        self.given = given;
+    }
+
+    /// Replaces the admins: one already there keeps their stamp (or none), a new one is stamped
+    /// `by` at `now`.
+    pub fn replace_admins(&mut self, next: BTreeSet<String>, by: &str, now: u64) {
+        for id in next.difference(&self.admins) {
+            self.admins_since.insert(
+                id.clone(),
+                Stamp {
+                    by: by.to_owned(),
+                    ms: now,
+                },
+            );
+        }
+        self.admins = next;
+        self.prune();
+    }
+
+    /// Drops the stamps of assignments and admins no longer there.
+    fn prune(&mut self) {
+        let (assignments, admins) = (&self.assignments, &self.admins);
+        self.given.retain(|g| assignments.contains(&g.assignment));
+        self.admins_since.retain(|id, _| admins.contains(id));
+    }
+
     /// What the policy keeps of it.
     pub fn grants(&self) -> WorkspaceGrants {
         WorkspaceGrants {
@@ -146,7 +225,17 @@ pub(crate) fn rewrite_assignments_in(
 ) -> Result<(), StoreError> {
     let mut table = write.open_table(WORKSPACES).map_err(err)?;
     for (id, mut record) in read_all(&table)? {
+        let before = record.assignments.clone();
         if change(&mut record.assignments) {
+            // A rename rewrites in place: each stamp follows its assignment.
+            if before.len() == record.assignments.len() {
+                for (old, new) in before.iter().zip(&record.assignments) {
+                    if let Some(g) = record.given.iter_mut().find(|g| &g.assignment == old) {
+                        g.assignment = new.clone();
+                    }
+                }
+            }
+            record.prune();
             record.assignments_etag += 1;
             record.updated_ms = now;
             put(&mut table, &id, &record)?;
@@ -254,6 +343,7 @@ impl Store {
         id: &str,
         etag: u64,
         assignments: &[WorkspaceAssignment],
+        by: &str,
         now: u64,
     ) -> Result<u64, WorkspaceError> {
         let write = self.db.begin_write().map_err(err)?;
@@ -263,7 +353,7 @@ impl Store {
             if record.assignments_etag != etag {
                 return Err(WorkspaceError::Stale);
             }
-            record.assignments = assignments.to_vec();
+            record.replace_assignments(assignments.to_vec(), by, now);
             record.assignments_etag += 1;
             record.updated_ms = now;
             put(&mut table, id, &record)?;
@@ -309,6 +399,7 @@ impl Store {
                     record.assignments_etag += 1;
                 }
                 if admin || unassigned {
+                    record.prune();
                     record.updated_ms = now;
                     put(&mut table, &id, &record)?;
                 }
@@ -359,10 +450,13 @@ mod tests {
             .unwrap();
         let a = [assignment("group:local:dev", "workspace")];
         assert_eq!(
-            store.set_workspace_assignments("W1", 1, &a, 3),
+            store.set_workspace_assignments("W1", 1, &a, "human:account:A", 3),
             Err(WorkspaceError::Stale)
         );
-        assert_eq!(store.set_workspace_assignments("W1", 0, &a, 3), Ok(1));
+        assert_eq!(
+            store.set_workspace_assignments("W1", 0, &a, "human:account:A", 3),
+            Ok(1)
+        );
         assert_eq!(
             store.workspaces_naming_group("local:dev").unwrap(),
             ["Payments"]
@@ -393,6 +487,7 @@ mod tests {
                     a[0].clone(),
                     assignment("user:human:account:C", "workspace"),
                 ],
+                "human:account:A",
                 7,
             )
             .unwrap();
@@ -414,6 +509,55 @@ mod tests {
         );
         store.delete_workspace("W2").unwrap();
         assert_eq!(store.delete_workspace("W2"), Err(WorkspaceError::Missing));
+    }
+
+    /// DOC-27 OQ 18 (c): a new assignment or admin is stamped by whoever made the change; one
+    /// already there keeps its stamp, or none from an older store; a rename carries it.
+    #[test]
+    fn assignments_and_admins_keep_who_gave_them_and_when() {
+        let stamp = |by: &str, ms| Some(Stamp { by: by.into(), ms });
+        let (dev, c) = (
+            assignment("group:local:dev", "workspace"),
+            assignment("user:human:account:C", "profile:P1"),
+        );
+        let mut r = record("Payments");
+        // An older store: an assignment and an admin without stamps.
+        r.assignments = vec![dev.clone()];
+        r.admins.insert("human:account:A".into());
+        r.replace_assignments(vec![dev.clone(), c.clone()], "human:account:B", 5);
+        assert_eq!(r.given_of(&dev), None);
+        assert_eq!(r.given_of(&c).cloned(), stamp("human:account:B", 5));
+        r.replace_assignments(vec![c.clone()], "human:account:Z", 6);
+        assert_eq!(r.given_of(&c).cloned(), stamp("human:account:B", 5));
+        r.replace_assignments(vec![c.clone(), dev.clone()], "human:account:Z", 7);
+        assert_eq!(r.given_of(&dev).cloned(), stamp("human:account:Z", 7));
+        r.replace_admins(
+            ["human:account:A".to_owned(), "human:account:B".to_owned()].into(),
+            "human:account:Z",
+            8,
+        );
+        assert_eq!(r.admins_since.get("human:account:A"), None);
+        assert_eq!(
+            r.admins_since.get("human:account:B").cloned(),
+            stamp("human:account:Z", 8)
+        );
+        r.replace_admins(["human:account:A".to_owned()].into(), "human:account:Z", 9);
+        assert!(r.admins_since.is_empty());
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        store.create_workspace("W1", &r).unwrap();
+        let write = store.db.begin_write().unwrap();
+        let renamed = assignment("group:local:devs", "workspace");
+        rewrite_assignments_in(&write, 10, |assignments| {
+            assignments[1] = renamed.clone();
+            true
+        })
+        .unwrap();
+        write.commit().unwrap();
+        let w1 = &store.workspaces().unwrap()["W1"];
+        assert_eq!(w1.given_of(&renamed).cloned(), stamp("human:account:Z", 7));
+        assert_eq!(w1.given.len(), 2);
     }
 
     #[test]

@@ -3,6 +3,7 @@
     "admins": "{{list}} (quản trị viên)",
     "anAdmin": "Một quản trị viên",
     "aToolProfile": "một hồ sơ {{tool}}",
+    "aWorkspaceAdmin": "Quản trị viên không gian làm việc {{workspace}}",
     "because": {
       "elsewhereNotHere": "Bạn được cấp {{perm}} ở nơi khác, không phải ở đây.",
       "elsewhereNotOn": "Bạn được cấp {{perm}} ở nơi khác, không phải trên {{where}}.",
@@ -11,7 +12,9 @@
       "policy": "Chính sách của máy chủ từ chối việc này cho phiên của bạn, dù vai trò của bạn là gì.",
       "rolesHere_other": "Vai trò của bạn ở đây, {{roles}}, không có {{perm}}.",
       "rolesThere_other": "Vai trò của bạn ở đó, {{roles}}, không có {{perm}}.",
-      "unknown": "{{perm}} không phải quyền máy chủ này biết, nên không gì cấp được nó."
+      "unknown": "{{perm}} không phải quyền máy chủ này biết, nên không gì cấp được nó.",
+      "workspaceNone": "Không phân quyền nào của bạn trong {{workspace}} bao gồm việc này.",
+      "workspaceRoles_other": "Vai trò của bạn trong {{workspace}}, {{roles}}, không có {{perm}}."
     },
     "becauseAndGranters": "{{because}} {{granters}}",
     "below": {
@@ -29,7 +32,8 @@
     "granters": {
       "anyAdmin": "Quản trị viên có thể cấp quyền này.",
       "named": "Người có thể cấp: {{list}} (quản trị viên).",
-      "namedMore": "Người có thể cấp: {{list}} và {{more}} người khác (quản trị viên)."
+      "namedMore": "Người có thể cấp: {{list}} và {{more}} người khác (quản trị viên).",
+      "workspace": "Quản trị viên không gian làm việc {{workspace}} có thể cấp quyền này."
     },
     "missing": "Còn thiếu",
     "myAccess": "Quyền của tôi",

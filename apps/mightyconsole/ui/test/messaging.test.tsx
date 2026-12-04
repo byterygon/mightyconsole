@@ -2,11 +2,15 @@
 // "arrow", "live-tail"): MessageViewer on real §5.1 Arrow batches (decoded in-thread as the Worker
 // does), its detail pane, the window, Pause holding the pull, Clear, export; the FilterBar's server
 // check; the Composer's Validate and Send; and the echo tabs on the test backend through the shell.
+import { RpcError } from "@byterygon/ambidex";
 import { inThreadArrowDecoder } from "@byterygon/ambidex/arrow-decoder";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { refusalBefore } from "@/app/access";
+import { AccessProvider } from "@/app/access-ui";
 import { ProgressBus } from "@/app/progress";
-import type { FilterCheckOutput, LastPosition, TailSummary } from "@/gen/api";
+import { Toast } from "@/components/ui/toast";
+import type { FilterCheckOutput, LastPosition, Me, TailSummary } from "@/gen/api";
 import { Composer, type ComposerDraft, EMPTY_DRAFT } from "@/messaging/Composer";
 import { EMPTY_DRAFT as EMPTY_FILTER, FilterBar, toFilter } from "@/messaging/FilterBar";
 import { MessageViewer, RunButton } from "@/messaging/MessageViewer";
@@ -296,7 +300,7 @@ describe("FilterBar (spec §5.4)", () => {
 });
 
 describe("Composer (spec §5.7)", () => {
-  function Harness(props: { encode: never; onSend: never; inspect?: never }) {
+  function Harness(props: { encode: never; onSend: never; inspect?: never; sendRefusal?: ReturnType<typeof refusalBefore> }) {
     const [draft, setDraft] = useState<ComposerDraft>({ ...EMPTY_DRAFT, value: { codec: "json", text: '{"id":"o-1"}' } });
     return (
       <Composer
@@ -309,6 +313,8 @@ describe("Composer (spec §5.7)", () => {
         inspect={props.inspect ?? ((async () => ({ type: "protobuf", messageTypes: ["lab.Order"], jsonSchema: {}, example: '{\n  "id": ""\n}', text: "", errors: [] })) as never)}
         onSend={props.onSend}
         describe={(e) => ({ title: String((e as Error).message), field: "value", line: 1, column: 7 })}
+        sendRefusal={props.sendRefusal ?? null}
+        sendWhat="Publishing a message"
       />
     );
   }
@@ -328,6 +334,50 @@ describe("Composer (spec §5.7)", () => {
     await click(byRole("button", "Validate"));
     await waitFor(() => byText("not valid JSON") !== null, "the error");
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  test("Send is off with the reason where the person may not send; a refusal the server sends says what is missing (TSK-198)", async () => {
+    // Carol: a viewer in payments, operator in the tenant (which never reaches a workspace).
+    const me = { user: "human:oidc:carol", tenant: "default", displayName: "Carol", username: null, email: null, roles: [{ role: "operator", scope: null, via: "direct" }], permissions: [{ perm: "nats.write", everywhere: true, scope: [] }], workspaces: [{ id: "W1", name: "payments", admin: false, roles: [{ role: "viewer", scope: null, via: "direct" }], permissions: [{ perm: "nats.read", everywhere: true, scope: [] }] }] } as unknown as Me;
+    const where = { place: { profileId: "PNATS", workspace: "W1" }, profile: "nats-prod" };
+    const onSend = vi.fn(async () => "ok");
+    const encode = (async () => ({ bytes: "", size: 0 })) as never;
+    const { container, unmount } = render(
+      <Toast>
+        <AccessProvider value={{ me, admins: null, openMyAccess: () => undefined }}>
+          <Harness encode={encode} onSend={onSend as never} sendRefusal={refusalBefore(me, "nats.write", "Publishing a message", where)} />
+        </AccessProvider>
+      </Toast>,
+    );
+    await settle();
+    const sendButton = byRole("button", /Send/)!;
+    expect(sendButton.getAttribute("data-denied")).toBe("nats.write");
+    expect(container.textContent).toContain("Your role in payments, viewer, does not include nats.write.");
+    await key("Enter", { ctrlKey: true }, container.querySelector<HTMLTextAreaElement>("[data-slot=code-editor] textarea")!);
+    await settle();
+    expect(onSend).not.toHaveBeenCalled();
+    unmount();
+
+    // The UI let it through, the server refused: the notice names the permission and offers the request.
+    const refused = vi.fn(async () => {
+      throw new RpcError("PermissionDenied", "permission denied", { details: { perm: "nats.write", target: { kind: "profile", id: "PNATS" }, reason: "missing" } });
+    });
+    const second = render(
+      <Toast>
+        <AccessProvider value={{ me, admins: null, openMyAccess: () => undefined, profileName: () => "nats-prod", profileWorkspace: () => "W1" }}>
+          <Harness encode={encode} onSend={refused as never} />
+        </AccessProvider>
+      </Toast>,
+    );
+    await settle();
+    await click(byRole("button", /Send/));
+    await waitFor(() => second.container.querySelector("[data-testid=access-notice]") !== null, "the refusal");
+    const notice = second.container.querySelector("[data-testid=access-notice]")!;
+    expect(notice.getAttribute("data-perm")).toBe("nats.write");
+    expect(notice.textContent).toContain("Publishing a message needs nats.write on nats-prod");
+    expect(notice.textContent).toContain("A workspace admin of payments can grant it.");
+    expect(notice.querySelector("[data-testid=copy-access-request]")).not.toBeNull();
+    expect(second.container.textContent).not.toContain("permission denied");
   });
 
   test("Mod+Enter in the payload sends", async () => {

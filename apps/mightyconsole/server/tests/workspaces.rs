@@ -158,8 +158,12 @@ async fn workspace_records_follow_their_rules() {
     let view = a.result(4).await;
     assert_eq!(view["name"], "Payments EU");
     assert_eq!(
-        view["admins"],
-        json!([{ "id": BOB, "displayName": "bob the tester" }])
+        (
+            view["admins"][0]["id"].clone(),
+            view["admins"][0]["displayName"].clone(),
+            view["admins"].as_array().unwrap().len()
+        ),
+        (json!(BOB), json!("bob the tester"), 1)
     );
     a.call(5, "admin.workspaces.list", json!({})).await;
     assert_eq!(
@@ -171,7 +175,7 @@ async fn workspace_records_follow_their_rules() {
     b.call(1, "app.me", json!({})).await;
     assert_eq!(
         b.result(1).await["workspaces"],
-        json!([{ "id": ws, "name": "Payments EU", "admin": true }])
+        json!([{ "id": ws, "name": "Payments EU", "admin": true, "roles": [], "permissions": [] }])
     );
     let mut d = tab_of(&t, DAN, &[]).await;
     d.call(1, "app.me", json!({})).await;
@@ -263,6 +267,94 @@ async fn access_comes_from_the_workspace_alone() {
     );
     e.call(4, "workspaces.mine", json!({})).await;
     assert_eq!(e.result(4).await["workspaces"][0]["admin"], false);
+}
+
+/// DOC-27 OQ 18 (a), (c): `app.me` names what each workspace grants the person, and the
+/// workspace's admins see who gave each assignment and appointed each admin, stamped by the
+/// server whatever the input says.
+#[tokio::test]
+async fn app_me_lists_workspace_grants_and_assignments_keep_who_gave_them() {
+    let t = start().await;
+    let (mut a, ws) = payments(&t).await;
+    let mut b = tab_of(&t, BOB, &[]).await;
+    let bus = connection(&mut b, 1, &ws, "Bus").await;
+    assign(
+        &mut b,
+        2,
+        &ws,
+        json!([
+            { "who": "group:local:dev", "role": "viewer", "where": format!("profile:{bus}") },
+            { "who": format!("user:{CAROL}"), "role": "operator", "where": "workspace" },
+        ]),
+    )
+    .await;
+    let mut c = tab_of(&t, CAROL, &[]).await;
+    c.call(1, "app.me", json!({})).await;
+    let mine = c.result(1).await["workspaces"][0].clone();
+    assert_eq!(mine["admin"], false);
+    assert_eq!(
+        mine["roles"],
+        json!([
+            { "role": "viewer", "scope": [format!("profile:{bus}")], "via": "group:local:dev" },
+            { "role": "operator", "scope": null, "via": "direct" },
+        ])
+    );
+    let perm = |p: &str| {
+        mine["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["perm"] == p)
+            .cloned()
+    };
+    assert_eq!(perm("nats.write").unwrap()["everywhere"], true);
+    assert!(perm("app.read").is_none(), "only tool permissions");
+    // The admin: everything, nothing listed; Dan (viewer everywhere): no workspace.
+    b.call(3, "app.me", json!({})).await;
+    let bobs = b.result(3).await["workspaces"][0].clone();
+    assert_eq!(
+        (bobs["admin"].clone(), bobs["permissions"].clone()),
+        (json!(true), json!([]))
+    );
+    let mut d = tab_of(&t, DAN, &[]).await;
+    d.call(1, "app.me", json!({})).await;
+    assert_eq!(d.result(1).await["workspaces"], json!([]));
+
+    // Who gave what: Bob, now; an input naming someone else is refused, not believed.
+    b.call(4, "workspaces.get", json!({ "id": ws })).await;
+    let view = b.result(4).await;
+    let carols = view["assignments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["role"] == "operator")
+        .unwrap()
+        .clone();
+    assert_eq!(carols["givenBy"]["id"], BOB);
+    assert!(carols["givenMs"].as_u64().unwrap() > 0);
+    b.call(
+        5,
+        "workspaces.assignments.set",
+        json!({ "id": ws, "etag": view["etag"], "assignments": [
+            { "who": format!("user:{CAROL}"), "role": "operator", "where": "workspace", "givenBy": { "id": DAN, "displayName": "Dan" } }
+        ] }),
+    )
+    .await;
+    b.error(5, Code::InvalidArgument).await;
+    // The admin the tenant administrator named at creation: appointed by them.
+    let admins = view["admins"].as_array().unwrap();
+    assert_eq!(admins[0]["id"], BOB);
+    assert_eq!(admins[0]["by"]["id"], admin_id(&t));
+    // An assigned person sees their own assignments without who gave them.
+    c.call(2, "workspaces.get", json!({ "id": ws })).await;
+    assert!(
+        c.result(2).await["assignments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x.get("givenBy").is_none())
+    );
+    let _ = &mut a;
 }
 
 #[tokio::test]
@@ -587,9 +679,15 @@ async fn moves_follow_the_owners_rules() {
     // Bob ran it as the workspace's admin and does not see shared NATS connections: out too.
     b.client.expect_goaway().await;
     a.call(4, "workspaces.get", json!({ "id": ws })).await;
+    let left: Vec<Value> = a.result(4).await["assignments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| json!({ "who": x["who"], "role": x["role"], "where": x["where"] }))
+        .collect();
     assert_eq!(
-        a.result(4).await["assignments"],
-        json!([{ "who": format!("user:{DAN}"), "role": "viewer", "where": "workspace" }])
+        left,
+        [json!({ "who": format!("user:{DAN}"), "role": "viewer", "where": "workspace" })]
     );
 }
 
