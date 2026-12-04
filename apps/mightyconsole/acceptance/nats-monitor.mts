@@ -121,14 +121,14 @@ async function deadLetters(nats: NatsWire, name: string, create: (stream: string
   return subject;
 }
 
-/** From the Monitor: the stream expanded, its consumer opened in an app tab of its own, on the
- * Dead letters view. A plain click would take the Monitor's tab there, which ends its watch and
- * with it the advisories the server kept (DOC-28 OQ 29). */
-async function openDeadLetters({ run, until }: Pick<Walk, "run" | "until">, stream: string, name: string): Promise<void> {
+/** From the Monitor: the stream expanded, its consumer opened, on the Dead letters view. With
+ * `keepMonitor` it opens in an app tab of its own, so the walk can go back to the Monitor; a plain
+ * click takes the Monitor's tab there and ends its watch. */
+async function openDeadLetters({ run, until }: Pick<Walk, "run" | "until">, stream: string, name: string, keepMonitor = false): Promise<void> {
   await until(row(stream), `${stream} in the Monitor`, 20_000);
   await run(`__mc.click(${button(`Show the consumers of ${stream}`)})`);
   await until(button(name), `the consumer ${name}`, 20_000);
-  await run(`${button(name)}.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, shiftKey: true }))`);
+  await run(`${button(name)}.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: ${String(keepMonitor)}, shiftKey: ${String(keepMonitor)} }))`);
   await until(view("Dead letters"), "the consumer's views");
   await run(`__mc.click(${view("Dead letters")})`);
 }
@@ -364,10 +364,11 @@ export const monitorItems: Item[] = [
   },
   {
     id: "dead-letters-advisories",
-    text: "(DOC-28 §6) A consumer that fails messages produces max-deliveries advisories, shown in Events and in its Dead letters view, with the message readable and decoded. (The failing consumer is the walk's own; the seeded charger gave up before any Monitor was open. The consumer is opened in an app tab of its own: a plain click ends the Monitor's watch and its advisories, DOC-28 OQ 29.)",
+    text: "(DOC-28 §6) A consumer that fails messages produces max-deliveries advisories, shown in Events and in its Dead letters view, with the message readable and decoded. (The failing consumer is the walk's own; the seeded charger gave up before any Monitor was open. The consumer is opened by a plain click, which ends the Monitor's watch: the server keeps its dead-letter advisories for 10 minutes, DOC-28 OQ 29.)",
     lab: true,
     checks: [
       cargo("advisories_become_events"),
+      cargo("an_ended_pollers_dead_letters_are_kept_for_a_while"),
       vitest("test/nats-monitor-rules-events.test.tsx", "each kind in words"),
       vitest("test/nats-dead-letters.test.tsx", "lists the dead letters"),
       browser("a consumer gives up while the Monitor is open: Events, then its Dead letters with the message", async (ctx) => {
@@ -405,7 +406,7 @@ export const monitorItems: Item[] = [
           await publish(nats, `${name.toLowerCase()}new.a`, 1);
           await consumer(nats, `${name}_NEW`, "idle", {});
           await openMonitor(ctx);
-          await openDeadLetters(ctx, name, "charger");
+          await openDeadLetters(ctx, name, "charger", true);
           await until(`__mc.has(${q(`From ${name}_DLQ`)}) && ${button("3")}`, "the list from the capture stream", 20_000);
           await shot("dead letters from a capture stream");
           await run(`__mc.click(${appTab("Monitor")})`);

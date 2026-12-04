@@ -440,6 +440,7 @@ impl NatsDeadLettersApi {
             .map(|p| p.dead_letter_events(&name, &consumer))
             .unwrap_or_default()
             .iter()
+            .chain(&c.monitor.left_behind(&name, &consumer))
             .filter_map(|e| seen_of(e))
             .collect();
 
