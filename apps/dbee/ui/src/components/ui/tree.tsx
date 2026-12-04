@@ -13,7 +13,8 @@ import { useUiStrings } from "@/lib/ui-strings";
 // tree is a scroll container of fixed-height rows (size.control.sm, or size.control.md with
 // size="medium", Fluent's medium tree item; density applies to both), and
 // focus stays on the tree with aria-activedescendant naming the active row. Indent guides (one
-// line per ancestor level, color.border.subtle) show which rows belong to which open node.
+// line per ancestor level, color.border.subtle, ending in an L at a node's last child; the active
+// row's parent's in color.border.strong) show which rows belong to which open node.
 
 /** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */
 export const treeVariants = {
@@ -65,6 +66,8 @@ interface Row {
   setSize: number;
   posInSet: number;
   parentId: string | null;
+  /** The row's path from the top level to itself: each node's id and whether it is the last of its siblings (the guides read it). */
+  lineage: readonly { id: string; last: boolean }[];
 }
 
 const classes = {
@@ -84,7 +87,7 @@ const classes = {
   label: "min-w-0 flex-1 truncate",
   meta: "ms-auto shrink-0 ps-inline-sm text-caption-1 text-fg-muted",
   action: "flex shrink-0 ps-inline-xs opacity-0 in-[[data-slot=tree-item]:hover]:opacity-100 in-[[data-slot=tree]:focus-visible_[data-active]]:opacity-100 focus-within:opacity-100",
-  guide: "pointer-events-none absolute inset-y-0 border-s border-border-subtle",
+  guide: "pointer-events-none absolute top-0 bottom-0 border-s border-border-subtle data-end:bottom-1/2 data-end:rounded-es-md data-end:border-b data-strong:border-border-strong",
   status: "text-fg-muted",
   error: "min-w-0 truncate text-danger-fg",
   retry: "shrink-0 rounded-md px-inline-xs text-body-1 text-fg-link underline underline-offset-4 hover:text-fg",
@@ -114,28 +117,55 @@ function filterNodes(nodes: readonly TreeNode[], query: string): { nodes: TreeNo
 /** The visible rows, in order, for the expanded set. */
 export function flattenTree(nodes: readonly TreeNode[], expanded: ReadonlySet<string>): Row[] {
   const rows: Row[] = [];
-  const walk = (list: readonly TreeNode[], level: number, parentId: string | null) => {
+  const walk = (list: readonly TreeNode[], level: number, parentId: string | null, lineage: Row["lineage"]) => {
     list.forEach((node, index) => {
-      rows.push({ key: node.id, kind: "node", node, level, setSize: list.length, posInSet: index + 1, parentId });
+      const own = [...lineage, { id: node.id, last: index === list.length - 1 }];
+      rows.push({ key: node.id, kind: "node", node, level, setSize: list.length, posInSet: index + 1, parentId, lineage: own });
       if (!expanded.has(node.id) || !expandable(node)) return;
-      if (node.loading) rows.push({ key: `${node.id}:loading`, kind: "loading", node, level: level + 1, setSize: 1, posInSet: 1, parentId: node.id });
-      else if (node.error !== undefined) rows.push({ key: `${node.id}:error`, kind: "error", node, level: level + 1, setSize: 1, posInSet: 1, parentId: node.id });
-      else if (node.children) walk(node.children, level + 1, node.id);
+      // A loading or error row is its node's only, so last, child.
+      const status = (kind: "loading" | "error"): Row => ({ key: `${node.id}:${kind}`, kind, node, level: level + 1, setSize: 1, posInSet: 1, parentId: node.id, lineage: [...own, { id: `${node.id}:${kind}`, last: true }] });
+      if (node.loading) rows.push(status("loading"));
+      else if (node.error !== undefined) rows.push(status("error"));
+      else if (node.children) walk(node.children, level + 1, node.id, own);
     });
   };
-  walk(nodes, 1, null);
+  walk(nodes, 1, null, []);
   return rows;
 }
 
+/** One indent guide of a row: `end` on the last child's row (the line stops half-way and turns to it), `strong` for the active node's parent. */
+export interface TreeGuide {
+  end: boolean;
+  strong: boolean;
+}
+
 /**
- * A row's indent guides: one quiet line per ancestor level, under that ancestor's chevron. Each
- * row draws its own segments (rows are virtualized), so the segments of adjacent rows join into
- * one line per open node.
+ * A row's guides, one per ancestor level (`null` where there is none): the level-k ancestor's guide
+ * runs while it has children below this row, ends in an L on its last child's row, and is absent
+ * past it. `strong` is the id of the node whose guide is drawn stronger (the active row's parent).
  */
-function TreeGuides({ level }: { level: number }) {
-  return Array.from({ length: level - 1 }, (_, k) => (
-    <span key={k} aria-hidden="true" data-slot="tree-guide" className={classes.guide} style={{ insetInlineStart: `calc(var(--by-space-inline-sm) + ${k + 0.5} * var(--by-size-icon-md))` }} />
-  ));
+export function guidesFor(lineage: Row["lineage"], strong: string | null): (TreeGuide | null)[] {
+  return lineage.slice(1).map((child, k) => (child.last && k < lineage.length - 2 ? null : { end: child.last, strong: lineage[k]!.id === strong }));
+}
+
+/**
+ * Draws a row's guides, each under its ancestor's chevron. Each row draws its own segments (rows are
+ * virtualized), so the segments of adjacent rows join into one line per open node.
+ */
+function TreeGuides({ guides }: { guides: readonly (TreeGuide | null)[] }) {
+  return guides.map((guide, k) =>
+    guide ? (
+      <span
+        key={k}
+        aria-hidden="true"
+        data-slot="tree-guide"
+        data-end={guide.end ? "" : undefined}
+        data-strong={guide.strong ? "" : undefined}
+        className={classes.guide}
+        style={{ insetInlineStart: `calc(var(--by-space-inline-sm) + ${k + 0.5} * var(--by-size-icon-md))`, width: guide.end ? "calc(var(--by-size-icon-md) / 2)" : undefined }}
+      />
+    ) : null,
+  );
 }
 
 export interface TreeItemProps {
@@ -159,10 +189,12 @@ export interface TreeItemProps {
   onContextMenu?: () => void;
   /** Row height, from the tree's `size`. */
   size?: TreeSize;
+  /** The indent guides (`guidesFor`); a straight line per ancestor level when omitted. */
+  guides?: readonly (TreeGuide | null)[];
 }
 
 /** One node's row (role="treeitem"): chevron, icon, label and meta, indented by level. Tree renders one per visible node. */
-export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, selected, active, onClick, onDoubleClick, onContextMenu, size = "small" }: TreeItemProps) {
+export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, selected, active, onClick, onDoubleClick, onContextMenu, size = "small", guides }: TreeItemProps) {
   return (
     <div
       id={id}
@@ -185,7 +217,7 @@ export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, se
       onContextMenu={onContextMenu}
       className={cn(classes.row, treeVariants.size[size])}
     >
-      <TreeGuides level={level} />
+      <TreeGuides guides={guides ?? Array.from({ length: level - 1 }, () => ({ end: false, strong: false }))} />
       {expanded !== undefined ? (
         <span data-slot="tree-chevron" data-expanded={expanded ? "" : undefined} className={cn(classes.chevron)}>
           <Icon icon={ChevronRight} />
@@ -328,6 +360,8 @@ export function Tree({
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const activeIndex = Math.max(0, rows.findIndex((row) => row.key === activeKey));
   const active = rows[activeIndex];
+  // The active row's parent draws its guide stronger, so the active row's siblings read as a group.
+  const strongGuide = active?.parentId ?? null;
 
   const container = useRef<HTMLDivElement | null>(null);
   const [rowToken, rowFallback] = ROW_TOKEN[size];
@@ -522,7 +556,7 @@ export function Tree({
           if (row.kind === "loading") {
             return (
               <div key={row.key} {...common} data-slot="tree-loading" aria-disabled="true" aria-busy="true" onClick={() => setActiveKey(row.key)} data-size={size} className={cn(classes.row, treeVariants.size[size], classes.status)}>
-                <TreeGuides level={row.level} />
+                <TreeGuides guides={guidesFor(row.lineage, strongGuide)} />
                 <span className="size-icon-md shrink-0" />
                 {loadingText}
               </div>
@@ -531,7 +565,7 @@ export function Tree({
           if (row.kind === "error") {
             return (
               <div key={row.key} {...common} data-slot="tree-error" data-size={size} onClick={() => setActiveKey(row.key)} className={cn(classes.row, treeVariants.size[size])}>
-                <TreeGuides level={row.level} />
+                <TreeGuides guides={guidesFor(row.lineage, strongGuide)} />
                 <span className="size-icon-md shrink-0" />
                 <span className={classes.error}>{node.error}</span>
                 {onRetry ? (
@@ -554,6 +588,7 @@ export function Tree({
               expanded={expandable(node) ? isOpen : undefined}
               selected={node.id === selected}
               active={row.key === active?.key}
+              guides={guidesFor(row.lineage, strongGuide)}
               onClick={(event) => onRowClick(row, event)}
               onDoubleClick={(event) => {
                 if (node.disabled || (event.target as Element).closest('[data-slot="tree-action"]')) return;

@@ -2,7 +2,7 @@ import { act, useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { $, $$, click, focus, honoursReducedMotion, key } from "../../../test/interact.ts";
 import { axeViolations, cleanup, render } from "../../../test/render.tsx";
-import { flattenTree, Tree, type TreeNode } from "./tree";
+import { flattenTree, guidesFor, Tree, type TreeNode } from "./tree";
 
 afterEach(cleanup);
 
@@ -243,6 +243,35 @@ describe("Tree", () => {
     expect(guides("id").map((guide) => guide.style.insetInlineStart)).toEqual(["calc(var(--by-space-inline-sm) + 0.5 * var(--by-size-icon-md))", "calc(var(--by-space-inline-sm) + 1.5 * var(--by-size-icon-md))"]);
     expect(guides("id").every((guide) => guide.getAttribute("aria-hidden") === "true")).toBe(true);
     expect(guides("Loading")).toHaveLength(1);
+  });
+
+  test("guides end in an L on a node's last child and stop below it", () => {
+    const deep: TreeNode[] = [
+      { id: "a", label: "a", children: [{ id: "a1", label: "a1" }, { id: "a2", label: "a2", children: [{ id: "a2x", label: "a2x" }, { id: "a2y", label: "a2y" }] }] },
+      { id: "b", label: "b" },
+    ];
+    const rows = flattenTree(deep, new Set(["a", "a2"]));
+    const shape = (key: string) => guidesFor(rows.find((row) => row.key === key)!.lineage, null).map((g) => (g === null ? " " : g.end ? "L" : "|")).join("");
+    expect(rows.map((row) => `${row.key}:${shape(row.key)}`)).toEqual(["a:", "a1:|", "a2:L", "a2x: |", "a2y: L", "b:"]);
+    render(<Tree nodes={deep} defaultExpanded={["a", "a2"]} aria-label="Deep" />);
+    const guides = (label: string) => [...items().find((item) => item.textContent === label)!.querySelectorAll<HTMLElement>('[data-slot="tree-guide"]')];
+    expect(guides("a2x")).toHaveLength(1);
+    expect(guides("a2x")[0]!.style.insetInlineStart).toBe("calc(var(--by-space-inline-sm) + 1.5 * var(--by-size-icon-md))");
+    expect(guides("a2y")[0]!.hasAttribute("data-end")).toBe(true);
+    expect(guides("a1")[0]!.hasAttribute("data-end")).toBe(false);
+  });
+
+  test("the active row's parent draws its guide stronger, and only that guide", async () => {
+    render(<Tree nodes={nodes} defaultExpanded={["public", "orders"]} aria-label="Schema" />);
+    const strong = () => $$('[data-slot="tree-guide"][data-strong]').map((guide) => guide.closest('[role="treeitem"]')!.textContent);
+    await focus(tree());
+    expect(strong()).toEqual([]);
+    await key("ArrowDown");
+    expect(active()!.textContent).toBe("orders");
+    expect(strong()).toEqual(["orders", "idbigint", "customers"]);
+    await key("ArrowDown");
+    expect(active()!.textContent).toBe("idbigint");
+    expect(strong()).toEqual(["idbigint"]);
   });
 
   test("honours reduced motion", () => {

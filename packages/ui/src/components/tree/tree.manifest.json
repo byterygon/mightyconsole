@@ -123,7 +123,7 @@
     {
       "name": "guide",
       "element": "span",
-      "description": "An indent guide: one line per ancestor level in each row (aria-hidden), under that ancestor's chevron in color.border.subtle, so a node's children read as its own; data-slot=\"tree-guide\"."
+      "description": "An indent guide (aria-hidden): one per ancestor level in each row, under that ancestor's chevron in color.border.subtle. It ends half-way down a node's last child with a turn toward it (data-end) and is absent below that child; the active row's parent's guide is color.border.strong (data-strong). data-slot=\"tree-guide\"."
     },
     {
       "name": "loading",
@@ -184,7 +184,7 @@
     {
       "name": "active",
       "variant": "data-active",
-      "description": "The row the keyboard is on: the focus ring while the tree has keyboard focus."
+      "description": "The row the keyboard is on: the focus ring while the tree has keyboard focus, and its parent's indent guide in color.border.strong."
     },
     {
       "name": "expanded",
@@ -205,6 +205,7 @@
   "tokens": [
     "color.bg.inset",
     "color.border.default",
+    "color.border.strong",
     "color.border.subtle",
     "color.fg.default",
     "color.fg.disabled",
