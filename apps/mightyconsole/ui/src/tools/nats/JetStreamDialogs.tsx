@@ -56,6 +56,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirm,
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <form
+          className="contents"
           onSubmit={(e) => {
             e.preventDefault();
             if (!disabled && !busy) onConfirm();

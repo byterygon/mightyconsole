@@ -260,6 +260,7 @@ export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHo
     <AlertDialog open={pending !== null} onOpenChange={(open) => !open && close(false)}>
       <AlertDialogContent data-confirmation={challenge?.action ?? ""} data-confirmation-phrase={challenge?.phrase ?? ""}>
         <form
+          className="contents"
           onSubmit={(e) => {
             e.preventDefault();
             void confirm();

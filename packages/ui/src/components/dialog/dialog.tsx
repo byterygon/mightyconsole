@@ -44,8 +44,11 @@ export const dialogClasses = {
   header: "flex flex-col gap-stack-xs",
   title: "text-subtitle-1 text-fg",
   description: "text-body-1 text-fg-muted",
-  body: "-mx-inset-lg flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto px-inset-lg",
-  footer: "flex flex-wrap items-center justify-end gap-inline-sm",
+  // The sections are told apart (TSK-206): a divider across the popup above the body, which alone
+  // scrolls, and the footer on color.bg.canvas behind its own divider, as WinUI's ContentDialog
+  // sets its command area apart. A dialog without a body (a confirmation) shows only the footer's.
+  body: "-mx-inset-lg flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto border-t border-border-subtle px-inset-lg pt-stack-md",
+  footer: "-mx-inset-lg -mb-inset-lg flex flex-wrap items-center justify-end gap-inline-sm border-t border-border-subtle bg-canvas px-inset-lg py-inset-md",
   close: "absolute top-inset-md right-inset-md",
 } as const;
 
@@ -220,12 +223,12 @@ export function DialogHeader({ className, ...props }: DialogSectionProps) {
   return <div data-slot="dialog-header" className={cn(dialogClasses.header, "pe-control-md", className)} {...props} />;
 }
 
-/** The content between the header and the footer; it scrolls when the dialog is taller than the viewport. */
+/** The content between the header and the footer, under a divider; it alone scrolls when the dialog is taller than the viewport. */
 export function DialogBody({ className, ...props }: DialogSectionProps) {
   return <div data-slot="dialog-body" className={cn(dialogClasses.body, className)} {...props} />;
 }
 
-/** The actions, at the end of the row: the primary action last. */
+/** The actions, at the end of the row, the primary action last, on color.bg.canvas behind a divider. Last in DialogContent. */
 export function DialogFooter({ className, ...props }: DialogSectionProps) {
   return <div data-slot="dialog-footer" className={cn(dialogClasses.footer, className)} {...props} />;
 }

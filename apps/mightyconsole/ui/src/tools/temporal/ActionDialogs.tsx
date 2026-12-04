@@ -53,6 +53,7 @@ function Shell({ open, onOpenChange, title, description, confirm, danger, disabl
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <form
+          className="contents"
           onSubmit={(e) => {
             e.preventDefault();
             if (!disabled && !busy) onConfirm();
