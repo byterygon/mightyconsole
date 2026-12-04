@@ -12,7 +12,8 @@ import { useUiStrings } from "@/lib/ui-strings";
 // a per-node loading row or an error row with Retry. Only the visible rows are rendered: the
 // tree is a scroll container of fixed-height rows (size.control.sm, or size.control.md with
 // size="medium", Fluent's medium tree item; density applies to both), and
-// focus stays on the tree with aria-activedescendant naming the active row.
+// focus stays on the tree with aria-activedescendant naming the active row. Indent guides (one
+// line per ancestor level, color.border.subtle) show which rows belong to which open node.
 
 /** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */
 export const treeVariants = {
@@ -83,6 +84,7 @@ const classes = {
   label: "min-w-0 flex-1 truncate",
   meta: "ms-auto shrink-0 ps-inline-sm text-caption-1 text-fg-muted",
   action: "flex shrink-0 ps-inline-xs opacity-0 in-[[data-slot=tree-item]:hover]:opacity-100 in-[[data-slot=tree]:focus-visible_[data-active]]:opacity-100 focus-within:opacity-100",
+  guide: "pointer-events-none absolute inset-y-0 border-s border-border-subtle",
   status: "text-fg-muted",
   error: "min-w-0 truncate text-danger-fg",
   retry: "shrink-0 rounded-md px-inline-xs text-body-1 text-fg-link underline underline-offset-4 hover:text-fg",
@@ -123,6 +125,17 @@ export function flattenTree(nodes: readonly TreeNode[], expanded: ReadonlySet<st
   };
   walk(nodes, 1, null);
   return rows;
+}
+
+/**
+ * A row's indent guides: one quiet line per ancestor level, under that ancestor's chevron. Each
+ * row draws its own segments (rows are virtualized), so the segments of adjacent rows join into
+ * one line per open node.
+ */
+function TreeGuides({ level }: { level: number }) {
+  return Array.from({ length: level - 1 }, (_, k) => (
+    <span key={k} aria-hidden="true" data-slot="tree-guide" className={classes.guide} style={{ insetInlineStart: `calc(var(--by-space-inline-sm) + ${k + 0.5} * var(--by-size-icon-md))` }} />
+  ));
 }
 
 export interface TreeItemProps {
@@ -172,6 +185,7 @@ export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, se
       onContextMenu={onContextMenu}
       className={cn(classes.row, treeVariants.size[size])}
     >
+      <TreeGuides level={level} />
       {expanded !== undefined ? (
         <span data-slot="tree-chevron" data-expanded={expanded ? "" : undefined} className={cn(classes.chevron)}>
           <Icon icon={ChevronRight} />
@@ -508,6 +522,7 @@ export function Tree({
           if (row.kind === "loading") {
             return (
               <div key={row.key} {...common} data-slot="tree-loading" aria-disabled="true" aria-busy="true" onClick={() => setActiveKey(row.key)} data-size={size} className={cn(classes.row, treeVariants.size[size], classes.status)}>
+                <TreeGuides level={row.level} />
                 <span className="size-icon-md shrink-0" />
                 {loadingText}
               </div>
@@ -516,6 +531,7 @@ export function Tree({
           if (row.kind === "error") {
             return (
               <div key={row.key} {...common} data-slot="tree-error" data-size={size} onClick={() => setActiveKey(row.key)} className={cn(classes.row, treeVariants.size[size])}>
+                <TreeGuides level={row.level} />
                 <span className="size-icon-md shrink-0" />
                 <span className={classes.error}>{node.error}</span>
                 {onRetry ? (

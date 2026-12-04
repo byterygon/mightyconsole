@@ -121,6 +121,11 @@
       "description": "The expander, turned while open; data-slot=\"tree-chevron\"."
     },
     {
+      "name": "guide",
+      "element": "span",
+      "description": "An indent guide: one line per ancestor level in each row (aria-hidden), under that ancestor's chevron in color.border.subtle, so a node's children read as its own; data-slot=\"tree-guide\"."
+    },
+    {
       "name": "loading",
       "element": "div",
       "description": "The row under an expanding node while its children load (aria-busy); data-slot=\"tree-loading\"."
@@ -135,7 +140,7 @@
     {
       "name": "TreeItem",
       "slot": "tree-item",
-      "description": "A node's row: role=\"treeitem\" of size.control.sm with aria-level, aria-setsize, aria-posinset, aria-expanded and aria-selected, indented by level; Tree renders one per visible node."
+      "description": "A node's row: role=\"treeitem\" of size.control.sm with aria-level, aria-setsize, aria-posinset, aria-expanded and aria-selected, indented by level, with an indent guide per ancestor level; Tree renders one per visible node."
     }
   ],
   "states": [
@@ -200,6 +205,7 @@
   "tokens": [
     "color.bg.inset",
     "color.border.default",
+    "color.border.subtle",
     "color.fg.default",
     "color.fg.disabled",
     "color.fg.muted",

@@ -235,6 +235,16 @@ describe("Tree", () => {
     expect(flattenTree(nodes, new Set()).map((row) => row.key)).toEqual(["public", "audit"]);
   });
 
+  test("indent guides: each row draws one line per ancestor level, under that ancestor's chevron, loading rows included", () => {
+    render(<Tree nodes={[...nodes, { id: "busy", label: "busy", loading: true }]} defaultExpanded={["public", "orders", "busy"]} aria-label="Schema" />);
+    const guides = (label: string) => [...items().find((item) => item.textContent?.startsWith(label))!.querySelectorAll<HTMLElement>('[data-slot="tree-guide"]')];
+    expect(guides("public")).toHaveLength(0);
+    expect(guides("orders")).toHaveLength(1);
+    expect(guides("id").map((guide) => guide.style.insetInlineStart)).toEqual(["calc(var(--by-space-inline-sm) + 0.5 * var(--by-size-icon-md))", "calc(var(--by-space-inline-sm) + 1.5 * var(--by-size-icon-md))"]);
+    expect(guides("id").every((guide) => guide.getAttribute("aria-hidden") === "true")).toBe(true);
+    expect(guides("Loading")).toHaveLength(1);
+  });
+
   test("honours reduced motion", () => {
     render(<Tree nodes={nodes} defaultExpanded={["public"]} aria-label="Schema" />);
     expect(honoursReducedMotion($$("[data-slot^='tree']"))).toEqual([]);
