@@ -1,7 +1,7 @@
 // Parts of the Workflows list from the TSK-91 mockup frame `temporal-workflows`: the Columns
 // chooser (hide and reorder, kept per tab kind in this browser) and Save query (into the profile's
 // saved queries, which the tree lists under Workflows, where its menu renames and deletes them).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -9,9 +9,35 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import { str } from "@/app/router";
 import { ArrowDown, ArrowUp, ColumnTriple, Star } from "@/lib/icons";
-import type { ResourceAction } from "../types";
-import { savedQueriesOf, type SavedQuery } from "./profile";
+import type { ResourceAction, TabProps } from "../types";
+import { namespaceOf, savedQueriesOf, type SavedQuery } from "./profile";
+
+/**
+ * The namespace and query a list shows are its tab's params (TSK-204): a step of the mounted tab (a
+ * saved query in the tree) is followed, and what the list picks itself is written back in place, so
+ * the tree can apply the same saved query again. A typed draft is dropped only for another query.
+ */
+export function useListPlace({ tab, navigate, profile }: TabProps, title: (namespace: string, query: string) => string) {
+  const fromNamespace = str(tab.params["namespace"]) || namespaceOf(profile);
+  const fromQuery = str(tab.params["query"]);
+  const [namespace, setNamespace] = useState(fromNamespace);
+  const [draft, setDraft] = useState(fromQuery);
+  // The query the table shows: what Run last sent.
+  const [query, setQuery] = useState(fromQuery);
+  useEffect(() => setNamespace(fromNamespace), [fromNamespace]);
+  useEffect(() => {
+    setQuery(fromQuery);
+    setDraft(fromQuery);
+  }, [fromQuery]);
+  const show = (ns: string, q: string) => {
+    setNamespace(ns);
+    setQuery(q);
+    navigate?.({ kind: tab.kind, params: { ...tab.params, namespace: ns, query: q }, title: title(ns, q) }, { replace: true });
+  };
+  return { namespace, query, draft, setDraft, show };
+}
 
 /** The list's columns after Workflow ID (which always shows first). */
 export const WORKFLOW_COLUMNS = [

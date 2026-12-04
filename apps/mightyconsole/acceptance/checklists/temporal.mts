@@ -245,6 +245,49 @@ export default {
           await run(press(`[...document.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === "Reset to default")`));
           await until(`${heads}.includes("Run ID")`, "the columns reset");
         }),
+        // TSK-204: the tab stays mounted while it steps from one saved query to the next.
+        browser("two saved queries clicked in a row, each applied, and again after the query changed (TSK-204)", async (ctx) => {
+          const { until, run, shot } = ctx;
+          const stamp = Date.now().toString(36);
+          const failed = `Only failed ${stamp}`;
+          const running = `Only running ${stamp}`;
+          const nameField = `document.querySelector('input[placeholder="Failed today"]')`;
+          // The bar and the table of the tab on screen (a tab's title elsewhere may carry a workflow ID).
+          const rows = `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) tbody")].map((b) => b.textContent).join()`;
+          const shows = (status: string, there: string, gone: string) =>
+            `[...document.querySelectorAll("[data-slot=code-editor] .view-lines")].some((e) => e.getClientRects().length > 0 && e.textContent.replace(/\\s+/g, "") === ${JSON.stringify(`ExecutionStatus="${status}"`)}) && ${rows}.includes(${JSON.stringify(there)}) && !${rows}.includes(${JSON.stringify(gone)})`;
+          const save = async (status: string, name: string) => {
+            await pickStatus(ctx, status);
+            await run(press(panelButton("Save query")));
+            await until(nameField, "the name field");
+            await run(`__mc.type(${nameField}, ${JSON.stringify(name)})`);
+            await run(`__mc.click([...document.querySelectorAll("button[type=submit]")].find((b) => b.textContent.trim() === "Save"))`);
+            await until(`__mc.item(${JSON.stringify(name)}) && !${nameField}`, "the saved query under Workflows");
+          };
+          await connectLab(ctx);
+          await run(`__mc.dblclick(__mc.item("Workflows"))`);
+          await until(`__mc.has("scheduled-")`, "the workflow list");
+          await save("Failed", failed);
+          await save("Running", running);
+          await run(`__mc.click(__mc.item(${JSON.stringify(failed)}))`);
+          await until(shows("Failed", "failed-1", "retrying-1"), "the first saved query applied");
+          await run(`__mc.click(__mc.item(${JSON.stringify(running)}))`);
+          await until(shows("Running", "retrying-1", "failed-1"), "the second saved query applied");
+          await shot("the second saved query applied");
+          await pickStatus(ctx, "Failed");
+          await until(shows("Failed", "failed-1", "retrying-1"), "the query changed by the Status menu");
+          await run(`__mc.click(__mc.item(${JSON.stringify(running)}))`);
+          await until(shows("Running", "retrying-1", "failed-1"), "the same saved query applied again");
+          for (const name of [failed, running]) {
+            await run(`(() => { const el = __mc.item(${JSON.stringify(name)}); el.click(); el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 120, clientY: 300 })); return true; })()`);
+            await until(menuItem("Delete saved query"), "Delete in the node's menu");
+            await run(press(menuItem("Delete saved query")));
+            const confirm = `[...document.querySelectorAll("[role=dialog] button, [role=alertdialog] button")].find((b) => b.offsetParent !== null && b.textContent.trim() === "Delete")`;
+            await until(confirm, "the confirmation");
+            await run(`__mc.click(${confirm})`);
+            await until(`!__mc.item(${JSON.stringify(name)})`, "the saved query gone");
+          }
+        }),
       ],
     },
     {
