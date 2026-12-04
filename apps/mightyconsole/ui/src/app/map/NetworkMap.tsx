@@ -39,6 +39,7 @@ import {
   type MapProfile,
   type MapView,
   type Point,
+  MAP_H,
   MAP_W,
   NODE_KIND_LABELS,
   SERVER_ID,
@@ -126,6 +127,7 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
   const [frozen, setFrozen] = useState<MapView | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ t: "conn" } | { t: "node"; id: string; dx: number; dy: number; sx: number; sy: number; moved: boolean } | null>(null);
 
   useEffect(() => {
@@ -133,6 +135,8 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
     void reloadRoutes(client).catch(() => undefined);
   }, [client]);
   useEffect(() => saveLocal(local), [local]);
+  // A refusal is scrolled into view once, when it comes (jsdom has no scrollIntoView).
+  useEffect(() => errorRef.current?.scrollIntoView?.({ block: "nearest" }), [error]);
   useEffect(() => onUnsavedChange?.(unsaved), [unsaved, onUnsavedChange]);
   useEffect(() => () => onUnsavedChange?.(false), [onUnsavedChange]);
   // The room the map has, so it is drawn at its own size when it fits (jsdom has no ResizeObserver).
@@ -149,7 +153,7 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
   const pos = useMemo(() => layout(graph, via, local.positions), [graph, via, local.positions]);
   const width = useMemo(() => mapWidth(graph, via), [graph, via]);
   // While something is dragged the view holds still, so the node stays under the pointer.
-  const fitted = useMemo(() => viewOf(graph, pos, box), [graph, pos, box]);
+  const fitted = useMemo(() => viewOf(graph, pos, box, { w: width, h: MAP_H }), [graph, pos, box, width]);
   const view = frozen ?? fitted;
 
   const selected = sel?.t === "n" ? nodeById(graph, sel.id) : undefined;
@@ -161,7 +165,6 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
 
   const select = (next: Selection, force = false) => {
     if (unsaved && !force && (next?.t !== sel?.t || next?.id !== sel?.id)) return setLeaving(next);
-    setUnsaved(false);
     setSel(next);
     setMessage("");
     setError(null);
@@ -655,9 +658,9 @@ export function NetworkMap({ client, profiles, onOpenProfile, onUnsavedChange }:
         </div>
         <aside aria-label="Details" className="flex shrink-0 flex-col gap-stack-md rounded-md border border-border-subtle p-inset-md @3xl:min-h-0 @3xl:w-panel-sm @3xl:overflow-y-auto">
           {panel}
-          {/* A refusal sits with the form that caused it, not above the map, and is scrolled into view (jsdom has no scrollIntoView). */}
+          {/* A refusal sits with the form that caused it, not above the map. */}
           {error ? (
-            <div ref={(el) => el?.scrollIntoView?.({ block: "nearest" })} className="[&>*]:m-0">
+            <div ref={errorRef} className="[&>*]:m-0">
               <ErrorState error={error} />
             </div>
           ) : null}

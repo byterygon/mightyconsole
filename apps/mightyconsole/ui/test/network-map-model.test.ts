@@ -230,8 +230,8 @@ describe("where nodes are drawn", () => {
     const at = { [SERVER_ID]: { x: 100, y: 300 } };
     // Only the server: its box (116 × 46) and a margin of 40, not the whole 960 × 610 map.
     expect(viewOf(g, at, null)).toEqual({ x: 2, y: 237, w: 196, h: 126, scale: 1 });
-    // A big box: drawn at scale 1, the spare room around the node, centred on it.
-    expect(viewOf(g, at, { w: 800, h: 500 })).toEqual({ x: -300, y: 50, w: 800, h: 500, scale: 1 });
+    // A big box: drawn at scale 1, the spare room around the node, centred on the map's frame as far as the node allows.
+    expect(viewOf(g, at, { w: 800, h: 500 })).toEqual({ x: 2, y: 55, w: 800, h: 500, scale: 1 });
     const wide = buildGraph(source());
     const pos = layout(wide, resolveVia(wide, {}), {});
     const v = viewOf(wide, pos, { w: 400, h: 300 });
@@ -239,6 +239,10 @@ describe("where nodes are drawn", () => {
     expect(v.scale).toBe(0.75);
     expect(v.w * v.scale).toBeGreaterThan(400);
     for (const p of Object.values(pos)) expect(p.x > v.x && p.x < v.x + v.w && p.y > v.y && p.y < v.y + v.h).toBe(true);
+    // A node moved within the view leaves it where it was: nothing else slides.
+    const big = viewOf(wide, pos, { w: 1400, h: 900 });
+    const moved = { ...pos, "target:T1": { x: (pos["target:T1"]?.x ?? 0) + 100, y: pos["target:T1"]?.y ?? 0 } };
+    expect(viewOf(wide, moved, { w: 1400, h: 900 })).toEqual(big);
   });
 
   test("a profile's target shows its own address; NATS shows its first server", () => {

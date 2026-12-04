@@ -242,6 +242,9 @@ describe("a command link", () => {
       command()!.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await settle();
+    // A click on the link one is on changes nothing, and does not forget the changes.
+    await click(edge("bastion", "docker1"));
+    expect(byRole("alertdialog")).toBeNull();
     await click(edge("corp", "bastion"));
     await waitFor(() => byRole("alertdialog") !== null, "the question");
     expect(byRole("alertdialog")!.textContent).toContain("bastion → docker1 has changes that are not saved");

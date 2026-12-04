@@ -463,8 +463,10 @@ export const MIN_SCALE = 0.75;
  * What the map shows in a box of `box` pixels (TSK-165): the nodes with a margin, drawn at their
  * own size when they fit, shrunk to fit down to MIN_SCALE, and the box's spare room around them,
  * so the map fills its box and nothing in it is drawn larger than life. Without a box, the nodes.
+ * The view is centred on the map's `frame` and moves only as far as the nodes need, so a node
+ * dropped somewhere else does not slide the rest.
  */
-export function viewOf(g: MapGraph, pos: Record<string, Point>, box: { w: number; h: number } | null): MapView {
+export function viewOf(g: MapGraph, pos: Record<string, Point>, box: { w: number; h: number } | null, frame: { w: number; h: number } = { w: MAP_W, h: MAP_H }): MapView {
   const M = 40;
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const n of g.nodes) {
@@ -478,7 +480,8 @@ export function viewOf(g: MapGraph, pos: Record<string, Point>, box: { w: number
   const scale = box && box.w > 0 && box.h > 0 ? Math.max(MIN_SCALE, Math.min(1, box.w / bw, box.h / bh)) : 1;
   const w = box ? Math.max(bw, box.w / scale) : bw;
   const h = box ? Math.max(bh, box.h / scale) : bh;
-  return { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h, scale };
+  const keep = (centre: number, size: number, lo: number, hi: number) => Math.min(lo - M, Math.max(hi + M - size, centre - size / 2));
+  return { x: keep(frame.w / 2, w, x0, x1), y: keep(frame.h / 2, h, y0, y1), w, h, scale };
 }
 
 /** The owner of a link between two nodes: a personal node and a shared one cannot be joined (DOC-23 (ae)). */

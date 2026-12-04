@@ -710,6 +710,17 @@ async function main(): Promise<number> {
     if (process.env["MIGHTYCONSOLE_SHOTS"]) await page.screenshot(join(process.env["MIGHTYCONSOLE_SHOTS"], "network-map-1280.png"));
     await run(page, `__mc.click([...document.querySelectorAll("[data-testid=map-link-panel] button")].find((b) => b.textContent.trim() === "Discard"))`);
     await sleep(300);
+    // At 1024 × 768 the panel was under the map, out of view, so a click seemed to do nothing: it
+    // stays beside the map, in the window, and the dialog does not scroll (the map may, inside).
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+    await sleep(600);
+    await run(page, `(() => { const g = document.querySelector('[data-n="${nodeA}"]'); g.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 })); g.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 })); return true; })()`);
+    await until(page, `document.querySelector("[data-testid=map-node-panel] h3")?.textContent === "corp-a"`, "corp-a's panel at 1024 × 768");
+    check(
+      await page.evaluate<boolean>(`(() => { const a = document.querySelector("aside[aria-label=Details]").getBoundingClientRect(); const m = document.querySelector("${mapBoxSel}").parentElement.getBoundingClientRect(); const h = document.querySelector("[data-testid=map-node-panel] h3").getBoundingClientRect(); return a.left >= m.right && h.bottom <= innerHeight; })()`),
+      "at 1024 × 768 the panel is not beside the map, in view",
+    );
+    check(await page.evaluate<boolean>(`["dialog-content", "dialog-body"].every((slot) => { const el = document.querySelector("[data-slot=" + slot + "]"); return el.scrollHeight <= el.clientHeight + 1; })`), "at 1024 × 768 the Settings dialog scrolls");
     // Nothing is left unsaved: Settings closes without asking.
     await run(page, `__mc.click([...document.querySelectorAll("[data-slot=dialog-footer] button")].find((b) => b.textContent.trim() === "Close"))`);
     await until(page, `!document.querySelector("[data-testid=network-map]")`, "Settings closes once the link's changes are discarded");
