@@ -117,7 +117,8 @@ fn ids(list: &Value) -> Vec<String> {
 async fn thresholds_on_a_shared_profile_are_the_same_for_everyone_who_uses_it() {
     let t = start().await;
     let (mut a, _) = payments(&t).await;
-    let monitor = json!({ "streams": { "ORDERS": { "nearLimit": { "warning": 97, "critical": 99 } } } });
+    let monitor =
+        json!({ "streams": { "ORDERS": { "nearLimit": { "warning": 97, "critical": 99 } } } });
     let mut shared = nats("Bus", json!({ "kind": "shared" }));
     shared["extras"] = json!({ "monitor": monitor });
     a.call(1, "profiles.create", shared).await;
