@@ -4,7 +4,7 @@
 //! [`Weak`] to it, every watch an [`Arc`], and its tick task upgrades the weak for the length of
 //! one tick. When the last watch ends the poller drops, its token fires, the tick task and the
 //! advisory subscription stop, and the history is gone (§3.4). Only its dead-letter advisories stay
-//! on the handle for [`KEEP_LEFT`], so following a link out of the Monitor does not lose them
+//! on the handle for 10 minutes, so following a link out of the Monitor does not lose them
 //! (DOC-28 OQ 29).
 //!
 //! Each tick asks ACCOUNT.INFO, every STREAM.LIST page and CONSUMER.LIST for the streams whose
