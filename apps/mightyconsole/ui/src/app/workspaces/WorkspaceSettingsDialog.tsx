@@ -12,7 +12,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
@@ -31,7 +31,9 @@ import { useAccess } from "../access-ui";
 import type { MightyClient } from "../client";
 import { SettingRow } from "../dialogs/SettingsDialog";
 import { describeError } from "../messages";
+import { RouteEditor } from "../routes/RouteEditor";
 import { RoutesSection } from "../routes/RoutesSection";
+import { HostEditor } from "../ssh-hosts/HostEditor";
 import { HostsSection } from "../ssh-hosts/HostsSection";
 import { ErrorState, LoadingRows } from "../states";
 import { AssignmentDialog, PersonPicker, groupKind, nameOf, rememberNames, resolveNames, useNames } from "./AssignmentDialog";
@@ -117,6 +119,8 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
   const admin = view?.admin === true;
   const runs = admin || tenant;
   const owner = `workspace:${workspaceId}`;
+  // Add SSH host / Add route from the Connections tab (TSK-198); the new one shows in its own tab.
+  const [adding, setAdding] = useState<"host" | "route" | null>(null);
   const connections = useMemo(() => profiles.filter((p) => ownerKey(p.owner) === owner).sort((a, b) => a.name.localeCompare(b.name)), [profiles, owner]);
 
   const load = async () => {
@@ -425,23 +429,28 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
           <h3 className="text-subtitle-2">{t(($) => $.conns.title)}</h3>
           <p className="text-body-1 text-fg-muted">{runs ? t(($) => $.conns.line, { count: connections.length }) : t(($) => $.conns.lineMember, { count: connections.length })}</p>
         </div>
-        {admin && onAddProfile ? (
+        {admin ? (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button appearance="primary" />}>
               <Icon icon={Add} /> {t(($) => $.conns.add)} <Icon icon={ChevronDown} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" aria-label={t(($) => $.conns.add)}>
-              {tools.map((tool) => (
-                <DropdownMenuItem
-                  key={tool.id}
-                  onClick={() => {
-                    onOpenChange(false);
-                    onAddProfile(tool.id, owner);
-                  }}
-                >
-                  <Icon icon={toolIcon(tool)} /> {t(($) => $.conns.addTool, { tool: tool.label })}
-                </DropdownMenuItem>
-              ))}
+              {onAddProfile
+                ? tools.map((tool) => (
+                    <DropdownMenuItem
+                      key={tool.id}
+                      onClick={() => {
+                        onOpenChange(false);
+                        onAddProfile(tool.id, owner);
+                      }}
+                    >
+                      <Icon icon={toolIcon(tool)} /> {t(($) => $.conns.addTool, { tool: tool.label })}
+                    </DropdownMenuItem>
+                  ))
+                : null}
+              {onAddProfile ? <DropdownMenuSeparator /> : null}
+              <DropdownMenuItem onClick={() => setAdding("host")}>{t(($) => $.conns.addHost)}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setAdding("route")}>{t(($) => $.conns.addRoute)}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
@@ -585,6 +594,31 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
               const next = assigning.index === null ? [...view.assignments, a] : view.assignments.map((x, i) => (i === assigning.index ? a : x));
               const ok = await setAssignments(next);
               if (ok) setAssigning(null);
+            }}
+          />
+        ) : null}
+        {adding === "host" ? (
+          <HostEditor
+            open
+            onOpenChange={(o) => !o && setAdding(null)}
+            client={client}
+            ownerByDefault={owner}
+            onSaved={() => {
+              setAdding(null);
+              setTab("sshHosts");
+            }}
+          />
+        ) : null}
+        {adding === "route" ? (
+          <RouteEditor
+            open
+            onOpenChange={(o) => !o && setAdding(null)}
+            client={client}
+            kind="path"
+            ownerByDefault={owner}
+            onSaved={() => {
+              setAdding(null);
+              setTab("routes");
             }}
           />
         ) : null}

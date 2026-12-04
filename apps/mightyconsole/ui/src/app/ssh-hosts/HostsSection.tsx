@@ -11,7 +11,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { SshHostView } from "@/gen/api";
-import { Add, Delete, Edit } from "@/lib/icons";
+import { Add, ArrowExport, Delete, Edit } from "@/lib/icons";
 import { AUTH_LABELS, addressOf, authOf, deleteHost, useSshHosts } from "@/profiles/ssh-hosts";
 import type { MightyClient } from "../client";
 import { keyTypeLabel } from "../dialogs/HostKeyDialog";
@@ -23,6 +23,8 @@ import { InfoHint } from "@/components/ui/info-hint";
 import { useTranslation } from "react-i18next";
 import { ALL_OWNERS, OwnerCell, OwnerFilter, ownerMatches } from "../workspaces/OwnerChoice";
 import { type OwnerKey, ownerKey } from "../workspaces/owners";
+import { useAccess } from "../access-ui";
+import { OwnerMoveDialog, movable } from "../dialogs/OwnerMoveDialog";
 
 export interface HostsSectionProps {
   client: MightyClient;
@@ -47,6 +49,8 @@ function usedBy(host: SshHostView): string {
 
 export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: HostsSectionProps) {
   const { t } = useTranslation("workspaces");
+  const { me } = useAccess();
+  const [moving, setMoving] = useState<SshHostView | null>(null);
   const every = useSshHosts();
   const hosts = useMemo(() => (owner === undefined ? every : every.filter((h) => ownerKey(h.owner) === owner)), [every, owner]);
   const [ownerFilter, setOwnerFilter] = useState(ALL_OWNERS);
@@ -137,6 +141,11 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
                       <IconButton aria-label={`Edit ${h.name}`} title="Edit" size="small" appearance="subtle" onClick={() => setEditing({ host: h })}>
                         <Icon icon={Edit} />
                       </IconButton>
+                      {movable(me, h) ? (
+                        <IconButton aria-label={t(($) => $.conns.move, { name: h.name })} title={t(($) => $.conns.move, { name: h.name })} size="small" appearance="subtle" onClick={() => setMoving(h)}>
+                          <Icon icon={ArrowExport} />
+                        </IconButton>
+                      ) : null}
                       <IconButton aria-label={`Delete ${h.name}`} title={used ? "In use: see who" : "Delete the host"} size="small" appearance="subtle" disabled={!editable} onClick={() => void remove(h)}>
                         <Icon icon={Delete} />
                       </IconButton>
@@ -152,6 +161,7 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
         Keys and passphrases are write-only.{" "}
         <InfoHint label="About SSH hosts">The host key is trusted once, here, for everything that uses the host; a host in use cannot be deleted.</InfoHint>
       </p>
+      {moving ? <OwnerMoveDialog open onOpenChange={(o) => !o && setMoving(null)} client={client} host={moving} /> : null}
       {editing ? (
         <HostEditor
           open

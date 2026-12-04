@@ -13,7 +13,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { RouteKind, RouteView } from "@/gen/api";
-import { Add, ChevronDown, Copy, Delete, Edit } from "@/lib/icons";
+import { Add, ArrowExport, ChevronDown, Copy, Delete, Edit } from "@/lib/icons";
 import { deleteRoute, duplicateRoute, hopChip, routeUsedByText, useRoutes } from "@/profiles/routes";
 import type { MightyClient } from "../client";
 import { describeError } from "../messages";
@@ -24,6 +24,8 @@ import { InfoHint } from "@/components/ui/info-hint";
 import { useTranslation } from "react-i18next";
 import { ALL_OWNERS, OwnerCell, OwnerFilter, ownerMatches } from "../workspaces/OwnerChoice";
 import { type OwnerKey, ownerKey } from "../workspaces/owners";
+import { useAccess } from "../access-ui";
+import { OwnerMoveDialog, movable } from "../dialogs/OwnerMoveDialog";
 
 export interface RoutesSectionProps {
   client: MightyClient;
@@ -45,6 +47,8 @@ export function copyName(name: string, taken: readonly string[]): string {
 
 export function RoutesSection({ client, onOpenProfile, owner, canAdd = true }: RoutesSectionProps) {
   const { t } = useTranslation("workspaces");
+  const { me } = useAccess();
+  const [moving, setMoving] = useState<RouteView | null>(null);
   const every = useRoutes();
   const routes = useMemo(() => (owner === undefined ? every : every.filter((r) => ownerKey(r.owner) === owner)), [every, owner]);
   const [ownerFilter, setOwnerFilter] = useState(ALL_OWNERS);
@@ -177,6 +181,11 @@ export function RoutesSection({ client, onOpenProfile, owner, canAdd = true }: R
                       <IconButton aria-label={`Duplicate ${r.name}`} title="Duplicate (the same hops, with their secrets)" size="small" appearance="subtle" disabled={!editable} onClick={() => void duplicate(r)}>
                         <Icon icon={Copy} />
                       </IconButton>
+                      {movable(me, r) ? (
+                        <IconButton aria-label={t(($) => $.conns.move, { name: r.name })} title={t(($) => $.conns.move, { name: r.name })} size="small" appearance="subtle" onClick={() => setMoving(r)}>
+                          <Icon icon={ArrowExport} />
+                        </IconButton>
+                      ) : null}
                       <IconButton aria-label={`Delete ${r.name}`} title="Delete" size="small" appearance="subtle" disabled={!editable} onClick={() => setDeleting(r)}>
                         <Icon icon={Delete} />
                       </IconButton>
@@ -192,6 +201,7 @@ export function RoutesSection({ client, onOpenProfile, owner, canAdd = true }: R
         Proxy passwords and command secrets are write-only.{" "}
         <InfoHint label="About exporting routes">Export carries routes but never a secret; an imported route with a command arrives not confirmed.</InfoHint>
       </p>
+      {moving ? <OwnerMoveDialog open onOpenChange={(o) => !o && setMoving(null)} client={client} route={moving} /> : null}
       {editing ? (
         <RouteEditor
           open
