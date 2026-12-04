@@ -1,0 +1,33 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-210 · DOC-29, the connection tree</p>
+    <h1>Connection tree: each thing says where it is reached from</h1>
+    <p class="lead">Routes go. Every SSH host, proxy and connection has exactly one line into it, so the lines form a tree rooted at the Mightyconsole server and a path is read from it. Hosts, keys and people below are made up.</p>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="choices" aria-labelledby="h-choices">
+    <div class="part-head">
+      <p class="eyebrow">6 · Decisions</p>
+      <h2 class="s" id="h-choices">UI choices the spec does not settle, each drawn with a default</h2>
+      <p class="lead">Approve or change each one.</p>
+    </div>
+    <ol class="choices">
+      <li><b>One line into each thing; dragging a new one replaces it</b>. <span class="tagq">net-drag</span></li>
+      <li><b>A host's connections can be folded into one chip on the map</b>. <span class="tagq">net-tree</span></li>
+      <li><b>The panel beside the map edits Reached from in place; there is no separate line editor</b>. <span class="tagq">net-node</span></li>
+      <li><b>The map shows one owner at a time, or all, through an Owner select</b>. <span class="tagq">net-tree</span></li>
+      <li><b>Reached from sits in each form, with How only when there is more than one method</b>. <span class="tagq">form-*</span></li>
+      <li><b>The impact check lists names, a count of what you cannot see, and the path now and after</b>. <span class="tagq">safe-impact</span></li>
+      <li><b>A one-time notice after the update says which hosts were copied and how to merge them (new: DOC-29 does not ask for it)</b>. <span class="tagq">migrate</span></li>
+      <li><b>Dropping a line onto a connection asks about its password before saving</b>. <span class="tagq">net-drop, safe-secret</span></li>
+    </ol>
+  </section>
+</div>
