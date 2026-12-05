@@ -651,7 +651,7 @@ fn text(secret: Option<&Secret>) -> Option<net_route::Secret> {
         .map(net_route::Secret::new)
 }
 
-fn command_hop(link: &LinkFields, secrets: &BTreeMap<String, Secret>) -> CommandHop {
+pub(crate) fn command_hop(link: &LinkFields, secrets: &BTreeMap<String, Secret>) -> CommandHop {
     CommandHop {
         program: link.program.clone().unwrap_or_default(),
         args: link.args.clone(),
@@ -672,7 +672,7 @@ fn command_hop(link: &LinkFields, secrets: &BTreeMap<String, Secret>) -> Command
     }
 }
 
-fn proxy_hop(proxy: &ProxyFields, password: Option<&Secret>) -> Hop {
+pub(crate) fn proxy_hop(proxy: &ProxyFields, password: Option<&Secret>) -> Hop {
     match proxy.kind {
         ProxyKind::HttpConnect => Hop::HttpConnect(HttpConnectHop {
             scheme: if proxy.tls {

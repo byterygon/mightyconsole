@@ -82,6 +82,8 @@ pub enum OwnerKind {
     Proxy,
     /// A link's secret command variables (DOC-23 (aa)).
     Link,
+    /// A connection-tree line's secret command variables (DOC-29), by the line's key.
+    Line,
 }
 
 impl OwnerKind {
@@ -93,6 +95,7 @@ impl OwnerKind {
             OwnerKind::SshHost => "sshHost",
             OwnerKind::Proxy => "proxy",
             OwnerKind::Link => "link",
+            OwnerKind::Line => "line",
         }
     }
 
@@ -104,6 +107,7 @@ impl OwnerKind {
             "sshHost" => Some(OwnerKind::SshHost),
             "proxy" => Some(OwnerKind::Proxy),
             "link" => Some(OwnerKind::Link),
+            "line" => Some(OwnerKind::Line),
             _ => None,
         }
     }
@@ -138,6 +142,10 @@ impl Owner {
 
     pub fn link(id: impl Into<String>) -> Owner {
         Owner::new(OwnerKind::Link, id)
+    }
+
+    pub fn line(key: impl Into<String>) -> Owner {
+        Owner::new(OwnerKind::Line, key)
     }
 }
 
