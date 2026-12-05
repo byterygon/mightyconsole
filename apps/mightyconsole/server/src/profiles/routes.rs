@@ -47,6 +47,7 @@ use super::spec::ROUTE_FIELD;
 use super::table::{
     self, LINKS, Ownership, PROFILES, PROXIES, ROUTES, SSH_HOSTS, StoredProfile, WriteError,
 };
+use super::tree::{LineSpec, Parent, Thing, Tree};
 use super::{Access, ProfileError, ProfileService, check_name, invalid, new_id, now_text};
 use crate::core::AppEvent;
 use crate::core::route::{HopHost, RoutePlan};
@@ -837,6 +838,15 @@ impl Graph {
     }
 }
 
+/// The thing of the tree a node of the map is, for an SSH host or a proxy.
+fn node_thing(node: &Node) -> Option<Thing> {
+    match node {
+        Node::SshHost { id } => Some(Thing::SshHost { id: id.clone() }),
+        Node::Proxy { id } => Some(Thing::Proxy { id: id.clone() }),
+        Node::Server | Node::Target => None,
+    }
+}
+
 /// The route a profile's fields name, if any.
 pub fn route_id_of(fields: &Value) -> Option<&str> {
     fields
@@ -917,6 +927,8 @@ impl ProfileService {
                 .routes_through(node)
                 .iter()
                 .any(|route| self.route_access(p, route, graph).may_use())
+                || node_thing(node)
+                    .is_some_and(|t| self.tree().is_ok_and(|tree| self.uses_below(p, &t, &tree)))
         })
     }
 
@@ -932,6 +944,15 @@ impl ProfileService {
                 visible: self.route_access(p, route, graph) > Access::None,
             })
             .collect()
+    }
+
+    /// The routes that pass a proxy and the things reached from it, and whether `p` sees each.
+    pub fn proxy_users(&self, p: &Principal, id: &str, graph: &Graph) -> Vec<User> {
+        let mut users = self.node_users(p, &Node::Proxy { id: id.to_owned() }, graph);
+        if let Ok(tree) = self.tree() {
+            users.extend(self.reached_from(p, &Parent::Proxy { id: id.to_owned() }, &tree));
+        }
+        users
     }
 
     /// The profiles that name a route, and whether `p` sees each.
@@ -959,7 +980,7 @@ impl ProfileService {
         });
     }
 
-    fn proxy_changed(&self, proxy: &StoredProfile) {
+    pub(super) fn proxy_changed(&self, proxy: &StoredProfile) {
         let event = AppEvent::ProxyChanged {
             id: proxy.id.clone(),
         };
@@ -1042,7 +1063,11 @@ impl ProfileService {
                 };
                 match self.node_access(p, proxy, &node, &graph) {
                     Access::None => None,
-                    access => Some((proxy.clone(), access, self.node_users(p, &node, &graph))),
+                    access => Some((
+                        proxy.clone(),
+                        access,
+                        self.proxy_users(p, &proxy.id, &graph),
+                    )),
                 }
             })
             .collect())
@@ -1052,7 +1077,10 @@ impl ProfileService {
         Ok(self.vault.status(&self.store, &SecretOwner::proxy(id))?)
     }
 
-    fn open(&self, owner: &SecretOwner) -> Result<BTreeMap<String, Secret>, ProfileError> {
+    pub(super) fn open(
+        &self,
+        owner: &SecretOwner,
+    ) -> Result<BTreeMap<String, Secret>, ProfileError> {
         let mut out = BTreeMap::new();
         for entry in self.store.secret_entries(Some(owner))? {
             out.insert(entry.field.clone(), self.vault.open(&entry)?);
@@ -1080,6 +1108,7 @@ impl ProfileService {
         fields: ProxyFields,
         password: Option<String>,
         import: Option<&str>,
+        line: Option<&LineSpec>,
         now_ms: u64,
     ) -> Result<StoredProfile, ProfileError> {
         self.may_create(p, &owner)?;
@@ -1087,20 +1116,37 @@ impl ProfileService {
         let fields = fields.check()?;
         let secrets = Self::proxy_password(password)?;
         let row = self.new_row(&p.id, PROXY_TOOL, owner, name, fields.to_value(), now_ms);
-        let stored = self.store.put_row(PROXIES, row, None, |write, stored| {
-            self.write_secrets(
-                write,
-                &SecretOwner::proxy(&stored.id),
-                &secrets,
-                &[],
-                &p.id,
-                now_ms,
-            )?;
-            if let Some(source) = import {
-                table::record_import(write, &p.id, &format!("{PROXY_IMPORT}{source}"), &stored.id)?;
-            }
-            Ok(())
-        })?;
+        let planned = match line {
+            Some(spec) => Some(self.plan_line(p, &Thing::Proxy { id: row.id.clone() }, spec)?),
+            None => None,
+        };
+        let line_owner = row.owner.clone();
+        let mut refused = None;
+        let stored = self
+            .store
+            .put_row(PROXIES, row, None, |write, stored| {
+                if let Some(planned) = planned {
+                    self.write_line_in(write, &p.id, &line_owner, planned, &mut refused, now_ms)?;
+                }
+                self.write_secrets(
+                    write,
+                    &SecretOwner::proxy(&stored.id),
+                    &secrets,
+                    &[],
+                    &p.id,
+                    now_ms,
+                )?;
+                if let Some(source) = import {
+                    table::record_import(
+                        write,
+                        &p.id,
+                        &format!("{PROXY_IMPORT}{source}"),
+                        &stored.id,
+                    )?;
+                }
+                Ok(())
+            })
+            .map_err(|e| refused.take().unwrap_or_else(|| e.into()))?;
         self.proxy_changed(&stored);
         Ok(stored)
     }
@@ -1116,6 +1162,7 @@ impl ProfileService {
         name: Option<&str>,
         fields: Option<ProxyFields>,
         password: Option<String>,
+        line: Option<&LineSpec>,
         now_ms: u64,
     ) -> Result<(StoredProfile, Vec<String>), ProfileError> {
         let (current, access, _) = self.get_proxy(p, id)?;
@@ -1139,12 +1186,21 @@ impl ProfileService {
         } else {
             Vec::new()
         };
+        let planned = match line {
+            Some(spec) => Some(self.plan_line(p, &Thing::Proxy { id: id.to_owned() }, spec)?),
+            None => None,
+        };
         next.updated_at = now_text(now_ms);
         next.updated_by = p.id.clone();
         let mut removed = Vec::new();
+        let line_owner = next.owner.clone();
+        let mut refused = None;
         let stored = self
             .store
             .put_row(PROXIES, next, Some(etag), |write, stored| {
+                if let Some(planned) = planned {
+                    self.write_line_in(write, &p.id, &line_owner, planned, &mut refused, now_ms)?;
+                }
                 removed = self.write_secrets(
                     write,
                     &SecretOwner::proxy(&stored.id),
@@ -1154,7 +1210,8 @@ impl ProfileService {
                     now_ms,
                 )?;
                 Ok(())
-            })?;
+            })
+            .map_err(|e| refused.take().unwrap_or_else(|| e.into()))?;
         self.proxy_changed(&stored);
         Ok((stored, removed))
     }
@@ -1175,13 +1232,17 @@ impl ProfileService {
         self.store
             .delete_row(PROXIES, SecretOwner::proxy(id), |write| {
                 let graph = Graph::in_write(write)?;
-                let users = self.node_users(p, &node, &graph);
+                let mut users = self.node_users(p, &node, &graph);
+                // Nothing may be reached from it (DOC-29).
+                let tree = Tree::in_write(write)?;
+                users.extend(self.reached_from(p, &Parent::Proxy { id: id.to_owned() }, &tree));
                 if !users.is_empty() {
                     in_use = Some(users);
                     return Err(WriteError::Stale);
                 }
                 // No route passes it: the links drawn to and from it go with it.
                 graph.delete_links_at(write, &node)?;
+                Self::delete_line_in(write, &Thing::Proxy { id: id.to_owned() })?;
                 Ok(())
             })
             .map_err(|e| match in_use.take() {
@@ -1270,8 +1331,16 @@ impl ProfileService {
         }
         let rows = self.store.rows(PROXIES)?;
         let name = free_name(&rows, &owner, PROXY_TOOL, &check_name(name)?);
-        let proxy =
-            self.create_proxy(p, owner, &name, fields, password, Some(source_id), now_ms)?;
+        let proxy = self.create_proxy(
+            p,
+            owner,
+            &name,
+            fields,
+            password,
+            Some(source_id),
+            None,
+            now_ms,
+        )?;
         Ok((proxy, true))
     }
 

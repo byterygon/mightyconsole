@@ -315,7 +315,7 @@ impl TemporalApi {
         name = "testCodec",
         perm = "temporal.read",
         risk = Risk::Read,
-        redact = ["draft.secrets"]
+        redact = ["draft.secrets", "draft.line.env.value"]
     )]
     async fn test_codec(
         &self,
@@ -335,7 +335,7 @@ impl TemporalApi {
 
     /// Test connection of the profile form: the draft connects and the server says who it is;
     /// nothing is kept.
-    #[rpc::mutation(perm = "temporal.read", risk = Risk::Read, redact = ["draft.secrets"], audit = "always")]
+    #[rpc::mutation(perm = "temporal.read", risk = Risk::Read, redact = ["draft.secrets", "draft.line.env.value"], audit = "always")]
     async fn test(&self, ctx: Ctx, input: ToolTestInput) -> ToolResult<Empty> {
         let (profile, _, via) = self
             .0

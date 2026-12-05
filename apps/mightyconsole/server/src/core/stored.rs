@@ -88,6 +88,10 @@ pub struct TestDraft {
     /// The secrets typed in the form, by field path: used for this call only, never stored,
     /// logged or audited. `{}` when none was typed.
     pub secrets: BTreeMap<String, String>,
+    /// The form's Reached from (DOC-29); left out, the stored one (or the route) decides.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<crate::profiles::lines::LineInput>,
 }
 
 impl fmt::Debug for TestDraft {

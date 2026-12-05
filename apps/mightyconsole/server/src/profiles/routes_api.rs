@@ -11,11 +11,13 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::api::{OwnerWire, SecretRow, SshHostUser, shown};
+use super::lines::{LineInput, LineView};
 use super::routes::{
     Graph, HopInput, LinkConfirmation, LinkFields, Method, Node, ProxyFields, ProxyKind,
     RouteFields, RouteKind, User,
 };
 use super::table::{Ownership, StoredProfile};
+use super::tree::Thing;
 use super::{Access, ProfileError, ProfileService};
 use crate::core::route::RouteTestLine;
 use crate::core::{Empty, ToolError, ToolErrorKind, ToolResult};
@@ -98,9 +100,13 @@ pub struct ProxyView {
     pub access: String,
     /// The secrets set (none listed for `metadata` and `use`).
     pub secrets: Vec<SecretRow>,
-    /// The routes that pass it and the caller sees.
+    /// The routes that pass it and the things reached from it, as the caller sees them.
     pub used_by: Vec<SshHostUser>,
     pub used_by_hidden: u32,
+    /// Its Reached from (DOC-29); none before the migration gives it one, or as metadata.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line: Option<LineView>,
 }
 
 fn proxy_view(
@@ -119,7 +125,14 @@ fn proxy_view(
         Vec::new()
     };
     let (used_by, used_by_hidden) = users_view(users);
+    let line = s.line_view(
+        &Thing::Proxy {
+            id: proxy.id.clone(),
+        },
+        access,
+    )?;
     Ok(ProxyView {
+        line,
         url: fields.url(),
         fields,
         owner: owner_wire(&proxy.owner),
@@ -143,7 +156,7 @@ fn proxy_view_of(
     id: &str,
 ) -> Result<ProxyView, ProfileError> {
     let (proxy, access, graph) = s.get_proxy(p, id)?;
-    let users = s.node_users(p, &Node::Proxy { id: id.to_owned() }, &graph);
+    let users = s.proxy_users(p, id, &graph);
     proxy_view(s, proxy, access, users)
 }
 
@@ -169,6 +182,10 @@ pub struct ProxyCreateInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub password: Option<String>,
+    /// Its Reached from (DOC-29); left out, none is saved.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 impl std::fmt::Debug for ProxyCreateInput {
@@ -196,6 +213,10 @@ pub struct ProxyUpdateInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub password: Option<String>,
+    /// Its Reached from (DOC-29); left out, it stays as it is.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 impl std::fmt::Debug for ProxyUpdateInput {
@@ -283,7 +304,7 @@ impl ProxiesApi {
     }
 
     /// A new personal (the caller's) or shared (`profiles.manage`) proxy.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password", "line.env.value"])]
     async fn create(&self, ctx: Ctx, input: ProxyCreateInput) -> ToolResult<ProxyView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -295,6 +316,7 @@ impl ProxiesApi {
                 input.fields,
                 input.password,
                 None,
+                input.line.as_ref().map(LineInput::spec).as_ref(),
                 now(),
             )?;
             proxy_view_of(&s, &p, &proxy.id)
@@ -304,7 +326,7 @@ impl ProxiesApi {
 
     /// Changes the parts given, at `etag`; a change of the address or the login removes the
     /// stored password unless the call sets it.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password", "line.env.value"])]
     async fn update(&self, ctx: Ctx, input: ProxyUpdateInput) -> ToolResult<ProxyUpdateOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -317,6 +339,7 @@ impl ProxiesApi {
                 input.name.as_deref(),
                 input.fields,
                 input.password,
+                input.line.as_ref().map(LineInput::spec).as_ref(),
                 now(),
             )?;
             Ok(ProxyUpdateOutput {
