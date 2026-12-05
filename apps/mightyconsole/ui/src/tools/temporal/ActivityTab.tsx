@@ -198,7 +198,8 @@ export function ActivityTab(props: TabProps) {
         {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
         {!detail && !error ? <LoadingRows label="Loading the activity" /> : null}
         {detail && a ? (
-          <div className="flex flex-col gap-stack-md">
+          // Keyed by the activity shown: another one in this tab starts its views afresh (TSK-207).
+          <div key={`${a.activityId}\n${a.runId}`} className="flex flex-col gap-stack-md">
             <Section title="Overview">
               <DescriptionList layout="aligned">
                 <Row term="Activity type">{a.activityType}</Row>
