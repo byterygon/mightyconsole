@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { MightyClient } from "@/app/client";
 import { useSheetGuard } from "@/app/leave-guard";
-import { linkTo } from "@/app/tab-view";
+import { linkTo, useCreateRequest } from "@/app/tab-view";
 import { parseDuration } from "@/app/duration";
 import { Required } from "@/app/form-parts";
 import { LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
@@ -180,14 +180,15 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
   );
 }
 
-export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp, navigate }: TabProps) {
   const { t } = useTranslation("nats");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const notify = useContext(NoticeContext);
   const [buckets, setBuckets] = useState<NatsObjBucketInfo[] | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
   const [loading, setLoading] = useState(false);
-  const [creating, setCreating] = useState(tab.params["create"] === true);
+  const [creating, setCreating] = useState(false);
+  useCreateRequest({ tab, navigate }, () => setCreating(true));
   const generation = useRef(0);
   const load = useCallback(async () => {
     if (connId === null) return;

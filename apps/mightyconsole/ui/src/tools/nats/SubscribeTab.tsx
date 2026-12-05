@@ -39,13 +39,37 @@ export function subjectsOf(params: Record<string, unknown>): string[] {
   return Array.isArray(raw) ? raw.filter((s): s is string => typeof s === "string" && s !== "") : [];
 }
 
-export function SubscribeTab({ tab, profile, connId, client, useTabActions, onLive, note, updateProfile, openTab, active }: TabProps) {
+const queueGroupOf = (params: Record<string, unknown>) => (typeof params["queueGroup"] === "string" ? params["queueGroup"] : "");
+const placeKey = (subjects: readonly string[], queueGroup: string) => JSON.stringify([subjects, queueGroup]);
+
+/**
+ * A step to other subjects or another queue group is another subscription: the screen starts afresh,
+ * idle, and a running one stops (DOC-21 §3.2.1). The screen writes its own picks into the place, so
+ * the same tree node applies again; those writes do not start it afresh.
+ */
+export function SubscribeTab(props: TabProps) {
+  const { tab, navigate } = props;
+  const place = placeKey(subjectsOf(tab.params), queueGroupOf(tab.params));
+  const [shown, setShown] = useState({ place, step: 0 });
+  if (shown.place !== place) setShown({ place, step: shown.step + 1 });
+  const keep = (subjects: string[], queueGroup: string) => {
+    const next = placeKey(subjects, queueGroup);
+    if (!navigate || next === place) return;
+    setShown((s) => ({ ...s, place: next }));
+    const { queueGroup: _, ...rest } = tab.params;
+    const params = { ...rest, subjects, ...(queueGroup ? { queueGroup } : {}) };
+    navigate({ kind: tab.kind, params, title: subscribeTitle(params) }, { replace: true });
+  };
+  return <Subscription key={shown.step} {...props} keep={keep} />;
+}
+
+function Subscription({ tab, profile, connId, client, useTabActions, onLive, note, updateProfile, openTab, active, keep }: TabProps & { keep(subjects: string[], queueGroup: string): void }) {
   const { t } = useTranslation("nats");
   const services = useServices();
   const { state } = useStore();
   const jqTimeoutMs = state.settings.jqFilterTimeoutMs;
   const [subjects, setSubjects] = useState<string[]>(() => subjectsOf(tab.params));
-  const [queueGroup, setQueueGroup] = useState(() => (typeof tab.params["queueGroup"] === "string" ? tab.params["queueGroup"] : ""));
+  const [queueGroup, setQueueGroup] = useState(() => queueGroupOf(tab.params));
   const [decode, setDecode] = useState<api.DecodeOptions>({ key: { codec: "auto" }, value: { codec: "auto" } });
   const [filter, setFilter] = useState<api.Filter>({});
   const bookmarks = bookmarksOf(profile.extras);
@@ -117,10 +141,13 @@ export function SubscribeTab({ tab, profile, connId, client, useTabActions, onLi
         }
       />
       <PageBar aria-label={t(($) => $.subscribe.subscription)}>
-        <SubjectsInput label={t(($) => $.term.subjectsTitle)} value={subjects} onChange={setSubjects} suggestions={bookmarks} disabled={running} />
+        <SubjectsInput label={t(($) => $.term.subjectsTitle)} value={subjects} onChange={(next) => {
+          setSubjects(next);
+          keep(next, queueGroup);
+        }} suggestions={bookmarks} disabled={running} />
         <Field className="w-auto">
           <FieldLabel>{t(($) => $.term.queueGroup)}</FieldLabel>
-          <Input size="small" value={queueGroup} onValueChange={setQueueGroup} placeholder={t(($) => $.value.optional)} disabled={running} autoComplete="off" spellCheck={false} />
+          <Input size="small" value={queueGroup} onValueChange={setQueueGroup} onBlur={() => keep(subjects, queueGroup)} placeholder={t(($) => $.value.optional)} disabled={running} autoComplete="off" spellCheck={false} />
         </Field>
       </PageBar>
       <PageRegion>

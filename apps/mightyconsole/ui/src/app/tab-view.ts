@@ -24,6 +24,21 @@ export function useTabView<V extends string>(props: { tab: TabProps["tab"]; navi
 }
 
 /**
+ * A place's `create` (a palette action) opens its sheet in the screen already mounted, once: it is
+ * taken out of the place, so the next palette action opens the sheet again and a reload does not.
+ */
+export function useCreateRequest({ tab, navigate }: { tab: TabProps["tab"]; navigate?: TabProps["navigate"] | undefined }, open: () => void): void {
+  const create = tab.params["create"];
+  useEffect(() => {
+    if (create === undefined) return;
+    open();
+    const { create: _, ...params } = tab.params;
+    navigate?.({ kind: tab.kind, params, title: tab.title }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new request only
+  }, [create]);
+}
+
+/**
  * How a screen follows a link (DOC-21 §3.7): the shell's `go` (this tab, or another with Mod or
  * the middle button), else a tab of its own (a screen in a test without the shell).
  */

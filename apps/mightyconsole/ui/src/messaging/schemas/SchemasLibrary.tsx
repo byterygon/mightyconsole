@@ -5,7 +5,7 @@
 // this session. Everything is the profile's, so it is exported and imported with it; a change is
 // saved to the profile and given to the connection's codecs. Shared by NATS and Kafka: the tool
 // gives its targets and its mapping test.
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -54,11 +54,18 @@ type MappingEdit = { mapping: SchemaMapping; isNew: boolean };
 export function SchemasLibrary({ profile, connId, client, updateProfile, useTabActions, targets, parts, test, wireFormatSubjects, start = null }: SchemasLibraryProps) {
   const notify = useContext(NoticeContext);
   const { schemas, mappings, status, reload } = useDecoding(client, connId, profile);
-  const [schemaEdit, setSchemaEdit] = useState<SchemaEdit | null>(start === "schema" ? { kind: "protobuf", schema: null } : null);
+  const [schemaEdit, setSchemaEdit] = useState<SchemaEdit | null>(null);
   const blankMapping = (): SchemaMapping => ({ id: newId("m", mappings.map((m) => m.id)), target: withTargetText(targets[0] ?? "subject", ""), part: "value", codec: "json", schemaId: null, registry: null, messageType: null, wireFormat: null });
-  const [mappingEdit, setMappingEdit] = useState<MappingEdit | null>(start === "mapping" ? { mapping: blankMapping(), isNew: true } : null);
+  const [mappingEdit, setMappingEdit] = useState<MappingEdit | null>(null);
   const [issues, setIssues] = useState<string[]>([]);
-  const [registryOpen, setRegistryOpen] = useState(start === "registry");
+  const [registryOpen, setRegistryOpen] = useState(false);
+  // `start` also arrives while the screen is mounted (a palette action).
+  useEffect(() => {
+    if (start === "schema") setSchemaEdit({ kind: "protobuf", schema: null });
+    if (start === "mapping") setMappingEdit({ mapping: blankMapping(), isNew: true });
+    if (start === "registry") setRegistryOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new request only
+  }, [start]);
   const registry = registryOf(profile);
   useTabActions({ refresh: reload, primary: () => setSchemaEdit({ kind: "protobuf", schema: null }) });
 

@@ -5,6 +5,7 @@
 // the form, no responders, the send history), against stub clients.
 import { inThreadArrowDecoder } from "@byterygon/ambidex/arrow-decoder";
 import { RpcError } from "@byterygon/ambidex";
+import { act } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ServicesContext, type MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
@@ -15,6 +16,10 @@ import type { ProfileRecord } from "@/profiles/record";
 import { MemoryStorage } from "@/profiles/storage";
 import { COLUMNS } from "@/messaging/columns";
 import { natsTool } from "@/tools/nats";
+import { KvBucketsTab } from "@/tools/nats/KvBuckets";
+import { ObjectBucketsTab } from "@/tools/nats/ObjectBuckets";
+import { SchemasTab } from "@/tools/nats/SchemasTab";
+import { StreamsTab } from "@/tools/nats/StreamsTab";
 import { PublishTab, remember, replyText, type SendRecord } from "@/tools/nats/PublishTab";
 import { ServerTab, formatSize } from "@/tools/nats/ServerTab";
 import { SubscribeTab, subscribeTitle } from "@/tools/nats/SubscribeTab";
@@ -22,7 +27,8 @@ import { profile as schema, validatePattern, validateServer, validateSubject } f
 import { orderedTools, TOOLS, toolCategory } from "@/tools/registry";
 import type { TabProps } from "@/tools/types";
 import { messageCall, messageTable } from "./support/messages";
-import { axeViolations, byRole, byText, cleanup, click, editorArea, render, type, waitFor } from "./support/render";
+import { stepped } from "./support/stepped";
+import { axeViolations, blur, byRole, byText, cleanup, click, editorArea, render, settle, type, waitFor } from "./support/render";
 
 afterEach(cleanup);
 
@@ -260,5 +266,91 @@ describe("Publish (spec §6.3)", () => {
     expect(replyText(reply().reply)).toEqual({ text: '{\n  "ok": true\n}', json: true });
     const { payloadText: _drop, ...noText } = reply({ payloadRaw: btoa("hi"), payloadCodec: "hex" }).reply;
     expect(replyText(noText as NatsRequestOutput["reply"])).toEqual({ text: "hi", json: false });
+  });
+});
+
+// TSK-208: a click or a palette entry is a step in the mounted tab, so the screen follows its place.
+describe("a step of the mounted tab (DOC-21 §3.2.1)", () => {
+  const tags = () => Array.from(document.querySelectorAll("ul[aria-label='Subjects'] li")).map((li) => li.textContent);
+  const queue = () => byRole("textbox", "Queue group") as HTMLInputElement;
+  const addSubject = async (subject: string) => {
+    const add = byRole("textbox", "Subjects: add") as HTMLInputElement;
+    await type(add, subject);
+    await act(async () => void add.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  };
+  const subscription = async () => {
+    const built = messageCall(messageTable([{ subject: "orders.eu.created", value: "x", codec: "utf8" }]), summary({ scanned: 1, matched: 1 }), { endless: true });
+    const subscribe = vi.fn(() => built.call);
+    const screen = stepped(SubscribeTab, props({ nats: { core: { subscribe } }, messaging: { filter: { check: vi.fn(async () => ({ ok: true, errors: [] })) } } }, "nats.subscribe", { subjects: ["orders.>"] }));
+    await mountWithStore(screen.element);
+    return { ...screen, subscribe };
+  };
+
+  test("Subscribe shows the subject clicked, also after its own subjects were edited", async () => {
+    const screen = await subscription();
+    await screen.step({ subjects: ["payments.*"] });
+    expect(tags()).toEqual(["payments.*"]);
+    await addSubject("lab.*");
+    await type(queue(), "workers");
+    await blur(queue());
+    expect(screen.seen.params).toEqual({ subjects: ["payments.*", "lab.*"], queueGroup: "workers" });
+    // The same node again.
+    await screen.step({ subjects: ["payments.*"] });
+    expect(tags()).toEqual(["payments.*"]);
+    expect(queue().value).toBe("");
+  });
+
+  test("a running subscription survives an equal place and stops on another one, which starts idle", async () => {
+    const screen = await subscription();
+    await click(byRole("button", "Start"));
+    await waitFor(() => byText("orders.eu.created") !== null, "the rows");
+    // A tag cannot be removed while its subscription runs.
+    const running = (subject: string) => (byRole("button", `Remove ${subject}`) as HTMLButtonElement).disabled;
+    await screen.step({ subjects: ["orders.>"] });
+    expect(running("orders.>")).toBe(true);
+    expect(byText("orders.eu.created")).not.toBeNull();
+    await screen.step({ subjects: ["payments.*"] });
+    await settle();
+    expect(tags()).toEqual(["payments.*"]);
+    expect(byText("orders.eu.created")).toBeNull();
+    expect(running("payments.*")).toBe(false);
+    expect(screen.subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  test("Publish and Request follow the place, and the toggle writes it; the typed subject stays", async () => {
+    const screen = stepped(PublishTab, props({ nats: { core: {} }, messaging: {} }, "nats.publish"));
+    render(screen.element);
+    const subject = () => byRole("textbox", /^Subject/) as HTMLInputElement;
+    await type(subject(), "svc.echo");
+    await screen.step({ mode: "request" });
+    expect(byRole("textbox", /^Timeout/)).not.toBeNull();
+    expect(subject().value).toBe("svc.echo");
+    await screen.step({});
+    expect(byRole("textbox", /^Timeout/)).toBeNull();
+    await click(byRole("button", "Request"));
+    expect(screen.seen.params).toEqual({ mode: "request" });
+    await click(byRole("button", "Publish"));
+    expect(screen.seen.params).toEqual({});
+  });
+
+  const empty = vi.fn(async () => []);
+  const client = { nats: { js: { streams: { list: empty } }, kv: { buckets: { list: empty } }, obj: { buckets: { list: empty } } } };
+  test.each([
+    ["Streams", StreamsTab, "nats.streams", true],
+    ["Key-Value", KvBucketsTab, "nats.kvs", true],
+    ["Object Store", ObjectBucketsTab, "nats.objects", true],
+    ["Schemas", SchemasTab, "nats.schemas", "registry"],
+  ] as const)("%s: a palette create opens its sheet on the open tab, and again after it closed", async (_name, Screen, kind, create) => {
+    const screen = stepped(Screen, props(client, kind));
+    await mountWithStore(screen.element);
+    const dialog = () => document.querySelector("[role=dialog]");
+    expect(dialog()).toBeNull();
+    for (let round = 0; round < 2; round++) {
+      await screen.step({ create });
+      await waitFor(() => dialog() !== null, "the sheet");
+      expect(screen.seen.params).toEqual({});
+      await click(byRole("button", "Cancel"));
+      await waitFor(() => dialog() === null, "the sheet closed");
+    }
   });
 });

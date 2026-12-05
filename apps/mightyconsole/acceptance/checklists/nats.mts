@@ -170,6 +170,38 @@ export default {
           await until(`__mc.has("No responders on lab.nobody.here")`, "no responders");
           await shot("request with no responders");
         }),
+        // TSK-208: a click on another subject is a step in the mounted tab, which follows it.
+        browser("two subjects clicked in a row, in one Subscribe tab", async ({ page, origin, until, run, shot }) => {
+          await page.navigate(`${origin}/`);
+          await labTree({ until, run, shot });
+          await run(`__mc.open("Subscribe to")`);
+          const add = `[...document.querySelectorAll('[aria-label="Subjects: add"]')].find((x) => x.getClientRects().length > 0)`;
+          await until(add, "a Subscribe tab of its own");
+          for (const subject of ["walk.two.a", "walk.two.b"]) {
+            await run(`__mc.type(${add}, ${JSON.stringify(`${subject} `)})`);
+            await until(vbutton(`Remove ${subject}`), "the subject tag");
+          }
+          // Saved already when the walk ran before in this browser's server.
+          await run(`[...document.querySelectorAll("button")].find((b) => ${TEXT}(b).startsWith("Bookmark") && b.getClientRects().length > 0 && !b.disabled)?.click()`);
+          await until(`__mc.item("walk.two.a") && __mc.item("walk.two.b")`, "the bookmarks in the tree");
+          const only = (subject: string, other: string) => `${vbutton(`Remove ${subject}`)} && !(${vbutton(`Remove ${other}`)})`;
+          await run(`__mc.click(__mc.item("walk.two.a"))`);
+          await until(only("walk.two.a", "walk.two.b"), "the first subject alone");
+          // A subject tag cannot be removed while its subscription runs (the toolbar's Stop is always there).
+          const running = (subject: string) => `(${vbutton(`Remove ${subject}`)})?.disabled === true`;
+          await run(`__mc.click(${vbutton("Start")})`);
+          await until(running("walk.two.a"), "the running subscription");
+          await run(`__mc.click(__mc.item("walk.two.b"))`);
+          await until(`${only("walk.two.b", "walk.two.a")} && !(${running("walk.two.b")})`, "the second subject, not started");
+          await until(`location.search.includes("subjects=walk.two.b")`, "the second subject's URL");
+          // What the screen picks is written into the place, so the same node applies again.
+          await run(`__mc.type(${vfield("Queue group")}, "walkers")`);
+          await run(`(${vfield("Queue group")}).blur()`);
+          await until(`location.search.includes("queue=walkers")`, "the queue group in the URL");
+          await run(`__mc.click(__mc.item("walk.two.b"))`);
+          await until(`(${vfield("Queue group")})?.value === "" && !location.search.includes("queue=")`, "the node applied again");
+          await shot("the second subject clicked");
+        }),
       ],
     },
     {

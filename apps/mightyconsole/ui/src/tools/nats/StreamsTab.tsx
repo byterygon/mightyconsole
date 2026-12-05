@@ -3,7 +3,7 @@
 // New stream. The streams behind KV buckets and object stores show only when asked. The tree's Streams group opens it (DOC-21 Open question 47: §6.2 lists no tab for
 // the list itself). JetStream off says so.
 import type { LinkEvent } from "../types";
-import { linkTo } from "@/app/tab-view";
+import { linkTo, useCreateRequest } from "@/app/tab-view";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ import { validatePattern } from "./profile";
 import { isBackingStream, reloadStreams } from "./tree-data";
 import { PlaceRowButton } from "@/app/place-link";
 
-export function StreamsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function StreamsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp, navigate }: TabProps) {
   const { t } = useTranslation("nats");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
@@ -33,7 +33,8 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
   const [error, setError] = useState<DescribedError | null>(null);
   const [loading, setLoading] = useState(false);
   const [subject, setSubject] = useState("");
-  const [creating, setCreating] = useState(tab.params["create"] === true);
+  const [creating, setCreating] = useState(false);
+  useCreateRequest({ tab, navigate }, () => setCreating(true));
   const [backing, setBacking] = useState(false);
   const generation = useRef(0);
   const subjectProblem = subject.trim() === "" ? null : validatePattern(subject.trim());
