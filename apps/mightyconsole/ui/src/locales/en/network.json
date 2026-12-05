@@ -1,0 +1,55 @@
+{
+  "field": {
+    "args": "Arguments, one per line",
+    "argsHint": "No shell. {host} and {port} are the next address.",
+    "command": "Command run on {{host}}",
+    "commandHint": "{host} and {port} are the next address.",
+    "cwd": "Working directory",
+    "cwdPlaceholder": "The server's own",
+    "env": "Environment",
+    "envAdd": "Add variable",
+    "envHint": "The program starts with a clean environment plus these. A secret's value is write-only.",
+    "envName": "Variable {{n}} name",
+    "envRemove": "Remove variable {{n}}",
+    "envSecret": "Secret",
+    "envSet": "Set (type to replace)",
+    "envUnset": "Not set",
+    "envValue": "Variable {{n}} value",
+    "program": "Program",
+    "programHint": "An absolute path, or a name on the server's PATH."
+  },
+  "from": {
+    "choose": "Reached from nothing: choose",
+    "hint": "The machine or proxy that opens the connection to this one. This server means Mightyconsole opens it itself: over TCP, with a local command or through the system proxy. Only things of the same owner are listed.",
+    "hosts": "SSH hosts",
+    "how": "How",
+    "label": "Reached from",
+    "loop": "reached through {{name}}: a loop",
+    "ownersOnly": "Only the SSH hosts and proxies of the same owner are listed.",
+    "parentFrom": "from {{name}}",
+    "parentUnreached": "reached from nothing",
+    "proxies": "Proxies",
+    "server": "This server",
+    "serverWays": "TCP, command, system proxy"
+  },
+  "method": {
+    "command": "Local command",
+    "connect": "Proxy CONNECT",
+    "sshChannel": "SSH channel",
+    "sshCommand": "SSH command",
+    "systemProxy": "System proxy",
+    "tcp": "TCP"
+  },
+  "path": {
+    "label": "Path: {{steps}}",
+    "separator": ", ",
+    "step": "{{method}} to {{name}}"
+  },
+  "refusal": {
+    "directOnly": "This tool cannot follow a path yet: it is reached from this server over TCP.",
+    "hostAccess": "A local command and the system proxy run or read something on this server's machine: they need profiles.hostAccess.",
+    "socketMethod": "A unix socket is on this server's own machine, or an SSH host opens it over an SSH channel.",
+    "socketProxy": "Choose an SSH host, or This server for a socket on this server's own machine. For an Engine behind a proxy, use TCP.",
+    "socketProxyTitle": "A proxy cannot open a unix socket"
+  }
+}

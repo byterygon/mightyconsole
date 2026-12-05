@@ -1,0 +1,55 @@
+{
+  "field": {
+    "args": "Tham số, mỗi dòng một tham số",
+    "argsHint": "Không qua shell. {host} và {port} là địa chỉ kế tiếp.",
+    "command": "Lệnh chạy trên {{host}}",
+    "commandHint": "{host} và {port} là địa chỉ kế tiếp.",
+    "cwd": "Thư mục làm việc",
+    "cwdPlaceholder": "Thư mục của máy chủ",
+    "env": "Biến môi trường",
+    "envAdd": "Thêm biến",
+    "envHint": "Chương trình chạy với môi trường sạch cộng thêm các biến này. Giá trị bí mật chỉ ghi được.",
+    "envName": "Tên biến {{n}}",
+    "envRemove": "Gỡ biến {{n}}",
+    "envSecret": "Bí mật",
+    "envSet": "Đã đặt (gõ để thay)",
+    "envUnset": "Chưa đặt",
+    "envValue": "Giá trị biến {{n}}",
+    "program": "Chương trình",
+    "programHint": "Đường dẫn tuyệt đối, hoặc một tên trong PATH của máy chủ."
+  },
+  "from": {
+    "choose": "Chưa truy cập từ đâu: hãy chọn",
+    "hint": "Máy hoặc proxy mở kết nối tới đối tượng này. Máy chủ này nghĩa là Mightyconsole tự mở: qua TCP, bằng một lệnh cục bộ hoặc qua proxy hệ thống. Chỉ liệt kê những thứ cùng chủ sở hữu.",
+    "hosts": "SSH host",
+    "how": "Cách mở",
+    "label": "Truy cập từ",
+    "loop": "được truy cập qua {{name}}: tạo vòng lặp",
+    "ownersOnly": "Chỉ liệt kê SSH host và proxy cùng chủ sở hữu.",
+    "parentFrom": "từ {{name}}",
+    "parentUnreached": "chưa truy cập từ đâu",
+    "proxies": "Các proxy",
+    "server": "Máy chủ này",
+    "serverWays": "TCP, lệnh, proxy hệ thống"
+  },
+  "method": {
+    "command": "Lệnh cục bộ",
+    "connect": "CONNECT qua proxy",
+    "sshChannel": "Kênh SSH",
+    "sshCommand": "Lệnh SSH",
+    "systemProxy": "Proxy hệ thống",
+    "tcp": "Kết nối TCP"
+  },
+  "path": {
+    "label": "Đường đi: {{steps}}",
+    "separator": "; ",
+    "step": "{{method}} tới {{name}}"
+  },
+  "refusal": {
+    "directOnly": "Công cụ này chưa đi theo đường được: nó được truy cập từ máy chủ này qua TCP.",
+    "hostAccess": "Lệnh cục bộ và proxy hệ thống chạy hoặc đọc thứ gì đó trên máy của máy chủ: cần quyền profiles.hostAccess.",
+    "socketMethod": "Unix socket nằm trên chính máy chủ này, hoặc được một SSH host mở qua kênh SSH.",
+    "socketProxy": "Chọn một SSH host, hoặc Máy chủ này cho socket trên chính máy chủ. Với Engine nằm sau proxy, hãy dùng TCP.",
+    "socketProxyTitle": "Proxy không mở được unix socket"
+  }
+}
