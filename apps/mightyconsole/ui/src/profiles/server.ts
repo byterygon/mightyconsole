@@ -5,6 +5,7 @@
 //
 // The forms keep the secret keys the browser always used; the server names some of them
 // differently (DOC-25 §3.4.1, Open question 23): the maps below translate both ways.
+import { type LineDraft, changesWay, lineInput } from "./tree";
 import type { MightyClient } from "@/app/client";
 import type { ProfileView } from "@/gen/api";
 import { type OwnerKey, ownerWire } from "@/app/workspaces/owners";
@@ -87,6 +88,8 @@ export interface SaveOptions {
   remove?: readonly string[];
   /** Who owns a new profile (`personal`, `shared` with `profiles.manage`, `workspace:<id>` for its admins); personal when left out. */
   owner?: OwnerKey;
+  /** The form's Reached from: sent for a new profile, and for a saved one when its way changes. */
+  line?: LineDraft;
 }
 
 export interface Saved {
@@ -112,6 +115,7 @@ export async function saveProfile(client: MightyClient, record: ProfileRecord, o
       fields,
       extras: record.extras,
       secrets,
+      ...(options.line && changesWay(base.line, options.line) ? { line: lineInput(options.line) } : {}),
     });
     for (const key of options.remove ?? []) {
       if (key in record.secrets && record.secrets[key] !== "") continue;
@@ -124,9 +128,9 @@ export async function saveProfile(client: MightyClient, record: ProfileRecord, o
     // The server copies the stored secrets only when the caller may edit the source and the copy
     // keeps its owner (DOC-21 Open question 22); the form's changes follow as an edit.
     const copy = await client.profiles.duplicate({ id: options.base.id, name: record.name });
-    return saveProfile(client, record, { mode: "edit", base: fromView(copy.profile) });
+    return saveProfile(client, record, { mode: "edit", base: fromView(copy.profile), ...(options.line ? { line: options.line } : {}) });
   }
-  const out = await client.profiles.create({ tool: record.tool, name: record.name, color: record.color ?? null, owner: ownerWire(options.owner ?? "personal"), fields, extras: record.extras, secrets });
+  const out = await client.profiles.create({ tool: record.tool, name: record.name, color: record.color ?? null, owner: ownerWire(options.owner ?? "personal"), fields, extras: record.extras, secrets, ...(options.line ? { line: lineInput(options.line) } : {}) });
   return { record: fromView(out), removedSecrets: [] };
 }
 
@@ -179,8 +183,8 @@ export async function importRecord(client: MightyClient, record: ProfileRecord, 
  * nothing is kept. `basedOn` is the stored profile the form edits, whose secrets fill the ones
  * left empty while the draft keeps its target.
  */
-export async function testProfile(client: MightyClient, record: ProfileRecord, basedOn?: string): Promise<void> {
-  const input = { draft: testDraft(record), ...(basedOn ? { basedOn } : {}) };
+export async function testProfile(client: MightyClient, record: ProfileRecord, basedOn?: string, line?: LineDraft): Promise<void> {
+  const input = { draft: { ...testDraft(record), ...(line ? { line: lineInput(line) } : {}) }, ...(basedOn ? { basedOn } : {}) };
   switch (record.tool) {
     case "echo":
       await client.echo.test(input);

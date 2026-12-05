@@ -1915,8 +1915,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         audience={audience}
         takenNames={takenNames}
         {...(sheetBase && state.recordStates[sheetBase.id] ? { recordState: state.recordStates[sheetBase.id]! } : {})}
-        onSave={async (record, { remove, owner }) => {
-          const saved = await saveServerProfile(client, record, { mode: sheetMode, base: sheetMode === "add" ? undefined : sheetBase, remove, owner });
+        onSave={async (record, { remove, owner, line }) => {
+          const saved = await saveServerProfile(client, record, { mode: sheetMode, base: sheetMode === "add" ? undefined : sheetBase, remove, owner, line });
           await reloadProfiles();
           closeDialog();
           if (saved.removedSecrets.length > 0) {
