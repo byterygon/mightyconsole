@@ -882,9 +882,7 @@ pub(crate) fn check_connection_line(
     if !direct && takes_routes(tool, fields).is_err() {
         return Err(invalid(
             "line.from",
-            match tool {
-                _ => "this tool cannot follow a path yet: it is reached from this server over TCP",
-            },
+            "this tool cannot follow a path yet: it is reached from this server over TCP",
         ));
     }
     Ok(())

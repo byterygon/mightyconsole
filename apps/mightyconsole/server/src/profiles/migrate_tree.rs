@@ -173,7 +173,7 @@ impl Planner<'_> {
 
     /// A Docker profile over SSH as a unix socket: `transport` `socket`, no `sshHostId` (its line
     /// from the host says where the socket is).
-    fn to_socket(&mut self, profile: &StoredProfile) {
+    fn make_socket(&mut self, profile: &StoredProfile) {
         let mut next = self
             .profile_updates
             .get(&profile.id)
@@ -417,7 +417,7 @@ impl ProfileService {
                     LineMethod::SshChannel,
                 );
                 planner.assign(&conn, line, Vec::new());
-                planner.to_socket(profile);
+                planner.make_socket(profile);
             }
             if profile.fields.get(ROUTE_FIELD).is_some() {
                 let mut next = planner
@@ -448,7 +448,7 @@ impl ProfileService {
                         id: host.to_owned(),
                     })
             {
-                planner.to_socket(profile);
+                planner.make_socket(profile);
             }
         }
         // Lines drawn on the map that no route uses, into a thing that has none yet.
