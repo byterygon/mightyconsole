@@ -197,7 +197,7 @@ async fn a_connection_follows_its_reached_from_and_never_connects_direct() {
     a.call(
         6,
         "proxies.update",
-        json!({ "id": p, "etag": etag, "line": nothing() }),
+        json!({ "id": p, "etag": etag, "line": nothing(), "impactSeen": 1 }),
     )
     .await;
     a.result(6).await;
@@ -580,4 +580,82 @@ async fn a_saved_secret_never_travels_a_way_that_is_not_saved() {
     let _ = a.frame(5).await;
     let sent = String::from_utf8_lossy(&seen.lock().unwrap()).to_string();
     assert!(sent.contains(KEY), "{sent}");
+}
+
+#[tokio::test]
+async fn a_change_of_the_way_to_things_below_needs_the_impact_check() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let host = |name: &str, line: Value| {
+        json!({ "name": name, "owner": { "kind": "personal" },
+                "fields": { "host": format!("{name}.lan"), "username": "ops", "auth": "agent" },
+                "line": line })
+    };
+    a.call(1, "sshHosts.create", host("b", direct())).await;
+    let b = a.result(1).await;
+    let b_id = b["id"].clone();
+    a.call(2, "sshHosts.create", host("c", from_host(&b_id)))
+        .await;
+    let c_id = a.result(2).await["id"].clone();
+    a.call(
+        3,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "T", "owner": { "kind": "personal" },
+                "fields": { "address": "t.internal:7233" }, "line": from_host(&c_id) }),
+    )
+    .await;
+    a.result(3).await;
+
+    a.call(
+        4,
+        "lines.impact",
+        json!({ "thing": { "kind": "sshHost", "id": b_id } }),
+    )
+    .await;
+    let impact = a.result(4).await;
+    assert_eq!(impact["total"], 2);
+    assert_eq!(impact["hidden"], 0);
+    let names: Vec<&str> = impact["affected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["T", "c"]);
+
+    // Another address for b, without having seen what it reaches: refused.
+    let moved = json!({ "host": "b2.lan", "username": "ops", "auth": "agent" });
+    a.call(
+        5,
+        "sshHosts.update",
+        json!({ "id": b_id, "etag": b["etag"], "fields": moved }),
+    )
+    .await;
+    let err = a.error(5, Code::FailedPrecondition).await;
+    assert!(err.message.contains("lines.impact"), "{}", err.message);
+    // Another line, the same.
+    a.call(
+        6,
+        "sshHosts.update",
+        json!({ "id": b_id, "etag": b["etag"], "line": nothing() }),
+    )
+    .await;
+    a.error(6, Code::FailedPrecondition).await;
+    // A rename changes no way: no check.
+    a.call(
+        7,
+        "sshHosts.update",
+        json!({ "id": b_id, "etag": b["etag"], "name": "bastion" }),
+    )
+    .await;
+    let renamed = a.result(7).await;
+    // Having seen both, the address changes.
+    a.call(
+        8,
+        "sshHosts.update",
+        json!({ "id": b_id, "etag": renamed["host"]["etag"], "fields": moved, "impactSeen": 2 }),
+    )
+    .await;
+    a.result(8).await;
 }

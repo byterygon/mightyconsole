@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:a31378800ba7eb9224ecaa0d580b39e367e9d70cc07337bc2811c4fc20dba1d5";
+export const SCHEMA_HASH = "sha256:0cf4dcc9880cda1794bf6a7ad87a4004931b21141a1a26e52b78a991f5483196";
 
 // ---- Types
 
@@ -1626,6 +1626,37 @@ ids: Array<string>,
  * container uses (Docker refuses).
  */
 force: boolean, };
+
+/**
+ * `lines.impact`: the thing whose line or address a save is about to change.
+ */
+export type ImpactInput = { thing: Thing, };
+
+/**
+ * One thing below another, as the caller sees it.
+ */
+export type ImpactItem = { thing: Thing, name: string, 
+/**
+ * `sshHost`, `proxy`, or the connection's tool.
+ */
+tool: string, };
+
+/**
+ * What a change of a thing's line or address reaches (DOC-29's impact check).
+ */
+export type ImpactOutput = { 
+/**
+ * Everything below it that the caller sees.
+ */
+affected: Array<ImpactItem>, 
+/**
+ * How many more are below it that the caller does not see.
+ */
+hidden: number, 
+/**
+ * All of them: what the save names as `impactSeen`.
+ */
+total: number, };
 
 /**
  * A browser record to import (DOC-21 §4.2, migrated to its tool's newest version).
@@ -3408,7 +3439,12 @@ password?: string | null,
 /**
  * Its Reached from (DOC-29); left out, it stays as it is.
  */
-line?: LineInput | null, };
+line?: LineInput | null, 
+/**
+ * The `total` of `lines.impact` the person saw: needed when the save changes the line or
+ * the address of a thing with others below it (DOC-29's impact check).
+ */
+impactSeen?: number | null, };
 
 export type ProxyUpdateOutput = { proxy: ProxyView, 
 /**
@@ -4584,7 +4620,12 @@ export type SshHostUpdateInput = { id: string, etag: string, name?: string | nul
 /**
  * Its Reached from (DOC-29); left out, it stays as it is.
  */
-line?: LineInput | null, };
+line?: LineInput | null, 
+/**
+ * The `total` of `lines.impact` the person saw: needed when the save changes the line or
+ * the address of a thing with others below it (DOC-29's impact check).
+ */
+impactSeen?: number | null, };
 
 export type SshHostUpdateOutput = { host: SshHostView, 
 /**
@@ -5667,6 +5708,7 @@ export interface Procedures {
   readonly "langgraph.values.open": ProcedureDef<"query", ReadValueInput, ValueStub, ToolError>;
   readonly "langgraph.values.query": ProcedureDef<"query", PayloadQueryInput, PayloadQueryOutput, ToolError>;
   readonly "lines.confirm": ProcedureDef<"mutation", LineConfirmInput, Empty, ToolError>;
+  readonly "lines.impact": ProcedureDef<"query", ImpactInput, ImpactOutput, ToolError>;
   readonly "links.confirm": ProcedureDef<"mutation", IdInput, LinkView, ToolError>;
   readonly "links.create": ProcedureDef<"mutation", LinkCreateInput, LinkView, ToolError>;
   readonly "links.delete": ProcedureDef<"mutation", IdInput, Empty, ToolError>;
@@ -6011,6 +6053,7 @@ export interface Api {
   };
   readonly lines: {
     readonly confirm: Procedures["lines.confirm"];
+    readonly impact: Procedures["lines.impact"];
   };
   readonly links: {
     readonly confirm: Procedures["links.confirm"];
@@ -7485,6 +7528,16 @@ export const procedures: Api = {
       kind: "mutation",
       perm: "profiles.personal",
       risk: "Write",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    impact: {
+      name: "lines.impact",
+      kind: "query",
+      perm: "profiles.personal",
+      risk: "Read",
       agent: "hidden",
       deprecated: false,
       timeoutDefaultMs: 30000,
