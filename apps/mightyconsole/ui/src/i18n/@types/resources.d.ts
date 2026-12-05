@@ -232,7 +232,7 @@ export default interface Resources {
     },
     "delete": {
       "button": "Delete",
-      "line": "The profile and its secrets are removed from this browser; its tabs close. Export it first to keep a copy.",
+      "line": "The profile and its secrets are deleted from the server; its tabs close. Export it first to keep a copy.",
       "title": "Delete {{name}}?"
     },
     "discard": {

@@ -23,7 +23,7 @@
   },
   "delete": {
     "button": "Xoá",
-    "line": "Hồ sơ và secret của nó bị xoá khỏi trình duyệt này; các tab của nó đóng lại. Hãy xuất trước nếu muốn giữ một bản.",
+    "line": "Hồ sơ và secret của nó bị xoá khỏi máy chủ; các tab của nó đóng lại. Hãy xuất trước nếu muốn giữ một bản.",
     "title": "Xoá {{name}}?"
   },
   "discard": {
