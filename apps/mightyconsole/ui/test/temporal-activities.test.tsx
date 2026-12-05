@@ -114,14 +114,42 @@ describe("One activity", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  test("input opened stays open when the activity is described again; another activity starts afresh (TSK-207)", async () => {
+    // A new but equal value each time, as the 2 s refresh gets; the lines are below the default depth.
+    const describe_ = vi.fn(async ({ activityId }: { activityId: string }) => detail({ activity: row({ activityId }), input: [{ order: { lines: [{ sku: "A-1" }] } }] }));
+    const p = props({ temporal: { activities: { describe: describe_ } } }, { kind: "temporal.activity", params: { namespace: "lab", activityId: "sa-charge-1" } });
+    let step = (_params: Record<string, unknown>) => {};
+    function Shell() {
+      const [tab, setTab] = useState(p.tab);
+      step = (params) => setTab((t) => ({ ...t, params }));
+      return <ActivityTab {...p} tab={tab} />;
+    }
+    const { container } = render(<Shell />);
+    const lines = () => [...container.querySelectorAll<HTMLElement>('[aria-label="Activity input"][role="tree"] [role="treeitem"]')].find((r) => r.textContent?.startsWith('"lines":'));
+    await waitFor(() => lines() !== undefined, "the input");
+    await click(lines()!);
+    await click(byRole("button", "Refresh"));
+    await settle();
+    expect(describe_).toHaveBeenCalledTimes(2);
+    expect(lines()!.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => step({ namespace: "lab", activityId: "sa-charge-2" }));
+    await settle();
+    expect(lines()!.getAttribute("aria-expanded")).toBe("false");
+  });
+
   test("a payload too big to send (anything stored in S3) is a tree, not its preview text (TSK-200)", async () => {
     const stub = { $large: { id: "p1", bytes: 300_000, decodedBytes: 300_000, encoding: "json/plain", preview: '{\n  "orderId": "o-1"' } };
     const node = vi.fn(async () => ({ path: "", kind: "object", length: 1, bytes: 300_000, cut: false, offset: 0, total: 1, children: [{ key: "orderId", path: "/orderId", kind: "string", length: 3, bytes: 5, preview: '"o-1"' }] }));
-    const p = props({ temporal: { activities: { describe: async () => detail({ input: [stub], result: [stub] }) }, payload: { node } } }, { kind: "temporal.activity", params: { namespace: "lab", activityId: "sa-charge-1" } });
+    const p = props({ temporal: { activities: { describe: async () => detail({ input: [structuredClone(stub)], result: [structuredClone(stub)] }) }, payload: { node } } }, { kind: "temporal.activity", params: { namespace: "lab", activityId: "sa-charge-1" } });
     const { container } = render(<ActivityTab {...p} />);
     await waitFor(() => container.querySelectorAll('ul[aria-label$="as a tree"]').length === 2, "input and result as trees");
     expect(byText("orderId")).not.toBeNull();
     expect(container.textContent).not.toContain("$large");
+    // Described again, the same payload keeps its tree: a reset would ask for its root again (TSK-207).
+    const asked = node.mock.calls.length;
+    await click(byRole("button", "Refresh"));
+    await settle();
+    expect(node).toHaveBeenCalledTimes(asked);
   });
 
   test("a running one is cancelled or terminated with a reason; a failure shows its message", async () => {

@@ -1,5 +1,5 @@
 import { createRef } from "react";
-import { act } from "react";
+import { act, useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { click, focus, key, waitFor } from "../../../test/interact.ts";
 import { axeViolations, cleanup, render } from "../../../test/render.tsx";
@@ -268,6 +268,70 @@ describe("JsonViewer", () => {
       await key("Escape", input);
       expect(container.querySelector('[data-slot="json-viewer-find"]')).toBeNull();
       vi.unstubAllGlobals();
+    });
+  });
+
+  describe("a new value (data fetched again)", () => {
+    // The viewer with a value the test replaces, as a refreshing screen does.
+    const refreshing = (first: unknown) => {
+      let set: (next: unknown) => void = () => {};
+      function Refreshing() {
+        const [current, setCurrent] = useState(first);
+        set = setCurrent;
+        return <JsonViewer value={current} />;
+      }
+      const { container } = render(<Refreshing />);
+      return { container, load: (next: unknown) => act(async () => set(next)) };
+    };
+    const row = (container: HTMLElement, key: string) => rows(container).find((r) => r.textContent?.startsWith(`"${key}":`))!;
+    const keys = (container: HTMLElement) => rows(container).map((r) => r.textContent);
+
+    test("keeps what was opened and the active row, also when a value changed", async () => {
+      const { container, load } = refreshing(value);
+      await click(row(container, "customer"));
+      await load(structuredClone(value));
+      expect(row(container, "customer").getAttribute("aria-expanded")).toBe("true");
+      expect(row(container, "customer").getAttribute("aria-selected")).toBe("true");
+      await load({ ...structuredClone(value), total: 13 });
+      expect(row(container, "customer").getAttribute("aria-expanded")).toBe("true");
+      expect(row(container, "total").textContent).toBe('"total":13');
+    });
+
+    test("keeps what was closed", async () => {
+      const { container, load } = refreshing(value);
+      await click([...container.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Collapse all")!);
+      await load(structuredClone(value));
+      expect(rows(container)).toHaveLength(1);
+    });
+
+    test("opens containers that are new to the default depth, also after an empty or missing value", async () => {
+      for (const empty of [undefined, {}, []]) {
+        const { container, load } = refreshing(empty);
+        await load(value);
+        expect(rows(container)).toHaveLength(6);
+        cleanup();
+      }
+      const { container, load } = refreshing(value);
+      await load({ other: 1 });
+      expect(keys(container)).toEqual(["{1}", '"other":1']);
+    });
+
+    test("with Find open, does not scroll back to the match", async () => {
+      const long = Array.from({ length: 200 }, (_, i) => i);
+      const { container, load } = refreshing(long);
+      const root = tree(container);
+      await focus(root);
+      await key("f", root, { ctrlKey: true, metaKey: true });
+      const input = container.querySelector<HTMLInputElement>('[data-slot="json-viewer-find"] input')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "150");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await waitFor(() => expect(root.scrollTop).toBeGreaterThan(0));
+      root.scrollTop = 0;
+      await load([...long]);
+      expect(root.scrollTop).toBe(0);
+      expect(container.querySelector('[data-slot="json-viewer-count"]')!.textContent).toBe("1 of 1");
     });
   });
 

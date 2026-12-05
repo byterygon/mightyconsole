@@ -25,7 +25,9 @@ import { useUiStrings } from "@/lib/ui-strings";
 // does) and is virtualized: rows of size.control.xs, only those in view are rendered, so an array
 // of 100,000 items expanded stays fast. A row has a context menu (Copy value, Copy path in jq
 // style such as .items[0].id, Copy key) and the keys Mod+C, Mod+Shift+C and Mod+Alt+C. Expand all
-// opens at most `maxExpandRows` rows and says so when it stopped.
+// opens at most `maxExpandRows` rows and says so when it stopped. A new `value` (data fetched again)
+// keeps what the person opened and closed, by path; to start afresh for another document, give the
+// viewer a new React `key`.
 //
 // Text: the value pretty-printed once and shown by CodeBlock (editor colours, line numbers, wrap
 // up to 1,000 lines, virtualized beyond), selectable as plain text.
@@ -184,6 +186,20 @@ export function jqPath(value: unknown, path: string): string {
   return out;
 }
 
+/** A container a person could have opened or closed. */
+const hasChildren = (value: unknown) => isContainer(value) && Object.keys(value as object).length > 0;
+
+/**
+ * The expansion for a new value (data fetched again): what was there before stays as the person
+ * left it, open or closed; containers that are new open as the default depth says.
+ */
+function carryExpansion(previous: Expansion, before: unknown, value: unknown, depth: number, cap: number): Expansion {
+  const fresh = expandJson(value, depth, cap);
+  const open = new Set([...previous.open].filter((path) => isContainer(valueAtPointer(value, path))));
+  for (const path of fresh.open) if (!hasChildren(valueAtPointer(before, path))) open.add(path);
+  return { open, capped: hasChildren(before) ? previous.capped : fresh.capped };
+}
+
 /** The key of the last step of a JSON Pointer ("" for the root). */
 const keyOfPointer = (path: string) => (path === "" ? "" : path.slice(path.lastIndexOf("/") + 1).replace(/~1/g, "/").replace(/~0/g, "~"));
 
@@ -285,7 +301,7 @@ export interface JsonViewerProps {
   value?: unknown;
   /** JSON text to parse and show (instead of `value`). */
   text?: string;
-  /** Levels open at first (1: the root's children are listed; Infinity: everything), within `maxExpandRows`. */
+  /** Levels open at first and for containers a new value adds (1: the root's children are listed; Infinity: everything), within `maxExpandRows`. */
   defaultExpandDepth?: number;
   /** The tree's accessible name. */
   "aria-label"?: string;
@@ -372,13 +388,12 @@ export function JsonViewer({
 
   const [expansion, setExpansion] = useState<Expansion>(() => expandJson(value, defaultExpandDepth, maxExpandRows));
   const expanded = expansion.open;
-  const first = useRef(true);
+  const shownValue = useRef(value);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    setExpansion(expandJson(value, defaultExpandDepth, maxExpandRows));
+    const before = shownValue.current;
+    if (Object.is(before, value)) return;
+    shownValue.current = value;
+    setExpansion((previous) => carryExpansion(previous, before, value, defaultExpandDepth, maxExpandRows));
   }, [value, defaultExpandDepth, maxExpandRows]);
   const rows = useMemo(() => (parsed.ok ? flattenJson(value, expanded) : []), [parsed.ok, value, expanded]);
 
@@ -522,10 +537,14 @@ export function JsonViewer({
     setActivePath(currentPath);
     setReveal((n) => n + 1);
   }, [currentPath]);
+  // Scrolls once per reveal: new rows alone (a toggle, data fetched again) leave the scroll alone.
+  const scrolledReveal = useRef(0);
   useEffect(() => {
-    if (reveal === 0 || currentPath === null) return;
+    if (reveal === scrolledReveal.current || currentPath === null) return;
     const index = rows.findIndex((row) => row.path === currentPath);
-    if (index >= 0) scrollToIndex(index);
+    if (index < 0) return;
+    scrolledReveal.current = reveal;
+    scrollToIndex(index);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the match changes or the rows it sits in appear
   }, [reveal, rows]);
 
