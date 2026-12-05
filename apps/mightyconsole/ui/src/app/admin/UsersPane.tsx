@@ -26,9 +26,10 @@ import type { RoleGrant, RoleInfo, SessionRow, SetupLinkOutput, UserSummary } fr
 import { Add, ArrowClockwise, Delete } from "@/lib/icons";
 import { describeError } from "../messages";
 import { methodText, viaText } from "../session";
-import { badgeRole, directOf, fromText, groupsOfUser, hasNoRole, seenText, whereText, withoutDirect, workspaceAccessOf } from "./admin";
+import { badgeRole, byName, dayText, directOf, fromText, groupsOfUser, hasNoRole, roleName, seenText, whereText, withoutDirect, workspaceAccessOf } from "./admin";
 import { EVERYWHERE, Failure, GroupKind, type ProfileChoice, type WhereValue, WhereField, scopeFrom, useLoad } from "./parts";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useFormat } from "@/i18n/format";
 
 const initials = (name: string) =>
   name
@@ -37,9 +38,6 @@ const initials = (name: string) =>
     .slice(0, 2)
     .map((w) => w[0]!.toUpperCase())
     .join("") || "?";
-
-/** What the Status filter shows, chosen or in its list. */
-const STATUS_LABELS = { on: "Status: on", off: "Status: off", any: "Status: any" };
 
 function nameOf(u: UserSummary): string {
   return u.displayName || u.username || u.email || u.id;
@@ -58,6 +56,7 @@ export interface UsersPaneProps {
 
 export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
   const { t } = useTranslation("admin");
+  const format = useFormat();
   const toast = useToast();
   const [text, setText] = useState("");
   const [role, setRole] = useState("any");
@@ -76,9 +75,12 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
     () => client.admin.users.list({ text: text.trim() || null, role: role === "any" ? null : role, group: group === "any" ? null : group, disabled: status === "any" ? null : status === "off", offset: null }),
     [client, text, role, group, status],
   );
-  const localGroups = (groupList.data?.localGroups ?? []).map((g) => g.name).sort((a, b) => a.localeCompare(b));
+  const localGroups = (groupList.data?.localGroups ?? []).map((g) => g.name).sort(byName);
   const bare = (g: string) => g.replace(/^(idp|local):/, "");
-  const allGroups = [...new Set([...localGroups.map((g) => `local:${g}`), ...(groupList.data?.idpGroups ?? []).map((g) => `idp:${g.name}`)])].sort((a, b) => bare(a).localeCompare(bare(b)) || a.localeCompare(b));
+  const allGroups = [...new Set([...localGroups.map((g) => `local:${g}`), ...(groupList.data?.idpGroups ?? []).map((g) => `idp:${g.name}`)])].sort((a, b) => byName(bare(a), bare(b)) || a.localeCompare(b));
+  // What the Status filter shows, chosen or in its list.
+  const statusLabels = { on: t(($) => $.users.statusOn), off: t(($) => $.users.statusOff), any: t(($) => $.users.statusAny) };
+  const roleOptions = (roles.data?.roles ?? []).map((r) => ({ id: r.id, label: t(($) => $.users.roleIs, { role: roleName(r, t) }) }));
   const sessions = useLoad(() => client.admin.sessions.list({}), [client]);
   const rows = users.data?.users ?? [];
   const user = rows.find((u) => u.id === selected) ?? null;
@@ -88,7 +90,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
   const profileName = (id: string) => profiles.find((p) => p.id === id)?.name;
   const access = user ? workspaceAccessOf(user, workspaces.data?.workspaces ?? []) : [];
 
-  const act = async (what: string, run: () => Promise<unknown>, done?: string) => {
+  const act = async (failed: string, run: () => Promise<unknown>, done?: string) => {
     setBusy(true);
     setProblem(null);
     try {
@@ -100,7 +102,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
       return true;
     } catch (error) {
       setProblem(error);
-      toast.add({ title: `${what} failed`, description: message(error), type: "danger" });
+      toast.add({ title: failed, description: message(error), type: "danger" });
       return false;
     } finally {
       setBusy(false);
@@ -121,12 +123,12 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-stack-md" data-testid="admin-users">
       <div className="flex flex-wrap items-center gap-inline-md">
-        <SearchInput aria-label="Find a person or email" placeholder="Find a person or email" value={text} onValueChange={setText} className="w-panel-xs" />
-        <Select aria-label="Role" items={{ any: "Role: any", ...Object.fromEntries((roles.data?.roles ?? []).map((r) => [r.id, `Role: ${r.name}`])) }} value={role} onValueChange={(v) => setRole(v ?? "any")} className="w-auto shrink-0">
-          <SelectItem value="any">Role: any</SelectItem>
-          {(roles.data?.roles ?? []).map((r) => (
+        <SearchInput aria-label={t(($) => $.users.search)} placeholder={t(($) => $.users.search)} value={text} onValueChange={setText} className="w-panel-xs" />
+        <Select aria-label={t(($) => $.users.roleFilter)} items={{ any: t(($) => $.users.roleAny), ...Object.fromEntries(roleOptions.map((r) => [r.id, r.label])) }} value={role} onValueChange={(v) => setRole(v ?? "any")} className="w-auto shrink-0">
+          <SelectItem value="any">{t(($) => $.users.roleAny)}</SelectItem>
+          {roleOptions.map((r) => (
             <SelectItem key={r.id} value={r.id}>
-              Role: {r.name}
+              {r.label}
             </SelectItem>
           ))}
         </Select>
@@ -138,40 +140,40 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
             </SelectItem>
           ))}
         </Select>
-        <Select aria-label="Status" items={STATUS_LABELS} value={status} onValueChange={(v) => setStatus((v as "on" | "off" | "any") ?? "on")} className="w-auto shrink-0">
-          {Object.entries(STATUS_LABELS).map(([value, label]) => (
+        <Select aria-label={t(($) => $.users.statusFilter)} items={statusLabels} value={status} onValueChange={(v) => setStatus((v as "on" | "off" | "any") ?? "on")} className="w-auto shrink-0">
+          {Object.entries(statusLabels).map(([value, label]) => (
             <SelectItem key={value} value={value}>
               {label}
             </SelectItem>
           ))}
         </Select>
         <span className="flex-1" />
-        <span className="text-caption-1 text-fg-muted">People appear after their first sign-in.</span>
+        <span className="text-caption-1 text-fg-muted">{t(($) => $.users.appear)}</span>
         <Button appearance="subtle" onClick={() => { users.reload(); sessions.reload(); }} loading={users.loading}>
-          <Icon icon={ArrowClockwise} /> Refresh
+          <Icon icon={ArrowClockwise} /> {t(($) => $.users.refresh)}
         </Button>
         <Button appearance="primary" onClick={() => setDialog("create")}>
-          <Icon icon={Add} /> New account
+          <Icon icon={Add} /> {t(($) => $.users.new)}
         </Button>
       </div>
       {users.error ? <Failure error={users.error} onRetry={users.reload} /> : null}
       <div className="flex min-h-0 flex-1 gap-inline-lg overflow-hidden">
         <div className="min-h-0 w-3/5 shrink-0 overflow-auto">
           {users.loading && !users.data ? (
-            <div aria-busy="true" aria-label="Loading people" className="flex flex-col gap-stack-sm p-inset-sm">
+            <div aria-busy="true" aria-label={t(($) => $.users.loading)} className="flex flex-col gap-stack-sm p-inset-sm">
               <Skeleton variant="text" />
               <Skeleton variant="text" />
               <Skeleton variant="text" />
             </div>
           ) : (
-            <Table aria-label="People">
+            <Table aria-label={t(($) => $.users.table)}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Person</TableHead>
-                  <TableHead>Roles</TableHead>
-                  <TableHead>From</TableHead>
-                  <TableHead>Last sign-in</TableHead>
-                  <TableHead align="end">Sessions</TableHead>
+                  <TableHead>{t(($) => $.users.column.person)}</TableHead>
+                  <TableHead>{t(($) => $.users.column.roles)}</TableHead>
+                  <TableHead>{t(($) => $.users.column.from)}</TableHead>
+                  <TableHead>{t(($) => $.users.column.lastSignIn)}</TableHead>
+                  <TableHead align="end">{t(($) => $.users.column.sessions)}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody ref={table} onKeyDown={onKey}>
@@ -191,7 +193,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                         </button>
                       </TableCell>
                       <TableCell>
-                        {u.disabled ? <Badge variant="neutral">Off</Badge> : badge ? <Badge variant={badge.role === "admin" ? "info" : "neutral"}>{badge.limits > 0 ? `${badge.role} · ${badge.limits} limit${badge.limits === 1 ? "" : "s"}` : badge.role}</Badge> : <Badge variant="warning">No role</Badge>}
+                        {u.disabled ? <Badge variant="neutral">{t(($) => $.users.off)}</Badge> : badge ? <Badge variant={badge.role === "admin" ? "info" : "neutral"}>{badge.limits > 0 ? t(($) => $.users.limits, { role: badge.role, count: badge.limits }) : badge.role}</Badge> : <Badge variant="warning">{t(($) => $.users.noRole)}</Badge>}
                       </TableCell>
                       <TableCell className="text-caption-1 text-fg-muted">{fromText(u.roles.filter((r) => r.via !== "default"))}</TableCell>
                       <TableCell>{seenText(u.lastSeenMs)}</TableCell>
@@ -202,7 +204,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                 {rows.length === 0 && !users.loading ? (
                   <TableRow>
                     <TableCell colSpan={5} className="text-fg-muted">
-                      Nobody matches.
+                      {t(($) => $.users.nobody)}
                     </TableCell>
                   </TableRow>
                 ) : null}
@@ -210,13 +212,13 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
             </Table>
           )}
           <p className="px-inset-sm py-stack-sm text-caption-1 text-fg-muted" data-testid="admin-users-count">
-            {users.data ? `${users.data.total} ${users.data.total === 1 ? "person" : "people"}` : ""}
-            {waiting > 0 ? ` · ${waiting} waiting for a role` : ""}
+            {users.data ? t(($) => $.users.count, { count: users.data!.total }) : ""}
+            {waiting > 0 ? ` · ${t(($) => $.users.waiting, { count: waiting })}` : ""}
           </p>
         </div>
-        <section aria-label="Person" className="min-h-0 min-w-0 flex-1 overflow-auto border-s border-border-subtle ps-inset-lg" data-testid="admin-user-detail">
+        <section aria-label={t(($) => $.users.person)} className="min-h-0 min-w-0 flex-1 overflow-auto border-s border-border-subtle ps-inset-lg" data-testid="admin-user-detail">
           {user === null ? (
-            <p className="text-body-1 text-fg-muted">Pick a person to see their roles, sessions and account.</p>
+            <p className="text-body-1 text-fg-muted">{t(($) => $.users.pick)}</p>
           ) : (
             <div className="flex flex-col gap-stack-lg">
               <div className="flex items-center gap-inline-md">
@@ -227,7 +229,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                   <h3 className="truncate text-subtitle-2">{nameOf(user)}</h3>
                   <span className="break-all text-caption-1 text-fg-muted">
                     {user.email ?? user.username ?? user.id}
-                    {user.createdMs ? ` · first signed in ${new Date(user.createdMs).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""}
+                    {user.createdMs ? ` · ${t(($) => $.users.firstSignIn, { date: dayText(new Date(user.createdMs!)) })}` : ""}
                   </span>
                 </div>
               </div>
@@ -246,7 +248,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                     <span className="shrink-0"><GroupKind group={g} /></span>
                     <span className="flex-1" />
                     {g.startsWith("local:") ? (
-                      <Button size="small" appearance="subtle" disabled={busy} aria-label={t(($) => $.users.leaveGroup, { group: bare(g) })} onClick={() => void act(t(($) => $.users.leavingGroup), () => client.admin.groups.removeMembers({ name: bare(g), members: [user.id] }), t(($) => $.users.leftGroup, { group: bare(g) }))}>
+                      <Button size="small" appearance="subtle" disabled={busy} aria-label={t(($) => $.users.leaveGroup, { group: bare(g) })} onClick={() => void act(t(($) => $.users.failed.leaveGroup), () => client.admin.groups.removeMembers({ name: bare(g), members: [user.id] }), t(($) => $.users.leftGroup, { group: bare(g) }))}>
                         {t(($) => $.remove)}
                       </Button>
                     ) : (
@@ -272,54 +274,53 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                   </div>
                 ))}
               </section>
-              <section className="flex flex-col gap-stack-sm" aria-label="Roles and where they apply">
-                <h4 className="text-body-1-strong">Roles and where they apply</h4>
-                {user.roles.filter((r) => r.via !== "default").length === 0 ? <p className="text-body-1 text-fg-muted">No role. Their groups map to nothing, and none was given directly.</p> : null}
+              <section className="flex flex-col gap-stack-sm" aria-label={t(($) => $.users.roles)}>
+                <h4 className="text-body-1-strong">{t(($) => $.users.roles)}</h4>
+                {user.roles.filter((r) => r.via !== "default").length === 0 ? <p className="text-body-1 text-fg-muted">{t(($) => $.users.noRoleDetail)}</p> : null}
                 {user.roles
                   .filter((r) => r.via !== "default")
                   .map((r, i) => (
                     <AssignmentRow key={`${r.role}|${r.via}|${(r.scope ?? []).join(",")}|${i}`} grant={r} where={whereText(r.scope, profileName)} onRemove={() => {
                       const index = user.roles.filter((x) => x.via === "direct").indexOf(r);
-                      void act("Taking the role away", () => client.admin.users.setRoles({ userId: user.id, assignments: withoutDirect(user, index) }), "Role taken away; their sessions ended");
+                      void act(t(($) => $.users.failed.takeRole), () => client.admin.users.setRoles({ userId: user.id, assignments: withoutDirect(user, index) }), t(($) => $.users.done.roleTaken));
                     }} busy={busy} />
                   ))}
                 <div>
                   <Button appearance="secondary" size="small" onClick={() => setDialog("addRole")} disabled={busy}>
-                    <Icon icon={Add} /> Add role…
+                    <Icon icon={Add} /> {t(($) => $.users.addRole)}
                   </Button>
                 </div>
                 <p className="text-caption-1 text-fg-muted">
-                  Taking a role away signs the person out of every session.{" "}
-                  <InfoHint label="About roles from groups">A role from a group changes in the identity provider or in Groups.</InfoHint>
+                  {t(($) => $.users.takeAway)} <InfoHint label={t(($) => $.users.fromGroupsHintLabel)}>{t(($) => $.users.fromGroupsHint)}</InfoHint>
                 </p>
               </section>
-              <section className="flex flex-col gap-stack-sm" aria-label="Sessions">
-                <h4 className="text-body-1-strong">Sessions</h4>
-                {mine.length === 0 ? <p className="text-body-1 text-fg-muted">No live session.</p> : null}
+              <section className="flex flex-col gap-stack-sm" aria-label={t(($) => $.users.sessions)}>
+                <h4 className="text-body-1-strong">{t(($) => $.users.sessions)}</h4>
+                {mine.length === 0 ? <p className="text-body-1 text-fg-muted">{t(($) => $.users.noSession)}</p> : null}
                 {mine.map((s) => (
                   <div key={s.id} className="flex items-center gap-inline-md rounded-md border border-border-subtle px-inset-sm py-inset-xs" data-session={s.id}>
                     <span className="min-w-0 flex-1 text-body-1">
-                      {s.client ?? "unknown address"} · {methodText(s.method, null)} · active {seenText(s.lastActivityMs)}
+                      {t(($) => $.users.sessionLine, { client: s.client ?? t(($) => $.users.unknownAddress), method: methodText(s.method, null), time: seenText(s.lastActivityMs) })}
                     </span>
-                    <Button appearance="secondary" size="small" disabled={busy} onClick={() => void act("Signing out", () => client.admin.sessions.revoke({ sessionId: s.id }), "Session ended")}>
-                      Sign out
+                    <Button appearance="secondary" size="small" disabled={busy} onClick={() => void act(t(($) => $.users.failed.signOut), () => client.admin.sessions.revoke({ sessionId: s.id }), t(($) => $.users.done.sessionEnded))}>
+                      {t(($) => $.users.signOut)}
                     </Button>
                   </div>
                 ))}
               </section>
-              <section className="flex flex-wrap items-center gap-inline-sm" aria-label="Account">
+              <section className="flex flex-wrap items-center gap-inline-sm" aria-label={t(($) => $.users.account)}>
                 {user.disabled ? (
-                  <Button appearance="secondary" size="small" disabled={busy} onClick={() => void act("Turning on", () => client.admin.users.enable({ userId: user.id }), "Account turned on")}>
-                    Turn on account
+                  <Button appearance="secondary" size="small" disabled={busy} onClick={() => void act(t(($) => $.users.failed.turnOn), () => client.admin.users.enable({ userId: user.id }), t(($) => $.users.done.turnedOn))}>
+                    {t(($) => $.users.turnOn)}
                   </Button>
                 ) : (
-                  <Button size="small" appearance="outline" disabled={busy || user.id === selfId} title={user.id === selfId ? "You cannot turn off your own account." : undefined} onClick={() => setDialog("off")}>
-                    Turn off account
+                  <Button size="small" appearance="outline" disabled={busy || user.id === selfId} title={user.id === selfId ? t(($) => $.users.turnOffSelf) : undefined} onClick={() => setDialog("off")}>
+                    {t(($) => $.users.turnOff)}
                   </Button>
                 )}
                 {user.locked ? (
-                  <Button appearance="secondary" size="small" disabled={busy} onClick={() => void act("Unlocking", () => client.admin.users.unlock({ userId: user.id }), "Account unlocked")}>
-                    Unlock
+                  <Button appearance="secondary" size="small" disabled={busy} onClick={() => void act(t(($) => $.users.failed.unlock), () => client.admin.users.unlock({ userId: user.id }), t(($) => $.users.done.unlocked))}>
+                    {t(($) => $.users.unlock)}
                   </Button>
                 ) : null}
                 {user.kind === "account" ? (
@@ -339,12 +340,12 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                       })()
                     }
                   >
-                    New password link
+                    {t(($) => $.users.newLink)}
                   </Button>
                 ) : null}
                 {user.kind === "account" && !user.defaultAdmin && user.id !== selfId ? (
                   <Button size="small" appearance="subtle" disabled={busy} onClick={() => setDialog("delete")}>
-                    <Icon icon={Delete} /> Delete account…
+                    <Icon icon={Delete} /> {t(($) => $.users.delete)}
                   </Button>
                 ) : null}
               </section>
@@ -356,19 +357,19 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
         <AlertDialog open={dialog === "off"} onOpenChange={(o) => !o && setDialog(null)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Turn off {nameOf(user)}?</AlertDialogTitle>
-              <AlertDialogDescription>They are signed out of every session and cannot sign in until the account is turned on again. Their roles stay.</AlertDialogDescription>
+              <AlertDialogTitle>{t(($) => $.users.turnOffTitle, { name: nameOf(user) })}</AlertDialogTitle>
+              <AlertDialogDescription>{t(($) => $.users.turnOffLead)}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{t(($) => $.cancel)}</AlertDialogCancel>
               <AlertDialogAction
                 appearance="danger"
                 onClick={() => {
                   setDialog(null);
-                  void act("Turning off", () => client.admin.users.disable({ userId: user.id }), "Account turned off");
+                  void act(t(($) => $.users.failed.turnOff), () => client.admin.users.disable({ userId: user.id }), t(($) => $.users.done.turnedOff));
                 }}
               >
-                Turn off account
+                {t(($) => $.users.turnOff)}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -378,23 +379,23 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
         <AlertDialog open={dialog === "delete"} onOpenChange={(o) => !o && setDialog(null)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete {user.username ?? nameOf(user)}?</AlertDialogTitle>
-              <AlertDialogDescription>The account, its sessions and its roles are removed. The server asks you to type the name to confirm.</AlertDialogDescription>
+              <AlertDialogTitle>{t(($) => $.users.deleteTitle, { name: user.username ?? nameOf(user) })}</AlertDialogTitle>
+              <AlertDialogDescription>{t(($) => $.users.deleteLead)}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogBody />
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{t(($) => $.cancel)}</AlertDialogCancel>
               <AlertDialogAction
                 appearance="danger"
                 onClick={() => {
                   setDialog(null);
-                  void act("Deleting", async () => {
+                  void act(t(($) => $.users.failed.delete), async () => {
                     await client.admin.users.delete({ userId: user.id, username: user.username ?? "" });
                     setSelected(null);
-                  }, "Account deleted");
+                  }, t(($) => $.users.done.deleted));
                 }}
               >
-                Delete account
+                {t(($) => $.users.deleteButton)}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -407,13 +408,13 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
           person={nameOf(user)}
           groups={localGroups.filter((g) => !user.localGroups.includes(g))}
           onAdd={async (name) => {
-            const ok = await act(t(($) => $.users.joiningGroup), () => client.admin.groups.addMembers({ name, members: [user.id] }), t(($) => $.users.joinedGroup, { group: name }));
+            const ok = await act(t(($) => $.users.failed.joinGroup), () => client.admin.groups.addMembers({ name, members: [user.id] }), t(($) => $.users.joinedGroup, { group: name }));
             if (ok) setDialog(null);
           }}
         />
       ) : null}
       {user ? <AddRoleDialog open={dialog === "addRole"} onOpenChange={(o) => !o && setDialog(null)} roles={roles.data?.roles ?? []} profiles={profiles} person={nameOf(user)} onAdd={async (assignment) => {
-        const ok = await act("Adding the role", () => client.admin.users.setRoles({ userId: user.id, assignments: [...directOf(user), assignment] }), "Role added");
+        const ok = await act(t(($) => $.users.failed.addRole), () => client.admin.users.setRoles({ userId: user.id, assignments: [...directOf(user), assignment] }), t(($) => $.users.done.roleAdded));
         if (ok) setDialog(null);
       }} /> : null}
       <NewAccountDialog open={dialog === "create"} onOpenChange={(o) => !o && setDialog(null)} roles={roles.data?.roles ?? []} groups={localGroups} onCreate={async (input) => {
@@ -423,25 +424,24 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
           users.reload();
           setLink(out);
         } catch (error) {
-          toast.add({ title: "Creating the account failed", description: message(error), type: "danger" });
+          toast.add({ title: t(($) => $.users.failed.create), description: message(error), type: "danger" });
         }
       }} />
       <Dialog open={link !== null} onOpenChange={(o) => !o && setLink(null)} size="md">
         <DialogContent data-testid="setup-link">
           <DialogHeader>
-            <DialogTitle>Setup link</DialogTitle>
+            <DialogTitle>{t(($) => $.link.title)}</DialogTitle>
             <DialogDescription>
-              Works once, until {link ? new Date(link.expiresMs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : ""}.{" "}
-              <InfoHint label="About setup links">Hand this link to the person: it sets the account's password.</InfoHint>
+              {t(($) => $.link.lead, { time: link ? new Intl.DateTimeFormat(format.locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(link.expiresMs)) : "" })} <InfoHint label={t(($) => $.link.hintLabel)}>{t(($) => $.link.hint)}</InfoHint>
             </DialogDescription>
           </DialogHeader>
           <DialogBody>
             <Code className="break-all">{link?.url}</Code>
           </DialogBody>
           <DialogFooter>
-            <Button appearance="secondary" onClick={() => void navigator.clipboard?.writeText(link?.url ?? "").then(() => toast.add({ title: "Link copied", type: "success" }), () => undefined)}>Copy link</Button>
+            <Button appearance="secondary" onClick={() => void navigator.clipboard?.writeText(link?.url ?? "").then(() => toast.add({ title: t(($) => $.link.copied), type: "success" }), () => undefined)}>{t(($) => $.link.copy)}</Button>
             <Button appearance="primary" onClick={() => setLink(null)}>
-              Done
+              {t(($) => $.link.done)}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -460,8 +460,8 @@ function AssignmentRow({ grant, where, onRemove, busy }: { grant: RoleGrant; whe
         <b className="text-fg">{where}</b> · {grant.via === "direct" ? t(($) => $.via.direct) : viaText(grant.via)}
       </span>
       {grant.via === "direct" ? (
-        <Button size="small" appearance="subtle" disabled={busy} aria-label={`Remove ${grant.role} on ${where}`} onClick={onRemove}>
-          Remove
+        <Button size="small" appearance="subtle" disabled={busy} aria-label={t(($) => $.users.removeAssignment, { role: grant.role, where })} onClick={onRemove}>
+          {t(($) => $.remove)}
         </Button>
       ) : null}
     </div>
@@ -469,6 +469,7 @@ function AssignmentRow({ grant, where, onRemove, busy }: { grant: RoleGrant; whe
 }
 
 function AddRoleDialog({ open, onOpenChange, roles, profiles, person, onAdd }: { open: boolean; onOpenChange(open: boolean): void; roles: readonly RoleInfo[]; profiles: readonly ProfileChoice[]; person: string; onAdd(a: { role: string; scope: string[] | null }): Promise<void> }) {
+  const { t } = useTranslation("admin");
   const [role, setRole] = useState("");
   const [where, setWhere] = useState<WhereValue>(EVERYWHERE);
   const [busy, setBusy] = useState(false);
@@ -477,16 +478,16 @@ function AddRoleDialog({ open, onOpenChange, roles, profiles, person, onAdd }: {
     <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setRole(""); setWhere(EVERYWHERE); } }} size="md">
       <DialogContent data-testid="add-role">
         <DialogHeader>
-          <DialogTitle>Add a role to {person}</DialogTitle>
-          <DialogDescription>The role applies where you say. Adding it ends none of their sessions.</DialogDescription>
+          <DialogTitle>{t(($) => $.addRole.title, { name: person })}</DialogTitle>
+          <DialogDescription>{t(($) => $.addRole.lead)}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-lg">
           <Field>
-            <FieldLabel>Role</FieldLabel>
-            <Select aria-label="Role" items={Object.fromEntries(grantable.map((r) => [r.id, r.name]))} value={role || null} onValueChange={(v) => setRole(v ?? "")} placeholder="Pick a role">
+            <FieldLabel>{t(($) => $.addRole.role)}</FieldLabel>
+            <Select aria-label={t(($) => $.addRole.role)} items={Object.fromEntries(grantable.map((r) => [r.id, roleName(r, t)]))} value={role || null} onValueChange={(v) => setRole(v ?? "")} placeholder={t(($) => $.addRole.pick)}>
               {grantable.map((r) => (
                 <SelectItem key={r.id} value={r.id}>
-                  {r.name}
+                  {roleName(r, t)}
                 </SelectItem>
               ))}
             </Select>
@@ -494,7 +495,7 @@ function AddRoleDialog({ open, onOpenChange, roles, profiles, person, onAdd }: {
           <WhereField profiles={profiles} value={where} onChange={setWhere} />
         </DialogBody>
         <DialogFooter>
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.cancel)}</Button>
           <Button
             appearance="primary"
             disabled={role === ""}
@@ -507,7 +508,7 @@ function AddRoleDialog({ open, onOpenChange, roles, profiles, person, onAdd }: {
               })()
             }
           >
-            Add role
+            {t(($) => $.addRole.submit)}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -527,27 +528,26 @@ function NewAccountDialog({ open, onOpenChange, roles, groups, onCreate }: { ope
     <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setUsername(""); setDisplayName(""); setRole(""); setChosen([]); } }} size="md">
       <DialogContent data-testid="new-account">
         <DialogHeader>
-          <DialogTitle>New account</DialogTitle>
+          <DialogTitle>{t(($) => $.newAccount.title)}</DialogTitle>
           <DialogDescription>
-            For someone without an identity-provider sign-in.{" "}
-            <InfoHint label="About built-in accounts">A built-in account with a password. You get a setup link to hand over.</InfoHint>
+            {t(($) => $.newAccount.lead)} <InfoHint label={t(($) => $.newAccount.hintLabel)}>{t(($) => $.newAccount.hint)}</InfoHint>
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">
           <Field>
-            <FieldLabel>User name</FieldLabel>
+            <FieldLabel>{t(($) => $.newAccount.username)}</FieldLabel>
             <Input value={username} onValueChange={setUsername} autoComplete="off" spellCheck={false} />
           </Field>
           <Field>
-            <FieldLabel>Name (optional)</FieldLabel>
+            <FieldLabel>{t(($) => $.newAccount.displayName)}</FieldLabel>
             <Input value={displayName} onValueChange={setDisplayName} autoComplete="off" />
           </Field>
           <Field>
-            <FieldLabel>Role (optional, everywhere)</FieldLabel>
-            <Select aria-label="Role" items={Object.fromEntries(grantable.map((r) => [r.id, r.name]))} value={role || null} onValueChange={(v) => setRole(v ?? "")} placeholder="No role yet">
+            <FieldLabel>{t(($) => $.newAccount.role)}</FieldLabel>
+            <Select aria-label={t(($) => $.addRole.role)} items={Object.fromEntries(grantable.map((r) => [r.id, roleName(r, t)]))} value={role || null} onValueChange={(v) => setRole(v ?? "")} placeholder={t(($) => $.newAccount.noRole)}>
               {grantable.map((r) => (
                 <SelectItem key={r.id} value={r.id}>
-                  {r.name}
+                  {roleName(r, t)}
                 </SelectItem>
               ))}
             </Select>
@@ -566,7 +566,7 @@ function NewAccountDialog({ open, onOpenChange, roles, groups, onCreate }: { ope
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.cancel)}</Button>
           <Button
             appearance="primary"
             disabled={username.trim() === ""}
@@ -579,7 +579,7 @@ function NewAccountDialog({ open, onOpenChange, roles, groups, onCreate }: { ope
               })()
             }
           >
-            Create account
+            {t(($) => $.newAccount.submit)}
           </Button>
         </DialogFooter>
       </DialogContent>

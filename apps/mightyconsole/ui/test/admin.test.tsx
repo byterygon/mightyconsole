@@ -5,7 +5,7 @@
 // replaced with the etag, access in workspaces, delete with its mappings), the workspaces (TSK-168:
 // create, rename, admins, delete refused while they hold anything) and a person's groups and workspaces.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { COLUMNS, badgeRole, copyId, directOf, fromText, hasNoRole, idFromName, matrixOf, scopeOf, seenText, toggled, validRoleId, whereText, withoutDirect } from "@/app/admin/admin";
+import { COLUMNS, badgeRole, columnText, copyId, directOf, fromText, hasNoRole, idFromName, matrixOf, scopeOf, seenText, toggled, validRoleId, whereText, withoutDirect } from "@/app/admin/admin";
 import { AdminDialog } from "@/app/admin/AdminDialog";
 import { openWorkspaceSettings, openedWorkspace } from "@/app/workspaces/WorkspaceSettingsDialog";
 import { Toast } from "@/components/ui/toast";
@@ -33,7 +33,7 @@ describe("the logic", () => {
     expect(m.everywhere).toContain("profiles.personal");
     expect(m.everywhere).not.toContain("nats.read");
     expect(m.everywhere).not.toContain("app.self");
-    expect(COLUMNS.map((c) => c.label)).toEqual(["Read", "Write", "Destroy", "Exec", "Container files", "Reveal Secrets"]);
+    expect(COLUMNS.map((c) => columnText(c.id))).toEqual(["Read", "Write", "Destroy", "Exec", "Container files", "Reveal Secrets"]);
   });
 
   test("a role with Exec also gets term.write, and loses it with the last Exec", () => {
@@ -141,8 +141,8 @@ describe("Users", () => {
     const dialog = document.querySelector<HTMLElement>('[data-testid="add-role"]')!;
     expect((byRole("button", "Add role", dialog) as HTMLButtonElement).disabled).toBe(true);
     await click(byRole("combobox", "Role", dialog));
-    await click(byRole("option", "viewer"));
-    expect(byRole("combobox", "Role", dialog)!.textContent).toBe("viewer");
+    await click(byRole("option", "Viewer"));
+    expect(byRole("combobox", "Role", dialog)!.textContent).toBe("Viewer");
     await click(byRole("button", "Add role", dialog));
     await waitFor(() => calls(fake, "admin.users.setRoles").length === 1, "the call");
     expect(calls(fake, "admin.users.setRoles")[0]!.input).toEqual({ userId: "human:oidc:lan", assignments: [{ role: "viewer", scope: null }] });
@@ -193,9 +193,9 @@ describe("Roles", () => {
     await open(fake);
     await click(tab("Roles"));
     await waitFor(() => document.querySelector('[data-testid="admin-roles"] table') !== null, "the matrix");
-    const grid = document.querySelector('table[aria-label="operator: tools by risk"]')!;
+    const grid = document.querySelector('table[aria-label="Operator: tools by risk"]')!;
     expect(grid.textContent).toContain("Docker");
-    const exec = byRole("checkbox", "operator, Docker, Exec") as HTMLElement;
+    const exec = byRole("checkbox", "Operator, Docker, Exec") as HTMLElement;
     expect(exec.getAttribute("aria-checked")).toBe("true");
     expect(exec.hasAttribute("data-disabled")).toBe(true);
     expect(grid.querySelector('[aria-label="NATS, Exec: the tool has no such permission"], [aria-label="Nats, Exec: the tool has no such permission"]')).not.toBeNull();
@@ -227,7 +227,7 @@ describe("Roles", () => {
     await waitFor(() => document.querySelector('[data-testid="role-name"]') !== null, "the dialog");
     await click(byRole("button", "Create role"));
     await waitFor(() => calls(fake, "admin.roles.create").length === 1, "the create");
-    expect(calls(fake, "admin.roles.create")[0]!.input).toMatchObject({ id: "operator-copy", name: "operator copy" });
+    expect(calls(fake, "admin.roles.create")[0]!.input).toMatchObject({ id: "operator-copy", name: "Operator copy" });
   });
 });
 
@@ -320,7 +320,7 @@ describe("Groups", () => {
     let mapping = inDialog("mapping-dialog")!;
     await typeText(mapping.querySelector("input")!, "eng-sre");
     await click(byRole("combobox", "Role", mapping));
-    await click(byRole("option", "viewer"));
+    await click(byRole("option", "Viewer"));
     await click(byRole("button", "Add mapping", mapping));
     await waitFor(() => calls(fake, "admin.groups.set").length === 1, "the set");
     expect(calls(fake, "admin.groups.set")[0]!.input).toEqual({ etag: 1, mappings: [{ group: "idp:platform-oncall", role: "operator", scope: ["profile:PNATS"] }, { group: "idp:eng-sre", role: "viewer", scope: null }] });
@@ -335,7 +335,7 @@ describe("Groups", () => {
     expect(mapping.textContent).toContain("Everyone in platform-oncall gets the role");
     expect(mapping.querySelector('input[data-slot="input"]')).toBeNull();
     await click(byRole("combobox", "Role", mapping));
-    await click(byRole("option", "admin"));
+    await click(byRole("option", "Admin"));
     await click(byRole("button", "Add mapping", mapping));
     await waitFor(() => calls(fake, "admin.groups.set").length === 2, "the second set");
     expect((calls(fake, "admin.groups.set")[1]!.input as { etag: number; mappings: unknown[] }).mappings.at(-1)).toEqual({ group: "idp:platform-oncall", role: "admin", scope: null });

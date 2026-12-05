@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import type { MightyClient } from "../client";
 import { describeError } from "../messages";
 import { ErrorState } from "../states";
-import { scopeOf } from "./admin";
+import { byName, scopeOf } from "./admin";
 
 export interface Loaded<T> {
   data: T | null;
@@ -79,16 +79,17 @@ export const scopeFrom = (value: WhereValue): string[] | null => scopeOf(value.p
 
 /** "Where it applies": everywhere unless profiles are ticked; one profile may be limited to namespaces. */
 export function WhereField({ profiles, value, onChange }: { profiles: readonly ProfileChoice[]; value: WhereValue; onChange(next: WhereValue): void }) {
+  const { t } = useTranslation("admin");
   const tick = (id: string, on: boolean) => {
     const next = on ? [...value.profiles, id] : value.profiles.filter((p) => p !== id);
     onChange({ profiles: next, namespace: next.length === 1 ? value.namespace : "" });
   };
   return (
     <fieldset className="flex flex-col gap-stack-sm">
-      <legend className="text-body-1-strong">Where it applies</legend>
-      <p className="text-caption-1 text-fg-muted">{value.profiles.length === 0 ? "Everywhere: no profile is ticked." : "Only on the profiles ticked."}</p>
+      <legend className="text-body-1-strong">{t(($) => $.where.title)}</legend>
+      <p className="text-caption-1 text-fg-muted">{value.profiles.length === 0 ? t(($) => $.where.everywhere) : t(($) => $.where.only)}</p>
       <div className="flex max-h-panel-xs flex-col gap-stack-xs overflow-auto">
-        {profiles.length === 0 ? <span className="text-caption-1 text-fg-muted">No stored profiles yet.</span> : null}
+        {profiles.length === 0 ? <span className="text-caption-1 text-fg-muted">{t(($) => $.where.none)}</span> : null}
         {profiles.map((p) => (
           <label key={p.id} className="flex items-center gap-inline-sm text-body-1">
             <Checkbox checked={value.profiles.includes(p.id)} onCheckedChange={(on) => tick(p.id, on === true)} aria-label={`${p.name} (${p.tool})`} />
@@ -99,9 +100,9 @@ export function WhereField({ profiles, value, onChange }: { profiles: readonly P
       </div>
       {value.profiles.length === 1 ? (
         <Field>
-          <FieldLabel>Namespaces (optional)</FieldLabel>
+          <FieldLabel>{t(($) => $.where.namespaces)}</FieldLabel>
           <Input value={value.namespace} onValueChange={(namespace) => onChange({ ...value, namespace })} className="font-mono" placeholder="orders-*" autoComplete="off" spellCheck={false} />
-          <FieldDescription>A name, or a prefix ending in *; empty for all.</FieldDescription>
+          <FieldDescription>{t(($) => $.where.namespacesHint)}</FieldDescription>
         </Field>
       ) : null}
     </fieldset>
@@ -116,7 +117,7 @@ export interface PersonChoice {
 /** Everyone who can be picked (built-in accounts, OIDC users after their first sign-in), by name. */
 export function usePeople(client: MightyClient): PersonChoice[] {
   const people = useLoad(() => client.admin.users.list({ text: null, role: null, group: null, disabled: null, offset: null }), [client]);
-  return (people.data?.users ?? []).map((u) => ({ id: u.id, name: u.displayName || u.username || u.email || u.id })).sort((a, b) => a.name.localeCompare(b.name));
+  return (people.data?.users ?? []).map((u) => ({ id: u.id, name: u.displayName || u.username || u.email || u.id })).sort((a, b) => byName(a.name, b.name));
 }
 
 /** Several people from `people`, as chips; `value` holds principal ids (an unknown one shows as its id). */
