@@ -15,8 +15,9 @@
 //! - **Methods** follow the source (DOC-29's table): from this server TCP, a local command or the
 //!   system proxy; from a proxy its CONNECT; from an SSH host an SSH channel or an SSH command.
 //!   A local command and the system proxy need `profiles.hostAccess` (the caller checks it).
-//! - **The path.** No loop; at most [`MAX_LINES`] lines from this server to the thing, checked on
-//!   every change for the thing and everything below it. net-route does not change: the path
+//! - **The path.** No loop; at most [`MAX_HOPS`] net-route hops from this server to the thing
+//!   (what a route allowed: a TCP line adds none, and Docker's own login to its host is the
+//!   tool's), checked on every change for the thing and everything below it. net-route does not change: the path
 //!   becomes the hops a route resolved into ([`Tree::resolve`]), the system proxy only when it is
 //!   the whole path.
 //! - **Owners** as DOC-23 (ae): a thing and everything above it have one owner.
@@ -41,9 +42,9 @@ use crate::secrets::{Owner as SecretOwner, Secret};
 
 /// The `tool` of a line row.
 pub const LINE_TOOL: &str = "line";
-/// The most lines from this server to a thing (Uy Son's model: each line is a hop). A TCP line
-/// adds no net-route hop, so the hops a path resolves into stay within net-route's limit too.
-pub const MAX_LINES: usize = MAX_HOPS;
+/// The most lines a walk up follows before it gives up (a guard against rows written by hand:
+/// a path that net-route can take is never near it).
+pub const MAX_WALK: usize = 64;
 
 /// A thing a line goes into.
 #[derive(
@@ -375,7 +376,7 @@ pub enum PathError {
     Unreached(Thing),
     /// The lines above `thing` come back to it.
     Loop(Thing),
-    /// More than [`MAX_LINES`] lines from this server.
+    /// More than [`MAX_WALK`] lines up (rows written by hand).
     TooLong,
     /// The line into `thing` names a source that is gone.
     Gone(Thing),
@@ -491,7 +492,7 @@ impl Tree {
                 return Err(PathError::Unreached(at));
             };
             out.push(line);
-            if out.len() > MAX_LINES {
+            if out.len() > MAX_WALK {
                 return Err(PathError::TooLong);
             }
             match from.thing() {
@@ -523,7 +524,7 @@ impl Tree {
 
     /// Checks a line of `owner` before it is saved (the tree is read in the write, with the
     /// thing's row in it): the thing and its source exist and have `owner`, and the thing and
-    /// everything below it keep a path without a loop, within [`MAX_LINES`], that net-route can
+    /// everything below it keep a path without a loop, within [`MAX_HOPS`] hops, that net-route can
     /// take. Being reached from nothing higher up does not stop a save.
     pub fn check_line(&self, owner: &Ownership, line: &LineFields) -> Result<(), ProfileError> {
         let thing_row = self
@@ -581,7 +582,7 @@ impl Tree {
                     return Err(invalid(
                         "line.from",
                         format!(
-                            "{} would be more than {MAX_LINES} lines from this server",
+                            "{} would be more than {MAX_WALK} lines from this server",
                             after.name(thing)
                         ),
                     ));
@@ -596,6 +597,15 @@ impl Tree {
     /// each dial and becomes the whole route), except Docker's own SSH login to its host.
     fn check_shape(&self, thing: &Thing, path: &[LineFields]) -> Result<(), ProfileError> {
         let lines = self.hop_lines(thing, path);
+        if lines.len() > MAX_HOPS {
+            return Err(invalid(
+                "line.from",
+                format!(
+                    "{} would be more than {MAX_HOPS} hops from this server",
+                    self.name(thing)
+                ),
+            ));
+        }
         if lines.iter().any(|l| l.method == LineMethod::SystemProxy) && lines.len() > 1 {
             return Err(invalid(
                 "line.method",
@@ -763,7 +773,7 @@ impl Tree {
                 self.name(thing)
             ),
             PathError::TooLong => format!(
-                "{} is more than {MAX_LINES} lines from this server",
+                "{} is more than {MAX_WALK} lines from this server",
                 self.name(thing)
             ),
             PathError::Gone(at) => format!(
@@ -958,7 +968,7 @@ mod tests {
     }
 
     #[test]
-    fn a_loop_or_a_ninth_line_is_refused_for_the_thing_and_everything_below() {
+    fn a_loop_or_a_ninth_hop_is_refused_for_the_thing_and_everything_below() {
         let tree = example();
         // b under c: c is below b.
         let back = line(sh("b"), from_sh("c"), LineMethod::SshChannel);
@@ -974,10 +984,11 @@ mod tests {
             )
             .is_err()
         );
-        // A chain of 8 hosts under the server is fine; a thing below the 8th is not.
+        // h0 over TCP (no hop), then h1..h8 each over an SSH channel of the one before: h8 is 8
+        // hops from this server, as an 8-hop route was. A thing below h8 would be 9.
         let mut hosts = Vec::new();
         let mut lines = Vec::new();
-        for i in 0..8 {
+        for i in 0..9 {
             let id = format!("h{i}");
             hosts.push(host(&id));
             let from = if i == 0 {
@@ -994,10 +1005,12 @@ mod tests {
         }
         hosts.push(host("x"));
         let tree = Tree::of(lines, hosts, Vec::new(), Vec::new());
-        assert_eq!(tree.path(&sh("h7")).unwrap().len(), 8);
-        let ninth = line(sh("x"), from_sh("h7"), LineMethod::SshChannel);
-        assert!(message(tree.check_line(&me(), &ninth).unwrap_err()).contains("more than 8"));
-        // h1 (six below it) moves under x, one line from this server: h7 stays at 8.
+        assert_eq!(tree.path(&sh("h8")).unwrap().len(), 9);
+        tree.check_shape(&sh("h8"), &tree.path(&sh("h8")).unwrap())
+            .unwrap();
+        let ninth = line(sh("x"), from_sh("h8"), LineMethod::SshChannel);
+        assert!(message(tree.check_line(&me(), &ninth).unwrap_err()).contains("more than 8 hops"));
+        // h1 (seven below it) moves under x, reached over TCP: h8 stays at 8 hops.
         let mut tree = tree;
         tree.lines.insert(
             sh("x"),
@@ -1006,7 +1019,7 @@ mod tests {
         let moved = line(sh("h1"), from_sh("x"), LineMethod::SshChannel);
         tree.check_line(&me(), &moved).unwrap();
         tree.lines.insert(sh("h1"), line_row(&moved));
-        // x one line deeper would put h7 at 9: refused for what is below x.
+        // x one hop deeper would put h8 at 9: refused for what is below x.
         tree.hosts.insert("y".into(), host("y"));
         tree.lines.insert(
             sh("y"),
@@ -1014,7 +1027,7 @@ mod tests {
         );
         let deeper = line(sh("x"), from_sh("y"), LineMethod::SshChannel);
         let e = message(tree.check_line(&me(), &deeper).unwrap_err());
-        assert!(e.contains("h7 would be more than 8"), "{e}");
+        assert!(e.contains("h8 would be more than 8 hops"), "{e}");
     }
 
     #[test]
