@@ -27,7 +27,8 @@ import { foldSame, diffLines } from "@/lib/diff";
 import { sideBySide, versionChange } from "@/tools/langgraph/versions";
 import { example, schemaFacts, schemaProperties, schemaSummary } from "@/tools/langgraph/schema-view";
 import type { LiveState, TabProps, TabView } from "@/tools/types";
-import { axeViolations, cleanup, render, settle, tabCount, tabName } from "./support/render";
+import { axeViolations, cleanup, editorArea, render, settle, tabCount, tabName } from "./support/render";
+import { stepped } from "./support/stepped";
 
 afterEach(cleanup);
 
@@ -1111,5 +1112,24 @@ describe("State to the mockup (TSK-96)", () => {
     expect(await axeViolations()).toEqual([]);
     await click(tasks?.querySelector("button"));
     expect(document.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("Run");
+  });
+});
+
+describe("a step to another thread (TSK-208)", () => {
+  test("another thread never shows this one's input; a view change keeps it", async () => {
+    const fake = fakeClient();
+    const screen = stepped(ThreadTab, tabProps(fake.client, "langgraph.thread", { threadId: THREAD, input: '{"mine":true}' }));
+    render(<Toast>{screen.element}</Toast>);
+    await settle();
+    const input = () => editorArea("Input")?.value;
+    expect(input()).toBe('{"mine":true}');
+    await screen.step({ threadId: THREAD, input: '{"mine":true}', view: "state" });
+    await screen.step({ threadId: THREAD, input: '{"mine":true}', view: "run" });
+    await settle();
+    expect(input()).toBe('{"mine":true}');
+    await screen.step({ threadId: "22222222-2222-2222-2222-222222222222" });
+    await settle();
+    expect(input()).not.toContain("mine");
+    expect(fake.last("threads.get")).toMatchObject({ threadId: "22222222-2222-2222-2222-222222222222" });
   });
 });

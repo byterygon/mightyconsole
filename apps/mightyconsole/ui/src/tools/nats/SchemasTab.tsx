@@ -3,6 +3,7 @@
 // `nats.schemas.test` on the last messages JetStream keeps, and a Schema Registry whose wire
 // format is looked for on the subjects the profile lists (`create: "registry"` opens its sheet). Also the "Decode as…" of the NATS
 // message tabs, which keeps a choice as a mapping for the message's subject or bucket.
+import { useCreateRequest } from "@/app/tab-view";
 import { type ValueQuery, useValueQuery } from "@/messaging/query";
 import { useCallback, useContext, useMemo } from "react";
 import type { MightyClient } from "@/app/client";
@@ -21,7 +22,7 @@ import { i18n } from "@/i18n/i18n";
 export const NATS_TARGETS: readonly MappingTarget["kind"][] = ["subject", "stream", "kvBucket"];
 
 
-export function SchemasTab({ tab, profile, connId, client, useTabActions, updateProfile }: TabProps) {
+export function SchemasTab({ tab, profile, connId, client, useTabActions, updateProfile, navigate }: TabProps) {
   const test = useCallback(
     (mapping: SchemaMapping, schemas: LocalSchema[]) => {
       if (connId === null) return Promise.reject(new Error(i18n.t(($) => $.tree.connectFirst, { ns: "nats" })));
@@ -31,6 +32,8 @@ export function SchemasTab({ tab, profile, connId, client, useTabActions, update
   );
   const create = tab.params["create"];
   const start = create === "mapping" || create === "schema" || create === "registry" ? create : null;
+  // The library opens the sheet from `start`; this takes the request out of the place after it.
+  useCreateRequest({ tab, navigate }, () => {});
   return <SchemasLibrary profile={profile} connId={connId} client={client} updateProfile={updateProfile} useTabActions={useTabActions} targets={NATS_TARGETS} parts={false} test={test} wireFormatSubjects start={start} />;
 }
 

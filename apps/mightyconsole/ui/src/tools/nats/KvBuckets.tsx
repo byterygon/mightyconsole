@@ -3,7 +3,7 @@
 // Key-Value group opens it, as Streams opens the streams (DOC-21 Open question 47).
 import { useSheetGuard } from "@/app/leave-guard";
 import type { LinkEvent } from "../types";
-import { linkTo } from "@/app/tab-view";
+import { linkTo, useCreateRequest } from "@/app/tab-view";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -193,7 +193,7 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
   );
 }
 
-export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp, navigate }: TabProps) {
   const { t } = useTranslation("nats");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
@@ -201,7 +201,8 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
   const [buckets, setBuckets] = useState<NatsKvBucketInfo[] | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
   const [loading, setLoading] = useState(false);
-  const [creating, setCreating] = useState(tab.params["create"] === true);
+  const [creating, setCreating] = useState(false);
+  useCreateRequest({ tab, navigate }, () => setCreating(true));
   const generation = useRef(0);
   const load = useCallback(async () => {
     if (connId === null) return;

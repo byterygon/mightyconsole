@@ -122,7 +122,12 @@ type RunActions = Parameters<TabProps["useTabActions"]>[0] & {
   prefill?: (run: api.Run, request: api.RunRequest) => void;
 };
 
+/** Another thread is another screen: its input, run and sheets are its own (a view change is not). */
 export function ThreadTab(props: TabProps) {
+  return <Thread key={text(props.tab.params["threadId"])} {...props} />;
+}
+
+function Thread(props: TabProps) {
   const { tab, connId, client, note, useTabActions, profile } = props;
   const toast = useToast();
   const deleteGate = useGateFor("langgraph.threads.delete", "Deleting a thread", profile);

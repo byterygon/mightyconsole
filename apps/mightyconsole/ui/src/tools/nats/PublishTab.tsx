@@ -4,7 +4,7 @@
 // responders" and a timeout are said plainly and keep the form. The send history (DOC-21 Open
 // question 45 (o)) keeps the tab's last 20 sends to send again; it lives in the tab, not on the
 // server or in the profile.
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { isRpcError } from "@byterygon/ambidex";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,8 +23,12 @@ import type { TabProps } from "../types";
 import { bookmarksOf, requestTimeoutOf, validateSubject } from "./profile";
 import { fixed, fmt, formatCount, formatSize } from "./format";
 import { Trans, useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 
 export type PublishMode = "publish" | "request";
+
+/** The tab's title: its mode. */
+export const publishTitle = (params: Record<string, unknown>) => (params["mode"] === "request" ? i18n.t(($) => $.publish.request, { ns: "nats" }) : i18n.t(($) => $.publish.title, { ns: "nats" }));
 
 /** One send of this tab. */
 export interface SendRecord {
@@ -72,9 +76,19 @@ const describeSend = (e: unknown): { title: string; field?: string; line?: numbe
   return d.field === "payload" ? { ...d, field: "value" } : d;
 };
 
-export function PublishTab({ tab, profile, connId, client, useTabActions, updateProfile }: TabProps) {
+export function PublishTab({ tab, profile, connId, client, useTabActions, updateProfile, navigate }: TabProps) {
   const { t } = useTranslation("nats");
-  const [mode, setMode] = useState<PublishMode>(tab.params["mode"] === "request" ? "request" : "publish");
+  // The mode is the place's (the URL's publish or request): followed, and the toggle writes it back.
+  const fromMode: PublishMode = tab.params["mode"] === "request" ? "request" : "publish";
+  const [mode, showMode] = useState<PublishMode>(fromMode);
+  useEffect(() => showMode(fromMode), [fromMode]);
+  const setMode = (next: PublishMode) => {
+    showMode(next);
+    if (next === fromMode) return;
+    const { mode: _, ...rest } = tab.params;
+    const params = next === "request" ? { ...rest, mode: next } : rest;
+    navigate?.({ kind: tab.kind, params, title: publishTitle(params) }, { replace: true });
+  };
   const [subject, setSubject] = useState(typeof tab.params["subject"] === "string" ? tab.params["subject"] : "");
   const [replyTo, setReplyTo] = useState("");
   const [timeout, setTimeoutText] = useState(String(requestTimeoutOf(profile)));

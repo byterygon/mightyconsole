@@ -19,7 +19,7 @@ import { KvTab, kvTitle } from "./KvTab";
 import { MonitorTab, monitorTitle } from "./monitor/MonitorTab";
 import { ObjectBucketsTab } from "./ObjectBuckets";
 import { ObjectTab, objectTitle } from "./ObjectTab";
-import { PublishTab } from "./PublishTab";
+import { PublishTab, publishTitle } from "./PublishTab";
 import { ServerTab } from "./ServerTab";
 import { SchemasTab } from "./SchemasTab";
 import { ServicesTab } from "./ServicesTab";
@@ -102,9 +102,6 @@ function objectsNode(profileId: string, connId: string): ResourceNode {
       : stores.map((b) => ({ id: `${profileId}/objects/${b}`, label: b, icon: <Icon icon={Folder} />, open: { kind: "nats.object", params: { bucket: b }, title: b } })),
   };
 }
-
-/** "Publish" or "Request": the Publish tab in its two modes. */
-const publishTitle = (params: Record<string, unknown>) => (params["mode"] === "request" ? i18n.t(($) => $.publish.request, { ns: "nats" }) : i18n.t(($) => $.publish.title, { ns: "nats" }));
 
 export const natsTool: ToolModule = {
   id: "nats",
