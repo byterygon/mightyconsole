@@ -72,6 +72,7 @@
     "title": "Đổi cách truy cập {{name}}?"
   },
   "map": {
+    "addConnection": "Thêm kết nối",
     "addHost": "Thêm SSH host",
     "addHttpProxy": "Thêm HTTP proxy",
     "addSocksProxy": "Thêm SOCKS5 proxy",
@@ -80,10 +81,13 @@
     "below": "Bên dưới: {{names}}",
     "belowCount_one": "{{count}} bên dưới",
     "belowCount_other": "{{count}} bên dưới",
+    "chip_one": "{{name}} · {{count}} kết nối",
+    "chip_other": "{{name}} · {{count}} kết nối",
     "connections": "Kết nối cũng có Truy cập từ trong biểu mẫu của chúng; kéo đường tới kết nối ở đây sửa cùng một thứ.",
     "delete": "Xoá",
     "details": "Chi tiết",
     "edit": "Sửa",
+    "fold": "Gộp các kết nối của nó",
     "help": "Kéo từ chấm trên một nút tới đối tượng nó cần truy cập. Bấm một đối tượng để xem nó được truy cập thế nào.",
     "label": "Sơ đồ mạng: mỗi đối tượng được truy cập từ máy chủ này thế nào",
     "loop": "Làm vậy sẽ tạo vòng lặp.",
@@ -95,6 +99,7 @@
     "saved": "Đã lưu.",
     "test": "Thử",
     "tested": "Thử thành công: {{name}}",
+    "unfold": "Hiện các kết nối của nó",
     "unreached": "Chưa nối",
     "waiting": "Đang chờ",
     "waitingLine": "Không thể thử hay kết nối thứ gì sau {{name}} cho đến khi có người đọc lệnh này."

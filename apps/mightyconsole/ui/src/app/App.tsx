@@ -1984,6 +1984,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         importRefusal={importRefusal}
         client={client}
         profiles={profiles}
+        tools={tools}
+        onAddProfile={(tool, owner) => dispatch({ type: "dialog", dialog: { kind: "profile", tool, ...(owner ? { owner } : {}) } })}
         onOpenProfile={(id, tool) => dispatch({ type: "dialog", dialog: { kind: "profile", tool, editId: id } })}
         onProfilesChanged={() => void reloadProfiles()}
         onLanguageNotSaved={() => toast.add({ title: i18n.t(($) => $.language.notSaved, { ns: "settings" }), description: i18n.t(($) => $.language.notSavedDescription, { ns: "settings" }), type: "warning" })}

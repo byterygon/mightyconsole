@@ -2,7 +2,7 @@
 // steps of a draft over them.
 import { useMemo } from "react";
 import { useProxies } from "@/profiles/routes";
-import { useSshHosts } from "@/profiles/ssh-hosts";
+import { addressOf, useSshHosts } from "@/profiles/ssh-hosts";
 import { type LineDraft, type Tree, type TreeNode, parentKey, pathOf, treeOf, unconfirmed } from "@/profiles/tree";
 import { ownerKey } from "../workspaces/owners";
 import { useAccess } from "../access-ui";
@@ -15,8 +15,8 @@ export function useHopTree(): Tree {
   return useMemo(
     () =>
       treeOf([
-        ...hosts.map((h): TreeNode => ({ thing: { kind: "sshHost", id: h.id }, name: h.name, owner: ownerKey(h.owner), line: h.line })),
-        ...proxies.map((p): TreeNode => ({ thing: { kind: "proxy", id: p.id }, name: p.name, owner: ownerKey(p.owner), line: p.line, detail: p.fields.kind === "socks5" ? "SOCKS5" : "HTTP CONNECT" })),
+        ...hosts.map((h): TreeNode => ({ thing: { kind: "sshHost", id: h.id }, name: h.name, owner: ownerKey(h.owner), line: h.line, address: addressOf(h.fields) })),
+        ...proxies.map((p): TreeNode => ({ thing: { kind: "proxy", id: p.id }, name: p.name, owner: ownerKey(p.owner), line: p.line, detail: p.fields.kind === "socks5" ? "SOCKS5" : "HTTP CONNECT", address: `${p.fields.host}:${p.fields.port}` })),
       ]),
     [hosts, proxies],
   );

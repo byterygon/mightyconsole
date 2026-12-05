@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { LineView, Parent, Thing } from "@/gen/api";
+import type { LineView, Parent, SshHostView, Thing } from "@/gen/api";
+import type { ProfileRecord } from "@/profiles/record";
+import { exportFile, parentsFirst } from "@/profiles/transfer";
 import { belowOf, changesWay, draftOfLine, lineInput, lineRefusal, parentChoices, pathOf, treeOf, waitingAt, withFrom } from "@/profiles/tree";
 
 const line = (from: Parent | null, extra: Partial<LineView> = {}): LineView => ({ from, method: from?.kind === "sshHost" ? "sshChannel" : "tcp", args: [], env: [], needsConfirmation: false, etag: "1", ...extra });
@@ -51,5 +53,17 @@ describe("the connection tree", () => {
     expect(changesWay(stored, moved)).toBe(true);
     expect(lineInput(moved)).toEqual({ from: { kind: "proxy", id: "p" }, method: "connect", program: null, args: null, env: null, cwd: null, command: null });
     expect(changesWay(undefined, draftOfLine(undefined))).toBe(false);
+  });
+});
+
+describe("export and import", () => {
+  it("a file carries each connection's whole chain, parents first, never a secret variable", () => {
+    const view = (id: string, from: Parent, over: Partial<LineView> = {}) => ({ id, name: id, fields: { host: id, username: "u" }, line: line(from, over) }) as unknown as SshHostView;
+    const secret = { name: "TOKEN", secret: true, set: true };
+    const record = { id: "n", tool: "temporal", name: "n", fields: {}, secrets: {}, extras: {}, line: line(via("c")) } as unknown as ProfileRecord;
+    const file = exportFile([record], { includeSecrets: false, app: "x", hosts: [view("c", via("b"), { method: "sshCommand", command: "x" }), view("b", server, { method: "command", program: "p", env: [secret] }), view("unused", server)] });
+    expect(file.sshHosts?.map((h) => h.id).sort()).toEqual(["b", "c"]);
+    expect(JSON.stringify(file.sshHosts)).not.toContain("TOKEN");
+    expect(parentsFirst({ hosts: file.sshHosts!, proxies: [] }).map((x) => x.item.id)).toEqual(["b", "c"]);
   });
 });

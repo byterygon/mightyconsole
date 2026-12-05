@@ -46,6 +46,9 @@ export interface SettingsDialogProps {
   client?: MightyClient;
   /** The profiles, for the network map's targets and the routes they name. */
   profiles?: readonly ProfileRecord[];
+  tools?: readonly import("@/tools/types").ToolModule[];
+  /** Opens Add connection from the map. */
+  onAddProfile?: (tool: string, owner?: string) => void;
   /** Reads the profiles again after the map changed one. */
   onProfilesChanged?: () => void;
   /** Opens a profile that uses an SSH host. */
@@ -125,7 +128,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [confirm, setConfirm] = useState("");
   const [forgetting, setForgetting] = useState(false);
   const [tab, setTab] = useState("appearance");
-  // A link on the network map with changes not saved: closing or another section asks first (TSK-165).
+  // A Reached from on the network map with changes not saved: closing or another section asks first (TSK-165).
   const [mapUnsaved, setMapUnsaved] = useState(false);
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const leave = (go: () => void) => (mapUnsaved ? setLeaving(() => go) : go());
@@ -215,7 +218,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             {props.client ? (
               <TabsContent value="networkMap" className="flex min-w-0 flex-col gap-stack-sm">
                 <ErrorBoundary what="The network map">
-                  <NetworkSection client={props.client} profiles={props.profiles ?? []} onUnsavedChange={setMapUnsaved} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} {...(props.onProfilesChanged ? { onProfilesChanged: props.onProfilesChanged } : {})} />
+                  <NetworkSection client={props.client} {...(props.tools ? { tools: props.tools } : {})} {...(props.onAddProfile ? { onAddProfile: props.onAddProfile } : {})} profiles={props.profiles ?? []} onUnsavedChange={setMapUnsaved} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} {...(props.onProfilesChanged ? { onProfilesChanged: props.onProfilesChanged } : {})} />
                 </ErrorBoundary>
               </TabsContent>
             ) : null}
@@ -255,7 +258,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       </DialogContent>
       <DiscardChangesDialog
         open={leaving !== null}
-        description="A link on the network map has changes that are not saved. Leaving drops them."
+        description="A Reached from on the network map has changes that are not saved. Leaving drops them."
         onKeep={() => setLeaving(null)}
         onDiscard={() => {
           const go = leaving;

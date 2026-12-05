@@ -61,6 +61,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        <FieldDescription>Over SSH is a socket reached from an SSH host.</FieldDescription>
       </Field>
       {transport === "socket" ? <SocketFields {...props} /> : <TcpFields {...props} />}
     </>

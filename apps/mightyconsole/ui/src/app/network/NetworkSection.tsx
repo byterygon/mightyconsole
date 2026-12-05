@@ -7,19 +7,21 @@ import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Select, SelectItem } from "@/components/ui/select";
 import type { ImpactOutput, ProxyKind, Thing } from "@/gen/api";
-import { Add, Delete, Edit, Play } from "@/lib/icons";
+import { Add, ChevronDown, Delete, Edit, Play } from "@/lib/icons";
 import { Icon } from "@/components/ui/icon";
 import type { ProfileRecord } from "@/profiles/record";
 import { deleteProxy, proxyDraftOf, reloadRoutes, saveProxy, useProxies } from "@/profiles/routes";
 import { testProfile } from "@/profiles/server";
 import { addressOf, deleteHost, draftOf, reloadSshHosts, saveHost, testHost, useSshHosts } from "@/profiles/ssh-hosts";
 import { type Kind, type LineDraft, SERVER_KEY, type Tree, type TreeNode, belowOf, changesWay, draftOfLine, lineInput, lineRefusal, parentKey, pathOf, takesPath, thingKey, treeOf, unconfirmed, withFrom } from "@/profiles/tree";
-import type { DescribedError } from "@/tools/types";
+import { toolById, toolIcon } from "@/tools/registry";
+import type { DescribedError, ToolModule } from "@/tools/types";
 import type { MightyClient } from "../client";
 import { describeError } from "../messages";
 import { HostEditor } from "../ssh-hosts/HostEditor";
@@ -36,6 +38,7 @@ import { TreeMap } from "./TreeMap";
 import { draftSteps, storedSteps, useHopTree, useHostAccess } from "./useHopTree";
 
 const ALL = "all";
+const NO_TOOLS: readonly ToolModule[] = [];
 
 export interface NetworkSectionProps {
   client: MightyClient;
@@ -44,6 +47,10 @@ export interface NetworkSectionProps {
   /** Reads the profiles again after one's line changed. */
   onProfilesChanged?: () => void;
   onUnsavedChange?: (unsaved: boolean) => void;
+  /** The tools, for each connection's mark and address. */
+  tools?: readonly ToolModule[];
+  /** Opens Add connection for a tool. */
+  onAddProfile?: (tool: string, owner?: string) => void;
 }
 
 /** A change of one thing's line that is about to be saved. */
@@ -52,7 +59,7 @@ interface Change {
   line: LineDraft;
 }
 
-export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChanged, onUnsavedChange }: NetworkSectionProps) {
+export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChanged, onUnsavedChange, tools = NO_TOOLS, onAddProfile }: NetworkSectionProps) {
   const { t } = useTranslation("network");
   const { me } = useAccess();
   const names = workspaceNames(me);
@@ -64,9 +71,21 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
     () =>
       treeOf([
         ...hops.values(),
-        ...profiles.filter((p) => p.etag !== undefined).map((p): TreeNode => ({ thing: { kind: "connection", id: p.id }, name: p.name, owner: ownerKey(p.owner), line: p.line, detail: p.tool })),
+        ...profiles
+          .filter((p) => p.etag !== undefined)
+          .map((p): TreeNode => ({ thing: { kind: "connection", id: p.id }, name: p.name, owner: ownerKey(p.owner), line: p.line, address: toolById(tools, p.tool)?.targetOf?.(p) ?? p.tool })),
       ]),
-    [hops, profiles],
+    [hops, profiles, tools],
+  );
+  const marks = useMemo(
+    () =>
+      Object.fromEntries(
+        profiles.flatMap((p) => {
+          const tool = toolById(tools, p.tool);
+          return tool ? [[`connection/${p.id}`, toolIcon(tool)] as const] : [];
+        }),
+      ),
+    [profiles, tools],
   );
   const owners = [...new Set([...all.values()].map((n) => n.owner))].sort();
   const [owner, setOwner] = useState(ALL);
@@ -74,7 +93,14 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
 
   const [local, setLocal] = useState<MapLocal>(loadLocal);
   useEffect(() => saveLocal(local), [local]);
-  const positions = useMemo(() => layout(tree, local.positions), [tree, local.positions]);
+  // Hosts and proxies whose connections are folded into one chip.
+  const [folded, setFolded] = useState<readonly string[]>([]);
+  const shown = useMemo(
+    () => treeOf([...tree.values()].filter((n) => !(n.thing.kind === "connection" && n.line?.from && folded.includes(parentKey(n.line.from))))),
+    [tree, folded],
+  );
+  const positions = useMemo(() => layout(shown, local.positions), [shown, local.positions]);
+  const connectionsOf = (key: string) => [...tree.values()].filter((n) => n.thing.kind === "connection" && n.line?.from && parentKey(n.line.from) === key).length;
 
   const [selected, setSelected] = useState<string | null>(null);
   const node = selected ? tree.get(selected) : undefined;
@@ -213,7 +239,7 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
       </Button>
       <h3 className="text-subtitle-2">{node.name}</h3>
       <p className="text-caption-1 text-fg-muted">
-        {addressOfThing(selected) || node.detail} · {ownerLabel(node.owner as Parameters<typeof ownerLabel>[0], names)}
+        {node.address} · {ownerLabel(node.owner as Parameters<typeof ownerLabel>[0], names)}
       </p>
       <ReachedFrom tree={all} owner={node.owner} selfKey={selected} name={node.name} kind={kindOf(selected)} draft={draft} stored={node.line?.env} hostAccess={hostAccess} onChange={setEdit} />
       {waiting ? (
@@ -228,6 +254,11 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
         </Alert>
       ) : node.line?.confirmed ? (
         <p className="text-caption-1 text-fg-muted">{t(($) => $.confirm.by, { who: node.line.confirmed.by, when: node.line.confirmed.at.slice(0, 10) })}</p>
+      ) : null}
+      {connectionsOf(selected) > 0 ? (
+        <Button size="small" appearance="subtle" className="self-start" onClick={() => setFolded((f) => (f.includes(selected) ? f.filter((k) => k !== selected) : [...f, selected]))}>
+          {folded.includes(selected) ? t(($) => $.map.unfold) : t(($) => $.map.fold)}
+        </Button>
       ) : null}
       {below(selected).length > 0 ? <p className="text-caption-1">{t(($) => $.map.below, { names: below(selected).join(", ") })}</p> : null}
       <div className="flex flex-wrap gap-inline-sm">
@@ -293,7 +324,7 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
   const editedProxy = editing ? proxyOf(editing) : undefined;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-sm">
+    <div data-testid="network-map" className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-sm">
       {copies.length > 0 && !local.noticed ? (
         <Alert intent="info">
           <AlertTitle>{t(($) => $.notice.title)}</AlertTitle>
@@ -323,13 +354,34 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
         <Button size="small" appearance="secondary" onClick={() => setAdding("socks5")}>
           <Icon icon={Add} /> {t(($) => $.map.addSocksProxy)}
         </Button>
+        {folded
+          .filter((key) => connectionsOf(key) > 0)
+          .map((key) => (
+            <Button key={key} size="small" appearance="subtle" onClick={() => setFolded((f) => f.filter((k) => k !== key))}>
+              {t(($) => $.map.chip, { name: all.get(key)?.name ?? t(($) => $.from.server), count: connectionsOf(key) })}
+            </Button>
+          ))}
+        {onAddProfile && tools.length > 0 ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button size="small" appearance="secondary" />}>
+              <Icon icon={Add} /> {t(($) => $.map.addConnection)} <Icon icon={ChevronDown} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent aria-label={t(($) => $.map.addConnection)}>
+              {tools.map((tool) => (
+                <DropdownMenuItem key={tool.id} onClick={() => onAddProfile(tool.id, owner === ALL ? undefined : owner)}>
+                  <Icon icon={toolIcon(tool)} /> {tool.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
         <span role="status" className="ms-auto text-caption-1 text-fg-muted">
           {message || t(($) => $.map.help)}
         </span>
       </div>
       {error ? <ErrorState error={error} /> : null}
       <div className="flex min-h-0 flex-1 gap-inline-md">
-        <TreeMap tree={tree} positions={positions} selected={selected} onSelect={select} onMove={(key, to) => setLocal((l) => ({ ...l, positions: { ...l.positions, [key]: to } }))} onLink={link} />
+        <TreeMap marks={marks} tree={shown} positions={positions} selected={selected} onSelect={select} onMove={(key, to) => setLocal((l) => ({ ...l, positions: { ...l.positions, [key]: to } }))} onLink={link} />
         <aside aria-label={t(($) => $.map.details)} className="flex w-panel-sm shrink-0 flex-col gap-stack-sm overflow-y-auto">
           {panel}
         </aside>

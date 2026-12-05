@@ -98,6 +98,7 @@ export function ReachedFrom({ tree, owner, selfKey, name, kind, draft, stored, h
         <HintLabel hint={t(($) => $.from.hint)}>{t(($) => $.from.label)}</HintLabel>
         <Select
           aria-label={t(($) => $.from.label)}
+          items={[{ value: "server", label: t(($) => $.from.server) }, ...choices.map((c) => ({ value: thingKey(c.node.thing), label: c.node.name }))]}
           value={from ? parentKey(from) : null}
           placeholder={t(($) => $.from.choose)}
           disabled={disabled}

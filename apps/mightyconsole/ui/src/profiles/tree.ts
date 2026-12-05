@@ -16,6 +16,8 @@ export interface TreeNode {
   name: string;
   /** What a picker says of it instead of where it is reached from (a proxy's kind). */
   detail?: string | undefined;
+  /** Where it is, as the map says it under the name. */
+  address?: string | undefined;
   /** Whose it is (`personal`, `shared`, `workspace:<id>`): a line never joins two owners. */
   owner: string;
   /** Its Reached from; none: the server did not send one (metadata access, or not migrated). */

@@ -5,7 +5,8 @@ import { SERVER_KEY, type Tree, parentKey, pathOf, thingKey } from "@/profiles/t
 
 export const NODE_W = 176;
 export const NODE_H = 48;
-const COLUMN = 247;
+// Room between columns for the longest method label.
+const COLUMN = 288;
 const ROW = 70;
 
 export interface Point {

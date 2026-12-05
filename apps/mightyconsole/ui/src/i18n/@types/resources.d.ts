@@ -1895,6 +1895,7 @@ export default interface Resources {
       "title": "Change how {{name}} is reached?"
     },
     "map": {
+      "addConnection": "Connection",
       "addHost": "SSH host",
       "addHttpProxy": "HTTP proxy",
       "addSocksProxy": "SOCKS5 proxy",
@@ -1902,10 +1903,12 @@ export default interface Resources {
       "back": "SSH hosts and proxies",
       "below": "Below it: {{names}}",
       "belowCount": "{{count}} below" | "{{count}} below",
+      "chip": "{{name}} · {{count}} connection" | "{{name}} · {{count}} connections",
       "connections": "Connections have Reached from in their own forms too; dragging a line to one here edits the same thing.",
       "delete": "Delete",
       "details": "Details",
       "edit": "Edit",
+      "fold": "Fold its connections",
       "help": "Drag from the dot on a node to the thing it should reach. Click a thing to see how it is reached.",
       "label": "Network map: how each thing is reached from this server",
       "loop": "That would make a loop.",
@@ -1917,6 +1920,7 @@ export default interface Resources {
       "saved": "Saved.",
       "test": "Test",
       "tested": "Test passed: {{name}}",
+      "unfold": "Show its connections",
       "unreached": "Nothing",
       "waiting": "Waiting",
       "waitingLine": "Nothing behind {{name}} can be tested or connected until someone reads this command."

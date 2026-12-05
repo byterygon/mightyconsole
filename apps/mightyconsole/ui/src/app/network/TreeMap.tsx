@@ -5,6 +5,7 @@ import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react"
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Icon } from "@/components/ui/icon";
+import type { IconDefinition } from "@/lib/icons";
 import { focusRing } from "@/lib/control";
 import { cn } from "@/lib/cn";
 import { Globe, Server, WindowConsole } from "@/lib/icons";
@@ -20,11 +21,13 @@ export interface TreeMapProps {
   onMove: (key: string, to: Point) => void;
   /** A line dragged from `from` (a key, or this server) onto `to`. */
   onLink: (from: string, to: string) => void;
+  /** The tool mark of each connection, by key. */
+  marks?: Readonly<Record<string, IconDefinition>> | undefined;
 }
 
 type Drag = { kind: "node"; key: string; dx: number; dy: number; moved: boolean } | { kind: "line"; from: string; x: number; y: number };
 
-export function TreeMap({ tree, positions, selected, onSelect, onMove, onLink }: TreeMapProps) {
+export function TreeMap({ tree, positions, selected, onSelect, onMove, onLink, marks = {} }: TreeMapProps) {
   const { t } = useTranslation("network");
   const box = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -101,7 +104,7 @@ export function TreeMap({ tree, positions, selected, onSelect, onMove, onLink }:
           const name = node ? node.name : t(($) => $.from.server);
           const waiting = node ? waitingAt(tree, key) : undefined;
           const unreached = node !== undefined && pathOf(tree, key).status === "unreached";
-          const icon = !node ? Server : node.thing.kind === "proxy" ? Globe : WindowConsole;
+          const icon = !node ? Server : node.thing.kind === "proxy" ? Globe : (marks[key] ?? WindowConsole);
           const parent = !node || node.thing.kind !== "connection";
           return (
             <div key={key} className="absolute" style={{ left: pos(key).x, top: pos(key).y, width: NODE_W, height: NODE_H }}>
@@ -115,7 +118,7 @@ export function TreeMap({ tree, positions, selected, onSelect, onMove, onLink }:
                 <Icon icon={icon} />
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-body-1-strong">{name}</span>
-                  {node?.detail ? <span className="truncate text-caption-2 text-fg-muted">{node.detail}</span> : null}
+                  {node?.address ? <span className="truncate text-caption-2 text-fg-muted">{node.address}</span> : null}
                 </span>
                 {unreached ? (
                   <Badge variant="warning" className="ms-auto">
@@ -127,7 +130,7 @@ export function TreeMap({ tree, positions, selected, onSelect, onMove, onLink }:
                   </Badge>
                 ) : null}
               </button>
-              {parent ? <span data-handle={key} aria-hidden="true" className="absolute -end-1 top-1/2 size-3 -translate-y-1/2 cursor-crosshair rounded-full border border-accent bg-layer" /> : null}
+              {parent ? <span data-handle={key} aria-hidden="true" className="absolute -end-inline-xs top-1/2 size-icon-xs -translate-y-1/2 cursor-crosshair rounded-full border border-accent bg-layer" /> : null}
             </div>
           );
         })}
