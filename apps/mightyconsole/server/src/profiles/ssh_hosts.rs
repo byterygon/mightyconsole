@@ -558,6 +558,7 @@ impl ProfileService {
         fields: Option<&Value>,
         secrets: BTreeMap<String, String>,
         line: Option<&LineSpec>,
+        impact_seen: Option<u32>,
         now_ms: u64,
     ) -> Result<(StoredProfile, Vec<String>), ProfileError> {
         let (current, access) = self.get_host(p, id)?;
@@ -578,10 +579,15 @@ impl ProfileService {
             .into_iter()
             .filter(|f| !secrets.iter().any(|(set, _)| set == f))
             .collect();
+        let thing = Thing::SshHost { id: id.to_owned() };
         let planned = match line {
-            Some(spec) => Some(self.plan_line(p, &Thing::SshHost { id: id.to_owned() }, spec)?),
+            Some(spec) => Some(self.plan_line(p, &thing, spec)?),
             None => None,
         };
+        let moved = text(&current.fields["host"]).to_lowercase()
+            != text(&next.fields["host"]).to_lowercase()
+            || current.fields["port"] != next.fields["port"];
+        let check_impact = self.changes_the_way(&thing, planned.as_ref(), moved)?;
         next.updated_at = now_text(now_ms);
         next.updated_by = p.id.clone();
         let mut removed = Vec::new();
@@ -592,6 +598,10 @@ impl ProfileService {
             .put_ssh_host(next, Some(etag), |write, stored| {
                 if let Some(planned) = planned {
                     self.write_line_in(write, &p.id, &line_owner, planned, &mut refused, now_ms)?;
+                }
+                // After the line's own checks, so a loop or a wrong owner is the error shown.
+                if check_impact {
+                    self.check_impact_in(write, &thing, impact_seen, &mut refused)?;
                 }
                 removed = self.write_secrets(
                     write,

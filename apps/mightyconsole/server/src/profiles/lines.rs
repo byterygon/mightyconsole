@@ -126,6 +126,35 @@ pub struct LineConfirmInput {
     pub etag: String,
 }
 
+/// `lines.impact`: the thing whose line or address a save is about to change.
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImpactInput {
+    pub thing: Thing,
+}
+
+/// One thing below another, as the caller sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImpactItem {
+    pub thing: Thing,
+    pub name: String,
+    /// `sshHost`, `proxy`, or the connection's tool.
+    pub tool: String,
+}
+
+/// What a change of a thing's line or address reaches (DOC-29's impact check).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImpactOutput {
+    /// Everything below it that the caller sees.
+    pub affected: Vec<ImpactItem>,
+    /// How many more are below it that the caller does not see.
+    pub hidden: u32,
+    /// All of them: what the save names as `impactSeen`.
+    pub total: u32,
+}
+
 /// The procedures of lines themselves (a line is saved with its thing).
 pub struct LinesApi(pub Option<std::sync::Arc<ProfileService>>);
 
@@ -134,6 +163,15 @@ impl LinesApi {
     /// Confirms the command of a thing's Reached from (a local command or an SSH command), as the
     /// form showed it: until then nothing below it is tested or connected. A local command needs
     /// `profiles.hostAccess`.
+    /// What a change of the thing's line or address reaches: the things below it the caller sees
+    /// and a count of the others. A save that changes either names `total` as `impactSeen`.
+    #[rpc::query(perm = "profiles.personal", risk = Risk::Read)]
+    async fn impact(&self, ctx: Ctx, input: ImpactInput) -> ToolResult<ImpactOutput> {
+        let s = super::routes_api::service(&self.0)?;
+        let p = ctx.principal().clone();
+        Ok(super::routes_api::blocking(move || s.impact(&p, &input.thing)).await?)
+    }
+
     #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write)]
     async fn confirm(&self, ctx: Ctx, input: LineConfirmInput) -> ToolResult<Empty> {
         let s = super::routes_api::service(&self.0)?;
@@ -468,6 +506,78 @@ impl ProfileService {
         // At the etag read: a change in between is refused, never confirmed unread.
         self.store.put_row(LINES, next, Some(etag), |_, _| Ok(()))?;
         self.thing_changed(thing, &row);
+        Ok(())
+    }
+
+    /// `lines.impact`: everything below a thing `p` sees, as `p` sees it.
+    pub fn impact(&self, p: &Principal, thing: &Thing) -> Result<ImpactOutput, ProfileError> {
+        self.thing_row(p, thing)?;
+        let tree = self.tree()?;
+        let below = tree.below(thing);
+        let mut affected = Vec::new();
+        for t in &below {
+            let Some(row) = tree.row(t) else { continue };
+            if self.thing_access(p, t, row, &tree) > Access::None {
+                affected.push(ImpactItem {
+                    thing: t.clone(),
+                    name: row.name.clone(),
+                    tool: row.tool.clone(),
+                });
+            }
+        }
+        affected.sort_by(|a, b| a.name.cmp(&b.name));
+        let total = u32::try_from(below.len()).unwrap_or(u32::MAX);
+        let shown = u32::try_from(affected.len()).unwrap_or(u32::MAX);
+        Ok(ImpactOutput {
+            affected,
+            hidden: total - shown,
+            total,
+        })
+    }
+
+    /// Whether a save of an SSH host or a proxy changes the way to what is below it: another
+    /// address, or a line that takes another way (a thing without one was reached Direct).
+    pub(crate) fn changes_the_way(
+        &self,
+        thing: &Thing,
+        planned: Option<&PlannedLine>,
+        address_changed: bool,
+    ) -> Result<bool, ProfileError> {
+        if address_changed {
+            return Ok(true);
+        }
+        let Some(planned) = planned else {
+            return Ok(false);
+        };
+        let stored = self.line_of(thing)?;
+        let legacy = LineFields::of_spec(thing, &LineSpec::direct())?.0;
+        Ok(own_line_changed(
+            stored.as_ref(),
+            Some(&legacy),
+            &planned.fields,
+        ))
+    }
+
+    /// The impact check (DOC-29), in the write: a change of the way to things below `thing` is
+    /// saved only when the person saw them all, `seen` being the `total` `lines.impact` answered.
+    /// A refusal is left in `refused`.
+    pub(crate) fn check_impact_in(
+        &self,
+        write: &redb::WriteTransaction,
+        thing: &Thing,
+        seen: Option<u32>,
+        refused: &mut Option<ProfileError>,
+    ) -> Result<(), WriteError> {
+        let tree = Tree::in_write(write)?;
+        let below = u32::try_from(tree.below(thing).len()).unwrap_or(u32::MAX);
+        if below > 0 && seen != Some(below) {
+            *refused = Some(ProfileError::Conflict(format!(
+                "{below} reached through {} would take another way: show what this changes \
+                 (lines.impact) and save again with impactSeen",
+                tree.name(thing)
+            )));
+            return Err(WriteError::Stale);
+        }
         Ok(())
     }
 

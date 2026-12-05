@@ -217,6 +217,11 @@ pub struct ProxyUpdateInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub line: Option<LineInput>,
+    /// The `total` of `lines.impact` the person saw: needed when the save changes the line or
+    /// the address of a thing with others below it (DOC-29's impact check).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub impact_seen: Option<u32>,
 }
 
 impl std::fmt::Debug for ProxyUpdateInput {
@@ -340,6 +345,7 @@ impl ProxiesApi {
                 input.fields,
                 input.password,
                 input.line.as_ref().map(LineInput::spec).as_ref(),
+                input.impact_seen,
                 now(),
             )?;
             Ok(ProxyUpdateOutput {

@@ -802,6 +802,13 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             defaults,
         ),
+        (
+            "lines.impact",
+            Query,
+            "profiles.personal",
+            Risk::Read,
+            defaults,
+        ),
         // Links of the network map (DOC-23 (aa), TSK-145).
         (
             "links.confirm",

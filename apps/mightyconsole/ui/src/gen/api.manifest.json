@@ -5407,6 +5407,70 @@
       ],
       "type": "object"
     },
+    "ImpactInput": {
+      "additionalProperties": false,
+      "description": "`lines.impact`: the thing whose line or address a save is about to change.",
+      "properties": {
+        "thing": {
+          "$ref": "#/$defs/Thing"
+        }
+      },
+      "required": [
+        "thing"
+      ],
+      "type": "object"
+    },
+    "ImpactItem": {
+      "description": "One thing below another, as the caller sees it.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "thing": {
+          "$ref": "#/$defs/Thing"
+        },
+        "tool": {
+          "description": "`sshHost`, `proxy`, or the connection's tool.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "thing",
+        "name",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "ImpactOutput": {
+      "description": "What a change of a thing's line or address reaches (DOC-29's impact check).",
+      "properties": {
+        "affected": {
+          "description": "Everything below it that the caller sees.",
+          "items": {
+            "$ref": "#/$defs/ImpactItem"
+          },
+          "type": "array"
+        },
+        "hidden": {
+          "description": "How many more are below it that the caller does not see.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "description": "All of them: what the save names as `impactSeen`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "affected",
+        "hidden",
+        "total"
+      ],
+      "type": "object"
+    },
     "ImportRecord": {
       "additionalProperties": false,
       "description": "A browser record to import (DOC-21 §4.2, migrated to its tool's newest version).",
@@ -12119,6 +12183,16 @@
         "id": {
           "type": "string"
         },
+        "impactSeen": {
+          "default": null,
+          "description": "The `total` of `lines.impact` the person saw: needed when the save changes the line or\nthe address of a thing with others below it (DOC-29's impact check).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "line": {
           "anyOf": [
             {
@@ -15773,6 +15847,16 @@
         },
         "id": {
           "type": "string"
+        },
+        "impactSeen": {
+          "default": null,
+          "description": "The `total` of `lines.impact` the person saw: needed when the save changes the line or\nthe address of a thing with others below it (DOC-29's impact check).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "line": {
           "anyOf": [
@@ -21480,6 +21564,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ImpactInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "lines.impact",
+      "output": {
+        "$ref": "#/$defs/ImpactOutput"
+      },
+      "perm": "profiles.personal",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/IdInput"
       },
       "kind": "mutation",
@@ -24879,5 +24984,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:a31378800ba7eb9224ecaa0d580b39e367e9d70cc07337bc2811c4fc20dba1d5"
+  "schema_hash": "sha256:0cf4dcc9880cda1794bf6a7ad87a4004931b21141a1a26e52b78a991f5483196"
 }
