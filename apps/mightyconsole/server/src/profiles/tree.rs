@@ -620,12 +620,16 @@ impl Tree {
     }
 
     /// The lines of a path that become net-route hops: all but a TCP line, and, for a Docker
-    /// connection over SSH, all but its own line (the tool logs into that host itself).
+    /// connection over SSH or a Docker socket on an SSH host, all but its own line (the tool logs
+    /// into that host itself; the connect hands it that host's login, never the local socket).
     fn hop_lines<'a>(&self, thing: &Thing, path: &'a [LineFields]) -> Vec<&'a LineFields> {
+        let own = path.last();
         let docker_ssh = matches!(thing, Thing::Connection { id } if self
             .profiles
             .get(id)
-            .is_some_and(|p| p.tool == "docker" && super::docker::is_ssh(&p.fields)));
+            .is_some_and(|p| p.tool == "docker" && (super::docker::is_ssh(&p.fields)
+                || own.is_some_and(|l| super::docker::socket_on_host(
+                    &p.fields, l.from.as_ref(), l.method).is_some()))));
         let end = if docker_ssh {
             path.len().saturating_sub(1)
         } else {
@@ -1099,6 +1103,54 @@ mod tests {
         tree.lines.insert(sh("c"), line_row(&c));
         let resolved = tree.resolve(&d, &no_secrets).unwrap().unwrap();
         assert!(matches!(resolved.plan, RoutePlan::System));
+    }
+
+    #[test]
+    fn a_docker_socket_on_an_ssh_host_takes_the_host_s_path_as_docker_over_ssh_did() {
+        let mut tree = example();
+        let mut c = tree.line(&sh("c")).unwrap();
+        c.confirmed = Some(LinkConfirmation {
+            by: "u1".into(),
+            at: "t".into(),
+        });
+        tree.lines.insert(sh("c"), line_row(&c));
+        let socket = json!({ "transport": "socket", "socketPath": "/var/run/docker.sock" });
+        tree.profiles
+            .insert("S".into(), row("S", "docker", &me(), socket.clone()));
+        let s = Thing::Connection { id: "S".into() };
+        tree.lines.insert(
+            s.clone(),
+            line_row(&line(s.clone(), from_sh("c"), LineMethod::SshChannel)),
+        );
+        let resolved = tree.resolve(&s, &no_secrets).unwrap().unwrap();
+        assert_eq!(resolved.name, "b");
+        match resolved.plan {
+            RoutePlan::Hops { route, .. } => {
+                let kinds: Vec<&str> = route.hops.iter().map(Hop::kind).collect();
+                assert_eq!(kinds, vec!["sshCommand"]);
+            }
+            RoutePlan::System => panic!("not the system proxy"),
+        }
+        // On a host reached Direct the path is Direct: the connect logs into that host (its
+        // record becomes the SSH shape), never the local socket.
+        tree.lines.insert(
+            s.clone(),
+            line_row(&line(s.clone(), from_sh("b"), LineMethod::SshChannel)),
+        );
+        assert!(tree.resolve(&s, &no_secrets).unwrap().is_none());
+        let from = Parent::SshHost { id: "b".into() };
+        assert_eq!(
+            super::super::docker::socket_on_host(&socket, Some(&from), LineMethod::SshChannel),
+            Some("b")
+        );
+        let login = super::super::docker::as_ssh_login(&socket, "b");
+        assert_eq!(login["transport"], "ssh");
+        assert_eq!(login["sshHostId"], "b");
+        // A local socket keeps its own line: it is not anyone's login.
+        assert_eq!(
+            super::super::docker::socket_on_host(&socket, Some(&Parent::Server), LineMethod::Tcp),
+            None
+        );
     }
 
     #[test]

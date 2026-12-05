@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 use super::routes::Resolution;
 use super::spec::{self, ToolSpec};
 use super::table::StoredProfile;
-use super::tree::Thing;
+use super::tree::{LineMethod, Parent, Thing};
 use super::{ProfileError, ProfileService, check_record, check_secrets, target_of};
 use crate::core::stored::{Resolved, StoredProfiles, TestDraft};
 use crate::core::{ToolError, ToolErrorKind};
@@ -464,6 +464,17 @@ fn tool_error(tool: &str, e: ProfileError) -> ToolError {
     }
 }
 
+/// The record a tool connects with along the line it keeps (`from`, `method`): a Docker socket on
+/// an SSH host as today's SSH shape naming that host (its login, its path; DOC-29 "Docker"),
+/// anything else as it is. Switched together with [`super::tree::Tree`]'s hops, so a socket on a
+/// host is never opened on this machine.
+fn login_fields(tool: &str, fields: &Value, from: Option<&Parent>, method: LineMethod) -> Value {
+    match super::docker::socket_on_host(fields, from, method) {
+        Some(host) if tool == "docker" => super::docker::as_ssh_login(fields, host),
+        _ => fields.clone(),
+    }
+}
+
 /// A Docker profile over SSH names its SSH host (DOC-23 §6.4); the other transports name none.
 fn needs_host(
     tool: &str,
@@ -514,14 +525,20 @@ impl ProfileService {
             ));
         }
         let secrets = self.open_secrets(id)?;
-        // A Docker profile connects with its SSH host's login (DOC-23 §6.4), checked again
-        // here in case the profile changed owner since it was saved.
-        let host = self.check_link(&profile.owner, &profile.fields, None)?;
-        needs_host(tool, &profile.fields, host.as_ref())?;
+        // A Docker profile connects with its SSH host's login (DOC-23 §6.4), or the login of the
+        // SSH host its socket is on (DOC-29), checked again here in case the profile changed
+        // owner since it was saved.
+        let line = self.line_of(&Thing::Connection { id: id.to_owned() })?;
+        let login = match &line {
+            Some(l) => login_fields(tool, &profile.fields, l.from.as_ref(), l.method),
+            None => profile.fields.clone(),
+        };
+        let host = self.check_link(&profile.owner, &login, None)?;
+        needs_host(tool, &login, host.as_ref())?;
         // Its Reached from (DOC-29) when it has one, else its route, checked again too: a deleted
         // one is "Route missing", a thing reached from nothing is refused, never Direct.
         let route = self.resolve_path(&profile)?;
-        let (fields, secrets) = self.with_host(host, &profile.fields, secrets)?;
+        let (fields, secrets) = self.with_host(host, &login, secrets)?;
         let view = View {
             id: Some(&profile.id),
             name: &profile.name,
@@ -556,7 +573,18 @@ impl ProfileService {
         let line = draft.line.clone();
         let extras = draft.extras.unwrap_or_else(|| json!({}));
         check_record(spec, &draft.fields, &extras)?;
-        self.may_use_host(p, spec, &draft.fields)?;
+        // The way the draft goes: its own Reached from, else the stored one.
+        let stored_way = match based_on {
+            Some(b) if line.is_none() => self.line_of(&Thing::Connection { id: b.to_owned() })?,
+            _ => None,
+        };
+        let (way_from, way_method) = match (&line, &stored_way) {
+            (Some(input), _) => (input.from.clone(), input.method),
+            (None, Some(l)) => (l.from.clone(), l.method),
+            (None, None) => (None, LineMethod::Tcp),
+        };
+        self.may_use_host_by(p, spec, &draft.fields, way_from.as_ref(), way_method)?;
+        let login = login_fields(tool, &draft.fields, way_from.as_ref(), way_method);
         let mut secrets: BTreeMap<String, Secret> =
             check_secrets(spec, draft.secrets)?.into_iter().collect();
         let mut target = crate::authz::targets::browser(tool);
@@ -596,7 +624,7 @@ impl ProfileService {
                     "you may not change how this profile is reached".into(),
                 ));
             }
-            host = Some(self.check_link(&stored.owner, &draft.fields, None)?);
+            host = Some(self.check_link(&stored.owner, &login, None)?);
             route_owner = Some(stored.owner.clone());
             if access.may_edit() {
                 let unbound = spec.secrets_to_unbind(&stored.fields, &draft.fields);
@@ -607,9 +635,9 @@ impl ProfileService {
         }
         let host = match host {
             Some(host) => host,
-            None => self.check_draft_link(p, &draft.fields)?,
+            None => self.check_draft_link(p, &login)?,
         };
-        needs_host(tool, &draft.fields, host.as_ref())?;
+        needs_host(tool, &login, host.as_ref())?;
         let route_owner = match route_owner {
             Some(owner) => owner,
             None => self.draft_route_owner(p, &draft.fields),
@@ -671,7 +699,7 @@ impl ProfileService {
                 }
             }
         }
-        let (fields, secrets) = self.with_host(host, &draft.fields, secrets)?;
+        let (fields, secrets) = self.with_host(host, &login, secrets)?;
         let name = draft.name.unwrap_or_default();
         let name = if name.trim().is_empty() {
             "draft"

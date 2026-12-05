@@ -2,7 +2,8 @@
 //! `routes-internal` (reached only through a route) over TCP through squid, over TCP with TLS
 //! through Dante, and over SSH through a jump host; Temporal and LangGraph through squid; and
 //! `routes.test` through two jump hosts; the connection tree (DOC-29, TSK-211): the SSH host Test
-//! of a jump host behind another, and Docker over SSH before and after the migration from routes. Needs `lab up routes docker temporal langgraph`; run with
+//! of a jump host behind another, Docker over SSH before and after the migration from routes, and
+//! a Docker unix socket on an SSH host behind a jump host (TSK-212). Needs `lab up routes docker temporal langgraph`; run with
 //! `cargo test -p mightyconsole-server --features lab-tests --test routes_lab`. The lab's files
 //! come from `lab/.generated` (or `MIGHTYCONSOLE_LAB_GENERATED`).
 #![cfg(feature = "lab-tests")]
@@ -440,10 +441,33 @@ async fn the_tree_tests_a_host_behind_another_and_docker_keeps_its_way_through_t
     tab.call(19, "profiles.get", json!({ "id": id })).await;
     let migrated = tab.result(19).await;
     assert!(migrated["fields"].get("routeId").is_none());
+    // A unix socket on the Docker host now (TSK-212): its sshHostId became the line's from.
+    assert_eq!(migrated["fields"]["transport"], "socket");
+    assert!(migrated["fields"].get("sshHostId").is_none());
     assert_eq!(migrated["line"]["from"]["id"], docker_host);
+    assert_eq!(migrated["line"]["method"], "sshChannel");
     tab.call(20, "docker.connect", json!({ "profileId": id }))
         .await;
     let after = tab.result(20).await;
     assert_eq!(after["host"]["transport"], "ssh");
     assert_eq!(after["host"]["route"], "jump1");
+
+    // A socket profile made with the tree: the same Engine, through the same whole path.
+    tab.call(
+        21,
+        "profiles.create",
+        json!({ "tool": "docker", "name": "socket on docker", "owner": { "kind": "personal" },
+                "fields": { "transport": "socket", "socketPath": "/var/run/docker.sock" },
+                "line": { "from": { "kind": "sshHost", "id": docker_host }, "method": "sshChannel" } }),
+    )
+    .await;
+    let made = tab.result(21).await["id"].clone();
+    tab.call(22, "docker.connect", json!({ "profileId": made }))
+        .await;
+    let out = tab.result(22).await;
+    assert_eq!(out["host"]["route"], "jump1");
+    let conn = out["connId"].as_str().unwrap().to_owned();
+    tab.call(23, "docker.host.info", json!({ "connId": conn }))
+        .await;
+    tab.result(23).await;
 }

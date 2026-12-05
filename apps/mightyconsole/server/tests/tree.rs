@@ -659,3 +659,130 @@ async fn a_change_of_the_way_to_things_below_needs_the_impact_check() {
     .await;
     a.result(8).await;
 }
+
+/// TSK-212 (DOC-29 "Docker"): a Docker unix socket reached from an SSH host is opened on that
+/// host, through the host's whole path, and needs no host access; never through a proxy or a
+/// command, and never this server's own socket.
+#[tokio::test]
+async fn a_docker_socket_on_an_ssh_host_goes_through_the_host_s_path() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let mut mia = member(&t, &mut a, 1, "human:oidc:mia").await;
+    let port = refusing_proxy(407).await;
+    let p = proxy(&mut mia, 2, "corp", port, direct()).await;
+    mia.call(
+        3,
+        "sshHosts.create",
+        json!({ "name": "c", "owner": { "kind": "personal" },
+                "fields": { "host": "docker.internal", "username": "ops", "auth": "agent" },
+                "line": from_proxy(&p) }),
+    )
+    .await;
+    let c = mia.result(3).await["id"].clone();
+    let socket = json!({ "transport": "socket", "socketPath": "/var/run/docker.sock" });
+
+    // Without profiles.hostAccess: the socket is c's, not this machine's.
+    mia.call(
+        4,
+        "profiles.create",
+        json!({ "tool": "docker", "name": "D", "owner": { "kind": "personal" },
+                "fields": socket, "line": from_host(&c) }),
+    )
+    .await;
+    let profile = mia.result(4).await;
+    let id = profile["id"].clone();
+    // c is behind the proxy: its 407 is the error, so the tool logged into c through c's path.
+    mia.call(5, "docker.connect", json!({ "profileId": id }))
+        .await;
+    let err = mia.error(5, Code::Unauthenticated).await;
+    assert_eq!(err.details.unwrap()["hop"]["index"], 0);
+    // The Test follows it too, the stored line and a draft one.
+    mia.call(
+        6,
+        "docker.test",
+        json!({ "draft": { "fields": socket, "secrets": {} }, "basedOn": id }),
+    )
+    .await;
+    mia.error(6, Code::Unauthenticated).await;
+    mia.call(
+        7,
+        "docker.test",
+        json!({ "draft": { "fields": socket, "secrets": {}, "line": from_host(&c) } }),
+    )
+    .await;
+    mia.error(7, Code::Unauthenticated).await;
+
+    // Taking it to this server makes it the server's own socket: host access, also in a Test.
+    mia.call(
+        8,
+        "profiles.update",
+        json!({ "id": id, "etag": profile["etag"], "line": direct() }),
+    )
+    .await;
+    mia.error(8, Code::PermissionDenied).await;
+    mia.call(
+        9,
+        "docker.test",
+        json!({ "draft": { "fields": socket, "secrets": {}, "line": direct() }, "basedOn": id }),
+    )
+    .await;
+    mia.error(9, Code::PermissionDenied).await;
+
+    // Never through a proxy or a command.
+    for (n, line, field) in [
+        (10, from_proxy(&p), "line.from"),
+        (
+            11,
+            json!({ "from": { "kind": "sshHost", "id": c }, "method": "sshCommand",
+                    "command": "nc -U /var/run/docker.sock" }),
+            "line.method",
+        ),
+    ] {
+        a.call(
+            n,
+            "profiles.create",
+            json!({ "tool": "docker", "name": format!("D{n}"), "owner": { "kind": "personal" },
+                    "fields": socket, "line": line }),
+        )
+        .await;
+        let err = a.error(n, Code::InvalidArgument).await;
+        assert_eq!(err.details.unwrap()["field"], field, "{}", err.message);
+    }
+
+    // An SSH host reached Direct: the tool speaks SSH to it, never opens the local socket. The
+    // listener keeps what the client sends first, then hangs up.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keep = seen.clone();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            let mut buf = [0u8; 256];
+            if let Ok(n) = client.read(&mut buf).await {
+                keep.lock().unwrap().extend_from_slice(&buf[..n]);
+            }
+        }
+    });
+    mia.call(
+        12,
+        "sshHosts.create",
+        json!({ "name": "near", "owner": { "kind": "personal" },
+                "fields": { "host": "127.0.0.1", "port": port, "username": "ops", "auth": "agent" },
+                "line": direct() }),
+    )
+    .await;
+    let near = mia.result(12).await["id"].clone();
+    mia.call(
+        13,
+        "profiles.create",
+        json!({ "tool": "docker", "name": "near", "owner": { "kind": "personal" },
+                "fields": socket, "line": from_host(&near) }),
+    )
+    .await;
+    let near_profile = mia.result(13).await["id"].clone();
+    mia.call(14, "docker.connect", json!({ "profileId": near_profile }))
+        .await;
+    mia.frame(14).await;
+    assert!(seen.lock().unwrap().starts_with(b"SSH-"));
+}

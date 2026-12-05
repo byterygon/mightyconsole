@@ -682,6 +682,24 @@ impl ProfileService {
         Ok(())
     }
 
+    /// [`Self::may_use_host`] by the record and the line it keeps or takes (`from`, `method`;
+    /// `None` without one): a Docker socket on an SSH host is that host's, not this machine's, and
+    /// needs no host access (DOC-29 "Docker"). A socket reached from this server, from nothing or
+    /// without a line is the server's own.
+    pub(crate) fn may_use_host_by(
+        &self,
+        p: &Principal,
+        spec: &ToolSpec,
+        fields: &Value,
+        from: Option<&tree::Parent>,
+        method: tree::LineMethod,
+    ) -> Result<(), ProfileError> {
+        if spec.tool == "docker" && docker::socket_on_host(fields, from, method).is_some() {
+            return Ok(());
+        }
+        self.may_use_host(p, spec, fields)
+    }
+
     /// Writes the secrets of `owner` (a profile, an SSH host) in a write transaction.
     pub(crate) fn write_secrets(
         &self,
@@ -753,7 +771,6 @@ impl ProfileService {
                 &now_text(now_ms),
             )?;
         }
-        self.may_use_host(p, spec, &fields)?;
         if let Ownership::Personal { user } = &owner {
             self.within_quota(user, record_bytes(&fields, &extras), None)?;
         }
@@ -801,6 +818,16 @@ impl ProfileService {
             }
             None => None,
         };
+        match &planned {
+            Some(l) => self.may_use_host_by(
+                p,
+                spec,
+                &profile.fields,
+                l.fields.from.as_ref(),
+                l.fields.method,
+            )?,
+            None => self.may_use_host(p, spec, &profile.fields)?,
+        }
         let line_owner = profile.owner.clone();
         let mut refused = None;
         let stored = self
@@ -873,7 +900,6 @@ impl ProfileService {
                 &now_text(now_ms),
             )?;
         }
-        self.may_use_host(p, spec, &next.fields)?;
         if let Ownership::Personal { user } = &next.owner {
             self.within_quota(
                 user,
@@ -891,8 +917,13 @@ impl ProfileService {
             None => None,
         };
         // The line the connection keeps or takes must fit it (a route beside it, another host).
-        if let Some(after) = planned.as_ref().map(|l| &l.fields).or(stored_line.as_ref()) {
+        let kept = planned.as_ref().map(|l| &l.fields).or(stored_line.as_ref());
+        if let Some(after) = kept {
             lines::check_connection_line(&next.tool, &next.fields, after)?;
+        }
+        match kept {
+            Some(l) => self.may_use_host_by(p, spec, &next.fields, l.from.as_ref(), l.method)?,
+            None => self.may_use_host(p, spec, &next.fields)?,
         }
         // Its own Reached from taking another way unbinds every secret, as a changed route did.
         let own_changed = planned.as_ref().is_some_and(|l| {
@@ -1299,6 +1330,16 @@ impl ProfileService {
         self.check_route_link(&next.tool, &next.owner, &next.fields)?;
         if let Some(planned) = &planned {
             lines::check_connection_line(&next.tool, &next.fields, &planned.fields)?;
+            // A socket the move takes from an SSH host to this server becomes the server's own.
+            if line.is_some() {
+                self.may_use_host_by(
+                    p,
+                    Self::spec(&next.tool)?,
+                    &next.fields,
+                    planned.fields.from.as_ref(),
+                    planned.fields.method,
+                )?;
+            }
         }
         next.updated_at = now_text(now_ms);
         next.updated_by = p.id.clone();

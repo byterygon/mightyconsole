@@ -828,8 +828,10 @@ pub(crate) fn own_line_changed(
 }
 
 /// What a connection's line must be for its tool: no route beside it; Docker over SSH reached
-/// from the SSH host it logs into over an SSH channel; a local Docker socket, NATS and the echo
-/// tool only from this server over TCP (or from nothing) until they can follow a path.
+/// from the SSH host it logs into over an SSH channel; a Docker unix socket from this server over
+/// TCP (the server's own socket) or from an SSH host over an SSH channel (that host's, DOC-29
+/// "Docker"), never through a proxy or a command; NATS and the echo tool only from this server
+/// over TCP (or from nothing) until they can follow a path.
 pub(crate) fn check_connection_line(
     tool: &str,
     fields: &Value,
@@ -856,17 +858,31 @@ pub(crate) fn check_connection_line(
         }
         return Ok(());
     }
+    if tool == "docker" && super::docker::transport(fields) == Some("socket") {
+        return match (from, line.method) {
+            (Parent::Server, LineMethod::Tcp)
+            | (Parent::SshHost { .. }, LineMethod::SshChannel) => Ok(()),
+            (Parent::Proxy { .. }, _) => Err(invalid(
+                "line.from",
+                "a proxy cannot open a unix socket: choose an SSH host, or this server for a \
+                 socket on its own machine. For an Engine behind a proxy, use TCP",
+            )),
+            (Parent::SshHost { .. }, _) => Err(invalid(
+                "line.method",
+                "an SSH host opens a unix socket over an SSH channel, not a command",
+            )),
+            (Parent::Server, _) => Err(invalid(
+                "line.method",
+                "a unix socket is on this server's own machine or on an SSH host: a command or \
+                 the system proxy cannot open one",
+            )),
+        };
+    }
     let direct = *from == Parent::Server && line.method == LineMethod::Tcp;
     if !direct && takes_routes(tool, fields).is_err() {
         return Err(invalid(
             "line.from",
-            match tool {
-                "docker" => {
-                    "a local socket is on this server's own machine: it is reached from \
-                             this server over TCP"
-                }
-                _ => "this tool cannot follow a path yet: it is reached from this server over TCP",
-            },
+            "this tool cannot follow a path yet: it is reached from this server over TCP",
         ));
     }
     Ok(())
@@ -901,6 +917,26 @@ mod tests {
         let mut ssh_command = from_host("c", LineMethod::SshCommand);
         ssh_command.command = Some("nc {host} {port}".into());
         assert!(check_connection_line("docker", &docker, &line("D", &ssh_command)).is_err());
+        // A unix socket: this server's own, or an SSH host's over an SSH channel (TSK-212).
+        let socket = json!({ "transport": "socket", "socketPath": "/var/run/docker.sock" });
+        assert!(check_connection_line("docker", &socket, &line("D", &LineSpec::direct())).is_ok());
+        assert!(check_connection_line("docker", &socket, &on_b).is_ok());
+        let field = |l: &LineFields| match check_connection_line("docker", &socket, l) {
+            Err(ProfileError::Invalid { field, .. }) => field,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(field(&line("D", &ssh_command)), "line.method");
+        let via_proxy = LineSpec {
+            from: Some(Parent::Proxy { id: "p".into() }),
+            method: LineMethod::Connect,
+            ..LineSpec::direct()
+        };
+        assert_eq!(field(&line("D", &via_proxy)), "line.from");
+        let system = LineSpec {
+            method: LineMethod::SystemProxy,
+            ..LineSpec::direct()
+        };
+        assert_eq!(field(&line("D", &system)), "line.method");
         let direct = line("N", &LineSpec::direct());
         let nats = json!({ "servers": ["nats://a:4222"] });
         assert!(check_connection_line("nats", &nats, &direct).is_ok());
