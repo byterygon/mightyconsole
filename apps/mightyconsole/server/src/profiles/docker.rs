@@ -15,6 +15,11 @@
 //!
 //! The local socket is a host-access field ([`super::spec`]): saving it needs
 //! `profiles.hostAccess`.
+//!
+//! The connection tree (DOC-29, TSK-212): a `socket` profile reached from an SSH host over an SSH
+//! channel is that host's socket ([`socket_on_host`]): the tool logs into the host and opens it
+//! there (`direct-streamlocal`), as the `ssh` transport does, and it needs no host access. Reached
+//! from this server (over TCP, as TSK-211 built it) it is the server's own socket.
 
 use serde_json::{Map, Value, json};
 
@@ -48,6 +53,35 @@ pub fn transport(fields: &Value) -> Option<&str> {
 /// Whether the record connects over SSH (and so names an SSH host).
 pub fn is_ssh(fields: &Value) -> bool {
     transport(fields) == Some("ssh")
+}
+
+/// The SSH host whose socket a `socket` record reached `from` that host by `method` opens; `None`
+/// for any other record or line (a local socket, or one the line check refuses).
+pub fn socket_on_host<'a>(
+    fields: &Value,
+    from: Option<&'a super::tree::Parent>,
+    method: super::tree::LineMethod,
+) -> Option<&'a str> {
+    match from {
+        Some(super::tree::Parent::SshHost { id })
+            if transport(fields) == Some("socket")
+                && method == super::tree::LineMethod::SshChannel =>
+        {
+            Some(id)
+        }
+        _ => None,
+    }
+}
+
+/// The record a tool connects with when a `socket` profile opens the socket of `host`: today's
+/// `ssh` shape naming that host, so its login and path are the ones used. Never the local socket.
+pub fn as_ssh_login(fields: &Value, host: &str) -> Value {
+    let mut out = fields.clone();
+    if let Some(record) = out.as_object_mut() {
+        record.insert(TRANSPORT_FIELD.into(), json!("ssh"));
+        record.insert(super::ssh_hosts::HOST_FIELD.into(), json!(host));
+    }
+    out
 }
 
 /// Whether the record connects over TCP without TLS.

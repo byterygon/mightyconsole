@@ -265,10 +265,42 @@ async fn every_connection_takes_the_hops_it_took_before() {
         }
         assert_eq!(after, before[i], "{}", profile.name);
     }
-    // The Direct Docker profile keeps c; the one through b names the copy, which carries c's
-    // password and trusted key.
-    assert_eq!(stored(&ids[5]).fields["sshHostId"], c);
-    assert_eq!(stored(&ids[6]).fields["sshHostId"], json!(copy.copy_id));
+    // Docker over SSH becomes a unix socket on its host (TSK-212): the Direct one on c, the one
+    // through b on the copy, which carries c's password and trusted key.
+    let docker_from = |id: &str| {
+        let profile = stored(id);
+        assert_eq!(profile.fields["transport"], "socket", "{}", profile.name);
+        assert!(
+            profile.fields.get("sshHostId").is_none(),
+            "{}",
+            profile.name
+        );
+        let line = service
+            .tree()
+            .unwrap()
+            .line(&Thing::Connection { id: id.into() })
+            .unwrap();
+        assert_eq!(line.method, LineMethod::SshChannel);
+        line.from
+    };
+    assert_eq!(
+        docker_from(&ids[5]),
+        Some(Parent::SshHost {
+            id: c.as_str().unwrap().into()
+        })
+    );
+    assert_eq!(
+        docker_from(&ids[6]),
+        Some(Parent::SshHost {
+            id: copy.copy_id.clone()
+        })
+    );
+    assert_eq!(
+        docker_from(&ids[8]),
+        Some(Parent::SshHost {
+            id: report.copies[1].copy_id.clone()
+        })
+    );
     let copied = t.server.store().ssh_host(&copy.copy_id).unwrap().unwrap();
     assert_eq!(copied.fields["hostKey"]["fingerprintSha256"], "SHA256:c");
     assert_eq!(

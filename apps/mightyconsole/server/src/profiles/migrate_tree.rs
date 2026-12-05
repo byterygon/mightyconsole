@@ -10,8 +10,12 @@
 //!   route is a system-proxy line.
 //! - When two chains reach one SSH host or proxy differently, it is copied (`c`, `c-2`, …) with
 //!   its secrets and trusted host key, and the rest of that chain hangs under the copy. A Docker
-//!   profile whose host was copied names the copy (also a route that passes its own Docker host
-//!   `c`: Docker then logs into `c-2`, reached from `c`, the same login at the same address).
+//!   profile whose host was copied hangs under the copy (also a route that passes its own Docker
+//!   host `c`: Docker then logs into `c-2`, reached from `c`, the same login at the same address).
+//! - Docker over SSH becomes a unix socket on its host (TSK-212): `transport` `socket`, no
+//!   `sshHostId`, a line from the host (or its copy) over an SSH channel. One saved with that line
+//!   already has only its record rewritten. One whose host is gone, or whose route is missing,
+//!   keeps its record: it is never turned into this server's own socket.
 //!   Connections without a route go first, so the original keeps the way most knew it by.
 //! - Confirmed commands stay confirmed, unconfirmed ones unconfirmed (two lines merged into one
 //!   keep a confirmation only when both had it). A command's secret variables are copied from
@@ -165,6 +169,21 @@ impl Planner<'_> {
             Thing::Proxy { id } => self.proxies.iter().find(|r| r.id == *id).cloned(),
             Thing::Connection { id } => self.graph.profiles.iter().find(|r| r.id == *id).cloned(),
         }
+    }
+
+    /// A Docker profile over SSH as a unix socket: `transport` `socket`, no `sshHostId` (its line
+    /// from the host says where the socket is).
+    fn to_socket(&mut self, profile: &StoredProfile) {
+        let mut next = self
+            .profile_updates
+            .get(&profile.id)
+            .cloned()
+            .unwrap_or_else(|| profile.clone());
+        if let Some(fields) = next.fields.as_object_mut() {
+            fields.insert(super::docker::TRANSPORT_FIELD.into(), json!("socket"));
+            fields.remove(super::ssh_hosts::HOST_FIELD);
+        }
+        self.profile_updates.insert(profile.id.clone(), next);
     }
 
     /// The line `desired` into `node`, or into a copy of it when `node` is reached another way
@@ -388,24 +407,17 @@ impl ProfileService {
                     last
                 }
             };
-            // Docker over SSH hangs under the host it logs into (or that host's copy), over an
-            // SSH channel, and names it.
-            if let (Some(host), Some(Thing::SshHost { id })) = (&docker_host, &reached) {
+            // Docker over SSH becomes a unix socket on the host it logs into (or that host's
+            // copy), reached from it over an SSH channel: its `sshHostId` becomes the line's
+            // `from` (TSK-212).
+            if let (Some(_), Some(Thing::SshHost { id })) = (&docker_host, &reached) {
                 let line = simple(
                     &conn,
                     Some(Parent::SshHost { id: id.clone() }),
                     LineMethod::SshChannel,
                 );
                 planner.assign(&conn, line, Vec::new());
-                if (Thing::SshHost { id: id.clone() }) != *host {
-                    let mut next = planner
-                        .profile_updates
-                        .get(&profile.id)
-                        .cloned()
-                        .unwrap_or_else(|| profile.clone());
-                    next.fields[super::ssh_hosts::HOST_FIELD] = json!(id);
-                    planner.profile_updates.insert(profile.id.clone(), next);
-                }
+                planner.to_socket(profile);
             }
             if profile.fields.get(ROUTE_FIELD).is_some() {
                 let mut next = planner
@@ -419,6 +431,25 @@ impl ProfileService {
                 planner.profile_updates.insert(profile.id.clone(), next);
             }
             planner.report.connections += 1;
+        }
+        // Docker over SSH saved with its line already (from its host, over an SSH channel): only
+        // the record becomes a socket.
+        for profile in graph.profiles.iter().filter(|p| in_scope(&p.owner)) {
+            let host = (profile.tool == "docker" && super::docker::is_ssh(&profile.fields))
+                .then(|| super::ssh_hosts::host_id_of(&profile.fields))
+                .flatten();
+            let line = tree.line(&Thing::Connection {
+                id: profile.id.clone(),
+            });
+            if let (Some(host), Some(line)) = (host, line)
+                && line.method == LineMethod::SshChannel
+                && line.from
+                    == Some(Parent::SshHost {
+                        id: host.to_owned(),
+                    })
+            {
+                planner.to_socket(profile);
+            }
         }
         // Lines drawn on the map that no route uses, into a thing that has none yet.
         let used: BTreeSet<String> = graph
