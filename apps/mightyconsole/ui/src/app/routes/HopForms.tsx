@@ -16,9 +16,12 @@ import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import type { EnvView, HopInput, ProxyKind, ProxyView } from "@/gen/api";
+import type { EnvView, HopInput, ImpactOutput, ProxyKind, ProxyView } from "@/gen/api";
+import { ImpactDialog } from "../network/ImpactDialog";
+import { ReachedFrom } from "../network/ReachedFrom";
+import { draftSteps, storedSteps, useHopTree, useHostAccess } from "../network/useHopTree";
 import { Add, Delete } from "@/lib/icons";
-import { type ProxyDraft, type ProxyErrors, DEFAULT_PROXY_PORT, emptyProxyDraft, proxyDraftOf, proxyUrl, saveProxy, useProxies, validateProxy } from "@/profiles/routes";
+import { type ProxyDraft, type ProxyErrors, DEFAULT_PROXY_PORT, emptyProxyDraft, proxyChangesBelow, proxyDraftOf, proxyUrl, saveProxy, useProxies, validateProxy } from "@/profiles/routes";
 import { addressOf, useSshHosts } from "@/profiles/ssh-hosts";
 import type { MightyClient } from "../client";
 import { describeError } from "../messages";
@@ -118,15 +121,25 @@ export function ProxyForm({ client, kind, owner, base, onSaved, onCancel }: Prox
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
   const set = (patch: Partial<ProxyDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const [impact, setImpact] = useState<ImpactOutput | null>(null);
+  const tree = useHopTree();
+  const hostAccess = useHostAccess();
   const stored = base?.secrets.some((s) => s.field === "password" && s.set) ?? false;
-  const save = async () => {
+  const save = async (impactSeen?: number) => {
     const next = validateProxy(draft);
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setSaving(true);
     setError(null);
     try {
-      onSaved(await saveProxy(client, draft, base));
+      if (base && impactSeen === undefined && proxyChangesBelow(draft, base)) {
+        const below = await client.lines.impact({ thing: { kind: "proxy", id: base.id } });
+        if (below.total > 0) {
+          setImpact(below);
+          return;
+        }
+      }
+      onSaved(await saveProxy(client, draft, base, impactSeen));
     } catch (e) {
       setError(describeError(e));
     } finally {
@@ -183,6 +196,29 @@ export function ProxyForm({ client, kind, owner, base, onSaved, onCancel }: Prox
         {proxyUrl({ kind: draft.kind, tls: draft.tls, host: draft.host.trim() || "host", port: Number.isFinite(port) ? port : 0 })}
         {base && base.usedBy.length + base.usedByHidden > 1 ? ` · a change applies to every route through it (${base.usedBy.length + base.usedByHidden})` : ""}
       </p>
+      <ReachedFrom
+        tree={tree}
+        owner={base ? ownerKey(base.owner) : draft.owner}
+        selfKey={base ? `proxy/${base.id}` : undefined}
+        name={draft.name.trim() || "proxy"}
+        kind={{ kind: "proxy" }}
+        draft={draft.line}
+        stored={base?.line?.env}
+        hostAccess={hostAccess}
+        onChange={(line) => set({ line })}
+      />
+      <ImpactDialog
+        impact={impact}
+        name={base?.name ?? ""}
+        now={base ? storedSteps(tree, `proxy/${base.id}`) : []}
+        after={draftSteps(tree, draft.name.trim(), draft.line)}
+        onCancel={() => setImpact(null)}
+        onConfirm={() => {
+          const seen = impact?.total;
+          setImpact(null);
+          void save(seen);
+        }}
+      />
       {error ? <ErrorState error={error} /> : null}
       <div className="flex justify-end gap-inline-sm">
         {onCancel ? <Button appearance="secondary" onClick={onCancel}>Cancel</Button> : null}

@@ -1858,6 +1858,17 @@ export default interface Resources {
       "server": "This server",
       "serverWays": "TCP, command, system proxy"
     },
+    "impact": {
+      "after": "After",
+      "cancel": "Cancel",
+      "confirm": "Change for all",
+      "count": "{{count}} thing is reached through it." | "{{count}} things are reached through it.",
+      "hidden": "and {{count}} more you cannot see" | "and {{count}} more you cannot see",
+      "kept": "They will be sent along the new path.",
+      "keptTitle": "Their passwords are kept",
+      "now": "Now",
+      "title": "Change how {{name}} is reached?"
+    },
     "method": {
       "command": "Local command",
       "connect": "Proxy CONNECT",

@@ -32,6 +32,19 @@
     "server": "Máy chủ này",
     "serverWays": "TCP, lệnh, proxy hệ thống"
   },
+  "impact": {
+    "after": "Sau khi đổi",
+    "cancel": "Huỷ",
+    "confirm": "Đổi cho tất cả",
+    "count_one": "{{count}} đối tượng được truy cập qua nó.",
+    "count_other": "{{count}} đối tượng được truy cập qua nó.",
+    "hidden_one": "và {{count}} đối tượng khác bạn không thấy",
+    "hidden_other": "và {{count}} đối tượng khác bạn không thấy",
+    "kept": "Chúng sẽ được gửi theo đường mới.",
+    "keptTitle": "Mật khẩu của chúng được giữ",
+    "now": "Hiện tại",
+    "title": "Đổi cách truy cập {{name}}?"
+  },
   "method": {
     "command": "Lệnh cục bộ",
     "connect": "CONNECT qua proxy",
