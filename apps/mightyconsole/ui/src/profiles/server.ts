@@ -1,3 +1,4 @@
+import type { LineInput } from "@/gen/api";
 // Profiles on the server (DOC-25 §3.4.2, §3.4.7, TSK-139): the app reads and writes its profiles
 // through `profiles.*` and `secrets.*`. Secrets are write-only: a record read from the server
 // holds no secret value, only which secrets are set (`storedSecrets`); a form's typed secrets go
@@ -157,13 +158,14 @@ export function testDraft(record: ProfileRecord): { name: string; fields: Record
  * `profiles.import` of a browser record (DOC-25 §3.4.9), idempotent by its id; then checks that
  * every secret it sent is set on the server. Returns the profile it became.
  */
-export async function importRecord(client: MightyClient, record: ProfileRecord, shared = false): Promise<ProfileRecord> {
+export async function importRecord(client: MightyClient, record: ProfileRecord, shared = false, line?: LineInput): Promise<ProfileRecord> {
   const secrets = serverSecrets(record.tool, record.secrets);
   const out = await client.profiles.import({
     sourceId: record.id,
     record: { tool: record.tool, version: record.version, name: record.name, color: record.color ?? null, fields: withHeaderNames(record.tool, record.fields, record.secrets), extras: record.extras },
     secrets,
     owner: shared ? { kind: "shared" } : { kind: "personal" },
+    ...(line ? { line } : {}),
   });
   const status = await client.secrets.status({ owner: { kind: "profile", id: out.profile.id } });
   const set = new Set(status.secrets.filter((s) => s.set).map((s) => s.field));

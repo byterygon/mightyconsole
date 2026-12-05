@@ -27,7 +27,7 @@ import { Add, ArrowImport, Info, Options, Person, QuestionCircle, Search, Server
 import { loadProfiles, recordStatesOf } from "@/profiles/migrate";
 import { deleteProfile as deleteServerProfile, importRecord, listProfiles as listServerProfiles, saveProfile as saveServerProfile, updateRecord as updateServerRecord } from "@/profiles/server";
 import type { ProfileRecord } from "@/profiles/record";
-import { applyImport, exportFile, exportFileName, type ImportPlan, planImport, remapHop } from "@/profiles/transfer";
+import { applyImport, exportFile, exportFileName, type ImportPlan, planImport, remapHop, importedLine, parentsFirst } from "@/profiles/transfer";
 import { TOOLS, toolById, toolCategory, toolIcon } from "@/tools/registry";
 import type { DescribedError, LiveState, ResourceNode, TabActionHandlers, TabEntry, TabPlace, TabProps, TabRecord, ToolModule } from "@/tools/types";
 import { AccessPage, AccessProvider, type AccessValue, DeniedTab, Gated, deniedItem, refusalToast } from "./access-ui";
@@ -45,7 +45,7 @@ import { MoveDialog, type MovePlan, type MoveRun } from "./dialogs/MoveDialog";
 import { CloseTabDialog, DeleteProfileDialog, DiscardChangesDialog, ExportDialog, ImportDialog, ProfileSheet } from "./dialogs/ProfileDialogs";
 import { moveToServer } from "@/profiles/move";
 import { storedSteps, useHopTree } from "./network/useHopTree";
-import { thingKey, treeOf } from "@/profiles/tree";
+import { draftOfLine, thingKey, treeOf } from "@/profiles/tree";
 import { proxies as savedProxies, reloadRoutes, routes as savedRoutes } from "@/profiles/routes";
 import { reloadSshHosts, sshHosts } from "@/profiles/ssh-hosts";
 import { SettingsDialog } from "./dialogs/SettingsDialog";
@@ -1384,15 +1384,27 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     const hostsNamed = new Set(writes.map((w) => w.fields["sshHostId"]));
     for (const r of fileRoutes) for (const h of r.hops) if (h.kind === "ssh" || h.kind === "sshCommand") hostsNamed.add(h.sshHostId);
     const ids = new Map<string, string>();
-    for (const host of plan.hosts) {
-      if (!hostsNamed.has(host.id)) continue;
-      const out = await client.sshHosts.import({ sourceId: host.id, name: host.name, owner: { kind: "personal" }, fields: host.fields });
-      ids.set(host.id, out.host.id);
-    }
-    for (const proxy of plan.proxies) {
-      if (!fileRoutes.some((r) => r.hops.some((h) => h.kind === "proxy" && h.proxyId === proxy.id))) continue;
-      const out = await client.proxies.import({ sourceId: proxy.id, name: proxy.name, owner: { kind: "personal" }, fields: proxy.fields });
-      ids.set(proxy.id, out.proxy.id);
+    // What the written connections are reached from, all the way up.
+    const reached = new Set<string>();
+    const upward = (line: { from?: { kind: string; id?: string } | null } | undefined) => {
+      const id = line?.from?.id;
+      if (id === undefined || reached.has(id)) return;
+      reached.add(id);
+      upward(plan.hosts.find((h) => h.id === id)?.line ?? plan.proxies.find((p) => p.id === id)?.line);
+    };
+    for (const write of writes) upward(write.line);
+    for (const r of fileRoutes) for (const h of r.hops) if (h.kind === "proxy") reached.add(h.proxyId);
+    for (const id of hostsNamed) if (typeof id === "string") reached.add(id);
+    for (const { kind, item } of parentsFirst(plan)) {
+      if (!reached.has(item.id)) continue;
+      const line = item.line ? { line: importedLine(item.line, ids) } : {};
+      if (kind === "sshHost") {
+        const out = await client.sshHosts.import({ sourceId: item.id, name: item.name, owner: { kind: "personal" }, fields: item.fields, ...line });
+        ids.set(item.id, out.host.id);
+      } else {
+        const out = await client.proxies.import({ sourceId: item.id, name: item.name, owner: { kind: "personal" }, fields: item.fields, ...line });
+        ids.set(item.id, out.proxy.id);
+      }
     }
     for (const r of fileRoutes) {
       const out = await client.routes.import({ sourceId: r.id, name: r.name, owner: { kind: "personal" }, kind: r.kind, hops: r.hops.map((h) => remapHop(h, ids)) });
@@ -1407,9 +1419,12 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       if (typeof route === "string" && ids.has(route)) fields["routeId"] = ids.get(route);
       const record = { ...write, fields };
       const existing = stored.find((p) => p.id === record.id);
-      if (existing) await saveServerProfile(client, record, { mode: "edit", base: existing });
-      else await importRecord(client, record);
+      const line = record.line ? importedLine(record.line, ids) : undefined;
+      if (existing) await saveServerProfile(client, record, { mode: "edit", base: existing, ...(line ? { line: { ...draftOfLine(record.line), from: line.from ?? null } } : {}) });
+      else await importRecord(client, record, false, line);
     }
+    // A file from before the tree names routes: the server turns them into lines (DOC-29).
+    if (writes.some((w) => !w.line)) await client.lines.adopt({});
     await reloadProfiles();
     closeDialog();
     toast.add({ title: ts(($) => $.toast.imported, { count: writes.length }), type: "success" });
