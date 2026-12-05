@@ -837,6 +837,7 @@ impl ProfileService {
         name: &str,
         fields: &Value,
         secrets: BTreeMap<String, String>,
+        line: Option<&LineSpec>,
         now_ms: u64,
     ) -> Result<(StoredProfile, bool), ProfileError> {
         if source_id.is_empty() || source_id.len() > 128 {
@@ -858,7 +859,7 @@ impl ProfileService {
             fields,
             secrets,
             Some(source_id),
-            None,
+            line,
             now_ms,
         )?;
         Ok((host, true))

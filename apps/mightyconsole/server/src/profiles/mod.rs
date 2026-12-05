@@ -33,6 +33,7 @@ pub mod docker;
 pub mod lines;
 pub mod links;
 pub mod links_api;
+pub mod migrate_tree;
 pub mod routes;
 pub mod routes_api;
 pub mod spec;

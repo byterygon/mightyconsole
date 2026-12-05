@@ -260,6 +260,11 @@ pub struct ProxyImportInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub password: Option<String>,
+    /// Its Reached from in the file, with the things it names already imported (their new ids).
+    /// A command arrives not confirmed.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 impl std::fmt::Debug for ProxyImportInput {
@@ -367,7 +372,7 @@ impl ProxiesApi {
     }
 
     /// Imports a proxy from an export file once per `sourceId`.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password", "line.env.value"])]
     async fn import(&self, ctx: Ctx, input: ProxyImportInput) -> ToolResult<ProxyImportOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -379,6 +384,7 @@ impl ProxiesApi {
                 &input.name,
                 input.fields,
                 input.password,
+                input.line.as_ref().map(LineInput::spec).as_ref(),
                 now(),
             )?;
             Ok(ProxyImportOutput {
