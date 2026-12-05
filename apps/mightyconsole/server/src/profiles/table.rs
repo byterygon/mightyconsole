@@ -30,6 +30,8 @@ pub(crate) const PROXIES: TableDefinition<&str, &[u8]> = TableDefinition::new("p
 pub(crate) const LINKS: TableDefinition<&str, &[u8]> = TableDefinition::new("links");
 /// Routes (DOC-23 (aa)): named paths of links; `tool` is `route`.
 pub(crate) const ROUTES: TableDefinition<&str, &[u8]> = TableDefinition::new("routes");
+/// The lines of the connection tree (DOC-29), keyed by the thing each goes into.
+pub(crate) const LINES: TableDefinition<&str, &[u8]> = TableDefinition::new("lines");
 
 const SEP: char = '\u{1f}';
 
@@ -138,8 +140,8 @@ pub(crate) fn clash(a: &StoredProfile, b: &StoredProfile) -> bool {
 }
 
 /// The tables whose rows a workspace may own (DOC-27 §3.1): profiles, SSH hosts, proxies, links
-/// and routes.
-pub(crate) const OWNED: [Table; 5] = [PROFILES, SSH_HOSTS, PROXIES, LINKS, ROUTES];
+/// routes and the lines of the connection tree.
+pub(crate) const OWNED: [Table; 6] = [PROFILES, SSH_HOSTS, PROXIES, LINKS, ROUTES, LINES];
 
 /// How many rows of [`OWNED`] the workspace `id` owns, as `write` sees them.
 pub(crate) fn workspace_owned_in(

@@ -567,6 +567,9 @@ impl Store {
             write
                 .open_table(crate::profiles::table::ROUTES)
                 .map_err(err)?;
+            write
+                .open_table(crate::profiles::table::LINES)
+                .map_err(err)?;
         }
         write.commit().map_err(err)
     }
@@ -1102,7 +1105,7 @@ where
 impl Store {
     /// The tables a snapshot copies: every table the store has (a test checks that none is
     /// missing).
-    pub const TABLES: [&'static str; 19] = [
+    pub const TABLES: [&'static str; 20] = [
         "meta",
         "accounts",
         "usernames",
@@ -1122,6 +1125,7 @@ impl Store {
         "proxies",
         "links",
         "routes",
+        "lines",
     ];
 
     /// Writes a consistent copy of the store to a new file `to` (DOC-25 §3.4.6): a new redb file
@@ -1160,6 +1164,7 @@ impl Store {
         copy_table(&read, &write, crate::profiles::table::PROXIES)?;
         copy_table(&read, &write, crate::profiles::table::LINKS)?;
         copy_table(&read, &write, crate::profiles::table::ROUTES)?;
+        copy_table(&read, &write, crate::profiles::table::LINES)?;
         write.commit().map_err(err)
     }
 }

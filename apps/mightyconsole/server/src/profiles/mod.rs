@@ -37,6 +37,7 @@ pub mod routes_api;
 pub mod spec;
 pub mod ssh_hosts;
 pub mod table;
+pub mod tree;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
