@@ -1420,6 +1420,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       const record = { ...write, fields };
       const existing = stored.find((p) => p.id === record.id);
       const line = record.line ? importedLine(record.line, ids) : undefined;
+      // Replace over a stored line keeps that line unless the file has one: a route beside it is refused.
+      if (existing?.line) delete record.fields["routeId"];
       if (existing) await saveServerProfile(client, record, { mode: "edit", base: existing, ...(line ? { line: { ...draftOfLine(record.line), from: line.from ?? null } } : {}) });
       else await importRecord(client, record, false, line);
     }

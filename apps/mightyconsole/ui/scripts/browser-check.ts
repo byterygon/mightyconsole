@@ -641,6 +641,14 @@ async function main(): Promise<number> {
       "at 1280 × 720 the panel is not beside the map",
     );
     check(await page.evaluate<boolean>(`["dialog-content", "dialog-body"].every((slot) => { const el = document.querySelector("[data-slot=" + slot + "]"); return el.scrollHeight <= el.clientHeight + 1; })`), "at 1280 × 720 the Settings dialog scrolls");
+    // At 1024 × 768 the panel was once under the map, out of view (TSK-165): it stays beside it.
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+    await sleep(600);
+    check(
+      await page.evaluate<boolean>(`(() => { const a = ${map}.querySelector("aside").getBoundingClientRect(); const m = ${map}.querySelector("[role=group]").getBoundingClientRect(); const h = ${map}.querySelector("aside h3").getBoundingClientRect(); return a.left >= m.right && h.bottom <= innerHeight; })()`),
+      "at 1024 × 768 the panel is not beside the map, in view",
+    );
+    check(await page.evaluate<boolean>(`!!${map}.querySelector("[data-testid=map-grid]")`), "the network map has no dot grid");
     await run(page, `__mc.click([...document.querySelectorAll("[data-slot=dialog-footer] button")].find((b) => b.textContent.trim() === "Close"))`);
     await until(page, `!${map}`, "Settings closes");
     await page.send("Emulation.clearDeviceMetricsOverride", {});

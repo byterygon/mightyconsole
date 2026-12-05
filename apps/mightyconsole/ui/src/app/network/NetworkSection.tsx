@@ -12,12 +12,12 @@ import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from "@/
 import { Field, FieldLabel } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Select, SelectItem } from "@/components/ui/select";
-import type { ImpactOutput, ProxyKind, Thing } from "@/gen/api";
+import type { ImpactOutput, LineView, ProxyKind, Thing } from "@/gen/api";
 import { Add, ChevronDown, Delete, Edit, Play } from "@/lib/icons";
 import { Icon } from "@/components/ui/icon";
 import type { ProfileRecord } from "@/profiles/record";
 import { deleteProxy, proxyDraftOf, reloadRoutes, saveProxy, useProxies } from "@/profiles/routes";
-import { testProfile } from "@/profiles/server";
+import { serverSecrets, testProfile } from "@/profiles/server";
 import { addressOf, deleteHost, draftOf, reloadSshHosts, saveHost, testHost, useSshHosts } from "@/profiles/ssh-hosts";
 import { type Kind, type LineDraft, SERVER_KEY, type Tree, type TreeNode, belowOf, changesWay, draftOfLine, lineInput, lineRefusal, parentKey, pathOf, takesPath, thingKey, treeOf, unconfirmed, withFrom } from "@/profiles/tree";
 import { toolById, toolIcon } from "@/tools/registry";
@@ -38,6 +38,7 @@ import { TreeMap } from "./TreeMap";
 import { draftSteps, storedSteps, useHopTree, useHostAccess } from "./useHopTree";
 
 const ALL = "all";
+const DIRECT_LINE: LineView = { from: { kind: "server" }, method: "tcp", args: [], env: [], needsConfirmation: false, etag: "" };
 const NO_TOOLS: readonly ToolModule[] = [];
 
 export interface NetworkSectionProps {
@@ -51,6 +52,13 @@ export interface NetworkSectionProps {
   tools?: readonly ToolModule[];
   /** Opens Add connection for a tool. */
   onAddProfile?: (tool: string, owner?: string) => void;
+}
+
+/** What a connection's fields say it connects to: its address, URL, first server, host or socket. */
+function addressOfProfile(fields: Record<string, unknown>): string | undefined {
+  const first = Array.isArray(fields["servers"]) ? fields["servers"][0] : undefined;
+  const host = typeof fields["host"] === "string" && fields["host"] !== "" ? `${fields["host"]}${typeof fields["port"] === "number" ? `:${fields["port"]}` : ""}` : undefined;
+  return [fields["address"], fields["url"], first, host, fields["socketPath"]].find((v): v is string => typeof v === "string" && v !== "");
 }
 
 /** A change of one thing's line that is about to be saved. */
@@ -73,7 +81,7 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
         ...hops.values(),
         ...profiles
           .filter((p) => p.etag !== undefined)
-          .map((p): TreeNode => ({ thing: { kind: "connection", id: p.id }, name: p.name, owner: ownerKey(p.owner), line: p.line, address: toolById(tools, p.tool)?.targetOf?.(p) ?? p.tool })),
+          .map((p): TreeNode => ({ thing: { kind: "connection", id: p.id }, name: p.name, owner: ownerKey(p.owner), line: p.line ?? (p.access === "metadata" || p.fields["routeId"] ? undefined : DIRECT_LINE), address: addressOfProfile(p.fields) ?? toolById(tools, p.tool)?.targetOf?.(p) ?? p.tool })),
       ]),
     [hops, profiles, tools],
   );
@@ -87,8 +95,8 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
       ),
     [profiles, tools],
   );
-  const owners = [...new Set([...all.values()].map((n) => n.owner))].sort();
-  const [owner, setOwner] = useState(ALL);
+  const owners = [...new Set(["personal", ...[...all.values()].map((n) => n.owner)])].sort();
+  const [owner, setOwner] = useState("personal");
   const tree = useMemo(() => (owner === ALL ? all : treeOf([...all.values()].filter((n) => n.owner === owner))), [all, owner]);
 
   const [local, setLocal] = useState<MapLocal>(loadLocal);
@@ -172,7 +180,7 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
       const p = profileOf(c.key);
       if (h) await saveHost(client, { ...draftOf(h), line: c.line }, h, impactSeen);
       else if (x) await saveProxy(client, { ...proxyDraftOf(x), line: c.line }, x, impactSeen);
-      else if (p) await client.profiles.update({ id: p.id, etag: p.etag ?? "", line: lineInput(c.line), ...(secret ? { secrets: { password: secret } } : {}) });
+      else if (p) await client.profiles.update({ id: p.id, etag: p.etag ?? "", line: lineInput(c.line), ...(secret ? { secrets: serverSecrets(p.tool, { password: secret }) } : {}) });
       await reload();
       setChange(null);
       setEdit(null);
@@ -197,21 +205,28 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
     });
   };
 
-  const link = (from: string, to: string) => {
+  /** The line a drop from `from` onto `to` would make, or why it cannot. */
+  const drop = (from: string, to: string): { line: LineDraft } | { why: string } | null => {
     const target = tree.get(to);
     const source = from === SERVER_KEY ? undefined : tree.get(from);
-    if (!target || (from !== SERVER_KEY && (!source || source.thing.kind === "connection"))) return;
-    if (source && source.owner !== target.owner) return setMessage(t(($) => $.map.otherOwner));
-    if (source && (from === to || belowOf(tree, to).includes(from))) return setMessage(t(($) => $.map.loop));
+    if (!target || (from !== SERVER_KEY && (!source || source.thing.kind === "connection"))) return null;
+    if (source && source.owner !== target.owner) return { why: t(($) => $.map.otherOwner) };
+    if (source && (from === to || belowOf(tree, to).includes(from))) return { why: t(($) => $.map.loop) };
     const kind = kindOf(to);
     const parent = source ? ({ kind: source.thing.kind, id: source.thing.id } as { kind: "sshHost" | "proxy"; id: string }) : ({ kind: "server" } as const);
     const line = withFrom(draftOfLine(target.line), parent);
-    if (kind.kind === "connection" && !takesPath(kind.tool) && source) return setMessage(t(($) => $.refusal.directOnly));
+    if (kind.kind === "connection" && !takesPath(kind.tool) && source) return { why: t(($) => $.refusal.directOnly) };
     const refusal = lineRefusal(kind, parent, line.method);
-    if (refusal === "socketProxy") return setMessage(t(($) => $.refusal.socketProxy));
-    if (refusal) return setMessage(t(($) => $.refusal.socketMethod));
+    if (refusal === "socketProxy") return { why: t(($) => $.refusal.socketProxy) };
+    if (refusal) return { why: t(($) => $.refusal.socketMethod) };
+    return { line };
+  };
+  const link = (from: string, to: string) => {
+    const made = drop(from, to);
+    if (!made) return;
+    if ("why" in made) return setMessage(made.why);
     select(to);
-    if (changesWay(target.line, line)) save({ key: to, line });
+    if (changesWay(tree.get(to)?.line, made.line)) save({ key: to, line: made.line });
   };
 
   // ---- the panel -----------------------------------------------------------------------------------
@@ -381,7 +396,7 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
       </div>
       {error ? <ErrorState error={error} /> : null}
       <div className="flex min-h-0 flex-1 gap-inline-md">
-        <TreeMap marks={marks} tree={shown} positions={positions} selected={selected} onSelect={select} onMove={(key, to) => setLocal((l) => ({ ...l, positions: { ...l.positions, [key]: to } }))} onLink={link} />
+        <TreeMap marks={marks} tree={shown} positions={positions} selected={selected} onSelect={select} onMove={(key, to) => setLocal((l) => ({ ...l, positions: { ...l.positions, [key]: to } }))} onLink={link} canDrop={(from, to) => { const made = drop(from, to); return made !== null && "line" in made; }} />
         <aside aria-label={t(($) => $.map.details)} className="flex w-panel-sm shrink-0 flex-col gap-stack-sm overflow-y-auto">
           {panel}
         </aside>

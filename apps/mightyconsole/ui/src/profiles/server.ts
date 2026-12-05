@@ -6,7 +6,7 @@ import type { LineInput } from "@/gen/api";
 //
 // The forms keep the secret keys the browser always used; the server names some of them
 // differently (DOC-25 §3.4.1, Open question 23): the maps below translate both ways.
-import { type LineDraft, changesWay, lineInput } from "./tree";
+import { type LineDraft, changesWay, directDraft, lineInput } from "./tree";
 import type { MightyClient } from "@/app/client";
 import type { ProfileView } from "@/gen/api";
 import { type OwnerKey, ownerWire } from "@/app/workspaces/owners";
@@ -155,6 +155,17 @@ export function testDraft(record: ProfileRecord): { name: string; fields: Record
 }
 
 /**
+ * The line an import sends: the file's, else this server over TCP (the default for a new thing).
+ * A record that still names a route or an SSH login gets none: `lines.adopt` makes it from those.
+ */
+function sentImportLine(record: ProfileRecord, line: LineInput | undefined): { line?: LineInput } {
+  if (line) return { line };
+  const transport = record.fields["transport"];
+  const adopted = record.fields["routeId"] || (record.tool === "docker" && transport !== "tcp" && transport !== "socket");
+  return adopted ? {} : { line: lineInput(directDraft()) };
+}
+
+/**
  * `profiles.import` of a browser record (DOC-25 §3.4.9), idempotent by its id; then checks that
  * every secret it sent is set on the server. Returns the profile it became.
  */
@@ -165,7 +176,7 @@ export async function importRecord(client: MightyClient, record: ProfileRecord, 
     record: { tool: record.tool, version: record.version, name: record.name, color: record.color ?? null, fields: withHeaderNames(record.tool, record.fields, record.secrets), extras: record.extras },
     secrets,
     owner: shared ? { kind: "shared" } : { kind: "personal" },
-    ...(line ? { line } : {}),
+    ...sentImportLine(record, line),
   });
   const status = await client.secrets.status({ owner: { kind: "profile", id: out.profile.id } });
   const set = new Set(status.secrets.filter((s) => s.set).map((s) => s.field));

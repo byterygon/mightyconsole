@@ -331,7 +331,8 @@ export function proxyFieldsOf(d: ProxyDraft): ProxyFields {
 /** Whether saving the draft changes the way to what is reached through the proxy (the impact check). */
 export function proxyChangesBelow(d: ProxyDraft, base: ProxyView): boolean {
   const f = proxyFieldsOf(d);
-  return changesWay(base.line, d.line) || f.host !== base.fields.host || f.port !== base.fields.port;
+  // What the server counts as another way (`update_proxy`).
+  return changesWay(base.line, d.line) || f.kind !== base.fields.kind || f.tls !== base.fields.tls || f.host.toLowerCase() !== base.fields.host.toLowerCase() || f.port !== base.fields.port;
 }
 
 export async function saveProxy(client: MightyClient, d: ProxyDraft, base?: ProxyView, impactSeen?: number): Promise<ProxyView> {

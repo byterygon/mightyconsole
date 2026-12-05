@@ -21,13 +21,15 @@ export interface TreeMapProps {
   onMove: (key: string, to: Point) => void;
   /** A line dragged from `from` (a key, or this server) onto `to`. */
   onLink: (from: string, to: string) => void;
+  /** Whether a line dragged from `from` may be dropped on `to`: the others are dimmed. */
+  canDrop?: ((from: string, to: string) => boolean) | undefined;
   /** The tool mark of each connection, by key. */
   marks?: Readonly<Record<string, IconDefinition>> | undefined;
 }
 
 type Drag = { kind: "node"; key: string; dx: number; dy: number; moved: boolean } | { kind: "line"; from: string; x: number; y: number };
 
-export function TreeMap({ tree, positions, selected, onSelect, onMove, onLink, marks = {} }: TreeMapProps) {
+export function TreeMap({ tree, positions, selected, onSelect, onMove, onLink, marks = {}, canDrop }: TreeMapProps) {
   const { t } = useTranslation("network");
   const box = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -88,6 +90,11 @@ export function TreeMap({ tree, positions, selected, onSelect, onMove, onLink, m
     <div ref={box} role="group" aria-label={t(($) => $.map.label)} className="relative min-h-panel-xs min-w-0 flex-1 touch-none overflow-auto rounded-md border border-border-subtle bg-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up}>
       <div className="relative" style={{ width, height }}>
         <svg className="pointer-events-none absolute inset-0 size-full fill-none stroke-border" aria-hidden="true">
+          {/* The dot grid (TSK-205). */}
+          <pattern id="map-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+            <circle cx="1" cy="1" r="1" className="fill-border stroke-0" />
+          </pattern>
+          <rect data-testid="map-grid" width="100%" height="100%" fill="url(#map-dots)" className="stroke-0" />
           {lines.map((l) => {
             const mx = l.x1 + (l.x2 - l.x1) / 2;
             return <path key={l.key} data-line={l.key} d={`M${l.x1} ${l.y1} C ${mx} ${l.y1}, ${mx} ${l.y2}, ${l.x2} ${l.y2}`} className={cn("stroke-2", lit.has(l.key) && "stroke-accent", l.wait && "stroke-warning")} strokeDasharray={l.wait ? "4 4" : undefined} />;
@@ -107,7 +114,7 @@ export function TreeMap({ tree, positions, selected, onSelect, onMove, onLink, m
           const icon = !node ? Server : node.thing.kind === "proxy" ? Globe : (marks[key] ?? WindowConsole);
           const parent = !node || node.thing.kind !== "connection";
           return (
-            <div key={key} className="absolute" style={{ left: pos(key).x, top: pos(key).y, width: NODE_W, height: NODE_H }}>
+            <div key={key} className={cn("absolute", drag?.kind === "line" && drag.from !== key && canDrop && !canDrop(drag.from, key) && "opacity-40")} style={{ left: pos(key).x, top: pos(key).y, width: NODE_W, height: NODE_H }}>
               <button
                 type="button"
                 data-node={key}

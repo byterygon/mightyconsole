@@ -181,7 +181,7 @@ const sentLine = (d: SshHostDraft, base?: SshHostView) => (!base || changesWay(b
 /** Whether saving the draft changes the way to what is reached through the host (the impact check). */
 export function changesBelow(d: SshHostDraft, base: SshHostView): boolean {
   const f = fieldsOf(d);
-  return changesWay(base.line, d.line) || f.host !== base.fields.host || f.port !== (base.fields.port ?? DEFAULT_SSH_PORT);
+  return changesWay(base.line, d.line) || f.host.toLowerCase() !== base.fields.host.toLowerCase() || f.port !== (base.fields.port ?? DEFAULT_SSH_PORT);
 }
 
 /** Creates (`base` absent) or updates a host, then removes the secrets the form asked to. */
