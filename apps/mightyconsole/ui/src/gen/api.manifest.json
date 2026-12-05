@@ -11666,6 +11666,18 @@
     "ProfileImportInput": {
       "additionalProperties": false,
       "properties": {
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its Reached from in the file, with the things it names already imported (their new ids).\nA command arrives not confirmed."
+        },
         "owner": {
           "$ref": "#/$defs/OwnerWire"
         },
@@ -12104,6 +12116,18 @@
       "properties": {
         "fields": {
           "$ref": "#/$defs/ProxyFields"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its Reached from in the file, with the things it names already imported (their new ids).\nA command arrives not confirmed."
         },
         "name": {
           "type": "string"
@@ -15694,6 +15718,18 @@
       "properties": {
         "fields": {
           "$ref": "#/$defs/SshHostFields"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its Reached from in the file, with the things it names already imported (their new ids).\nA command arrives not confirmed."
         },
         "name": {
           "type": "string"
@@ -23176,7 +23212,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "secrets"
+        "secrets",
+        "line.env.value"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -23333,7 +23370,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "password"
+        "password",
+        "line.env.value"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -23751,7 +23789,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "secrets"
+        "secrets",
+        "line.env.value"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -24984,5 +25023,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:0cf4dcc9880cda1794bf6a7ad87a4004931b21141a1a26e52b78a991f5483196"
+  "schema_hash": "sha256:1cc7781b5d34a5d8284b4001e787d867f5b75703988b8f41904ec339aefe5fc1"
 }

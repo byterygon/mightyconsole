@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:0cf4dcc9880cda1794bf6a7ad87a4004931b21141a1a26e52b78a991f5483196";
+export const SCHEMA_HASH = "sha256:1cc7781b5d34a5d8284b4001e787d867f5b75703988b8f41904ec339aefe5fc1";
 
 // ---- Types
 
@@ -3291,7 +3291,12 @@ sourceId: string, record: ImportRecord,
 /**
  * Its secrets by server field path (redacted).
  */
-secrets?: { [key in string]: string } | null, owner: OwnerWire, };
+secrets?: { [key in string]: string } | null, owner: OwnerWire, 
+/**
+ * Its Reached from in the file, with the things it names already imported (their new ids).
+ * A command arrives not confirmed.
+ */
+line?: LineInput | null, };
 
 export type ProfileImportOutput = { profile: ProfileView, 
 /**
@@ -3414,7 +3419,12 @@ export type ProxyImportInput = {
 /**
  * The proxy's id in the export file.
  */
-sourceId: string, owner: OwnerWire, name: string, fields: ProxyFields, password?: string | null, };
+sourceId: string, owner: OwnerWire, name: string, fields: ProxyFields, password?: string | null, 
+/**
+ * Its Reached from in the file, with the things it names already imported (their new ids).
+ * A command arrives not confirmed.
+ */
+line?: LineInput | null, };
 
 export type ProxyImportOutput = { proxy: ProxyView, 
 /**
@@ -4573,7 +4583,12 @@ export type SshHostImportInput = {
 /**
  * The host's id in the file it comes from: a repeated import answers the same host.
  */
-sourceId: string, name: string, owner: OwnerWire, fields: SshHostFields, secrets?: { [key in string]: string } | null, };
+sourceId: string, name: string, owner: OwnerWire, fields: SshHostFields, secrets?: { [key in string]: string } | null, 
+/**
+ * Its Reached from in the file, with the things it names already imported (their new ids).
+ * A command arrives not confirmed.
+ */
+line?: LineInput | null, };
 
 export type SshHostImportOutput = { host: SshHostView, created: boolean, };
 

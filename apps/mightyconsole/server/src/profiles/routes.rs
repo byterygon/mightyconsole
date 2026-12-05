@@ -1332,6 +1332,7 @@ impl ProfileService {
         name: &str,
         fields: ProxyFields,
         password: Option<String>,
+        line: Option<&LineSpec>,
         now_ms: u64,
     ) -> Result<(StoredProfile, bool), ProfileError> {
         check_source(source_id)?;
@@ -1351,7 +1352,7 @@ impl ProfileService {
             fields,
             password,
             Some(source_id),
-            None,
+            line,
             now_ms,
         )?;
         Ok((proxy, true))

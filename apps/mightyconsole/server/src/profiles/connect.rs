@@ -520,10 +520,7 @@ impl ProfileService {
         needs_host(tool, &profile.fields, host.as_ref())?;
         // Its Reached from (DOC-29) when it has one, else its route, checked again too: a deleted
         // one is "Route missing", a thing reached from nothing is refused, never Direct.
-        let route = match self.line_resolution(&Thing::Connection { id: id.to_owned() })? {
-            Some(route) => route,
-            None => self.route_plan(tool, &profile.owner, &profile.fields)?,
-        };
+        let route = self.resolve_path(&profile)?;
         let (fields, secrets) = self.with_host(host, &profile.fields, secrets)?;
         let view = View {
             id: Some(&profile.id),

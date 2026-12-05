@@ -393,6 +393,11 @@ pub struct ProfileImportInput {
     #[ts(optional = nullable)]
     pub secrets: Option<BTreeMap<String, String>>,
     pub owner: OwnerWire,
+    /// Its Reached from in the file, with the things it names already imported (their new ids).
+    /// A command arrives not confirmed.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 impl std::fmt::Debug for ProfileImportInput {
@@ -717,7 +722,7 @@ impl ProfilesApi {
 
     /// Imports a browser record once (DOC-25 §3.4.9): a repeated call with the same `sourceId`
     /// answers the profile the first one made.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
     async fn import(&self, ctx: Ctx, input: ProfileImportInput) -> ToolResult<ProfileImportOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -729,7 +734,7 @@ impl ProfilesApi {
                 color: Some(record.color),
                 fields: Some(record.fields),
                 extras: record.extras,
-                ..Default::default()
+                line: input.line.as_ref().map(LineInput::spec),
             };
             let (profile, created) = s.import(
                 &p,
@@ -1127,6 +1132,11 @@ pub struct SshHostImportInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub secrets: Option<BTreeMap<String, String>>,
+    /// Its Reached from in the file, with the things it names already imported (their new ids).
+    /// A command arrives not confirmed.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 // Debug by hand: secret values never reach a log line, an error or a panic message (TSK-141).
@@ -1318,7 +1328,7 @@ impl SshHostsApi {
 
     /// Imports a host from an export file once: a repeated call with the same `sourceId` answers
     /// the host the first one made. A name taken gets `-2`.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
     async fn import(&self, ctx: Ctx, input: SshHostImportInput) -> ToolResult<SshHostImportOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -1330,6 +1340,7 @@ impl SshHostsApi {
                 &input.name,
                 &input.fields.to_value(),
                 input.secrets.unwrap_or_default(),
+                input.line.as_ref().map(LineInput::spec).as_ref(),
                 now(),
             )?;
             Ok(SshHostImportOutput {

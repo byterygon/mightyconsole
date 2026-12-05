@@ -32,6 +32,9 @@ pub(crate) const LINKS: TableDefinition<&str, &[u8]> = TableDefinition::new("lin
 pub(crate) const ROUTES: TableDefinition<&str, &[u8]> = TableDefinition::new("routes");
 /// The lines of the connection tree (DOC-29), keyed by the thing each goes into.
 pub(crate) const LINES: TableDefinition<&str, &[u8]> = TableDefinition::new("lines");
+/// The routes and links the connection tree's migration replaced (DOC-29), by `route/<id>` and
+/// `link/<id>`.
+pub(crate) const TREE_BACKUP: TableDefinition<&str, &[u8]> = TableDefinition::new("tree_backup");
 
 const SEP: char = '\u{1f}';
 

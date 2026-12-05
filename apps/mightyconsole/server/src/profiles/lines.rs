@@ -581,6 +581,20 @@ impl ProfileService {
         Ok(())
     }
 
+    /// How a stored connection goes out: its Reached from when it has one, else its route
+    /// (`None`: Direct). What connect resolves, and what the migration must keep.
+    pub fn resolve_path(
+        &self,
+        profile: &StoredProfile,
+    ) -> Result<Option<Resolution>, ProfileError> {
+        match self.line_resolution(&Thing::Connection {
+            id: profile.id.clone(),
+        })? {
+            Some(route) => Ok(route),
+            None => self.route_plan(&profile.tool, &profile.owner, &profile.fields),
+        }
+    }
+
     /// How a connection of `system` goes out along `route` (Direct without one).
     pub fn via(
         &self,

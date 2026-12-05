@@ -1864,11 +1864,16 @@ fn the_procedures_of_the_spec() {
     // So do a Reached from's secret command variables (DOC-29).
     assert_eq!(redact("profiles.create"), ["secrets", "line.env.value"]);
     assert_eq!(redact("profiles.update"), ["secrets", "line.env.value"]);
-    assert_eq!(redact("profiles.import"), ["secrets"]);
-    for name in ["sshHosts.create", "sshHosts.update", "sshHosts.test"] {
+    assert_eq!(redact("profiles.import"), ["secrets", "line.env.value"]);
+    for name in [
+        "sshHosts.create",
+        "sshHosts.update",
+        "sshHosts.test",
+        "sshHosts.import",
+    ] {
         assert_eq!(redact(name), ["secrets", "line.env.value"], "{name}");
     }
-    for name in ["proxies.create", "proxies.update"] {
+    for name in ["proxies.create", "proxies.update", "proxies.import"] {
         assert_eq!(redact(name), ["password", "line.env.value"], "{name}");
     }
     for name in ["profiles.move", "sshHosts.move"] {
