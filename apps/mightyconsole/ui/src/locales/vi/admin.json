@@ -17,7 +17,7 @@
       "name": "Thành viên"
     },
     "operator": {
-      "description": "Đọc và ghi ở mọi công cụ, kèm cửa sổ dòng lệnh và tệp trong container; không huỷ bỏ gì.",
+      "description": "Đọc và ghi ở mọi công cụ, kèm cửa sổ dòng lệnh và tệp trong container; không phá huỷ gì.",
       "name": "Người vận hành"
     },
     "viewer": {
@@ -27,7 +27,7 @@
   },
   "cancel": "Huỷ",
   "column": {
-    "destroy": "Huỷ bỏ",
+    "destroy": "Phá huỷ",
     "exec": "Exec",
     "files": "Tệp trong container",
     "read": "Đọc",

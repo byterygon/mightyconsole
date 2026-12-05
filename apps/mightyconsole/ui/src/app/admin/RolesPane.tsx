@@ -169,7 +169,7 @@ export function RolesPane({ client }: { client: MightyClient }) {
         open={dialog === "new" || dialog === "copy"}
         mode={dialog === "copy" ? "copy" : "new"}
         title={dialog === "copy" ? t(($) => $.roles.copyTitle, { role: name }) : t(($) => $.roles.new)}
-        initial={dialog === "copy" && role ? t(($) => $.roles.copyName, { name: role.name }) : ""}
+        initial={dialog === "copy" && role ? t(($) => $.roles.copyName, { name }) : ""}
         idOf={(typed) => (dialog === "copy" && role ? copyId(role.id, taken) : idFromName(typed))}
         taken={taken}
         onClose={() => setDialog(null)}

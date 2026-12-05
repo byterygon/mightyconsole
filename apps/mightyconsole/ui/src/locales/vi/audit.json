@@ -71,9 +71,9 @@
   "refusing": "Nhật ký từ chối ghi",
   "risk": {
     "any": "Rủi ro: bất kỳ",
-    "destroy": "Huỷ bỏ",
+    "destroy": "Phá huỷ",
     "filter": "Rủi ro",
-    "onlyDestroy": "Rủi ro: huỷ bỏ",
+    "onlyDestroy": "Rủi ro: phá huỷ",
     "onlyRead": "Rủi ro: đọc",
     "onlyWrite": "Rủi ro: ghi",
     "read": "Đọc",

@@ -122,7 +122,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | built-in (account, role) | tích hợp |
 | member / viewer / operator / admin (built-in roles) | thành viên / người xem / người vận hành / quản trị viên |
 | audit log | nhật ký kiểm toán |
-| risk: read / write / destroy | rủi ro: đọc / ghi / huỷ bỏ |
+| risk: read / write / destroy | rủi ro: đọc / ghi / phá huỷ |
 | outcome: allowed / refused / failed | kết quả: được phép / bị từ chối / thất bại |
 | chain (of the audit log) | chuỗi băm |
 | digest / hash | mã băm |
