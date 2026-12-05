@@ -177,8 +177,8 @@ describe("export and import (spec §4.3)", () => {
       ["old", null, "replace"],
       ["(unnamed)", null, "skip"],
     ]);
-    expect(plan.rows[4]!.skipReason).toMatch(/not in this version/);
-    expect(plan.rows[5]!.skipReason).toMatch(/newer Mightyconsole/);
+    expect(plan.rows[4]!.skipReason?.code).toBe("unknownTool");
+    expect(plan.rows[5]!.skipReason?.code).toBe("newer");
     expect(plan.rows[6]!.record).toMatchObject({ version: 2, fields: { host: "h", port: 1 } });
 
     plan.rows[0]!.choice = "replace";
@@ -208,8 +208,8 @@ describe("export and import (spec §4.3)", () => {
 
   test("files that are not exports are refused", () => {
     expect(() => planImport("{", [], schemas)).toThrow(ImportError);
-    expect(() => planImport("{}", [], schemas)).toThrow(/not a Mightyconsole profiles export/);
-    expect(() => planImport(JSON.stringify({ format: EXPORT_FORMAT, formatVersion: 2, profiles: [] }), [], schemas)).toThrow(/newer/);
+    expect(() => planImport("{}", [], schemas)).toThrow("notExport");
+    expect(() => planImport(JSON.stringify({ format: EXPORT_FORMAT, formatVersion: 2, profiles: [] }), [], schemas)).toThrow("newer");
   });
 });
 

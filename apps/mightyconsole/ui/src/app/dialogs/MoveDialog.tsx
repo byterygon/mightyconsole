@@ -5,6 +5,7 @@
 // it refuses duplicates). 3 Move: one profile at a time, with Stop; a profile's secrets leave the
 // browser only after the server reports them as set, and starting again resumes where it stopped.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -38,12 +39,12 @@ export interface MoveRun {
 
 type Step = "backup" | "choose" | "moving" | "done" | "stopped" | "failed";
 
-const STEPS = ["Backup", "Choose", "Move"] as const;
-
 function Steps({ current }: { current: number }) {
+  const { t } = useTranslation("dialogs");
+  const steps = [t(($) => $.move.steps.backup), t(($) => $.move.steps.choose), t(($) => $.move.steps.move)];
   return (
-    <ol className="flex items-center gap-inline-lg text-body-1" aria-label="Steps">
-      {STEPS.map((label, i) => (
+    <ol className="flex items-center gap-inline-lg text-body-1" aria-label={t(($) => $.move.steps.label)}>
+      {steps.map((label, i) => (
         <li key={label} className={i === current ? "text-body-1-strong" : i < current ? "text-fg" : "text-fg-muted"} aria-current={i === current ? "step" : undefined}>
           {i + 1}. {label}
         </li>
@@ -71,6 +72,7 @@ export interface MoveDialogProps {
 }
 
 export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, target, canShare, onBackup, onMove }: MoveDialogProps) {
+  const { t } = useTranslation("dialogs");
   const [step, setStep] = useState<Step>("backup");
   const [backup, setBackup] = useState<string | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -120,10 +122,10 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
   // A name is in the way when the server has it, or another chosen profile of the tool takes it.
   const problem = (r: ProfileRecord): string | null => {
     const name = nameOf(r).trim();
-    if (name === "") return "A name is required.";
+    if (name === "") return t(($) => $.move.nameRequired);
     const key = (tool: string, n: string) => `${tool}\u0000${n.trim().toLowerCase()}`;
-    if (existing.some((p) => key(p.tool, p.name) === key(r.tool, name))) return `The server already has a ${toolLabel(r.tool)} profile called ${name}.`;
-    if (chosen.some((o) => o.id !== r.id && o.tool === r.tool && key(o.tool, nameOf(o)) === key(r.tool, name))) return `Another profile of this move is called ${name}.`;
+    if (existing.some((p) => key(p.tool, p.name) === key(r.tool, name))) return t(($) => $.move.serverHas, { tool: toolLabel(r.tool), name });
+    if (chosen.some((o) => o.id !== r.id && o.tool === r.tool && key(o.tool, nameOf(o)) === key(r.tool, name))) return t(($) => $.move.otherHas, { name });
     return null;
   };
   const blocked = chosen.length === 0 || chosen.some((r) => problem(r) !== null);
@@ -158,10 +160,10 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
     <Dialog open={open} onOpenChange={(next) => (moving && !next ? undefined : onOpenChange(next))} size="xl">
       <DialogContent data-testid="move-dialog">
         <DialogHeader>
-          <DialogTitle>Move my profiles to the server</DialogTitle>
+          <DialogTitle>{t(($) => $.move.title)}</DialogTitle>
           <DialogDescription>
-            {records.length === 1 ? "1 profile is" : `${records.length} profiles are`} kept in this browser.{" "}
-            <InfoHint label="About moving profiles">On the server their secrets are stored encrypted and never shown again; this browser then keeps none.</InfoHint>
+            {t(($) => $.move.kept, { count: records.length })}{" "}
+            <InfoHint label={t(($) => $.move.aboutLabel)}>{t(($) => $.move.about)}</InfoHint>
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">
@@ -170,11 +172,11 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
           {step === "backup" ? (
             <>
               <p className="text-body-1">
-                Before anything moves, save a backup of these {records.length === 1 ? "profile" : `${records.length} profiles`} with their secrets. If the move goes wrong, you can import it again.
+                {t(($) => $.move.backupLead, { count: records.length })}
               </p>
               <Alert intent="warning">
-                <AlertTitle>The backup file holds your secrets in plain text</AlertTitle>
-                <AlertDescription>Keep it somewhere only you can read, and delete it once your profiles work from the server.</AlertDescription>
+                <AlertTitle>{t(($) => $.move.plainTitle)}</AlertTitle>
+                <AlertDescription>{t(($) => $.move.plainLine)}</AlertDescription>
               </Alert>
             </>
           ) : null}
@@ -182,25 +184,25 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
           {step === "choose" ? (
             <>
               <p className="text-body-1 text-fg-muted">
-                Each becomes your personal profile{canShare ? "; you may share some instead" : ""}.{" "}
-                <InfoHint label="About the move">Secrets travel once over TLS and are encrypted on arrival.{canShare ? " As an administrator you may share a profile instead of keeping it personal." : ""}</InfoHint>
+                {canShare ? t(($) => $.move.chooseLeadShare) : t(($) => $.move.chooseLead)}{" "}
+                <InfoHint label={t(($) => $.move.aboutChooseLabel)}>{canShare ? t(($) => $.move.aboutChooseShare) : t(($) => $.move.aboutChoose)}</InfoHint>
               </p>
-              <Table aria-label="Profiles to move">
+              <Table aria-label={t(($) => $.move.table)}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>
                       <Checkbox
-                        aria-label="Select all"
+                        aria-label={t(($) => $.move.selectAll)}
                         checked={picked.size === records.length && records.length > 0}
                         indeterminate={picked.size > 0 && picked.size < records.length}
                         onCheckedChange={(on) => setPicked(on === true ? new Set(records.map((r) => r.id)) : new Set())}
                       />
                     </TableHead>
-                    <TableHead>Profile</TableHead>
-                    <TableHead>Connects to</TableHead>
-                    <TableHead>Secrets</TableHead>
-                    <TableHead>Move as</TableHead>
-                    <TableHead>Name on the server</TableHead>
+                    <TableHead>{t(($) => $.move.profile)}</TableHead>
+                    <TableHead>{t(($) => $.move.target)}</TableHead>
+                    <TableHead>{t(($) => $.move.secretsColumn)}</TableHead>
+                    <TableHead>{t(($) => $.move.as)}</TableHead>
+                    <TableHead>{t(($) => $.move.serverName)}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -211,25 +213,25 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
                     return (
                       <TableRow key={r.id} data-record={r.id}>
                         <TableCell>
-                          <Checkbox aria-label={`Move ${r.name}`} checked={on} onCheckedChange={(v) => toggle(r.id, v === true)} />
+                          <Checkbox aria-label={t(($) => $.move.row, { name: r.name })} checked={on} onCheckedChange={(v) => toggle(r.id, v === true)} />
                         </TableCell>
                         <TableCell>
                           {r.name} <span className="text-caption-1 text-fg-muted">{toolLabel(r.tool)}</span>
                         </TableCell>
                         <TableCell className="break-all font-mono text-caption-1">{target(r)}</TableCell>
-                        <TableCell className="text-caption-1">{secretsOf(r) === 0 ? "none" : `${secretsOf(r)} secret${secretsOf(r) === 1 ? "" : "s"}`}</TableCell>
+                        <TableCell className="text-caption-1">{secretsOf(r) === 0 ? t(($) => $.move.noSecrets) : t(($) => $.move.secrets, { count: secretsOf(r) })}</TableCell>
                         <TableCell>
                           {on ? (
                             canShare ? (
-                              <Select aria-label={`Move ${r.name} as`} value={shared.has(r.id) ? "shared" : "personal"} onValueChange={(v) => setShared((s) => (v === "shared" ? new Set([...s, r.id]) : new Set([...s].filter((x) => x !== r.id))))} items={{ personal: "Personal", shared: "Shared" }} className="w-auto shrink-0">
-                                <SelectItem value="personal">Personal</SelectItem>
-                                <SelectItem value="shared">Shared</SelectItem>
+                              <Select aria-label={t(($) => $.move.rowAs, { name: r.name })} value={shared.has(r.id) ? "shared" : "personal"} onValueChange={(v) => setShared((s) => (v === "shared" ? new Set([...s, r.id]) : new Set([...s].filter((x) => x !== r.id))))} items={{ personal: t(($) => $.move.personal), shared: t(($) => $.move.shared) }} className="w-auto shrink-0">
+                                <SelectItem value="personal">{t(($) => $.move.personal)}</SelectItem>
+                                <SelectItem value="shared">{t(($) => $.move.shared)}</SelectItem>
                               </Select>
                             ) : (
-                              "Personal"
+                              t(($) => $.move.personal)
                             )
                           ) : (
-                            <span className="text-fg-muted">not moved</span>
+                            <span className="text-fg-muted">{t(($) => $.move.notMoved)}</span>
                           )}
                         </TableCell>
                         <TableCell>
@@ -237,7 +239,7 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
                             <span className="flex flex-col gap-stack-xs">
                               <span className="flex items-center gap-inline-xs">
                                 <Icon icon={Warning} tone="warning" />
-                                <Input aria-label={`Name of ${r.name} on the server`} value={nameOf(r)} onValueChange={(v) => setEdited((e) => ({ ...e, [r.id]: v }))} className="font-mono" autoComplete="off" spellCheck={false} />
+                                <Input aria-label={t(($) => $.move.nameLabel, { name: r.name })} value={nameOf(r)} onValueChange={(v) => setEdited((e) => ({ ...e, [r.id]: v }))} className="font-mono" autoComplete="off" spellCheck={false} />
                               </span>
                               {why ? <span className="text-caption-1 text-danger-fg">{why}</span> : null}
                             </span>
@@ -251,7 +253,7 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
               {renamed.length > 0 ? (
                 <p className="flex items-center gap-inline-xs text-caption-1 text-warning-fg" data-testid="rename-note">
                   <Icon icon={Warning} tone="warning" />
-                  {renamed.length === 1 ? `The server already has a profile called ${renamed[0]!.name}, so yours moves as ${nameOf(renamed[0]!)}.` : `${renamed.length} names are already taken on the server, so those profiles move under the new names shown.`} Change the name if you like.
+                  {renamed.length === 1 ? t(($) => $.move.renamedOne, { name: renamed[0]!.name, newName: nameOf(renamed[0]!) }) : t(($) => $.move.renamedMany, { n: renamed.length })}
                 </p>
               ) : null}
             </>
@@ -260,15 +262,15 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
           {step === "moving" && progress ? (
             <div className="flex flex-col gap-stack-md" role="status" aria-live="polite" data-testid="move-progress">
               <div className="flex items-center gap-inline-sm">
-                <Spinner size="sm" label="Moving" />
+                <Spinner size="sm" label={t(($) => $.move.moving)} />
                 <span className="text-body-1-strong">
-                  Moving {Math.min(progress.index + 1, progress.total)} of {progress.total}: {progress.name}
+                  {t(($) => $.move.movingLine, { index: Math.min(progress.index + 1, progress.total), total: progress.total, name: progress.name })}
                 </span>
               </div>
-              <Progress aria-label="Moving profiles" value={Math.round((progress.index / Math.max(progress.total, 1)) * 100)} />
+              <Progress aria-label={t(($) => $.move.progress)} value={Math.round((progress.index / Math.max(progress.total, 1)) * 100)} />
               <span className="text-caption-1 text-fg-muted">
-                If this stops, start again to go on where it stopped.{" "}
-                <InfoHint label="About an interrupted move">Each profile's secrets leave this browser only after the server confirms they are set; the rest stay here untouched.</InfoHint>
+                {t(($) => $.move.interrupted)}{" "}
+                <InfoHint label={t(($) => $.move.aboutInterruptedLabel)}>{t(($) => $.move.aboutInterrupted)}</InfoHint>
               </span>
             </div>
           ) : null}
@@ -277,20 +279,20 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
             <>
               <Alert intent="success" data-testid="move-done">
                 <AlertTitle>
-                  {outcome.moved} {outcome.moved === 1 ? "profile" : "profiles"} moved{outcome.left > 0 ? `; ${outcome.left} left in this browser` : ""}
+                  {outcome.left > 0 ? t(($) => $.move.doneLeft, { count: outcome.moved, left: outcome.left }) : t(($) => $.move.done, { count: outcome.moved })}
                 </AlertTitle>
-                <AlertDescription>They are on the server with their secrets encrypted{outcome.left === 0 ? ", and no longer in this browser" : ""}.</AlertDescription>
+                <AlertDescription>{outcome.left === 0 ? t(($) => $.move.doneLineGone) : t(($) => $.move.doneLine)}</AlertDescription>
               </Alert>
-              <DescriptionList layout="stacked" divided aria-label="What happened">
+              <DescriptionList layout="stacked" divided aria-label={t(($) => $.move.what)}>
                 {outcome.left > 0 ? (
                   <DescriptionListItem>
-                    <DescriptionListTerm>Left here</DescriptionListTerm>
-                    <DescriptionListDetails>{records.map((r) => r.name).join(", ")}. They stay in this browser until you move them.</DescriptionListDetails>
+                    <DescriptionListTerm>{t(($) => $.move.leftHere)}</DescriptionListTerm>
+                    <DescriptionListDetails>{t(($) => $.move.leftNames, { names: records.map((r) => r.name).join(", ") })}</DescriptionListDetails>
                   </DescriptionListItem>
                 ) : null}
                 <DescriptionListItem>
-                  <DescriptionListTerm>Backup</DescriptionListTerm>
-                  <DescriptionListDetails>{backup ? `${backup}, with secrets in plain text. Delete it once everything works.` : "None was saved."}</DescriptionListDetails>
+                  <DescriptionListTerm>{t(($) => $.move.backup)}</DescriptionListTerm>
+                  <DescriptionListDetails>{backup ? t(($) => $.move.backupSaved, { file: backup }) : t(($) => $.move.noBackup)}</DescriptionListDetails>
                 </DescriptionListItem>
               </DescriptionList>
             </>
@@ -299,9 +301,9 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
           {step === "stopped" && outcome ? (
             <Alert intent="info" data-testid="move-stopped">
               <AlertTitle>
-                Stopped after {outcome.moved} {outcome.moved === 1 ? "profile" : "profiles"}
+                {t(($) => $.move.stoppedTitle, { count: outcome.moved })}
               </AlertTitle>
-              <AlertDescription>The {outcome.left === 1 ? "other one is" : `other ${outcome.left} are`} still in this browser with {outcome.left === 1 ? "its" : "their"} secrets, untouched. Move the rest when you are ready: it goes on where it stopped.</AlertDescription>
+              <AlertDescription>{t(($) => $.move.stoppedLine, { count: outcome.left })}</AlertDescription>
             </Alert>
           ) : null}
 
@@ -311,7 +313,7 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
               {outcome && outcome.moved > 0 ? (
                 <Alert intent="info">
                   <AlertDescription>
-                    {outcome.moved} {outcome.moved === 1 ? "profile" : "profiles"} moved before this; the rest are untouched. Fix the cause and move again: it goes on where it stopped.
+                    {t(($) => $.move.failedAfter, { count: outcome.moved })}
                   </AlertDescription>
                   <AlertActions />
                 </Alert>
@@ -323,9 +325,9 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
           {step === "backup" ? (
             <>
               <Button appearance="subtle" className="me-auto" onClick={() => setStep("choose")}>
-                Skip the backup
+                {t(($) => $.move.skipBackup)}
               </Button>
-              <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+              <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
               <Button
                 appearance="primary"
                 autoFocus
@@ -334,31 +336,31 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
                   setStep("choose");
                 }}
               >
-                <Icon icon={ArrowDownload} /> Save backup file…
+                <Icon icon={ArrowDownload} /> {t(($) => $.move.saveBackup)}
               </Button>
             </>
           ) : null}
           {step === "choose" ? (
             <>
-              <Button appearance="secondary" onClick={() => setStep("backup")}>Back</Button>
+              <Button appearance="secondary" onClick={() => setStep("backup")}>{t(($) => $.move.back)}</Button>
               <Button appearance="primary" disabled={blocked} onClick={() => void run()}>
-                <Icon icon={ArrowUpload} /> Move {chosen.length === 1 ? "1 profile" : `${chosen.length} profiles`}
+                <Icon icon={ArrowUpload} /> {t(($) => $.move.button, { count: chosen.length })}
               </Button>
             </>
           ) : null}
           {step === "moving" ? (
             <Button appearance="secondary" ref={stopButton} onClick={() => abort.current?.abort()}>
-              Stop
+              {t(($) => $.action.stop, { ns: "common" })}
             </Button>
           ) : null}
           {step === "done" ? (
             <Button appearance="primary" autoFocus onClick={() => onOpenChange(false)}>
-              Done
+              {t(($) => $.move.doneButton)}
             </Button>
           ) : null}
           {step === "stopped" || step === "failed" ? (
             <>
-              <Button appearance="secondary" onClick={() => onOpenChange(false)}>Close</Button>
+              <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.close, { ns: "common" })}</Button>
               <Button
                 appearance="primary"
                 onClick={() => {
@@ -366,7 +368,7 @@ export function MoveDialog({ open, onOpenChange, records, existing, toolLabel, t
                   setStep("choose");
                 }}
               >
-                {step === "stopped" ? "Move the rest" : "Back to the list"}
+                {step === "stopped" ? t(($) => $.move.rest) : t(($) => $.move.toList)}
               </Button>
             </>
           ) : null}

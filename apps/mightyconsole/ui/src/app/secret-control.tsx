@@ -14,6 +14,8 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Popover, PopoverClose, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { Key, LockClosed } from "@/lib/icons";
+import { useTranslation } from "react-i18next";
+import { useFormat } from "@/i18n/format";
 
 export interface SecretInfo {
   setBy: string;
@@ -60,15 +62,14 @@ export function useShownSecrets(): { keys: ReadonlySet<string>; shown(key: strin
   return { keys, shown };
 }
 
-/** "Nov 12, 14:02" for a Unix-ms time. */
-export function whenText(ms: number): string {
+/** "12 Nov, 14:02" for a Unix-ms time, in the format locale. */
+export function whenText(ms: number, locale: string): string {
   const d = new Date(ms);
-  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  return `${d.toLocaleDateString(locale, { day: "numeric", month: "short" })}, ${d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
 }
 
-/** "you", or the id without its kind prefix ("oidc:bao"). */
-export function whoText(setBy: string, self?: string): string {
-  if (self && setBy === self) return "you";
+/** The id without its kind prefix ("oidc:bao"). The signed-in person is said as "you" by the message. */
+export function whoText(setBy: string): string {
   return setBy.replace(/^human:/, "");
 }
 
@@ -78,7 +79,7 @@ export interface SecretControlProps {
   /** What the person typed. */
   value: string;
   onValueChange(value: string): void;
-  /** What this secret is, for the buttons ("password", "token"). */
+  /** What this secret is, in the UI's language, for the buttons ("password", "token"). */
   noun?: string;
   /** A multi-line value (a key, a credentials file). */
   multiline?: boolean;
@@ -88,8 +89,11 @@ export interface SecretControlProps {
   disabled?: boolean | undefined;
 }
 
-export function SecretControl({ secretKey, value, onValueChange, noun = "secret", multiline = false, rows = 3, placeholder, disabled }: SecretControlProps) {
+export function SecretControl({ secretKey, value, onValueChange, noun: given, multiline = false, rows = 3, placeholder, disabled }: SecretControlProps) {
   const state = useContext(Context);
+  const { t } = useTranslation("dialogs");
+  const { locale } = useFormat();
+  const noun = given ?? t(($) => $.secret.noun);
   const id = useId();
   const [replacing, setReplacing] = useState(false);
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -121,20 +125,20 @@ export function SecretControl({ secretKey, value, onValueChange, noun = "secret"
       <div className="flex flex-wrap items-center gap-inline-md" data-secret={secretKey} data-state="set">
         <span className="flex items-center gap-inline-xs text-body-1">
           <Icon icon={LockClosed} className="text-success-fg" />
-          Set
+          {t(($) => $.secret.set)}
         </span>
-        <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">{info ? `Set by ${whoText(info.setBy, state.self)} on ${whenText(info.setAt)}` : ""}</span>
-        <Button appearance="secondary" size="small" disabled={disabled} onClick={() => setReplacing(true)} aria-label={`Replace the ${noun}`}>
-          Replace…
+        <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">{info ? (info.setBy === state.self ? t(($) => $.secret.setByYou, { when: whenText(info.setAt, locale) }) : t(($) => $.secret.setBy, { who: whoText(info.setBy), when: whenText(info.setAt, locale) })) : ""}</span>
+        <Button appearance="secondary" size="small" disabled={disabled} onClick={() => setReplacing(true)} aria-label={t(($) => $.secret.replaceLabel, { noun })}>
+          {t(($) => $.secret.replace)}
         </Button>
         <Popover>
-          <PopoverTrigger render={<Button size="small" appearance="subtle" disabled={disabled} aria-label={`Remove the ${noun}`} />}>Remove</PopoverTrigger>
+          <PopoverTrigger render={<Button size="small" appearance="subtle" disabled={disabled} aria-label={t(($) => $.secret.removeLabel, { noun })} />}>{t(($) => $.secret.remove)}</PopoverTrigger>
           <PopoverContent align="end">
-            <PopoverTitle>Remove the {noun}?</PopoverTitle>
-            <PopoverDescription>Connections stop working until it is set again. It is removed when you save.</PopoverDescription>
+            <PopoverTitle>{t(($) => $.secret.removeTitle, { noun })}</PopoverTitle>
+            <PopoverDescription>{t(($) => $.secret.removeLine)}</PopoverDescription>
             <div className="flex justify-end gap-inline-sm">
-              <PopoverClose render={<Button appearance="secondary" size="small" />}>Cancel</PopoverClose>
-              <PopoverClose render={<Button size="small" appearance="danger" onClick={() => state.remove(secretKey)} />}>Remove</PopoverClose>
+              <PopoverClose render={<Button appearance="secondary" size="small" />}>{t(($) => $.action.cancel, { ns: "common" })}</PopoverClose>
+              <PopoverClose render={<Button size="small" appearance="danger" onClick={() => state.remove(secretKey)} />}>{t(($) => $.secret.remove)}</PopoverClose>
             </div>
           </PopoverContent>
         </Popover>
@@ -151,7 +155,7 @@ export function SecretControl({ secretKey, value, onValueChange, noun = "secret"
     return (
       <div className="flex flex-col gap-stack-sm" data-secret={secretKey} data-state="replacing">
         {input({
-          label: `New ${noun}`,
+          label: t(($) => $.secret.newLabel, { noun }),
           onKeyDown: (event) => {
             if (event.key === "Escape") {
               event.preventDefault();
@@ -161,9 +165,9 @@ export function SecretControl({ secretKey, value, onValueChange, noun = "secret"
           },
         })}
         <div className="flex items-center gap-inline-md">
-          <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">Stored encrypted when you save; nobody can read it back.</span>
+          <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">{t(($) => $.secret.storedLine)}</span>
           <Button size="small" appearance="subtle" onClick={cancel}>
-            Cancel
+            {t(($) => $.action.cancel, { ns: "common" })}
           </Button>
         </div>
       </div>
@@ -176,10 +180,10 @@ export function SecretControl({ secretKey, value, onValueChange, noun = "secret"
       {input({})}
       <div className="flex items-center gap-inline-md text-caption-1 text-fg-muted">
         <Icon icon={Key} />
-        <span className="min-w-0 flex-1">{removed ? `Removed when you save${info ? ` (it was set by ${whoText(info.setBy, state.self)} on ${whenText(info.setAt)})` : ""}` : lost ? "Not set: the target changed, enter it again" : "Not set"}</span>
+        <span className="min-w-0 flex-1">{removed ? (info ? (info.setBy === state.self ? t(($) => $.secret.removedWasYou, { when: whenText(info.setAt, locale) }) : t(($) => $.secret.removedWas, { who: whoText(info.setBy), when: whenText(info.setAt, locale) })) : t(($) => $.secret.removedOnSave)) : lost ? t(($) => $.secret.lost) : t(($) => $.secret.notSet)}</span>
         {removed ? (
           <Button size="small" appearance="subtle" onClick={() => state.keep(secretKey)}>
-            Keep it
+            {t(($) => $.secret.keep)}
           </Button>
         ) : null}
       </div>
