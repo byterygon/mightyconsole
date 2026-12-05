@@ -2,6 +2,7 @@
 // for the "Who can use it" choice, and the order the connections pane lists profiles in.
 import { useEffect, useState } from "react";
 import type { RoleInfo, UserSummary } from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
 import type { ProfileRecord } from "@/profiles/record";
 import type { MightyClient } from "./client";
 
@@ -17,15 +18,8 @@ export function audienceOf(users: readonly Pick<UserSummary, "disabled" | "roles
 
 /** What the shared option says it reaches. */
 export function audienceText(count: number | null): string {
-  if (count === null) return "Everyone whose role covers it connects with it.";
-  return `Today that is ${count === 1 ? "1 person whose role applies everywhere" : `${count} people whose roles apply everywhere`}.`;
-}
-
-/** The rest of the audience, behind the info icon of "Who can use it" (TSK-163). */
-export function audienceHint(count: number | null, name: string): string {
-  const base = "Administrators edit it and set its secrets; the others connect with it and never see them.";
-  if (count === null) return base;
-  return `Others once an administrator adds ${name.trim() || "it"} to where their role applies. ${base}`;
+  if (count === null) return i18n.t(($) => $.audience.everyone, { ns: "dialogs" });
+  return i18n.t(($) => $.audience.today, { ns: "dialogs", count });
 }
 
 /** The audience of a shared profile of `tool`, for an administrator; null while unknown or without the right to ask. */

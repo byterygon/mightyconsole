@@ -11,14 +11,13 @@ import { defineConfig } from "i18next-cli";
  */
 const NOT_CONVERTED = [
   // TSK-171 batch 2 converts the shell file by file; the ones not yet converted:
-  "src/app/!(states|sign-in|sign-in-page|auth-shell|account-gate|App|tab-strip|shortcuts|nav-row|conn-status|access|access-ui|my-access|session|session-ui|account-menu|confirmations|missing-profile|page|form-parts).{ts,tsx}",
-  "src/app/sidebar/ResourceActionDialog.tsx",
-  // TSK-176 shared dialogs, TSK-177 Settings sections.
-  "src/app/dialogs/**",
+  "src/app/!(states|sign-in|sign-in-page|auth-shell|account-gate|App|tab-strip|shortcuts|nav-row|conn-status|access|access-ui|my-access|session|session-ui|account-menu|confirmations|missing-profile|page|form-parts|secret-control|sharing).{ts,tsx}",
+  // TSK-177 Settings sections.
+  "src/app/dialogs/SettingsDialog.tsx",
   "src/app/routes/**",
   "src/app/ssh-hosts/**",
   "src/app/map/**",
-  "src/profiles/**",
+  "src/profiles/!(transfer).ts",
   // TSK-178 admin and audit.
   "src/app/admin/**",
   "src/app/audit/**",
@@ -154,6 +153,9 @@ export default defineConfig({
       "shell:confirm.title",
       "shell:confirm.button",
       // A column of keys and values (glossary: key stays English); only placeholders.
+      // Connection terms that stay English (glossary).
+      "dialogs:hostKey.fingerprint*",
+      "dialogs:secret.noun",
       "ui:key",
       "ui:withKey",
       "ui:timelineItem",

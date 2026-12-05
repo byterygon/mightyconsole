@@ -13,6 +13,7 @@ import type { HostKeyDetails, HostKeyFingerprint } from "@/gen/api";
 import { LockClosed, Warning } from "@/lib/icons";
 import { CopyButton } from "../page";
 import { InfoHint } from "@/components/ui/info-hint";
+import { Trans, useTranslation } from "react-i18next";
 
 /** "ED25519", "ECDSA-P256", "RSA" for an SSH algorithm name. */
 export function keyTypeLabel(algorithm: string): string {
@@ -55,6 +56,7 @@ export interface HostKeyDialogProps {
 }
 
 export function HostKeyDialog({ open, name, target, details, onCancel, onTrust }: HostKeyDialogProps) {
+  const { t } = useTranslation("dialogs");
   const changed = details?.state === "changed";
   const fingerprint = details?.fingerprintSha256 ?? "";
   const algorithm = details?.algorithm ?? "";
@@ -65,19 +67,19 @@ export function HostKeyDialog({ open, name, target, details, onCancel, onTrust }
           <AlertDialogTitle>
             {changed ? (
               <span className="flex items-center gap-inline-sm">
-                <Icon icon={Warning} className="text-danger-fg" /> The identity of {name} changed
+                <Icon icon={Warning} className="text-danger-fg" /> {t(($) => $.hostKey.changedTitle, { name })}
               </span>
             ) : (
-              `Trust ${name}?`
+              t(($) => $.hostKey.trustTitle, { name })
             )}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {changed
-              ? `The key ${target} presented is not the one this profile trusts.`
+              ? t(($) => $.hostKey.changedLine, { target })
               : (
                 <>
-                  First connection to {target}: compare the fingerprint with the one its owner gives you.{" "}
-                  <InfoHint label="About trusting a host key">Nothing has been sent to the host yet. Once trusted, a different key stops the connection.</InfoHint>
+                  {t(($) => $.hostKey.firstLine, { target })}{" "}
+                  <InfoHint label={t(($) => $.hostKey.aboutLabel)}>{t(($) => $.hostKey.about)}</InfoHint>
                 </>
               )}
           </AlertDialogDescription>
@@ -85,13 +87,13 @@ export function HostKeyDialog({ open, name, target, details, onCancel, onTrust }
         <AlertDialogBody className="flex flex-col gap-stack-md">
           {changed ? (
             <Alert intent="danger">
-              <AlertDescription>The host may have been reinstalled, or someone may be in the middle of the connection. Nothing was sent to it.</AlertDescription>
+              <AlertDescription>{t(($) => $.hostKey.warning)}</AlertDescription>
             </Alert>
           ) : null}
           <DescriptionList>
             {changed && details?.expected ? (
               <DescriptionListItem>
-                <DescriptionListTerm>Trusted</DescriptionListTerm>
+                <DescriptionListTerm>{t(($) => $.hostKey.trusted)}</DescriptionListTerm>
                 <DescriptionListDetails>
                   <Code>
                     {keyTypeLabel(details.expected.algorithm)} · {details.expected.fingerprintSha256}
@@ -100,35 +102,37 @@ export function HostKeyDialog({ open, name, target, details, onCancel, onTrust }
               </DescriptionListItem>
             ) : (
               <DescriptionListItem>
-                <DescriptionListTerm>Algorithm</DescriptionListTerm>
+                <DescriptionListTerm>{t(($) => $.hostKey.algorithm)}</DescriptionListTerm>
                 <DescriptionListDetails>{keyTypeLabel(algorithm)}</DescriptionListDetails>
               </DescriptionListItem>
             )}
             <DescriptionListItem>
-              <DescriptionListTerm>{changed ? "Presented" : "Fingerprint"}</DescriptionListTerm>
+              <DescriptionListTerm>{changed ? t(($) => $.hostKey.presented) : t(($) => $.hostKey.fingerprint)}</DescriptionListTerm>
               <DescriptionListDetails>
                 <span className="flex min-w-0 items-center gap-inline-xs">
                   <Code className={changed ? "break-all text-danger-fg" : "break-all"}>{changed ? `${keyTypeLabel(algorithm)} · ${fingerprint}` : fingerprint}</Code>
-                  <CopyButton value={fingerprint} what="fingerprint" />
+                  <CopyButton value={fingerprint} what={t(($) => $.hostKey.fingerprintNoun)} />
                 </span>
               </DescriptionListDetails>
             </DescriptionListItem>
           </DescriptionList>
           <p className="text-body-1 text-fg-muted">
-            {changed ? "Replace it only after checking the new fingerprint with the host's owner, for example " : "On the host, "}
-            <Code>ssh-keygen -lf {hostKeyFile(algorithm)}</Code>
-            {changed ? " on the host." : " prints it."} {changed ? "" : "Trusting stores the key in the profile; a different key later stops the connection."}
+            {changed ? (
+              <Trans t={t} i18nKey={($) => $.hostKey.checkChanged} values={{ file: hostKeyFile(algorithm) }} components={{ code: <Code /> }} />
+            ) : (
+              <Trans t={t} i18nKey={($) => $.hostKey.checkFirst} values={{ file: hostKeyFile(algorithm) }} components={{ code: <Code /> }} />
+            )}
           </p>
         </AlertDialogBody>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
           {changed ? (
             <AlertDialogAction appearance="danger" onClick={() => details && onTrust(presentedKey(details))}>
-              Replace the trusted key
+              {t(($) => $.hostKey.replace)}
             </AlertDialogAction>
           ) : (
             <AlertDialogAction appearance="primary" onClick={() => details && onTrust(presentedKey(details))}>
-              <Icon icon={LockClosed} /> Trust and connect
+              <Icon icon={LockClosed} /> {t(($) => $.hostKey.trust)}
             </AlertDialogAction>
           )}
         </AlertDialogFooter>

@@ -29,7 +29,8 @@ import type { RecordState } from "@/profiles/migrate";
 import { type ProfileRecord, ulid } from "@/profiles/record";
 import { testProfile } from "@/profiles/server";
 import { secretsLostByTarget } from "@/profiles/targets";
-import { type ImportChoice, type ImportPlan, ImportError } from "@/profiles/transfer";
+import { type ImportChoice, type ImportPlan, ImportError, type SkipReason } from "@/profiles/transfer";
+import type { TFunction } from "i18next";
 import type { DescribedError, FieldErrors, ToolModule } from "@/tools/types";
 import { describeError } from "@/app/messages";
 import { ErrorState } from "@/app/states";
@@ -38,6 +39,7 @@ import { PlugConnected } from "@/lib/icons";
 import { HostKeyDialog } from "./HostKeyDialog";
 import { HintLabel } from "@/app/form-parts";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useFormat } from "@/i18n/format";
 
 /** Label colours: the eight categorical colour roles of the tokens (spec §4.2), so every theme has them. */
 export const PROFILE_COLORS = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "chart-6", "chart-7", "chart-8"] as const;
@@ -92,12 +94,14 @@ type TestState = { status: "idle" } | { status: "running" } | { status: "ok" } |
 export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames, recordState, onSave, name = "", self, owners = [PERSONAL], defaultOwner, audience = null }: ProfileSheetProps) {
   const services = useContext(ServicesContext);
   const { me } = useAccess();
+  const { t } = useTranslation("dialogs");
+  const { locale } = useFormat();
   // "Test connection" runs the tool's connect on the draft and disconnects.
   const client = services?.client;
   const fresh = () => {
     const defaults = tool.profile.defaults();
     if (!base) return { name, color: "", fields: defaults.fields, secrets: {} as Record<string, unknown>, extras: defaults.extras };
-    return { name: mode === "edit" ? base.name : `${base.name} copy`, color: base.color ?? "", fields: mode === "add" ? withoutOwnerLinks(base.fields) : structuredClone(base.fields), secrets: {} as Record<string, unknown>, extras: structuredClone(base.extras) };
+    return { name: mode === "edit" ? base.name : t(($) => $.profile.copyName, { name: base.name }), color: base.color ?? "", fields: mode === "add" ? withoutOwnerLinks(base.fields) : structuredClone(base.fields), secrets: {} as Record<string, unknown>, extras: structuredClone(base.extras) };
   };
   const [draft, setDraft] = useState(fresh);
   const releaseGuard = useSheetGuard(open, draft);
@@ -163,8 +167,8 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   const save = async () => {
     const record = build();
     const next: FieldErrors = { ...tool.profile.validate(record) };
-    if (record.name === "") next["name"] = "A name is required.";
-    else if (takenNames.has(record.name)) next["name"] = `Another ${tool.label} profile is called ${record.name}.`;
+    if (record.name === "") next["name"] = t(($) => $.profile.nameRequired);
+    else if (takenNames.has(record.name)) next["name"] = t(($) => $.profile.nameTaken, { tool: tool.label, name: record.name });
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setSaving(true);
@@ -194,7 +198,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   };
   const failedKey = test.status === "failed" ? test.error.hostKey : undefined;
 
-  const title = mode === "add" ? `Add ${tool.label} connection` : mode === "duplicate" ? `Duplicate ${base?.name ?? ""}` : `Edit ${base?.name ?? ""}`;
+  const title = mode === "add" ? t(($) => $.profile.addTitle, { tool: tool.label }) : mode === "duplicate" ? t(($) => $.profile.duplicateTitle, { name: base?.name ?? "" }) : t(($) => $.profile.editTitle, { name: base?.name ?? "" });
   const sharedProfile = mode === "edit" && base?.owner?.kind === "shared";
   return (
     <Sheet open={open} onOpenChange={onOpenChange} size="md">
@@ -204,7 +208,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
             {title}
             {sharedProfile ? (
               <Badge variant="neutral" className="ms-inline-sm align-middle">
-                shared
+                {t(($) => $.profile.shared)}
               </Badge>
             ) : null}
             {mode === "edit" && base?.owner?.kind === "workspace" ? (
@@ -214,8 +218,8 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
             ) : null}
           </SheetTitle>
           <SheetDescription>
-            Secrets are write-only: type to replace one.{" "}
-            <InfoHint label="About profiles and secrets">Profiles are kept on the server. It stores secrets encrypted and never shows them again.</InfoHint>
+            {t(($) => $.profile.lead)}{" "}
+            <InfoHint label={t(($) => $.profile.aboutLabel)}>{t(($) => $.profile.about)}</InfoHint>
           </SheetDescription>
         </SheetHeader>
         <SheetBody>
@@ -229,22 +233,22 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
           >
             {readOnly ? (
               <Alert intent="warning">
-                <AlertTitle>Made by a newer version</AlertTitle>
-                <AlertDescription>This profile has version {recordState.kind === "newer" ? recordState.version : ""}; this Mightyconsole reads it but cannot change it.</AlertDescription>
+                <AlertTitle>{t(($) => $.profile.newerTitle)}</AlertTitle>
+                <AlertDescription>{t(($) => $.profile.newerLine, { version: recordState.kind === "newer" ? recordState.version : "" })}</AlertDescription>
               </Alert>
             ) : null}
             <Field invalid={errors["name"] !== undefined}>
-              <FieldLabel>Name</FieldLabel>
+              <FieldLabel>{t(($) => $.profile.name)}</FieldLabel>
               <Input value={draft.name} onValueChange={(name) => setDraft((d) => ({ ...d, name }))} disabled={readOnly} required />
               {errors["name"] ? <FieldError match>{errors["name"]}</FieldError> : null}
             </Field>
             <Field>
-              <FieldLabel>Label colour</FieldLabel>
-              <Select aria-label="Label colour" value={draft.color || "none"} onValueChange={(v) => setDraft((d) => ({ ...d, color: v === "none" ? "" : String(v) }))} disabled={readOnly}>
-                <SelectItem value="none">None</SelectItem>
+              <FieldLabel>{t(($) => $.profile.colour)}</FieldLabel>
+              <Select aria-label={t(($) => $.profile.colour)} items={[{ value: "none", label: t(($) => $.profile.colourNone) }, ...PROFILE_COLORS.map((c) => ({ value: c, label: t(($) => $.profile.colourN, { n: c.slice(6) }) }))]} value={draft.color || "none"} onValueChange={(v) => setDraft((d) => ({ ...d, color: v === "none" ? "" : String(v) }))} disabled={readOnly}>
+                <SelectItem value="none">{t(($) => $.profile.colourNone)}</SelectItem>
                 {PROFILE_COLORS.map((c) => (
                   <SelectItem key={c} value={c}>
-                    <span className="flex items-center gap-inline-xs"><span aria-hidden="true" className={`${COLOR_CLASS[c]} text-body-1`}>●</span>Colour {c.slice(6)}</span>
+                    <span className="flex items-center gap-inline-xs"><span aria-hidden="true" className={`${COLOR_CLASS[c]} text-body-1`}>●</span>{t(($) => $.profile.colourN, { n: c.slice(6) })}</span>
                   </SelectItem>
                 ))}
               </Select>
@@ -284,23 +288,23 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
             ) : null}
             {lost.size > 0 ? (
               <Alert intent="warning" data-testid="secrets-lost">
-                <AlertTitle>Saving removes the stored {[...lost].join(", ")}</AlertTitle>
-                <AlertDescription>You changed where this profile connects. A stored secret is only ever sent to the target it was entered for, so it goes unless you enter it again before saving.</AlertDescription>
+                <AlertTitle>{t(($) => $.profile.lostTitle, { keys: [...lost].join(", ") })}</AlertTitle>
+                <AlertDescription>{t(($) => $.profile.lostLine)}</AlertDescription>
               </Alert>
             ) : null}
             {hidden.length > 0 ? (
               <Field>
-                <HintLabel hint="Set on the server for a setting this form does not show now. Remove one to stop sending it.">Other stored secrets</HintLabel>
-                <FieldDescription>Their values are never shown.</FieldDescription>
+                <HintLabel hint={t(($) => $.profile.other.hint)}>{t(($) => $.profile.other.label)}</HintLabel>
+                <FieldDescription>{t(($) => $.profile.other.lead)}</FieldDescription>
                 <ul className="flex flex-col gap-stack-xs">
                   {hidden.map((key) => (
                     <li key={key} className="flex items-center gap-inline-sm" data-secret-other={key}>
                       <span className="text-body-1">{key}</span>
                       <span className="text-caption-1 text-fg-muted">
-                        {removed.has(key) ? "removed on save" : base?.secretInfo?.[key] ? `set by ${whoText(base.secretInfo[key]!.setBy, self)} on ${whenText(base.secretInfo[key]!.setAt)}` : "set"}
+                        {removed.has(key) ? t(($) => $.profile.other.removedOnSave) : base?.secretInfo?.[key] ? (base.secretInfo[key]!.setBy === self ? t(($) => $.profile.other.setByYou, { when: whenText(base.secretInfo[key]!.setAt, locale) }) : t(($) => $.profile.other.setBy, { who: whoText(base.secretInfo[key]!.setBy), when: whenText(base.secretInfo[key]!.setAt, locale) })) : t(($) => $.profile.other.set)}
                       </span>
                       <Button appearance="secondary" size="small" className="ms-auto" disabled={readOnly} onClick={() => setRemoved((r) => (r.has(key) ? new Set([...r].filter((k) => k !== key)) : new Set([...r, key])))}>
-                        {removed.has(key) ? "Keep" : "Remove"}
+                        {removed.has(key) ? t(($) => $.profile.other.keep) : t(($) => $.profile.other.remove)}
                       </Button>
                     </li>
                   ))}
@@ -310,8 +314,8 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
             {mode === "add" ? <OwnerChoice what="connection" owners={owners.includes(owner) ? owners : [owner, ...owners]} value={owner} onChange={setOwner} disabled={readOnly} describe={(o) => (o === SHARED && audience !== null ? audienceText(audience) : undefined)} /> : null}
             {test.status === "ok" ? (
               <Alert intent="success">
-                <AlertTitle>The connection works</AlertTitle>
-                <AlertDescription>Connected to {draft.name.trim() || "the target"} and disconnected again.</AlertDescription>
+                <AlertTitle>{t(($) => $.profile.test.worksTitle)}</AlertTitle>
+                <AlertDescription>{draft.name.trim() ? t(($) => $.profile.test.worksNamed, { name: draft.name.trim() }) : t(($) => $.profile.test.works)}</AlertDescription>
               </Alert>
             ) : test.status === "failed" ? (
               <ErrorState error={test.error} {...(failedKey && tool.trustHostKey ? { onTrust: () => setTrusting(true) } : {})} />
@@ -337,12 +341,12 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
         <SheetFooter>
           {client ? (
             <Button appearance="secondary" className="me-auto" loading={test.status === "running"} disabled={readOnly} onClick={() => void runTest()}>
-              <Icon icon={PlugConnected} /> Test connection
+              <Icon icon={PlugConnected} /> {t(($) => $.profile.test.button)}
             </Button>
           ) : null}
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           <Button appearance="primary" loading={saving} disabled={readOnly} onClick={() => void save()}>
-            Save
+            {t(($) => $.profile.save)}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -351,17 +355,18 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
 }
 
 export function DeleteProfileDialog({ name, open, onCancel, onDelete }: { name: string; open: boolean; onCancel: () => void; onDelete: () => void }) {
+  const { t } = useTranslation("dialogs");
   return (
     <AlertDialog open={open} onOpenChange={(o) => !o && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
-          <AlertDialogDescription>The profile and its secrets are removed from this browser; its tabs close. Export it first to keep a copy.</AlertDialogDescription>
+          <AlertDialogTitle>{t(($) => $.delete.title, { name })}</AlertDialogTitle>
+          <AlertDialogDescription>{t(($) => $.delete.line)}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
           <AlertDialogAction appearance="danger" onClick={onDelete}>
-            Delete
+            {t(($) => $.delete.button)}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -391,17 +396,18 @@ export function CloseTabDialog({ title, open, onCancel, onClose }: { title: stri
 
 /** Leaving a tab whose sheet has changes that are not saved (DOC-21 §3.7, TSK-105). */
 export function DiscardChangesDialog({ open, onKeep, onDiscard, description }: { open: boolean; onKeep: () => void; onDiscard: () => void; description?: string | undefined }) {
+  const { t } = useTranslation("dialogs");
   return (
     <AlertDialog open={open} onOpenChange={(o) => !o && onKeep()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Discard changes?</AlertDialogTitle>
-          <AlertDialogDescription>{description ?? "A sheet in this tab has changes that are not saved. Leaving drops them."}</AlertDialogDescription>
+          <AlertDialogTitle>{t(($) => $.discard.title)}</AlertDialogTitle>
+          <AlertDialogDescription>{description ?? t(($) => $.discard.line)}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogCancel>{t(($) => $.discard.keep)}</AlertDialogCancel>
           <AlertDialogAction appearance="danger" onClick={onDiscard}>
-            Discard changes
+            {t(($) => $.discard.button)}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -411,6 +417,7 @@ export function DiscardChangesDialog({ open, onKeep, onDiscard, description }: {
 
 /** `withSecrets`: the records hold secret values (the browser's own, before they move to the server). */
 export function ExportDialog({ open, onOpenChange, count, onExport, withSecrets = false }: { open: boolean; onOpenChange: (open: boolean) => void; count: number; onExport: (includeSecrets: boolean) => void; withSecrets?: boolean }) {
+  const { t } = useTranslation("dialogs");
   const [includeSecrets, setIncludeSecrets] = useState(false);
   useEffect(() => {
     if (open) setIncludeSecrets(false);
@@ -419,30 +426,30 @@ export function ExportDialog({ open, onOpenChange, count, onExport, withSecrets 
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Export {count === 1 ? "1 profile" : `${count} profiles`}</DialogTitle>
+          <DialogTitle>{t(($) => $.export.title, { count })}</DialogTitle>
           <DialogDescription>
-            A JSON file another server can import.{" "}
-            <InfoHint label="About exports">Secrets stay on this server: they are write-only and never in an export.</InfoHint>
+            {t(($) => $.export.lead)}{" "}
+            <InfoHint label={t(($) => $.export.aboutLabel)}>{t(($) => $.export.about)}</InfoHint>
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">
           {withSecrets ? (
             <Field orientation="horizontal">
               <Checkbox checked={includeSecrets} onCheckedChange={(v) => setIncludeSecrets(v === true)} />
-              <FieldLabel>Include secrets (passwords, keys, tokens, kubeconfigs)</FieldLabel>
+              <FieldLabel>{t(($) => $.export.includeSecrets)}</FieldLabel>
             </Field>
           ) : null}
           {includeSecrets ? (
             <Alert intent="warning">
-              <AlertTitle>The file will hold your secrets in plain text</AlertTitle>
-              <AlertDescription>Anyone who reads the file can use these connections. Keep it as safe as the systems it opens.</AlertDescription>
+              <AlertTitle>{t(($) => $.export.plainTitle)}</AlertTitle>
+              <AlertDescription>{t(($) => $.export.plainLine)}</AlertDescription>
             </Alert>
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <DialogClose render={<Button appearance="secondary" />}>Cancel</DialogClose>
+          <DialogClose render={<Button appearance="secondary" />}>{t(($) => $.action.cancel, { ns: "common" })}</DialogClose>
           <Button appearance="primary" onClick={() => onExport(includeSecrets)}>
-            Export
+            {t(($) => $.export.button)}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -450,11 +457,40 @@ export function ExportDialog({ open, onOpenChange, count, onExport, withSecrets 
   );
 }
 
-const CHOICES: { value: ImportChoice; label: string }[] = [
-  { value: "replace", label: "Replace" },
-  { value: "keepBoth", label: "Keep both" },
-  { value: "skip", label: "Skip" },
-];
+const CHOICES: readonly ImportChoice[] = ["replace", "keepBoth", "skip"];
+
+function choiceLabel(t: TFunction<"dialogs">, choice: ImportChoice): string {
+  if (choice === "replace") return t(($) => $.import.replace);
+  return choice === "keepBoth" ? t(($) => $.import.keepBoth) : t(($) => $.import.skipChoice);
+}
+
+function importErrorText(t: TFunction<"dialogs">, code: ImportError["code"] | "unreadable"): string {
+  switch (code) {
+    case "unreadable":
+      return t(($) => $.import.error.unreadable);
+    case "notJson":
+      return t(($) => $.import.error.notJson);
+    case "notExport":
+      return t(($) => $.import.error.notExport);
+    case "newer":
+      return t(($) => $.import.error.newer);
+    case "noProfiles":
+      return t(($) => $.import.error.noProfiles);
+  }
+}
+
+function skipText(t: TFunction<"dialogs">, reason: SkipReason): string {
+  switch (reason.code) {
+    case "invalid":
+      return t(($) => $.import.skip.invalid);
+    case "unknownTool":
+      return t(($) => $.import.skip.unknownTool, { tool: reason.tool });
+    case "newer":
+      return t(($) => $.import.skip.newer, { version: reason.version });
+    case "migrate":
+      return t(($) => $.import.skip.migrate, { message: reason.message });
+  }
+}
 
 export interface ImportDialogProps {
   open: boolean;
@@ -466,8 +502,9 @@ export interface ImportDialogProps {
 }
 
 export function ImportDialog({ open, onOpenChange, plan: makePlan, onImport, toolLabel }: ImportDialogProps) {
+  const { t } = useTranslation("dialogs");
   const [plan, setPlan] = useState<ImportPlan | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ImportError["code"] | "unreadable" | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (open) {
@@ -483,7 +520,7 @@ export function ImportDialog({ open, onOpenChange, plan: makePlan, onImport, too
       setError(null);
     } catch (e) {
       setPlan(null);
-      setError(e instanceof ImportError ? e.message : "The file could not be read.");
+      setError(e instanceof ImportError ? e.code : "unreadable");
     }
   };
   const choose = (index: number, choice: ImportChoice) => setPlan((p) => (p ? { ...p, rows: p.rows.map((r, i) => (i === index ? { ...r, choice } : r)) } : p));
@@ -492,48 +529,48 @@ export function ImportDialog({ open, onOpenChange, plan: makePlan, onImport, too
     <Dialog open={open} onOpenChange={onOpenChange} size="lg">
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Import profiles</DialogTitle>
-          <DialogDescription>Nothing is written until you press Import.</DialogDescription>
+          <DialogTitle>{t(($) => $.import.title)}</DialogTitle>
+          <DialogDescription>{t(($) => $.import.lead)}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">
           <Field>
-            <HintLabel hint="A file exported by Mightyconsole, named mightyconsole-profiles-….json.">Profiles file</HintLabel>
+            <HintLabel hint={t(($) => $.import.fileHint)}>{t(($) => $.import.file)}</HintLabel>
             <FileInput accept=".json,application/json" onFilesChange={(files) => void read(files)} />
-            <FieldDescription>A Mightyconsole export; you can also drop it here.</FieldDescription>
+            <FieldDescription>{t(($) => $.import.fileLead)}</FieldDescription>
           </Field>
           {error ? (
             <Alert intent="danger">
-              <AlertTitle>Cannot import this file</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
+              <AlertTitle>{t(($) => $.import.cannot)}</AlertTitle>
+              <AlertDescription>{importErrorText(t, error)}</AlertDescription>
             </Alert>
           ) : null}
           {plan ? (
             <>
-              <p className="text-body-1 text-fg-muted">{plan.includesSecrets ? "The file includes secrets." : "The file has no secrets; replaced profiles keep the ones stored here."}</p>
-              <Table aria-label="Profiles in the file">
+              <p className="text-body-1 text-fg-muted">{plan.includesSecrets ? t(($) => $.import.includesSecrets) : t(($) => $.import.noSecrets)}</p>
+              <Table aria-label={t(($) => $.import.table)}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Profile</TableHead>
-                    <TableHead>Tool</TableHead>
-                    <TableHead>What happens</TableHead>
+                    <TableHead>{t(($) => $.import.profile)}</TableHead>
+                    <TableHead>{t(($) => $.import.tool)}</TableHead>
+                    <TableHead>{t(($) => $.import.what)}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {plan.rows.map((row, i) => (
                     <TableRow key={`${row.record.id}-${i}`}>
-                      <TableCell>{row.record.name}</TableCell>
+                      <TableCell>{row.record.id === "" && row.record.name === "(unnamed)" ? t(($) => $.import.unnamed) : row.record.name}</TableCell>
                       <TableCell>{row.record.tool ? toolLabel(row.record.tool) : "—"}</TableCell>
                       <TableCell wrap>
                         {row.skipReason !== null ? (
-                          <span className="text-fg-muted">Skipped: {row.skipReason}</span>
+                          <span className="text-fg-muted">{t(($) => $.import.skipped, { reason: skipText(t, row.skipReason) })}</span>
                         ) : row.conflict === null ? (
-                          "New"
+                          t(($) => $.import.new)
                         ) : (
-                          <RadioGroup aria-label={`${row.record.name}: ${row.conflict.name} already exists`} value={row.choice} onValueChange={(v) => choose(i, v as ImportChoice)} className="flex-row gap-inline-md">
+                          <RadioGroup aria-label={t(($) => $.import.conflict, { name: row.record.name, existing: row.conflict.name })} value={row.choice} onValueChange={(v) => choose(i, v as ImportChoice)} className="flex-row gap-inline-md">
                             {CHOICES.map((c) => (
-                              <label key={c.value} className="flex items-center gap-inline-xs text-body-1">
-                                <RadioGroupItem value={c.value} />
-                                {c.label}
+                              <label key={c} className="flex items-center gap-inline-xs text-body-1">
+                                <RadioGroupItem value={c} />
+                                {choiceLabel(t, c)}
                               </label>
                             ))}
                           </RadioGroup>
@@ -547,7 +584,7 @@ export function ImportDialog({ open, onOpenChange, plan: makePlan, onImport, too
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <DialogClose render={<Button appearance="secondary" />}>Cancel</DialogClose>
+          <DialogClose render={<Button appearance="secondary" />}>{t(($) => $.action.cancel, { ns: "common" })}</DialogClose>
           <Button
             appearance="primary"
             disabled={importable === 0}
@@ -558,7 +595,7 @@ export function ImportDialog({ open, onOpenChange, plan: makePlan, onImport, too
               void onImport(plan).finally(() => setBusy(false));
             }}
           >
-            Import {importable > 0 ? importable : ""}
+            {importable > 0 ? t(($) => $.import.buttonN, { n: importable }) : t(($) => $.import.button)}
           </Button>
         </DialogFooter>
       </DialogContent>

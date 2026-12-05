@@ -10,7 +10,7 @@ import * as api from "@/gen/api";
 import type { AppInfo } from "@/gen/api";
 import { ACTIONS, LOCAL_KEYS, displayKeys } from "../shortcuts";
 import { InfoHint } from "@/components/ui/info-hint";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 
 export interface AboutDialogProps {
   open: boolean;
@@ -21,61 +21,62 @@ export interface AboutDialogProps {
 }
 
 export function AboutDialog({ open, onOpenChange, info, diagnostics }: AboutDialogProps) {
+  const { t } = useTranslation("dialogs");
   return (
     <Dialog open={open} onOpenChange={onOpenChange} size="lg">
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>About Mightyconsole</DialogTitle>
-          <DialogDescription>One offline console for the systems engineers operate, in the Byterygon look.</DialogDescription>
+          <DialogTitle>{t(($) => $.about.title)}</DialogTitle>
+          <DialogDescription>{t(($) => $.about.lead)}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">
           <DescriptionList divided>
             <DescriptionListItem>
-              <DescriptionListTerm>Version</DescriptionListTerm>
+              <DescriptionListTerm>{t(($) => $.about.version)}</DescriptionListTerm>
               <DescriptionListDetails>{info?.version ?? "…"}</DescriptionListDetails>
             </DescriptionListItem>
             <DescriptionListItem>
-              <DescriptionListTerm>API</DescriptionListTerm>
+              <DescriptionListTerm>{t(($) => $.about.api)}</DescriptionListTerm>
               <DescriptionListDetails>
-                {api.API} {api.API_VERSION}, protocol {api.PROTOCOL}
+                {t(($) => $.about.apiLine, { api: api.API, version: api.API_VERSION, protocol: api.PROTOCOL })}
                 <div>
                   <Code>{api.SCHEMA_HASH}</Code>
                 </div>
               </DescriptionListDetails>
             </DescriptionListItem>
             <DescriptionListItem>
-              <DescriptionListTerm>Server</DescriptionListTerm>
+              <DescriptionListTerm>{t(($) => $.about.server)}</DescriptionListTerm>
               <DescriptionListDetails>
-                {info ? `${info.publicOrigin} (listening on ${info.listen}, ${info.os})` : "…"}
+                {info ? t(($) => $.about.listening, { origin: info.publicOrigin, listen: info.listen, os: info.os }) : "…"}
                 {info ? (
                   <div>
-                    Certificate SHA-256 <Code>{info.certificateFingerprint}</Code>
+                    <Trans t={t} i18nKey={($) => $.about.certificate} values={{ fingerprint: info.certificateFingerprint }} components={{ code: <Code /> }} />
                   </div>
                 ) : null}
               </DescriptionListDetails>
             </DescriptionListItem>
             <DescriptionListItem>
-              <DescriptionListTerm>Tools</DescriptionListTerm>
-              <DescriptionListDetails>{info ? info.tools.map((t) => `${t.id} ${t.version}`).join(", ") : "…"}</DescriptionListDetails>
+              <DescriptionListTerm>{t(($) => $.about.tools)}</DescriptionListTerm>
+              <DescriptionListDetails>{info ? info.tools.map((tool) => `${tool.id} ${tool.version}`).join(", ") : "…"}</DescriptionListDetails>
             </DescriptionListItem>
             <DescriptionListItem>
-              <DescriptionListTerm>Licence</DescriptionListTerm>
+              <DescriptionListTerm>{t(($) => $.about.licence)}</DescriptionListTerm>
               <DescriptionListDetails>
-                AGPL-3.0-only (<Code>apps/mightyconsole/LICENSE</Code>); the libraries it is built on are MIT OR Apache-2.0.
+                <Trans t={t} i18nKey={($) => $.about.licenceLine} components={{ code: <Code /> }} />
               </DescriptionListDetails>
             </DescriptionListItem>
           </DescriptionList>
           <div>
-            <h3 className="text-body-1-strong text-fg">Diagnostics</h3>
+            <h3 className="text-body-1-strong text-fg">{t(($) => $.about.diagnostics)}</h3>
             <p className="text-caption-1 text-fg-muted">
-              This session's errors, newest first. No secrets.{" "}
-              <InfoHint label="About diagnostics">Correlation ids: the server log has the matching lines.</InfoHint>
+              {t(($) => $.about.diagnosticsLead)}{" "}
+              <InfoHint label={t(($) => $.about.diagnosticsAboutLabel)}>{t(($) => $.about.diagnosticsAbout)}</InfoHint>
             </p>
-            <CodeBlock code={diagnostics.length ? diagnostics.join("\n") : "No errors this session."} language="text" aria-label="Diagnostics" className="max-h-panel-sm" />
+            <CodeBlock code={diagnostics.length ? diagnostics.join("\n") : t(($) => $.about.noErrors)} language="text" aria-label={t(($) => $.about.diagnostics)} className="max-h-panel-sm" />
           </div>
         </DialogBody>
         <DialogFooter>
-          <DialogClose render={<Button appearance="primary" />}>Close</DialogClose>
+          <DialogClose render={<Button appearance="primary" />}>{t(($) => $.action.close, { ns: "common" })}</DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>

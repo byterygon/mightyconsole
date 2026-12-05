@@ -1,6 +1,7 @@
 // The question a resource node's context-menu item asks before it acts (TSK-95): a name in a
 // dialog (a saved query's Rename) or a confirmation (its Delete). Errors stay in the dialog.
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,6 +18,7 @@ export interface ResourceActionDialogProps {
 }
 
 export function ResourceActionDialog({ action, onClose, onRun }: ResourceActionDialogProps) {
+  const { t } = useTranslation("common");
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -63,7 +65,7 @@ export function ResourceActionDialog({ action, onClose, onRun }: ResourceActionD
               </Field>
             </DialogBody>
             <DialogFooter>
-              <Button appearance="secondary" onClick={onClose}>Cancel</Button>
+              <Button appearance="secondary" onClick={onClose}>{t(($) => $.action.cancel)}</Button>
               <Button type="submit" appearance="primary" loading={busy} disabled={value.trim() === "" || invalid !== null}>
                 {prompt?.submit}
               </Button>
@@ -78,7 +80,7 @@ export function ResourceActionDialog({ action, onClose, onRun }: ResourceActionD
             <AlertDialogDescription>{failed ?? confirm?.description}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t(($) => $.action.cancel)}</AlertDialogCancel>
             <AlertDialogAction appearance={action?.danger ? "danger" : "primary"} loading={busy} onClick={() => void run()}>
               {confirm?.submit}
             </AlertDialogAction>

@@ -56,9 +56,8 @@ describe("what a changed target takes", () => {
 
 describe("the words", () => {
   test("who and when", () => {
-    expect(whoText("human:oidc:bao", "human:account:01ADMIN")).toBe("oidc:bao");
-    expect(whoText("human:account:01ADMIN", "human:account:01ADMIN")).toBe("you");
-    expect(whenText(new Date(2026, 10, 12, 14, 2).getTime())).toBe("12 Nov, 14:02");
+    expect(whoText("human:oidc:bao")).toBe("oidc:bao");
+    expect(whenText(new Date(2026, 10, 12, 14, 2).getTime(), "en-GB")).toBe("12 Nov, 14:02");
   });
 });
 

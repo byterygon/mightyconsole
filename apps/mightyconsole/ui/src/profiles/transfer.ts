@@ -95,7 +95,7 @@ export interface ImportRow {
   /** The stored profile with the same id, or else the same name, in the same tool. */
   conflict: ProfileRecord | null;
   /** Why the row cannot be imported, when it cannot. */
-  skipReason: string | null;
+  skipReason: SkipReason | null;
   choice: ImportChoice;
 }
 
@@ -109,8 +109,19 @@ export interface ImportPlan {
   proxies: ExportedProxy[];
 }
 
-/** Why a file is not a profiles export. */
-export class ImportError extends Error {}
+/** Why a file is not a profiles export, as a code the import dialog words. */
+export class ImportError extends Error {
+  constructor(readonly code: "notJson" | "notExport" | "newer" | "noProfiles") {
+    super(code);
+  }
+}
+
+/** Why a record of the file is skipped. `message` is the migration's own, verbatim. */
+export type SkipReason =
+  | { code: "invalid" }
+  | { code: "unknownTool"; tool: string }
+  | { code: "newer"; version: number }
+  | { code: "migrate"; message: string };
 
 /** Parses and plans an import against the stored profiles. Writes nothing. */
 export function planImport(text: string, stored: readonly ProfileRecord[], schemas: (tool: string) => ProfileSchema | undefined): ImportPlan {
@@ -118,25 +129,25 @@ export function planImport(text: string, stored: readonly ProfileRecord[], schem
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new ImportError("The file is not JSON.");
+    throw new ImportError("notJson");
   }
   const file = parsed as Partial<ExportFile> | null;
-  if (typeof file !== "object" || file === null || file.format !== EXPORT_FORMAT) throw new ImportError("The file is not a Mightyconsole profiles export.");
-  if (typeof file.formatVersion !== "number" || file.formatVersion > EXPORT_FORMAT_VERSION) throw new ImportError("The file was written by a newer Mightyconsole.");
-  if (!Array.isArray(file.profiles)) throw new ImportError("The file has no profiles.");
+  if (typeof file !== "object" || file === null || file.format !== EXPORT_FORMAT) throw new ImportError("notExport");
+  if (typeof file.formatVersion !== "number" || file.formatVersion > EXPORT_FORMAT_VERSION) throw new ImportError("newer");
+  if (!Array.isArray(file.profiles)) throw new ImportError("noProfiles");
   const rows: ImportRow[] = file.profiles.map((raw: unknown): ImportRow => {
     if (!isRecord(raw)) {
       const name = typeof (raw as { name?: unknown })?.name === "string" ? (raw as { name: string }).name : "(unnamed)";
-      return skipped(placeholder(name), "not a valid profile record");
+      return skipped(placeholder(name), { code: "invalid" });
     }
     const schema = schemas(raw.tool);
-    if (!schema) return skipped(raw, `the tool "${raw.tool}" is not in this version`);
-    if (raw.version > schema.version) return skipped(raw, `made by a newer Mightyconsole (profile version ${raw.version})`);
+    if (!schema) return skipped(raw, { code: "unknownTool", tool: raw.tool });
+    if (raw.version > schema.version) return skipped(raw, { code: "newer", version: raw.version });
     let record: ProfileRecord;
     try {
       record = migrateRecord(raw, schema);
     } catch (e) {
-      return skipped(raw, `cannot be migrated: ${e instanceof Error ? e.message : String(e)}`);
+      return skipped(raw, { code: "migrate", message: e instanceof Error ? e.message : String(e) });
     }
     const conflict = stored.find((s) => s.id === record.id) ?? stored.find((s) => s.tool === record.tool && s.name === record.name) ?? null;
     return { record, conflict, skipReason: null, choice: conflict ? "keepBoth" : "replace" };
@@ -172,7 +183,7 @@ export function remapHop(h: HopInput, ids: ReadonlyMap<string, string>): HopInpu
   }
 }
 
-function skipped(record: ProfileRecord, reason: string): ImportRow {
+function skipped(record: ProfileRecord, reason: SkipReason): ImportRow {
   return { record, conflict: null, skipReason: reason, choice: "skip" };
 }
 
