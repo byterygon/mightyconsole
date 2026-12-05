@@ -18,7 +18,8 @@ import { PRESETS, type Preset } from "../presets";
 import type { TFunction } from "i18next";
 import type { MightyClient } from "../client";
 import { ErrorBoundary } from "../error-boundary";
-import { NetworkMap } from "../map/NetworkMap";
+import { NetworkSection } from "../network/NetworkSection";
+import type { ProfileRecord } from "@/profiles/record";
 import { DiscardChangesDialog } from "./ProfileDialogs";
 import type { Settings } from "../store";
 import { useTranslation } from "react-i18next";
@@ -44,7 +45,9 @@ export interface SettingsDialogProps {
   /** The server, for Settings → SSH hosts. */
   client?: MightyClient;
   /** The profiles, for the network map's targets and the routes they name. */
-  profiles?: readonly { id: string; tool: string; name: string; fields: Record<string, unknown> }[];
+  profiles?: readonly ProfileRecord[];
+  /** Reads the profiles again after the map changed one. */
+  onProfilesChanged?: () => void;
   /** Opens a profile that uses an SSH host. */
   onOpenProfile?: (profileId: string, tool: string) => void;
   /** The language applied here but the account refused or could not be reached: the shell says so. */
@@ -212,7 +215,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             {props.client ? (
               <TabsContent value="networkMap" className="flex min-w-0 flex-col gap-stack-sm">
                 <ErrorBoundary what="The network map">
-                  <NetworkMap client={props.client} profiles={props.profiles ?? []} onUnsavedChange={setMapUnsaved} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} />
+                  <NetworkSection client={props.client} profiles={props.profiles ?? []} onUnsavedChange={setMapUnsaved} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} {...(props.onProfilesChanged ? { onProfilesChanged: props.onProfilesChanged } : {})} />
                 </ErrorBoundary>
               </TabsContent>
             ) : null}

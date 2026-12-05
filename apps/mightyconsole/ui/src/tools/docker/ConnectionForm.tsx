@@ -97,7 +97,7 @@ function SocketFields({ fields, errors, onFields, disabled, reachedFrom }: Conne
           </DropdownMenu>
           ) : null}
         </div>
-        <FieldDescription>{local ? "A Unix socket, or on Windows a named pipe, on this server's machine." : `On ${host?.name ?? "the SSH host"}.`}</FieldDescription>
+        <FieldDescription>{local ? "A Unix socket or named pipe on this server's machine." : `On ${host?.name ?? "the SSH host"}.`}</FieldDescription>
         {errors["socketPath"] ? <FieldError match>{errors["socketPath"]}</FieldError> : null}
       </Field>
       {local ? (

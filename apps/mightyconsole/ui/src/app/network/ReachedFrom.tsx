@@ -126,7 +126,7 @@ export function ReachedFrom({ tree, owner, selfKey, name, kind, draft, stored, h
       </Field>
       {from?.kind === "server" && methods.length > 1 ? <How t={t} methods={methods} draft={draft} onChange={onChange} disabled={disabled} off={hostAccess ? [] : methods.filter(needsHostAccess)} /> : null}
       {from && from.kind !== "server" && methods.length > 1 ? <How t={t} methods={methods} draft={draft} onChange={onChange} disabled={disabled} off={[]} /> : null}
-      {from?.kind === "server" && !hostAccess && methods.length > 1 ? <FieldDescription>{t(($) => $.refusal.hostAccess)}</FieldDescription> : null}
+      {from?.kind === "server" && !hostAccess && methods.length > 1 ? <p className="text-caption-1 text-fg-muted">{t(($) => $.refusal.hostAccess)}</p> : null}
       {refusal === "socketProxy" ? (
         <Alert intent="danger">
           <AlertTitle>{t(($) => $.refusal.socketProxyTitle)}</AlertTitle>

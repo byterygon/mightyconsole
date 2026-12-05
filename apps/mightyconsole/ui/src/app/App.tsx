@@ -44,9 +44,9 @@ import { HostKeyDialog } from "./dialogs/HostKeyDialog";
 import { MoveDialog, type MovePlan, type MoveRun } from "./dialogs/MoveDialog";
 import { CloseTabDialog, DeleteProfileDialog, DiscardChangesDialog, ExportDialog, ImportDialog, ProfileSheet } from "./dialogs/ProfileDialogs";
 import { moveToServer } from "@/profiles/move";
-import { reloadLinks } from "@/profiles/links";
-import { proxies as savedProxies, reloadRoutes, routeById, routes as savedRoutes } from "@/profiles/routes";
-import { targetOf as routeTargetOf } from "./routes/ConnectThrough";
+import { storedSteps, useHopTree } from "./network/useHopTree";
+import { thingKey, treeOf } from "@/profiles/tree";
+import { proxies as savedProxies, reloadRoutes, routes as savedRoutes } from "@/profiles/routes";
 import { reloadSshHosts, sshHosts } from "@/profiles/ssh-hosts";
 import { SettingsDialog } from "./dialogs/SettingsDialog";
 import { OwnerMoveDialog } from "./dialogs/OwnerMoveDialog";
@@ -377,8 +377,6 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     reloadSshHosts(client).catch(() => {});
     // Routes list the hosts and proxies they pass, and a host's change shows in a route's hops.
     reloadRoutes(client).catch(() => {});
-    // The network map draws the links between them (TSK-145).
-    reloadLinks(client).catch(() => {});
   }, [client]);
 
   useEffect(() => {
@@ -1972,6 +1970,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         client={client}
         profiles={profiles}
         onOpenProfile={(id, tool) => dispatch({ type: "dialog", dialog: { kind: "profile", tool, editId: id } })}
+        onProfilesChanged={() => void reloadProfiles()}
         onLanguageNotSaved={() => toast.add({ title: i18n.t(($) => $.language.notSaved, { ns: "settings" }), description: i18n.t(($) => $.language.notSavedDescription, { ns: "settings" }), type: "warning" })}
         onForgetEverything={async () => {
           for (const [id, conn] of Object.entries(stateRef.current.conns)) if (conn.connId) disconnectProfile(id);
@@ -2069,6 +2068,7 @@ interface TabBodyProps {
 /** What the dot of a live tab in the background says. */
 
 function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, editProfile, trust, tabProps, nav, guard, holds, links, reload }: TabBodyProps) {
+  const hops = useHopTree();
   const { t: ts } = useTranslation("shell");
   const { t: tw } = useTranslation("workspaces");
   const t = toolById(tools, tab.tool);
@@ -2090,12 +2090,15 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
         <EmptyStateDescription>{ts(($) => $.tab.closeIt)}</EmptyStateDescription>
       </EmptyState>
     );
+  } else if (profile.line && !profile.line.from) {
+    overlay = <UnreachedState name={profile.name} onChoose={editProfile} />;
   } else if (conn.status === "connecting" || conn.status === "reconnecting") {
     overlay = <ConnectingState name={profile.name} since={conn.since ?? Date.now()} onCancel={cancelConnect} />;
   } else if (conn.status === "failed" && conn.error) {
-    const route = routeById(typeof profile.fields["routeId"] === "string" ? profile.fields["routeId"] : null);
-    const routeShape = route ? { name: route.name, hops: route.hops.map((h) => ({ kind: h.kind, label: h.label, name: h.nodeName })), target: routeTargetOf(t.id, profile.fields) ?? null } : undefined;
-    const failed = <ErrorState error={conn.error} onRetry={connect} onEditProfile={editProfile} onRefresh={connect} onTrust={trust} route={routeShape} />;
+    const thing = { kind: "connection" as const, id: profile.id };
+    const tree = treeOf([...hops.values(), { thing, name: profile.name, owner: "", line: profile.line }]);
+    const path = profile.line?.from && profile.line.from.kind !== "server" ? storedSteps(tree, thingKey(thing)) : undefined;
+    const failed = <ErrorState error={conn.error} onRetry={connect} onEditProfile={editProfile} onRefresh={connect} onTrust={trust} path={path} />;
     overlay = conn.error.denied ? <DeniedTab error={conn.error} tool={t.label} profile={profile.name} onRefresh={connect} fallback={failed} /> : failed;
   } else if (conn.status === "disconnected") {
     overlay = <DisconnectedState name={profile.name} onConnect={connect} />;
@@ -2122,6 +2125,22 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
         </div>
       </PlaceMenu>
     </PlaceLinkContext>
+  );
+}
+
+/** Reached from nothing (mockup state-unreached): never read as this server. */
+function UnreachedState({ name, onChoose }: { name: string; onChoose: () => void }) {
+  const { t } = useTranslation("network");
+  return (
+    <Alert intent="warning" className="m-inset-md">
+      <AlertTitle>{t(($) => $.unreached.title, { name })}</AlertTitle>
+      <AlertDescription>
+        {t(($) => $.unreached.line)}
+        <Button size="small" appearance="primary" className="ms-inline-sm" onClick={onChoose}>
+          {t(($) => $.unreached.choose)}
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 

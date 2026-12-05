@@ -518,7 +518,7 @@ export default interface Resources {
       "tls": "TLS failed"
     },
     "remoteCode": "Code <code>{{code}}</code>.",
-    "throughRoute": "Through route <b>{{route}}</b>: {{hop}} failed.",
+    "through": "Through <b>{{name}}</b>: {{hop}} failed.",
     "unreachable": "The server is not reachable."
   },
   "messaging": {
@@ -1825,6 +1825,31 @@ export default interface Resources {
     }
   },
   "network": {
+    "confirm": {
+      "button": "Confirm",
+      "by": "Confirmed by {{who}}, {{when}}.",
+      "cwd": "Working directory: {{path}}",
+      "env": "Variables: {{names}}",
+      "open": "Read and confirm…",
+      "runsOn": "It runs on {{host}}, each time something behind it connects.",
+      "title": "Confirm the command into {{name}}",
+      "usedBy": "Used by {{names}}.",
+      "written": "Written:"
+    },
+    "delete": {
+      "close": "Close",
+      "line": "Nothing is reached from it.",
+      "open": "Open",
+      "refused": "{{name}} cannot be deleted",
+      "refusedLine": "{{count}} thing is reached from it. Give it another Reached from, or delete it first." | "{{count}} things are reached from it. Give them another Reached from, or delete them first.",
+      "title": "Delete {{name}}?"
+    },
+    "drop": {
+      "lead": "Its saved secrets are removed. Set them again here, or later in the connection's form.",
+      "move": "Move",
+      "password": "Password",
+      "title": "Change how {{name}} is reached?"
+    },
     "field": {
       "args": "Arguments, one per line",
       "argsHint": "No shell. {host} and {port} are the next address.",
@@ -1869,6 +1894,33 @@ export default interface Resources {
       "now": "Now",
       "title": "Change how {{name}} is reached?"
     },
+    "map": {
+      "addHost": "SSH host",
+      "addHttpProxy": "HTTP proxy",
+      "addSocksProxy": "SOCKS5 proxy",
+      "allOwners": "All owners",
+      "back": "SSH hosts and proxies",
+      "below": "Below it: {{names}}",
+      "belowCount": "{{count}} below" | "{{count}} below",
+      "connections": "Connections have Reached from in their own forms too; dragging a line to one here edits the same thing.",
+      "delete": "Delete",
+      "details": "Details",
+      "edit": "Edit",
+      "help": "Drag from the dot on a node to the thing it should reach. Click a thing to see how it is reached.",
+      "label": "Network map: how each thing is reached from this server",
+      "loop": "That would make a loop.",
+      "newProxy": "New proxy",
+      "notConfirmed": "Not confirmed",
+      "otherOwner": "That belongs to another owner.",
+      "owner": "Owner",
+      "save": "Save",
+      "saved": "Saved.",
+      "test": "Test",
+      "tested": "Test passed: {{name}}",
+      "unreached": "Nothing",
+      "waiting": "Waiting",
+      "waitingLine": "Nothing behind {{name}} can be tested or connected until someone reads this command."
+    },
     "method": {
       "command": "Local command",
       "connect": "Proxy CONNECT",
@@ -1876,6 +1928,11 @@ export default interface Resources {
       "sshCommand": "SSH command",
       "systemProxy": "System proxy",
       "tcp": "TCP"
+    },
+    "notice": {
+      "dismiss": "Dismiss",
+      "line": "Every connection takes the same hops as before. A machine that was reached two ways now appears twice, with its key and trusted host key: {{names}}. To merge them, reach everything from one and delete the other.",
+      "title": "Routes are now lines on this map"
     },
     "path": {
       "label": "Path: {{steps}}",
@@ -1888,6 +1945,11 @@ export default interface Resources {
       "socketMethod": "A unix socket is on this server's own machine, or an SSH host opens it over an SSH channel.",
       "socketProxy": "Choose an SSH host, or This server for a socket on this server's own machine. For an Engine behind a proxy, use TCP.",
       "socketProxyTitle": "A proxy cannot open a unix socket"
+    },
+    "unreached": {
+      "choose": "Choose Reached from…",
+      "line": "It has not been connected directly. Choose where it is reached from.",
+      "title": "{{name}} is not reached from anything yet"
     }
   },
   "settings": {
@@ -2816,13 +2878,11 @@ export default interface Resources {
     "conns": {
       "add": "Add",
       "addHost": "SSH host…",
-      "addRoute": "Route…",
       "addTool": "{{tool}} connection…",
       "caption": "Secrets are write-only.",
       "captionAbout": "About secrets in a workspace",
       "captionHint": "Workspace admins set them; nobody reads them back, tenant administrators included.",
       "delete": "Delete {{name}}",
-      "direct": "Direct",
       "edit": "Edit {{name}}",
       "line": "{{count}} connection · reached through the assignments in Access" | "{{count}} connections · reached through the assignments in Access",
       "lineMember": "{{count}} connection · the role you have on each" | "{{count}} connections · the role you have on each",
@@ -2831,9 +2891,11 @@ export default interface Resources {
       "move": "Move {{name}}…",
       "name": "Name",
       "none": "No connection here yet.",
-      "route": "Route",
+      "nothing": "Nothing",
+      "route": "Reached from",
       "secrets": "Secrets",
       "secretsSet": "{{count}} set · write-only" | "{{count}} set · write-only",
+      "server": "This server",
       "target": "Connects to",
       "title": "Connections",
       "tool": "Tool",
@@ -2910,17 +2972,10 @@ export default interface Resources {
       "assignmentsGo": "Its assignments are removed",
       "assignmentsGoLine": "Assignments in {{owner}} on {{name}} go with the move; people who lose it are signed out.",
       "button": "Move to {{owner}}",
-      "commandsAgain": "Its commands are confirmed again",
-      "commandsAgainLine": "A command hop runs only after someone in {{owner}} confirms it again.",
       "duplicatePersonal": "Duplicate as personal",
       "from": "From {{owner}} to",
       "fromPersonal": "From your personal connections to",
       "fromYours": "From yours to",
-      "hopHint": "{{hop}} stays with its owner; a route of {{owner}} goes only through {{owner}}'s SSH hosts and proxies.",
-      "hopHost": "SSH host instead of {{hop}}",
-      "hopProxy": "Proxy instead of {{hop}}",
-      "host": "SSH host after the move",
-      "hostHint": "Its SSH host stays with its owner; a {{owner}} connection names only {{owner}}'s SSH hosts.",
       "hostInUse": "In use: it stays where it is",
       "hostInUseLine": "Change what uses it first: {{users}}.",
       "noWayBack": "No way back to Personal",
@@ -2930,16 +2985,11 @@ export default interface Resources {
       "nowherePersonal": "Only into a workspace where you are a workspace admin.",
       "personalAbout": "About moving to Personal",
       "personalHint": "A workspace connection never becomes one person's. Duplicate it to start a personal one with the same settings and no secrets.",
-      "pickHost": "Pick an SSH host",
-      "pickProxy": "Pick a proxy",
-      "pickRoute": "Pick a route of {{owner}}",
       "refusedManage": "Needs profiles.manage.",
       "refusedNotAdmin": "You are not its workspace admin.",
       "refusedNotEditable": "You cannot change this connection where it is.",
       "refusedPersonal": "Team credentials stay with the team.",
       "refusedPersonalToShared": "A personal connection is not shared by a move.",
-      "route": "Route after the move",
-      "routeHint": "{{route}} stays with its owner; a {{owner}} connection names only {{owner}}'s routes.",
       "secretsMove": "Its secrets move with it and stay write-only.",
       "title": "Move {{name}}",
       "to": "Move to",
@@ -2956,7 +3006,6 @@ export default interface Resources {
       "hostHint": "It serves only its owner's connections and routes. Workspaces appear where you are a workspace admin; Shared needs profiles.manage.",
       "label": "Owner",
       "notFor": "{{owner}}'s: a {{target}} connection names only {{target}}'s.",
-      "notForGroup": "Not for {{owner}} connections",
       "personal": "Personal",
       "personalHostLine": "Only your connections and routes.",
       "personalLine": "Only you.",
@@ -2982,7 +3031,6 @@ export default interface Resources {
       "access": "Access",
       "connections": "Connections",
       "general": "General",
-      "routes": "Routes",
       "sshHosts": "SSH hosts"
     },
     "title": "Workspace settings",
