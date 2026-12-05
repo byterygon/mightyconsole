@@ -2,7 +2,45 @@
 export default interface Resources {
   "admin": {
     "actions": "Actions",
+    "addRole": {
+      "lead": "The role applies where you say. Adding it ends none of their sessions.",
+      "pick": "Pick a role",
+      "role": "Role",
+      "submit": "Add role",
+      "title": "Add a role to {{name}}"
+    },
+    "builtInRole": {
+      "admin": {
+        "description": "Everything, including users, roles, secrets and the audit log.",
+        "name": "Admin"
+      },
+      "member": {
+        "description": "Signs in and keeps personal connections; no tool permissions.",
+        "name": "Member"
+      },
+      "operator": {
+        "description": "Reads and writes in every tool, with terminals and container files; destroys nothing.",
+        "name": "Operator"
+      },
+      "viewer": {
+        "description": "Reads in every tool; changes nothing.",
+        "name": "Viewer"
+      }
+    },
     "cancel": "Cancel",
+    "column": {
+      "destroy": "Destroy",
+      "exec": "Exec",
+      "files": "Container files",
+      "read": "Read",
+      "secrets": "Reveal Secrets",
+      "write": "Write"
+    },
+    "from": {
+      "direct": "direct",
+      "everyone": "everyone",
+      "pinned": "pinned"
+    },
     "groups": {
       "changeMapping": "Change",
       "column": {
@@ -66,6 +104,43 @@ export default interface Resources {
       "usedDetail": "{{grants}}. Adding someone here gives them that too.",
       "usedTitle": "Used in workspaces"
     },
+    "hint": "People come from the identity provider or are built-in accounts; a change applies to the next call.",
+    "hintLabel": "About users and roles",
+    "lead": "Who can use this server and what each role allows.",
+    "link": {
+      "copied": "Link copied",
+      "copy": "Copy link",
+      "done": "Done",
+      "hint": "Hand this link to the person: it sets the account's password.",
+      "hintLabel": "About setup links",
+      "lead": "Works once, until {{time}}.",
+      "title": "Setup link"
+    },
+    "mapping": {
+      "add": "Add mapping",
+      "addTitle": "Add a mapping",
+      "changeTitle": "Change the mapping",
+      "group": "Group",
+      "idpHint": "As the identity provider's groups claim names it.",
+      "lead": "Everyone in the group gets the role, where you say.",
+      "leadGroup": "Everyone in {{group}} gets the role, where you say.",
+      "localHint": "A group kept on this server.",
+      "pick": "Pick a role",
+      "role": "Role",
+      "useIdp": "Use an identity-provider group",
+      "useLocal": "Use a local group"
+    },
+    "newAccount": {
+      "displayName": "Name (optional)",
+      "hint": "A built-in account with a password. You get a setup link to hand over.",
+      "hintLabel": "About built-in accounts",
+      "lead": "For someone without an identity-provider sign-in.",
+      "noRole": "No role yet",
+      "role": "Role (optional, everywhere)",
+      "submit": "Create account",
+      "title": "New account",
+      "username": "User name"
+    },
     "people": {
       "clear": "Remove everyone",
       "none": "Nobody matches.",
@@ -73,7 +148,63 @@ export default interface Resources {
       "remove": "Remove {{name}}"
     },
     "remove": "Remove",
+    "roles": {
+      "badgeBuiltIn": "built in, read-only",
+      "badgeMade": "made here",
+      "builtInHeading": "Built in",
+      "copy": "Copy as a new role",
+      "copyName": "{{name}} copy",
+      "copyTitle": "Copy {{role}} as a new role",
+      "delete": "Delete role…",
+      "deleteButton": "Delete role",
+      "deleteLead": "Everyone who has it loses it and is signed out. You type its id next.",
+      "deleteTitle": "Delete {{role}}?",
+      "done": {
+        "created": "Role created",
+        "deleted": "Role deleted",
+        "saved": "Role saved"
+      },
+      "everywhere": "Everywhere",
+      "failed": {
+        "create": "Creating the role failed",
+        "delete": "Deleting the role failed",
+        "save": "Saving the role failed"
+      },
+      "form": {
+        "example": "For example Release manager.",
+        "id": "Its id is {{id}}.",
+        "invalid": "Use letters, digits and dashes (2 to 32 characters).",
+        "leadCopy": "A role made here starts with the permissions it copies; tick what it adds.",
+        "leadNew": "A role made here starts with what every person gets; tick what it adds.",
+        "name": "Name",
+        "purpose": "What it is for (optional)",
+        "submit": "Create role",
+        "taken": "A role with the id {{id}} exists."
+      },
+      "madeHeading": "Made here",
+      "matrix": "{{role}}: tools by risk",
+      "nav": "Roles",
+      "new": "New role",
+      "noPermission": "{{label}}: the tool has no such permission",
+      "none": "None yet",
+      "save": "Save",
+      "section": "Role",
+      "tool": "Tool",
+      "whereHint": "Where it applies is set when it is given, on a person or a group.",
+      "whereHintLabel": "About where a role applies"
+    },
     "save": "Save",
+    "scope": {
+      "context": "context {{name}}",
+      "everywhere": "everywhere",
+      "namespaces": "namespaces {{names}}",
+      "nowhere": "nowhere",
+      "personal": "personal profiles"
+    },
+    "seen": {
+      "never": "never",
+      "today": "Today {{time}}"
+    },
     "tabs": {
       "groups": "Groups",
       "label": "Administration",
@@ -81,11 +212,51 @@ export default interface Resources {
       "users": "Users",
       "workspaces": "Workspaces"
     },
+    "title": "Users and roles",
     "typedName": "The server then asks you to type the name to confirm.",
     "users": {
+      "account": "Account",
+      "addRole": "Add role…",
       "addToGroup": "Add to a group",
       "addToGroupLead": "A local group: its roles and workspace access reach them at the next call.",
       "addToGroupTitle": "Add {{name}} to a group",
+      "appear": "People appear after their first sign-in.",
+      "column": {
+        "from": "From",
+        "lastSignIn": "Last sign-in",
+        "person": "Person",
+        "roles": "Roles",
+        "sessions": "Sessions"
+      },
+      "count": "{{count, number}} person" | "{{count, number}} people",
+      "delete": "Delete account…",
+      "deleteButton": "Delete account",
+      "deleteLead": "The account, its sessions and its roles are removed. The server asks you to type the name to confirm.",
+      "deleteTitle": "Delete {{name}}?",
+      "done": {
+        "deleted": "Account deleted",
+        "roleAdded": "Role added",
+        "roleTaken": "Role taken away; their sessions ended",
+        "sessionEnded": "Session ended",
+        "turnedOff": "Account turned off",
+        "turnedOn": "Account turned on",
+        "unlocked": "Account unlocked"
+      },
+      "failed": {
+        "addRole": "Adding the role failed",
+        "create": "Creating the account failed",
+        "delete": "Deleting failed",
+        "joinGroup": "Adding to the group failed",
+        "leaveGroup": "Removing from the group failed",
+        "signOut": "Signing out failed",
+        "takeRole": "Taking the role away failed",
+        "turnOff": "Turning off failed",
+        "turnOn": "Turning on failed",
+        "unlock": "Unlocking failed"
+      },
+      "firstSignIn": "first signed in {{date}}",
+      "fromGroupsHint": "A role from a group changes in the identity provider or in Groups.",
+      "fromGroupsHintLabel": "About roles from groups",
       "fromIdp": "From the identity provider",
       "grant": "{{role}} on {{where}} · {{from}}",
       "group": "Group",
@@ -94,16 +265,49 @@ export default interface Resources {
       "groupIs": "Group: {{group}}",
       "groups": "Groups",
       "joinedGroup": "Added to {{group}}",
-      "joiningGroup": "Adding to the group",
       "leaveGroup": "Remove from {{group}}",
-      "leavingGroup": "Removing from the group",
       "leftGroup": "Removed from {{group}}",
+      "limits": "{{role}} · {{count}} limit" | "{{role}} · {{count}} limits",
+      "loading": "Loading people",
+      "new": "New account",
       "newGroups": "Groups (optional)",
       "newGroupsPlaceholder": "Add to local groups",
+      "newLink": "New password link",
       "noGroups": "In no group.",
+      "noRole": "No role",
+      "noRoleDetail": "No role. Their groups map to nothing, and none was given directly.",
+      "noSession": "No live session.",
       "noSuchGroup": "No such local group.",
       "noWorkspaces": "In no workspace.",
+      "nobody": "Nobody matches.",
+      "off": "Off",
+      "person": "Person",
+      "pick": "Pick a person to see their roles, sessions and account.",
       "pickGroup": "Pick a group",
+      "refresh": "Refresh",
+      "removeAssignment": "Remove {{role}} on {{where}}",
+      "roleAny": "Role: any",
+      "roleFilter": "Role",
+      "roleIs": "Role: {{role}}",
+      "roles": "Roles and where they apply",
+      "search": "Find a person or email",
+      "sessionLine": "{{client}} · {{method}} · active {{time}}",
+      "sessions": "Sessions",
+      "signOut": "Sign out",
+      "statusAny": "Status: any",
+      "statusFilter": "Status",
+      "statusOff": "Status: off",
+      "statusOn": "Status: on",
+      "table": "People",
+      "takeAway": "Taking a role away signs the person out of every session.",
+      "turnOff": "Turn off account",
+      "turnOffLead": "They are signed out of every session and cannot sign in until the account is turned on again. Their roles stay.",
+      "turnOffSelf": "You cannot turn off your own account.",
+      "turnOffTitle": "Turn off {{name}}?",
+      "turnOn": "Turn on account",
+      "unknownAddress": "unknown address",
+      "unlock": "Unlock",
+      "waiting": "{{count, number}} waiting for a role" | "{{count, number}} waiting for a role",
       "workspaceAdmin": "Workspace admin",
       "workspaces": "Workspaces",
       "workspacesHint": "What workspace assignments give them, directly and through their groups. A workspace's admins change these in its settings.",
@@ -112,6 +316,14 @@ export default interface Resources {
     "via": {
       "direct": "given directly",
       "group": "from {{group}}"
+    },
+    "where": {
+      "everywhere": "Everywhere: no profile is ticked.",
+      "namespaces": "Namespaces (optional)",
+      "namespacesHint": "A name, or a prefix ending in *; empty for all.",
+      "none": "No stored profiles yet.",
+      "only": "Only on the profiles ticked.",
+      "title": "Where it applies"
     },
     "workspaces": {
       "admins": "Workspace admins",
@@ -159,6 +371,125 @@ export default interface Resources {
       "table": "Workspaces",
       "whole": "the whole workspace"
     }
+  },
+  "audit": {
+    "capped": "Stopped at {{limit, number}}: narrow the filters for the rest.",
+    "chain": "Chain",
+    "checked": "Checked {{time}}.",
+    "clear": "Clear filters",
+    "column": {
+      "action": "Action",
+      "outcome": "Outcome",
+      "risk": "Risk",
+      "time": "Time",
+      "who": "Who"
+    },
+    "detail": "Entry",
+    "digests": {
+      "hash": "Hash",
+      "hint": "Each entry's hash covers the one before it, so a changed or removed entry breaks the chain.",
+      "hintLabel": "About the chain",
+      "input": "Input digest",
+      "label": "Digests",
+      "lead": "A digest of the input, never the input.",
+      "previous": "Previous hash",
+      "statement": "Statement digest",
+      "title": "Digests and chain"
+    },
+    "entry": "Entry {{seq}} · {{time}}",
+    "entryName": "Entry {{seq}}, {{action}}",
+    "export": "Export",
+    "exportFailed": "Export failed",
+    "exportLabel": "Export this view as CSV",
+    "exported": "Exported {{count, number}} entry" | "Exported {{count, number}} entries",
+    "fact": {
+      "approval": "Approval",
+      "call": "Call",
+      "delivered": "Delivered",
+      "permission": "Permission",
+      "reason": "Why it was refused",
+      "session": "({{kind}}, session {{session}})",
+      "target": "Target",
+      "who": "Who"
+    },
+    "facts": "Entry facts",
+    "files": "{{count, number}} file" | "{{count, number}} files",
+    "hint": "Entries hold digests, never the values.",
+    "hintLabel": "About the audit log",
+    "lead": "Who did what, newest first; reading this log is recorded too.",
+    "loadMore": "Load more",
+    "loading": "Loading the log",
+    "noMatch": "No entry matches.",
+    "noMatchFiltered": "No entry matches: try wider filters.",
+    "outcome": {
+      "allowed": "Allowed",
+      "any": "Outcome: any",
+      "failed": "Failed",
+      "filter": "Outcome",
+      "onlyAllowed": "Outcome: allowed",
+      "onlyFailed": "Outcome: failed",
+      "onlyRefused": "Outcome: refused",
+      "refused": "Refused"
+    },
+    "period": {
+      "all": "All time",
+      "day": "Last 24 hours",
+      "filter": "Period",
+      "hour": "Last hour",
+      "month": "Last 30 days",
+      "week": "Last 7 days"
+    },
+    "pick": "Pick an entry to see who, what it touched and its hashes.",
+    "records": "{{count, number}} record" | "{{count, number}} records",
+    "refresh": "Refresh",
+    "refusing": "The log refuses writes",
+    "risk": {
+      "any": "Risk: any",
+      "destroy": "Destroy",
+      "filter": "Risk",
+      "onlyDestroy": "Risk: destroy",
+      "onlyRead": "Risk: read",
+      "onlyWrite": "Risk: write",
+      "read": "Read",
+      "write": "Write"
+    },
+    "sensitive": "Sensitive read",
+    "sensitiveKept": "A sensitive read: the log keeps it",
+    "sensitiveOnly": "Sensitive reads only",
+    "shown": "{{count, number}} entry shown" | "{{count, number}} entries shown",
+    "shownEnd": "{{count, number}} entry shown: the oldest is reached" | "{{count, number}} entries shown: the oldest is reached",
+    "shownMore": "{{count, number}} entry shown, more below" | "{{count, number}} entries shown, more below",
+    "since": "since {{date}}",
+    "size": "{{used}} of {{max}}",
+    "statusFailed": "The log's status could not be read.",
+    "statusReading": "Reading the log's status…",
+    "table": "Audit entries",
+    "title": "Audit log",
+    "took": "took {{duration}}",
+    "tool": {
+      "any": "Tool: any",
+      "filter": "Tool",
+      "is": "Tool: {{tool}}"
+    },
+    "unfinished": "{{count, number}} call started and never finished (the server stopped, or a write was lost)." | "{{count, number}} calls started and never finished (the server stopped, or a write was lost).",
+    "verdict": {
+      "broken": "The chain breaks at record {{seq}}",
+      "brokenDetail": "{{kind}} in {{file}}, line {{line}}: {{message}}",
+      "checkpoint": {
+        "absent": "No checkpoint has been written yet.",
+        "intact": "The checkpoint matches.",
+        "none": "This server keeps no checkpoint key.",
+        "notChecked": "The checkpoint was not checked: its key is not loaded."
+      },
+      "counts": "{{records}} in {{files}}",
+      "detail": "{{counts}}. {{checkpoint}}",
+      "incomplete": "The chain is intact, but some calls have no completion",
+      "incompleteDetail": "{{counts}}. {{unfinished}} {{checkpoint}}",
+      "intact": "The chain is intact"
+    },
+    "verify": "Verify chain",
+    "who": "Who",
+    "whoSearch": "Who (name or id)"
   },
   "common": {
     "action": {

@@ -18,9 +18,6 @@ const NOT_CONVERTED = [
   "src/app/ssh-hosts/**",
   "src/app/map/**",
   "src/profiles/!(transfer).ts",
-  // TSK-178 admin and audit.
-  "src/app/admin/**",
-  "src/app/audit/**",
   // TSK-179 schema library.
   "src/messaging/schemas/**",
   // TSK-180 to TSK-184: the tools.
@@ -155,6 +152,9 @@ export default defineConfig({
       // A column of keys and values (glossary: key stays English); only placeholders.
       // Connection terms that stay English (glossary).
       "dialogs:hostKey.fingerprint*",
+      // Kubernetes's nouns, and Exec as a permission's name (glossary).
+      "admin:column.exec",
+      "admin:scope.context",
       "dialogs:secret.noun",
       "ui:key",
       "ui:withKey",

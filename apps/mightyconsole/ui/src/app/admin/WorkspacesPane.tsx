@@ -19,6 +19,7 @@ import { Add, Delete, Edit, Settings } from "@/lib/icons";
 import { openWorkspaceSettings } from "../workspaces/WorkspaceSettingsDialog";
 import type { MightyClient } from "../client";
 import { describeError } from "../messages";
+import { byName } from "./admin";
 import { Failure, PeoplePicker, type PersonChoice, useLoad, usePeople } from "./parts";
 
 /** Whether a workspace still holds anything (a delete is refused until it does not). */
@@ -32,7 +33,7 @@ export function WorkspacesPane({ client }: { client: MightyClient }) {
   const [editing, setEditing] = useState<WorkspaceView | "new" | null>(null);
   const [deleting, setDeleting] = useState<WorkspaceView | null>(null);
   const [busy, setBusy] = useState(false);
-  const rows = [...(workspaces.data?.workspaces ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const rows = [...(workspaces.data?.workspaces ?? [])].sort((a, b) => byName(a.name, b.name));
 
   /** "4 connections · 1 SSH host · 1 route", the parts that are not zero; "None" when all are. */
   const holds = (c: WorkspaceConnections) =>

@@ -27,10 +27,9 @@ export function AdminDialog({ open, onOpenChange, client, selfId }: AdminDialogP
     <Dialog open={open} onOpenChange={onOpenChange} size="xl">
       <DialogContent data-testid="admin-dialog" className="min-h-panel-lg">
         <DialogHeader>
-          <DialogTitle>Users and roles</DialogTitle>
+          <DialogTitle>{t(($) => $.title)}</DialogTitle>
           <DialogDescription>
-            Who can use this server and what each role allows.{" "}
-            <InfoHint label="About users and roles">People come from the identity provider or are built-in accounts; a change applies to the next call.</InfoHint>
+            {t(($) => $.lead)} <InfoHint label={t(($) => $.hintLabel)}>{t(($) => $.hint)}</InfoHint>
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex min-h-0 flex-1 flex-col">

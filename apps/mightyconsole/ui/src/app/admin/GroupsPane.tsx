@@ -19,11 +19,11 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
-import type { MappingRow } from "@/gen/api";
+import type { MappingRow, RoleInfo } from "@/gen/api";
 import { Add, Delete, Edit, LockClosed } from "@/lib/icons";
 import type { MightyClient } from "../client";
 import { describeError } from "../messages";
-import { type GroupRow, type WorkspaceGrant, groupRows, whereText } from "./admin";
+import { type GroupRow, type WorkspaceGrant, groupRows, roleName, whereText } from "./admin";
 import { EVERYWHERE, Failure, GroupKind, PeoplePicker, type PersonChoice, type ProfileChoice, type WhereValue, WhereField, scopeFrom, useLoad, usePeople } from "./parts";
 import { InfoHint } from "@/components/ui/info-hint";
 
@@ -202,7 +202,7 @@ export function GroupsPane({ client, profiles }: { client: MightyClient; profile
         open={mapping !== null}
         initial={mapping?.index != null ? (data?.mappings[mapping.index] ?? null) : null}
         fixedGroup={mapping?.group ?? null}
-        roles={(roles.data?.roles ?? []).filter((r) => r.id !== "member").map((r) => r.id)}
+        roles={(roles.data?.roles ?? []).filter((r) => r.id !== "member")}
         profiles={profiles}
         onClose={() => setMapping(null)}
         onSave={async (m) => {
@@ -411,7 +411,8 @@ function GroupDialog({ open, row, client, people, profiles, grantText, busy, onM
   );
 }
 
-function MappingDialog({ open, initial, fixedGroup, roles, profiles, onClose, onSave }: { open: boolean; initial: MappingRow | null; fixedGroup: string | null; roles: readonly string[]; profiles: readonly ProfileChoice[]; onClose(): void; onSave(m: MappingRow): Promise<void> }) {
+function MappingDialog({ open, initial, fixedGroup, roles, profiles, onClose, onSave }: { open: boolean; initial: MappingRow | null; fixedGroup: string | null; roles: readonly RoleInfo[]; profiles: readonly ProfileChoice[]; onClose(): void; onSave(m: MappingRow): Promise<void> }) {
+  const { t } = useTranslation("admin");
   const [group, setGroup] = useState(initial ? groupName(initial.group) : "");
   const [local, setLocal] = useState(initial?.group.startsWith("local:") ?? false);
   const [role, setRole] = useState(initial?.role ?? "");
@@ -425,28 +426,28 @@ function MappingDialog({ open, initial, fixedGroup, roles, profiles, onClose, on
     <Dialog open={open} onOpenChange={(o) => !o && onClose()} size="md">
       <DialogContent data-testid="mapping-dialog">
         <DialogHeader>
-          <DialogTitle>{initial ? "Change the mapping" : "Add a mapping"}</DialogTitle>
-          <DialogDescription>{fixedGroup ? `Everyone in ${groupName(fixedGroup)} gets the role, where you say.` : "Everyone in the group gets the role, where you say."}</DialogDescription>
+          <DialogTitle>{initial ? t(($) => $.mapping.changeTitle) : t(($) => $.mapping.addTitle)}</DialogTitle>
+          <DialogDescription>{fixedGroup ? t(($) => $.mapping.leadGroup, { group: groupName(fixedGroup) }) : t(($) => $.mapping.lead)}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-lg">
           {fixedGroup ? null : (
             <Field>
-              <FieldLabel>Group</FieldLabel>
+              <FieldLabel>{t(($) => $.mapping.group)}</FieldLabel>
               <Input value={group} onValueChange={setGroup} className="font-mono" autoComplete="off" spellCheck={false} placeholder="platform-oncall" />
               <FieldDescription>
-                {local ? "A group kept on this server." : "As the identity provider's groups claim names it."}{" "}
+                {local ? t(($) => $.mapping.localHint) : t(($) => $.mapping.idpHint)}{" "}
                 <button type="button" className="underline" onClick={() => setLocal(!local)}>
-                  {local ? "Use an identity-provider group" : "Use a local group"}
+                  {local ? t(($) => $.mapping.useIdp) : t(($) => $.mapping.useLocal)}
                 </button>
               </FieldDescription>
             </Field>
           )}
           <Field>
-            <FieldLabel>Role</FieldLabel>
-            <Select aria-label="Role" value={role || null} onValueChange={(v) => setRole(v ?? "")} placeholder="Pick a role">
+            <FieldLabel>{t(($) => $.mapping.role)}</FieldLabel>
+            <Select aria-label={t(($) => $.mapping.role)} items={Object.fromEntries(roles.map((r) => [r.id, roleName(r, t)]))} value={role || null} onValueChange={(v) => setRole(v ?? "")} placeholder={t(($) => $.mapping.pick)}>
               {roles.map((r) => (
-                <SelectItem key={r} value={r}>
-                  {r}
+                <SelectItem key={r.id} value={r.id}>
+                  {roleName(r, t)}
                 </SelectItem>
               ))}
             </Select>
@@ -454,7 +455,7 @@ function MappingDialog({ open, initial, fixedGroup, roles, profiles, onClose, on
           <WhereField profiles={profiles} value={where} onChange={setWhere} />
         </DialogBody>
         <DialogFooter>
-          <Button appearance="secondary" onClick={onClose}>Cancel</Button>
+          <Button appearance="secondary" onClick={onClose}>{t(($) => $.cancel)}</Button>
           <Button
             appearance="primary"
             disabled={(fixedGroup === null && group.trim() === "") || role === ""}
@@ -467,7 +468,7 @@ function MappingDialog({ open, initial, fixedGroup, roles, profiles, onClose, on
               })()
             }
           >
-            {initial ? "Save" : "Add mapping"}
+            {initial ? t(($) => $.save) : t(($) => $.mapping.add)}
           </Button>
         </DialogFooter>
       </DialogContent>

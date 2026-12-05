@@ -1,6 +1,44 @@
 {
   "actions": "Thao tác",
+  "addRole": {
+    "lead": "Vai trò áp dụng ở nơi bạn chỉ định. Thêm vai trò không kết thúc phiên nào của họ.",
+    "pick": "Chọn một vai trò",
+    "role": "Vai trò",
+    "submit": "Thêm vai trò",
+    "title": "Thêm vai trò cho {{name}}"
+  },
+  "builtInRole": {
+    "admin": {
+      "description": "Mọi quyền, gồm người dùng, vai trò, secret và nhật ký kiểm toán.",
+      "name": "Quản trị viên"
+    },
+    "member": {
+      "description": "Đăng nhập và giữ kết nối cá nhân; không có quyền trên công cụ.",
+      "name": "Thành viên"
+    },
+    "operator": {
+      "description": "Đọc và ghi ở mọi công cụ, kèm cửa sổ dòng lệnh và tệp trong container; không phá huỷ gì.",
+      "name": "Người vận hành"
+    },
+    "viewer": {
+      "description": "Đọc ở mọi công cụ; không thay đổi gì.",
+      "name": "Người xem"
+    }
+  },
   "cancel": "Huỷ",
+  "column": {
+    "destroy": "Phá huỷ",
+    "exec": "Exec",
+    "files": "Tệp trong container",
+    "read": "Đọc",
+    "secrets": "Hiện Secret",
+    "write": "Ghi"
+  },
+  "from": {
+    "direct": "trực tiếp",
+    "everyone": "tất cả",
+    "pinned": "cấu hình"
+  },
   "groups": {
     "changeMapping": "Đổi",
     "column": {
@@ -64,6 +102,43 @@
     "usedDetail": "{{grants}}. Thêm ai vào đây thì người đó cũng có quyền này.",
     "usedTitle": "Dùng trong không gian làm việc"
   },
+  "hint": "Người dùng đến từ nhà cung cấp danh tính hoặc là tài khoản tích hợp; thay đổi áp dụng từ lần gọi tiếp theo.",
+  "hintLabel": "Về người dùng và vai trò",
+  "lead": "Ai dùng được máy chủ này và mỗi vai trò cho phép gì.",
+  "link": {
+    "copied": "Đã sao chép liên kết",
+    "copy": "Sao chép liên kết",
+    "done": "Xong",
+    "hint": "Chuyển liên kết này cho người đó: nó dùng để đặt mật khẩu cho tài khoản.",
+    "hintLabel": "Về liên kết thiết lập",
+    "lead": "Dùng được một lần, tới {{time}}.",
+    "title": "Liên kết thiết lập"
+  },
+  "mapping": {
+    "add": "Thêm ánh xạ",
+    "addTitle": "Thêm ánh xạ",
+    "changeTitle": "Đổi ánh xạ",
+    "group": "Nhóm",
+    "idpHint": "Đúng như tên trong claim nhóm của nhà cung cấp danh tính.",
+    "lead": "Mọi người trong nhóm nhận vai trò, ở nơi bạn chỉ định.",
+    "leadGroup": "Mọi người trong {{group}} nhận vai trò, ở nơi bạn chỉ định.",
+    "localHint": "Một nhóm được giữ trên máy chủ này.",
+    "pick": "Chọn một vai trò",
+    "role": "Vai trò",
+    "useIdp": "Dùng nhóm của nhà cung cấp danh tính",
+    "useLocal": "Dùng nhóm cục bộ"
+  },
+  "newAccount": {
+    "displayName": "Tên hiển thị (không bắt buộc)",
+    "hint": "Tài khoản tích hợp có mật khẩu. Bạn nhận một liên kết thiết lập để chuyển cho họ.",
+    "hintLabel": "Về tài khoản tích hợp",
+    "lead": "Cho người không đăng nhập qua nhà cung cấp danh tính.",
+    "noRole": "Chưa có vai trò",
+    "role": "Vai trò (không bắt buộc, mọi nơi)",
+    "submit": "Tạo tài khoản",
+    "title": "Tài khoản mới",
+    "username": "Tên đăng nhập"
+  },
   "people": {
     "clear": "Gỡ tất cả",
     "none": "Không ai khớp.",
@@ -71,7 +146,63 @@
     "remove": "Gỡ {{name}}"
   },
   "remove": "Gỡ",
+  "roles": {
+    "badgeBuiltIn": "tích hợp, chỉ đọc",
+    "badgeMade": "tạo tại đây",
+    "builtInHeading": "Tích hợp",
+    "copy": "Sao chép thành vai trò mới",
+    "copyName": "Bản sao của {{name}}",
+    "copyTitle": "Sao chép {{role}} thành vai trò mới",
+    "delete": "Xoá vai trò…",
+    "deleteButton": "Xoá vai trò",
+    "deleteLead": "Mọi người đang có vai trò này sẽ mất nó và bị đăng xuất. Tiếp theo bạn gõ id của vai trò.",
+    "deleteTitle": "Xoá {{role}}?",
+    "done": {
+      "created": "Đã tạo vai trò",
+      "deleted": "Đã xoá vai trò",
+      "saved": "Đã lưu vai trò"
+    },
+    "everywhere": "Mọi nơi",
+    "failed": {
+      "create": "Tạo vai trò không thành công",
+      "delete": "Xoá vai trò không thành công",
+      "save": "Lưu vai trò không thành công"
+    },
+    "form": {
+      "example": "Ví dụ: Release manager.",
+      "id": "Id của vai trò là {{id}}.",
+      "invalid": "Dùng chữ cái, chữ số và dấu gạch ngang (2 đến 32 ký tự).",
+      "leadCopy": "Vai trò tạo tại đây bắt đầu với các quyền được sao chép; đánh dấu quyền cần thêm.",
+      "leadNew": "Vai trò tạo tại đây bắt đầu với những quyền ai cũng có; đánh dấu quyền cần thêm.",
+      "name": "Tên",
+      "purpose": "Dùng để làm gì (không bắt buộc)",
+      "submit": "Tạo vai trò",
+      "taken": "Đã có vai trò với id {{id}}."
+    },
+    "madeHeading": "Tạo tại đây",
+    "matrix": "{{role}}: công cụ theo mức rủi ro",
+    "nav": "Vai trò",
+    "new": "Vai trò mới",
+    "none": "Chưa có",
+    "noPermission": "{{label}}: công cụ không có quyền này",
+    "save": "Lưu",
+    "section": "Vai trò",
+    "tool": "Công cụ",
+    "whereHint": "Nơi áp dụng được đặt khi gán vai trò cho một người hoặc một nhóm.",
+    "whereHintLabel": "Về nơi áp dụng của vai trò"
+  },
   "save": "Lưu",
+  "scope": {
+    "context": "context {{name}}",
+    "everywhere": "mọi nơi",
+    "namespaces": "namespace {{names}}",
+    "nowhere": "không nơi nào",
+    "personal": "hồ sơ cá nhân"
+  },
+  "seen": {
+    "never": "chưa bao giờ",
+    "today": "Hôm nay {{time}}"
+  },
   "tabs": {
     "groups": "Nhóm",
     "label": "Quản trị",
@@ -79,11 +210,51 @@
     "users": "Người dùng",
     "workspaces": "Không gian làm việc"
   },
+  "title": "Người dùng và vai trò",
   "typedName": "Sau đó máy chủ yêu cầu gõ tên để xác nhận.",
   "users": {
+    "account": "Tài khoản",
+    "addRole": "Thêm vai trò…",
     "addToGroup": "Thêm vào nhóm",
     "addToGroupLead": "Một nhóm cục bộ: vai trò và quyền trong không gian làm việc của nhóm áp dụng từ lần gọi tiếp theo.",
     "addToGroupTitle": "Thêm {{name}} vào nhóm",
+    "appear": "Người dùng xuất hiện sau lần đăng nhập đầu tiên.",
+    "column": {
+      "from": "Nguồn",
+      "lastSignIn": "Đăng nhập gần nhất",
+      "person": "Người",
+      "roles": "Vai trò",
+      "sessions": "Phiên"
+    },
+    "count_other": "{{count, number}} người",
+    "delete": "Xoá tài khoản…",
+    "deleteButton": "Xoá tài khoản",
+    "deleteLead": "Tài khoản, các phiên và vai trò của nó bị xoá. Máy chủ yêu cầu bạn gõ tên để xác nhận.",
+    "deleteTitle": "Xoá {{name}}?",
+    "done": {
+      "deleted": "Đã xoá tài khoản",
+      "roleAdded": "Đã thêm vai trò",
+      "roleTaken": "Đã gỡ vai trò; các phiên của họ đã kết thúc",
+      "sessionEnded": "Đã kết thúc phiên",
+      "turnedOff": "Đã tắt tài khoản",
+      "turnedOn": "Đã bật tài khoản",
+      "unlocked": "Đã mở khoá tài khoản"
+    },
+    "failed": {
+      "addRole": "Thêm vai trò không thành công",
+      "create": "Tạo tài khoản không thành công",
+      "delete": "Xoá không thành công",
+      "joinGroup": "Thêm vào nhóm không thành công",
+      "leaveGroup": "Gỡ khỏi nhóm không thành công",
+      "signOut": "Đăng xuất không thành công",
+      "takeRole": "Gỡ vai trò không thành công",
+      "turnOff": "Tắt tài khoản không thành công",
+      "turnOn": "Bật tài khoản không thành công",
+      "unlock": "Mở khoá không thành công"
+    },
+    "firstSignIn": "đăng nhập lần đầu {{date}}",
+    "fromGroupsHint": "Vai trò từ nhóm được đổi ở nhà cung cấp danh tính hoặc ở tab Nhóm.",
+    "fromGroupsHintLabel": "Về vai trò từ nhóm",
     "fromIdp": "Từ nhà cung cấp danh tính",
     "grant": "{{role}} trên {{where}} · {{from}}",
     "group": "Nhóm",
@@ -92,16 +263,49 @@
     "groupIs": "Nhóm: {{group}}",
     "groups": "Nhóm",
     "joinedGroup": "Đã thêm vào {{group}}",
-    "joiningGroup": "Thêm vào nhóm",
     "leaveGroup": "Gỡ khỏi {{group}}",
-    "leavingGroup": "Gỡ khỏi nhóm",
     "leftGroup": "Đã gỡ khỏi {{group}}",
+    "limits_other": "{{role}} · {{count}} giới hạn",
+    "loading": "Đang tải danh sách người dùng",
+    "new": "Tài khoản mới",
     "newGroups": "Nhóm (không bắt buộc)",
     "newGroupsPlaceholder": "Thêm vào nhóm cục bộ",
+    "newLink": "Liên kết mật khẩu mới",
+    "nobody": "Không ai khớp.",
     "noGroups": "Không thuộc nhóm nào.",
+    "noRole": "Không có vai trò",
+    "noRoleDetail": "Không có vai trò. Nhóm của họ không ánh xạ tới vai trò nào, và không vai trò nào được gán trực tiếp.",
+    "noSession": "Không có phiên nào đang mở.",
     "noSuchGroup": "Không có nhóm cục bộ này.",
     "noWorkspaces": "Không thuộc không gian làm việc nào.",
+    "off": "Đã tắt",
+    "person": "Người",
+    "pick": "Chọn một người để xem vai trò, phiên và tài khoản.",
     "pickGroup": "Chọn một nhóm",
+    "refresh": "Làm mới",
+    "removeAssignment": "Gỡ {{role}} trên {{where}}",
+    "roleAny": "Vai trò: bất kỳ",
+    "roleFilter": "Vai trò",
+    "roleIs": "Vai trò: {{role}}",
+    "roles": "Vai trò và nơi áp dụng",
+    "search": "Tìm người hoặc email",
+    "sessionLine": "{{client}} · {{method}} · hoạt động {{time}}",
+    "sessions": "Phiên",
+    "signOut": "Đăng xuất",
+    "statusAny": "Trạng thái: bất kỳ",
+    "statusFilter": "Trạng thái",
+    "statusOff": "Trạng thái: đã tắt",
+    "statusOn": "Trạng thái: đang bật",
+    "table": "Người dùng",
+    "takeAway": "Gỡ vai trò sẽ đăng xuất người đó khỏi mọi phiên.",
+    "turnOff": "Tắt tài khoản",
+    "turnOffLead": "Người này bị đăng xuất khỏi mọi phiên và không đăng nhập được cho tới khi tài khoản được bật lại. Vai trò vẫn giữ nguyên.",
+    "turnOffSelf": "Bạn không thể tắt tài khoản của chính mình.",
+    "turnOffTitle": "Tắt tài khoản {{name}}?",
+    "turnOn": "Bật tài khoản",
+    "unknownAddress": "địa chỉ không rõ",
+    "unlock": "Mở khoá",
+    "waiting_other": "{{count, number}} người đang chờ vai trò",
     "workspaceAdmin": "Quản trị viên không gian làm việc",
     "workspaces": "Không gian làm việc",
     "workspacesHint": "Những gì phân quyền trong không gian làm việc cấp cho họ, trực tiếp và qua nhóm. Quản trị viên của không gian làm việc đổi chúng trong phần cài đặt của nó.",
@@ -110,6 +314,14 @@
   "via": {
     "direct": "được gán trực tiếp",
     "group": "từ nhóm {{group}}"
+  },
+  "where": {
+    "everywhere": "Mọi nơi: chưa đánh dấu hồ sơ nào.",
+    "namespaces": "Namespace (không bắt buộc)",
+    "namespacesHint": "Một tên, hoặc tiền tố kết thúc bằng *; để trống nghĩa là tất cả.",
+    "none": "Chưa có hồ sơ nào được lưu.",
+    "only": "Chỉ trên các hồ sơ đã đánh dấu.",
+    "title": "Nơi áp dụng"
   },
   "workspaces": {
     "admins": "Quản trị viên không gian làm việc",

@@ -1,5 +1,6 @@
 // Vietnamese, one lazily imported chunk (DOC-26 §3.2): the same areas as English, every key in each.
 import admin from "./admin.json";
+import audit from "./audit.json";
 import common from "./common.json";
 import dialogs from "./dialogs.json";
 import echo from "./echo.json";
@@ -12,4 +13,4 @@ import signIn from "./signIn.json";
 import ui from "./ui.json";
 import workspaces from "./workspaces.json";
 
-export const VI = { admin, common, dialogs, echo, errors, messaging, nats, settings, shell, signIn, ui, workspaces };
+export const VI = { admin, audit, common, dialogs, echo, errors, messaging, nats, settings, shell, signIn, ui, workspaces };

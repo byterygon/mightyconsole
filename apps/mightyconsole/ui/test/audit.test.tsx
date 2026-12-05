@@ -53,7 +53,7 @@ describe("the logic", () => {
   });
 
   test("a status line and a short hash", () => {
-    expect(statusText({ segments: 1, bytes: 2048, maxBytes: 1024 * 1024 * 512, oldestTimeMs: null, records: 1, refusing: null, checkpointMs: null, checkpointSeq: null })).toBe("1 records · 1 file · 2.0 KiB of 512.0 MiB");
+    expect(statusText({ segments: 1, bytes: 2048, maxBytes: 1024 * 1024 * 512, oldestTimeMs: null, records: 1, refusing: null, checkpointMs: null, checkpointSeq: null })).toBe("1 record · 1 file · 2.0 KiB of 512.0 MiB");
     expect(shortHash("abcdef0123456789")).toBe("abcdef012345…");
     expect(shortHash("abc")).toBe("abc");
   });
