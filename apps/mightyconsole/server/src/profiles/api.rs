@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use super::lines::{LineInput, LineView};
 use super::table::{Ownership, StoredProfile};
+use super::tree::Thing;
 use super::{Access, Draft, ProfileError, ProfileService};
 use crate::core::{Empty, HostKeyFingerprint, ToolError, ToolErrorKind, ToolResult};
 use crate::secrets::SecretStatus;
@@ -147,6 +149,10 @@ pub struct ProfileView {
     pub access: String,
     /// The secrets set (none listed for `metadata`).
     pub secrets: Vec<SecretRow>,
+    /// Its Reached from (DOC-29); none before the migration gives it one, or as metadata.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line: Option<LineView>,
 }
 
 fn view(
@@ -171,7 +177,14 @@ fn view(
     } else {
         profile.fields
     };
+    let line = service.line_view(
+        &Thing::Connection {
+            id: profile.id.clone(),
+        },
+        access,
+    )?;
     Ok(ProfileView {
+        line,
         id: profile.id,
         tool: profile.tool,
         version: profile.version,
@@ -233,6 +246,10 @@ pub struct ProfileCreateInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub secrets: Option<BTreeMap<String, String>>,
+    /// Its Reached from (DOC-29); left out, it stays as it is.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 // Debug by hand: secret values never reach a log line, an error or a panic message (TSK-141).
@@ -273,6 +290,11 @@ pub struct ProfileUpdateInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub secrets: Option<BTreeMap<String, String>>,
+    /// Its Reached from (DOC-29); left out, it stays as it is. Another way removes the
+    /// connection's secrets unless `secrets` sets them again.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 impl std::fmt::Debug for ProfileUpdateInput {
@@ -329,6 +351,10 @@ pub struct ProfileMoveInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub route_id: Option<String>,
+    /// A Reached from of the new owner (needed when it is reached from a thing of the old one).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -557,7 +583,7 @@ impl ProfilesApi {
     }
 
     /// A new personal (the caller's) or shared (`profiles.manage`) profile.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
     async fn create(&self, ctx: Ctx, input: ProfileCreateInput) -> ToolResult<ProfileView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -568,6 +594,7 @@ impl ProfilesApi {
                 color: Some(input.color),
                 fields: Some(input.fields),
                 extras: input.extras,
+                line: input.line.as_ref().map(LineInput::spec),
             };
             let profile = s.create(
                 &p,
@@ -590,7 +617,7 @@ impl ProfilesApi {
 
     /// Changes the parts given, at `etag`. A changed target field removes the secrets of its
     /// target unless they are set in the same call (DOC-25 §3.4.8); the answer names them.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
     async fn update(&self, ctx: Ctx, input: ProfileUpdateInput) -> ToolResult<ProfileUpdateOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -601,6 +628,7 @@ impl ProfilesApi {
                 color: input.color.map(|c| (!c.is_empty()).then_some(c)),
                 fields: input.fields,
                 extras: input.extras,
+                line: input.line.as_ref().map(LineInput::spec),
             };
             let (profile, removed) = s.update(
                 &p,
@@ -662,7 +690,7 @@ impl ProfilesApi {
     /// becomes personal. An SSH host or route of another owner needs a replacement (`sshHostId`,
     /// `routeId`). The assignments scoped to it go; its connections end; the people who lose it
     /// are signed out.
-    #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write)]
+    #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write, redact = ["line.env.value"])]
     async fn move_to(&self, ctx: Ctx, input: ProfileMoveInput) -> ToolResult<ProfileView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -676,6 +704,7 @@ impl ProfilesApi {
                 to,
                 input.ssh_host_id.as_deref(),
                 input.route_id.as_deref(),
+                input.line.as_ref().map(LineInput::spec).as_ref(),
                 now(),
             )?;
             let access = svc.access(&p, &moved);
@@ -700,6 +729,7 @@ impl ProfilesApi {
                 color: Some(record.color),
                 fields: Some(record.fields),
                 extras: record.extras,
+                ..Default::default()
             };
             let (profile, created) = s.import(
                 &p,
@@ -908,6 +938,10 @@ pub struct SshHostView {
     pub used_by: Vec<SshHostUser>,
     /// How many more name it that the caller does not see.
     pub used_by_hidden: u32,
+    /// Its Reached from (DOC-29); none before the migration gives it one, or as metadata.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line: Option<LineView>,
 }
 
 fn host_view(
@@ -926,7 +960,14 @@ fn host_view(
         Vec::new()
     };
     let hidden = users.iter().filter(|u| !u.visible).count();
+    let line = service.line_view(
+        &Thing::SshHost {
+            id: host.id.clone(),
+        },
+        access,
+    )?;
     Ok(SshHostView {
+        line,
         fields: SshHostFields::of(&host.fields),
         owner: owner_wire(&host.owner),
         etag: host.etag.to_string(),
@@ -984,6 +1025,10 @@ pub struct SshHostCreateInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub secrets: Option<BTreeMap<String, String>>,
+    /// Its Reached from (DOC-29); left out, it stays as it is.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 // Debug by hand: secret values never reach a log line, an error or a panic message (TSK-141).
@@ -1015,6 +1060,10 @@ pub struct SshHostUpdateInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub secrets: Option<BTreeMap<String, String>>,
+    /// Its Reached from (DOC-29); left out, it stays as it is.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 // Debug by hand: secret values never reach a log line, an error or a panic message (TSK-141).
@@ -1056,6 +1105,10 @@ pub struct SshHostMoveInput {
     pub id: String,
     /// The new owner: a group or `shared`; never personal.
     pub owner: OwnerWire,
+    /// A Reached from of the new owner (needed when it is reached from a thing of the old one).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 #[derive(Clone, Deserialize, TS, JsonSchema)]
@@ -1105,6 +1158,11 @@ pub struct SshHostTestInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub host_id: Option<String>,
+    /// The form's Reached from: the Test follows it (DOC-29). Left out, the stored host's line
+    /// decides (Direct for a host without one).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub line: Option<LineInput>,
 }
 
 impl std::fmt::Debug for SshHostTestInput {
@@ -1113,6 +1171,7 @@ impl std::fmt::Debug for SshHostTestInput {
             .field("fields", &self.fields)
             .field("secrets", &self.secrets.keys().collect::<Vec<_>>())
             .field("host_id", &self.host_id)
+            .field("line", &self.line)
             .finish()
     }
 }
@@ -1168,7 +1227,7 @@ impl SshHostsApi {
     }
 
     /// A new personal (the caller's) or shared (`profiles.manage`) host.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
     async fn create(&self, ctx: Ctx, input: SshHostCreateInput) -> ToolResult<SshHostView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -1180,6 +1239,7 @@ impl SshHostsApi {
                 &input.fields.to_value(),
                 input.secrets.unwrap_or_default(),
                 None,
+                input.line.as_ref().map(LineInput::spec).as_ref(),
                 now(),
             )?;
             host_view_of(&s, &p, host)
@@ -1192,7 +1252,7 @@ impl SshHostsApi {
     /// Changes the parts given, at `etag`. A changed address, port or user, or a replaced trusted
     /// key, removes the login's secrets unless they are set in the same call; the answer names
     /// them.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
     async fn update(&self, ctx: Ctx, input: SshHostUpdateInput) -> ToolResult<SshHostUpdateOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -1206,6 +1266,7 @@ impl SshHostsApi {
                 input.name.as_deref(),
                 fields.as_ref(),
                 input.secrets.unwrap_or_default(),
+                input.line.as_ref().map(LineInput::spec).as_ref(),
                 now(),
             )?;
             Ok(SshHostUpdateOutput {
@@ -1232,7 +1293,7 @@ impl SshHostsApi {
 
     /// Gives the host to a workspace or makes a workspace's shared, by the rules of `profiles.move`;
     /// refused while a profile, a route or a link of the network map names it.
-    #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write)]
+    #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write, redact = ["line.env.value"])]
     async fn move_to(&self, ctx: Ctx, input: SshHostMoveInput) -> ToolResult<SshHostView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -1240,7 +1301,8 @@ impl SshHostsApi {
         let (out, from) = blocking(move || {
             let (before, _) = svc.get_host(&p, &input.id)?;
             let to = input.owner.ownership(&p.id);
-            let moved = svc.move_host(&p, &input.id, to, now())?;
+            let line = input.line.as_ref().map(LineInput::spec);
+            let moved = svc.move_host(&p, &input.id, to, line.as_ref(), now())?;
             Ok((host_view_of(&svc, &p, moved)?, before.owner))
         })
         .await?;
@@ -1276,26 +1338,31 @@ impl SshHostsApi {
 
     /// Test of the host form: logs in over SSH with the draft and closes. The host key is checked
     /// as at connect: unknown or changed fails as `HostKey` with the key to trust.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Read, redact = ["secrets"], audit = "always")]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Read, redact = ["secrets", "line.env.value"], audit = "always")]
     async fn test(&self, ctx: Ctx, input: SshHostTestInput) -> ToolResult<SshHostTestOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
-        let profile = blocking(move || {
-            s.resolve_host_test(
+        let svc = Arc::clone(&s);
+        let (profile, route) = blocking(move || {
+            svc.resolve_host_test(
                 &p,
                 &input.fields.to_value(),
                 input.secrets,
                 input.host_id.as_deref(),
+                input.line.as_ref().map(LineInput::spec).as_ref(),
             )
         })
         .await?;
+        // It follows the host's path (DOC-29): Direct only for this server over TCP, or a host
+        // with no line yet.
+        let via = s.via(SYSTEM, route)?;
         // serde's message can quote a secret: none is kept.
         let profile: crate::tools::docker::ConnectDockerProfile =
             serde_json::from_value(profile)
                 .map_err(|_| ToolError::invalid(SYSTEM, "fields", "the host does not read"))?;
         let target = crate::tools::docker::target(&profile)?;
         let started = std::time::Instant::now();
-        let ssh = crate::tools::docker::ssh::SshSession::connect(target).await?;
+        let ssh = crate::tools::docker::ssh::SshSession::connect_via(target, &via).await?;
         let ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
         let host_key = ssh.host_key.clone();
         ssh.close().await;

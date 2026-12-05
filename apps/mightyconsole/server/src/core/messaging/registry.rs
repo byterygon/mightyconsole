@@ -281,7 +281,7 @@ impl RegistryApi {
     #[rpc::query(
         perm = "messaging.read",
         risk = Risk::Read,
-        redact = ["draft.secrets"],
+        redact = ["draft.secrets", "draft.line.env.value"],
         audit = "always",
     )]
     async fn test(&self, ctx: Ctx, input: RegistryTestInput) -> ToolResult<RegistryTestOutput> {

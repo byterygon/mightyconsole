@@ -507,7 +507,7 @@ impl DockerApi {
     /// Test connection of the profile form: the draft's transport opens, the Engine answers a
     /// ping, and the transport closes. An unknown host key fails as `connect` does, with the key
     /// to trust.
-    #[rpc::mutation(perm = "docker.read", risk = Risk::Read, redact = ["draft.secrets"], audit = "always")]
+    #[rpc::mutation(perm = "docker.read", risk = Risk::Read, redact = ["draft.secrets", "draft.line.env.value"], audit = "always")]
     async fn test(&self, ctx: Ctx, input: ToolTestInput) -> ToolResult<Empty> {
         let (profile, _, via) = self
             .0

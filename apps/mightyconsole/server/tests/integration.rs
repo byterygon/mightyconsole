@@ -48,6 +48,7 @@ mod sign_in_lab;
 mod ssh_hosts;
 mod startup;
 mod temporal_lab;
+mod tree;
 mod workspaces;
 
 /// Every file of `tests/` is a module here or a `[[test]]` of `Cargo.toml`: with

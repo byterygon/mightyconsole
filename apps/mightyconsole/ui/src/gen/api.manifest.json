@@ -5739,6 +5739,205 @@
       ],
       "type": "string"
     },
+    "LineConfirmInput": {
+      "additionalProperties": false,
+      "description": "`lines.confirm`: the thing whose Reached from a person read.",
+      "properties": {
+        "etag": {
+          "description": "The line's etag as the form read it: a line changed since is not confirmed unread.",
+          "type": "string"
+        },
+        "thing": {
+          "$ref": "#/$defs/Thing"
+        }
+      },
+      "required": [
+        "thing",
+        "etag"
+      ],
+      "type": "object"
+    },
+    "LineInput": {
+      "additionalProperties": false,
+      "description": "A thing's Reached from, as a save sends it.",
+      "properties": {
+        "args": {
+          "default": null,
+          "description": "`command`: the arguments; `{host}` and `{port}` are the next address.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "command": {
+          "default": null,
+          "description": "`sshCommand`: the line run on the host.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cwd": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "default": null,
+          "description": "`command`: extra variables; a secret's value is write-only, `null` keeps the stored one.",
+          "items": {
+            "$ref": "#/$defs/EnvInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Parent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "This server, an SSH host or a proxy of the thing's owner; `null`: reached from nothing."
+        },
+        "method": {
+          "$ref": "#/$defs/LineMethod"
+        },
+        "program": {
+          "default": null,
+          "description": "`command`: the program (an absolute path or a name on the server's `PATH`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    "LineMethod": {
+      "description": "How a line's source reaches the thing (DOC-29's table).",
+      "oneOf": [
+        {
+          "const": "tcp",
+          "description": "From this server: a TCP connection (Direct).",
+          "type": "string"
+        },
+        {
+          "const": "command",
+          "description": "From this server: a local program whose stdio is the stream (DOC-23 4.4).",
+          "type": "string"
+        },
+        {
+          "const": "systemProxy",
+          "description": "From this server: the proxy variables of the server's environment (DOC-23 4.6).",
+          "type": "string"
+        },
+        {
+          "const": "connect",
+          "description": "From a proxy: its CONNECT (HTTP) or CONNECT command (SOCKS5).",
+          "type": "string"
+        },
+        {
+          "const": "sshChannel",
+          "description": "From an SSH host: a channel the host opens (DOC-23 4.3).",
+          "type": "string"
+        },
+        {
+          "const": "sshCommand",
+          "description": "From an SSH host: a command run there, its stdio the stream (DOC-23 4.3b).",
+          "type": "string"
+        }
+      ]
+    },
+    "LineView": {
+      "description": "A thing's Reached from as the caller may see it: never a secret value.",
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confirmed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkConfirmation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "items": {
+            "$ref": "#/$defs/EnvView"
+          },
+          "type": "array"
+        },
+        "etag": {
+          "description": "What `lines.confirm` names: it confirms only the line read.",
+          "type": "string"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Parent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`null`: reached from nothing."
+        },
+        "method": {
+          "$ref": "#/$defs/LineMethod"
+        },
+        "needsConfirmation": {
+          "description": "A command (local or on the host) a person must confirm before anything below it runs.",
+          "type": "boolean"
+        },
+        "program": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "method",
+        "args",
+        "env",
+        "needsConfirmation",
+        "etag"
+      ],
+      "type": "object"
+    },
     "LinkConfirmation": {
       "description": "Who confirmed a command link, and when (DOC-23 11.3).",
       "properties": {
@@ -10746,6 +10945,56 @@
         }
       ]
     },
+    "Parent": {
+      "description": "Where a line starts.",
+      "oneOf": [
+        {
+          "description": "The machine running this server (the root).",
+          "properties": {
+            "kind": {
+              "const": "server",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "sshHost",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "proxy",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Part": {
       "description": "Which part of a message a codec reads or writes.",
       "enum": [
@@ -11247,6 +11496,18 @@
           "default": null
         },
         "fields": true,
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its Reached from (DOC-29); left out, it stays as it is."
+        },
         "name": {
           "type": "string"
         },
@@ -11393,6 +11654,18 @@
         "id": {
           "type": "string"
         },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A Reached from of the new owner (needed when it is reached from a thing of the old one)."
+        },
         "owner": {
           "$ref": "#/$defs/OwnerWire",
           "description": "The new owner: a group (`{kind: \"group\", group}`) or `shared`; never personal."
@@ -11443,6 +11716,18 @@
         },
         "id": {
           "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its Reached from (DOC-29); left out, it stays as it is. Another way removes the\nconnection's secrets unless `secrets` sets them again."
         },
         "name": {
           "default": null,
@@ -11518,6 +11803,17 @@
         },
         "id": {
           "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its Reached from (DOC-29); none before the migration gives it one, or as metadata."
         },
         "name": {
           "type": "string"
@@ -11612,6 +11908,18 @@
       "properties": {
         "fields": {
           "$ref": "#/$defs/ProxyFields"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its Reached from (DOC-29); left out, none is saved."
         },
         "name": {
           "type": "string"
@@ -11811,6 +12119,18 @@
         "id": {
           "type": "string"
         },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its Reached from (DOC-29); left out, it stays as it is."
+        },
         "name": {
           "default": null,
           "type": [
@@ -11874,6 +12194,17 @@
         "id": {
           "type": "string"
         },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its Reached from (DOC-29); none before the migration gives it one, or as metadata."
+        },
         "name": {
           "type": "string"
         },
@@ -11898,7 +12229,7 @@
           "type": "string"
         },
         "usedBy": {
-          "description": "The routes that pass it and the caller sees.",
+          "description": "The routes that pass it and the things reached from it, as the caller sees them.",
           "items": {
             "$ref": "#/$defs/SshHostUser"
           },
@@ -15088,6 +15419,18 @@
         "fields": {
           "$ref": "#/$defs/SshHostFields"
         },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its Reached from (DOC-29); left out, it stays as it is."
+        },
         "name": {
           "type": "string"
         },
@@ -15329,6 +15672,18 @@
         "id": {
           "type": "string"
         },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A Reached from of the new owner (needed when it is reached from a thing of the old one)."
+        },
         "owner": {
           "$ref": "#/$defs/OwnerWire",
           "description": "The new owner: a group or `shared`; never personal."
@@ -15353,6 +15708,18 @@
             "string",
             "null"
           ]
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The form's Reached from: the Test follows it (DOC-29). Left out, the stored host's line\ndecides (Direct for a host without one)."
         },
         "secrets": {
           "additionalProperties": {
@@ -15406,6 +15773,18 @@
         },
         "id": {
           "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its Reached from (DOC-29); left out, it stays as it is."
         },
         "name": {
           "default": null,
@@ -15491,6 +15870,17 @@
         },
         "id": {
           "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its Reached from (DOC-29); none before the migration gives it one, or as metadata."
         },
         "name": {
           "type": "string"
@@ -16228,6 +16618,18 @@
         "fields": {
           "description": "The record's `fields` (DOC-21 §4.2), without secrets."
         },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The form's Reached from (DOC-29); left out, the stored one (or the route) decides."
+        },
         "name": {
           "default": null,
           "description": "The profile's name as typed; \"draft\" when empty.",
@@ -16292,6 +16694,60 @@
         "value"
       ],
       "type": "object"
+    },
+    "Thing": {
+      "description": "A thing a line goes into.",
+      "oneOf": [
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "sshHost",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "proxy",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A profile (the leaves of the tree).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "connection",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Thread": {
       "properties": {
@@ -20036,7 +20492,8 @@
       },
       "perm": "docker.read",
       "redact": [
-        "draft.secrets"
+        "draft.secrets",
+        "draft.line.env.value"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -20274,7 +20731,8 @@
       },
       "perm": "echo.read",
       "redact": [
-        "draft.secrets"
+        "draft.secrets",
+        "draft.line.env.value"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -20731,7 +21189,8 @@
       },
       "perm": "langgraph.read",
       "redact": [
-        "draft.secrets"
+        "draft.secrets",
+        "draft.line.env.value"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -20990,6 +21449,27 @@
       "perm": "langgraph.read",
       "redact": [],
       "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/LineConfirmInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "lines.confirm",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "profiles.personal",
+      "redact": [],
+      "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -21290,7 +21770,8 @@
       },
       "perm": "messaging.read",
       "redact": [
-        "draft.secrets"
+        "draft.secrets",
+        "draft.line.env.value"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -22479,7 +22960,8 @@
       },
       "perm": "nats.read",
       "redact": [
-        "draft.secrets"
+        "draft.secrets",
+        "draft.line.env.value"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -22502,7 +22984,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "secrets"
+        "secrets",
+        "line.env.value"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -22631,7 +23114,9 @@
         "$ref": "#/$defs/ProfileView"
       },
       "perm": "profiles.personal",
-      "redact": [],
+      "redact": [
+        "line.env.value"
+      ],
       "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
@@ -22653,7 +23138,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "secrets"
+        "secrets",
+        "line.env.value"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -22676,7 +23162,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "password"
+        "password",
+        "line.env.value"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -22785,7 +23272,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "password"
+        "password",
+        "line.env.value"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -23092,7 +23580,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "secrets"
+        "secrets",
+        "line.env.value"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -23200,7 +23689,9 @@
         "$ref": "#/$defs/SshHostView"
       },
       "perm": "profiles.personal",
-      "redact": [],
+      "redact": [
+        "line.env.value"
+      ],
       "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
@@ -23223,7 +23714,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "secrets"
+        "secrets",
+        "line.env.value"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -23246,7 +23738,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "secrets"
+        "secrets",
+        "line.env.value"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -23845,7 +24338,8 @@
       },
       "perm": "temporal.read",
       "redact": [
-        "draft.secrets"
+        "draft.secrets",
+        "draft.line.env.value"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -23868,7 +24362,8 @@
       },
       "perm": "temporal.read",
       "redact": [
-        "draft.secrets"
+        "draft.secrets",
+        "draft.line.env.value"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -24384,5 +24879,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:7d1518dbebd17af15b958f1a80549a6b64389bd712aec697dc4b38389cb1ad80"
+  "schema_hash": "sha256:a31378800ba7eb9224ecaa0d580b39e367e9d70cc07337bc2811c4fc20dba1d5"
 }

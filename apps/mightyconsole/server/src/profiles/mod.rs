@@ -30,6 +30,7 @@
 pub mod api;
 pub mod connect;
 pub mod docker;
+pub mod lines;
 pub mod links;
 pub mod links_api;
 pub mod routes;
@@ -197,6 +198,8 @@ pub struct Draft {
     pub color: Option<Option<String>>,
     pub fields: Option<Value>,
     pub extras: Option<Value>,
+    /// The connection's Reached from (DOC-29); left out, it stays as it is.
+    pub line: Option<tree::LineSpec>,
 }
 
 /// Who does what to profiles: see the [module docs](self).
@@ -786,23 +789,42 @@ impl ProfileService {
             self.check_link(&profile.owner, &profile.fields, None)?;
         }
         self.check_route_link(tool, &profile.owner, &profile.fields)?;
-        let stored = self.store.put_profile(profile, None, |write, stored| {
-            if let Some(host) = host {
-                self.put_pending_host(write, host, &p.id, now_ms)?;
+        let thing = tree::Thing::Connection {
+            id: profile.id.clone(),
+        };
+        let planned = match &draft.line {
+            Some(spec) => {
+                let planned = self.plan_line(p, &thing, spec)?;
+                lines::check_connection_line(tool, &profile.fields, &planned.fields)?;
+                Some(planned)
             }
-            self.write_secrets(
-                write,
-                &SecretOwner::profile(&stored.id),
-                &secrets,
-                &[],
-                &p.id,
-                now_ms,
-            )?;
-            if let Some(source) = import {
-                table::record_import(write, &p.id, source, &stored.id)?;
-            }
-            Ok(())
-        })?;
+            None => None,
+        };
+        let line_owner = profile.owner.clone();
+        let mut refused = None;
+        let stored = self
+            .store
+            .put_profile(profile, None, |write, stored| {
+                if let Some(host) = host {
+                    self.put_pending_host(write, host, &p.id, now_ms)?;
+                }
+                if let Some(planned) = planned {
+                    self.write_line_in(write, &p.id, &line_owner, planned, &mut refused, now_ms)?;
+                }
+                self.write_secrets(
+                    write,
+                    &SecretOwner::profile(&stored.id),
+                    &secrets,
+                    &[],
+                    &p.id,
+                    now_ms,
+                )?;
+                if let Some(source) = import {
+                    table::record_import(write, &p.id, source, &stored.id)?;
+                }
+                Ok(())
+            })
+            .map_err(|e| refused.take().unwrap_or_else(|| e.into()))?;
         self.changed(&stored);
         Ok(stored)
     }
@@ -839,6 +861,7 @@ impl ProfileService {
         if let Some(extras) = draft.extras {
             next.extras = extras;
         }
+        let line = draft.line;
         check_record(spec, &next.fields, &next.extras)?;
         if next.tool == "docker" {
             docker::check_fields(
@@ -860,25 +883,54 @@ impl ProfileService {
         self.check_link(&next.owner, &next.fields, None)?;
         self.check_route_link(&next.tool, &next.owner, &next.fields)?;
         let secrets = check_secrets(spec, secrets)?;
-        let unbind: Vec<&str> = spec
-            .secrets_to_unbind(&current.fields, &next.fields)
+        let thing = tree::Thing::Connection { id: id.to_owned() };
+        let stored_line = self.line_of(&thing)?;
+        let planned = match &line {
+            Some(spec) => Some(self.plan_line(p, &thing, spec)?),
+            None => None,
+        };
+        // The line the connection keeps or takes must fit it (a route beside it, another host).
+        if let Some(after) = planned.as_ref().map(|l| &l.fields).or(stored_line.as_ref()) {
+            lines::check_connection_line(&next.tool, &next.fields, after)?;
+        }
+        // Its own Reached from taking another way unbinds every secret, as a changed route did.
+        let own_changed = planned.as_ref().is_some_and(|l| {
+            lines::own_line_changed(
+                stored_line.as_ref(),
+                lines::legacy_line(&current.tool, id, &current.fields).as_ref(),
+                &l.fields,
+            )
+        });
+        let mut unbind_all = spec.secrets_to_unbind(&current.fields, &next.fields);
+        if own_changed {
+            unbind_all = spec.secrets.to_vec();
+        }
+        let unbind: Vec<&str> = unbind_all
             .into_iter()
             .filter(|f| !secrets.iter().any(|(set, _)| set == f))
             .collect();
         next.updated_at = now_text(now_ms);
         next.updated_by = p.id.clone();
         let mut removed = Vec::new();
-        let stored = self.store.put_profile(next, Some(etag), |write, stored| {
-            removed = self.write_secrets(
-                write,
-                &SecretOwner::profile(&stored.id),
-                &secrets,
-                &unbind,
-                &p.id,
-                now_ms,
-            )?;
-            Ok(())
-        })?;
+        let owner = next.owner.clone();
+        let mut refused = None;
+        let stored = self
+            .store
+            .put_profile(next, Some(etag), |write, stored| {
+                if let Some(planned) = planned {
+                    self.write_line_in(write, &p.id, &owner, planned, &mut refused, now_ms)?;
+                }
+                removed = self.write_secrets(
+                    write,
+                    &SecretOwner::profile(&stored.id),
+                    &secrets,
+                    &unbind,
+                    &p.id,
+                    now_ms,
+                )?;
+                Ok(())
+            })
+            .map_err(|e| refused.take().unwrap_or_else(|| e.into()))?;
         self.changed(&stored);
         Ok((stored, removed))
     }
@@ -929,6 +981,12 @@ impl ProfileService {
             color: Some(source.color.clone()),
             fields: Some(source.fields.clone()),
             extras: Some(source.extras.clone()),
+            line: self.duplicate_line(
+                &tree::Thing::Connection {
+                    id: source.id.clone(),
+                },
+                copy_secrets,
+            )?,
         };
         let copy = self.create(
             p,
@@ -962,6 +1020,7 @@ impl ProfileService {
                 .delete_row(table::PROFILES, SecretOwner::profile(id), |write| {
                     crate::store::workspaces::unassign_connection_in(write, id, now)
                         .map_err(|e| WriteError::Store(e.0))?;
+                    Self::delete_line_in(write, &tree::Thing::Connection { id: id.to_owned() })?;
                     Ok(())
                 })?;
             Ok(())
@@ -1175,6 +1234,7 @@ impl ProfileService {
     /// refused (`sshHostId`, `routeId`) until a replacement of `to`'s is given (`""` for a route:
     /// Direct). Its live connections end; moved out of a group, the sessions of the people who
     /// lose it end too.
+    #[allow(clippy::too_many_arguments, reason = "the move's parts")]
     pub fn move_profile(
         &self,
         p: &Principal,
@@ -1182,10 +1242,13 @@ impl ProfileService {
         to: Ownership,
         host: Option<&str>,
         route: Option<&str>,
+        line: Option<&tree::LineSpec>,
         now_ms: u64,
     ) -> Result<StoredProfile, ProfileError> {
         let (current, access) = self.get(p, id)?;
         self.may_move(p, &current.owner, &to, access)?;
+        let thing = tree::Thing::Connection { id: id.to_owned() };
+        let planned = self.moved_line(p, &thing, line, &self.tree()?)?;
         let mut next = current.clone();
         next.owner = to.clone();
         if let Some(fields) = next.fields.as_object_mut() {
@@ -1233,17 +1296,24 @@ impl ProfileService {
         }
         self.check_link(&next.owner, &next.fields, None)?;
         self.check_route_link(&next.tool, &next.owner, &next.fields)?;
+        if let Some(planned) = &planned {
+            lines::check_connection_line(&next.tool, &next.fields, &planned.fields)?;
+        }
         next.updated_at = now_text(now_ms);
         next.updated_by = p.id.clone();
+        let mut refused = None;
         // The assignments scoped to it stay with the workspace it leaves: they go (DOC-27 §3.4).
         let (stored, before, after) = self.unassigning(id, || {
-            Ok(self
-                .store
+            self.store
                 .put_profile(next, Some(current.etag), |write, _| {
                     crate::store::workspaces::unassign_connection_in(write, id, now_ms)
                         .map_err(|e| WriteError::Store(e.0))?;
+                    if let Some(planned) = planned {
+                        self.write_line_in(write, &p.id, &to, planned, &mut refused, now_ms)?;
+                    }
                     Ok(())
-                })?)
+                })
+                .map_err(|e| refused.take().unwrap_or_else(|| e.into()))
         })?;
         self.hub
             .release_profile(id, "the profile moved to another owner");
@@ -1287,9 +1357,21 @@ impl ProfileService {
             };
             next.updated_at = now_text(now_ms);
             next.updated_by = by.to_owned();
+            let thing = tree::Thing::Connection { id: id.clone() };
+            // Its Reached from goes with it, unconfirmed; one from the old owner's things becomes
+            // reached from nothing until the new owner chooses one ((ag)).
+            let handed = lines::handed_line(&thing, true, &self.tree()?)?;
+            let owner = next.owner.clone();
+            let mut refused = None;
             let stored = self
                 .store
-                .put_profile(next, Some(current.etag), |_, _| Ok(()))?;
+                .put_profile(next, Some(current.etag), |write, _| {
+                    if let Some(planned) = handed {
+                        self.write_line_in(write, by, &owner, planned, &mut refused, now_ms)?;
+                    }
+                    Ok(())
+                })
+                .map_err(|e| refused.take().unwrap_or_else(|| e.into()))?;
             // The previous owner's connections end with their right to use it.
             self.hub
                 .release_profile(id, "the profile was given to another user");

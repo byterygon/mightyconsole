@@ -32,6 +32,7 @@ use serde_json::{Map, Value, json};
 use super::routes::Node;
 use super::spec::{self, SSH_HOST, SSH_HOST_KEY};
 use super::table::{self, Ownership, PROFILES, SSH_HOSTS, StoredProfile, WriteError};
+use super::tree::{LineFields, LineSpec, Parent, Thing, Tree};
 use super::{
     Access, Draft, MAX_NAME_CHARS, ProfileError, ProfileService, check_name, invalid, new_id,
     now_text,
@@ -316,6 +317,15 @@ impl ProfileService {
                         .iter()
                         .any(|route| self.route_access(p, route, &graph).may_use())
                 })
+                || self.tree().is_ok_and(|tree| {
+                    self.uses_below(
+                        p,
+                        &Thing::SshHost {
+                            id: host.id.clone(),
+                        },
+                        &tree,
+                    )
+                })
         };
         match &host.owner {
             Ownership::Workspace { id } => self.workspace_row_access(p, id, used),
@@ -339,7 +349,7 @@ impl ProfileService {
         }
     }
 
-    fn host_changed(&self, host: &StoredProfile) {
+    pub(super) fn host_changed(&self, host: &StoredProfile) {
         let event = AppEvent::SshHostChanged {
             id: host.id.clone(),
         };
@@ -372,6 +382,12 @@ impl ProfileService {
                 id: host_id.to_owned(),
             };
             users.extend(self.node_users(p, &node, &graph));
+        }
+        if let Ok(tree) = self.tree() {
+            let parent = Parent::SshHost {
+                id: host_id.to_owned(),
+            };
+            users.extend(self.reached_from(p, &parent, &tree));
         }
         users
     }
@@ -486,6 +502,7 @@ impl ProfileService {
         fields: &Value,
         secrets: BTreeMap<String, String>,
         import: Option<&str>,
+        line: Option<&LineSpec>,
         now_ms: u64,
     ) -> Result<StoredProfile, ProfileError> {
         self.may_create(p, &owner)?;
@@ -493,25 +510,37 @@ impl ProfileService {
         let fields = check_host_fields(fields)?;
         let secrets = check_host_secrets(secrets)?;
         let row = self.host_row(&p.id, owner, name, fields, now_ms);
-        let stored = self.store.put_ssh_host(row, None, |write, stored| {
-            self.write_secrets(
-                write,
-                &SecretOwner::ssh_host(&stored.id),
-                &secrets,
-                &[],
-                &p.id,
-                now_ms,
-            )?;
-            if let Some(source) = import {
-                table::record_import(
+        let planned = match line {
+            Some(spec) => Some(self.plan_line(p, &Thing::SshHost { id: row.id.clone() }, spec)?),
+            None => None,
+        };
+        let line_owner = row.owner.clone();
+        let mut refused = None;
+        let stored = self
+            .store
+            .put_ssh_host(row, None, |write, stored| {
+                if let Some(planned) = planned {
+                    self.write_line_in(write, &p.id, &line_owner, planned, &mut refused, now_ms)?;
+                }
+                self.write_secrets(
                     write,
+                    &SecretOwner::ssh_host(&stored.id),
+                    &secrets,
+                    &[],
                     &p.id,
-                    &format!("{IMPORT_PREFIX}{source}"),
-                    &stored.id,
+                    now_ms,
                 )?;
-            }
-            Ok(())
-        })?;
+                if let Some(source) = import {
+                    table::record_import(
+                        write,
+                        &p.id,
+                        &format!("{IMPORT_PREFIX}{source}"),
+                        &stored.id,
+                    )?;
+                }
+                Ok(())
+            })
+            .map_err(|e| refused.take().unwrap_or_else(|| e.into()))?;
         self.host_changed(&stored);
         Ok(stored)
     }
@@ -528,6 +557,7 @@ impl ProfileService {
         name: Option<&str>,
         fields: Option<&Value>,
         secrets: BTreeMap<String, String>,
+        line: Option<&LineSpec>,
         now_ms: u64,
     ) -> Result<(StoredProfile, Vec<String>), ProfileError> {
         let (current, access) = self.get_host(p, id)?;
@@ -548,20 +578,32 @@ impl ProfileService {
             .into_iter()
             .filter(|f| !secrets.iter().any(|(set, _)| set == f))
             .collect();
+        let planned = match line {
+            Some(spec) => Some(self.plan_line(p, &Thing::SshHost { id: id.to_owned() }, spec)?),
+            None => None,
+        };
         next.updated_at = now_text(now_ms);
         next.updated_by = p.id.clone();
         let mut removed = Vec::new();
-        let stored = self.store.put_ssh_host(next, Some(etag), |write, stored| {
-            removed = self.write_secrets(
-                write,
-                &SecretOwner::ssh_host(&stored.id),
-                &secrets,
-                &unbind,
-                &p.id,
-                now_ms,
-            )?;
-            Ok(())
-        })?;
+        let line_owner = next.owner.clone();
+        let mut refused = None;
+        let stored = self
+            .store
+            .put_ssh_host(next, Some(etag), |write, stored| {
+                if let Some(planned) = planned {
+                    self.write_line_in(write, &p.id, &line_owner, planned, &mut refused, now_ms)?;
+                }
+                removed = self.write_secrets(
+                    write,
+                    &SecretOwner::ssh_host(&stored.id),
+                    &secrets,
+                    &unbind,
+                    &p.id,
+                    now_ms,
+                )?;
+                Ok(())
+            })
+            .map_err(|e| refused.take().unwrap_or_else(|| e.into()))?;
         self.host_changed(&stored);
         Ok((stored, removed))
     }
@@ -601,12 +643,16 @@ impl ProfileService {
                     })
                     .collect();
                 users.extend(self.node_users(p, &node, &graph));
+                // Nothing may be reached from it (DOC-29).
+                let tree = Tree::in_write(write)?;
+                users.extend(self.reached_from(p, &Parent::SshHost { id: id.to_owned() }, &tree));
                 if !users.is_empty() {
                     in_use = Some(users);
                     return Err(WriteError::Stale);
                 }
                 // No route passes it: the links drawn to and from it go with it.
                 graph.delete_links_at(write, &node)?;
+                Self::delete_line_in(write, &Thing::SshHost { id: id.to_owned() })?;
                 Ok(())
             })
             .map_err(|e| match in_use.take() {
@@ -637,10 +683,14 @@ impl ProfileService {
         p: &Principal,
         id: &str,
         to: Ownership,
+        line: Option<&LineSpec>,
         now_ms: u64,
     ) -> Result<StoredProfile, ProfileError> {
         let (current, access) = self.get_host(p, id)?;
         self.may_move(p, &current.owner, &to, access)?;
+        let thing = Thing::SshHost { id: id.to_owned() };
+        let planned = self.moved_line(p, &thing, line, &self.tree()?)?;
+        let mut refused = None;
         let mut next = current.clone();
         next.owner = to.clone();
         next.updated_at = now_text(now_ms);
@@ -676,15 +726,23 @@ impl ProfileService {
                         });
                     }
                 }
+                // Nothing of the old owner may hang below it (DOC-29).
+                let tree = Tree::in_write(write)?;
+                users.extend(self.reached_from(p, &Parent::SshHost { id: id.to_owned() }, &tree));
                 if !users.is_empty() {
                     in_use = Some(users);
                     return Err(WriteError::Stale);
                 }
-                table::put_in(write, SSH_HOSTS, next, Some(current.etag))
+                let stored = table::put_in(write, SSH_HOSTS, next, Some(current.etag))?;
+                if let Some(planned) = planned {
+                    self.write_line_in(write, &p.id, &to, planned, &mut refused, now_ms)?;
+                }
+                Ok(stored)
             })
-            .map_err(|e| match in_use.take() {
-                Some(users) => in_use_error(&current.name, &users),
-                None => e.into(),
+            .map_err(|e| match (in_use.take(), refused.take()) {
+                (Some(users), _) => in_use_error(&current.name, &users),
+                (None, Some(refusal)) => refusal,
+                (None, None) => e.into(),
             })?;
         if let Some(ws) = current.owner.workspace() {
             let policy = self.authorizer.policy();
@@ -783,7 +841,16 @@ impl ProfileService {
         }
         let hosts = self.store.ssh_hosts()?;
         let name = free_host_name(&hosts, &owner, &check_name(name)?);
-        let host = self.create_host(p, owner, &name, fields, secrets, Some(source_id), now_ms)?;
+        let host = self.create_host(
+            p,
+            owner,
+            &name,
+            fields,
+            secrets,
+            Some(source_id),
+            None,
+            now_ms,
+        )?;
         Ok((host, true))
     }
 
@@ -1058,7 +1125,8 @@ impl ProfileService {
         fields: &Value,
         secrets: BTreeMap<String, String>,
         host_id: Option<&str>,
-    ) -> Result<Value, ProfileError> {
+        line: Option<&LineSpec>,
+    ) -> Result<(Value, Option<super::routes::Resolution>), ProfileError> {
         let may_keep = self
             .authorizer
             .permits(p, crate::authz::catalogue::PROFILES_PERSONAL, None)
@@ -1072,15 +1140,61 @@ impl ProfileService {
         let mut secrets: BTreeMap<String, Secret> =
             check_host_secrets(secrets)?.into_iter().collect();
         let mut name = "draft".to_owned();
+        let mut stored_row = None;
+        let mut keep = false;
         if let Some(id) = host_id {
             let (stored, access) = self.get_host(p, id)?;
             name = stored.name.clone();
-            if access.may_edit()
-                && spec::ssh_host_secrets_to_unbind(&stored.fields, &fields).is_empty()
-            {
-                for (field, value) in self.open_host_secrets(id)? {
-                    secrets.entry(field).or_insert(value);
-                }
+            if line.is_some() && !access.may_edit() {
+                return Err(ProfileError::Forbidden(
+                    "you may not change how this SSH host is reached".into(),
+                ));
+            }
+            keep = access.may_edit()
+                && spec::ssh_host_secrets_to_unbind(&stored.fields, &fields).is_empty();
+            stored_row = Some(stored);
+        }
+        // The Test follows the host's path (DOC-29): the draft's Reached from, else the stored
+        // one; a host without a line still dials Direct, as before the tree.
+        let thing = Thing::SshHost {
+            id: host_id.unwrap_or("draft").to_owned(),
+        };
+        let route = match line {
+            Some(spec) => {
+                let row = match stored_row {
+                    Some(row) => StoredProfile {
+                        fields: fields.clone(),
+                        ..row
+                    },
+                    None => {
+                        let owner = match spec.from.as_ref().and_then(super::tree::Parent::thing) {
+                            Some(parent) => match self.tree()?.row(&parent) {
+                                Some(r) => self.draft_owner(p, &r.owner),
+                                None => Ownership::Personal { user: p.id.clone() },
+                            },
+                            None => Ownership::Personal { user: p.id.clone() },
+                        };
+                        let mut row = self.host_row(&p.id, owner, name.clone(), fields.clone(), 0);
+                        row.id = "draft".into();
+                        row
+                    }
+                };
+                // Before the tree a saved host was dialled Direct.
+                let legacy = host_id
+                    .map(|_| LineFields::of_spec(&thing, &LineSpec::direct()).map(|(l, _)| l))
+                    .transpose()?;
+                let (route, other_way) =
+                    self.draft_resolution(p, &thing, row, spec, keep, legacy.as_ref())?;
+                // A saved login never travels a way the person has not saved.
+                keep = keep && !other_way;
+                route
+            }
+            None if host_id.is_some() => self.line_resolution(&thing)?.flatten(),
+            None => None,
+        };
+        if keep && let Some(id) = host_id {
+            for (field, value) in self.open_host_secrets(id)? {
+                secrets.entry(field).or_insert(value);
             }
         }
         let view = super::connect::View {
@@ -1090,7 +1204,7 @@ impl ProfileService {
             extras: &json!({}),
             secrets: &secrets,
         };
-        Ok(super::connect::docker(&view))
+        Ok((super::connect::docker(&view), route))
     }
 }
 

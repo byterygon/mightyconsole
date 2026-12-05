@@ -44,7 +44,7 @@ pub const EXCEPTIONS: [(&str, &str); 5] = [
 ];
 
 /// The permissions the procedures of a namespace that is not a tool may carry.
-pub const NAMESPACES: [(&str, &[&str]); 13] = [
+pub const NAMESPACES: [(&str, &[&str]); 14] = [
     ("app", &["app.read", catalogue::APP_SELF]),
     ("term", &[catalogue::TERM_WRITE]),
     ("messaging", &["messaging.read"]),
@@ -77,6 +77,14 @@ pub const NAMESPACES: [(&str, &[&str]); 13] = [
     ),
     (
         "links",
+        &[
+            catalogue::PROFILES_PERSONAL,
+            "profiles.manage",
+            "profiles.hostAccess",
+        ],
+    ),
+    (
+        "lines",
         &[
             catalogue::PROFILES_PERSONAL,
             "profiles.manage",

@@ -17,6 +17,8 @@ use serde_json::{Map, Value, json};
 
 use super::routes::Resolution;
 use super::spec::{self, ToolSpec};
+use super::table::StoredProfile;
+use super::tree::Thing;
 use super::{ProfileError, ProfileService, check_record, check_secrets, target_of};
 use crate::core::stored::{Resolved, StoredProfiles, TestDraft};
 use crate::core::{ToolError, ToolErrorKind};
@@ -516,8 +518,12 @@ impl ProfileService {
         // here in case the profile changed owner since it was saved.
         let host = self.check_link(&profile.owner, &profile.fields, None)?;
         needs_host(tool, &profile.fields, host.as_ref())?;
-        // The route, checked again too: a deleted one is "Route missing", never Direct.
-        let route = self.route_plan(tool, &profile.owner, &profile.fields)?;
+        // Its Reached from (DOC-29) when it has one, else its route, checked again too: a deleted
+        // one is "Route missing", a thing reached from nothing is refused, never Direct.
+        let route = match self.line_resolution(&Thing::Connection { id: id.to_owned() })? {
+            Some(route) => route,
+            None => self.route_plan(tool, &profile.owner, &profile.fields)?,
+        };
         let (fields, secrets) = self.with_host(host, &profile.fields, secrets)?;
         let view = View {
             id: Some(&profile.id),
@@ -550,6 +556,7 @@ impl ProfileService {
             field: "tool".into(),
             message: format!("no tool {tool:?} keeps profiles"),
         })?;
+        let line = draft.line.clone();
         let extras = draft.extras.unwrap_or_else(|| json!({}));
         check_record(spec, &draft.fields, &extras)?;
         self.may_use_host(p, spec, &draft.fields)?;
@@ -559,6 +566,8 @@ impl ProfileService {
         let mut id = None;
         let mut host = None;
         let mut route_owner = None;
+        let mut merge_from: Option<(String, Vec<&str>)> = None;
+        let mut stored_row = None;
         if let Some(based_on) = based_on {
             let (stored, access) = self.get(p, based_on)?;
             if stored.tool != tool {
@@ -585,17 +594,19 @@ impl ProfileService {
                     "you may not change the route of this profile".into(),
                 ));
             }
+            if line.is_some() && !access.may_edit() {
+                return Err(ProfileError::Forbidden(
+                    "you may not change how this profile is reached".into(),
+                ));
+            }
             host = Some(self.check_link(&stored.owner, &draft.fields, None)?);
             route_owner = Some(stored.owner.clone());
             if access.may_edit() {
                 let unbound = spec.secrets_to_unbind(&stored.fields, &draft.fields);
-                for (field, value) in self.open_secrets(based_on)? {
-                    if !unbound.contains(&field.as_str()) {
-                        secrets.entry(field).or_insert(value);
-                    }
-                }
+                merge_from = Some((based_on.to_owned(), unbound));
             }
-            id = Some(stored.id);
+            id = Some(stored.id.clone());
+            stored_row = Some(stored);
         }
         let host = match host {
             Some(host) => host,
@@ -606,7 +617,63 @@ impl ProfileService {
             Some(owner) => owner,
             None => self.draft_route_owner(p, &draft.fields),
         };
-        let route = self.route_plan(tool, &route_owner, &draft.fields)?;
+        let route = match &line {
+            // The draft's Reached from (DOC-29), checked as a save would check it.
+            Some(input) => {
+                let thing = Thing::Connection {
+                    id: id.clone().unwrap_or_else(|| "draft".into()),
+                };
+                let (row, legacy) = match &stored_row {
+                    Some(stored) => (
+                        StoredProfile {
+                            fields: draft.fields.clone(),
+                            ..stored.clone()
+                        },
+                        super::lines::legacy_line(&stored.tool, &stored.id, &stored.fields),
+                    ),
+                    None => {
+                        let owner = match input.from.as_ref().and_then(super::tree::Parent::thing) {
+                            Some(parent) => match self.tree()?.row(&parent) {
+                                Some(r) => self.draft_owner(p, &r.owner),
+                                None => route_owner.clone(),
+                            },
+                            None => route_owner.clone(),
+                        };
+                        (draft_row(p, tool, owner, &draft.fields), None)
+                    }
+                };
+                let (route, other_way) = self.draft_resolution(
+                    p,
+                    &thing,
+                    row,
+                    &input.spec(),
+                    merge_from.is_some(),
+                    legacy.as_ref(),
+                )?;
+                // A saved secret never travels a way the person has not saved.
+                if other_way {
+                    merge_from = None;
+                }
+                route
+            }
+            None => {
+                let stored_line = match &id {
+                    Some(id) => self.line_resolution(&Thing::Connection { id: id.clone() })?,
+                    None => None,
+                };
+                match stored_line {
+                    Some(route) => route,
+                    None => self.route_plan(tool, &route_owner, &draft.fields)?,
+                }
+            }
+        };
+        if let Some((based_on, unbound)) = merge_from {
+            for (field, value) in self.open_secrets(&based_on)? {
+                if !unbound.contains(&field.as_str()) {
+                    secrets.entry(field).or_insert(value);
+                }
+            }
+        }
         let (fields, secrets) = self.with_host(host, &draft.fields, secrets)?;
         let name = draft.name.unwrap_or_default();
         let name = if name.trim().is_empty() {
@@ -704,6 +771,30 @@ impl StoredProfiles for ProfileService {
             })
             .map_err(|e| tool_error("messaging", e))?;
         Ok(registry)
+    }
+}
+
+/// A row for a connection a Test draws that is not saved yet.
+fn draft_row(
+    p: &Principal,
+    tool: &str,
+    owner: super::table::Ownership,
+    fields: &Value,
+) -> StoredProfile {
+    StoredProfile {
+        id: "draft".into(),
+        tool: tool.to_owned(),
+        version: 1,
+        name: "draft".into(),
+        color: None,
+        fields: fields.clone(),
+        extras: json!({}),
+        owner,
+        etag: 0,
+        created_at: String::new(),
+        updated_at: String::new(),
+        created_by: p.id.clone(),
+        updated_by: p.id.clone(),
     }
 }
 

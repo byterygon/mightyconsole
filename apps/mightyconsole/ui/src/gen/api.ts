@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:7d1518dbebd17af15b958f1a80549a6b64389bd712aec697dc4b38389cb1ad80";
+export const SCHEMA_HASH = "sha256:a31378800ba7eb9224ecaa0d580b39e367e9d70cc07337bc2811c4fc20dba1d5";
 
 // ---- Types
 
@@ -1748,6 +1748,62 @@ timestampUs: number, };
 export type Latest = "latest";
 
 /**
+ * `lines.confirm`: the thing whose Reached from a person read.
+ */
+export type LineConfirmInput = { thing: Thing, 
+/**
+ * The line's etag as the form read it: a line changed since is not confirmed unread.
+ */
+etag: string, };
+
+/**
+ * A thing's Reached from, as a save sends it.
+ */
+export type LineInput = { 
+/**
+ * This server, an SSH host or a proxy of the thing's owner; `null`: reached from nothing.
+ */
+from?: Parent | null, method: LineMethod, 
+/**
+ * `command`: the program (an absolute path or a name on the server's `PATH`).
+ */
+program?: string | null, 
+/**
+ * `command`: the arguments; `{host}` and `{port}` are the next address.
+ */
+args?: Array<string> | null, 
+/**
+ * `command`: extra variables; a secret's value is write-only, `null` keeps the stored one.
+ */
+env?: Array<EnvInput> | null, cwd?: string | null, 
+/**
+ * `sshCommand`: the line run on the host.
+ */
+command?: string | null, };
+
+/**
+ * How a line's source reaches the thing (DOC-29's table).
+ */
+export type LineMethod = "tcp" | "command" | "systemProxy" | "connect" | "sshChannel" | "sshCommand";
+
+/**
+ * A thing's Reached from as the caller may see it: never a secret value.
+ */
+export type LineView = { 
+/**
+ * `null`: reached from nothing.
+ */
+from: Parent | null, method: LineMethod, program?: string, args: Array<string>, env: Array<EnvView>, cwd?: string, command?: string, 
+/**
+ * A command (local or on the host) a person must confirm before anything below it runs.
+ */
+needsConfirmation: boolean, confirmed?: LinkConfirmation, 
+/**
+ * What `lines.confirm` names: it confirms only the line read.
+ */
+etag: string, };
+
+/**
  * Who confirmed a command link, and when (DOC-23 11.3).
  */
 export type LinkConfirmation = { by: string, 
@@ -2977,6 +3033,11 @@ runs?: number | null, };
 export type OwnerWire = { "kind": "personal", user?: string | null, } | { "kind": "shared" } | { "kind": "workspace", id: string, };
 
 /**
+ * Where a line starts.
+ */
+export type Parent = { "kind": "server" } | { "kind": "sshHost", id: string, } | { "kind": "proxy", id: string, };
+
+/**
  * Which part of a message a codec reads or writes.
  */
 export type Part = "key" | "value";
@@ -3165,7 +3226,11 @@ export type ProfileCreateInput = { tool: string, name: string, color?: string | 
 /**
  * Secret values by field (redacted). An empty value is left out.
  */
-secrets?: { [key in string]: string } | null, };
+secrets?: { [key in string]: string } | null, 
+/**
+ * Its Reached from (DOC-29); left out, it stays as it is.
+ */
+line?: LineInput | null, };
 
 export type ProfileDeleteInput = { id: string, 
 /**
@@ -3219,7 +3284,11 @@ sshHostId?: string | null,
 /**
  * A route of the new owner, replacing the one the profile names; `""` connects Direct.
  */
-routeId?: string | null, };
+routeId?: string | null, 
+/**
+ * A Reached from of the new owner (needed when it is reached from a thing of the old one).
+ */
+line?: LineInput | null, };
 
 export type ProfileUpdateInput = { id: string, 
 /**
@@ -3233,7 +3302,12 @@ color?: string | null, fields?: unknown, extras?: unknown,
 /**
  * Secrets set in the same change (redacted), which keeps them when a target field changes.
  */
-secrets?: { [key in string]: string } | null, };
+secrets?: { [key in string]: string } | null, 
+/**
+ * Its Reached from (DOC-29); left out, it stays as it is. Another way removes the
+ * connection's secrets unless `secrets` sets them again.
+ */
+line?: LineInput | null, };
 
 export type ProfileUpdateOutput = { profile: ProfileView, 
 /**
@@ -3261,7 +3335,11 @@ access: string,
 /**
  * The secrets set (none listed for `metadata`).
  */
-secrets: Array<SecretRow>, };
+secrets: Array<SecretRow>, 
+/**
+ * Its Reached from (DOC-29); none before the migration gives it one, or as metadata.
+ */
+line?: LineView, };
 
 export type ProfilesListInput = { 
 /**
@@ -3277,7 +3355,11 @@ export type ProxyCreateInput = { name: string, owner: OwnerWire, fields: ProxyFi
 /**
  * The login's password (redacted; never answered).
  */
-password?: string | null, };
+password?: string | null, 
+/**
+ * Its Reached from (DOC-29); left out, none is saved.
+ */
+line?: LineInput | null, };
 
 /**
  * A proxy's fields (never its password).
@@ -3322,7 +3404,11 @@ fields?: ProxyFields | null,
 /**
  * Redacted; `null` keeps the stored one.
  */
-password?: string | null, };
+password?: string | null, 
+/**
+ * Its Reached from (DOC-29); left out, it stays as it is.
+ */
+line?: LineInput | null, };
 
 export type ProxyUpdateOutput = { proxy: ProxyView, 
 /**
@@ -3347,9 +3433,13 @@ access: string,
  */
 secrets: Array<SecretRow>, 
 /**
- * The routes that pass it and the caller sees.
+ * The routes that pass it and the things reached from it, as the caller sees them.
  */
-usedBy: Array<SshHostUser>, usedByHidden: number, };
+usedBy: Array<SshHostUser>, usedByHidden: number, 
+/**
+ * Its Reached from (DOC-29); none before the migration gives it one, or as metadata.
+ */
+line?: LineView, };
 
 /**
  * `messaging.query`: a jq program on a JSON value the UI shows (the message detail's Query bar
@@ -4404,7 +4494,11 @@ export type SshHostCreateInput = { name: string, owner: OwnerWire, fields: SshHo
 /**
  * `privateKey`, `passphrase`, `password` (redacted; never answered).
  */
-secrets?: { [key in string]: string } | null, };
+secrets?: { [key in string]: string } | null, 
+/**
+ * Its Reached from (DOC-29); left out, it stays as it is.
+ */
+line?: LineInput | null, };
 
 export type SshHostDeleteInput = { id: string, 
 /**
@@ -4454,7 +4548,11 @@ export type SshHostMoveInput = { id: string,
 /**
  * The new owner: a group or `shared`; never personal.
  */
-owner: OwnerWire, };
+owner: OwnerWire, 
+/**
+ * A Reached from of the new owner (needed when it is reached from a thing of the old one).
+ */
+line?: LineInput | null, };
 
 export type SshHostTestInput = { fields: SshHostFields, 
 /**
@@ -4465,7 +4563,12 @@ secrets: { [key in string]: string },
  * The stored host the form edits, whose secrets fill those left empty while the form keeps
  * its address, port, user and trusted key.
  */
-hostId?: string | null, };
+hostId?: string | null, 
+/**
+ * The form's Reached from: the Test follows it (DOC-29). Left out, the stored host's line
+ * decides (Direct for a host without one).
+ */
+line?: LineInput | null, };
 
 export type SshHostTestOutput = { 
 /**
@@ -4477,7 +4580,11 @@ hostKey: HostKeyFingerprint,
  */
 ms: number, };
 
-export type SshHostUpdateInput = { id: string, etag: string, name?: string | null, fields?: SshHostFields | null, secrets?: { [key in string]: string } | null, };
+export type SshHostUpdateInput = { id: string, etag: string, name?: string | null, fields?: SshHostFields | null, secrets?: { [key in string]: string } | null, 
+/**
+ * Its Reached from (DOC-29); left out, it stays as it is.
+ */
+line?: LineInput | null, };
 
 export type SshHostUpdateOutput = { host: SshHostView, 
 /**
@@ -4509,7 +4616,11 @@ usedBy: Array<SshHostUser>,
 /**
  * How many more name it that the caller does not see.
  */
-usedByHidden: number, };
+usedByHidden: number, 
+/**
+ * Its Reached from (DOC-29); none before the migration gives it one, or as metadata.
+ */
+line?: LineView, };
 
 export type SshHostsOutput = { hosts: Array<SshHostView>, };
 
@@ -4714,7 +4825,11 @@ fields: unknown, extras?: unknown,
  * The secrets typed in the form, by field path: used for this call only, never stored,
  * logged or audited. `{}` when none was typed.
  */
-secrets: { [key in string]: string }, };
+secrets: { [key in string]: string }, 
+/**
+ * The form's Reached from (DOC-29); left out, the stored one (or the route) decides.
+ */
+line?: LineInput | null, };
 
 /**
  * Where a Test goes.
@@ -4725,6 +4840,11 @@ export type TestTarget = { host: string, port: number, };
  * A text match (spec §5.4, `TextMatch`).
  */
 export type TextMatch = { op: MatchOp, value: string, caseSensitive?: boolean | null, };
+
+/**
+ * A thing a line goes into.
+ */
+export type Thing = { "kind": "sshHost", id: string, } | { "kind": "proxy", id: string, } | { "kind": "connection", id: string, };
 
 export type Thread = { threadId: string, 
 /**
@@ -5546,6 +5666,7 @@ export interface Procedures {
   readonly "langgraph.values.node": ProcedureDef<"query", PayloadNodeInput, PayloadNode, ToolError>;
   readonly "langgraph.values.open": ProcedureDef<"query", ReadValueInput, ValueStub, ToolError>;
   readonly "langgraph.values.query": ProcedureDef<"query", PayloadQueryInput, PayloadQueryOutput, ToolError>;
+  readonly "lines.confirm": ProcedureDef<"mutation", LineConfirmInput, Empty, ToolError>;
   readonly "links.confirm": ProcedureDef<"mutation", IdInput, LinkView, ToolError>;
   readonly "links.create": ProcedureDef<"mutation", LinkCreateInput, LinkView, ToolError>;
   readonly "links.delete": ProcedureDef<"mutation", IdInput, Empty, ToolError>;
@@ -5887,6 +6008,9 @@ export interface Api {
       readonly open: Procedures["langgraph.values.open"];
       readonly query: Procedures["langgraph.values.query"];
     };
+  };
+  readonly lines: {
+    readonly confirm: Procedures["lines.confirm"];
   };
   readonly links: {
     readonly confirm: Procedures["links.confirm"];
@@ -7353,6 +7477,18 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+    },
+  },
+  lines: {
+    confirm: {
+      name: "lines.confirm",
+      kind: "mutation",
+      perm: "profiles.personal",
+      risk: "Write",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
     },
   },
   links: {

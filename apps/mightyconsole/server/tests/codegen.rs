@@ -794,6 +794,14 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         // The messaging core, spec §5.8.
+        // The lines of the connection tree (DOC-29, TSK-211).
+        (
+            "lines.confirm",
+            Mutation,
+            "profiles.personal",
+            Risk::Write,
+            defaults,
+        ),
         // Links of the network map (DOC-23 (aa), TSK-145).
         (
             "links.confirm",
@@ -1846,18 +1854,38 @@ fn the_procedures_of_the_spec() {
         assert!(redact(&format!("{tool}.connect")).is_empty(), "{tool}");
     }
     // Secret values given to the profile procedures never reach the digest or a log.
-    assert_eq!(redact("profiles.create"), ["secrets"]);
-    assert_eq!(redact("profiles.update"), ["secrets"]);
+    // So do a Reached from's secret command variables (DOC-29).
+    assert_eq!(redact("profiles.create"), ["secrets", "line.env.value"]);
+    assert_eq!(redact("profiles.update"), ["secrets", "line.env.value"]);
     assert_eq!(redact("profiles.import"), ["secrets"]);
+    for name in ["sshHosts.create", "sshHosts.update", "sshHosts.test"] {
+        assert_eq!(redact(name), ["secrets", "line.env.value"], "{name}");
+    }
+    for name in ["proxies.create", "proxies.update"] {
+        assert_eq!(redact(name), ["password", "line.env.value"], "{name}");
+    }
+    for name in ["profiles.move", "sshHosts.move"] {
+        assert_eq!(redact(name), ["line.env.value"], "{name}");
+    }
     assert_eq!(redact("secrets.set"), ["value"]);
     // Test codec takes the form's draft, as Test connection does.
-    assert_eq!(redact("temporal.testCodec"), ["draft.secrets"]);
+    assert_eq!(
+        redact("temporal.testCodec"),
+        ["draft.secrets", "draft.line.env.value"]
+    );
     // Test connection's draft secrets are used for the call only (DOC-25 §3.4.7).
     for tool in ["echo", "nats", "temporal", "docker", "langgraph"] {
-        assert_eq!(redact(&format!("{tool}.test")), ["draft.secrets"], "{tool}");
+        assert_eq!(
+            redact(&format!("{tool}.test")),
+            ["draft.secrets", "draft.line.env.value"],
+            "{tool}"
+        );
     }
     // A registry's secrets: typed in the form's draft for a test, else opened on the server.
-    assert_eq!(redact("messaging.registry.test"), ["draft.secrets"]);
+    assert_eq!(
+        redact("messaging.registry.test"),
+        ["draft.secrets", "draft.line.env.value"]
+    );
     assert!(redact("messaging.registry.set").is_empty());
 }
 

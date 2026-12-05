@@ -1,0 +1,583 @@
+//! The connection tree over the wire (DOC-29, TSK-211): a line travels in the save of the thing
+//! it goes into; connect and Test (of a connection and of an SSH host) follow the path and never
+//! connect Direct for a thing reached from nothing; a connection's own Reached from removes its
+//! secrets, a change higher up keeps them; a command line needs `profiles.hostAccess` and a
+//! confirmation; nothing is deleted or moved while something is reached from it; who uses a
+//! connection sees what it goes through.
+
+use crate::support::*;
+use ambidex::Code;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+fn admin_id(t: &TestServer) -> String {
+    t.server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .expect("the default administrator")
+        .principal_id()
+}
+
+async fn member(t: &TestServer, admin: &mut Tab, id: u32, user: &str) -> Tab {
+    with_role(t, admin, id, user, "member").await
+}
+
+async fn with_role(t: &TestServer, admin: &mut Tab, id: u32, user: &str, role: &str) -> Tab {
+    t.server
+        .store()
+        .record_oidc_user(user, user, user, None, &[], 1)
+        .unwrap();
+    admin
+        .call(
+            id,
+            "admin.users.setRoles",
+            json!({ "userId": user, "assignments": [{ "role": role }] }),
+        )
+        .await;
+    admin.result(id).await;
+    let browser = t.browser_as(user, &[]).await;
+    t.tab(&browser).await
+}
+
+/// An HTTP CONNECT proxy that answers every CONNECT with `status` (and reads nothing more).
+async fn refusing_proxy(status: u16) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if client.read(&mut byte).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                let _ = client
+                    .write_all(format!("HTTP/1.1 {status} No\r\n\r\n").as_bytes())
+                    .await;
+            });
+        }
+    });
+    port
+}
+
+/// An HTTP CONNECT proxy that joins the client to the address it asked for.
+async fn forwarding_proxy() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if client.read(&mut byte).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                let text = String::from_utf8_lossy(&head).to_string();
+                let target = text
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_owned();
+                let Ok(mut upstream) = tokio::net::TcpStream::connect(&target).await else {
+                    let _ = client.write_all(b"HTTP/1.1 502 Bad\r\n\r\n").await;
+                    return;
+                };
+                let _ = client.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await;
+                let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+            });
+        }
+    });
+    port
+}
+
+/// A plain HTTP server that keeps every byte it receives and answers 404.
+async fn recorder() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keep = seen.clone();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            let keep = keep.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                while let Ok(n) = client.read(&mut buf).await {
+                    if n == 0 {
+                        return;
+                    }
+                    keep.lock().unwrap().extend_from_slice(&buf[..n]);
+                    let _ = client
+                        .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+                        .await;
+                }
+            });
+        }
+    });
+    (port, seen)
+}
+
+fn direct() -> Value {
+    json!({ "from": { "kind": "server" }, "method": "tcp" })
+}
+
+fn nothing() -> Value {
+    json!({ "from": null, "method": "tcp" })
+}
+
+fn from_proxy(id: &Value) -> Value {
+    json!({ "from": { "kind": "proxy", "id": id }, "method": "connect" })
+}
+
+fn from_host(id: &Value) -> Value {
+    json!({ "from": { "kind": "sshHost", "id": id }, "method": "sshChannel" })
+}
+
+async fn proxy(tab: &mut Tab, id: u32, name: &str, port: u16, line: Value) -> Value {
+    tab.call(
+        id,
+        "proxies.create",
+        json!({ "name": name, "owner": { "kind": "personal" },
+                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": port, "tls": false },
+                "line": line }),
+    )
+    .await;
+    tab.result(id).await["id"].clone()
+}
+
+#[tokio::test]
+async fn a_connection_follows_its_reached_from_and_never_connects_direct() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let port = refusing_proxy(407).await;
+    let p = proxy(&mut a, 1, "corp", port, direct()).await;
+
+    a.call(
+        2,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "T", "owner": { "kind": "personal" },
+                "fields": { "address": "temporal.prod.internal:7233" }, "line": from_proxy(&p) }),
+    )
+    .await;
+    let profile = a.result(2).await;
+    assert_eq!(profile["line"]["from"], json!({ "kind": "proxy", "id": p }));
+    let id = profile["id"].clone();
+    // The proxy is its first hop: its 407 is the error, named after the hop.
+    a.call(3, "temporal.connect", json!({ "profileId": id }))
+        .await;
+    let err = a.error(3, Code::Unauthenticated).await;
+    assert_eq!(err.details.unwrap()["hop"]["index"], 0);
+
+    // Its Test follows a draft line too: from nothing is refused, never Direct.
+    a.call(
+        4,
+        "temporal.test",
+        json!({ "draft": { "fields": { "address": "temporal.prod.internal:7233" }, "secrets": {},
+                           "line": nothing() }, "basedOn": id }),
+    )
+    .await;
+    let err = a.error(4, Code::InvalidArgument).await;
+    assert!(
+        err.message.contains("Reached from nothing"),
+        "{}",
+        err.message
+    );
+
+    // The proxy reached from nothing leaves everything below it unreached.
+    a.call(5, "proxies.get", json!({ "id": p })).await;
+    let etag = a.result(5).await["etag"].clone();
+    a.call(
+        6,
+        "proxies.update",
+        json!({ "id": p, "etag": etag, "line": nothing() }),
+    )
+    .await;
+    a.result(6).await;
+    a.call(7, "temporal.connect", json!({ "profileId": id }))
+        .await;
+    let err = a.error(7, Code::InvalidArgument).await;
+    assert!(
+        err.message
+            .contains("reached through corp, which is reached from nothing"),
+        "{}",
+        err.message
+    );
+
+    // A route beside a Reached from is refused.
+    a.call(
+        8,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "R", "owner": { "kind": "personal" },
+                "fields": { "address": "t:7233", "routeId": "R1" }, "line": direct() }),
+    )
+    .await;
+    a.error(8, Code::InvalidArgument).await;
+    // NATS cannot follow a path yet: only this server over TCP.
+    a.call(
+        9,
+        "profiles.create",
+        json!({ "tool": "nats", "name": "N", "owner": { "kind": "personal" },
+                "fields": { "servers": ["nats://n:4222"] }, "line": from_proxy(&p) }),
+    )
+    .await;
+    let err = a.error(9, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "line.from");
+
+    // Nothing is deleted while something is reached from it.
+    a.confirmed(10, "proxies.delete", json!({ "id": p, "name": "corp" }))
+        .await;
+    let err = a.error(10, Code::FailedPrecondition).await;
+    assert!(err.message.contains("T (temporal)"), "{}", err.message);
+    a.confirmed(11, "profiles.delete", json!({ "id": id, "name": "T" }))
+        .await;
+    a.result(11).await;
+    a.confirmed(12, "proxies.delete", json!({ "id": p, "name": "corp" }))
+        .await;
+    a.result(12).await;
+}
+
+#[tokio::test]
+async fn lines_make_no_loop_and_keep_one_owner() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let mut mia = member(&t, &mut a, 1, "human:oidc:mia").await;
+    let host = |name: &str, line: Value| {
+        json!({ "name": name, "owner": { "kind": "personal" },
+                "fields": { "host": format!("{name}.lan"), "username": "ops", "auth": "agent" },
+                "line": line })
+    };
+    a.call(2, "sshHosts.create", host("b", direct())).await;
+    let b = a.result(2).await["id"].clone();
+    a.call(3, "sshHosts.create", host("c", from_host(&b))).await;
+    let c = a.result(3).await;
+    assert_eq!(c["line"]["method"], "sshChannel");
+    let c = c["id"].clone();
+    a.call(4, "sshHosts.get", json!({ "id": b })).await;
+    let b_view = a.result(4).await;
+    assert_eq!(b_view["usedBy"][0]["name"], "c");
+    a.call(
+        5,
+        "sshHosts.update",
+        json!({ "id": b, "etag": b_view["etag"], "line": from_host(&c) }),
+    )
+    .await;
+    let err = a.error(5, Code::InvalidArgument).await;
+    assert!(err.message.contains("loop"), "{}", err.message);
+    // Another person's host is no source of theirs.
+    mia.call(1, "sshHosts.create", host("m", from_host(&b)))
+        .await;
+    let err = mia.error(1, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "line.from");
+    // b cannot go while c is reached from it.
+    a.confirmed(6, "sshHosts.delete", json!({ "id": b, "name": "b" }))
+        .await;
+    let err = a.error(6, Code::FailedPrecondition).await;
+    assert!(err.message.contains("c (sshHost)"), "{}", err.message);
+}
+
+#[tokio::test]
+async fn a_connection_s_own_reached_from_takes_its_secrets_a_change_higher_up_keeps_them() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let port = refusing_proxy(407).await;
+    let p1 = proxy(&mut a, 1, "one", port, direct()).await;
+    let p2 = proxy(&mut a, 2, "two", port, direct()).await;
+    a.call(
+        3,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "T", "owner": { "kind": "personal" },
+                "fields": { "address": "t.internal:7233" }, "secrets": { "apiKey": "k-1" },
+                "line": from_proxy(&p1) }),
+    )
+    .await;
+    let profile = a.result(3).await;
+    let id = profile["id"].clone();
+    // A change higher up (the proxy's own line) keeps them, as a route's edit did.
+    a.call(4, "proxies.get", json!({ "id": p1 })).await;
+    let etag = a.result(4).await["etag"].clone();
+    a.call(
+        5,
+        "proxies.update",
+        json!({ "id": p1, "etag": etag, "line": direct() }),
+    )
+    .await;
+    a.result(5).await;
+    // The same line again is no change either.
+    a.call(
+        6,
+        "profiles.update",
+        json!({ "id": id, "etag": profile["etag"], "line": from_proxy(&p1) }),
+    )
+    .await;
+    let same = a.result(6).await;
+    assert_eq!(same["removedSecrets"], json!([]));
+    // Another way removes them unless the same save sets them.
+    a.call(
+        7,
+        "profiles.update",
+        json!({ "id": id, "etag": same["profile"]["etag"], "line": from_proxy(&p2) }),
+    )
+    .await;
+    let moved = a.result(7).await;
+    assert_eq!(moved["removedSecrets"], json!(["apiKey"]));
+    a.call(
+        8,
+        "profiles.update",
+        json!({ "id": id, "etag": moved["profile"]["etag"], "line": from_proxy(&p1),
+                "secrets": { "apiKey": "k-2" } }),
+    )
+    .await;
+    let kept = a.result(8).await;
+    assert_eq!(kept["removedSecrets"], json!([]));
+    assert_eq!(kept["profile"]["secrets"][0]["field"], "apiKey");
+}
+
+#[tokio::test]
+async fn a_command_line_needs_host_access_and_a_confirmation() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let mut mia = member(&t, &mut a, 1, "human:oidc:mia").await;
+    let command = json!({ "from": { "kind": "server" }, "method": "command",
+                          "program": "/bin/false", "args": ["{host}", "{port}"] });
+    // A program on the server's machine needs profiles.hostAccess.
+    mia.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "T", "owner": { "kind": "personal" },
+                "fields": { "address": "t.internal:7233" }, "line": command }),
+    )
+    .await;
+    mia.error(1, Code::PermissionDenied).await;
+
+    a.call(
+        2,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "T", "owner": { "kind": "personal" },
+                "fields": { "address": "t.internal:7233" }, "line": command }),
+    )
+    .await;
+    let profile = a.result(2).await;
+    assert_eq!(profile["line"]["needsConfirmation"], true);
+    assert!(profile["line"].get("confirmed").is_none());
+    let id = profile["id"].clone();
+    a.call(3, "temporal.connect", json!({ "profileId": id }))
+        .await;
+    let err = a.error(3, Code::InvalidArgument).await;
+    assert!(err.message.contains("nobody confirmed"), "{}", err.message);
+    // A confirmation names the line read: one changed since is not confirmed unread.
+    let read = profile["line"]["etag"].clone();
+    a.call(
+        30,
+        "profiles.update",
+        json!({ "id": id, "etag": profile["etag"],
+                "line": { "from": { "kind": "server" }, "method": "command",
+                          "program": "/bin/false", "args": ["-x", "{host}", "{port}"] } }),
+    )
+    .await;
+    let swapped = a.result(30).await;
+    a.call(
+        31,
+        "lines.confirm",
+        json!({ "thing": { "kind": "connection", "id": id }, "etag": read }),
+    )
+    .await;
+    a.error(31, Code::FailedPrecondition).await;
+    a.call(
+        4,
+        "lines.confirm",
+        json!({ "thing": { "kind": "connection", "id": id },
+                "etag": swapped["profile"]["line"]["etag"] }),
+    )
+    .await;
+    a.result(4).await;
+    a.call(5, "profiles.get", json!({ "id": id })).await;
+    let confirmed = a.result(5).await;
+    assert!(confirmed["line"]["confirmed"]["by"].is_string());
+    // Now it runs: /bin/false exits, and the error is the command's, not the confirmation's.
+    a.call(6, "temporal.connect", json!({ "profileId": id }))
+        .await;
+    let reply = a.frame(6).await;
+    let text = String::from_utf8_lossy(&reply.payload).to_string();
+    assert!(!text.contains("nobody confirmed"), "{text}");
+    // A changed program is not confirmed again.
+    a.call(
+        7,
+        "profiles.update",
+        json!({ "id": id, "etag": confirmed["etag"],
+                "line": { "from": { "kind": "server" }, "method": "command",
+                          "program": "/bin/true", "args": [] } }),
+    )
+    .await;
+    let changed = a.result(7).await;
+    assert!(changed["profile"]["line"].get("confirmed").is_none());
+}
+
+#[tokio::test]
+async fn the_ssh_host_test_follows_its_path() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let port = refusing_proxy(407).await;
+    let p = proxy(&mut a, 1, "corp", port, direct()).await;
+    let fields = json!({ "host": "bastion.internal", "username": "ops", "auth": "agent" });
+    // Through the proxy: its 407 answers, so the Test did not dial bastion.internal Direct.
+    a.call(
+        2,
+        "sshHosts.test",
+        json!({ "fields": fields, "secrets": {}, "line": from_proxy(&p) }),
+    )
+    .await;
+    let err = a.error(2, Code::Unauthenticated).await;
+    assert_eq!(err.details.unwrap()["hop"]["index"], 0);
+    // A saved host reached from nothing is not tested.
+    a.call(
+        3,
+        "sshHosts.create",
+        json!({ "name": "bastion", "owner": { "kind": "personal" }, "fields": fields,
+                "line": nothing() }),
+    )
+    .await;
+    let host = a.result(3).await["id"].clone();
+    a.call(
+        4,
+        "sshHosts.test",
+        json!({ "fields": fields, "secrets": {}, "hostId": host }),
+    )
+    .await;
+    let err = a.error(4, Code::InvalidArgument).await;
+    assert!(
+        err.message.contains("Reached from nothing"),
+        "{}",
+        err.message
+    );
+}
+
+#[tokio::test]
+async fn who_uses_a_connection_sees_what_it_goes_through_and_a_move_waits_for_what_hangs_below() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    // A viewer uses shared connections (temporal.read).
+    let mut mia = with_role(&t, &mut a, 1, "human:oidc:mia", "viewer").await;
+    a.call(
+        2,
+        "sshHosts.create",
+        json!({ "name": "jump", "owner": { "kind": "shared" },
+                "fields": { "host": "jump.lan", "username": "ops", "auth": "agent" },
+                "line": direct() }),
+    )
+    .await;
+    let jump = a.result(2).await["id"].clone();
+    mia.call(1, "sshHosts.list", json!({})).await;
+    assert_eq!(mia.result(1).await["hosts"], json!([]));
+    a.call(
+        3,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "Shared T", "owner": { "kind": "shared" },
+                "fields": { "address": "t.internal:7233" }, "line": from_host(&jump) }),
+    )
+    .await;
+    a.result(3).await;
+    mia.call(2, "sshHosts.list", json!({})).await;
+    let hosts = mia.result(2).await;
+    assert_eq!(hosts["hosts"][0]["name"], "jump");
+    assert_eq!(hosts["hosts"][0]["access"], "use");
+    assert_eq!(hosts["hosts"][0]["secrets"], json!([]));
+
+    // A personal connection never hangs under a shared host (DOC-23 (ae)).
+    mia.call(
+        3,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "Mine", "owner": { "kind": "personal" },
+                "fields": { "address": "t.internal:7233" }, "line": from_host(&jump) }),
+    )
+    .await;
+    mia.error(3, Code::InvalidArgument).await;
+
+    // The host cannot change owner while the shared connection hangs below it.
+    a.call(
+        4,
+        "admin.workspaces.create",
+        json!({ "name": "Ops", "admins": [admin_id(&t)] }),
+    )
+    .await;
+    let ws_id = a.result(4).await["id"].clone();
+    a.call(
+        5,
+        "sshHosts.move",
+        json!({ "id": jump, "owner": { "kind": "workspace", "id": ws_id } }),
+    )
+    .await;
+    let err = a.error(5, Code::FailedPrecondition).await;
+    assert!(err.message.contains("Shared T"), "{}", err.message);
+}
+
+#[tokio::test]
+async fn two_lines_are_two_hops_in_order() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let good = forwarding_proxy().await;
+    let refusing = refusing_proxy(407).await;
+    let p1 = proxy(&mut a, 1, "outer", good, direct()).await;
+    let p2 = proxy(&mut a, 2, "inner", refusing, from_proxy(&p1)).await;
+    a.call(
+        3,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "T", "owner": { "kind": "personal" },
+                "fields": { "address": "temporal.prod.internal:7233" }, "line": from_proxy(&p2) }),
+    )
+    .await;
+    let id = a.result(3).await["id"].clone();
+    // outer lets it through to inner, whose 407 stops it: the second hop.
+    a.call(4, "temporal.connect", json!({ "profileId": id }))
+        .await;
+    let err = a.error(4, Code::Unauthenticated).await;
+    assert_eq!(err.details.unwrap()["hop"]["index"], 1);
+}
+
+#[tokio::test]
+async fn a_saved_secret_never_travels_a_way_that_is_not_saved() {
+    const KEY: &str = "lg-key-do-not-leak-4f1";
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let (port, seen) = recorder().await;
+    let saved = forwarding_proxy().await;
+    let other = forwarding_proxy().await;
+    let p1 = proxy(&mut a, 1, "saved", saved, direct()).await;
+    let p2 = proxy(&mut a, 2, "other", other, direct()).await;
+    let url = format!("http://127.0.0.1:{port}");
+    a.call(
+        3,
+        "profiles.create",
+        json!({ "tool": "langgraph", "name": "LG", "owner": { "kind": "personal" },
+                "fields": { "url": url }, "secrets": { "apiKey": KEY }, "line": from_proxy(&p1) }),
+    )
+    .await;
+    let id = a.result(3).await["id"].clone();
+    let test = |line: Value| json!({ "draft": { "fields": { "url": url }, "secrets": {}, "line": line }, "basedOn": id });
+    // A Test through another proxy than the saved one sends its request without the saved key.
+    a.call(4, "langgraph.test", test(from_proxy(&p2))).await;
+    let _ = a.frame(4).await;
+    let sent = String::from_utf8_lossy(&seen.lock().unwrap()).to_string();
+    assert!(sent.contains("HTTP/1.1"), "{sent}");
+    assert!(!sent.contains(KEY), "{sent}");
+    seen.lock().unwrap().clear();
+    // Through the saved way it goes along.
+    a.call(5, "langgraph.test", test(from_proxy(&p1))).await;
+    let _ = a.frame(5).await;
+    let sent = String::from_utf8_lossy(&seen.lock().unwrap()).to_string();
+    assert!(sent.contains(KEY), "{sent}");
+}
