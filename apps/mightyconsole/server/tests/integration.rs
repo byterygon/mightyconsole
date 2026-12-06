@@ -29,6 +29,8 @@ mod e2e;
 mod filter_throughput;
 mod groups;
 mod headers;
+mod k8s;
+mod k8s_lab;
 mod langgraph;
 mod langgraph_budget;
 mod langgraph_lab;

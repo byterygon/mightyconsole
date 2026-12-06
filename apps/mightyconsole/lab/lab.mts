@@ -66,6 +66,9 @@ function seed(tools: readonly Tool[]): void {
     compose(["cp", "k3s:/output/kubeconfig.yaml", join(GENERATED, "kubeconfig")]);
     compose(["exec", "-T", "k3s", "kubectl", "apply", "-f", "/lab-seed/00-crd.yaml"]);
     compose(["exec", "-T", "k3s", "kubectl", "wait", "--for=condition=established", "--timeout=60s", "crd/widgets.lab.byterygon.dev"]);
+    // The namespace's default service account comes a moment after the namespace; its pods are
+    // refused until it does (TSK-82: lab up k8s alone hit it). Wait for it before the pods.
+    compose(["exec", "-T", "k3s", "sh", "-c", "kubectl get namespace lab >/dev/null 2>&1 || kubectl create namespace lab; kubectl wait --for=create --timeout=60s -n lab serviceaccount/default"]);
     compose(["exec", "-T", "k3s", "kubectl", "apply", "-f", "/lab-seed/10-lab.yaml"]);
   }
   if (tools.includes("docker")) compose(["exec", "-T", "docker-host", "sh", "/lab/seed.sh"]);

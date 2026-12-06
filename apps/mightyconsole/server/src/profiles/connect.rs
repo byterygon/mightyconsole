@@ -95,6 +95,7 @@ pub fn connect_profile(tool: &str, view: &View<'_>) -> Result<Value, ProfileErro
         "temporal" => Ok(temporal(view)),
         "docker" => Ok(docker(view)),
         "langgraph" => Ok(langgraph(view)),
+        "k8s" => Ok(k8s(view)),
         other => Err(ProfileError::Invalid {
             field: "tool".into(),
             message: format!("{other} has no connect profile"),
@@ -425,6 +426,38 @@ pub fn header_lines(lines: &str) -> Vec<Value> {
         }
     }
     out
+}
+
+/// Kubernetes (TSK-82, DOC-21 §8.1): the kubeconfig (a secret) and the context choices.
+fn k8s(v: &View<'_>) -> Value {
+    let strings = |value: &Value| -> Value {
+        match value.as_array() {
+            Some(items) => json!(
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+            ),
+            None => Value::Null,
+        }
+    };
+    let namespaces: serde_json::Map<String, Value> = v
+        .field("namespaces")
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, ns)| ns.as_str().is_some_and(|s| !s.is_empty()))
+        .map(|(c, ns)| (c.clone(), ns.clone()))
+        .collect();
+    json!({
+        "name": v.name,
+        "kubeconfig": v.secret("kubeconfig"),
+        "contexts": strings(v.field("contexts")),
+        "defaultContext": non_empty(v.field("defaultContext")),
+        "namespaces": namespaces,
+        "allowExecPlugins": v.field("allowExecPlugins") == &Value::Bool(true),
+    })
 }
 
 fn langgraph(v: &View<'_>) -> Value {

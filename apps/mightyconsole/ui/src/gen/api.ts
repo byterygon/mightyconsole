@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:76460bd60ce3776a4d87288091c9b7f431cb6599819f90537029b4f34bc543ba";
+export const SCHEMA_HASH = "sha256:fddbc3805d6377002288c6f5ff7981deccb1ae83774be795d7249ab6432bc107";
 
 // ---- Types
 
@@ -128,6 +128,19 @@ export type AdminView = {
  * The principal id.
  */
 id: string, displayName: string, sinceMs?: number, by?: Person, };
+
+/**
+ * A resource type, as discovery lists it (the preferred version of each group).
+ */
+export type ApiResource = { 
+/**
+ * `""` for the core group.
+ */
+group: string, version: string, kind: string, 
+/**
+ * The plural the URL uses (`pods`, `deployments`).
+ */
+plural: string, namespaced: boolean, verbs: Array<string>, shortNames: Array<string>, categories: Array<string>, };
 
 /**
  * Pushed on `app.events` (spec §2.7). One subscription per page.
@@ -474,6 +487,11 @@ checkpoint: string, broken: AuditBreak | null,
  * When the check ended, Unix ms.
  */
 checkedMs: number, };
+
+/**
+ * How a context's user signs in, as the profile form shows it.
+ */
+export type AuthKind = "token" | "clientCert" | "basic" | "exec" | "authProvider" | "none";
 
 /**
  * `"auto"` in a [`CodecChoice`].
@@ -843,6 +861,24 @@ export type ContainersStatsSummary = { samples: number,
  */
 dropped: number, };
 
+/**
+ * One context of a kubeconfig, for the profile form (`k8s.kubeconfig.inspect`).
+ */
+export type ContextInfo = { name: string, cluster: string, 
+/**
+ * The cluster's API server URL.
+ */
+server: string, user: string, namespace?: string, authKind: AuthKind, 
+/**
+ * The program an `exec` user runs (`aws`, `gke-gcloud-auth-plugin`, `kubelogin`).
+ */
+execCommand?: string, 
+/**
+ * Why Mightyconsole cannot connect with this context as it is; `None` when it can (with
+ * exec plugins allowed for an `exec` user).
+ */
+refused?: string, };
+
 export type CreateUserInput = { username: string, displayName?: string | null, roles?: Array<AssignmentInput> | null, 
 /**
  * Local groups to add the account to (without `local:`).
@@ -893,6 +929,16 @@ people: Array<Person>,
  * At most 20.
  */
 groups: Array<DirectoryGroup>, };
+
+/**
+ * What `k8s.discovery` returns.
+ */
+export type DiscoveryOutput = { resources: Array<ApiResource>, 
+/**
+ * Groups whose discovery failed (an aggregated API that is down, such as `metrics.k8s.io`);
+ * the others are listed.
+ */
+failedGroups: Array<string>, };
 
 /**
  * `docker.host.df`: the host's disk usage per kind.
@@ -1128,6 +1174,30 @@ export type ErrorPosition = { line: number, column: number, };
 export type EventCategory = "Workflow" | "WorkflowTask" | "Activity" | "Timer" | "ChildWorkflow" | "Signal" | "Update" | "Marker" | "Other";
 
 /**
+ * One event of an object.
+ */
+export type EventRow = { 
+/**
+ * `Normal` or `Warning`.
+ */
+type: string, reason: string, message: string, count: number, firstSeen?: string, lastSeen?: string, };
+
+/**
+ * The input of `k8s.events.forObject`.
+ */
+export type EventsInput = { connId: string, 
+/**
+ * The object's namespace; absent for a cluster-scoped object (its events are looked for
+ * in every namespace).
+ */
+namespace?: string | null, uid: string, };
+
+/**
+ * What `k8s.events.forObject` returns, newest first.
+ */
+export type EventsOutput = { events: Array<EventRow>, };
+
+/**
  * One entry of a folder.
  */
 export type FileEntry = { name: string, kind: FileKind, 
@@ -1284,6 +1354,20 @@ key?: string,
  */
 payload: string, size: number, };
 
+/**
+ * The input of `k8s.resources.get`.
+ */
+export type GetInput = { connId: string, gvr: Gvr, namespace?: string | null, name: string, 
+/**
+ * Keep `metadata.managedFields` (the YAML view's switch).
+ */
+managedFields?: boolean | null, };
+
+/**
+ * What `k8s.resources.get` returns.
+ */
+export type GetOutput = { object: Record<string, unknown>, };
+
 export type GraphEdge = { source: string, target: string, 
 /**
  * A branch of a conditional edge (drawn dashed).
@@ -1353,6 +1437,15 @@ export type GroupsSetInput = { etag: number,
  * Replaces every editable mapping.
  */
 mappings: Array<MappingRow>, };
+
+/**
+ * A group, version and resource (its plural).
+ */
+export type Gvr = { 
+/**
+ * `""` for the core group.
+ */
+group: string, version: string, resource: string, };
 
 export type HeaderEncoding = "text" | "base64";
 
@@ -1680,6 +1773,72 @@ export type IntervalForm = { every: string, offset?: string | null, };
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]: JsonValue } | null;
 
 /**
+ * `{ connId }`.
+ */
+export type K8sConnIdInput = { connId: string, };
+
+/**
+ * The input of `k8s.connect`.
+ */
+export type K8sConnectInput = { 
+/**
+ * The stored profile (DOC-25 §3.4.7): the server opens its kubeconfig.
+ */
+profileId: string, 
+/**
+ * The context to open; the profile's default when absent.
+ */
+context?: string | null, };
+
+/**
+ * What `k8s.connect` returns.
+ */
+export type K8sConnectOutput = { connId: string, context: string, 
+/**
+ * The API server URL.
+ */
+server: string, 
+/**
+ * The context's namespace (`default` when it names none).
+ */
+namespace: string, 
+/**
+ * The API server's `gitVersion` (`v1.34.1+k3s1`).
+ */
+version: string, 
+/**
+ * Who the cluster says the caller is (`SelfSubjectReview`), when it answers.
+ */
+user?: string, };
+
+/**
+ * The input of `k8s.discovery`.
+ */
+export type K8sDiscoveryInput = { connId: string, 
+/**
+ * Run discovery again instead of returning the handle's.
+ */
+refresh?: boolean | null, };
+
+/**
+ * The input of `k8s.test` and `k8s.kubeconfig.inspect`: the profile form's draft.
+ */
+export type K8sDraftInput = { draft: TestDraft, 
+/**
+ * The stored profile the form edits, whose kubeconfig fills the draft's when it has none.
+ */
+basedOn?: string | null, 
+/**
+ * `k8s.test`: the context to test; the draft's default when absent.
+ */
+context?: string | null, };
+
+/**
+ * What `k8s.test` returns.
+ */
+export type K8sTestOutput = { context: string, version: string, user?: string, };
+
+/**
  * One key, as `admin.secrets.status` shows it.
  */
 export type KeyRow = { id: string, 
@@ -1696,6 +1855,16 @@ loaded: boolean,
  * Entries whose data key is wrapped under it.
  */
 entries: number, };
+
+/**
+ * What `k8s.kubeconfig.inspect` returns.
+ */
+export type KubeconfigInfo = { currentContext?: string, contexts: Array<ContextInfo>, 
+/**
+ * Problems that do not stop every context: a context naming a missing cluster or user,
+ * the current context missing.
+ */
+warnings: Array<string>, };
 
 export type LanggraphConnIdInput = { connId: string, };
 
@@ -1809,6 +1978,36 @@ export type LinkConfirmation = { by: string,
  * RFC 3339.
  */
 at: string, };
+
+/**
+ * The input of `k8s.resources.list`.
+ */
+export type ListInput = { connId: string, gvr: Gvr, 
+/**
+ * One namespace; every namespace when absent (a cluster-scoped resource ignores it).
+ */
+namespace?: string | null, labelSelector?: string | null, fieldSelector?: string | null, 
+/**
+ * At most 500, the default.
+ */
+limit?: number | null, 
+/**
+ * The `continue` token of the previous page.
+ */
+continue?: string | null, };
+
+/**
+ * What `k8s.resources.list` returns.
+ */
+export type ListOutput = { columns: Array<TableColumn>, rows: Array<TableRow>, 
+/**
+ * Where `k8s.resources.watch` starts.
+ */
+resourceVersion: string, 
+/**
+ * The token of the next page, when there is one.
+ */
+continue?: string, };
 
 /**
  * A local group and its record (DOC-27 §3.1).
@@ -3698,6 +3897,16 @@ export type RetryPolicyForm = { initialInterval?: string | null, backoffCoeffici
  */
 maximumAttempts?: number | null, nonRetryableErrorTypes?: Array<string> | null, };
 
+/**
+ * The input of `k8s.secrets.reveal`.
+ */
+export type RevealInput = { connId: string, namespace: string, name: string, };
+
+/**
+ * What `k8s.secrets.reveal` returns.
+ */
+export type RevealOutput = { data: Array<SecretValue>, };
+
 export type RevokedOutput = { revoked: number, };
 
 /**
@@ -4256,6 +4465,15 @@ export type SecretSetInput = { owner: SecretOwnerWire, field: string,
  */
 value: string, };
 
+/**
+ * One key of a revealed Secret.
+ */
+export type SecretValue = { key: string, 
+/**
+ * The value as text, when its bytes are UTF-8.
+ */
+text?: string, base64: string, };
+
 export type SecretsOutput = { secrets: Array<SecretRow>, };
 
 /**
@@ -4540,6 +4758,32 @@ filter?: JsonValue | null,
  * 1 to 1000; 50 when absent.
  */
 limit?: number | null, offset?: number | null, };
+
+/**
+ * A column of the Table API.
+ */
+export type TableColumn = { name: string, 
+/**
+ * `string`, `integer`, `number`, `boolean`, `date`.
+ */
+type: string, format?: string, 
+/**
+ * 0 for the columns `kubectl get` shows, higher for `-o wide`.
+ */
+priority: number, description?: string, };
+
+/**
+ * A row of the Table API (DOC-21 §8.5 `TableRow`).
+ */
+export type TableRow = { uid: string, name: string, namespace?: string, 
+/**
+ * One value per column.
+ */
+cells: unknown[], 
+/**
+ * `metadata.creationTimestamp` (RFC 3339).
+ */
+created?: string, };
 
 /**
  * The summary of a message stream (spec §5.5, `TailSummary`).
@@ -5068,6 +5312,21 @@ sizeError?: string, };
 export type VolumesRemoveInput = { connId: string, names: Array<string>, };
 
 /**
+ * The input of `k8s.resources.watch`.
+ */
+export type WatchInput = { connId: string, gvr: Gvr, namespace?: string | null, labelSelector?: string | null, fieldSelector?: string | null, 
+/**
+ * The list's `resourceVersion`.
+ */
+resourceVersion: string, streamId: string, };
+
+/**
+ * How `k8s.resources.watch` ended. A watch runs until the tab closes it (the call is
+ * cancelled) or the connection is released, so it ends with that error, not with this.
+ */
+export type WatchSummary = { endReason: string, };
+
+/**
  * Whether encoding writes the Confluent wire format (spec §5.3).
  */
 export type WireFormat = "confluent" | "none";
@@ -5492,6 +5751,16 @@ export interface Procedures {
   readonly "echo.shell": ProcedureDef<"stream", EchoShellInput, EchoShellSummary, ToolError>;
   readonly "echo.test": ProcedureDef<"mutation", ToolTestInput, Empty, ToolError>;
   readonly "echo.ticks": ProcedureDef<"stream", EchoTicksInput, EchoTicksSummary, ToolError>;
+  readonly "k8s.connect": ProcedureDef<"mutation", K8sConnectInput, K8sConnectOutput, ToolError>;
+  readonly "k8s.disconnect": ProcedureDef<"mutation", K8sConnIdInput, Empty, ToolError>;
+  readonly "k8s.discovery": ProcedureDef<"query", K8sDiscoveryInput, DiscoveryOutput, ToolError>;
+  readonly "k8s.events.forObject": ProcedureDef<"query", EventsInput, EventsOutput, ToolError>;
+  readonly "k8s.kubeconfig.inspect": ProcedureDef<"query", K8sDraftInput, KubeconfigInfo, ToolError>;
+  readonly "k8s.resources.get": ProcedureDef<"query", GetInput, GetOutput, ToolError>;
+  readonly "k8s.resources.list": ProcedureDef<"query", ListInput, ListOutput, ToolError>;
+  readonly "k8s.resources.watch": ProcedureDef<"stream", WatchInput, WatchSummary, ToolError>;
+  readonly "k8s.secrets.reveal": ProcedureDef<"query", RevealInput, RevealOutput, ToolError>;
+  readonly "k8s.test": ProcedureDef<"mutation", K8sDraftInput, K8sTestOutput, ToolError>;
   readonly "langgraph.assistants.get": ProcedureDef<"query", AssistantIdInput, Assistant, ToolError>;
   readonly "langgraph.assistants.graph": ProcedureDef<"query", AssistantGraphInput, AssistantGraph, ToolError>;
   readonly "langgraph.assistants.nodeStats": ProcedureDef<"query", NodeStatsInput, NodeStats, ToolError>;
@@ -5809,6 +6078,26 @@ export interface Api {
     readonly shell: Procedures["echo.shell"];
     readonly test: Procedures["echo.test"];
     readonly ticks: Procedures["echo.ticks"];
+  };
+  readonly k8s: {
+    readonly connect: Procedures["k8s.connect"];
+    readonly disconnect: Procedures["k8s.disconnect"];
+    readonly discovery: Procedures["k8s.discovery"];
+    readonly events: {
+      readonly forObject: Procedures["k8s.events.forObject"];
+    };
+    readonly kubeconfig: {
+      readonly inspect: Procedures["k8s.kubeconfig.inspect"];
+    };
+    readonly resources: {
+      readonly get: Procedures["k8s.resources.get"];
+      readonly list: Procedures["k8s.resources.list"];
+      readonly watch: Procedures["k8s.resources.watch"];
+    };
+    readonly secrets: {
+      readonly reveal: Procedures["k8s.secrets.reveal"];
+    };
+    readonly test: Procedures["k8s.test"];
   };
   readonly langgraph: {
     readonly assistants: {
@@ -6973,6 +7262,116 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 43200000,
+    },
+  },
+  k8s: {
+    connect: {
+      name: "k8s.connect",
+      kind: "mutation",
+      perm: "k8s.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    disconnect: {
+      name: "k8s.disconnect",
+      kind: "mutation",
+      perm: "k8s.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    discovery: {
+      name: "k8s.discovery",
+      kind: "query",
+      perm: "k8s.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    events: {
+      forObject: {
+        name: "k8s.events.forObject",
+        kind: "query",
+        perm: "k8s.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    kubeconfig: {
+      inspect: {
+        name: "k8s.kubeconfig.inspect",
+        kind: "query",
+        perm: "k8s.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    resources: {
+      get: {
+        name: "k8s.resources.get",
+        kind: "query",
+        perm: "k8s.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "k8s.resources.list",
+        kind: "query",
+        perm: "k8s.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      watch: {
+        name: "k8s.resources.watch",
+        kind: "stream",
+        perm: "k8s.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 43200000,
+      },
+    },
+    secrets: {
+      reveal: {
+        name: "k8s.secrets.reveal",
+        kind: "query",
+        perm: "k8s.secrets.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    test: {
+      name: "k8s.test",
+      kind: "mutation",
+      perm: "k8s.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
     },
   },
   langgraph: {

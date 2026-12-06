@@ -477,6 +477,57 @@
       ],
       "type": "object"
     },
+    "ApiResource": {
+      "description": "A resource type, as discovery lists it (the preferred version of each group).",
+      "properties": {
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "group": {
+          "description": "`\"\"` for the core group.",
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "namespaced": {
+          "type": "boolean"
+        },
+        "plural": {
+          "description": "The plural the URL uses (`pods`, `deployments`).",
+          "type": "string"
+        },
+        "shortNames": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "verbs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group",
+        "version",
+        "kind",
+        "plural",
+        "namespaced",
+        "verbs",
+        "shortNames",
+        "categories"
+      ],
+      "type": "object"
+    },
     "AppEvent": {
       "description": "Pushed on `app.events` (spec §2.7). One subscription per page.",
       "oneOf": [
@@ -1648,6 +1699,18 @@
       ],
       "type": "object"
     },
+    "AuthKind": {
+      "description": "How a context's user signs in, as the profile form shows it.",
+      "enum": [
+        "token",
+        "clientCert",
+        "basic",
+        "exec",
+        "authProvider",
+        "none"
+      ],
+      "type": "string"
+    },
     "Auto": {
       "description": "`\"auto\"` in a [`CodecChoice`].",
       "enum": [
@@ -2814,6 +2877,55 @@
       ],
       "type": "object"
     },
+    "ContextInfo": {
+      "description": "One context of a kubeconfig, for the profile form (`k8s.kubeconfig.inspect`).",
+      "properties": {
+        "authKind": {
+          "$ref": "#/$defs/AuthKind"
+        },
+        "cluster": {
+          "type": "string"
+        },
+        "execCommand": {
+          "description": "The program an `exec` user runs (`aws`, `gke-gcloud-auth-plugin`, `kubelogin`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "refused": {
+          "description": "Why Mightyconsole cannot connect with this context as it is; `None` when it can (with\nexec plugins allowed for an `exec` user).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "server": {
+          "description": "The cluster's API server URL.",
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "cluster",
+        "server",
+        "user",
+        "authKind"
+      ],
+      "type": "object"
+    },
     "CreateUserInput": {
       "properties": {
         "displayName": {
@@ -3024,6 +3136,29 @@
       "required": [
         "people",
         "groups"
+      ],
+      "type": "object"
+    },
+    "DiscoveryOutput": {
+      "description": "What `k8s.discovery` returns.",
+      "properties": {
+        "failedGroups": {
+          "description": "Groups whose discovery failed (an aggregated API that is down, such as `metrics.k8s.io`);\nthe others are listed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "resources": {
+          "items": {
+            "$ref": "#/$defs/ApiResource"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "resources",
+        "failedGroups"
       ],
       "type": "object"
     },
@@ -3884,6 +4019,84 @@
       ],
       "type": "string"
     },
+    "EventRow": {
+      "description": "One event of an object.",
+      "properties": {
+        "count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "firstSeen": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastSeen": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "type": {
+          "description": "`Normal` or `Warning`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "reason",
+        "message",
+        "count"
+      ],
+      "type": "object"
+    },
+    "EventsInput": {
+      "description": "The input of `k8s.events.forObject`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "namespace": {
+          "default": null,
+          "description": "The object's namespace; absent for a cluster-scoped object (its events are looked for\nin every namespace).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "uid"
+      ],
+      "type": "object"
+    },
+    "EventsOutput": {
+      "description": "What `k8s.events.forObject` returns, newest first.",
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/$defs/EventRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "events"
+      ],
+      "type": "object"
+    },
     "FileEntry": {
       "description": "One entry of a folder.",
       "properties": {
@@ -4337,6 +4550,54 @@
       ],
       "type": "object"
     },
+    "GetInput": {
+      "description": "The input of `k8s.resources.get`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "gvr": {
+          "$ref": "#/$defs/Gvr"
+        },
+        "managedFields": {
+          "default": null,
+          "description": "Keep `metadata.managedFields` (the YAML view's switch).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "gvr",
+        "name"
+      ],
+      "type": "object"
+    },
+    "GetOutput": {
+      "description": "What `k8s.resources.get` returns.",
+      "properties": {
+        "object": {
+          "additionalProperties": true,
+          "type": "object"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "type": "object"
+    },
     "GraphEdge": {
       "properties": {
         "conditional": {
@@ -4544,6 +4805,27 @@
       "required": [
         "etag",
         "mappings"
+      ],
+      "type": "object"
+    },
+    "Gvr": {
+      "description": "A group, version and resource (its plural).",
+      "properties": {
+        "group": {
+          "description": "`\"\"` for the core group.",
+          "type": "string"
+        },
+        "resource": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group",
+        "version",
+        "resource"
       ],
       "type": "object"
     },
@@ -5547,6 +5829,147 @@
       ],
       "type": "object"
     },
+    "K8sConnIdInput": {
+      "description": "`{ connId }`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "K8sConnectInput": {
+      "description": "The input of `k8s.connect`.",
+      "properties": {
+        "context": {
+          "default": null,
+          "description": "The context to open; the profile's default when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profileId": {
+          "description": "The stored profile (DOC-25 §3.4.7): the server opens its kubeconfig.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profileId"
+      ],
+      "type": "object"
+    },
+    "K8sConnectOutput": {
+      "description": "What `k8s.connect` returns.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "context": {
+          "type": "string"
+        },
+        "namespace": {
+          "description": "The context's namespace (`default` when it names none).",
+          "type": "string"
+        },
+        "server": {
+          "description": "The API server URL.",
+          "type": "string"
+        },
+        "user": {
+          "description": "Who the cluster says the caller is (`SelfSubjectReview`), when it answers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "The API server's `gitVersion` (`v1.34.1+k3s1`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "context",
+        "server",
+        "namespace",
+        "version"
+      ],
+      "type": "object"
+    },
+    "K8sDiscoveryInput": {
+      "description": "The input of `k8s.discovery`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "refresh": {
+          "default": null,
+          "description": "Run discovery again instead of returning the handle's.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "K8sDraftInput": {
+      "description": "The input of `k8s.test` and `k8s.kubeconfig.inspect`: the profile form's draft.",
+      "properties": {
+        "basedOn": {
+          "default": null,
+          "description": "The stored profile the form edits, whose kubeconfig fills the draft's when it has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "context": {
+          "default": null,
+          "description": "`k8s.test`: the context to test; the draft's default when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "draft": {
+          "$ref": "#/$defs/TestDraft"
+        }
+      },
+      "required": [
+        "draft"
+      ],
+      "type": "object"
+    },
+    "K8sTestOutput": {
+      "description": "What `k8s.test` returns.",
+      "properties": {
+        "context": {
+          "type": "string"
+        },
+        "user": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "context",
+        "version"
+      ],
+      "type": "object"
+    },
     "KeyRow": {
       "description": "One key, as `admin.secrets.status` shows it.",
       "properties": {
@@ -5577,6 +6000,35 @@
         "active",
         "loaded",
         "entries"
+      ],
+      "type": "object"
+    },
+    "KubeconfigInfo": {
+      "description": "What `k8s.kubeconfig.inspect` returns.",
+      "properties": {
+        "contexts": {
+          "items": {
+            "$ref": "#/$defs/ContextInfo"
+          },
+          "type": "array"
+        },
+        "currentContext": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "warnings": {
+          "description": "Problems that do not stop every context: a context naming a missing cluster or user,\nthe current context missing.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "contexts",
+        "warnings"
       ],
       "type": "object"
     },
@@ -5925,6 +6377,96 @@
       "required": [
         "by",
         "at"
+      ],
+      "type": "object"
+    },
+    "ListInput": {
+      "description": "The input of `k8s.resources.list`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "continue": {
+          "default": null,
+          "description": "The `continue` token of the previous page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fieldSelector": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gvr": {
+          "$ref": "#/$defs/Gvr"
+        },
+        "labelSelector": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "default": null,
+          "description": "At most 500, the default.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "namespace": {
+          "default": null,
+          "description": "One namespace; every namespace when absent (a cluster-scoped resource ignores it).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "gvr"
+      ],
+      "type": "object"
+    },
+    "ListOutput": {
+      "description": "What `k8s.resources.list` returns.",
+      "properties": {
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/TableColumn"
+          },
+          "type": "array"
+        },
+        "continue": {
+          "description": "The token of the next page, when there is one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resourceVersion": {
+          "description": "Where `k8s.resources.watch` starts.",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/TableRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "columns",
+        "rows",
+        "resourceVersion"
       ],
       "type": "object"
     },
@@ -12756,6 +13298,41 @@
       },
       "type": "object"
     },
+    "RevealInput": {
+      "description": "The input of `k8s.secrets.reveal`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "namespace",
+        "name"
+      ],
+      "type": "object"
+    },
+    "RevealOutput": {
+      "description": "What `k8s.secrets.reveal` returns.",
+      "properties": {
+        "data": {
+          "items": {
+            "$ref": "#/$defs/SecretValue"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "type": "object"
+    },
     "RevokedOutput": {
       "properties": {
         "revoked": {
@@ -14501,6 +15078,29 @@
       ],
       "type": "object"
     },
+    "SecretValue": {
+      "description": "One key of a revealed Secret.",
+      "properties": {
+        "base64": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "text": {
+          "description": "The value as text, when its bytes are UTF-8.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "base64"
+      ],
+      "type": "object"
+    },
     "SecretsOutput": {
       "properties": {
         "secrets": {
@@ -15556,6 +16156,76 @@
       "required": [
         "connId",
         "namespacePrefix"
+      ],
+      "type": "object"
+    },
+    "TableColumn": {
+      "description": "A column of the Table API.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "priority": {
+          "description": "0 for the columns `kubectl get` shows, higher for `-o wide`.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "type": {
+          "description": "`string`, `integer`, `number`, `boolean`, `date`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "priority"
+      ],
+      "type": "object"
+    },
+    "TableRow": {
+      "description": "A row of the Table API (DOC-21 §8.5 `TableRow`).",
+      "properties": {
+        "cells": {
+          "description": "One value per column.",
+          "items": true,
+          "type": "array"
+        },
+        "created": {
+          "description": "`metadata.creationTimestamp` (RFC 3339).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "cells"
       ],
       "type": "object"
     },
@@ -17090,6 +17760,64 @@
       "required": [
         "connId",
         "names"
+      ],
+      "type": "object"
+    },
+    "WatchInput": {
+      "description": "The input of `k8s.resources.watch`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "fieldSelector": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gvr": {
+          "$ref": "#/$defs/Gvr"
+        },
+        "labelSelector": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "namespace": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resourceVersion": {
+          "description": "The list's `resourceVersion`.",
+          "type": "string"
+        },
+        "streamId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "gvr",
+        "resourceVersion",
+        "streamId"
+      ],
+      "type": "object"
+    },
+    "WatchSummary": {
+      "description": "How `k8s.resources.watch` ended. A watch runs until the tab closes it (the call is\ncancelled) or the connection is released, so it ends with that error, not with this.",
+      "properties": {
+        "endReason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "endReason"
       ],
       "type": "object"
     },
@@ -20117,6 +20845,225 @@
       "risk": "Read",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 43200000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/K8sConnectInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "k8s.connect",
+      "output": {
+        "$ref": "#/$defs/K8sConnectOutput"
+      },
+      "perm": "k8s.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/K8sConnIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "k8s.disconnect",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "k8s.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/K8sDiscoveryInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "k8s.discovery",
+      "output": {
+        "$ref": "#/$defs/DiscoveryOutput"
+      },
+      "perm": "k8s.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/EventsInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "k8s.events.forObject",
+      "output": {
+        "$ref": "#/$defs/EventsOutput"
+      },
+      "perm": "k8s.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/K8sDraftInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "k8s.kubeconfig.inspect",
+      "output": {
+        "$ref": "#/$defs/KubeconfigInfo"
+      },
+      "perm": "k8s.read",
+      "redact": [
+        "draft.secrets",
+        "draft.line.env.value"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/GetInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "k8s.resources.get",
+      "output": {
+        "$ref": "#/$defs/GetOutput"
+      },
+      "perm": "k8s.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ListInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "k8s.resources.list",
+      "output": {
+        "$ref": "#/$defs/ListOutput"
+      },
+      "perm": "k8s.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/WatchInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "k8s.resources.watch",
+      "output": {
+        "$ref": "#/$defs/WatchSummary"
+      },
+      "perm": "k8s.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 43200000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RevealInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "k8s.secrets.reveal",
+      "output": {
+        "$ref": "#/$defs/RevealOutput"
+      },
+      "perm": "k8s.secrets.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/K8sDraftInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "k8s.test",
+      "output": {
+        "$ref": "#/$defs/K8sTestOutput"
+      },
+      "perm": "k8s.read",
+      "redact": [
+        "draft.secrets",
+        "draft.line.env.value"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
     },
     {
       "agent": "hidden",
@@ -23957,5 +24904,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:76460bd60ce3776a4d87288091c9b7f431cb6599819f90537029b4f34bc543ba"
+  "schema_hash": "sha256:fddbc3805d6377002288c6f5ff7981deccb1ae83774be795d7249ab6432bc107"
 }
