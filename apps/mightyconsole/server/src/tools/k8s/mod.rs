@@ -1,7 +1,7 @@
 //! Kubernetes (Mightyconsole spec §8, TSK-82): a profile is one kubeconfig, each of its
 //! contexts connects on its own (`k8s.connect { profileId, context }`), and a context's handle
 //! browses the cluster: discovery, lists through the Table API with their watch, one object,
-//! its events, a Secret's values on request.
+//! its events, a Secret's values on request, a pod's logs and a terminal in it ([`pods`]).
 //!
 //! The kubeconfig is a secret (`secrets.kubeconfig`), opened on the server; the browser never
 //! gets it back (DOC-25 §3.4, Open question 87). [`kubeconfig`] checks a context before it is
@@ -9,6 +9,7 @@
 
 pub mod client;
 pub mod kubeconfig;
+pub mod pods;
 pub mod resources;
 
 use std::collections::BTreeMap;
@@ -423,6 +424,41 @@ impl K8sSecretsApi {
     }
 }
 
+/// `k8s.pods.*`.
+pub struct K8sPodsApi(pub Arc<Hub>);
+
+#[rpc::router(namespace = "k8s.pods")]
+impl K8sPodsApi {
+    /// A container's log as `jsonl` lines ([`pods::PodLogLine`]); with `follow`, until it stops or
+    /// the stream is stopped.
+    #[rpc::stream(perm = "k8s.read", risk = Risk::Read, timeout_max = "12h")]
+    async fn logs(
+        &self,
+        ctx: Ctx,
+        input: pods::PodLogsInput,
+        sink: BinarySink,
+    ) -> ToolResult<pods::PodLogsSummary> {
+        let session = ctx.session().id.clone();
+        let claim = self.0.claim_stream(&session, TOOL, &input.stream_id)?;
+        let (handle, _busy) = self.0.busy::<K8sClient>(&session, TOOL, &input.conn_id)?;
+        let progress = self.0.progress(&session, claim.stream_id());
+        pods::logs(&ctx, &handle.token, &sink, &handle.value, &input, &progress).await
+    }
+
+    /// A process in a container on a TTY (`bytes`: channel 1, then the output); its input
+    /// through `term.*` on `terminalId`. Ends with the exit code. The audit log has its start
+    /// and its end, never what is typed (Open question 80).
+    #[rpc::stream(perm = "k8s.exec", risk = Risk::Write, timeout_max = "12h")]
+    async fn exec(
+        &self,
+        ctx: Ctx,
+        input: pods::PodExecInput,
+        sink: BinarySink,
+    ) -> ToolResult<pods::PodExecSummary> {
+        pods::exec(&self.0, &ctx, input, &sink).await
+    }
+}
+
 /// Mounts the Kubernetes API on `router`.
 pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(K8sApi(Arc::clone(hub)))?;
@@ -430,5 +466,6 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(K8sResourcesApi(Arc::clone(hub)))?;
     router.mount(K8sEventsApi(Arc::clone(hub)))?;
     router.mount(K8sSecretsApi(Arc::clone(hub)))?;
+    router.mount(K8sPodsApi(Arc::clone(hub)))?;
     Ok(())
 }

@@ -54,6 +54,32 @@
     "title": "{{kind}} · {{context}}",
     "wide": "Wide"
   },
+  "logs": {
+    "containerStopped": "the container stopped",
+    "cut": "[cut: the line is over 64 KiB]",
+    "label": "Logs of {{container}}",
+    "none": "No lines.",
+    "noPrevious": "No previous container: {{container}} has not restarted.",
+    "options": "Log options",
+    "previous": "Previous",
+    "showPrevious": "Show the previous container's logs",
+    "since": "Since",
+    "since1h": "Last hour",
+    "since24h": "Last 24 hours",
+    "since5m": "Last 5 minutes",
+    "sinceAny": "Any time",
+    "stopped": "stopped",
+    "tail": "Tail",
+    "tail100": "Last 100 lines",
+    "tail1000": "Last 1,000 lines",
+    "tail10000": "Last 10,000 lines",
+    "tailAll": "Whole log",
+    "timestamps": "Timestamps",
+    "title": "Logs",
+    "waiting": "{{container}} is not running yet ({{reason}}). Trying again every 2 s; the logs start as soon as it runs.",
+    "waitingFirst": "Waiting for the first line…",
+    "wrap": "Wrap"
+  },
   "object": {
     "annotations": "Annotations",
     "conditions": "Conditions",
@@ -63,11 +89,20 @@
     "message": "Message",
     "metadata": "Metadata",
     "name": "Name",
+    "overview": "Overview",
     "owners": "Owned by",
     "reason": "Reason",
     "specStatus": "Spec and status",
     "status": "Status",
-    "type": "Type"
+    "type": "Type",
+    "views": "Object views"
+  },
+  "pod": {
+    "container": "Container",
+    "containers": "Containers",
+    "image": "Image",
+    "init": "init",
+    "restarts": "Restarts"
   },
   "secret": {
     "binary": "Not text (base64): {{base64}}",
@@ -78,6 +113,29 @@
     "reveal": "Reveal values",
     "value": "Value",
     "values": "Values"
+  },
+  "terminal": {
+    "audited": "The audit log records when the session starts and ends; never what is typed.",
+    "bashOrSh": "bash, or sh",
+    "clusterRefused": "exec is not allowed",
+    "clusterRefusedLine": "The cluster refused: {{message}} Mightyconsole would let you; the cluster does not.",
+    "command": "Command",
+    "commandPlaceholder": "bash if present, else sh",
+    "connecting": "Connecting…",
+    "details": "the cluster's refusal",
+    "disconnect": "Disconnect",
+    "disconnected": "disconnected",
+    "ended": "ended",
+    "exited": "exited with code {{code}}",
+    "idle": "Not connected · Connect runs {{program}} in {{container}}",
+    "label": "Terminal, {{program}} in {{container}}",
+    "mayNot": "You may not open a terminal here",
+    "notRunning": "{{container}} is not running ({{state}}): a terminal needs a running container.",
+    "open": "{{program}} · TTY {{cols}}×{{rows}} · resized with the panel",
+    "options": "Terminal options",
+    "reconnect": "Reconnect",
+    "title": "Terminal",
+    "what": "Opening a terminal"
   },
   "tool": {
     "description": "The clusters of a kubeconfig: every kind of resource, custom ones too, kept live through the watch; events; Secrets hidden until revealed."

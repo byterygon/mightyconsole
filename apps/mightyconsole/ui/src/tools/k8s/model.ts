@@ -127,3 +127,74 @@ export function cellText(value: unknown): string {
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   return JSON.stringify(value);
 }
+
+/** One `jsonl` line of `k8s.pods.logs` (server: `tools/k8s/pods.rs` `PodLogLine`). */
+export interface PodLogLine {
+  /** RFC 3339 with nanoseconds; empty when the line had none. */
+  ts: string;
+  text: string;
+  /** Over 64 KiB: the rest was not sent. */
+  cut?: boolean;
+}
+
+/** A container of a pod, as the Logs and Terminal views pick it. */
+export interface PodContainer {
+  name: string;
+  image: string;
+  /** An init container: it has logs, and no terminal once it ended. */
+  init: boolean;
+  /** `running`, `waiting`, `terminated`, or empty before the kubelet reports it. */
+  state: string;
+  /** Why it waits or ended (`CrashLoopBackOff`, `Completed`). */
+  reason: string;
+  ready: boolean;
+  restarts: number;
+}
+
+const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.map(rec) : []);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** A pod's containers, its init containers last, with what its status says of each. */
+export function podContainers(pod: Record<string, unknown>): PodContainer[] {
+  const spec = rec(pod["spec"]);
+  const status = rec(pod["status"]);
+  const statuses = new Map([...list(status["containerStatuses"]), ...list(status["initContainerStatuses"])].map((s) => [str(s["name"]), s]));
+  const one = (c: Record<string, unknown>, init: boolean): PodContainer => {
+    const s = statuses.get(str(c["name"])) ?? {};
+    const state = rec(s["state"]);
+    const which = ["running", "waiting", "terminated"].find((k) => k in state) ?? "";
+    return {
+      name: str(c["name"]),
+      image: str(c["image"]),
+      init,
+      state: which,
+      reason: str(rec(state[which])["reason"]),
+      ready: s["ready"] === true,
+      restarts: typeof s["restartCount"] === "number" ? s["restartCount"] : 0,
+    };
+  };
+  return [...list(spec["containers"]).map((c) => one(c, false)), ...list(spec["initContainers"]).map((c) => one(c, true))];
+}
+
+/** The container a view opens on: kubectl's `default-container` annotation, else the first. */
+export function defaultContainer(pod: Record<string, unknown>, containers: readonly PodContainer[]): string {
+  const named = str(rec(rec(pod["metadata"])["annotations"])["kubectl.kubernetes.io/default-container"]);
+  return containers.some((c) => c.name === named) ? named : (containers[0]?.name ?? "");
+}
+
+/**
+ * After a reconnect from `sinceTime` (which is inclusive): the lines not shown yet. `seenAtLast`
+ * lines with the last time were already shown.
+ */
+export function newerLines(lines: readonly PodLogLine[], lastTs: string, seenAtLast: number): PodLogLine[] {
+  let skip = seenAtLast;
+  return lines.filter((l) => {
+    if (l.ts === "" || l.ts > lastTs) return true;
+    if (l.ts === lastTs && skip > 0) {
+      skip -= 1;
+      return false;
+    }
+    return l.ts === lastTs;
+  });
+}

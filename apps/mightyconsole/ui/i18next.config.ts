@@ -95,6 +95,10 @@ export default defineConfig({
       "k8s:list.labelSelector",
       "k8s:list.labelSelectorPlaceholder",
       "k8s:object.metadata",
+      "k8s:pod.container",
+      "k8s:pod.image",
+      "k8s:pod.init",
+      "k8s:terminal.title",
             // NATS's own nouns and settings, as its CLI and docs write them (glossary).
       "nats:term.*",
       // Only a placeholder, punctuation and terms that stay English.

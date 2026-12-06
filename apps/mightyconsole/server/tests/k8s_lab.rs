@@ -1,6 +1,6 @@
-//! The `k8s` tool against the test lab's k3s (Mightyconsole spec §8, TSK-82 batch 1): the
-//! kubeconfig's contexts, connect, discovery, Table lists, a Secret kept out of `get` and given
-//! by `reveal`, an object's events, and the watch. Needs
+//! The `k8s` tool against the test lab's k3s (Mightyconsole spec §8, TSK-82 batches 1 and 2):
+//! the kubeconfig's contexts, connect, discovery, Table lists, a Secret kept out of `get` and
+//! given by `reveal`, an object's events, the watch, a pod's logs and a terminal in it. Needs
 //! `pnpm --filter @byterygon/mightyconsole lab up k8s`; run with
 //! `cargo test -p mightyconsole-server --features lab-tests --test integration k8s_lab::`.
 //! The kubeconfig is `lab/.generated/kubeconfig` unless `MIGHTYCONSOLE_LAB_KUBECONFIG` names
@@ -229,4 +229,218 @@ async fn the_watch_sends_rows_and_ends_with_the_connection() {
             other => panic!("{other:?}"),
         }
     }
+}
+
+/// A `jsonl` stream's lines until it ends, and its summary.
+async fn drain_lines(tab: &mut Tab, id: u32) -> (Vec<Value>, Value) {
+    let mut out = Vec::new();
+    loop {
+        let frame = tab.frame(id).await;
+        match frame.kind {
+            Kind::Chunk => {
+                out.extend(
+                    frame
+                        .payload
+                        .split(|b| *b == b'\n')
+                        .filter(|l| !l.is_empty())
+                        .map(|l| serde_json::from_slice::<Value>(l).unwrap()),
+                );
+                tab.credit(id, 1).await;
+            }
+            Kind::StreamEnd => return (out, serde_json::from_slice(&frame.payload).unwrap()),
+            other => panic!("{other:?}: {}", String::from_utf8_lossy(&frame.payload)),
+        }
+    }
+}
+
+/// The name of the first pod of `lab` whose label `app` is `app`.
+async fn pod_of(tab: &mut Tab, id: u32, conn: &str, app: &str) -> String {
+    let pods = call(
+        tab,
+        id,
+        "k8s.resources.list",
+        json!({ "connId": conn, "gvr": gvr("", "v1", "pods"), "namespace": "lab",
+                "labelSelector": format!("app={app}") }),
+    )
+    .await;
+    pods["rows"][0]["name"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no pod of {app}: {pods}"))
+        .to_owned()
+}
+
+#[tokio::test]
+async fn logs_with_tail_previous_and_follow() {
+    let (_t, mut tab, conn) = setup().await;
+
+    // The last two lines, each with its time split off.
+    tab.call_for(
+        3,
+        "k8s.pods.logs",
+        json!({ "connId": conn, "namespace": "lab", "pod": "db-0", "container": "db",
+                "follow": false, "previous": false, "tailLines": 2, "streamId": "l1" }),
+        60_000,
+    )
+    .await;
+    let (lines, summary) = drain_lines(&mut tab, 3).await;
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(summary["lines"], json!(2));
+    for line in &lines {
+        assert_eq!(line["text"], json!("db: checkpoint complete"), "{line}");
+        assert!(line["ts"].as_str().unwrap().ends_with('Z'), "{line}");
+    }
+
+    // db-0 never restarted: no previous container.
+    tab.call_for(
+        4,
+        "k8s.pods.logs",
+        json!({ "connId": conn, "namespace": "lab", "pod": "db-0", "container": "db",
+                "follow": false, "previous": true, "streamId": "l2" }),
+        60_000,
+    )
+    .await;
+    let err = tab.error(4, ambidex::Code::NotFound).await;
+    assert_eq!(
+        err.details.as_ref().unwrap()["resource"],
+        json!("previousContainer"),
+        "{err:?}"
+    );
+
+    // The crash-looping pod's previous container, with what it wrote to stderr. A fresh lab
+    // may not have restarted it yet.
+    let mut id = 5;
+    let previous = loop {
+        tab.call_for(
+            id,
+            "k8s.pods.logs",
+            json!({ "connId": conn, "namespace": "lab", "pod": "crashloop", "container": "crash",
+                    "follow": false, "previous": true, "streamId": format!("l{id}") }),
+            60_000,
+        )
+        .await;
+        let frame = tab.frame(id).await;
+        if frame.kind == Kind::Error && id < 30 {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            id += 1;
+            continue;
+        }
+        assert_eq!(
+            frame.kind,
+            Kind::Chunk,
+            "{}",
+            String::from_utf8_lossy(&frame.payload)
+        );
+        break String::from_utf8_lossy(&frame.payload).into_owned();
+    };
+    assert!(previous.contains("fatal: config missing"), "{previous}");
+    tab.cancel(id).await;
+
+    // Following: the next line arrives (db writes one every 10 s), then Stop.
+    tab.call_for(
+        40,
+        "k8s.pods.logs",
+        json!({ "connId": conn, "namespace": "lab", "pod": "db-0", "container": "db",
+                "follow": true, "previous": false, "tailLines": 1, "streamId": "l40" }),
+        60_000,
+    )
+    .await;
+    let mut seen = 0;
+    while seen < 2 {
+        let chunk = tab.chunk(40).await;
+        seen += chunk
+            .split(|b| *b == b'\n')
+            .filter(|l| !l.is_empty())
+            .count();
+        tab.credit(40, 1).await;
+    }
+    tab.cancel(40).await;
+    tab.error(40, ambidex::Code::Cancelled).await;
+}
+
+fn b64(text: &str) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(text)
+}
+
+/// A terminal's output until it shows `needle`.
+async fn output_until(tab: &mut Tab, id: u32, needle: &str) -> String {
+    let mut text = String::new();
+    while !text.contains(needle) {
+        let chunk = tab.chunk(id).await;
+        text.push_str(&String::from_utf8_lossy(&chunk[1..]));
+        tab.credit(id, 1).await;
+    }
+    text
+}
+
+#[tokio::test]
+async fn exec_gives_a_shell_that_resizes_and_reports_its_exit_code() {
+    let (_t, mut tab, conn) = setup().await;
+    let pod = pod_of(&mut tab, 3, &conn, "web").await;
+
+    // The default command: busybox has no bash, so sh.
+    tab.call_for(
+        4,
+        "k8s.pods.exec",
+        json!({ "connId": conn, "namespace": "lab", "pod": pod, "container": "web",
+                "cols": 100, "rows": 30, "terminalId": "k8s-term" }),
+        60_000,
+    )
+    .await;
+    tab.call(
+        5,
+        "term.write",
+        json!({ "terminalId": "k8s-term", "data": b64("echo hi-$((1+2))\r") }),
+    )
+    .await;
+    tab.result(5).await;
+    output_until(&mut tab, 4, "hi-3").await;
+    tab.call(
+        6,
+        "term.resize",
+        json!({ "terminalId": "k8s-term", "cols": 120, "rows": 40 }),
+    )
+    .await;
+    tab.result(6).await;
+    tab.call(
+        7,
+        "term.write",
+        json!({ "terminalId": "k8s-term", "data": b64("stty size\r") }),
+    )
+    .await;
+    tab.result(7).await;
+    output_until(&mut tab, 4, "40 120").await;
+    tab.call(
+        8,
+        "term.write",
+        json!({ "terminalId": "k8s-term", "data": b64("exit 3\r") }),
+    )
+    .await;
+    tab.result(8).await;
+    let summary = loop {
+        let frame = tab.frame(4).await;
+        match frame.kind {
+            Kind::Chunk => tab.credit(4, 1).await,
+            Kind::StreamEnd => break serde_json::from_slice::<Value>(&frame.payload).unwrap(),
+            other => panic!("{other:?}: {}", String::from_utf8_lossy(&frame.payload)),
+        }
+    };
+    assert_eq!(summary["exitCode"], json!(3), "{summary}");
+
+    // A container the pod does not have: the cluster's refusal.
+    tab.call_for(
+        9,
+        "k8s.pods.exec",
+        json!({ "connId": conn, "namespace": "lab", "pod": pod, "container": "nope",
+                "cols": 80, "rows": 24, "terminalId": "k8s-term-2" }),
+        60_000,
+    )
+    .await;
+    let frame = tab.frame(9).await;
+    assert_eq!(
+        frame.kind,
+        Kind::Error,
+        "{}",
+        String::from_utf8_lossy(&frame.payload)
+    );
 }

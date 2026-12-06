@@ -53,6 +53,32 @@
     "title": "{{kind}} · {{context}}",
     "wide": "Mở rộng"
   },
+  "logs": {
+    "containerStopped": "container đã dừng",
+    "cut": "[đã cắt: dòng dài hơn 64 KiB]",
+    "label": "Log của {{container}}",
+    "none": "Không có dòng nào.",
+    "noPrevious": "Không có container trước đó: {{container}} chưa khởi động lại lần nào.",
+    "options": "Tuỳ chọn log",
+    "previous": "Lần chạy trước",
+    "showPrevious": "Xem log của container trước đó",
+    "since": "Từ lúc",
+    "since1h": "1 giờ qua",
+    "since24h": "24 giờ qua",
+    "since5m": "5 phút qua",
+    "sinceAny": "Mọi lúc",
+    "stopped": "đã dừng",
+    "tail": "Số dòng cuối",
+    "tail100": "100 dòng cuối",
+    "tail1000": "1.000 dòng cuối",
+    "tail10000": "10.000 dòng cuối",
+    "tailAll": "Toàn bộ log",
+    "timestamps": "Thời điểm",
+    "title": "Log",
+    "waiting": "{{container}} chưa chạy ({{reason}}). Thử lại mỗi 2 giây; log bắt đầu ngay khi container chạy.",
+    "waitingFirst": "Đang chờ dòng đầu tiên…",
+    "wrap": "Xuống dòng"
+  },
   "object": {
     "annotations": "Annotation",
     "conditions": "Điều kiện",
@@ -62,11 +88,20 @@
     "message": "Thông điệp",
     "metadata": "Metadata",
     "name": "Tên",
+    "overview": "Tổng quan",
     "owners": "Thuộc về",
     "reason": "Lý do",
     "specStatus": "Spec và status",
     "status": "Trạng thái",
-    "type": "Loại"
+    "type": "Loại",
+    "views": "Các mục của đối tượng"
+  },
+  "pod": {
+    "container": "Container",
+    "containers": "Container",
+    "image": "Image",
+    "init": "init",
+    "restarts": "Số lần khởi động lại"
   },
   "secret": {
     "binary": "Không phải văn bản (base64): {{base64}}",
@@ -77,6 +112,29 @@
     "reveal": "Hiện giá trị",
     "value": "Giá trị",
     "values": "Giá trị"
+  },
+  "terminal": {
+    "audited": "Nhật ký kiểm toán ghi lúc phiên bắt đầu và kết thúc; không bao giờ ghi những gì được gõ.",
+    "bashOrSh": "bash, hoặc sh",
+    "clusterRefused": "Không được phép exec",
+    "clusterRefusedLine": "Cluster từ chối: {{message}} Mightyconsole cho phép bạn; cluster thì không.",
+    "command": "Lệnh",
+    "commandPlaceholder": "bash nếu có, không thì sh",
+    "connecting": "Đang kết nối…",
+    "details": "lời từ chối của cluster",
+    "disconnect": "Ngắt kết nối",
+    "disconnected": "đã ngắt kết nối",
+    "ended": "đã kết thúc",
+    "exited": "đã thoát với mã {{code}}",
+    "idle": "Chưa kết nối · Kết nối sẽ chạy {{program}} trong {{container}}",
+    "label": "Terminal, {{program}} trong {{container}}",
+    "mayNot": "Bạn không được mở terminal ở đây",
+    "notRunning": "{{container}} không chạy ({{state}}): terminal cần một container đang chạy.",
+    "open": "{{program}} · TTY {{cols}}×{{rows}} · đổi cỡ theo khung",
+    "options": "Tuỳ chọn terminal",
+    "reconnect": "Kết nối lại",
+    "title": "Terminal",
+    "what": "Mở terminal"
   },
   "tool": {
     "description": "Các cụm trong một kubeconfig: mọi loại resource, cả custom resource, cập nhật trực tiếp qua watch; event; Secret ẩn cho tới khi bấm hiện."
