@@ -82,7 +82,20 @@ export default defineConfig({
       "messaging:system.*.key",
       "messaging:system.*.position",
       "messaging:system.*.source",
-      // NATS's own nouns and settings, as its CLI and docs write them (glossary).
+      // Kubernetes nouns as kubectl prints them (DOC-21 Open question 82), and placeholders only.
+      "k8s:form.kubeconfig",
+      "k8s:form.kubeconfigNoun",
+      "k8s:form.namespaceIs",
+      "k8s:auth.token",
+      "k8s:auth.exec",
+      "k8s:auth.authProvider",
+      "k8s:group.cluster",
+      "k8s:list.title",
+      "k8s:list.namespace",
+      "k8s:list.labelSelector",
+      "k8s:list.labelSelectorPlaceholder",
+      "k8s:object.metadata",
+            // NATS's own nouns and settings, as its CLI and docs write them (glossary).
       "nats:term.*",
       // Only a placeholder, punctuation and terms that stay English.
       "nats:connection.tokenNoun",

@@ -223,7 +223,7 @@ describe("the shell and Settings → Language", () => {
     await useLanguage("pseudo");
     await shell();
     // Tool names, the profile, the person, the server and the version are data.
-    const allowed = [...DATA, ...NOT_YET, "Mightyconsole", "Echo", "NATS", "Docker", "Temporal", "LangGraph", "US", "https", "K", "Uy", "Son", "uy.son", "corp.example", "admin", "localhost", "0.1.0", "UI", "SO", "Ticks", "Ping", "Messages", "Composer"];
+    const allowed = [...DATA, ...NOT_YET, "Mightyconsole", "Echo", "NATS", "Docker", "Kubernetes", "Temporal", "LangGraph", "US", "https", "K", "Uy", "Son", "uy.son", "corp.example", "admin", "localhost", "0.1.0", "UI", "SO", "Ticks", "Ping", "Messages", "Composer"];
     const parts = ["header", '[data-pane="rail"]', '[data-pane="sidebar"]', '[data-slot="status-bar"]'];
     const found: Record<string, string[]> = {};
     for (const selector of parts) {
