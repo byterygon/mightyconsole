@@ -447,7 +447,8 @@ impl K8sPodsApi {
 
     /// A process in a container on a TTY (`bytes`: channel 1, then the output); its input
     /// through `term.*` on `terminalId`. Ends with the exit code. The audit log has its start
-    /// and its end, never what is typed (Open question 80).
+    /// (`terminal.start`) and its end, both with the pod, the container and the command; never
+    /// what is typed (Open question 80).
     #[rpc::stream(perm = "k8s.exec", risk = Risk::Write, timeout_max = "12h")]
     async fn exec(
         &self,

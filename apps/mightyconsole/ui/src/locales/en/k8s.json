@@ -115,7 +115,7 @@
     "values": "Values"
   },
   "terminal": {
-    "audited": "The audit log records when the session starts and ends; never what is typed.",
+    "audited": "The audit log records the pod, the container and the command when the session starts and ends; never what is typed.",
     "bashOrSh": "bash, or sh",
     "clusterRefused": "exec is not allowed",
     "clusterRefusedLine": "The cluster refused: {{message}} Mightyconsole would let you; the cluster does not.",

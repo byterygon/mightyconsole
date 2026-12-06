@@ -114,7 +114,7 @@
     "values": "Giá trị"
   },
   "terminal": {
-    "audited": "Nhật ký kiểm toán ghi lúc phiên bắt đầu và kết thúc; không bao giờ ghi những gì được gõ.",
+    "audited": "Nhật ký kiểm toán ghi pod, container và lệnh lúc phiên bắt đầu và kết thúc; không bao giờ ghi những gì được gõ.",
     "bashOrSh": "bash, hoặc sh",
     "clusterRefused": "Không được phép exec",
     "clusterRefusedLine": "Cluster từ chối: {{message}} Mightyconsole cho phép bạn; cluster thì không.",

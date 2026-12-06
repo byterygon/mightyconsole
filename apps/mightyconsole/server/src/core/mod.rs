@@ -167,6 +167,8 @@ pub struct Hub {
     sessions: net_route::SessionPool,
     /// Where handlers leave their call's audit detail (the router's sink reads it).
     notes: crate::audit::AuditNotes,
+    /// The audit log's events that are not a call's entries (`terminal.start`); set at start.
+    events: OnceLock<crate::audit::EventLog>,
 }
 
 /// A live handle as a tool sees it.
@@ -303,12 +305,26 @@ impl Hub {
             profiles: OnceLock::new(),
             sessions: net_route::SessionPool::new(),
             notes: crate::audit::AuditNotes::default(),
+            events: OnceLock::new(),
         }
     }
 
     /// Where a tool leaves its call's audit detail ([`crate::audit::AuditNotes`]).
     pub fn audit_notes(&self) -> &crate::audit::AuditNotes {
         &self.notes
+    }
+
+    /// Sets where [`Hub::audit_event`] writes (once, at start).
+    pub fn set_audit_events(&self, events: crate::audit::EventLog) {
+        let _ = self.events.set(events);
+    }
+
+    /// Writes an audit event that is not a call's entry; nowhere before [`Hub::set_audit_events`]
+    /// (the codegen router).
+    pub fn audit_event(&self, event: &crate::audit::Event) {
+        if let Some(events) = self.events.get() {
+            events.record(event);
+        }
     }
 
     /// The SSH sessions routes share (DOC-23 (e)).

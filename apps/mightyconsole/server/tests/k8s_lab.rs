@@ -25,7 +25,10 @@ async fn call(tab: &mut Tab, id: u32, procedure: &str, input: Value) -> Value {
 }
 
 async fn setup() -> (TestServer, Tab, String) {
-    let t = start().await;
+    setup_on(start().await).await
+}
+
+async fn setup_on(t: TestServer) -> (TestServer, Tab, String) {
     let browser = t.browser().await;
     let mut tab = t.tab(&browser).await;
     tab.subscribe_events(1).await;
@@ -375,7 +378,14 @@ async fn output_until(tab: &mut Tab, id: u32, needle: &str) -> String {
 
 #[tokio::test]
 async fn exec_gives_a_shell_that_resizes_and_reports_its_exit_code() {
-    let (_t, mut tab, conn) = setup().await;
+    use audit_jsonl::read_records;
+    use mightyconsole_server::StartOptions;
+    use mightyconsole_server::audit::log_path;
+    use security_types::Outcome;
+
+    let (t, mut tab, conn) =
+        setup_on(start_with_durable_audit(StartOptions::default()).await).await;
+    let path = log_path(t._dir.path());
     let pod = pod_of(&mut tab, 3, &conn, "web").await;
 
     // The default command: busybox has no bash, so sh.
@@ -387,6 +397,9 @@ async fn exec_gives_a_shell_that_resizes_and_reports_its_exit_code() {
         60_000,
     )
     .await;
+    // The prompt first: input before the terminal opens finds no terminal.
+    output_until(&mut tab, 4, "#").await;
+
     tab.call(
         5,
         "term.write",
@@ -443,4 +456,55 @@ async fn exec_gives_a_shell_that_resizes_and_reports_its_exit_code() {
         "{}",
         String::from_utf8_lossy(&frame.payload)
     );
+    tab.disconnect().await;
+    t.server.shutdown().await.unwrap();
+
+    // Open question 80: the start and the end name the pod, the container and the command;
+    // nothing typed is kept.
+    let records = read_records(&path).unwrap();
+    let entries: Vec<_> = records.iter().map(|r| &r.entry).collect();
+    let detail = |e: &security_types::AuditEntry| serde_json::to_value(&e.detail).unwrap();
+    let starts: Vec<_> = entries
+        .iter()
+        .filter(|e| e.action.name == "terminal.start")
+        .collect();
+    assert_eq!(starts.len(), 1, "only the exec that opened: {starts:?}");
+    let start = starts[0];
+    let want = json!({ "tool": "k8s", "procedure": "k8s.pods.exec", "namespace": "lab",
+                       "pod": pod, "container": "web", "command": "bash or sh (the default)" });
+    assert_eq!(detail(start), want);
+    assert!(
+        start
+            .target
+            .as_ref()
+            .is_some_and(|t| t.id.ends_with("/ctx:default/ns:lab")),
+        "{:?}",
+        start.target
+    );
+    let admitted = entries
+        .iter()
+        .find(|e| e.action.name == "k8s.pods.exec" && e.outcome == Outcome::Started)
+        .expect("the exec's admission entry");
+    assert_eq!(start.input_digest, admitted.input_digest);
+    let ended = entries
+        .iter()
+        .find(|e| {
+            e.action.name == "k8s.pods.exec"
+                && e.outcome == Outcome::Success
+                && e.input_digest == start.input_digest
+        })
+        .expect("the exec's completion entry");
+    let end = detail(ended);
+    for key in ["namespace", "pod", "container", "command"] {
+        assert_eq!(end[key], want[key], "{end}");
+    }
+    let refused = entries
+        .iter()
+        .find(|e| e.action.name == "k8s.pods.exec" && matches!(e.outcome, Outcome::Error { .. }))
+        .expect("the refused exec's completion entry");
+    assert_eq!(detail(refused)["container"], json!("nope"));
+    let log = std::fs::read_to_string(&path).unwrap_or_default();
+    for typed in ["hi-$((1+2))", "stty size", "exit 3"] {
+        assert!(!log.contains(typed), "{typed} is not in the audit log");
+    }
 }
