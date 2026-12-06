@@ -612,20 +612,24 @@ pub async fn watch(
             }
         }
         if gone {
-            // The version is too old: list again and send it all as one RESYNC.
-            let page = list(
-                &client,
-                &ListInput {
-                    conn_id: input.conn_id.clone(),
-                    gvr: input.gvr.clone(),
-                    namespace: input.namespace.clone(),
-                    label_selector: input.label_selector.clone(),
-                    field_selector: input.field_selector.clone(),
-                    limit: None,
-                    continue_token: None,
-                },
-            )
-            .await?;
+            // The version is too old: list again, every page, and send it all as one RESYNC.
+            let mut page = ListInput {
+                conn_id: input.conn_id.clone(),
+                gvr: input.gvr.clone(),
+                namespace: input.namespace.clone(),
+                label_selector: input.label_selector.clone(),
+                field_selector: input.field_selector.clone(),
+                limit: None,
+                continue_token: None,
+            };
+            let mut all = list(&client, &page).await?;
+            while let Some(next) = all.continue_token.take() {
+                page.continue_token = Some(next);
+                let more = list(&client, &page).await?;
+                all.rows.extend(more.rows);
+                all.continue_token = more.continue_token;
+            }
+            let page = all;
             version = page.resource_version;
             let mut chunk = serde_json::to_vec(&WatchLine {
                 kind: "RESYNC".into(),

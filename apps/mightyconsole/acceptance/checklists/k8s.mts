@@ -19,7 +19,9 @@ export default {
       text: "A pasted kubeconfig lists its contexts; an exec plugin is refused with the program named while the profile switch is off.",
       checks: [
         cargo("what_reaches_the_servers_machine_or_skips_tls_is_refused"),
-        cargo("an_exec_plugin_runs_only_when_the_profile_allows_it"),
+        cargo("an_exec_plugin_never_runs_in_v0_1"),
+        cargo("an_exec_plugin_never_runs_from_a_draft"),
+        cargo("a_kubeconfig_that_reads_the_servers_files_is_refused"),
         cargo("a_parse_error_does_not_quote_the_text"),
         lab("the_kubeconfig_lists_its_contexts_without_connecting"),
       ],

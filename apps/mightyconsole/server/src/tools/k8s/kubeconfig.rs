@@ -7,8 +7,11 @@
 //!
 //! - read a file on the server's machine: `certificate-authority`, `client-certificate`,
 //!   `client-key`, `tokenFile` (the `*-data` forms and `token` carry the same values inline);
-//! - run a program there: `exec`, unless the profile allows exec plugins, a host-access field
-//!   that needs `profiles.hostAccess` to be saved (DOC-25 §3.4.2, [`crate::profiles::spec`]);
+//! - run a program there: `exec`. Not in v0.1, whatever the profile's `allowExecPlugins` says
+//!   (DOC-21 Open question 89): that switch is a host-access field (DOC-25 §3.4.2), but the
+//!   program is in the kubeconfig, which a draft's Test or a later change of the secret could
+//!   set without `profiles.hostAccess`. The switch only changes the wording until the gate is
+//!   decided;
 //! - skip TLS verification: `insecure-skip-tls-verify` (spec §4.2: there is no "skip
 //!   verification");
 //! - go out another way than the profile's Reached from: `proxy-url`;
@@ -202,14 +205,19 @@ fn user_refusal(user: &AuthInfo, allow_exec: bool) -> Option<String> {
             provider.name
         ));
     }
-    if let Some(exec) = &user.exec
-        && !allow_exec
-    {
+    if let Some(exec) = &user.exec {
         let program = exec.command.as_deref().unwrap_or("(no command)");
-        return Some(format!(
-            "its user runs the exec plugin {program} on the server's machine: exec plugins are \
-             off for this profile"
-        ));
+        return Some(if allow_exec {
+            format!(
+                "its user runs the exec plugin {program} on the server's machine: Mightyconsole \
+                 does not run exec plugins yet; use a token or a client certificate"
+            )
+        } else {
+            format!(
+                "its user runs the exec plugin {program} on the server's machine: exec plugins \
+                 are off for this profile"
+            )
+        });
     }
     if user.client_certificate_data.is_some() != user.client_key_data.is_some() {
         return Some(
@@ -548,11 +556,22 @@ mod tests {
     }
 
     #[test]
-    fn an_exec_plugin_runs_only_when_the_profile_allows_it() {
+    fn an_exec_plugin_never_runs_in_v0_1() {
         let user = "    exec:\n      apiVersion: client.authentication.k8s.io/v1\n      command: \
                     kubelogin\n      args: [get-token]";
-        assert!(refused("    server: https://x", user, false).is_some());
-        assert_eq!(refused("    server: https://x", user, true), None);
+        let off = refused("    server: https://x", user, false).unwrap();
+        assert!(
+            off.contains("exec plugin kubelogin") && off.contains("off for this profile"),
+            "{off}"
+        );
+        // The switch on (Open question 89): still refused, naming the program.
+        let on = refused("    server: https://x", user, true).unwrap();
+        assert!(
+            on.contains("exec plugin kubelogin") && on.contains("not run exec plugins yet"),
+            "{on}"
+        );
+        let config = parse(&kubeconfig("    server: https://x", user)).unwrap();
+        assert!(context(&config, "lab", true).is_err());
         let config = parse(&kubeconfig("    server: https://x", user)).unwrap();
         let c = &inspect(&config, true).contexts[0];
         assert_eq!(

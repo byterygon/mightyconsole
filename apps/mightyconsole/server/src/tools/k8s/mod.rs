@@ -57,7 +57,8 @@ pub struct ConnectK8sProfile {
     #[ts(optional = nullable)]
     pub namespaces: Option<BTreeMap<String, String>>,
     /// Lets a user's `exec` plugin run on the server's machine: a host-access field, saved only
-    /// with `profiles.hostAccess` (DOC-25 §3.4.2).
+    /// with `profiles.hostAccess` (DOC-25 §3.4.2). Exec plugins do not run in v0.1 either way
+    /// (DOC-21 Open question 89): the switch only changes the refusal's wording.
     #[serde(default)]
     pub allow_exec_plugins: bool,
 }
