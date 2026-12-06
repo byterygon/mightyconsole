@@ -58,6 +58,13 @@ impl Seeds {
             )
         } else if field == "headerValues" {
             format!("X-Seed: {mark}")
+        } else if field == "kubeconfig" {
+            // A kubeconfig that parses, so the connect runs with the token in hand.
+            format!(
+                "apiVersion: v1\nkind: Config\ncurrent-context: c\nclusters:\n- name: c\n  \
+                 cluster:\n    server: https://127.0.0.1:1\nusers:\n- name: u\n  user:\n    \
+                 token: {mark}\ncontexts:\n- name: c\n  context:\n    cluster: c\n    user: u\n"
+            )
         } else {
             mark
         }
@@ -106,6 +113,7 @@ fn drafts(tool: &str) -> Vec<Value> {
             json!({ "transport": "ssh", "host": "127.0.0.1", "port": 1, "username": "u", "auth": "password" }),
         ],
         "langgraph" => vec![json!({ "url": format!("http://{closed}"), "headers": ["X-Seed"] })],
+        "k8s" => vec![json!({})],
         _ => unreachable!(),
     }
 }

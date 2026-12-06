@@ -47,6 +47,25 @@ pub fn browser_tool(target: &TargetRef) -> Option<&str> {
 /// the target the whole profile: a stricter check, never a looser one).
 const MAX_NAMESPACE: usize = security_types::scope::MAX_SEGMENT_LEN;
 
+/// `target` narrowed to the Kubernetes context `context` (`<profile>/ctx:<context>`, TSK-82):
+/// a profile target that names no context or namespace yet, or a draft's. Anything else, or a
+/// name that cannot be one, leaves it as it is (the whole profile: a stricter check).
+pub fn with_context(target: &TargetRef, context: &str) -> TargetRef {
+    let ok = !context.is_empty()
+        && context.len() <= MAX_NAMESPACE
+        && context.bytes().all(|b| b.is_ascii_graphic())
+        && !context.contains("/ns:")
+        && !context.contains("/ctx:");
+    if !ok || target.id.contains("/ns:") || target.id.contains("/ctx:") {
+        return target.clone();
+    }
+    if target.kind == PROFILE_TARGET || target.kind == BROWSER_TARGET {
+        TargetRef::new(target.kind.clone(), format!("{}/ctx:{context}", target.id))
+    } else {
+        target.clone()
+    }
+}
+
 /// `target` narrowed to `namespace`.
 pub fn with_namespace(target: &TargetRef, namespace: &str) -> TargetRef {
     let ok = !namespace.is_empty()
@@ -172,7 +191,13 @@ impl Targets for McTargets {
         } else {
             return Ok(None);
         };
-        let tool = browser_tool(&base).unwrap_or(namespace);
+        let tool = browser_tool(&base).unwrap_or(namespace).to_owned();
+        let tool = tool.as_str();
+        // A Kubernetes connect or test names the context it opens (a handle has it already).
+        let base = match text(input, "context") {
+            Some(context) if tool == "k8s" => with_context(&base, context),
+            _ => base,
+        };
         let target = match text(input, "namespace") {
             Some(ns) if catalogue::NAMESPACED_TOOLS.contains(&tool) => with_namespace(&base, ns),
             _ => base,
@@ -191,6 +216,13 @@ mod tests {
         assert_eq!(with_namespace(&b, "default").id, "temporal/ns:default");
         let p = TargetRef::new(PROFILE_TARGET, "P");
         assert_eq!(with_namespace(&p, "team-a").id, "P/ns:team-a");
+        assert_eq!(with_context(&p, "prod").id, "P/ctx:prod");
+        assert_eq!(with_context(&browser("k8s"), "lab").id, "k8s/ctx:lab");
+        assert_eq!(
+            with_context(&with_context(&p, "prod"), "dev").id,
+            "P/ctx:prod"
+        );
+        assert_eq!(with_context(&p, "a/ns:b"), p);
         let k = TargetRef::new(PROFILE_TARGET, "P/ctx:prod");
         assert_eq!(with_namespace(&k, "web").id, "P/ctx:prod/ns:web");
         // Already narrowed, or a name that cannot be one: unchanged (the whole profile).

@@ -25,6 +25,7 @@ export const TARGET_GROUPS: Readonly<Record<string, readonly TargetGroup[]>> = {
     { targets: ["codec.endpoint", "codec.namespaces", "codec.caPem"], secrets: ["codecAuthorization"] },
     { targets: ["externalStorage.endpoint", "externalStorage.bucket", "externalStorage.region", "externalStorage.caPem"], secrets: ["s3AccessKeyId", "s3SecretAccessKey", "s3SessionToken"] },
   ],
+  k8s: [{ targets: [], secrets: ["kubeconfig"] }],
   docker: [{ targets: ["transport", "sshHostId", "host", "port", "socketPath", "tls.enabled", "tls.caPem", "tls.serverName"], secrets: ["tls.clientKeyPem"] }],
   langgraph: [{ targets: ["url", "tls.caPem", "tls.serverName"], secrets: ["apiKey", "headerValues", "tls.clientKeyPem"] }],
 };

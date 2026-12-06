@@ -35,6 +35,7 @@ export const SWITCHES = {
   kafka: ["messaging"],
   temporal: ["temporal", "temporal-more", "temporal-detail"],
   nats: ["nats"],
+  k8s: ["k8s"],
 };
 
 /** Each checklist's `lab` tools, read from its file: id -> tools (checklists with LAB_ALL are left out). */

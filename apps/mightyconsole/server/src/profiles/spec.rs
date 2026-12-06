@@ -6,8 +6,8 @@
 //! Field paths are dotted paths into the record's `fields` (`tls.caPem`); a secret's path is its
 //! name in the `secrets` table. Every profile also has `routeId` as a target field of every group
 //! (DOC-23). Host-access fields (§3.4.2) reach the server's own machine and need
-//! `profiles.hostAccess` to be saved: Docker's local socket (TSK-116) so far; the Kubernetes exec
-//! plugin, command hops and the system proxy come with their tasks.
+//! `profiles.hostAccess` to be saved: Docker's local socket (TSK-116) and the Kubernetes exec
+//! plugin switch (TSK-82); command hops and the system proxy come with their tasks.
 
 use serde_json::Value;
 
@@ -31,7 +31,8 @@ pub struct ToolSpec {
     pub host_access: &'static [HostAccess],
 }
 
-/// A host-access field: `path` set to `value`, or to anything at all when `value` is `None`.
+/// A host-access field: `path` set to `value` (a string, or `"true"` for a switch), or to
+/// anything at all when `value` is `None`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostAccess {
     pub path: &'static str,
@@ -41,7 +42,7 @@ pub struct HostAccess {
 /// The target field of every profile (DOC-23).
 pub const ROUTE_FIELD: &str = "routeId";
 
-pub const SPECS: [ToolSpec; 5] = [
+pub const SPECS: [ToolSpec; 6] = [
     ToolSpec {
         tool: "echo",
         version: 1,
@@ -142,6 +143,22 @@ pub const SPECS: [ToolSpec; 5] = [
             value: Some("socket"),
         }],
     },
+    // TSK-82 (DOC-21 §8.1): the kubeconfig holds the API servers and the credentials together,
+    // so it is its own target; Reached from (`routeId`) guards it as every profile's. An exec
+    // plugin runs on the server's machine (§3.4.2).
+    ToolSpec {
+        tool: "k8s",
+        version: 1,
+        secrets: &["kubeconfig"],
+        groups: &[TargetGroup {
+            targets: &[],
+            secrets: &["kubeconfig"],
+        }],
+        host_access: &[HostAccess {
+            path: "allowExecPlugins",
+            value: Some("true"),
+        }],
+    },
     ToolSpec {
         tool: "langgraph",
         version: 1,
@@ -227,7 +244,12 @@ impl ToolSpec {
     pub fn uses_host_access(&self, fields: &Value) -> bool {
         self.host_access.iter().any(|f| match f.value {
             None => !at(fields, f.path).is_null(),
-            Some(value) => at(fields, f.path) == value,
+            // A string field (`transport = "socket"`) or a switch (`allowExecPlugins = true`).
+            Some(value) => match at(fields, f.path) {
+                Value::String(s) => s == value,
+                Value::Bool(b) => b.to_string() == value,
+                _ => false,
+            },
         })
     }
 
@@ -302,6 +324,17 @@ mod tests {
             nats.secrets_to_unbind(&before, &routed).len(),
             nats.secrets.len()
         );
+    }
+
+    #[test]
+    fn host_access_fields_are_strings_or_switches() {
+        let docker = spec("docker").unwrap();
+        assert!(docker.uses_host_access(&json!({ "transport": "socket" })));
+        assert!(!docker.uses_host_access(&json!({ "transport": "ssh" })));
+        let k8s = spec("k8s").unwrap();
+        assert!(k8s.uses_host_access(&json!({ "allowExecPlugins": true })));
+        assert!(!k8s.uses_host_access(&json!({ "allowExecPlugins": false })));
+        assert!(!k8s.uses_host_access(&json!({})));
     }
 
     #[test]

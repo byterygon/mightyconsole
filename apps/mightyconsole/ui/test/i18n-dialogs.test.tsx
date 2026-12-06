@@ -33,7 +33,7 @@ const nats = rec("P1", "nats", "nats-prod", {
 const FIXTURE = [
   "nats", "NATS", "INBOX", "JS.API", "nats-prod", "nats-dev", "nats-prod-mine", "build-host", "build-host.lan", "a", "b", "orders-svc", "oidc", "bao", "password", "token",
   "docker", "Docker", "backup.json", "target", "of", "x", "ED25519", "ssh-keygen", "-lf", "etc", "ssh", "ssh_host_ed25519_key.pub",
-  "lab.json", ...api.SCHEMA_HASH.split(":"), api.SCHEMA_HASH.split(":")[1]!.slice(1), "SHA256", "q7Lw3Gm0bX9yT2vR8cKpN5sUe1JhAa4FzQ6dWiYoV0E", "ssh-ed25519", "Mightyconsole", "Byterygon", "AGPL-3.0-only", "apps", "mightyconsole", "LICENSE", "MIT", "OR", "Apache-2.0",
+  "lab.json", ...api.SCHEMA_HASH.split(":"), api.SCHEMA_HASH.split(":")[1]!.replace(/^\d+/, ""), "SHA256", "q7Lw3Gm0bX9yT2vR8cKpN5sUe1JhAa4FzQ6dWiYoV0E", "ssh-ed25519", "Mightyconsole", "Byterygon", "AGPL-3.0-only", "apps", "mightyconsole", "LICENSE", "MIT", "OR", "Apache-2.0",
   "API", "1.2.3", "https", "mc.test", "linux", "abc123", "lab", "old", "future", "ssh_host_ed25519_key",
 ];
 
