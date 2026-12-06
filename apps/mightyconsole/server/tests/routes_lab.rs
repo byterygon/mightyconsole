@@ -362,18 +362,6 @@ async fn the_tree_tests_a_host_behind_another_and_docker_keeps_its_way_through_t
     )
     .await;
     let id = tab.result(14).await["profile"]["id"].clone();
-    tab.call(15, "docker.connect", json!({ "profileId": id }))
-        .await;
-    let err = tab.error(15, Code::FailedPrecondition).await;
-    // jump1's key is trusted already: this is the Docker host's own, saved in its SSH host.
-    let mut key = err.details.unwrap()["hostKey"].clone();
-    key["sshHostId"] = docker_host.clone();
-    trust(&mut tab, 16, &key).await;
-    tab.call(18, "docker.connect", json!({ "profileId": id }))
-        .await;
-    let before = tab.result(18).await;
-    assert_eq!(before["host"]["transport"], "ssh");
-
     let report = t.server.profiles().migrate_to_tree(None, 1_000).unwrap();
     assert!(report.copies.is_empty(), "{report:?}");
     tab.call(19, "profiles.get", json!({ "id": id })).await;
@@ -386,7 +374,14 @@ async fn the_tree_tests_a_host_behind_another_and_docker_keeps_its_way_through_t
     assert_eq!(migrated["line"]["method"], "sshChannel");
     tab.call(20, "docker.connect", json!({ "profileId": id }))
         .await;
-    let after = tab.result(20).await;
+    let err = tab.error(20, Code::FailedPrecondition).await;
+    // jump1's key is trusted already: this is the Docker host's own, saved in its SSH host.
+    let mut key = err.details.unwrap()["hostKey"].clone();
+    key["sshHostId"] = docker_host.clone();
+    trust(&mut tab, 16, &key).await;
+    tab.call(18, "docker.connect", json!({ "profileId": id }))
+        .await;
+    let after = tab.result(18).await;
     assert_eq!(after["host"]["transport"], "ssh");
     assert_eq!(after["host"]["route"], "jump1");
 
