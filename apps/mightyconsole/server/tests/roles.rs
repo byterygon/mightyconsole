@@ -285,16 +285,12 @@ async fn a_tool_reader_without_profiles_personal_lists_the_shared_profiles_it_co
         details(&c.error(6, Code::PermissionDenied).await)["reason"],
         "policy"
     );
-    // What a profile names, the same way (empty here); proxies and links stay profiles.personal
+    // What a profile names, the same way (empty here); proxies stay profiles.personal
     // (DOC-25 Open question 33).
     c.call(7, "sshHosts.list", json!({})).await;
     assert_eq!(c.result(7).await["hosts"], json!([]));
-    c.call(8, "routes.list", json!({})).await;
-    assert_eq!(c.result(8).await["routes"], json!([]));
-    for (id, procedure) in [(9, "proxies.list"), (10, "links.list")] {
-        c.call(id, procedure, json!({})).await;
-        c.error(id, Code::PermissionDenied).await;
-    }
+    c.call(9, "proxies.list", json!({})).await;
+    c.error(9, Code::PermissionDenied).await;
     // Reading is all: no profile, host or secret of her own, no change to the shared one.
     c.call(
         11,

@@ -1,7 +1,7 @@
 // The SSH hosts and proxies as tree nodes, from the lists the forms already keep, and the path
 // steps of a draft over them.
 import { useMemo } from "react";
-import { useProxies } from "@/profiles/routes";
+import { useProxies } from "@/profiles/proxies";
 import { addressOf, useSshHosts } from "@/profiles/ssh-hosts";
 import { type LineDraft, type Tree, type TreeNode, parentKey, pathOf, treeOf, unconfirmed } from "@/profiles/tree";
 import { ownerKey } from "../workspaces/owners";

@@ -7,6 +7,8 @@
 
 use crate::support::*;
 use mightyconsole_server::core::route::RoutePlan;
+use mightyconsole_server::profiles::routes::{Method, Node};
+use mightyconsole_server::profiles::table::Ownership;
 use mightyconsole_server::profiles::tree::{LineMethod, Parent, Thing};
 use net_route::Hop;
 use serde_json::{Value, json};
@@ -82,6 +84,38 @@ async fn made(tab: &mut Tab, id: u32, procedure: &str, input: Value) -> Value {
     tab.result(id).await
 }
 
+/// A route of an old file, as `lines.importRoutes` takes it (the one way old routes get in); its
+/// id. `kind` is `path` or `system`.
+async fn old_route(tab: &mut Tab, id: u32, name: &str, kind: &str, hops: Value) -> String {
+    made(
+        tab,
+        id,
+        "lines.importRoutes",
+        json!({ "sourceId": format!("r-{name}"), "name": name, "owner": { "kind": "personal" },
+                "kind": kind, "hops": hops }),
+    )
+    .await["routeId"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// A connection of an old file that names `route`, as `profiles.import` takes it; its id.
+async fn old_profile(tab: &mut Tab, id: u32, name: &str, tool: &str, fields: Value) -> String {
+    let version = if tool == "docker" { 2 } else { 1 };
+    made(
+        tab,
+        id,
+        "profiles.import",
+        json!({ "sourceId": format!("p-{name}"), "owner": { "kind": "personal" },
+                "record": { "tool": tool, "version": version, "name": name, "fields": fields } }),
+    )
+    .await["profile"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
 #[tokio::test]
 async fn a_start_over_routes_gives_every_connection_its_line() {
     let t = start().await;
@@ -98,25 +132,22 @@ async fn a_start_over_routes_gives_every_connection_its_line() {
     )
     .await["id"]
         .clone();
-    let route = made(
+    let route = old_route(
         &mut a,
         2,
-        "routes.create",
-        json!({ "name": "r", "owner": me, "hops": [{ "kind": "ssh", "sshHostId": host }] }),
+        "r",
+        "path",
+        json!([{ "kind": "ssh", "sshHostId": host }]),
     )
-    .await["id"]
-        .clone();
-    let profile = made(
+    .await;
+    let profile = old_profile(
         &mut a,
         3,
-        "profiles.create",
-        json!({ "tool": "temporal", "name": "t", "owner": me,
-                "fields": { "address": "t.internal:7233", "routeId": route } }),
+        "t",
+        "temporal",
+        json!({ "address": "t.internal:7233", "routeId": route }),
     )
-    .await["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    .await;
     drop(a);
     let dir = t._dir;
     t.server.shutdown().await.unwrap();
@@ -165,44 +196,23 @@ async fn every_connection_takes_the_hops_it_took_before() {
     };
     let p = made(&mut a, 3, "proxies.create", proxy("p")).await["id"].clone();
     let q = made(&mut a, 4, "proxies.create", proxy("q")).await["id"].clone();
-    let route = |name: &str, hops: Value| json!({ "name": name, "owner": me, "hops": hops });
+    let service = t.server.profiles();
     let ssh = |id: &Value| json!({ "kind": "ssh", "sshHostId": id });
-    let r_bc = made(
-        &mut a,
-        5,
-        "routes.create",
-        route("b-c", json!([ssh(&b), ssh(&c)])),
-    )
-    .await;
-    let r_b = made(&mut a, 6, "routes.create", route("b", json!([ssh(&b)]))).await;
-    let r_cmd = made(
+    let r_bc = old_route(&mut a, 5, "b-c", "path", json!([ssh(&b), ssh(&c)])).await;
+    let r_b = old_route(&mut a, 6, "b", "path", json!([ssh(&b)])).await;
+    let r_cmd = old_route(
         &mut a,
         7,
-        "routes.create",
-        route(
-            "cmd",
-            json!([{ "kind": "command", "program": "/usr/bin/ssh", "args": ["-W", "{host}:{port}", "jump"],
-                     "env": [{ "name": "TOKEN", "secret": true, "value": "tok-1" }] },
-                   { "kind": "proxy", "proxyId": p }]),
-        ),
+        "cmd",
+        "path",
+        json!([{ "kind": "command", "program": "/usr/bin/ssh", "args": ["-W", "{host}:{port}", "jump"],
+                 "env": [{ "name": "TOKEN", "secret": true, "value": "tok-1" }] },
+               { "kind": "proxy", "proxyId": p }]),
     )
     .await;
-    let cmd_link = r_cmd["hops"][0]["linkId"].clone();
-    made(
-        &mut a,
-        8,
-        "routes.confirm",
-        json!({ "id": r_cmd["id"], "links": [cmd_link] }),
-    )
-    .await;
-    let r_gone = made(&mut a, 9, "routes.create", route("gone", json!([ssh(&b)]))).await;
-    let r_system = made(
-        &mut a,
-        10,
-        "routes.create",
-        json!({ "name": "sys", "owner": me, "kind": "system", "hops": [] }),
-    )
-    .await;
+    service.legacy_confirm(&r_cmd, &admin_id(&t), 500).unwrap();
+    let r_gone = old_route(&mut a, 9, "gone", "path", json!([ssh(&b)])).await;
+    let r_system = old_route(&mut a, 10, "sys", "system", json!([])).await;
     // Eight hops, the most a route takes: hosts h1..h8 behind one another.
     let mut eight = Vec::new();
     for i in 1..=8 {
@@ -216,74 +226,67 @@ async fn every_connection_takes_the_hops_it_took_before() {
             .clone();
         eight.push(ssh(&id));
     }
-    let r_eight = made(&mut a, 11, "routes.create", route("eight", json!(eight))).await;
-    let profile = |name: &str, tool: &str, fields: Value| json!({ "tool": tool, "name": name, "owner": me, "fields": fields });
-    let temporal = |route: &Value| json!({ "address": "t.internal:7233", "routeId": route["id"] });
+    let r_eight = old_route(&mut a, 11, "eight", "path", json!(eight)).await;
+    let temporal = |route: &str| json!({ "address": "t.internal:7233", "routeId": route });
     let mut ids = Vec::new();
-    for (n, input) in [
-        profile("T b-c", "temporal", temporal(&r_bc)),
-        profile("T cmd", "temporal", temporal(&r_cmd)),
-        profile("T gone", "temporal", temporal(&r_gone)),
-        profile("T sys", "temporal", temporal(&r_system)),
-        profile(
+    for (n, (name, tool, fields)) in [
+        ("T b-c", "temporal", temporal(&r_bc)),
+        ("T cmd", "temporal", temporal(&r_cmd)),
+        ("T gone", "temporal", temporal(&r_gone)),
+        ("T sys", "temporal", temporal(&r_system)),
+        (
             "T direct",
             "temporal",
             json!({ "address": "t.internal:7233" }),
         ),
         // Docker on c Direct, and on c through b: c and c-2 (DOC-29's example).
-        profile(
+        (
             "D direct",
             "docker",
             json!({ "transport": "ssh", "sshHostId": c }),
         ),
-        profile(
+        (
             "D via b",
             "docker",
-            json!({ "transport": "ssh", "sshHostId": c, "routeId": r_b["id"] }),
+            json!({ "transport": "ssh", "sshHostId": c, "routeId": r_b }),
         ),
-        profile("T eight", "temporal", temporal(&r_eight)),
+        ("T eight", "temporal", temporal(&r_eight)),
         // A route that passes the Docker host it ends at: c through b and c.
-        profile(
+        (
             "D through itself",
             "docker",
-            json!({ "transport": "ssh", "sshHostId": c, "routeId": r_bc["id"] }),
+            json!({ "transport": "ssh", "sshHostId": c, "routeId": r_bc }),
         ),
     ]
     .into_iter()
     .enumerate()
     {
         let id = u32::try_from(n).unwrap() + 20;
-        ids.push(
-            made(&mut a, id, "profiles.create", input).await["id"]
-                .as_str()
-                .unwrap()
-                .to_owned(),
-        );
+        ids.push(old_profile(&mut a, id, name, tool, fields).await);
     }
-    a.confirmed(
-        40,
-        "routes.delete",
-        json!({ "id": r_gone["id"], "name": "gone" }),
-    )
-    .await;
-    a.result(40).await;
+    service.legacy_delete(&r_gone).unwrap();
     // A line drawn on the map that no route uses: b → q.
-    made(
-        &mut a,
-        41,
-        "links.create",
-        json!({ "owner": me, "from": { "kind": "sshHost", "id": b }, "to": { "kind": "proxy", "id": q },
-                "spec": { "method": "ssh", "args": [], "env": [] } }),
-    )
-    .await;
+    let owner = Ownership::Personal { user: admin_id(&t) };
+    service
+        .legacy_link(
+            owner,
+            Node::SshHost {
+                id: b.as_str().unwrap().into(),
+            },
+            Node::Proxy {
+                id: q.as_str().unwrap().into(),
+            },
+            Method::Ssh,
+            600,
+        )
+        .unwrap();
 
-    let service = t.server.profiles();
     let stored = |id: &str| t.server.store().profile(id).unwrap().unwrap();
     let before: Vec<Result<String, String>> = ids
         .iter()
         .map(|id| {
             service
-                .resolve_path(&stored(id))
+                .legacy_path(&stored(id))
                 .map(|r| shape(r.map(|r| r.plan)))
                 .map_err(|e| format!("{e:?}"))
         })
@@ -431,19 +434,20 @@ async fn an_import_carries_lines_and_an_old_file_s_routes_follow_the_same_rule()
 
     // An old file: a route, and a profile that names it. The import applies the migration's rule
     // to the importer's things only.
-    let route = made(
+    let route = old_route(
         &mut a,
         3,
-        "routes.create",
-        json!({ "name": "via b", "owner": me, "hops": [{ "kind": "ssh", "sshHostId": b }] }),
+        "via b",
+        "path",
+        json!([{ "kind": "ssh", "sshHostId": b }]),
     )
     .await;
-    let old = made(
+    let old = old_profile(
         &mut a,
         4,
-        "profiles.create",
-        json!({ "tool": "temporal", "name": "Old", "owner": me,
-                "fields": { "address": "t.internal:7233", "routeId": route["id"] } }),
+        "Old",
+        "temporal",
+        json!({ "address": "t.internal:7233", "routeId": route }),
     )
     .await;
     made(
@@ -454,7 +458,7 @@ async fn an_import_carries_lines_and_an_old_file_s_routes_follow_the_same_rule()
                 "fields": { "host": "s.lan", "username": "ops", "auth": "agent" } }),
     )
     .await;
-    let mine = mightyconsole_server::profiles::table::Ownership::Personal { user: admin_id(&t) };
+    let mine = Ownership::Personal { user: admin_id(&t) };
     let report = t
         .server
         .profiles()
@@ -462,11 +466,7 @@ async fn an_import_carries_lines_and_an_old_file_s_routes_follow_the_same_rule()
         .unwrap();
     assert_eq!(report.connections, 1, "{report:?}");
     let tree = t.server.profiles().tree().unwrap();
-    let old_line = tree
-        .line(&Thing::Connection {
-            id: old["id"].as_str().unwrap().into(),
-        })
-        .unwrap();
+    let old_line = tree.line(&Thing::Connection { id: old.clone() }).unwrap();
     assert_eq!(
         old_line.from,
         Some(Parent::SshHost {

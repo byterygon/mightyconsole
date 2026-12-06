@@ -538,8 +538,12 @@ impl Tab {
     /// browser built it before TSK-139): its fields, its secrets by field path, its `extras`. The
     /// same settings give the same profile; another profile with the name gets a suffix.
     pub async fn stored_connect(&mut self, tool: &str, connect: &Value) -> String {
-        let (name, fields, secrets, mut extras) = stored_from_connect(tool, connect);
-        let text = serde_json::to_string(&(&fields, &secrets, &extras)).unwrap();
+        // `line` is the profile's Reached from, `hostLine` its SSH host's (DOC-29).
+        let mut connect = connect.clone();
+        let line = connect.as_object_mut().and_then(|m| m.remove("line"));
+        let host_line = connect.as_object_mut().and_then(|m| m.remove("hostLine"));
+        let (name, fields, secrets, mut extras) = stored_from_connect(tool, &connect);
+        let text = serde_json::to_string(&(&fields, &secrets, &extras, &line, &host_line)).unwrap();
         let digest: String = sha2::Sha256::digest(text.as_bytes())
             .iter()
             .take(6)
@@ -574,24 +578,22 @@ impl Tab {
             );
         let (fields, secrets) = if over_ssh {
             let (login, login_secrets, rest) = split_docker_login(fields, secrets);
-            let host = self
-                .extra_call(
-                    "sshHosts.create",
-                    json!({ "name": format!("{name} {digest}"), "owner": { "kind": "personal" }, "fields": login, "secrets": login_secrets }),
-                )
-                .await;
+            let mut host_input = json!({ "name": format!("{name} {digest}"), "owner": { "kind": "personal" }, "fields": login, "secrets": login_secrets });
+            if let Some(line) = host_line {
+                host_input["line"] = line;
+            }
+            let host = self.extra_call("sshHosts.create", host_input).await;
             let mut rest = rest;
             rest["sshHostId"] = host["id"].clone();
             (rest, json!({}))
         } else {
             (fields, secrets)
         };
-        let made = self
-            .extra_call(
-                "profiles.create",
-                json!({ "tool": tool, "name": name, "owner": { "kind": "personal" }, "fields": fields, "extras": extras, "secrets": secrets }),
-            )
-            .await;
+        let mut input = json!({ "tool": tool, "name": name, "owner": { "kind": "personal" }, "fields": fields, "extras": extras, "secrets": secrets });
+        if let Some(line) = line {
+            input["line"] = line;
+        }
+        let made = self.extra_call("profiles.create", input).await;
         made["id"].as_str().unwrap().to_owned()
     }
 

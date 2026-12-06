@@ -15,7 +15,7 @@ import { creatableOwners, ownerKey, ownerWire } from "@/app/workspaces/owners";
 import { WorkspaceSettingsDialog, openWorkspaceSettings, useOpenWorkspace } from "@/app/workspaces/WorkspaceSettingsDialog";
 import type { Folder, Me, PermissionGrant, SshHostView, WorkspaceView } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
-import { resetRoutes } from "@/profiles/routes";
+import { resetProxies } from "@/profiles/proxies";
 import { resetSshHosts } from "@/profiles/ssh-hosts";
 import { echoTool } from "@/tools/echo";
 import { DATA, leftovers } from "./support/pseudo";
@@ -25,7 +25,7 @@ afterEach(() => {
   cleanup();
   resetFolders();
   resetSshHosts();
-  resetRoutes();
+  resetProxies();
   openWorkspaceSettings(null);
 });
 beforeEach(() => vi.useRealTimers());
@@ -460,7 +460,7 @@ describe("moving SSH hosts (TSK-198)", () => {
 
   test("the Connections tab adds an SSH host, owned by the workspace", async () => {
     resetSshHosts([]);
-    resetRoutes([]);
+    resetProxies([]);
     const { client } = fakeClient(VIEW);
     render(<Settings client={client} />);
     await waitFor(() => tabs().length === 4, "the tabs");

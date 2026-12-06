@@ -347,10 +347,6 @@ pub struct ProfileMoveInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub ssh_host_id: Option<String>,
-    /// A route of the new owner, replacing the one the profile names; `""` connects Direct.
-    #[serde(default)]
-    #[ts(optional = nullable)]
-    pub route_id: Option<String>,
     /// A Reached from of the new owner (needed when it is reached from a thing of the old one).
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -425,8 +421,8 @@ pub struct ProfileImportOutput {
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SecretOwnerWire {
-    /// `profile`, `sshHost` or `proxy` (a command hop's secret variables are set through
-    /// `routes.create` and `routes.update`).
+    /// `profile`, `sshHost` or `proxy` (a command line's secret variables are set in the save call
+    /// of the thing it goes into).
     pub kind: String,
     pub id: String,
 }
@@ -692,8 +688,7 @@ impl ProfilesApi {
     /// Gives the profile to a workspace or makes a workspace's shared (DOC-27 §3.4): into a
     /// workspace needs to be its admin and to edit the profile where it is (a personal one only
     /// by its owner); out of a workspace to shared needs `profiles.manage`; a workspace's never
-    /// becomes personal. An SSH host or route of another owner needs a replacement (`sshHostId`,
-    /// `routeId`). The assignments scoped to it go; its connections end; the people who lose it
+    /// becomes personal. An SSH host of another owner needs a replacement (`sshHostId`). The assignments scoped to it go; its connections end; the people who lose it
     /// are signed out.
     #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write, redact = ["line.env.value"])]
     async fn move_to(&self, ctx: Ctx, input: ProfileMoveInput) -> ToolResult<ProfileView> {
@@ -708,7 +703,6 @@ impl ProfilesApi {
                 &input.id,
                 to,
                 input.ssh_host_id.as_deref(),
-                input.route_id.as_deref(),
                 input.line.as_ref().map(LineInput::spec).as_ref(),
                 now(),
             )?;
@@ -826,7 +820,7 @@ impl SecretsApi {
                     s.host_secret_status(&id)?
                 }
                 SecretOwnerRef::Proxy(id) => {
-                    let (_, access, _) = s.get_proxy(&p, &id)?;
+                    let (_, access) = s.get_proxy(&p, &id)?;
                     if !access.may_edit() {
                         return Err(ProfileError::NotFound);
                     }

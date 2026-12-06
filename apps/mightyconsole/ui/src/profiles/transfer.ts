@@ -6,8 +6,7 @@
 // the id or the name already exists the user chooses Replace, Keep both (a new id, the name
 // suffixed " (2)") or Skip. A record of an unknown tool, or newer than the app knows, is listed
 // and skipped with the reason. Nothing is written until the user presses Import.
-import type { HopInput, LineInput, LineView, ProxyFields, ProxyView, RouteKind, RouteView, SshHostFields, SshHostView } from "@/gen/api";
-import { hopsOf } from "./routes";
+import type { HopInput, LineInput, LineView, ProxyFields, ProxyView, RouteKind, SshHostFields, SshHostView } from "@/gen/api";
 import { draftOfLine, lineInput } from "./tree";
 import type { ProfileSchema } from "@/tools/types";
 import { migrateRecord } from "./migrate";
@@ -25,13 +24,13 @@ export interface ExportFile {
   profiles: ProfileRecord[];
   /** The SSH hosts the profiles and their routes name (DOC-23 §8.1, TSK-144): never their secrets. */
   sshHosts?: ExportedHost[];
-  /** The routes the profiles connect through (TSK-117): their hops, never a secret variable's value. */
+  /** The routes of a file from before the tree (TSK-117), read only: the server turns them into lines (DOC-29). */
   routes?: ExportedRoute[];
   /** The proxies those routes pass, never their passwords. */
   proxies?: ExportedProxy[];
 }
 
-/** A route in an export file: its hops name the file's proxies and SSH hosts by their ids. */
+/** A route in an old export file: its hops name the file's proxies and SSH hosts by their ids. */
 export interface ExportedRoute {
   id: string;
   name: string;
@@ -58,20 +57,11 @@ export interface ExportedHost {
 
 export function exportFile(
   records: readonly ProfileRecord[],
-  options: { includeSecrets: boolean; app: string; now?: Date; hosts?: readonly SshHostView[]; routes?: readonly RouteView[]; proxies?: readonly ProxyView[] },
+  options: { includeSecrets: boolean; app: string; now?: Date; hosts?: readonly SshHostView[]; proxies?: readonly ProxyView[] },
 ): ExportFile {
   const now = options.now ?? new Date();
-  const routeIds = new Set(records.map((r) => r.fields["routeId"]).filter((id): id is string => typeof id === "string" && id !== ""));
-  const routes = (options.routes ?? [])
-    .filter((r) => routeIds.has(r.id))
-    .map((r): ExportedRoute => ({ id: r.id, name: r.name, kind: r.kind, hops: hopsOf(r).map(withoutSecretValues) }));
   const named = new Set(records.map((r) => r.fields["sshHostId"]).filter((id): id is string => typeof id === "string" && id !== ""));
   const proxyIds = new Set<string>();
-  for (const r of routes)
-    for (const h of r.hops) {
-      if (h.kind === "proxy") proxyIds.add(h.proxyId);
-      if (h.kind === "ssh" || h.kind === "sshCommand") named.add(h.sshHostId);
-    }
   // Each connection's chain: what it is reached from, and what that is reached from.
   const above: (LineView | undefined)[] = records.map((r) => r.line);
   for (const id of named) above.push(options.hosts?.find((h) => h.id === id)?.line);
@@ -91,7 +81,6 @@ export function exportFile(
   const proxies = (options.proxies ?? []).filter((p) => proxyIds.has(p.id)).map((p): ExportedProxy => ({ id: p.id, name: p.name, fields: structuredClone(p.fields), ...lineOf(p.line) }));
   return {
     ...(hosts.length > 0 ? { sshHosts: hosts } : {}),
-    ...(routes.length > 0 ? { routes } : {}),
     ...(proxies.length > 0 ? { proxies } : {}),
     format: EXPORT_FORMAT,
     formatVersion: EXPORT_FORMAT_VERSION,

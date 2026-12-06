@@ -1,7 +1,7 @@
 // The states every screen implements (Mightyconsole spec §3.5): Disconnected, Loading, Empty,
 // Error and Live, as shared components the shell and the tools use.
 import { LinePath, type PathStep } from "./network/LinePath";
-import { hopTitle } from "@/profiles/routes";
+import { hopTitle } from "@/profiles/proxies";
 import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";

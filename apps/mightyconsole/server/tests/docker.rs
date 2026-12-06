@@ -1790,43 +1790,27 @@ async fn connect_proxy(status: u16) -> (u16, Arc<Mutex<Vec<String>>>) {
     (port, asked)
 }
 
-/// A personal route of one HTTP CONNECT proxy on `port`; its id.
-async fn proxy_route(tab: &mut Tab, id: u32, name: &str, port: u16) -> String {
+/// A personal HTTP CONNECT proxy on `port`; the Reached from that goes through it.
+async fn proxy_line(tab: &mut Tab, id: u32, name: &str, port: u16) -> Value {
     tab.call(
         id,
         "proxies.create",
         json!({ "name": name, "owner": { "kind": "personal" },
-                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": port, "tls": false } }),
+                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": port, "tls": false },
+                "line": { "from": { "kind": "server" }, "method": "tcp" } }),
     )
     .await;
     let proxy = tab.result(id).await["id"].clone();
-    tab.call(
-        id + 1,
-        "routes.create",
-        json!({ "name": name, "owner": { "kind": "personal" }, "hops": [{ "kind": "proxy", "proxyId": proxy }] }),
-    )
-    .await;
-    tab.result(id + 1).await["id"].as_str().unwrap().to_owned()
+    json!({ "from": { "kind": "proxy", "id": proxy }, "method": "connect" })
 }
 
 #[tokio::test]
-async fn a_docker_host_is_reached_through_a_route_over_ssh_and_tcp() {
-    let (_t, lab, mut tab) = setup().await;
+async fn a_docker_api_port_is_reached_through_a_proxy() {
+    let (_t, _lab, mut tab) = setup().await;
     let (port, asked) = connect_proxy(200).await;
-    let route = proxy_route(&mut tab, 2, "corp", port).await;
+    let line = proxy_line(&mut tab, 2, "corp", port).await;
 
-    // SSH: the route reaches the host's sshd, and Docker's login runs over it.
-    let profile = lab.profile(json!({ "routeId": route }));
-    tab.call(4, "docker.connect", json!({ "profile": profile }))
-        .await;
-    let out = tab.result(4).await;
-    assert_eq!(out["host"]["route"], "corp");
-    assert_eq!(
-        asked.lock().unwrap().as_slice(),
-        [format!("127.0.0.1:{}", lab.addr.port())]
-    );
-
-    // TCP: the route reaches the API port.
+    // The proxy reaches the API port.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -1835,25 +1819,25 @@ async fn a_docker_host_is_reached_through_a_route_over_ssh_and_tcp() {
         }
     });
     let plain = json!({ "name": "plain", "transport": "tcp", "host": "127.0.0.1", "port": addr.port(),
-                        "unencrypted": { "accepted": true }, "routeId": route });
+                        "unencrypted": { "accepted": true }, "line": line });
     tab.call(5, "docker.connect", json!({ "profile": plain }))
         .await;
-    let out = tab.result(5).await;
-    assert_eq!(out["host"]["route"], "corp");
+    tab.result(5).await;
+    let target = format!("127.0.0.1:{}", addr.port());
+    let asked = asked.lock().unwrap();
     assert!(
-        asked
-            .lock()
-            .unwrap()
-            .contains(&format!("127.0.0.1:{}", addr.port()))
+        !asked.is_empty() && asked.iter().all(|a| *a == target),
+        "{asked:?}"
     );
 }
 
 #[tokio::test]
 async fn a_hop_that_refuses_is_named_in_docker_s_error() {
-    let (_t, lab, mut tab) = setup().await;
+    let (_t, _lab, mut tab) = setup().await;
     let (port, _) = connect_proxy(407).await;
-    let route = proxy_route(&mut tab, 2, "needs-login", port).await;
-    let profile = lab.profile(json!({ "routeId": route }));
+    let line = proxy_line(&mut tab, 2, "needs-login", port).await;
+    let profile = json!({ "name": "plain", "transport": "tcp", "host": "127.0.0.1", "port": 2375,
+                          "unencrypted": { "accepted": true }, "line": line });
     tab.call(4, "docker.connect", json!({ "profile": profile }))
         .await;
     let err = tab.error(4, Code::Unauthenticated).await;
