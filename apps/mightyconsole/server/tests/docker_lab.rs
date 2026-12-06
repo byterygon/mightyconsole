@@ -929,14 +929,7 @@ async fn a_stored_profile_logs_in_with_its_secrets_and_a_draft_keeps_its_target(
             json!({ "privateKey": read(lab["passphraseKeyFile"].as_str().unwrap()), "passphrase": lab["passphrase"] }),
         )
         .await;
-    let key = tab
-        .store_profile(
-            "docker",
-            "lab key",
-            json!({ "sshHostId": key_host }),
-            json!({}),
-        )
-        .await;
+    let key = tab.store_socket_on_host("lab key", &key_host).await;
     tab.call(3, "docker.connect", json!({ "profileId": key }))
         .await;
     let conn = tab.result(3).await["connId"].as_str().unwrap().to_owned();
@@ -953,12 +946,7 @@ async fn a_stored_profile_logs_in_with_its_secrets_and_a_draft_keeps_its_target(
         )
         .await;
     let password = tab
-        .store_profile(
-            "docker",
-            "lab password",
-            json!({ "sshHostId": password_host }),
-            json!({}),
-        )
+        .store_socket_on_host("lab password", &password_host)
         .await;
     tab.call(5, "docker.connect", json!({ "profileId": password }))
         .await;
@@ -967,7 +955,8 @@ async fn a_stored_profile_logs_in_with_its_secrets_and_a_draft_keeps_its_target(
     tab.call(
         6,
         "docker.test",
-        json!({ "draft": { "fields": { "sshHostId": password_host }, "secrets": {} }, "basedOn": password }),
+        json!({ "draft": { "fields": { "transport": "socket", "socketPath": "/var/run/docker.sock" }, "secrets": {},
+                    "line": { "from": { "kind": "sshHost", "id": password_host }, "method": "sshChannel" } }, "basedOn": password }),
     )
     .await;
     tab.result(6).await;

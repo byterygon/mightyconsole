@@ -87,14 +87,7 @@ async fn tests_to(t: &TestServer, host: &str) -> Vec<(String, Value)> {
             json!({ "password": "p" }),
         )
         .await;
-    let profile = tab
-        .store_profile(
-            "docker",
-            &format!("d {host}"),
-            json!({ "sshHostId": host }),
-            json!({}),
-        )
-        .await;
+    let profile = tab.store_socket_on_host(&format!("d {host}"), &host).await;
     tab.call_raw(100, "docker.connect", json!({ "profileId": profile }))
         .await;
     let frame = tab.frame(100).await;

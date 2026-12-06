@@ -483,3 +483,74 @@ async fn an_import_carries_lines_and_an_old_file_s_routes_follow_the_same_rule()
         1
     );
 }
+
+/// DOC-29 Open question 7 (TSK-214): Docker over SSH is saved as an `ssh` record only by an old
+/// file; the migration turns it into a unix socket reached from its host, and one whose route is
+/// missing into a socket reached from nothing, never this server's own socket.
+#[tokio::test]
+async fn an_old_docker_ssh_record_becomes_a_socket_and_is_never_the_local_one() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let me = json!({ "kind": "personal" });
+    let host = made(
+        &mut a,
+        1,
+        "sshHosts.import",
+        json!({ "sourceId": "h1", "name": "c", "owner": me,
+                "fields": { "host": "c.lan", "username": "ops", "auth": "agent" },
+                "line": { "from": { "kind": "server" }, "method": "tcp" } }),
+    )
+    .await["host"]["id"]
+        .clone();
+    let gone = old_route(
+        &mut a,
+        2,
+        "gone",
+        "path",
+        json!([{ "kind": "ssh", "sshHostId": host }]),
+    )
+    .await;
+    let fine = old_profile(
+        &mut a,
+        3,
+        "fine",
+        "docker",
+        json!({ "transport": "ssh", "sshHostId": host }),
+    )
+    .await;
+    let lost = old_profile(
+        &mut a,
+        4,
+        "lost",
+        "docker",
+        json!({ "transport": "ssh", "sshHostId": host, "routeId": gone }),
+    )
+    .await;
+    let service = t.server.profiles();
+    service.legacy_delete(&gone).unwrap();
+    // Not migrated yet: the old shape is never connected.
+    a.call(5, "docker.connect", json!({ "profileId": fine }))
+        .await;
+    a.error(5, ambidex::Code::InvalidArgument).await;
+    service.migrate_to_tree(None, 1_000).unwrap();
+    for (n, id) in [(6, &fine), (7, &lost)] {
+        let profile = made(&mut a, n, "profiles.get", json!({ "id": id })).await;
+        assert_eq!(profile["fields"]["transport"], "socket", "{profile}");
+        assert!(profile["fields"].get("sshHostId").is_none(), "{profile}");
+    }
+    let tree = service.tree().unwrap();
+    let line = tree.line(&Thing::Connection { id: fine.clone() }).unwrap();
+    assert_eq!(line.method, LineMethod::SshChannel);
+    assert_eq!(
+        line.from,
+        Some(Parent::SshHost {
+            id: host.as_str().unwrap().into()
+        })
+    );
+    let line = tree.line(&Thing::Connection { id: lost.clone() }).unwrap();
+    assert_eq!(line.from, None, "reached from nothing, not this server");
+    a.call(8, "docker.connect", json!({ "profileId": lost }))
+        .await;
+    a.error(8, ambidex::Code::InvalidArgument).await;
+}

@@ -337,7 +337,8 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
         8001,
         "sshHosts.create",
         json!({ "name": "h", "owner": { "kind": "personal" }, "fields": closed,
-                "secrets": { "password": password, "privateKey": key, "passphrase": passphrase } }),
+                "secrets": { "password": password, "privateKey": key, "passphrase": passphrase },
+                "line": { "from": { "kind": "server" }, "method": "tcp" } }),
     )
     .await;
     let made = answer(&mut tab, 8001).await;
@@ -362,7 +363,8 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
     tab.call(
         8004,
         "profiles.create",
-        json!({ "tool": "docker", "name": "d", "owner": { "kind": "personal" }, "fields": { "sshHostId": host_id } }),
+        json!({ "tool": "docker", "name": "d", "owner": { "kind": "personal" }, "fields": { "transport": "socket" },
+                "line": { "from": { "kind": "sshHost", "id": host_id }, "method": "sshChannel" } }),
     )
     .await;
     let profile: Value = serde_json::from_str(&answer(&mut tab, 8004).await).unwrap_or(Value::Null);
@@ -376,7 +378,8 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
     tab.call(
         8006,
         "docker.test",
-        json!({ "draft": { "fields": { "sshHostId": host_id }, "secrets": {} }, "basedOn": profile["id"] }),
+        json!({ "draft": { "fields": { "transport": "socket" }, "secrets": {},
+                    "line": { "from": { "kind": "sshHost", "id": host_id }, "method": "sshChannel" } }, "basedOn": profile["id"] }),
     )
     .await;
     answers.push(answer(&mut tab, 8006).await);

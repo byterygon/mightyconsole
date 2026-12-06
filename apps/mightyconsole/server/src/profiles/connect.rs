@@ -557,6 +557,13 @@ impl ProfileService {
                 "this is another user's personal profile".into(),
             ));
         }
+        if tool == "docker" && super::docker::is_ssh(&profile.fields) {
+            // Not migrated yet (an old file imported, `lines.adopt` not run): never the old shape.
+            return Err(ProfileError::Invalid {
+                field: format!("fields.{}", super::docker::TRANSPORT_FIELD),
+                message: "this connection is waiting for the connection tree migration".into(),
+            });
+        }
         let secrets = self.open_secrets(id)?;
         // A Docker profile connects with its SSH host's login (DOC-23 §6.4), or the login of the
         // SSH host its socket is on (DOC-29), checked again here in case the profile changed
@@ -606,6 +613,9 @@ impl ProfileService {
         let line = draft.line.clone();
         let extras = draft.extras.unwrap_or_else(|| json!({}));
         check_record(spec, &draft.fields, &extras)?;
+        if tool == "docker" {
+            super::docker::refuse_ssh_shape(&draft.fields)?;
+        }
         // The way the draft goes: its own Reached from, else the stored one.
         let stored_way = match based_on {
             Some(b) if line.is_none() => self.line_of(&Thing::Connection { id: b.to_owned() })?,

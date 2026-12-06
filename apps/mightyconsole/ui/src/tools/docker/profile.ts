@@ -9,8 +9,8 @@
 //   TLS the person accepts the risk: the page sends `unencrypted: { accepted: true }` and the
 //   server keeps who and when (`{ acceptedBy, acceptedAt }`, DOC-23 (bd)).
 //
-// A record may still say SSH (`sshHostId`, no `transport`) when the migration left it unreached;
-// the form saves it as a socket.
+// A record that still says SSH (`sshHostId`, no `transport`) is an old file's, waiting for the
+// migration (TSK-214): the server refuses to save or test one, so the form saves it as a socket.
 import type { HostKeyFingerprint } from "@/gen/api";
 import { type ProfileRecord, hasSecret } from "@/profiles/record";
 import { addressOf, sshHostById } from "@/profiles/ssh-hosts";

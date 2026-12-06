@@ -503,17 +503,16 @@ async fn a_workspace_profile_names_only_its_workspaces_hosts() {
     b.call(
         2,
         "profiles.create",
-        json!({ "tool": "docker", "name": "d", "owner": owner(&ws), "fields": { "sshHostId": shared, "socketPath": "/var/run/docker.sock" } }),
+        json!({ "tool": "docker", "name": "d", "owner": owner(&ws), "fields": { "transport": "socket", "socketPath": "/var/run/docker.sock" },
+                "line": { "from": { "kind": "sshHost", "id": shared }, "method": "sshChannel" } }),
     )
     .await;
-    assert_eq!(
-        field(&b.error(2, Code::InvalidArgument).await),
-        "fields.sshHostId"
-    );
+    assert_eq!(field(&b.error(2, Code::InvalidArgument).await), "line.from");
     b.call(
         4,
         "profiles.create",
-        json!({ "tool": "docker", "name": "Team docker", "owner": owner(&ws), "fields": { "sshHostId": own, "socketPath": "/var/run/docker.sock" } }),
+        json!({ "tool": "docker", "name": "Team docker", "owner": owner(&ws), "fields": { "transport": "socket", "socketPath": "/var/run/docker.sock" },
+                "line": { "from": { "kind": "sshHost", "id": own }, "method": "sshChannel" } }),
     )
     .await;
     let docker = b.result(4).await["id"].as_str().unwrap().to_owned();
@@ -607,7 +606,8 @@ async fn moves_follow_the_owners_rules() {
     b.call(
         7,
         "profiles.create",
-        json!({ "tool": "docker", "name": "Build", "owner": { "kind": "personal" }, "fields": { "sshHostId": mine, "socketPath": "/var/run/docker.sock" } }),
+        json!({ "tool": "docker", "name": "Build", "owner": { "kind": "personal" }, "fields": { "transport": "socket", "socketPath": "/var/run/docker.sock" },
+                "line": { "from": { "kind": "sshHost", "id": mine }, "method": "sshChannel" } }),
     )
     .await;
     let docker = b.result(7).await["id"].as_str().unwrap().to_owned();
@@ -624,14 +624,14 @@ async fn moves_follow_the_owners_rules() {
         json!({ "id": docker, "owner": owner(&ws) }),
     )
     .await;
-    assert_eq!(field(&b.error(9, Code::InvalidArgument).await), "sshHostId");
+    assert_eq!(field(&b.error(9, Code::InvalidArgument).await), "line");
     b.call(
         10,
         "profiles.move",
-        json!({ "id": docker, "owner": owner(&ws), "sshHostId": team }),
+        json!({ "id": docker, "owner": owner(&ws), "line": { "from": { "kind": "sshHost", "id": team }, "method": "sshChannel" } }),
     )
     .await;
-    assert_eq!(b.result(10).await["fields"]["sshHostId"], team);
+    assert_eq!(b.result(10).await["line"]["from"]["id"], team);
     b.call(
         11,
         "sshHosts.move",
