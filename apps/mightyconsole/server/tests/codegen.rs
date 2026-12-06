@@ -593,6 +593,41 @@ fn the_procedures_of_the_spec() {
         ("echo.shell", Stream, "echo.write", Risk::Write, live),
         ("echo.test", Mutation, "echo.read", Risk::Read, defaults),
         ("echo.ticks", Stream, "echo.read", Risk::Read, live),
+        // Kubernetes, spec §8.5 (TSK-82 batch 1: connect and browse).
+        ("k8s.connect", Mutation, "k8s.read", Risk::Read, defaults),
+        ("k8s.disconnect", Mutation, "k8s.read", Risk::Read, defaults),
+        ("k8s.discovery", Query, "k8s.read", Risk::Read, defaults),
+        (
+            "k8s.events.forObject",
+            Query,
+            "k8s.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "k8s.kubeconfig.inspect",
+            Query,
+            "k8s.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("k8s.resources.get", Query, "k8s.read", Risk::Read, defaults),
+        (
+            "k8s.resources.list",
+            Query,
+            "k8s.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("k8s.resources.watch", Stream, "k8s.read", Risk::Read, live),
+        (
+            "k8s.secrets.reveal",
+            Query,
+            "k8s.secrets.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("k8s.test", Mutation, "k8s.read", Risk::Read, defaults),
         // LangGraph, spec §11.4.
         (
             "langgraph.assistants.get",
@@ -1950,9 +1985,15 @@ fn every_secret_field_goes_through_the_secret_store() {
             .iter()
             .find(|p| p["name"] == json!(name))
             .unwrap_or_else(|| panic!("{name}"));
+        // Kubernetes also names the context of the kubeconfig to open (DOC-21 §8.5).
+        let wanted: &[&str] = if spec.tool == "k8s" {
+            &["context", "profileId"]
+        } else {
+            &["profileId"]
+        };
         assert_eq!(
             input_fields_of(&manifest, connect),
-            ["profileId"],
+            wanted,
             "{}.connect takes the stored profile's id only",
             spec.tool
         );
@@ -2016,6 +2057,7 @@ fn every_procedure_that_carries_a_secret_has_a_budget() {
         [
             "docker.test",
             "echo.test",
+            "k8s.test",
             "langgraph.test",
             "messaging.registry.test",
             "nats.test",

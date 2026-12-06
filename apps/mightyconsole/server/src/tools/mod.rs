@@ -27,6 +27,7 @@
 
 pub mod docker;
 pub mod echo;
+pub mod k8s;
 pub mod langgraph;
 pub mod nats;
 pub mod temporal;
@@ -55,6 +56,10 @@ pub fn infos() -> Vec<ToolInfo> {
             version: "russh 0.65".into(),
         },
         ToolInfo {
+            id: k8s::TOOL.into(),
+            version: k8s::LIBRARY.into(),
+        },
+        ToolInfo {
             id: langgraph::TOOL.into(),
             // The LangGraph Server API through hyper (spec §11.5).
             version: "hyper 1.12".into(),
@@ -72,6 +77,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(echo::EchoMessagesApi(Arc::clone(hub)))?;
     nats::mount(router, hub)?;
     docker::mount(router, hub)?;
+    k8s::mount(router, hub)?;
     langgraph::mount(router, hub)?;
     router.mount(temporal::TemporalApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalNamespacesApi(Arc::clone(hub)))?;
