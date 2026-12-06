@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:2f8ece422e9efc1a8cf8b5e72afac07584272ca813852aef795604385c857917";
+export const SCHEMA_HASH = "sha256:a446e8299e75e217eaf237cb0b5bbfab138ad777bb5bd013b720a34a36bd0f09";
 
 // ---- Types
 
@@ -1198,24 +1198,6 @@ namespace?: string | null, uid: string, };
 export type EventsOutput = { events: Array<EventRow>, };
 
 /**
- * The input of `k8s.pods.exec`.
- */
-export type ExecInput = { connId: string, namespace: string, pod: string, container: string, 
-/**
- * The command and its arguments; bash if the image has it, else sh, when absent.
- */
-command?: Array<string> | null, cols: number, rows: number, terminalId: string, };
-
-/**
- * How `k8s.pods.exec` ended.
- */
-export type ExecSummary = { 
-/**
- * The process's exit code, when the cluster reports one.
- */
-exitCode?: number, reason: string, };
-
-/**
  * One entry of a folder.
  */
 export type FileEntry = { name: string, kind: FileKind, 
@@ -2053,32 +2035,6 @@ messageTypes?: Array<string> | null, };
  * The sources of a local schema: files, or a compiled Protobuf `FileDescriptorSet`.
  */
 export type LocalSchemaFiles = Array<SchemaFile> | { descriptorSetBase64: string, };
-
-/**
- * The input of `k8s.pods.logs`.
- */
-export type LogsInput = { connId: string, namespace: string, pod: string, container: string, 
-/**
- * Keep the stream open for new lines while the container runs.
- */
-follow: boolean, 
-/**
- * The container that ran before the last restart.
- */
-previous: boolean, 
-/**
- * The last lines only; the whole log when absent.
- */
-tailLines?: number | null, 
-/**
- * Lines from this time on (RFC 3339), as after a lost connection.
- */
-sinceTime?: string | null, streamId: string, };
-
-/**
- * How `k8s.pods.logs` ended.
- */
-export type LogsSummary = { lines: number, endReason: string, };
 
 /**
  * How many messages a mapping decoded, and how many of them failed (this session).
@@ -3387,6 +3343,50 @@ export type Person = {
  * The principal id.
  */
 id: string, displayName: string, };
+
+/**
+ * The input of `k8s.pods.exec`.
+ */
+export type PodExecInput = { connId: string, namespace: string, pod: string, container: string, 
+/**
+ * The command and its arguments; bash if the image has it, else sh, when absent.
+ */
+command?: Array<string> | null, cols: number, rows: number, terminalId: string, };
+
+/**
+ * How `k8s.pods.exec` ended.
+ */
+export type PodExecSummary = { 
+/**
+ * The process's exit code, when the cluster reports one.
+ */
+exitCode?: number, reason: string, };
+
+/**
+ * The input of `k8s.pods.logs`.
+ */
+export type PodLogsInput = { connId: string, namespace: string, pod: string, container: string, 
+/**
+ * Keep the stream open for new lines while the container runs.
+ */
+follow: boolean, 
+/**
+ * The container that ran before the last restart.
+ */
+previous: boolean, 
+/**
+ * The last lines only; the whole log when absent.
+ */
+tailLines?: number | null, 
+/**
+ * Lines from this time on (RFC 3339), as after a lost connection.
+ */
+sinceTime?: string | null, streamId: string, };
+
+/**
+ * How `k8s.pods.logs` ended.
+ */
+export type PodLogsSummary = { lines: number, endReason: string, };
 
 export type Poller = { identity: string, lastAccessTime?: string, ratePerSecond: number, };
 
@@ -5800,8 +5800,8 @@ export interface Procedures {
   readonly "k8s.discovery": ProcedureDef<"query", K8sDiscoveryInput, DiscoveryOutput, ToolError>;
   readonly "k8s.events.forObject": ProcedureDef<"query", EventsInput, EventsOutput, ToolError>;
   readonly "k8s.kubeconfig.inspect": ProcedureDef<"query", K8sDraftInput, KubeconfigInfo, ToolError>;
-  readonly "k8s.pods.exec": ProcedureDef<"stream", ExecInput, ExecSummary, ToolError>;
-  readonly "k8s.pods.logs": ProcedureDef<"stream", LogsInput, LogsSummary, ToolError>;
+  readonly "k8s.pods.exec": ProcedureDef<"stream", PodExecInput, PodExecSummary, ToolError>;
+  readonly "k8s.pods.logs": ProcedureDef<"stream", PodLogsInput, PodLogsSummary, ToolError>;
   readonly "k8s.resources.get": ProcedureDef<"query", GetInput, GetOutput, ToolError>;
   readonly "k8s.resources.list": ProcedureDef<"query", ListInput, ListOutput, ToolError>;
   readonly "k8s.resources.watch": ProcedureDef<"stream", WatchInput, WatchSummary, ToolError>;

@@ -4097,79 +4097,6 @@
       ],
       "type": "object"
     },
-    "ExecInput": {
-      "description": "The input of `k8s.pods.exec`.",
-      "properties": {
-        "cols": {
-          "format": "uint16",
-          "maximum": 65535,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "command": {
-          "default": null,
-          "description": "The command and its arguments; bash if the image has it, else sh, when absent.",
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "connId": {
-          "type": "string"
-        },
-        "container": {
-          "type": "string"
-        },
-        "namespace": {
-          "type": "string"
-        },
-        "pod": {
-          "type": "string"
-        },
-        "rows": {
-          "format": "uint16",
-          "maximum": 65535,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "terminalId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "connId",
-        "namespace",
-        "pod",
-        "container",
-        "cols",
-        "rows",
-        "terminalId"
-      ],
-      "type": "object"
-    },
-    "ExecSummary": {
-      "description": "How `k8s.pods.exec` ended.",
-      "properties": {
-        "exitCode": {
-          "description": "The process's exit code, when the cluster reports one.",
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "reason": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "reason"
-      ],
-      "type": "object"
-    },
     "FileEntry": {
       "description": "One entry of a folder.",
       "properties": {
@@ -6652,80 +6579,6 @@
         }
       ],
       "description": "The sources of a local schema: files, or a compiled Protobuf `FileDescriptorSet`."
-    },
-    "LogsInput": {
-      "description": "The input of `k8s.pods.logs`.",
-      "properties": {
-        "connId": {
-          "type": "string"
-        },
-        "container": {
-          "type": "string"
-        },
-        "follow": {
-          "description": "Keep the stream open for new lines while the container runs.",
-          "type": "boolean"
-        },
-        "namespace": {
-          "type": "string"
-        },
-        "pod": {
-          "type": "string"
-        },
-        "previous": {
-          "description": "The container that ran before the last restart.",
-          "type": "boolean"
-        },
-        "sinceTime": {
-          "default": null,
-          "description": "Lines from this time on (RFC 3339), as after a lost connection.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "streamId": {
-          "type": "string"
-        },
-        "tailLines": {
-          "default": null,
-          "description": "The last lines only; the whole log when absent.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "connId",
-        "namespace",
-        "pod",
-        "container",
-        "follow",
-        "previous",
-        "streamId"
-      ],
-      "type": "object"
-    },
-    "LogsSummary": {
-      "description": "How `k8s.pods.logs` ended.",
-      "properties": {
-        "endReason": {
-          "type": "string"
-        },
-        "lines": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "lines",
-        "endReason"
-      ],
-      "type": "object"
     },
     "MappingCount": {
       "description": "How many messages a mapping decoded, and how many of them failed (this session).",
@@ -11792,6 +11645,153 @@
       "required": [
         "id",
         "displayName"
+      ],
+      "type": "object"
+    },
+    "PodExecInput": {
+      "description": "The input of `k8s.pods.exec`.",
+      "properties": {
+        "cols": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "command": {
+          "default": null,
+          "description": "The command and its arguments; bash if the image has it, else sh, when absent.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "container": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "pod": {
+          "type": "string"
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "terminalId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "namespace",
+        "pod",
+        "container",
+        "cols",
+        "rows",
+        "terminalId"
+      ],
+      "type": "object"
+    },
+    "PodExecSummary": {
+      "description": "How `k8s.pods.exec` ended.",
+      "properties": {
+        "exitCode": {
+          "description": "The process's exit code, when the cluster reports one.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    },
+    "PodLogsInput": {
+      "description": "The input of `k8s.pods.logs`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "container": {
+          "type": "string"
+        },
+        "follow": {
+          "description": "Keep the stream open for new lines while the container runs.",
+          "type": "boolean"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "pod": {
+          "type": "string"
+        },
+        "previous": {
+          "description": "The container that ran before the last restart.",
+          "type": "boolean"
+        },
+        "sinceTime": {
+          "default": null,
+          "description": "Lines from this time on (RFC 3339), as after a lost connection.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "streamId": {
+          "type": "string"
+        },
+        "tailLines": {
+          "default": null,
+          "description": "The last lines only; the whole log when absent.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "namespace",
+        "pod",
+        "container",
+        "follow",
+        "previous",
+        "streamId"
+      ],
+      "type": "object"
+    },
+    "PodLogsSummary": {
+      "description": "How `k8s.pods.logs` ended.",
+      "properties": {
+        "endReason": {
+          "type": "string"
+        },
+        "lines": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "lines",
+        "endReason"
       ],
       "type": "object"
     },
@@ -21109,13 +21109,13 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
-        "$ref": "#/$defs/ExecInput"
+        "$ref": "#/$defs/PodExecInput"
       },
       "kind": "stream",
       "log_input": false,
       "name": "k8s.pods.exec",
       "output": {
-        "$ref": "#/$defs/ExecSummary"
+        "$ref": "#/$defs/PodExecSummary"
       },
       "perm": "k8s.exec",
       "redact": [],
@@ -21130,13 +21130,13 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
-        "$ref": "#/$defs/LogsInput"
+        "$ref": "#/$defs/PodLogsInput"
       },
       "kind": "stream",
       "log_input": false,
       "name": "k8s.pods.logs",
       "output": {
-        "$ref": "#/$defs/LogsSummary"
+        "$ref": "#/$defs/PodLogsSummary"
       },
       "perm": "k8s.read",
       "redact": [],
@@ -25093,5 +25093,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:2f8ece422e9efc1a8cf8b5e72afac07584272ca813852aef795604385c857917"
+  "schema_hash": "sha256:a446e8299e75e217eaf237cb0b5bbfab138ad777bb5bd013b720a34a36bd0f09"
 }

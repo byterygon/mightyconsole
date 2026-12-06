@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { TableRow } from "@/gen/api";
-import { type ListState, applyWatch, cellText, customKinds, isBuiltInGroup, shownColumns } from "./model";
+import { toViewer } from "./LogsPanel";
+import { type ListState, applyWatch, cellText, customKinds, defaultContainer, isBuiltInGroup, newerLines, podContainers, shownColumns } from "./model";
 
 const row = (uid: string, name: string, cells: unknown[] = []): TableRow => ({ uid, name, namespace: "lab", cells });
 
@@ -40,5 +41,46 @@ describe("custom resources", () => {
     ]);
     expect([...found.keys()]).toEqual(["lab.byterygon.dev"]);
     expect(found.get("lab.byterygon.dev")![0]!.resource).toBe("widgets");
+  });
+});
+
+describe("a pod's containers, for Logs and Terminal", () => {
+  const pod = {
+    metadata: { annotations: { "kubectl.kubernetes.io/default-container": "app" } },
+    spec: { containers: [{ name: "proxy", image: "envoy:1.31" }, { name: "app", image: "nginx:1.27" }], initContainers: [{ name: "migrate", image: "busybox" }] },
+    status: {
+      containerStatuses: [
+        { name: "app", ready: true, restartCount: 2, state: { running: { startedAt: "2026-12-06T10:00:00Z" } } },
+        { name: "proxy", ready: false, restartCount: 0, state: { waiting: { reason: "CrashLoopBackOff" } } },
+      ],
+      initContainerStatuses: [{ name: "migrate", ready: false, restartCount: 0, state: { terminated: { reason: "Completed", exitCode: 0 } } }],
+    },
+  };
+  test("their state, reason and restarts; init containers last", () => {
+    const cs = podContainers(pod);
+    expect(cs.map((c) => [c.name, c.init, c.state, c.reason, c.ready, c.restarts])).toEqual([
+      ["proxy", false, "waiting", "CrashLoopBackOff", false, 0],
+      ["app", false, "running", "", true, 2],
+      ["migrate", true, "terminated", "Completed", false, 0],
+    ]);
+  });
+  test("kubectl's default container, else the first", () => {
+    expect(defaultContainer(pod, podContainers(pod))).toBe("app");
+    const plain = { ...pod, metadata: {} };
+    expect(defaultContainer(plain, podContainers(plain))).toBe("proxy");
+    expect(defaultContainer({}, [])).toBe("");
+  });
+});
+
+describe("log lines", () => {
+  test("a resumed stream skips what was shown (sinceTime is inclusive)", () => {
+    const l = (ts: string, text: string) => ({ ts, text });
+    const lines = [l("2026-12-06T10:00:01Z", "a"), l("2026-12-06T10:00:02Z", "b"), l("2026-12-06T10:00:02Z", "c"), l("2026-12-06T10:00:03Z", "d"), l("", "no time")];
+    expect(newerLines(lines, "2026-12-06T10:00:02Z", 1).map((x) => x.text)).toEqual(["c", "d", "no time"]);
+    expect(newerLines(lines, "2026-12-06T10:00:02Z", 2).map((x) => x.text)).toEqual(["d", "no time"]);
+  });
+  test("a cut line says so", () => {
+    expect(toViewer({ ts: "t", text: "x", cut: true }, "[cut]")).toEqual({ ts: "t", text: "x [cut]" });
+    expect(toViewer({ ts: "t", text: "x" }, "[cut]")).toEqual({ ts: "t", text: "x" });
   });
 });

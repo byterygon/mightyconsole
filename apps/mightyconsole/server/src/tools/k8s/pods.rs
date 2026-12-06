@@ -2,7 +2,7 @@
 //! Terminal, §8.5 `k8s.pods.logs` and `k8s.pods.exec`, TSK-82 batch 2).
 //!
 //! Logs are the API server's `pods/log` with timestamps, read line by line: each line becomes a
-//! `jsonl` [`LogLine`] with its timestamp split off, and a line over [`MAX_LINE`] bytes is cut
+//! `jsonl` [`PodLogLine`] with its timestamp split off, and a line over [`MAX_LINE`] bytes is cut
 //! with a note. A container that has not started yet, and a previous container that does not
 //! exist, are errors of their own so the UI can wait or say so ([`log_error`]).
 //!
@@ -10,8 +10,8 @@
 //! as every other request): a TTY with stdin and stdout, the terminal's size on its own channel.
 //! The output is a `bytes` stream as Docker's exec sends it (spec §2.5: the channel byte 1, then
 //! raw bytes, sent at 64 KiB or 16 ms); the input comes through `term.*` on the terminal the
-//! call opened. The audit log records the call's start and its end (Open question 80), never
-//! what is typed.
+//! call opened. The audit log records the call's start and its end (Open question 80); `term.*`
+//! input is never recorded.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,14 +30,19 @@ use ts_rs::TS;
 use super::TOOL;
 use super::client::K8sClient;
 use super::resources::segment;
-use crate::core::{Hub, TermInput, ToolError, ToolErrorKind, ToolResult};
+use crate::core::{Hub, RemoteError, TermInput, ToolError, ToolErrorKind, ToolResult};
 
-/// A log line longer than this is cut, with [`LogLine::cut`] set (spec §8.5).
+/// A log line longer than this is cut, with [`PodLogLine::cut`] set (spec §8.5).
 pub const MAX_LINE: usize = 64 * 1024;
 
 /// A `jsonl` chunk is sent at this size or [`COALESCE`] after its first line (spec §2.5).
 const CHUNK_BYTES: usize = 256 * 1024;
 const COALESCE: Duration = Duration::from_millis(50);
+
+/// The remote code of a log request for a container that has not started yet.
+pub const CONTAINER_WAITING: &str = "ContainerWaiting";
+/// The remote code of a log request for a previous container that does not exist.
+pub const NO_PREVIOUS_CONTAINER: &str = "NoPreviousContainer";
 
 /// The most lines `tailLines` may ask for; the whole log is `tailLines` absent.
 pub const MAX_TAIL: u32 = 1_000_000;
@@ -62,7 +67,7 @@ pub const DEFAULT_CMD: [&str; 3] = [
 /// The input of `k8s.pods.logs`.
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct LogsInput {
+pub struct PodLogsInput {
     pub conn_id: String,
     pub namespace: String,
     pub pod: String,
@@ -85,7 +90,7 @@ pub struct LogsInput {
 /// One line of the log.
 #[derive(Debug, Clone, PartialEq, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct LogLine {
+pub struct PodLogLine {
     /// When the container wrote it (RFC 3339 with nanoseconds), empty when the line had none.
     pub ts: String,
     pub text: String,
@@ -98,7 +103,7 @@ pub struct LogLine {
 /// How `k8s.pods.logs` ended.
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct LogsSummary {
+pub struct PodLogsSummary {
     pub lines: u64,
     pub end_reason: String,
 }
@@ -106,7 +111,7 @@ pub struct LogsSummary {
 /// The input of `k8s.pods.exec`.
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ExecInput {
+pub struct PodExecInput {
     pub conn_id: String,
     pub namespace: String,
     pub pod: String,
@@ -123,7 +128,7 @@ pub struct ExecInput {
 /// How `k8s.pods.exec` ended.
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ExecSummary {
+pub struct PodExecSummary {
     /// The process's exit code, when the cluster reports one.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -132,14 +137,14 @@ pub struct ExecSummary {
 }
 
 /// A log line as the API server sends it with `timestamps=true`: the time, a space, the text.
-pub fn split_line(line: &[u8], cut: bool) -> LogLine {
+pub fn split_line(line: &[u8], cut: bool) -> PodLogLine {
     let line = line.strip_suffix(b"\r").unwrap_or(line);
     let text = String::from_utf8_lossy(line);
     let (ts, text) = match text.split_once(' ') {
         Some((ts, rest)) if is_timestamp(ts) => (ts.to_owned(), rest.to_owned()),
         _ => (String::new(), text.into_owned()),
     };
-    LogLine {
+    PodLogLine {
         ts,
         text,
         cut: cut.then_some(true),
@@ -205,24 +210,32 @@ impl<R: AsyncBufRead + Unpin> Lines<R> {
 }
 
 /// The API server's refusal of a log request, worded for the Logs tab: a container that has not
-/// started yet is `Conflict` on `container` (the tab tries again every 2 s), a previous container
-/// that does not exist `NotFound` of `previousContainer`.
+/// started yet is `Conflict` with the remote code [`CONTAINER_WAITING`] (the tab tries again every
+/// 2 s), a previous container that does not exist `NotFound` with [`NO_PREVIOUS_CONTAINER`].
 pub fn log_error(e: ToolError) -> ToolError {
     if e.kind != ToolErrorKind::Invalid {
         return e;
     }
-    let message = e.message.clone();
-    if message.contains("is waiting to start") || message.contains("ContainerCreating") {
-        let mut out = ToolError::new(ToolErrorKind::Conflict, TOOL, message);
-        out.resource = Some("container".into());
+    let marked = |kind: ToolErrorKind, code: &str, resource: &str| {
+        let mut out = ToolError::new(kind, TOOL, e.message.clone()).with_remote(RemoteError {
+            code: code.to_owned(),
+            name: Some("400".into()),
+            detail: None,
+        });
+        out.resource = Some(resource.to_owned());
+        out
+    };
+    if e.message.contains("is waiting to start") {
+        let mut out = marked(ToolErrorKind::Conflict, CONTAINER_WAITING, "container");
         out.retryable = true;
-        out.remote = e.remote;
         return out;
     }
-    if message.contains("previous terminated container") && message.contains("not found") {
-        let mut out = ToolError::not_found(TOOL, "previousContainer", message);
-        out.remote = e.remote;
-        return out;
+    if e.message.contains("previous terminated container") && e.message.contains("not found") {
+        return marked(
+            ToolErrorKind::NotFound,
+            NO_PREVIOUS_CONTAINER,
+            "previousContainer",
+        );
     }
     e
 }
@@ -241,7 +254,7 @@ fn since_time(value: Option<&str>) -> Result<Option<&str>, ToolError> {
 }
 
 /// The `pods/log` path of `input`.
-pub fn log_path(input: &LogsInput) -> Result<String, ToolError> {
+pub fn log_path(input: &PodLogsInput) -> Result<String, ToolError> {
     let ns = segment("namespace", &input.namespace)?;
     let pod = segment("pod", &input.pod)?;
     let container = segment("container", &input.container)?;
@@ -273,9 +286,9 @@ pub async fn logs(
     released: &tokio_util::sync::CancellationToken,
     sink: &BinarySink,
     client: &K8sClient,
-    input: &LogsInput,
+    input: &PodLogsInput,
     progress: &crate::core::Progress,
-) -> Result<LogsSummary, ambidex::RpcError<ToolError>> {
+) -> Result<PodLogsSummary, ambidex::RpcError<ToolError>> {
     let path = log_path(input)?;
     let cancelled =
         || ambidex::RpcError::new(ambidex::Code::Cancelled, "the connection was closed");
@@ -334,7 +347,7 @@ pub async fn logs(
             sink.send(chunk).await?;
         }
         if ended {
-            return Ok(LogsSummary {
+            return Ok(PodLogsSummary {
                 lines: total,
                 end_reason: "end".into(),
             });
@@ -390,9 +403,9 @@ pub fn exit_code(status: &Status) -> Option<i64> {
 pub async fn exec(
     hub: &Arc<Hub>,
     ctx: &Ctx,
-    input: ExecInput,
+    input: PodExecInput,
     sink: &BinarySink,
-) -> ToolResult<ExecSummary> {
+) -> ToolResult<PodExecSummary> {
     let session = ctx.session().id.clone();
     let namespace = segment("namespace", &input.namespace)?.to_owned();
     let pod = segment("pod", &input.pod)?.to_owned();
@@ -520,7 +533,7 @@ pub async fn exec(
         _ => "ended".to_owned(),
     };
     terminal.exit(code.and_then(|c| i32::try_from(c).ok()), reason.clone());
-    Ok(ExecSummary {
+    Ok(PodExecSummary {
         exit_code: code,
         reason,
     })
@@ -531,8 +544,8 @@ mod tests {
     use super::*;
     use k8s_openapi::apimachinery::pkg::apis::meta::v1::{StatusCause, StatusDetails};
 
-    fn input() -> LogsInput {
-        LogsInput {
+    fn input() -> PodLogsInput {
+        PodLogsInput {
             conn_id: "c".into(),
             namespace: "lab".into(),
             pod: "crashloop".into(),
@@ -552,7 +565,7 @@ mod tests {
                 b"2026-12-06T10:41:51.208123456Z fatal: config missing\r",
                 false
             ),
-            LogLine {
+            PodLogLine {
                 ts: "2026-12-06T10:41:51.208123456Z".into(),
                 text: "fatal: config missing".into(),
                 cut: None
@@ -561,7 +574,7 @@ mod tests {
         assert_eq!(split_line(b"no time here", false).ts, "");
         assert_eq!(
             split_line(b"2026-12-06T10:41:51Z ", true),
-            LogLine {
+            PodLogLine {
                 ts: "2026-12-06T10:41:51Z".into(),
                 text: String::new(),
                 cut: Some(true)
@@ -621,6 +634,7 @@ mod tests {
         ));
         assert_eq!(waiting.kind, ToolErrorKind::Conflict);
         assert_eq!(waiting.resource.as_deref(), Some("container"));
+        assert_eq!(waiting.remote.unwrap().code, CONTAINER_WAITING);
         let previous = log_error(super::super::client::status_error(
             400,
             "BadRequest",
@@ -628,6 +642,7 @@ mod tests {
         ));
         assert_eq!(previous.kind, ToolErrorKind::NotFound);
         assert_eq!(previous.resource.as_deref(), Some("previousContainer"));
+        assert_eq!(previous.remote.unwrap().code, NO_PREVIOUS_CONTAINER);
         let other = log_error(super::super::client::status_error(403, "Forbidden", "no"));
         assert_eq!(other.kind, ToolErrorKind::Forbidden);
     }

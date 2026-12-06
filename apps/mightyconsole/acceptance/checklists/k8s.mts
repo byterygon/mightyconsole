@@ -1,7 +1,8 @@
 // TSK-82, Kubernetes (Mightyconsole spec section 18, against the lab). Each batch wires the checks of
 // its items (cargo tests with the lab-tests feature, UI tests, a browser walk with screenshots: see
 // foundation.mts); batch 1 (connect and browse) wires kubeconfig, discovery and secrets with
-// tests/k8s_lab.rs, the unit tests of tools/k8s and a browser walk against the lab's k3s. Before the
+// tests/k8s_lab.rs, the unit tests of tools/k8s and a browser walk against the lab's k3s; batch 2
+// wires logs-exec the same way. Before the
 // task closes: `pnpm --filter @byterygon/mightyconsole acceptance k8s --lab-up --strict`.
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
@@ -37,6 +38,20 @@ async function labTree({ page, until, run, shot }: Pick<BrowserContext, "page" |
   }
   if (!(await run<boolean>(`Boolean(__mc.item("Workloads"))`))) await run(`__mc.dblclick(__mc.item("lab"))`);
   await until(`__mc.item("Workloads") && __mc.item("Custom resources")`, "the contexts, the groups and discovery's custom resources", 30_000);
+}
+
+/** Clicks the visible view tab (Overview, Events, Logs, Terminal) whose text starts with `label`. */
+const viewTab = (label: string) => `__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.checkVisibility() && (t.textContent || "").trim().startsWith(${JSON.stringify(label)})))`;
+
+/** Whether the selected view tab's text starts with `label` (k8s places have no path of their own). */
+const onView = (label: string) => `[...document.querySelectorAll("[role=tab][aria-selected=true]")].some((t) => t.checkVisibility() && (t.textContent || "").trim().startsWith(${JSON.stringify(label)}))`;
+
+/** The pods of `lab`, listed. */
+async function labPods({ run, until }: Pick<BrowserContext, "until" | "run">): Promise<void> {
+  await run(`__mc.open("Pod")`);
+  await until(`[...document.querySelectorAll('[role=combobox][aria-label="Namespace"]')].some((c) => c.checkVisibility())`, "the pods list");
+  await pickNamespace("lab", { run, until });
+  await until(`${visible("crashloop")} && ${visible("colourful")}`, "the lab namespace's pods");
 }
 
 /** Picks `namespace` in the open list's Namespace Select. */
@@ -95,8 +110,11 @@ export default {
             kubectl("-n", "lab", "scale", "deployment/web", "--replicas=3");
           }
           await run(`__mc.click(${visible("crashloop")})`);
-          await until(`__mc.has("Conditions") && __mc.has("ContainersNotReady") && (__mc.has("BackOff") || __mc.has("Started"))`, "the object: metadata, conditions and its events", 30_000);
+          await until(`__mc.has("Conditions") && __mc.has("ContainersNotReady") && __mc.has("Containers")`, "the object: metadata, containers and conditions", 30_000);
           await shot("object");
+          await run(viewTab("Events"));
+          await until(`${onView("Events")} && (__mc.has("BackOff") || __mc.has("Started"))`, "its events", 30_000);
+          await shot("events");
         }),
       ],
     },
@@ -143,7 +161,74 @@ export default {
       id: "logs-exec",
       text: "Pod logs follow, previous (the crash-looping pod), tail and timestamps, with ANSI colours in the LogViewer; exec gives an interactive shell in the Terminal that resizes and reports the exit code.",
       lab: true,
-      checks: [],
+      checks: [
+        cargo("log_lines_lose_their_timestamp_and_long_ones_are_cut"),
+        cargo("lines_are_bounded_whatever_the_reads"),
+        cargo("waiting_and_no_previous_container_have_their_own_errors"),
+        cargo("commands_sizes_and_exit_codes"),
+        lab("logs_with_tail_previous_and_follow"),
+        lab("exec_gives_a_shell_that_resizes_and_reports_its_exit_code"),
+        vitest("src/tools/k8s/model.test.ts"),
+        vitest("test/docker-containers.test.tsx", "stats and the terminal"),
+        browser("colourful's live logs, crashloop's previous container, then a shell in web to its exit code", async ({ page, origin, until, run, shot }) => {
+          const lines = `([...document.querySelectorAll("[role=log]")].filter((l) => l.checkVisibility()).map((l) => l.textContent).join("\\n"))`;
+          const rows = `([...document.querySelectorAll(".xterm-rows")].filter((r) => r.checkVisibility()).map((r) => r.textContent).join("\\n"))`;
+          /** Types a line into xterm.js as a keyboard does (its hidden text area, then Enter). */
+          const typeLine = async (text: string) => {
+            await run(`[...document.querySelectorAll(".xterm")].find((x) => x.checkVisibility()).querySelector(".xterm-helper-textarea").focus()`);
+            await page.send("Input.insertText", { text });
+            for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+          };
+          await page.navigate(`${origin}/`);
+          await labTree({ page, until, run, shot });
+          await labPods({ run, until });
+
+          // colourful writes three coloured lines a second: followed, the colours kept.
+          await run(`__mc.click(${visible("colourful")})`);
+          await until(`__mc.has("Containers") && __mc.has("logger")`, "colourful's overview");
+          await run(viewTab("Logs"));
+          await until(`${onView("Logs")} && ${lines}.includes("request") && [...document.querySelectorAll("[role=log] .text-terminal-ansi-green")].some((e) => e.checkVisibility())`, "colourful's lines with their ANSI colours", 30_000);
+          // The viewer renders only the rows in view, and follow keeps the newest there.
+          const count = `Math.max(0, ...[...${lines}.matchAll(/request (\\d+) served/g)].map((m) => Number(m[1])))`;
+          const before = await run<number>(count);
+          await until(`${count} > ${before}`, "a followed line (one a second)", 10_000);
+          await shot("logs, following");
+
+          // crashloop's previous container, with what it wrote to stderr before it exited.
+          await page.navigate(`${origin}/`);
+          await labTree({ page, until, run, shot });
+          await labPods({ run, until });
+          await run(`__mc.click(${visible("crashloop")})`);
+          await until(`__mc.has("Containers") && __mc.has("crash")`, "crashloop's overview");
+          await run(viewTab("Logs"));
+          const previous = `[...document.querySelectorAll("label")].find((l) => l.checkVisibility() && (l.textContent || "").trim() === "Previous")`;
+          await until(`${onView("Logs")} && ${previous}`, "the Logs view");
+          await run(`__mc.click(${previous}.querySelector("[role=checkbox]"))`);
+          await until(`${previous}.querySelector("[role=checkbox]").getAttribute("aria-checked") === "true" && ${lines}.includes("fatal: config missing")`, "Previous ticked, the previous container's stderr", 30_000);
+          await shot("logs, previous");
+
+          // A shell in web (busybox has no bash, so sh) to its exit code.
+          await page.navigate(`${origin}/`);
+          await labTree({ page, until, run, shot });
+          await labPods({ run, until });
+          const web = `[...document.querySelectorAll("table a, table button")].find((b) => b.checkVisibility() && (b.textContent || "").startsWith("web-"))`;
+          await until(web, "a web pod");
+          await run(`__mc.click(${web})`);
+          await until(`__mc.has("Containers")`, "the web pod's overview");
+          await run(viewTab("Terminal"));
+          await until(`${onView("Terminal")} && ${visible("Connect")}`, "the terminal's Connect");
+          await run(`__mc.click(${visible("Connect")})`);
+          await until(`${visible("Disconnect")} && ${rows}.includes("#")`, "sh's prompt");
+          await typeLine("echo hi-$((1+2))");
+          await until(`${rows}.includes("hi-3")`, "the command's output");
+          await typeLine("stty size");
+          await until(`/\\d+ \\d+/.test(${rows}.split("stty size")[1] ?? "")`, "the TTY's size");
+          await shot("terminal");
+          await typeLine("exit 3");
+          await until(`__mc.has("Exited with code 3") && ${rows}.includes("[exited with code 3]")`, "the exit code");
+          await shot("terminal, exited");
+        }),
+      ],
     },
     {
       id: "components",

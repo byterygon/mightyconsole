@@ -429,15 +429,15 @@ pub struct K8sPodsApi(pub Arc<Hub>);
 
 #[rpc::router(namespace = "k8s.pods")]
 impl K8sPodsApi {
-    /// A container's log as `jsonl` lines ([`pods::LogLine`]); with `follow`, until it stops or
+    /// A container's log as `jsonl` lines ([`pods::PodLogLine`]); with `follow`, until it stops or
     /// the stream is stopped.
     #[rpc::stream(perm = "k8s.read", risk = Risk::Read, timeout_max = "12h")]
     async fn logs(
         &self,
         ctx: Ctx,
-        input: pods::LogsInput,
+        input: pods::PodLogsInput,
         sink: BinarySink,
-    ) -> ToolResult<pods::LogsSummary> {
+    ) -> ToolResult<pods::PodLogsSummary> {
         let session = ctx.session().id.clone();
         let claim = self.0.claim_stream(&session, TOOL, &input.stream_id)?;
         let (handle, _busy) = self.0.busy::<K8sClient>(&session, TOOL, &input.conn_id)?;
@@ -452,9 +452,9 @@ impl K8sPodsApi {
     async fn exec(
         &self,
         ctx: Ctx,
-        input: pods::ExecInput,
+        input: pods::PodExecInput,
         sink: BinarySink,
-    ) -> ToolResult<pods::ExecSummary> {
+    ) -> ToolResult<pods::PodExecSummary> {
         pods::exec(&self.0, &ctx, input, &sink).await
     }
 }
