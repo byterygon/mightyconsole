@@ -613,6 +613,26 @@ fn the_procedures_of_the_spec() {
         ),
         ("k8s.pods.exec", Stream, "k8s.exec", Risk::Write, live),
         ("k8s.pods.logs", Stream, "k8s.read", Risk::Read, live),
+        (
+            "k8s.resources.apply",
+            Mutation,
+            "k8s.write",
+            Risk::Write,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        (
+            "k8s.resources.delete",
+            Mutation,
+            "k8s.destroy",
+            Risk::Destructive,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
         ("k8s.resources.get", Query, "k8s.read", Risk::Read, defaults),
         (
             "k8s.resources.list",
@@ -630,6 +650,21 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         ("k8s.test", Mutation, "k8s.read", Risk::Read, defaults),
+        // TSK-82 batch 3: scale and restart (§8.4).
+        (
+            "k8s.workloads.restart",
+            Mutation,
+            "k8s.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "k8s.workloads.scale",
+            Mutation,
+            "k8s.write",
+            Risk::Write,
+            defaults,
+        ),
         // LangGraph, spec §11.4.
         (
             "langgraph.assistants.get",

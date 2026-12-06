@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:a446e8299e75e217eaf237cb0b5bbfab138ad777bb5bd013b720a34a36bd0f09";
+export const SCHEMA_HASH = "sha256:8c25a136574905c7c8fdc7063b704c0fa9a5d9f85dc571c7d6435ed659840d5f";
 
 // ---- Types
 
@@ -187,6 +187,56 @@ certificateFingerprint: string, os: string, tools: Array<ToolInfo>,
  * Payload codecs the server decodes (the messaging core, TSK-80).
  */
 codecs: Array<string>, };
+
+/**
+ * What an apply did to one document.
+ */
+export type ApplyAction = "created" | "configured" | "unchanged" | "failed";
+
+/**
+ * A field another manager owns, from an apply's conflict.
+ */
+export type ApplyConflict = { manager: string, 
+/**
+ * As the API server names it (`.spec.replicas`).
+ */
+field: string, };
+
+/**
+ * The input of `k8s.resources.apply`.
+ */
+export type ApplyInput = { connId: string, 
+/**
+ * The documents as JSON (the browser parses the YAML); a namespaced kind names its
+ * `metadata.namespace`.
+ */
+documents: Array<Record<string, unknown>>, dryRun: boolean, 
+/**
+ * Take over the fields other managers own.
+ */
+force: boolean, };
+
+/**
+ * What `k8s.resources.apply` returns.
+ */
+export type ApplyOutput = { results: Array<ApplyResult>, };
+
+/**
+ * One document's result.
+ */
+export type ApplyResult = { 
+/**
+ * The document's place in the input.
+ */
+index: number, gvk?: Gvk, namespace?: string, name: string, action: ApplyAction, error?: ToolError, 
+/**
+ * For a field-manager conflict: who owns what (Force takes them over); else empty.
+ */
+conflicts: Array<ApplyConflict>, 
+/**
+ * The object as the API server returned it (as it would be, on a dry run), redacted.
+ */
+result?: Record<string, unknown>, };
 
 /**
  * `details` of an `ApprovalRequired` error raised by the authorizer: the id of the recorded
@@ -902,6 +952,25 @@ maxPayloadBytes?: number | null, };
 
 export type DecodeOutput = { codec: CodecId, text?: string, json?: JsonValue, schemaRef?: string, error?: string, };
 
+/**
+ * The input of `k8s.resources.delete`.
+ */
+export type DeleteInput = { connId: string, gvr: Gvr, 
+/**
+ * For a namespaced resource, required; for a cluster-wide one, absent.
+ */
+namespace?: string | null, names: Array<string>, propagation: Propagation, gracePeriodSeconds?: number | null, };
+
+/**
+ * What `k8s.resources.delete` returns.
+ */
+export type DeleteOutput = { results: Array<DeleteResult>, };
+
+/**
+ * One name's result.
+ */
+export type DeleteResult = { name: string, error?: ToolError, };
+
 export type DeleteUserInput = { userId: string, 
 /**
  * The account's user name: what the person types to confirm; must match the account.
@@ -1437,6 +1506,15 @@ export type GroupsSetInput = { etag: number,
  * Replaces every editable mapping.
  */
 mappings: Array<MappingRow>, };
+
+/**
+ * A group, version and kind.
+ */
+export type Gvk = { 
+/**
+ * `""` for the core group.
+ */
+group: string, version: string, kind: string, };
 
 /**
  * A group, version and resource (its plural).
@@ -3549,6 +3627,11 @@ tool?: string | null, };
 
 export type ProfilesOutput = { profiles: Array<ProfileView>, };
 
+/**
+ * How a delete reaches what the object owns.
+ */
+export type Propagation = "Background" | "Foreground" | "Orphan";
+
 export type ProxiesOutput = { proxies: Array<ProxyView>, };
 
 export type ProxyCreateInput = { name: string, owner: OwnerWire, fields: ProxyFields, 
@@ -3933,6 +4016,16 @@ removeTotp?: boolean | null, };
 export type ResetReapply = "all" | "signals" | "none";
 
 /**
+ * The input of `k8s.workloads.restart`.
+ */
+export type RestartInput = { connId: string, gvr: Gvr, namespace: string, name: string, };
+
+/**
+ * What `k8s.workloads.restart` returns: the annotation's value.
+ */
+export type RestartOutput = { restartedAt: string, };
+
+/**
  * A retry policy; empty fields take the server's defaults.
  */
 export type RetryPolicyForm = { initialInterval?: string | null, backoffCoefficient?: number | null, maximumInterval?: string | null, 
@@ -4141,6 +4234,16 @@ interruptBefore?: Array<string> | null, interruptAfter?: Array<string> | null,
  * `reject`, `rollback`, `interrupt` or `enqueue` when the thread is busy.
  */
 multitaskStrategy?: string | null, streamId: string, };
+
+/**
+ * The input of `k8s.workloads.scale`.
+ */
+export type ScaleInput = { connId: string, gvr: Gvr, namespace: string, name: string, replicas: number, };
+
+/**
+ * What `k8s.workloads.scale` returns: the desired replicas the API server kept.
+ */
+export type ScaleOutput = { replicas: number, };
 
 /**
  * One action a schedule took.
@@ -5802,11 +5905,15 @@ export interface Procedures {
   readonly "k8s.kubeconfig.inspect": ProcedureDef<"query", K8sDraftInput, KubeconfigInfo, ToolError>;
   readonly "k8s.pods.exec": ProcedureDef<"stream", PodExecInput, PodExecSummary, ToolError>;
   readonly "k8s.pods.logs": ProcedureDef<"stream", PodLogsInput, PodLogsSummary, ToolError>;
+  readonly "k8s.resources.apply": ProcedureDef<"mutation", ApplyInput, ApplyOutput, ToolError>;
+  readonly "k8s.resources.delete": ProcedureDef<"mutation", DeleteInput, DeleteOutput, ToolError>;
   readonly "k8s.resources.get": ProcedureDef<"query", GetInput, GetOutput, ToolError>;
   readonly "k8s.resources.list": ProcedureDef<"query", ListInput, ListOutput, ToolError>;
   readonly "k8s.resources.watch": ProcedureDef<"stream", WatchInput, WatchSummary, ToolError>;
   readonly "k8s.secrets.reveal": ProcedureDef<"query", RevealInput, RevealOutput, ToolError>;
   readonly "k8s.test": ProcedureDef<"mutation", K8sDraftInput, K8sTestOutput, ToolError>;
+  readonly "k8s.workloads.restart": ProcedureDef<"mutation", RestartInput, RestartOutput, ToolError>;
+  readonly "k8s.workloads.scale": ProcedureDef<"mutation", ScaleInput, ScaleOutput, ToolError>;
   readonly "langgraph.assistants.get": ProcedureDef<"query", AssistantIdInput, Assistant, ToolError>;
   readonly "langgraph.assistants.graph": ProcedureDef<"query", AssistantGraphInput, AssistantGraph, ToolError>;
   readonly "langgraph.assistants.nodeStats": ProcedureDef<"query", NodeStatsInput, NodeStats, ToolError>;
@@ -6140,6 +6247,8 @@ export interface Api {
       readonly logs: Procedures["k8s.pods.logs"];
     };
     readonly resources: {
+      readonly apply: Procedures["k8s.resources.apply"];
+      readonly delete: Procedures["k8s.resources.delete"];
       readonly get: Procedures["k8s.resources.get"];
       readonly list: Procedures["k8s.resources.list"];
       readonly watch: Procedures["k8s.resources.watch"];
@@ -6148,6 +6257,10 @@ export interface Api {
       readonly reveal: Procedures["k8s.secrets.reveal"];
     };
     readonly test: Procedures["k8s.test"];
+    readonly workloads: {
+      readonly restart: Procedures["k8s.workloads.restart"];
+      readonly scale: Procedures["k8s.workloads.scale"];
+    };
   };
   readonly langgraph: {
     readonly assistants: {
@@ -7392,6 +7505,26 @@ export const procedures: Api = {
       },
     },
     resources: {
+      apply: {
+        name: "k8s.resources.apply",
+        kind: "mutation",
+        perm: "k8s.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
+        timeoutMaxMs: 300000,
+      },
+      delete: {
+        name: "k8s.resources.delete",
+        kind: "mutation",
+        perm: "k8s.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
+        timeoutMaxMs: 300000,
+      },
       get: {
         name: "k8s.resources.get",
         kind: "query",
@@ -7444,6 +7577,28 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    workloads: {
+      restart: {
+        name: "k8s.workloads.restart",
+        kind: "mutation",
+        perm: "k8s.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      scale: {
+        name: "k8s.workloads.scale",
+        kind: "mutation",
+        perm: "k8s.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
   },
   langgraph: {

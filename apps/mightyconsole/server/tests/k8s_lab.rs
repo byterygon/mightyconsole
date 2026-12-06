@@ -508,3 +508,223 @@ async fn exec_gives_a_shell_that_resizes_and_reports_its_exit_code() {
         assert!(!log.contains(typed), "{typed} is not in the audit log");
     }
 }
+
+/// Batch 3: apply (dry run, created, unchanged, configured, a conflict and Force), scale,
+/// restart and delete, on objects of a namespace of the test's own (the checklist's `web`,
+/// `crashloop` and `db-0` stay as they are).
+#[tokio::test]
+async fn apply_scale_restart_and_delete_in_a_namespace_of_its_own() {
+    let (_t, mut tab, conn) = setup().await;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos();
+    let ns = format!("mc-write-{}-{nanos}", std::process::id());
+    let apply = |documents: Value, dry_run: bool, force: bool| json!({ "connId": conn, "documents": documents, "dryRun": dry_run, "force": force });
+    let namespace = json!({ "apiVersion": "v1", "kind": "Namespace", "metadata": { "name": ns } });
+
+    // A dry run creates nothing.
+    let out = call(
+        &mut tab,
+        3,
+        "k8s.resources.apply",
+        apply(json!([namespace]), true, false),
+    )
+    .await;
+    assert_eq!(out["results"][0]["action"], json!("created"), "{out}");
+    tab.call(
+        4,
+        "k8s.resources.get",
+        json!({ "connId": conn, "gvr": gvr("", "v1", "namespaces"), "name": ns }),
+    )
+    .await;
+    assert_eq!(
+        tab.error(4, ambidex::Code::NotFound).await.code,
+        ambidex::Code::NotFound
+    );
+    let out = call(
+        &mut tab,
+        5,
+        "k8s.resources.apply",
+        apply(json!([namespace]), false, false),
+    )
+    .await;
+    assert_eq!(out["results"][0]["action"], json!("created"), "{out}");
+
+    let config = |value: &str| {
+        json!({ "apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": { "name": "settings", "namespace": ns }, "data": { "mode": value } })
+    };
+    let deployment = |replicas: u32| {
+        json!({ "apiVersion": "apps/v1", "kind": "Deployment",
+                "metadata": { "name": "worker", "namespace": ns },
+                "spec": { "replicas": replicas,
+                          "selector": { "matchLabels": { "app": "worker" } },
+                          "template": { "metadata": { "labels": { "app": "worker" } },
+                                        "spec": { "containers": [{ "name": "worker",
+                                            "image": "busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec",
+                                            "command": ["sleep", "3600"] }] } } } })
+    };
+    let secret = json!({ "apiVersion": "v1", "kind": "Secret",
+                         "metadata": { "name": "token", "namespace": ns },
+                         "stringData": { "token": "not-for-the-browser" } });
+    let unknown = json!({ "apiVersion": "example.invalid/v1", "kind": "Nope",
+                          "metadata": { "name": "x", "namespace": ns } });
+    let out = call(
+        &mut tab,
+        6,
+        "k8s.resources.apply",
+        apply(
+            json!([config("a"), deployment(1), secret, unknown]),
+            false,
+            false,
+        ),
+    )
+    .await;
+    let results = out["results"].as_array().unwrap();
+    let actions: Vec<_> = results.iter().map(|r| r["action"].clone()).collect();
+    assert_eq!(
+        actions,
+        [
+            json!("created"),
+            json!("created"),
+            json!("created"),
+            json!("failed")
+        ],
+        "{out}"
+    );
+    assert_eq!(results[3]["error"]["resource"], json!("kind"), "{out}");
+    assert!(
+        !out.to_string().contains("not-for-the-browser")
+            && results[2]["result"].get("data").is_none(),
+        "an applied Secret comes back without its values: {out}"
+    );
+
+    // Again: unchanged; another value: configured (dry run first).
+    let out = call(
+        &mut tab,
+        7,
+        "k8s.resources.apply",
+        apply(json!([config("a")]), false, false),
+    )
+    .await;
+    assert_eq!(out["results"][0]["action"], json!("unchanged"), "{out}");
+    let out = call(
+        &mut tab,
+        8,
+        "k8s.resources.apply",
+        apply(json!([config("b")]), true, false),
+    )
+    .await;
+    assert_eq!(out["results"][0]["action"], json!("configured"), "{out}");
+    assert_eq!(
+        out["results"][0]["result"]["data"]["mode"],
+        json!("b"),
+        "{out}"
+    );
+
+    // Scale takes spec.replicas from the apply's manager: applying 1 again conflicts.
+    let deployments = gvr("apps", "v1", "deployments");
+    let out = call(
+        &mut tab,
+        9,
+        "k8s.workloads.scale",
+        json!({ "connId": conn, "gvr": deployments, "namespace": ns, "name": "worker", "replicas": 2 }),
+    )
+    .await;
+    assert_eq!(out["replicas"], json!(2), "{out}");
+    let out = call(
+        &mut tab,
+        10,
+        "k8s.resources.apply",
+        apply(json!([deployment(1)]), true, false),
+    )
+    .await;
+    let refused = &out["results"][0];
+    assert_eq!(refused["action"], json!("failed"), "{out}");
+    assert_eq!(refused["error"]["kind"], json!("Conflict"), "{out}");
+    assert_eq!(
+        refused["error"]["remote"]["code"],
+        json!("FieldManagerConflict"),
+        "{out}"
+    );
+    assert_eq!(
+        refused["conflicts"][0]["field"],
+        json!(".spec.replicas"),
+        "{out}"
+    );
+    let out = call(
+        &mut tab,
+        11,
+        "k8s.resources.apply",
+        apply(json!([deployment(1)]), false, true),
+    )
+    .await;
+    assert_eq!(out["results"][0]["action"], json!("configured"), "{out}");
+    assert_eq!(
+        out["results"][0]["result"]["spec"]["replicas"],
+        json!(1),
+        "{out}"
+    );
+
+    // Restart: the annotation on the pod template.
+    let out = call(
+        &mut tab,
+        12,
+        "k8s.workloads.restart",
+        json!({ "connId": conn, "gvr": deployments, "namespace": ns, "name": "worker" }),
+    )
+    .await;
+    let at = out["restartedAt"].as_str().unwrap().to_owned();
+    let got = call(
+        &mut tab,
+        13,
+        "k8s.resources.get",
+        json!({ "connId": conn, "gvr": deployments, "namespace": ns, "name": "worker" }),
+    )
+    .await;
+    assert_eq!(
+        got["object"]["spec"]["template"]["metadata"]["annotations"]["kubectl.kubernetes.io/restartedAt"],
+        json!(at),
+        "{got}"
+    );
+    tab.call(
+        14,
+        "k8s.workloads.scale",
+        json!({ "connId": conn, "gvr": gvr("apps", "v1", "daemonsets"), "namespace": ns,
+                "name": "worker", "replicas": 2 }),
+    )
+    .await;
+    tab.error(14, ambidex::Code::InvalidArgument).await;
+
+    // Delete: a result per name; a namespace on a cluster-wide type is refused.
+    let configmaps = gvr("", "v1", "configmaps");
+    let out = call(
+        &mut tab,
+        15,
+        "k8s.resources.delete",
+        json!({ "connId": conn, "gvr": configmaps, "namespace": ns,
+                "names": ["settings", "missing"], "propagation": "Background" }),
+    )
+    .await;
+    let results = out["results"].as_array().unwrap();
+    assert!(results[0].get("error").is_none(), "{out}");
+    assert_eq!(results[1]["error"]["kind"], json!("NotFound"), "{out}");
+    tab.confirmed(
+        16,
+        "k8s.resources.delete",
+        json!({ "connId": conn, "gvr": gvr("", "v1", "namespaces"), "namespace": ns,
+                "names": [ns], "propagation": "Background" }),
+    )
+    .await;
+    tab.error(16, ambidex::Code::InvalidArgument).await;
+    let out = call(
+        &mut tab,
+        17,
+        "k8s.resources.delete",
+        json!({ "connId": conn, "gvr": gvr("", "v1", "namespaces"), "names": [ns],
+                "propagation": "Foreground" }),
+    )
+    .await;
+    assert!(out["results"][0].get("error").is_none(), "{out}");
+}
