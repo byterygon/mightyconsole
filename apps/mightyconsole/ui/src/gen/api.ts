@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:fddbc3805d6377002288c6f5ff7981deccb1ae83774be795d7249ab6432bc107";
+export const SCHEMA_HASH = "sha256:2f8ece422e9efc1a8cf8b5e72afac07584272ca813852aef795604385c857917";
 
 // ---- Types
 
@@ -1198,6 +1198,24 @@ namespace?: string | null, uid: string, };
 export type EventsOutput = { events: Array<EventRow>, };
 
 /**
+ * The input of `k8s.pods.exec`.
+ */
+export type ExecInput = { connId: string, namespace: string, pod: string, container: string, 
+/**
+ * The command and its arguments; bash if the image has it, else sh, when absent.
+ */
+command?: Array<string> | null, cols: number, rows: number, terminalId: string, };
+
+/**
+ * How `k8s.pods.exec` ended.
+ */
+export type ExecSummary = { 
+/**
+ * The process's exit code, when the cluster reports one.
+ */
+exitCode?: number, reason: string, };
+
+/**
  * One entry of a folder.
  */
 export type FileEntry = { name: string, kind: FileKind, 
@@ -2035,6 +2053,32 @@ messageTypes?: Array<string> | null, };
  * The sources of a local schema: files, or a compiled Protobuf `FileDescriptorSet`.
  */
 export type LocalSchemaFiles = Array<SchemaFile> | { descriptorSetBase64: string, };
+
+/**
+ * The input of `k8s.pods.logs`.
+ */
+export type LogsInput = { connId: string, namespace: string, pod: string, container: string, 
+/**
+ * Keep the stream open for new lines while the container runs.
+ */
+follow: boolean, 
+/**
+ * The container that ran before the last restart.
+ */
+previous: boolean, 
+/**
+ * The last lines only; the whole log when absent.
+ */
+tailLines?: number | null, 
+/**
+ * Lines from this time on (RFC 3339), as after a lost connection.
+ */
+sinceTime?: string | null, streamId: string, };
+
+/**
+ * How `k8s.pods.logs` ended.
+ */
+export type LogsSummary = { lines: number, endReason: string, };
 
 /**
  * How many messages a mapping decoded, and how many of them failed (this session).
@@ -5756,6 +5800,8 @@ export interface Procedures {
   readonly "k8s.discovery": ProcedureDef<"query", K8sDiscoveryInput, DiscoveryOutput, ToolError>;
   readonly "k8s.events.forObject": ProcedureDef<"query", EventsInput, EventsOutput, ToolError>;
   readonly "k8s.kubeconfig.inspect": ProcedureDef<"query", K8sDraftInput, KubeconfigInfo, ToolError>;
+  readonly "k8s.pods.exec": ProcedureDef<"stream", ExecInput, ExecSummary, ToolError>;
+  readonly "k8s.pods.logs": ProcedureDef<"stream", LogsInput, LogsSummary, ToolError>;
   readonly "k8s.resources.get": ProcedureDef<"query", GetInput, GetOutput, ToolError>;
   readonly "k8s.resources.list": ProcedureDef<"query", ListInput, ListOutput, ToolError>;
   readonly "k8s.resources.watch": ProcedureDef<"stream", WatchInput, WatchSummary, ToolError>;
@@ -6088,6 +6134,10 @@ export interface Api {
     };
     readonly kubeconfig: {
       readonly inspect: Procedures["k8s.kubeconfig.inspect"];
+    };
+    readonly pods: {
+      readonly exec: Procedures["k8s.pods.exec"];
+      readonly logs: Procedures["k8s.pods.logs"];
     };
     readonly resources: {
       readonly get: Procedures["k8s.resources.get"];
@@ -7317,6 +7367,28 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
+      },
+    },
+    pods: {
+      exec: {
+        name: "k8s.pods.exec",
+        kind: "stream",
+        perm: "k8s.exec",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 43200000,
+      },
+      logs: {
+        name: "k8s.pods.logs",
+        kind: "stream",
+        perm: "k8s.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 43200000,
       },
     },
     resources: {
