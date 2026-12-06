@@ -214,6 +214,10 @@ export async function testProfile(client: MightyClient, record: ProfileRecord, b
     case "langgraph":
       await client.langgraph.test(input);
       return;
+    case "k8s":
+      // The profile's default context; the others are tested when the tree opens them.
+      await client.k8s.test({ ...input, context: null });
+      return;
     default:
       throw new Error(`${record.tool} has no Test connection`);
   }

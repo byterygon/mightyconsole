@@ -451,15 +451,17 @@ describe("keyboard, palette, dialogs (spec §3.3, §3.4, §3.6)", () => {
   test("Alt+Shift+1 switches tools; F6 moves between panes", async () => {
     const fake = createFakeServices();
     await mount(fake);
-    // The navigation's order: Messaging (NATS), Infrastructure (Docker), Workflows and agents
-    // (Temporal, LangGraph), then Other (Echo).
+    // The navigation's order: Messaging (NATS), Infrastructure (Docker, Kubernetes), Workflows and
+    // agents (Temporal, LangGraph), then Other (Echo).
     await key("!", { altKey: true, shiftKey: true, code: "Digit1" } as KeyboardEventInit, document.body);
     expect(byRole("button", "NATS")?.getAttribute("aria-current")).toBe("page");
     await key("@", { altKey: true, shiftKey: true, code: "Digit2" } as KeyboardEventInit, document.body);
     expect(byRole("button", "Docker")?.getAttribute("aria-current")).toBe("page");
     await key("#", { altKey: true, shiftKey: true, code: "Digit3" } as KeyboardEventInit, document.body);
+    expect(byRole("button", "Kubernetes")?.getAttribute("aria-current")).toBe("page");
+    await key("$", { altKey: true, shiftKey: true, code: "Digit4" } as KeyboardEventInit, document.body);
     expect(byRole("button", "Temporal")?.getAttribute("aria-current")).toBe("page");
-    await key("%", { altKey: true, shiftKey: true, code: "Digit5" } as KeyboardEventInit, document.body);
+    await key("^", { altKey: true, shiftKey: true, code: "Digit6" } as KeyboardEventInit, document.body);
     expect(byRole("button", "Echo")?.getAttribute("aria-current")).toBe("page");
     await key("F6", {}, document.body);
     expect(document.activeElement?.closest("[data-pane]")).not.toBeNull();

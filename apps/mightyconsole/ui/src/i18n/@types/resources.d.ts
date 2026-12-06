@@ -852,6 +852,93 @@ export default interface Resources {
     "through": "Through <b>{{name}}</b>: {{hop}} failed.",
     "unreachable": "The server is not reachable."
   },
+  "k8s": {
+    "auth": {
+      "authProvider": "Auth provider",
+      "basic": "User and password",
+      "clientCert": "Client certificate",
+      "exec": "Exec plugin",
+      "none": "No credentials",
+      "token": "Token"
+    },
+    "events": {
+      "count": "Count",
+      "lastSeen": "Last seen",
+      "none": "No events for this object (the cluster keeps them about an hour).",
+      "title": "Events"
+    },
+    "form": {
+      "allowExec": "Allow exec plugins",
+      "allowExecLine": "An exec plugin (aws, gke-gcloud-auth-plugin, kubelogin) would run on the server's machine. Saving this on needs host access; Mightyconsole does not run exec plugins yet.",
+      "contexts": "Contexts",
+      "contextsEmpty": "The kubeconfig's contexts show here once there is one.",
+      "contextsLine": "Ticked contexts show in the tree; none ticked shows them all. The chosen one opens when the profile connects.",
+      "defaultContext": "Context to open first",
+      "kubeconfig": "Kubeconfig",
+      "kubeconfigHint": "Kept on the server with the secrets; the browser never gets it back once saved.",
+      "kubeconfigLine": "Paste it or upload the file. Certificates and keys must be inline (the *-data fields), not file paths.",
+      "kubeconfigNoun": "kubeconfig",
+      "makeDefault": "Open {{name}} first",
+      "namespaceIs": "namespace {{namespace}}",
+      "showContext": "Show {{name}} in the tree",
+      "tooBig": "The kubeconfig is over {{kib}} KiB.",
+      "upload": "Upload file…",
+      "uploadEmpty": "Or paste the YAML above"
+    },
+    "group": {
+      "cluster": "Cluster",
+      "config": "Config",
+      "custom": "Custom resources",
+      "network": "Network",
+      "storage": "Storage",
+      "workloads": "Workloads"
+    },
+    "list": {
+      "allNamespaces": "All namespaces",
+      "clusterScoped": "Cluster-wide",
+      "count": "{{count}} object" | "{{count}} objects",
+      "find": "Find by name",
+      "labelSelector": "Label selector",
+      "labelSelectorPlaceholder": "app=web,tier!=cache",
+      "loading": "Loading the {{kind}} list…",
+      "namespace": "Namespace",
+      "none": "No {{kind}} here.",
+      "noneFound": "Nothing named like “{{find}}”.",
+      "title": "{{kind}} · {{context}}",
+      "wide": "Wide"
+    },
+    "object": {
+      "annotations": "Annotations",
+      "conditions": "Conditions",
+      "created": "Created",
+      "labels": "Labels",
+      "loading": "Loading {{name}}…",
+      "message": "Message",
+      "metadata": "Metadata",
+      "name": "Name",
+      "owners": "Owned by",
+      "reason": "Reason",
+      "specStatus": "Spec and status",
+      "status": "Status",
+      "type": "Type"
+    },
+    "secret": {
+      "binary": "Not text (base64): {{base64}}",
+      "hidden": "The values are hidden. Revealing them is recorded in the audit log.",
+      "hide": "Hide",
+      "key": "Key",
+      "none": "This Secret has no data.",
+      "reveal": "Reveal values",
+      "value": "Value",
+      "values": "Values"
+    },
+    "tool": {
+      "description": "The clusters of a kubeconfig: every kind of resource, custom ones too, kept live through the watch; events; Secrets hidden until revealed."
+    },
+    "tree": {
+      "default": "first"
+    }
+  },
   "messaging": {
     "codec": {
       "auto": "Auto",

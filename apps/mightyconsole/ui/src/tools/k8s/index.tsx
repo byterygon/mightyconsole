@@ -1,0 +1,110 @@
+// `k8s`: Kubernetes (Mightyconsole spec §8, TSK-82). A profile is one kubeconfig; the tree shows
+// its contexts (Open question 71), each with the built-in kinds by group and the custom resources
+// its discovery found. Tabs: a kind's live list (`k8s.list`) and one object (`k8s.object`). The
+// browser talks only to mightyconsole-server, which holds the kubeconfig and calls the cluster.
+import { Icon } from "@/components/ui/icon";
+import { i18n } from "@/i18n/i18n";
+import { Braces, Cube, Folder, Server } from "@/lib/icons";
+import type { ProfileRecord } from "@/profiles/record";
+import { KubernetesMark } from "../marks";
+import type { ResourceNode, ToolModule } from "../types";
+import { ConnectionForm } from "./ConnectionForm";
+import { connectDefault, contextsOf, defaultContextOf, discoveredOf, k8sTreeData, release } from "./contexts";
+import { kindOf, ListTab } from "./ListTab";
+import { type Kind, TREE_GROUPS, customKinds, kindKey } from "./model";
+import { ObjectTab } from "./ObjectTab";
+import { groupName, profile } from "./profile";
+
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+const k = (key: (t: typeof i18n.t) => string) => key(i18n.t);
+
+/** The tree's node ids: `<profile>/ctx:<context>`, then `/<group>`, then `/<group>/<resource>`. */
+export const contextNode = (p: ProfileRecord, context: string) => `${p.id}/ctx:${context}`;
+const groupNode = (p: ProfileRecord, context: string, group: string) => `${contextNode(p, context)}/${group}`;
+const kindNode = (p: ProfileRecord, context: string, group: string, kind: Kind) => `${groupNode(p, context, group)}/${kindKey(kind)}`;
+
+/** The tree group a kind sits in: a built-in group's id, or `crd:<api group>`. */
+export function groupOf(kind: Pick<Kind, "group" | "resource">): string {
+  const built = TREE_GROUPS.find((g) => g.kinds.some((x) => kindKey(x) === kindKey(kind)));
+  return built ? built.id : `crd:${kind.group}`;
+}
+
+
+function kindLeaf(p: ProfileRecord, context: string, group: string, kind: Kind): ResourceNode {
+  return {
+    id: kindNode(p, context, group, kind),
+    label: kind.kind,
+    icon: <Icon icon={Cube} />,
+    open: { kind: "k8s.list", params: { context, ...kind }, title: `${kind.kind} · ${context}` },
+  };
+}
+
+function contextTree(p: ProfileRecord, connId: string, context: string, isDefault: boolean): ResourceNode {
+  const builtIn = TREE_GROUPS.map((g) => ({
+    id: groupNode(p, context, g.id),
+    label: groupName(g.id),
+    icon: <Icon icon={Folder} />,
+    expanded: g.id === "workloads",
+    children: g.kinds.map((kind) => kindLeaf(p, context, g.id, kind)),
+  }));
+  const custom = customKinds(discoveredOf(connId, context));
+  const crds: ResourceNode[] =
+    custom.size === 0
+      ? []
+      : [
+          {
+            id: groupNode(p, context, "crds"),
+            label: k((t) => t(($) => $.group.custom, { ns: "k8s" })),
+            icon: <Icon icon={Braces} />,
+            children: [...custom].map(([group, kinds]) => ({
+              id: groupNode(p, context, `crd:${group}`),
+              label: group,
+              icon: <Icon icon={Folder} />,
+              children: kinds.map((kind) => kindLeaf(p, context, `crd:${group}`, kind)),
+            })),
+          },
+        ];
+  return {
+    id: contextNode(p, context),
+    label: context,
+    icon: <Icon icon={Server} />,
+    expanded: isDefault,
+    ...(isDefault ? { meta: k((t) => t(($) => $.tree.default, { ns: "k8s" })) } : {}),
+    children: [...builtIn, ...crds],
+  };
+}
+
+export const k8sTool: ToolModule = {
+  id: "k8s",
+  label: "Kubernetes",
+  icon: Cube,
+  mark: KubernetesMark,
+  category: "Infrastructure",
+  order: 45,
+  get description() {
+    return i18n.t(($) => $.tool.description, { ns: "k8s" });
+  },
+  profile,
+  ConnectionForm,
+  sidebarTree: ({ profile: p, connId }) => {
+    const own = defaultContextOf(connId)?.context;
+    const names = contextsOf(connId) ?? (own ? [own] : []);
+    return names.map((context) => contextTree(p, connId, context, context === own));
+  },
+  sidebarData: k8sTreeData,
+  // The tree that follows the tab (DOC-21 §3.2.1): a list or an object under its kind's node.
+  nodeOfTab: ({ kind, params }, p) => {
+    if (kind !== "k8s.list" && kind !== "k8s.object") return [];
+    const context = text(params["context"]);
+    const resource = kindOf(params);
+    const group = groupOf(resource);
+    return [contextNode(p, context), ...(group.startsWith("crd:") ? [groupNode(p, context, "crds")] : []), groupNode(p, context, group), kindNode(p, context, group, resource)];
+  },
+  tabKinds: {
+    "k8s.list": { title: (params) => `${text(params["kind"]) || text(params["resource"])} · ${text(params["context"])}`, Component: ListTab },
+    "k8s.object": { title: (params) => text(params["name"]), Component: ObjectTab },
+  },
+  actions: [],
+  connect: (client, record) => connectDefault(client, record),
+  disconnect: (client, connId) => release(client, connId),
+};

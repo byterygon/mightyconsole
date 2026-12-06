@@ -9,6 +9,7 @@
 // - Remove asks in a small popover; the removal happens when the sheet is saved.
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { CodeEditor } from "@/components/ui/code-editor";
 import { Icon } from "@/components/ui/icon";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Popover, PopoverClose, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
@@ -83,13 +84,15 @@ export interface SecretControlProps {
   noun?: string;
   /** A multi-line value (a key, a credentials file). */
   multiline?: boolean;
+  /** A multi-line value typed in the code editor in this language (a kubeconfig in YAML). */
+  language?: string;
   rows?: number;
   /** What the empty field shows. */
   placeholder?: string | undefined;
   disabled?: boolean | undefined;
 }
 
-export function SecretControl({ secretKey, value, onValueChange, noun: given, multiline = false, rows = 3, placeholder, disabled }: SecretControlProps) {
+export function SecretControl({ secretKey, value, onValueChange, noun: given, multiline = false, language, rows = 3, placeholder, disabled }: SecretControlProps) {
   const state = useContext(Context);
   const { t } = useTranslation("dialogs");
   const { locale } = useFormat();
@@ -110,7 +113,9 @@ export function SecretControl({ secretKey, value, onValueChange, noun: given, mu
   const lost = state?.lost.has(secretKey) ?? false;
 
   const input = (extra: { onKeyDown?(event: KeyboardEvent): void; label?: string }) =>
-    multiline ? (
+    multiline && language ? (
+      <CodeEditor aria-label={extra.label ?? noun} language={language} value={value} onValueChange={onValueChange} rows={rows} lineNumbers placeholder={placeholder} readOnly={disabled ?? false} />
+    ) : multiline ? (
       <Textarea ref={field} id={`${id}-in`} {...(extra.label ? { "aria-label": extra.label } : {})} value={value} onValueChange={onValueChange} rows={rows} spellCheck={false} placeholder={placeholder} disabled={disabled} onKeyDown={extra.onKeyDown} />
     ) : (
       <PasswordInput ref={field} id={`${id}-in`} {...(extra.label ? { "aria-label": extra.label } : {})} value={value} onValueChange={onValueChange} placeholder={placeholder} autoComplete="off" disabled={disabled} onKeyDown={extra.onKeyDown} />

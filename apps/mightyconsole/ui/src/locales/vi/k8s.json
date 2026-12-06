@@ -1,0 +1,87 @@
+{
+  "auth": {
+    "authProvider": "Auth provider",
+    "basic": "Người dùng và mật khẩu",
+    "clientCert": "Chứng chỉ client",
+    "exec": "Exec plugin",
+    "none": "Không có thông tin đăng nhập",
+    "token": "Token"
+  },
+  "events": {
+    "count": "Số lần",
+    "lastSeen": "Lần cuối",
+    "none": "Không có event nào cho đối tượng này (cluster giữ event khoảng một giờ).",
+    "title": "Event"
+  },
+  "form": {
+    "allowExec": "Cho phép exec plugin",
+    "allowExecLine": "Exec plugin (aws, gke-gcloud-auth-plugin, kubelogin) sẽ chạy trên máy của server. Bật mục này cần quyền truy cập máy chủ; Mightyconsole chưa chạy exec plugin.",
+    "contexts": "Context",
+    "contextsEmpty": "Các context của kubeconfig sẽ hiện ở đây khi có kubeconfig.",
+    "contextsLine": "Context được đánh dấu sẽ hiện trong cây; không đánh dấu cái nào thì hiện tất cả. Context được chọn mở đầu tiên khi kết nối.",
+    "defaultContext": "Context mở đầu tiên",
+    "kubeconfig": "Kubeconfig",
+    "kubeconfigHint": "Lưu trên server cùng các secret; đã lưu thì trình duyệt không bao giờ nhận lại.",
+    "kubeconfigLine": "Dán vào hoặc tải file lên. Chứng chỉ và khoá phải nằm ngay trong file (các trường *-data), không phải đường dẫn file.",
+    "kubeconfigNoun": "kubeconfig",
+    "makeDefault": "Mở {{name}} đầu tiên",
+    "namespaceIs": "namespace {{namespace}}",
+    "showContext": "Hiện {{name}} trong cây",
+    "tooBig": "Kubeconfig lớn hơn {{kib}} KiB.",
+    "upload": "Tải file lên…",
+    "uploadEmpty": "Hoặc dán YAML ở trên"
+  },
+  "group": {
+    "cluster": "Cluster",
+    "config": "Cấu hình",
+    "custom": "Custom resource",
+    "network": "Mạng",
+    "storage": "Lưu trữ",
+    "workloads": "Workload"
+  },
+  "list": {
+    "allNamespaces": "Mọi namespace",
+    "clusterScoped": "Toàn cluster",
+    "count_other": "{{count}} đối tượng",
+    "find": "Tìm theo tên",
+    "labelSelector": "Label selector",
+    "labelSelectorPlaceholder": "app=web,tier!=cache",
+    "loading": "Đang tải danh sách {{kind}}…",
+    "namespace": "Namespace",
+    "none": "Không có {{kind}} nào ở đây.",
+    "noneFound": "Không có tên nào giống “{{find}}”.",
+    "title": "{{kind}} · {{context}}",
+    "wide": "Mở rộng"
+  },
+  "object": {
+    "annotations": "Annotation",
+    "conditions": "Điều kiện",
+    "created": "Tạo lúc",
+    "labels": "Label",
+    "loading": "Đang tải {{name}}…",
+    "message": "Thông điệp",
+    "metadata": "Metadata",
+    "name": "Tên",
+    "owners": "Thuộc về",
+    "reason": "Lý do",
+    "specStatus": "Spec và status",
+    "status": "Trạng thái",
+    "type": "Loại"
+  },
+  "secret": {
+    "binary": "Không phải văn bản (base64): {{base64}}",
+    "hidden": "Giá trị đang ẩn. Việc hiện giá trị được ghi vào audit log.",
+    "hide": "Ẩn",
+    "key": "Khoá",
+    "none": "Secret này không có dữ liệu.",
+    "reveal": "Hiện giá trị",
+    "value": "Giá trị",
+    "values": "Giá trị"
+  },
+  "tool": {
+    "description": "Các cụm trong một kubeconfig: mọi loại resource, cả custom resource, cập nhật trực tiếp qua watch; event; Secret ẩn cho tới khi bấm hiện."
+  },
+  "tree": {
+    "default": "mở đầu"
+  }
+}
