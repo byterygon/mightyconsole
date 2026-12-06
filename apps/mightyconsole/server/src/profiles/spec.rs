@@ -119,7 +119,8 @@ pub const SPECS: [ToolSpec; 6] = [
     },
     // Version 2 (DOC-23 §6.4, (z)): an SSH profile names a saved SSH host (`sshHostId`) and the
     // socket on it; the login, its secrets and the trusted host key are the host's ([`SSH_HOST`]).
-    // TSK-116 adds `transport` (absent is `ssh`, so version 2 records stay as they are): `socket`
+    // TSK-116 adds `transport` (absent is `ssh`, so version 2 records stayed as they were; since
+    // TSK-214 `ssh` is no longer saved, the migration turns it into a socket): `socket`
     // (`socketPath` on this machine) and `tcp` (`host`, `port`, `tls`, see [`super::docker`]).
     ToolSpec {
         tool: "docker",

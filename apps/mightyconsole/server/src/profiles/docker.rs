@@ -1,9 +1,10 @@
 //! What a Docker profile's record must hold for its transport (DOC-23 §6, TSK-116), checked when
 //! it is saved:
 //!
-//! - `transport` is `ssh` (also when absent: the profiles saved before TSK-116 keep working as
-//!   they are), `socket` or `tcp`.
-//! - Only an SSH profile names an SSH host (`sshHostId`); the others reach their Engine
+//! - `transport` is `socket` or `tcp`. `ssh` (also when absent: what was saved before TSK-116) is
+//!   no longer saved or tested (TSK-214): the migration turns a stored one into a socket reached
+//!   from its host, and an old file's import still carries it until `lines.adopt` has run.
+//! - Only an `ssh` record names an SSH host (`sshHostId`); the others reach their Engine
 //!   themselves, so a leftover host id would make that host look used.
 //! - Plain TCP (`tcp` with TLS off) is saved only with the person's acceptance that anyone on the
 //!   network who reaches the port is root on that host (DOC-23 §6.3, (u)). The page sends
@@ -102,6 +103,20 @@ fn same_engine(a: &Value, b: &Value) -> bool {
     at(a, "host") == at(b, "host") && at(a, "port") == at(b, "port")
 }
 
+/// Refuses the `ssh` shape (also an absent transport) in a record a person saves or tests: a
+/// Docker connection is a unix socket or TCP, and a socket on an SSH host is reached with the
+/// line (DOC-29, Open question 7). An old file's import still takes it, and the migration turns
+/// it into a socket; the tool is handed the shape internally ([`as_ssh_login`]).
+pub fn refuse_ssh_shape(fields: &Value) -> Result<(), ProfileError> {
+    if is_ssh(fields) {
+        return Err(invalid(
+            &format!("fields.{TRANSPORT_FIELD}"),
+            "a Docker connection is a unix socket or TCP: reach a socket on an SSH host with \"Reached from\"",
+        ));
+    }
+    Ok(())
+}
+
 /// Checks the transport and that only an SSH profile names an SSH host: what a test draft must
 /// hold too (its plain TCP tick is the connect's to check).
 pub fn check_transport(fields: &Value) -> Result<(), ProfileError> {
@@ -132,6 +147,9 @@ pub fn check_fields(
     now: &str,
 ) -> Result<(), ProfileError> {
     check_transport(fields)?;
+    if !import {
+        refuse_ssh_shape(fields)?;
+    }
     let Some(record) = fields.as_object_mut() else {
         return Ok(());
     };
@@ -186,10 +204,19 @@ mod tests {
     }
 
     #[test]
-    fn profiles_saved_before_transports_are_ssh() {
+    fn the_ssh_shape_is_only_an_old_file_s() {
         let old = json!({ "sshHostId": "H1", "socketPath": "/var/run/docker.sock" });
         assert!(is_ssh(&old));
-        assert_eq!(checked(None, old.clone(), false).unwrap(), old);
+        // Saved or tested: refused; an old file's import keeps it for the migration.
+        assert_eq!(
+            checked(None, old.clone(), false).unwrap_err(),
+            "fields.transport"
+        );
+        assert_eq!(
+            checked(None, json!({ "transport": "ssh" }), false).unwrap_err(),
+            "fields.transport"
+        );
+        assert_eq!(checked(None, old.clone(), true).unwrap(), old);
         assert_eq!(
             checked(None, json!({ "transport": "npipe" }), false).unwrap_err(),
             "fields.transport"
@@ -253,9 +280,9 @@ mod tests {
                 .get("unencrypted")
                 .is_none()
         );
-        let ssh = json!({ "sshHostId": "H1", "unencrypted": { "accepted": true } });
+        let socket = json!({ "transport": "socket", "unencrypted": { "accepted": true } });
         assert!(
-            checked(None, ssh, false)
+            checked(None, socket, false)
                 .unwrap()
                 .get("unencrypted")
                 .is_none()

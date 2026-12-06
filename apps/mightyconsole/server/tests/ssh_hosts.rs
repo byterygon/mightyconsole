@@ -77,17 +77,19 @@ async fn a_host_s_key_is_write_only_and_a_personal_profile_names_only_its_owner_
     noor.call(
         2,
         "profiles.create",
-        json!({ "tool": "docker", "name": "Theirs", "owner": { "kind": "personal" }, "fields": { "sshHostId": host_id } }),
+        json!({ "tool": "docker", "name": "Theirs", "owner": { "kind": "personal" }, "fields": { "transport": "socket" },
+                "line": { "from": { "kind": "sshHost", "id": host_id }, "method": "sshChannel" } }),
     )
     .await;
     let err = noor.error(2, Code::InvalidArgument).await;
-    assert_eq!(err.details.unwrap()["field"], "fields.sshHostId");
+    assert_eq!(err.details.unwrap()["field"], "line.from");
 
     // A shared profile names shared hosts only, even for an administrator.
     a.call(
         3,
         "profiles.create",
-        json!({ "tool": "docker", "name": "Shared", "owner": { "kind": "shared" }, "fields": { "sshHostId": host_id } }),
+        json!({ "tool": "docker", "name": "Shared", "owner": { "kind": "shared" }, "fields": { "transport": "socket" },
+                "line": { "from": { "kind": "sshHost", "id": host_id }, "method": "sshChannel" } }),
     )
     .await;
     a.error(3, Code::InvalidArgument).await;
@@ -96,7 +98,8 @@ async fn a_host_s_key_is_write_only_and_a_personal_profile_names_only_its_owner_
     mia.call(
         2,
         "profiles.create",
-        json!({ "tool": "docker", "name": "Build", "owner": { "kind": "personal" }, "fields": { "sshHostId": host_id, "socketPath": "/var/run/docker.sock" } }),
+        json!({ "tool": "docker", "name": "Build", "owner": { "kind": "personal" }, "fields": { "transport": "socket", "socketPath": "/var/run/docker.sock" },
+                "line": { "from": { "kind": "sshHost", "id": host_id }, "method": "sshChannel" } }),
     )
     .await;
     let profile = mia.result(2).await;

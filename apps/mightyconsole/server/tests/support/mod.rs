@@ -576,15 +576,19 @@ impl Tab {
                 fields.get("transport").and_then(Value::as_str),
                 Some("socket" | "tcp")
             );
+        // Since TSK-214 it is a unix socket reached from that host over an SSH channel: the
+        // profile names no host, its line does.
+        let mut line = line;
         let (fields, secrets) = if over_ssh {
-            let (login, login_secrets, rest) = split_docker_login(fields, secrets);
+            let (login, login_secrets, mut rest) = split_docker_login(fields, secrets);
             let mut host_input = json!({ "name": format!("{name} {digest}"), "owner": { "kind": "personal" }, "fields": login, "secrets": login_secrets });
-            if let Some(line) = host_line {
-                host_input["line"] = line;
-            }
+            host_input["line"] = host_line
+                .unwrap_or_else(|| json!({ "from": { "kind": "server" }, "method": "tcp" }));
             let host = self.extra_call("sshHosts.create", host_input).await;
-            let mut rest = rest;
-            rest["sshHostId"] = host["id"].clone();
+            rest["transport"] = json!("socket");
+            line = Some(
+                json!({ "from": { "kind": "sshHost", "id": host["id"] }, "method": "sshChannel" }),
+            );
             (rest, json!({}))
         } else {
             (fields, secrets)
@@ -783,12 +787,27 @@ impl Tab {
         out["id"].as_str().expect("the profile's id").to_owned()
     }
 
+    /// A personal Docker socket reached from the SSH host `host` over an SSH channel (DOC-29);
+    /// its id.
+    pub async fn store_socket_on_host(&mut self, name: &str, host: &str) -> String {
+        let out = self
+            .extra_call(
+                "profiles.create",
+                json!({ "tool": "docker", "name": name, "owner": { "kind": "personal" },
+                        "fields": { "transport": "socket", "socketPath": "/var/run/docker.sock" },
+                        "line": { "from": { "kind": "sshHost", "id": host }, "method": "sshChannel" } }),
+            )
+            .await;
+        out["id"].as_str().expect("the profile's id").to_owned()
+    }
+
     /// A personal SSH host with `fields` and `secrets` (DOC-23 §4.3); its id.
     pub async fn store_ssh_host(&mut self, name: &str, fields: Value, secrets: Value) -> String {
         let out = self
             .extra_call(
                 "sshHosts.create",
-                json!({ "name": name, "owner": { "kind": "personal" }, "fields": fields, "secrets": secrets }),
+                json!({ "name": name, "owner": { "kind": "personal" }, "fields": fields, "secrets": secrets,
+                        "line": { "from": { "kind": "server" }, "method": "tcp" } }),
             )
             .await;
         out["id"].as_str().expect("the host's id").to_owned()

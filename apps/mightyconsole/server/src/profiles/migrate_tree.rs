@@ -13,8 +13,8 @@
 //!   host `c`: Docker then logs into `c-2`, reached from `c`, the same login at the same address).
 //! - Docker over SSH becomes a unix socket on its host (TSK-212): `transport` `socket`, no
 //!   `sshHostId`, a line from the host (or its copy) over an SSH channel. One saved with that line
-//!   already has only its record rewritten. One whose host is gone, or whose route is missing,
-//!   keeps its record: it is never turned into this server's own socket.
+//!   already has only its record rewritten. One whose host is gone, or whose route is missing
+//!   or broken, becomes a socket reached from nothing: it is never this server's own socket.
 //!   Connections without a route go first, so the original keeps the way most knew it by.
 //! - Confirmed commands stay confirmed, unconfirmed ones unconfirmed (two lines merged into one
 //!   keep a confirmation only when both had it). A command's secret variables are copied from
@@ -157,6 +157,8 @@ struct Planner<'a> {
     hosts: Vec<StoredProfile>,
     proxies: Vec<StoredProfile>,
     profile_updates: BTreeMap<String, StoredProfile>,
+    /// Stored lines the plan replaces (a socket that must not keep a line it had).
+    replaced: BTreeSet<Thing>,
     report: TreeMigration,
     now_ms: u64,
 }
@@ -183,6 +185,30 @@ impl Planner<'_> {
             fields.remove(super::ssh_hosts::HOST_FIELD);
         }
         self.profile_updates.insert(profile.id.clone(), next);
+    }
+
+    /// A Docker profile over SSH that cannot be reached from its host (the host is gone, the
+    /// route is missing or broken, or its line comes from elsewhere): a unix socket reached from
+    /// nothing, so it is never this server's own socket (DOC-29 Open question 7).
+    fn make_unreached_socket(&mut self, profile: &StoredProfile) {
+        let conn = Thing::Connection {
+            id: profile.id.clone(),
+        };
+        if self.lines.get(&conn).is_some_and(|p| p.stored) {
+            self.replaced.insert(conn.clone());
+        }
+        self.lines.insert(
+            conn.clone(),
+            Planned {
+                line: simple(&conn, None, LineMethod::Tcp),
+                secrets: Vec::new(),
+                stored: false,
+            },
+        );
+        if !self.report.unreached.contains(&profile.name) {
+            self.report.unreached.push(profile.name.clone());
+        }
+        self.make_socket(profile);
     }
 
     /// The line `desired` into `node`, or into a copy of it when `node` is reached another way
@@ -319,6 +345,7 @@ impl ProfileService {
             hosts: graph.hosts.values().cloned().collect(),
             proxies: graph.proxies.values().cloned().collect(),
             profile_updates: BTreeMap::new(),
+            replaced: BTreeSet::new(),
             report: TreeMigration::default(),
             now_ms,
         };
@@ -417,6 +444,8 @@ impl ProfileService {
                 );
                 planner.assign(&conn, line, Vec::new());
                 planner.make_socket(profile);
+            } else if profile.tool == "docker" && super::docker::is_ssh(&profile.fields) {
+                planner.make_unreached_socket(profile);
             }
             if profile.fields.get(ROUTE_FIELD).is_some() {
                 let mut next = planner
@@ -440,14 +469,22 @@ impl ProfileService {
             let line = tree.line(&Thing::Connection {
                 id: profile.id.clone(),
             });
-            if let (Some(host), Some(line)) = (host, line)
-                && line.method == LineMethod::SshChannel
-                && line.from
-                    == Some(Parent::SshHost {
-                        id: host.to_owned(),
-                    })
-            {
-                planner.make_socket(profile);
+            match (host, line) {
+                (Some(host), Some(line))
+                    if line.method == LineMethod::SshChannel
+                        && line.from
+                            == Some(Parent::SshHost {
+                                id: host.to_owned(),
+                            }) =>
+                {
+                    planner.make_socket(profile);
+                }
+                (_, Some(_))
+                    if profile.tool == "docker" && super::docker::is_ssh(&profile.fields) =>
+                {
+                    planner.make_unreached_socket(profile);
+                }
+                _ => {}
             }
         }
         // Lines drawn on the map that no route uses, into a thing that has none yet.
@@ -556,6 +593,9 @@ impl ProfileService {
             }
             for (owner, values) in &copy_secrets {
                 self.write_secrets(write, owner, values, &[], BY, now_ms)?;
+            }
+            for thing in &planner.replaced {
+                Self::delete_line_in(write, thing)?;
             }
             for (thing, planned) in &planner.lines {
                 if planned.stored {
