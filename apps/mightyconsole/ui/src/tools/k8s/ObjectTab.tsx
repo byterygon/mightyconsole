@@ -4,9 +4,12 @@
 // conditions, its spec and status as JSON. Events: `k8s.events.forObject`, newest first. A pod
 // also has Logs and Terminal, on the container `container` names (kubectl's default container,
 // else the first). A Secret shows its keys only until Reveal (`k8s.secrets.reveal`, a sensitive
-// read in the audit log), and Hide forgets the values (Open question 76). The YAML view, edit and
-// apply are batch 3.
+// read in the audit log), and Hide forgets the values (Open question 76). YAML: the live object,
+// Edit, a dry run's diff, then Apply (YamlPanel). The header has Scale and Restart for the
+// workloads that take them, and Delete (actions.tsx); each is off, with the reason, without its
+// permission.
 import { useCallback, useEffect, useState } from "react";
+import { useGateFor } from "@/app/access-ui";
 import { useTranslation } from "react-i18next";
 import { JsonView } from "@/app/json-view";
 import { useTabView } from "@/app/tab-view";
@@ -26,13 +29,15 @@ import type { ReactNode } from "react";
 import type { DescribedError, TabProps } from "../types";
 import { useContextConn } from "./contexts";
 import { kindOf } from "./ListTab";
+import { DeleteButton, DeleteDialog, RestartButton, ScaleButton, canRestart, canScale } from "./actions";
 import { LogsPanel } from "./LogsPanel";
 import { type PodContainer, defaultContainer, podContainers } from "./model";
 import { TerminalPanel } from "./TerminalPanel";
+import { YamlPanel } from "./YamlPanel";
 
 /** The object's views, the last word of its URL (DOC-21 §3.7); Logs and Terminal for pods. */
-export const OBJECT_VIEWS = ["overview", "events"] as const;
-export const POD_VIEWS = ["overview", "events", "logs", "terminal"] as const;
+export const OBJECT_VIEWS = ["overview", "yaml", "events"] as const;
+export const POD_VIEWS = ["overview", "yaml", "events", "logs", "terminal"] as const;
 type View = (typeof POD_VIEWS)[number];
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -82,6 +87,13 @@ export function ObjectTab({ tab, profile, connId: profileConn, client, useTabAct
   const isSecret = kind.group === "" && kind.resource === "secrets";
   const isPod = kind.group === "" && kind.resource === "pods";
   const [view, setView] = useTabView({ tab, navigate }, isPod ? POD_VIEWS : OBJECT_VIEWS, "overview");
+  const gvr = { group: kind.group, version: kind.version, resource: kind.resource };
+  const below = { namespace: namespace || undefined, context };
+  const scaleRefusal = useGateFor("k8s.workloads.scale", t(($) => $.actions.scaleWhat), profile, below);
+  const restartRefusal = useGateFor("k8s.workloads.restart", t(($) => $.actions.restartWhat), profile, below);
+  const deleteRefusal = useGateFor("k8s.resources.delete", t(($) => $.actions.deleteWhat), profile, below);
+  const editRefusal = useGateFor("k8s.resources.apply", t(($) => $.yaml.editWhat), profile, { context });
+  const [deleting, setDeleting] = useState(false);
   // The Terminal stays mounted once opened, so switching views does not end the exec.
   const [terminalSeen, setTerminalSeen] = useState(view === "terminal");
   useEffect(() => {
@@ -144,6 +156,10 @@ export function ObjectTab({ tab, profile, connId: profileConn, client, useTabAct
     if (name !== container) setContainer(name);
     setView(next);
   };
+  const replicas = typeof record(object?.["spec"])["replicas"] === "number" ? (record(object?.["spec"])["replicas"] as number) : 1;
+  const acting = { client, connId, note, gvr, namespace, name, kind: kind.kind, context, onDone: () => void load() };
+  // Once deleted, the tab shows the kind's list instead.
+  const toList = () => navigate?.({ kind: "k8s.list", params: { context, ...kind, ...(namespace ? { namespace } : {}) }, title: `${kind.kind} · ${context}` }, { replace: true });
 
   return (
     <Page>
@@ -151,10 +167,33 @@ export function ObjectTab({ tab, profile, connId: profileConn, client, useTabAct
         title={name}
         subtitle={[kind.kind, profile.name, context, namespace || null].filter(Boolean).join(" · ")}
         actions={
-          <Button appearance="subtle" onClick={() => void load()} loading={loading}>
-            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
-          </Button>
+          <>
+            {object !== null && canScale(gvr) ? <ScaleButton {...acting} current={replicas} refusal={scaleRefusal} /> : null}
+            {object !== null && canRestart(gvr) ? <RestartButton {...acting} refusal={restartRefusal} /> : null}
+            {object !== null ? (
+              <DeleteButton refusal={deleteRefusal} disabled={connId === null} onClick={() => setDeleting(true)}>
+                {t(($) => $.actions.delete)}
+              </DeleteButton>
+            ) : null}
+            <Button appearance="subtle" onClick={() => void load()} loading={loading}>
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
+            </Button>
+          </>
         }
+      />
+      <DeleteDialog
+        client={client}
+        connId={connId}
+        note={note}
+        gvr={gvr}
+        kind={kind.kind}
+        context={context}
+        targets={[{ namespace: namespace || undefined, name }]}
+        open={deleting}
+        onOpenChange={setDeleting}
+        onDone={(failed) => {
+          if (failed.length === 0) toList();
+        }}
       />
       {error ? (
         <div className="px-inset-lg pt-stack-md">
@@ -166,6 +205,7 @@ export function ObjectTab({ tab, profile, connId: profileConn, client, useTabAct
         <Tabs value={view} onValueChange={(v) => setView(v as View)} className="mt-stack-md flex min-h-0 flex-1 flex-col gap-0">
           <TabsList aria-label={t(($) => $.object.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
             <TabsTrigger value="overview">{t(($) => $.object.overview)}</TabsTrigger>
+            <TabsTrigger value="yaml">YAML</TabsTrigger>
             <TabsTrigger value="events" {...(events && events.length > 0 ? { count: events.length } : {})}>
               {t(($) => $.events.title)}
             </TabsTrigger>
@@ -289,6 +329,9 @@ export function ObjectTab({ tab, profile, connId: profileConn, client, useTabAct
                     <JsonView modeKey="k8s.object" value={rest} defaultExpandDepth={2} />
                   </section>
                 ) : null}
+          </TabsContent>
+          <TabsContent value="yaml" className="flex min-h-0 flex-1 flex-col pt-stack-sm">
+            {view === "yaml" && object !== null ? <YamlPanel client={client} connId={connId} note={note} gvr={gvr} namespace={namespace} name={name} object={object} refusal={editRefusal} onReload={() => void load()} /> : null}
           </TabsContent>
           <TabsContent value="events" className="flex min-h-0 flex-1 flex-col overflow-auto border-t border-border-subtle px-inset-lg py-stack-md">
                 <section aria-label={t(($) => $.events.title)} className="flex flex-col gap-stack-sm">

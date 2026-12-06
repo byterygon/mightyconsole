@@ -99,6 +99,18 @@ export default defineConfig({
       "k8s:pod.image",
       "k8s:pod.init",
       "k8s:terminal.title",
+      "k8s:apply.title",
+      "k8s:yaml.apply",
+      "k8s:apply.tabTitle",
+      "k8s:apply.open",
+      "k8s:apply.paletteLabel",
+      "k8s:yaml.managedFields",
+      "k8s:actions.scale",
+      "k8s:actions.scaleTitle",
+      "k8s:actions.scaleSubmit",
+      "k8s:actions.background",
+      "k8s:actions.foreground",
+      "k8s:actions.orphan",
             // NATS's own nouns and settings, as its CLI and docs write them (glossary).
       "nats:term.*",
       // Only a placeholder, punctuation and terms that stay English.

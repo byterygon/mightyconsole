@@ -2,12 +2,14 @@
 // its items (cargo tests with the lab-tests feature, UI tests, a browser walk with screenshots: see
 // foundation.mts); batch 1 (connect and browse) wires kubeconfig, discovery and secrets with
 // tests/k8s_lab.rs, the unit tests of tools/k8s and a browser walk against the lab's k3s; batch 2
-// wires logs-exec the same way. Before the
+// wires logs-exec the same way; batch 3 wires yaml and actions, each walk in a namespace of its own
+// (created and deleted by the walk, so a run leaves the lab as it found it). Before the
 // task closes: `pnpm --filter @byterygon/mightyconsole acceptance k8s --lab-up --strict`.
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { browser, type BrowserContext, cargo, type Checklist, vitest } from "../checklist.mts";
+import { browser, type BrowserContext, cargo, type Checklist, confirmDestroy, vitest } from "../checklist.mts";
+import { editorArea, typeInEditor } from "../editors.mts";
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
 const LAB = resolve(dirname(fileURLToPath(import.meta.url)), "../../lab");
@@ -19,6 +21,59 @@ function kubectl(...args: string[]): void {
 
 /** The visible button whose text is `label` (a hidden tool's pane may have one of the same name). */
 const visible = (label: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && (b.textContent || "").trim() === ${JSON.stringify(label)})`;
+
+/** The image the lab's pods run (pinned, already in k3s: no pull from the internet). */
+const BUSYBOX = "busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec";
+
+/** A namespace no earlier run left behind (a deleted namespace stays Terminating a while). */
+const walkNamespace = (what: string) => `walk-${what}-${Date.now().toString(36)}`;
+
+/** The lines the drawn Monaco editor named `label` shows. */
+const editorText = (label: string) => `((${editorArea(label)})?.closest(".monaco-editor")?.querySelector(".view-lines")?.textContent ?? "")`;
+
+/** The Deployment `walk-web`, as the YAML walk applies and edits it. */
+const walkWeb = (replicas: number, namespace?: string) =>
+  [
+    "apiVersion: apps/v1",
+    "kind: Deployment",
+    "metadata:",
+    "  name: walk-web",
+    ...(namespace ? [`  namespace: ${namespace}`] : []),
+    "spec:",
+    `  replicas: ${replicas}`,
+    "  selector: {matchLabels: {app: walk-web}}",
+    "  template:",
+    "    metadata: {labels: {app: walk-web}}",
+    "    spec:",
+    "      containers:",
+    "        - name: web",
+    `          image: ${BUSYBOX}`,
+    '          command: ["sleep", "3600"]',
+    "",
+  ].join("\n");
+
+/** The list of `kind` in `namespace`, from a fresh page. */
+async function openList(kind: string, namespace: string, ctx: Pick<BrowserContext, "page" | "origin" | "until" | "run" | "shot">): Promise<void> {
+  const { page, origin, run, until } = ctx;
+  await page.navigate(`${origin}/`);
+  await labTree(ctx);
+  await run(`__mc.open(${JSON.stringify(kind)})`);
+  await until(`[...document.querySelectorAll('[role=combobox][aria-label="Namespace"]')].some((c) => c.checkVisibility())`, `the ${kind} list`);
+  await pickNamespace(namespace, { run, until });
+}
+
+/** The object `name` of `kind` in `namespace`, its overview open. */
+async function openObject(kind: string, namespace: string, name: string, ctx: Pick<BrowserContext, "page" | "origin" | "until" | "run" | "shot">): Promise<void> {
+  const { run, until } = ctx;
+  await openList(kind, namespace, ctx);
+  await until(visible(name), `${name} in ${namespace}`, 30_000);
+  await run(`__mc.click(${visible(name)})`);
+  await until(`${onView("Overview")}`, `${name}'s overview`);
+}
+
+/** Clicks the button of the open alert dialog whose text is `label` (or starts with it, when `prefix`). */
+const dialogButton = (label: string, prefix = false) =>
+  `[...document.querySelectorAll("[role=alertdialog] button")].find((b) => { const s = (b.textContent || "").trim(); return ${prefix ? `s.startsWith(${JSON.stringify(label)})` : `s === ${JSON.stringify(label)}`}; })`;
 
 /** The profile `lab` from the lab's kubeconfig (Upload file…), connected, its tree shown. */
 async function labTree({ page, until, run, shot }: Pick<BrowserContext, "page" | "until" | "run" | "shot">): Promise<void> {
@@ -122,13 +177,138 @@ export default {
       id: "yaml",
       text: "YAML view without managed fields; edit with dry run and diff, apply, a field-manager conflict and Force; multi-document apply from the Apply tab.",
       lab: true,
-      checks: [],
+      checks: [
+        cargo("tools::k8s::write"),
+        lab("apply_scale_restart_and_delete_in_a_namespace_of_its_own"),
+        vitest("src/tools/k8s/yaml.test.ts", "YAML documents"),
+        browser("two documents from the Apply tab, then walk-web's YAML: managed fields on request, edit, dry run and diff, apply, a conflict and Force", async (ctx) => {
+          const { run, until, shot } = ctx;
+          const ns = walkNamespace("yaml");
+          kubectl("create", "namespace", ns);
+          try {
+            // The Apply tab from the Deployments list of the new namespace: documents without a
+            // namespace go to it.
+            await openList("Deployment", ns, ctx);
+            await run(`__mc.click(${visible("Apply YAML…")})`);
+            await until(`Boolean(${editorArea("YAML to apply")})`, "the Apply tab");
+            const settings = ["apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: walk-settings", "data:", "  colour: violet", ""].join("\n");
+            await typeInEditor(ctx, "YAML to apply", `${settings}---\n${walkWeb(1)}`);
+            await until(`__mc.has("2 documents") && ${visible("Apply")}?.disabled === true`, "two documents parsed, Apply off before a dry run");
+            await run(`__mc.click(${visible("Dry run")})`);
+            await until(`__mc.has("Dry run at") && __mc.has("2 of 2 documents") && __mc.has(${JSON.stringify(`ConfigMap ${ns}/walk-settings`)})`, "the dry run's results");
+            await shot("apply, dry run");
+            await run(`__mc.click(${visible("Apply")})`);
+            await until(`__mc.has("Applied at") && document.querySelector('[aria-label="Result per document"]').textContent.split("created").length === 3`, "both created");
+            await shot("apply, created");
+
+            // walk-web's YAML view: no managedFields unless the switch shows them.
+            await openObject("Deployment", ns, "walk-web", ctx);
+            await run(viewTab("YAML"));
+            const view = "YAML of walk-web";
+            await until(`${onView("YAML")} && ${editorText(view)}.includes("walk-web") && !${editorText(view)}.includes("managedFields")`, "the YAML without managed fields");
+            await shot("yaml, read only");
+            const managed = `[...document.querySelectorAll("label")].find((l) => l.checkVisibility() && (l.textContent || "").trim() === "Managed fields")`;
+            await run(`__mc.click(${managed}.querySelector("[role=switch]"))`);
+            await until(`/manager:\\s+mightyconsole/.test(${editorText(view)})`, "the managed fields, mightyconsole's among them");
+            await run(`__mc.click(${managed}.querySelector("[role=switch]"))`);
+
+            // Edit to two replicas: dry run, the diff, Apply.
+            const edit = "Editing the YAML of walk-web";
+            await run(`__mc.click(${visible("Edit")})`);
+            await typeInEditor(ctx, edit, walkWeb(2, ns));
+            await run(`__mc.click(${visible("Dry run and review…")})`);
+            await until(`__mc.has("The dry run passed") && [...document.querySelectorAll(".monaco-diff-editor")].some((d) => d.checkVisibility())`, "the dry run's diff");
+            await shot("yaml, diff");
+            await run(`__mc.click(${visible("Apply")})`);
+            await until(`__mc.has("walk-web: configured") && __mc.has("Read only · the live object")`, "applied, back to the live object");
+
+            // kubectl takes .spec.replicas over; an apply of one replica conflicts, Force takes it back.
+            kubectl("scale", "deployment/walk-web", "-n", ns, "--replicas=3");
+            await run(`__mc.click(${visible("Edit")})`);
+            await typeInEditor(ctx, edit, walkWeb(1, ns));
+            await run(`__mc.click(${visible("Dry run and review…")})`);
+            await until(`__mc.has("Apply conflicts with another field manager") && __mc.has("owns .spec.replicas")`, "the field-manager conflict", 30_000);
+            await shot("yaml, conflict");
+            await run(`__mc.click([...document.querySelectorAll("button")].find((b) => b.checkVisibility() && (b.textContent || "").trim().startsWith("Force: take over")))`);
+            await until(`__mc.has("The dry run passed")`, "the dry run again, with Force");
+            await run(`__mc.click(${visible("Apply")})`);
+            await until(`__mc.has("Read only · the live object") && /replicas:\\s+1(?!\\d)/.test(${editorText(view)})`, "forced: one replica");
+          } finally {
+            kubectl("delete", "namespace", ns, "--wait=false");
+          }
+        }),
+      ],
     },
     {
       id: "actions",
       text: "Delete with propagation and the typed name for namespaces; scale; restart; events for an object.",
       lab: true,
-      checks: [],
+      checks: [
+        cargo("tools::k8s::write"),
+        lab("apply_scale_restart_and_delete_in_a_namespace_of_its_own"),
+        vitest("src/tools/k8s/yaml.test.ts", "actions"),
+        browser("walk-web scaled to 2 and restarted, its events, deleted with Foreground; then its namespace, with the typed name", async (ctx) => {
+          const { page, run, until, shot } = ctx;
+          const ns = walkNamespace("actions");
+          kubectl("create", "namespace", ns);
+          kubectl("create", "deployment", "walk-web", "-n", ns, `--image=${BUSYBOX}`, "--", "sleep", "3600");
+          try {
+            await openObject("Deployment", ns, "walk-web", ctx);
+            await until(`${visible("Scale…")} && ${visible("Restart…")} && ${visible("Delete…")}`, "the Deployment's actions");
+
+            // Scale, through the scale subresource.
+            await run(`__mc.click(${visible("Scale…")})`);
+            const replicas = `document.querySelector('[aria-label="Scale walk-web"] input')`;
+            await until(replicas, "the Scale popover");
+            await run(`(${replicas}.focus(), ${replicas}.select(), true)`);
+            await page.send("Input.insertText", { text: "2" });
+            await shot("scale");
+            await run(`__mc.click(document.querySelector('[aria-label="Scale walk-web"] button[type=submit]'))`);
+            await until(`__mc.has("Scaled walk-web to 2 replicas")`, "scaled");
+
+            // Restart, as kubectl rollout restart.
+            await run(`__mc.click(${visible("Restart…")})`);
+            await until(dialogButton("Restart"), "the Restart dialog");
+            await shot("restart");
+            await run(`__mc.click(${dialogButton("Restart")})`);
+            await until(`__mc.has("Restarting walk-web") && !document.querySelector("[role=alertdialog]")`, "restarting");
+
+            // The Deployment's events: the scale and the restart's new replica set.
+            await run(viewTab("Events"));
+            await until(`${onView("Events")} && __mc.has("ScalingReplicaSet")`, "the Deployment's events", 30_000);
+            await shot("events");
+
+            // Delete with Foreground, after the server's confirmation; back to the list.
+            await run(`__mc.click(${visible("Delete…")})`);
+            await until(dialogButton("Foreground"), "the Delete dialog");
+            await run(`__mc.click(${dialogButton("Foreground")})`);
+            await until(`${dialogButton("Foreground")}.getAttribute("aria-pressed") === "true"`, "Foreground chosen");
+            await shot("delete, foreground");
+            await run(`__mc.click(${dialogButton("Delete walk-web")})`);
+            await confirmDestroy({ run, until }, "walk-web's deletion");
+            await until(`__mc.has("Deleted walk-web") && [...document.querySelectorAll('[role=combobox][aria-label="Namespace"]')].some((c) => c.checkVisibility())`, "deleted, the Deployments list");
+            await until(`!${visible("walk-web")}`, "walk-web gone from the list", 60_000);
+
+            // The namespace, picked in the Namespaces list: everything in it goes, so the dialog says so.
+            await run(`__mc.click(__mc.item("Cluster").querySelector('[data-slot="tree-chevron"]'))`);
+            await until(`__mc.item("Namespace")`, "the Cluster group");
+            await run(`__mc.open("Namespace")`);
+            const pick = `[...document.querySelectorAll('[role=checkbox][aria-label="Select ${ns}"]')].find((c) => c.checkVisibility())`;
+            await until(pick, `${ns} in the Namespaces list`);
+            await run(`__mc.click(${pick})`);
+            await until(`__mc.has("1 selected") && !${visible("Delete…")}.disabled`, "one namespace selected");
+            await run(`__mc.click(${visible("Delete…")})`);
+            await until(`__mc.has("Everything a Namespace holds goes with it.")`, "the namespace's Delete dialog");
+            await shot("delete namespace");
+            await run(`__mc.click(${dialogButton(`Delete ${ns}`)})`);
+            await confirmDestroy({ run, until }, "the namespace's deletion");
+            await until(`__mc.has(${JSON.stringify(`Deleted ${ns}`)})`, "the namespace deleted");
+            await shot("namespace deleted");
+          } finally {
+            kubectl("delete", "namespace", ns, "--wait=false");
+          }
+        }),
+      ],
     },
     {
       id: "secrets",
