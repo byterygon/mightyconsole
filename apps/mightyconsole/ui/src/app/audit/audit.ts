@@ -1,18 +1,40 @@
 // The audit viewer, the logic (DOC-25 §3.5, TSK-135 §6): what the screen's filters mean to
 // `audit.list`, how a row reads, the verification verdict in words, and an export of the filtered
 // view as CSV (the screen pages through `audit.list`; there is no export stream, OQ 30 (h)).
+import type { TFunction } from "i18next";
 import type { AuditFilter, AuditRow, AuditStatusOutput, AuditVerifyOutput } from "@/gen/api";
 import { procedures } from "@/gen/api";
+import { formatFor } from "@/i18n/format";
+import { formatLocaleOf, i18n } from "@/i18n/i18n";
+
+/** The audit viewer's words in the UI's language (the default of the helpers below). */
+const words = (): TFunction<"audit"> => i18n.getFixedT(null, "audit");
+const format = () => formatFor(formatLocaleOf(i18n.language));
 
 export type Period = "hour" | "day" | "week" | "month" | "all";
 
-export const PERIODS: ReadonlyArray<{ id: Period; label: string; ms: number | null }> = [
-  { id: "hour", label: "Last hour", ms: 3_600_000 },
-  { id: "day", label: "Last 24 hours", ms: 86_400_000 },
-  { id: "week", label: "Last 7 days", ms: 7 * 86_400_000 },
-  { id: "month", label: "Last 30 days", ms: 30 * 86_400_000 },
-  { id: "all", label: "All time", ms: null },
+export const PERIODS: ReadonlyArray<{ id: Period; ms: number | null }> = [
+  { id: "hour", ms: 3_600_000 },
+  { id: "day", ms: 86_400_000 },
+  { id: "week", ms: 7 * 86_400_000 },
+  { id: "month", ms: 30 * 86_400_000 },
+  { id: "all", ms: null },
 ];
+
+export function periodText(id: Period, t: TFunction<"audit"> = words()): string {
+  switch (id) {
+    case "hour":
+      return t(($) => $.period.hour);
+    case "day":
+      return t(($) => $.period.day);
+    case "week":
+      return t(($) => $.period.week);
+    case "month":
+      return t(($) => $.period.month);
+    case "all":
+      return t(($) => $.period.all);
+  }
+}
 
 /** What the person typed and picked. */
 export interface Filters {
@@ -57,70 +79,82 @@ export function isFiltered(f: Filters): boolean {
   return f.who.trim() !== "" || f.tool !== "any" || f.risk !== "any" || f.outcome !== "any" || f.sensitiveOnly || f.period !== NO_FILTERS.period;
 }
 
-export const RISK_TEXT: Record<string, string> = { Read: "Read", Write: "Write", Destructive: "Destroy" };
-
-export function riskText(risk: string): string {
-  return RISK_TEXT[risk] ?? risk;
+export function riskText(risk: string, t: TFunction<"audit"> = words()): string {
+  switch (risk) {
+    case "Read":
+      return t(($) => $.risk.read);
+    case "Write":
+      return t(($) => $.risk.write);
+    case "Destructive":
+      return t(($) => $.risk.destroy);
+  }
+  return risk;
 }
 
-export const OUTCOME_TEXT: Record<string, string> = { allowed: "Allowed", refused: "Refused", failed: "Failed" };
-
-export function outcomeText(outcome: string): string {
-  return OUTCOME_TEXT[outcome] ?? outcome;
+export function outcomeText(outcome: string, t: TFunction<"audit"> = words()): string {
+  switch (outcome) {
+    case "allowed":
+      return t(($) => $.outcome.allowed);
+    case "refused":
+      return t(($) => $.outcome.refused);
+    case "failed":
+      return t(($) => $.outcome.failed);
+  }
+  return outcome;
 }
 
 /** "26 Nov 2026, 08:14:03" in the browser's zone: an audit time is exact. */
 export function timeText(ms: number): string {
-  const d = new Date(ms);
-  const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  const clock = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  return `${day}, ${clock}`;
+  return format().dateTime(new Date(ms));
 }
+
+const oneDecimal = (n: number) => format().number(n, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
 
 /** A call's length: "12 ms", "1.4 s". */
 export function durationText(ms: number | null): string {
   if (ms === null) return "";
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+  return ms < 1000 ? `${ms} ms` : `${oneDecimal(ms / 1000)} s`;
 }
 
 export function bytesText(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GiB`;
+  // The shared formatter stops at MiB; the log's size limit is in GiB.
+  return bytes < 1024 * 1024 * 1024 ? format().bytes(bytes) : `${oneDecimal(bytes / 1024 / 1024 / 1024)} GiB`;
 }
 
 /** The first 12 characters of a digest, for a table; the full text is in the detail. */
 export const shortHash = (hash: string): string => (hash.length > 12 ? `${hash.slice(0, 12)}…` : hash);
 
 /** What the chain check found, in one line and a tone. */
-export function verdict(v: AuditVerifyOutput): { tone: "success" | "danger" | "warning"; title: string; detail: string } {
-  if (v.broken) {
+export function verdict(v: AuditVerifyOutput, t: TFunction<"audit"> = words()): { tone: "success" | "danger" | "warning"; title: string; detail: string } {
+  const { broken } = v;
+  if (broken) {
+    // A record's number is an identifier, printed raw (DOC-26 §3.5); the rest is the server's English.
     return {
       tone: "danger",
-      title: `The chain breaks at record ${v.broken.seq ?? "?"}`,
-      detail: `${v.broken.kind} in ${v.broken.file}, line ${v.broken.line}: ${v.broken.message}`,
+      title: t(($) => $.verdict.broken, { seq: String(broken.seq ?? "?") }),
+      detail: t(($) => $.verdict.brokenDetail, { kind: broken.kind, file: broken.file, line: String(broken.line), message: broken.message }),
     };
   }
   const checkpoint =
     v.checkpoint === "intact"
-      ? "The checkpoint matches."
+      ? t(($) => $.verdict.checkpoint.intact)
       : v.checkpoint === "not checked"
-        ? "The checkpoint was not checked: its key is not loaded."
+        ? t(($) => $.verdict.checkpoint.notChecked)
         : v.checkpoint === "absent"
-          ? "No checkpoint has been written yet."
-          : "This server keeps no checkpoint key.";
-  const counts = `${v.records.toLocaleString("en-GB")} records in ${v.segments} ${v.segments === 1 ? "file" : "files"}`;
+          ? t(($) => $.verdict.checkpoint.absent)
+          : t(($) => $.verdict.checkpoint.none);
+  const counts = t(($) => $.verdict.counts, { records: t(($) => $.records, { count: v.records }), files: t(($) => $.files, { count: v.segments }) });
   if (v.unfinished.length > 0) {
-    return { tone: "warning", title: "The chain is intact, but some calls have no completion", detail: `${counts}. ${v.unfinished.length} call${v.unfinished.length === 1 ? "" : "s"} started and never finished (the server stopped, or a write was lost). ${checkpoint}` };
+    return { tone: "warning", title: t(($) => $.verdict.incomplete), detail: t(($) => $.verdict.incompleteDetail, { counts, unfinished: t(($) => $.unfinished, { count: v.unfinished.length }), checkpoint }) };
   }
-  return { tone: v.checkpoint === "not checked" ? "warning" : "success", title: "The chain is intact", detail: `${counts}. ${checkpoint}` };
+  return { tone: v.checkpoint === "not checked" ? "warning" : "success", title: t(($) => $.verdict.intact), detail: t(($) => $.verdict.detail, { counts, checkpoint }) };
 }
 
 /** The status line above the table. */
-export function statusText(s: AuditStatusOutput): string {
-  const parts = [`${s.records.toLocaleString("en-GB")} records`, `${s.segments} ${s.segments === 1 ? "file" : "files"}`, `${bytesText(s.bytes)} of ${bytesText(s.maxBytes)}`];
-  if (s.oldestTimeMs !== null) parts.push(`since ${new Date(s.oldestTimeMs).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`);
+export function statusText(s: AuditStatusOutput, t: TFunction<"audit"> = words()): string {
+  const parts: string[] = [t(($) => $.records, { count: s.records }), t(($) => $.files, { count: s.segments }), t(($) => $.size, { used: bytesText(s.bytes), max: bytesText(s.maxBytes) })];
+  const oldest = s.oldestTimeMs;
+  if (oldest !== null) parts.push(t(($) => $.since, { date: format().date(new Date(oldest)) }));
   return parts.join(" · ");
 }
 

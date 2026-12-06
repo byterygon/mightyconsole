@@ -1,5 +1,6 @@
 // English, compiled into the main chunk (DOC-26 §3.3): one file per area, an i18next namespace each.
 import admin from "./admin.json";
+import audit from "./audit.json";
 import common from "./common.json";
 import dialogs from "./dialogs.json";
 import echo from "./echo.json";
@@ -13,4 +14,4 @@ import signIn from "./signIn.json";
 import ui from "./ui.json";
 import workspaces from "./workspaces.json";
 
-export const EN = { admin, common, dialogs, echo, errors, messaging, nats, network, settings, shell, signIn, ui, workspaces };
+export const EN = { admin, audit, common, dialogs, echo, errors, messaging, nats, network, settings, shell, signIn, ui, workspaces };

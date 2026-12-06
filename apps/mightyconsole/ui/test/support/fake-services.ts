@@ -429,8 +429,8 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
       roles: [
         ...["member", "viewer", "operator", "admin"].map((id) => ({
           id,
-          name: id,
-          description: `The ${id} role.`,
+          name: `${id[0]!.toUpperCase()}${id.slice(1)}`,
+          description: "",
           builtIn: true,
           permissions: id === "member" ? ["app.read", "messaging.read", "profiles.personal"] : id === "viewer" ? ["app.read", "messaging.read", "profiles.personal", "nats.read", "docker.read"] : id === "operator" ? ["app.read", "messaging.read", "profiles.personal", "nats.read", "nats.write", "docker.read", "docker.write", "docker.exec", "term.write"] : everyPermission().map((g) => g.perm),
         })),

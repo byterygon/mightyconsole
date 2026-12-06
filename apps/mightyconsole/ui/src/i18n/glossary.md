@@ -119,3 +119,16 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | keep both / replace / skip (an import's choice) | giữ cả hai / thay thế / bỏ qua |
 | licence | giấy phép |
 | trust (a host key) | tin cậy |
+| built-in (account, role) | tích hợp |
+| member / viewer / operator / admin (built-in roles) | thành viên / người xem / người vận hành / quản trị viên |
+| audit log | nhật ký kiểm toán |
+| risk: read / write / destroy | rủi ro: đọc / ghi / phá huỷ |
+| outcome: allowed / refused / failed | kết quả: được phép / bị từ chối / thất bại |
+| chain (of the audit log) | chuỗi băm |
+| digest / hash | mã băm |
+| checkpoint (of the audit log) | điểm kiểm |
+| sensitive read | lượt đọc nhạy cảm |
+| entry (of the audit log) | mục |
+| setup link | liên kết thiết lập |
+| turn on / turn off (an account) | bật / tắt |
+| unlock | mở khoá |

@@ -1,6 +1,44 @@
 {
   "actions": "Actions",
+  "addRole": {
+    "lead": "The role applies where you say. Adding it ends none of their sessions.",
+    "pick": "Pick a role",
+    "role": "Role",
+    "submit": "Add role",
+    "title": "Add a role to {{name}}"
+  },
+  "builtInRole": {
+    "admin": {
+      "description": "Everything, including users, roles, secrets and the audit log.",
+      "name": "Admin"
+    },
+    "member": {
+      "description": "Signs in and keeps personal connections; no tool permissions.",
+      "name": "Member"
+    },
+    "operator": {
+      "description": "Reads and writes in every tool, with terminals and container files; destroys nothing.",
+      "name": "Operator"
+    },
+    "viewer": {
+      "description": "Reads in every tool; changes nothing.",
+      "name": "Viewer"
+    }
+  },
   "cancel": "Cancel",
+  "column": {
+    "destroy": "Destroy",
+    "exec": "Exec",
+    "files": "Container files",
+    "read": "Read",
+    "secrets": "Reveal Secrets",
+    "write": "Write"
+  },
+  "from": {
+    "direct": "direct",
+    "everyone": "everyone",
+    "pinned": "pinned"
+  },
   "groups": {
     "changeMapping": "Change",
     "column": {
@@ -68,6 +106,43 @@
     "usedDetail": "{{grants}}. Adding someone here gives them that too.",
     "usedTitle": "Used in workspaces"
   },
+  "hint": "People come from the identity provider or are built-in accounts; a change applies to the next call.",
+  "hintLabel": "About users and roles",
+  "lead": "Who can use this server and what each role allows.",
+  "link": {
+    "copied": "Link copied",
+    "copy": "Copy link",
+    "done": "Done",
+    "hint": "Hand this link to the person: it sets the account's password.",
+    "hintLabel": "About setup links",
+    "lead": "Works once, until {{time}}.",
+    "title": "Setup link"
+  },
+  "mapping": {
+    "add": "Add mapping",
+    "addTitle": "Add a mapping",
+    "changeTitle": "Change the mapping",
+    "group": "Group",
+    "idpHint": "As the identity provider's groups claim names it.",
+    "lead": "Everyone in the group gets the role, where you say.",
+    "leadGroup": "Everyone in {{group}} gets the role, where you say.",
+    "localHint": "A group kept on this server.",
+    "pick": "Pick a role",
+    "role": "Role",
+    "useIdp": "Use an identity-provider group",
+    "useLocal": "Use a local group"
+  },
+  "newAccount": {
+    "displayName": "Name (optional)",
+    "hint": "A built-in account with a password. You get a setup link to hand over.",
+    "hintLabel": "About built-in accounts",
+    "lead": "For someone without an identity-provider sign-in.",
+    "noRole": "No role yet",
+    "role": "Role (optional, everywhere)",
+    "submit": "Create account",
+    "title": "New account",
+    "username": "User name"
+  },
   "people": {
     "clear": "Remove everyone",
     "none": "Nobody matches.",
@@ -75,7 +150,63 @@
     "remove": "Remove {{name}}"
   },
   "remove": "Remove",
+  "roles": {
+    "badgeBuiltIn": "built in, read-only",
+    "badgeMade": "made here",
+    "builtInHeading": "Built in",
+    "copy": "Copy as a new role",
+    "copyName": "{{name}} copy",
+    "copyTitle": "Copy {{role}} as a new role",
+    "delete": "Delete role…",
+    "deleteButton": "Delete role",
+    "deleteLead": "Everyone who has it loses it and is signed out. You type its id next.",
+    "deleteTitle": "Delete {{role}}?",
+    "done": {
+      "created": "Role created",
+      "deleted": "Role deleted",
+      "saved": "Role saved"
+    },
+    "everywhere": "Everywhere",
+    "failed": {
+      "create": "Creating the role failed",
+      "delete": "Deleting the role failed",
+      "save": "Saving the role failed"
+    },
+    "form": {
+      "example": "For example Release manager.",
+      "id": "Its id is {{id}}.",
+      "invalid": "Use letters, digits and dashes (2 to 32 characters).",
+      "leadCopy": "A role made here starts with the permissions it copies; tick what it adds.",
+      "leadNew": "A role made here starts with what every person gets; tick what it adds.",
+      "name": "Name",
+      "purpose": "What it is for (optional)",
+      "submit": "Create role",
+      "taken": "A role with the id {{id}} exists."
+    },
+    "madeHeading": "Made here",
+    "matrix": "{{role}}: tools by risk",
+    "nav": "Roles",
+    "new": "New role",
+    "none": "None yet",
+    "noPermission": "{{label}}: the tool has no such permission",
+    "save": "Save",
+    "section": "Role",
+    "tool": "Tool",
+    "whereHint": "Where it applies is set when it is given, on a person or a group.",
+    "whereHintLabel": "About where a role applies"
+  },
   "save": "Save",
+  "scope": {
+    "context": "context {{name}}",
+    "everywhere": "everywhere",
+    "namespaces": "namespaces {{names}}",
+    "nowhere": "nowhere",
+    "personal": "personal profiles"
+  },
+  "seen": {
+    "never": "never",
+    "today": "Today {{time}}"
+  },
   "tabs": {
     "groups": "Groups",
     "label": "Administration",
@@ -83,11 +214,52 @@
     "users": "Users",
     "workspaces": "Workspaces"
   },
+  "title": "Users and roles",
   "typedName": "The server then asks you to type the name to confirm.",
   "users": {
+    "account": "Account",
+    "addRole": "Add role…",
     "addToGroup": "Add to a group",
     "addToGroupLead": "A local group: its roles and workspace access reach them at the next call.",
     "addToGroupTitle": "Add {{name}} to a group",
+    "appear": "People appear after their first sign-in.",
+    "column": {
+      "from": "From",
+      "lastSignIn": "Last sign-in",
+      "person": "Person",
+      "roles": "Roles",
+      "sessions": "Sessions"
+    },
+    "count_one": "{{count, number}} person",
+    "count_other": "{{count, number}} people",
+    "delete": "Delete account…",
+    "deleteButton": "Delete account",
+    "deleteLead": "The account, its sessions and its roles are removed. The server asks you to type the name to confirm.",
+    "deleteTitle": "Delete {{name}}?",
+    "done": {
+      "deleted": "Account deleted",
+      "roleAdded": "Role added",
+      "roleTaken": "Role taken away; their sessions ended",
+      "sessionEnded": "Session ended",
+      "turnedOff": "Account turned off",
+      "turnedOn": "Account turned on",
+      "unlocked": "Account unlocked"
+    },
+    "failed": {
+      "addRole": "Adding the role failed",
+      "create": "Creating the account failed",
+      "delete": "Deleting failed",
+      "joinGroup": "Adding to the group failed",
+      "leaveGroup": "Removing from the group failed",
+      "signOut": "Signing out failed",
+      "takeRole": "Taking the role away failed",
+      "turnOff": "Turning off failed",
+      "turnOn": "Turning on failed",
+      "unlock": "Unlocking failed"
+    },
+    "firstSignIn": "first signed in {{date}}",
+    "fromGroupsHint": "A role from a group changes in the identity provider or in Groups.",
+    "fromGroupsHintLabel": "About roles from groups",
     "fromIdp": "From the identity provider",
     "grant": "{{role}} on {{where}} · {{from}}",
     "group": "Group",
@@ -96,16 +268,51 @@
     "groupIs": "Group: {{group}}",
     "groups": "Groups",
     "joinedGroup": "Added to {{group}}",
-    "joiningGroup": "Adding to the group",
     "leaveGroup": "Remove from {{group}}",
-    "leavingGroup": "Removing from the group",
     "leftGroup": "Removed from {{group}}",
+    "limits_one": "{{role}} · {{count}} limit",
+    "limits_other": "{{role}} · {{count}} limits",
+    "loading": "Loading people",
+    "new": "New account",
     "newGroups": "Groups (optional)",
     "newGroupsPlaceholder": "Add to local groups",
+    "newLink": "New password link",
+    "nobody": "Nobody matches.",
     "noGroups": "In no group.",
+    "noRole": "No role",
+    "noRoleDetail": "No role. Their groups map to nothing, and none was given directly.",
+    "noSession": "No live session.",
     "noSuchGroup": "No such local group.",
     "noWorkspaces": "In no workspace.",
+    "off": "Off",
+    "person": "Person",
+    "pick": "Pick a person to see their roles, sessions and account.",
     "pickGroup": "Pick a group",
+    "refresh": "Refresh",
+    "removeAssignment": "Remove {{role}} on {{where}}",
+    "roleAny": "Role: any",
+    "roleFilter": "Role",
+    "roleIs": "Role: {{role}}",
+    "roles": "Roles and where they apply",
+    "search": "Find a person or email",
+    "sessionLine": "{{client}} · {{method}} · active {{time}}",
+    "sessions": "Sessions",
+    "signOut": "Sign out",
+    "statusAny": "Status: any",
+    "statusFilter": "Status",
+    "statusOff": "Status: off",
+    "statusOn": "Status: on",
+    "table": "People",
+    "takeAway": "Taking a role away signs the person out of every session.",
+    "turnOff": "Turn off account",
+    "turnOffLead": "They are signed out of every session and cannot sign in until the account is turned on again. Their roles stay.",
+    "turnOffSelf": "You cannot turn off your own account.",
+    "turnOffTitle": "Turn off {{name}}?",
+    "turnOn": "Turn on account",
+    "unknownAddress": "unknown address",
+    "unlock": "Unlock",
+    "waiting_one": "{{count, number}} waiting for a role",
+    "waiting_other": "{{count, number}} waiting for a role",
     "workspaceAdmin": "Workspace admin",
     "workspaces": "Workspaces",
     "workspacesHint": "What workspace assignments give them, directly and through their groups. A workspace's admins change these in its settings.",
@@ -114,6 +321,14 @@
   "via": {
     "direct": "given directly",
     "group": "from {{group}}"
+  },
+  "where": {
+    "everywhere": "Everywhere: no profile is ticked.",
+    "namespaces": "Namespaces (optional)",
+    "namespacesHint": "A name, or a prefix ending in *; empty for all.",
+    "none": "No stored profiles yet.",
+    "only": "Only on the profiles ticked.",
+    "title": "Where it applies"
   },
   "workspaces": {
     "admins": "Workspace admins",
