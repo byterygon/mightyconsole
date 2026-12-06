@@ -29,7 +29,6 @@ use std::collections::BTreeMap;
 use security_types::Principal;
 use serde_json::{Map, Value, json};
 
-use super::routes::Node;
 use super::spec::{self, SSH_HOST, SSH_HOST_KEY};
 use super::table::{self, Ownership, PROFILES, SSH_HOSTS, StoredProfile, WriteError};
 use super::tree::{LineFields, LineSpec, Parent, Thing, Tree};
@@ -309,14 +308,6 @@ impl ProfileService {
                 .iter()
                 .filter(|profile| host_id_of(&profile.fields) == Some(&host.id))
                 .any(|profile| self.access(p, profile).may_use())
-                || self.graph().is_ok_and(|graph| {
-                    graph
-                        .routes_through(&Node::SshHost {
-                            id: host.id.clone(),
-                        })
-                        .iter()
-                        .any(|route| self.route_access(p, route, &graph).may_use())
-                })
                 || self.tree().is_ok_and(|tree| {
                     self.uses_below(
                         p,
@@ -359,8 +350,8 @@ impl ProfileService {
         });
     }
 
-    /// The profiles that name `host_id` and the routes that pass it (`tool` = `route`), and
-    /// whether `p` sees each.
+    /// The profiles that name `host_id` and the things reached from it, and whether `p` sees
+    /// each.
     pub fn host_users(
         &self,
         p: &Principal,
@@ -377,12 +368,6 @@ impl ProfileService {
                 visible: self.access(p, profile) > Access::None,
             })
             .collect();
-        if let Ok(graph) = self.graph() {
-            let node = Node::SshHost {
-                id: host_id.to_owned(),
-            };
-            users.extend(self.node_users(p, &node, &graph));
-        }
         if let Ok(tree) = self.tree() {
             let parent = Parent::SshHost {
                 id: host_id.to_owned(),
@@ -638,11 +623,8 @@ impl ProfileService {
         let mut in_use = None;
         self.store
             .delete_ssh_host(id, |write| {
-                // Read in the write, so a route saved meanwhile is counted.
-                let graph = super::routes::Graph::in_write(write)?;
-                let node = Node::SshHost { id: id.to_owned() };
-                let mut users: Vec<User> = graph
-                    .profiles
+                // Read in the write, so a profile saved meanwhile is counted.
+                let mut users: Vec<User> = table::rows_in(write, PROFILES)?
                     .iter()
                     .filter(|profile| host_id_of(&profile.fields) == Some(id))
                     .map(|profile| User {
@@ -652,7 +634,6 @@ impl ProfileService {
                         visible: self.access(p, profile) > Access::None,
                     })
                     .collect();
-                users.extend(self.node_users(p, &node, &graph));
                 // Nothing may be reached from it (DOC-29).
                 let tree = Tree::in_write(write)?;
                 users.extend(self.reached_from(p, &Parent::SshHost { id: id.to_owned() }, &tree));
@@ -660,8 +641,6 @@ impl ProfileService {
                     in_use = Some(users);
                     return Err(WriteError::Stale);
                 }
-                // No route passes it: the links drawn to and from it go with it.
-                graph.delete_links_at(write, &node)?;
                 Self::delete_line_in(write, &Thing::SshHost { id: id.to_owned() })?;
                 Ok(())
             })
@@ -709,11 +688,8 @@ impl ProfileService {
         let stored = self
             .store
             .write(|write| {
-                // Read in the write, so a profile or route saved meanwhile is counted.
-                let graph = super::routes::Graph::in_write(write)?;
-                let node = Node::SshHost { id: id.to_owned() };
-                let mut users: Vec<User> = graph
-                    .profiles
+                // Read in the write, so a profile saved meanwhile is counted.
+                let mut users: Vec<User> = table::rows_in(write, PROFILES)?
                     .iter()
                     .filter(|profile| host_id_of(&profile.fields) == Some(id))
                     .map(|profile| User {
@@ -723,19 +699,6 @@ impl ProfileService {
                         visible: self.access(p, profile) > Access::None,
                     })
                     .collect();
-                users.extend(self.node_users(p, &node, &graph));
-                for (link_id, row) in &graph.links {
-                    if super::routes::LinkFields::of(row)
-                        .is_ok_and(|l| l.from == node || l.to == node)
-                    {
-                        users.push(User {
-                            id: link_id.clone(),
-                            tool: super::routes::LINK_TOOL.into(),
-                            name: "a link of the network map".into(),
-                            visible: self.owned_access(p, &row.owner, || false) > Access::None,
-                        });
-                    }
-                }
                 // Nothing of the old owner may hang below it (DOC-29).
                 let tree = Tree::in_write(write)?;
                 users.extend(self.reached_from(p, &Parent::SshHost { id: id.to_owned() }, &tree));

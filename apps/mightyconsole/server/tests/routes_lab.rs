@@ -1,11 +1,11 @@
-//! The tools through routes against the lab (DOC-23 §7, §12; TSK-117): the Docker host on
-//! `routes-internal` (reached only through a route) over TCP through squid, over TCP with TLS
-//! through Dante, and over SSH through a jump host; Temporal and LangGraph through squid; and
-//! `routes.test` through two jump hosts; the connection tree (DOC-29, TSK-211): the SSH host Test
-//! of a jump host behind another, Docker over SSH before and after the migration from routes, and
-//! a Docker unix socket on an SSH host behind a jump host (TSK-212). Needs `lab up routes docker temporal langgraph`; run with
-//! `cargo test -p mightyconsole-server --features lab-tests --test routes_lab`. The lab's files
-//! come from `lab/.generated` (or `MIGHTYCONSOLE_LAB_GENERATED`).
+//! The tools through proxies and SSH hosts against the lab (DOC-23 §7, §12; DOC-29): the Docker
+//! host on `routes-internal` (which only a proxy or a jump host reaches) over TCP through squid,
+//! over TCP with TLS through Dante, and its unix socket on an SSH host behind a jump host;
+//! Temporal and LangGraph through squid; the SSH host Test of a jump host behind another; and
+//! Docker over SSH before and after the migration from an old file's route (TSK-211, TSK-212).
+//! Needs `lab up routes docker temporal langgraph`; run with
+//! `cargo test -p mightyconsole-server --features lab-tests --test integration routes_lab`. The
+//! lab's files come from `lab/.generated` (or `MIGHTYCONSOLE_LAB_GENERATED`).
 #![cfg(feature = "lab-tests")]
 
 use std::path::PathBuf;
@@ -50,32 +50,28 @@ async fn setup() -> (TestServer, Tab) {
     (t, tab)
 }
 
-/// A personal proxy of `kind` at `address` with the lab's login, and a route through it alone.
-async fn proxy_route(
+/// A personal proxy of `kind` at `address` with the lab's login, reached from this server; the
+/// Reached from of what goes through it.
+async fn proxy_line(
     tab: &mut Tab,
     id: u32,
     name: &str,
     kind: &str,
     login: &Value,
     address: &str,
-) -> String {
+) -> Value {
     let (host, port) = split(address);
     tab.call(
         id,
         "proxies.create",
         json!({ "name": name, "owner": { "kind": "personal" },
                 "fields": { "kind": kind, "host": host, "port": port, "tls": false, "username": login["user"] },
-                "password": login["password"] }),
+                "password": login["password"],
+                "line": { "from": { "kind": "server" }, "method": "tcp" } }),
     )
     .await;
     let proxy = tab.result(id).await["id"].clone();
-    tab.call(
-        id + 1,
-        "routes.create",
-        json!({ "name": name, "owner": { "kind": "personal" }, "hops": [{ "kind": "proxy", "proxyId": proxy }] }),
-    )
-    .await;
-    tab.result(id + 1).await["id"].as_str().unwrap().to_owned()
+    json!({ "from": { "kind": "proxy", "id": proxy }, "method": "connect" })
 }
 
 /// A personal SSH host with the lab key at `address`; its id. Its host key is trusted on first
@@ -87,6 +83,7 @@ async fn ssh_host(
     address: &str,
     user: &str,
     key_file: &str,
+    line: Value,
 ) -> Value {
     let (host, port) = split(address);
     tab.call(
@@ -94,7 +91,7 @@ async fn ssh_host(
         "sshHosts.create",
         json!({ "name": name, "owner": { "kind": "personal" },
                 "fields": { "host": host, "port": port, "username": user, "auth": "privateKey" },
-                "secrets": { "privateKey": read(key_file) } }),
+                "secrets": { "privateKey": read(key_file) }, "line": line }),
     )
     .await;
     tab.result(id).await
@@ -124,7 +121,7 @@ async fn docker_on_the_internal_network_over_tcp_through_squid_and_with_tls_thro
     let (_t, mut tab) = setup().await;
 
     // Plain TCP through squid: the Engine's 2375 on routes-internal, which only a route reaches.
-    let squid = proxy_route(
+    let squid = proxy_line(
         &mut tab,
         2,
         "squid",
@@ -135,7 +132,7 @@ async fn docker_on_the_internal_network_over_tcp_through_squid_and_with_tls_thro
     .await;
     let (internal, _) = split(&s(&tcp["internal"]));
     let plain = json!({ "name": "internal plain", "transport": "tcp", "host": internal, "port": 2375,
-                        "unencrypted": { "accepted": true }, "routeId": squid });
+                        "unencrypted": { "accepted": true }, "line": squid });
     tab.call(4, "docker.connect", json!({ "profile": plain }))
         .await;
     let out = tab.result(4).await;
@@ -143,7 +140,7 @@ async fn docker_on_the_internal_network_over_tcp_through_squid_and_with_tls_thro
     assert_eq!(out["host"]["unencrypted"], true);
 
     // TLS through Dante: the TLS runs end to end and is checked for the Engine's own name.
-    let dante = proxy_route(
+    let dante = proxy_line(
         &mut tab,
         5,
         "dante",
@@ -154,7 +151,7 @@ async fn docker_on_the_internal_network_over_tcp_through_squid_and_with_tls_thro
     .await;
     let (host, port) = split(&s(&tcp["internal"]));
     let tls = json!({
-        "name": "internal tls", "transport": "tcp", "host": host, "port": port, "routeId": dante,
+        "name": "internal tls", "transport": "tcp", "host": host, "port": port, "line": dante,
         "tls": {
             "enabled": true,
             "caPem": read(&s(&tcp["caFile"])),
@@ -191,115 +188,54 @@ async fn docker_over_ssh_through_a_jump_host_trusts_each_key_in_its_own_ssh_host
         &s(&jumps["jump1"]),
         &s(&jumps["user"]),
         &s(&jumps["keyFile"]),
+        json!({ "from": { "kind": "server" }, "method": "tcp" }),
     )
     .await;
-    tab.call(
-        3,
-        "routes.create",
-        json!({ "name": "jump", "owner": { "kind": "personal" }, "hops": [{ "kind": "ssh", "sshHostId": jump1["id"] }] }),
-    )
-    .await;
-    let route = s(&tab.result(3).await["id"]);
 
     // The Docker host as the jump host reaches it: its sshd on routes-internal.
     let (internal, _) = split(&s(&docker["tcp"]["internal"]));
-    let profile = json!({ "name": "internal ssh", "host": internal, "port": 22, "username": docker["user"],
-                          "auth": "privateKey", "privateKey": read(&s(&docker["keyFile"])), "routeId": route });
+    let docker_host = ssh_host(
+        &mut tab,
+        3,
+        "docker",
+        &format!("{internal}:22"),
+        &s(&docker["user"]),
+        &s(&docker["keyFile"]),
+        json!({ "from": { "kind": "sshHost", "id": jump1["id"] }, "method": "sshChannel" }),
+    )
+    .await;
+    tab.call(
+        4,
+        "profiles.create",
+        json!({ "tool": "docker", "name": "internal ssh", "owner": { "kind": "personal" },
+                "fields": { "transport": "socket", "socketPath": "/var/run/docker.sock" },
+                "line": { "from": { "kind": "sshHost", "id": docker_host["id"] }, "method": "sshChannel" } }),
+    )
+    .await;
+    let id = tab.result(4).await["id"].clone();
     // First the jump host's key, then the Docker host's own: each names where Trust saves it.
-    tab.call(4, "docker.connect", json!({ "profile": profile }))
+    tab.call(5, "docker.connect", json!({ "profileId": id }))
         .await;
-    let err = tab.error(4, Code::FailedPrecondition).await;
+    let err = tab.error(5, Code::FailedPrecondition).await;
     let details = err.details.unwrap();
     assert_eq!(details["hop"]["index"], 0, "{details}");
     assert_eq!(details["hostKey"]["sshHostId"], jump1["id"]);
-    trust(&mut tab, 5, &details["hostKey"]).await;
+    trust(&mut tab, 6, &details["hostKey"]).await;
 
-    tab.call(7, "docker.connect", json!({ "profile": profile }))
+    tab.call(8, "docker.connect", json!({ "profileId": id }))
         .await;
-    let err = tab.error(7, Code::FailedPrecondition).await;
+    let err = tab.error(8, Code::FailedPrecondition).await;
     let details = err.details.unwrap();
-    assert_eq!(
-        details["hop"]["index"], 1,
-        "the Docker host after the hop: {details}"
-    );
     assert_eq!(details["hostKey"]["state"], "unknown");
-    // The Docker host's key goes into the SSH host the profile names.
-    tab.call(8, "profiles.list", json!({ "tool": "docker" }))
-        .await;
-    let listed = tab.result(8).await;
-    let host_id = listed["profiles"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|p| p["fields"]["routeId"] == json!(route))
-        .map(|p| p["fields"]["sshHostId"].clone())
-        .unwrap();
+    // The Docker host's key goes into its own SSH host.
     let mut key = details["hostKey"].clone();
-    key["sshHostId"] = host_id;
+    key["sshHostId"] = docker_host["id"].clone();
     trust(&mut tab, 9, &key).await;
 
-    tab.call(11, "profiles.list", json!({ "tool": "docker" }))
+    tab.call(11, "docker.connect", json!({ "profileId": id }))
         .await;
-    let listed = tab.result(11).await;
-    let id = listed["profiles"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|p| p["fields"]["routeId"] == json!(route))
-        .map(|p| p["id"].clone())
-        .unwrap();
-    tab.call(12, "docker.connect", json!({ "profileId": id }))
-        .await;
-    let out = tab.result(12).await;
-    assert_eq!(out["host"]["route"], "jump");
-    assert_eq!(out["host"]["transport"], "ssh");
-}
-
-#[tokio::test]
-async fn a_test_through_two_jump_hosts_reaches_an_internal_target() {
-    let lab = credentials();
-    let routes = &lab["routes"];
-    let jumps = &routes["jumps"];
-    let (_t, mut tab) = setup().await;
-    let jump1 = ssh_host(
-        &mut tab,
-        2,
-        "jump1",
-        &s(&jumps["jump1"]),
-        &s(&jumps["user"]),
-        &s(&jumps["keyFile"]),
-    )
-    .await;
-    let jump2 = ssh_host(
-        &mut tab,
-        3,
-        "jump2",
-        &s(&jumps["internal"]["jump2"]),
-        &s(&jumps["user"]),
-        &s(&jumps["keyFile"]),
-    )
-    .await;
-    let hops = json!([{ "kind": "ssh", "sshHostId": jump1["id"] }, { "kind": "ssh", "sshHostId": jump2["id"] }]);
-    let (host, port) = split(&s(&routes["targets"]["echo"]));
-    let target = json!({ "host": host, "port": port });
-    // Trust each key as the test meets it, then the whole path passes.
-    for (id, index) in [(4u32, 0), (8, 1)] {
-        tab.call(id, "routes.test", json!({ "hops": hops, "target": target }))
-            .await;
-        let out = tab.result(id).await;
-        let last = out["lines"].as_array().unwrap().last().unwrap().clone();
-        assert_eq!(last["failure"], "HostKey", "{out}");
-        assert_eq!(last["hop"]["index"], index, "{out}");
-        trust(&mut tab, id + 1, &last["error"]["hostKey"]).await;
-    }
-    tab.call(12, "routes.test", json!({ "hops": hops, "target": target }))
-        .await;
-    let out = tab.result(12).await;
-    let lines = out["lines"].as_array().unwrap();
-    assert_eq!(lines.len(), 3, "{out}");
-    assert!(lines.iter().all(|l| l["ok"] == true), "{out}");
-    assert_eq!(lines[2]["hop"]["kind"], "target");
-    assert!(lines[0]["hostKey"]["fingerprintSha256"].is_string());
+    let out = tab.result(11).await;
+    assert_eq!(out["host"]["route"], "jump1");
 }
 
 #[tokio::test]
@@ -307,7 +243,7 @@ async fn temporal_and_langgraph_through_squid() {
     let lab = credentials();
     let routes = &lab["routes"];
     let (_t, mut tab) = setup().await;
-    let squid = proxy_route(
+    let squid = proxy_line(
         &mut tab,
         2,
         "squid",
@@ -320,7 +256,7 @@ async fn temporal_and_langgraph_through_squid() {
     tab.call(
         4,
         "temporal.connect",
-        json!({ "profile": { "name": "via squid", "address": "temporal:7233", "namespace": "lab", "routeId": squid } }),
+        json!({ "profile": { "name": "via squid", "address": "temporal:7233", "namespace": "lab", "line": squid } }),
     )
     .await;
     let out = tab.result(4).await;
@@ -328,7 +264,7 @@ async fn temporal_and_langgraph_through_squid() {
     tab.call(
         5,
         "langgraph.connect",
-        json!({ "profile": { "name": "via squid", "url": "http://langgraph:2024", "routeId": squid } }),
+        json!({ "profile": { "name": "via squid", "url": "http://langgraph:2024", "line": squid } }),
     )
     .await;
     let out = tab.result(5).await;
@@ -398,14 +334,15 @@ async fn the_tree_tests_a_host_behind_another_and_docker_keeps_its_way_through_t
     .await;
     assert!(tab.result(11).await["hostKey"]["fingerprintSha256"].is_string());
 
-    // Docker over SSH through a route [ssh jump1], saved before the tree.
+    // Docker over SSH through a route [ssh jump1], as an old file holds it.
     tab.call(
         12,
-        "routes.create",
-        json!({ "name": "jump", "owner": { "kind": "personal" }, "hops": [{ "kind": "ssh", "sshHostId": jump1 }] }),
+        "lines.importRoutes",
+        json!({ "sourceId": "jump", "name": "jump", "owner": { "kind": "personal" },
+                "hops": [{ "kind": "ssh", "sshHostId": jump1 }] }),
     )
     .await;
-    let route = tab.result(12).await["id"].clone();
+    let route = tab.result(12).await["routeId"].clone();
     let (internal, _) = split(&s(&docker["tcp"]["internal"]));
     tab.call(
         13,
@@ -418,24 +355,13 @@ async fn the_tree_tests_a_host_behind_another_and_docker_keeps_its_way_through_t
     let docker_host = tab.result(13).await["id"].clone();
     tab.call(
         14,
-        "profiles.create",
-        json!({ "tool": "docker", "name": "internal", "owner": { "kind": "personal" },
-                "fields": { "transport": "ssh", "sshHostId": docker_host, "routeId": route } }),
+        "profiles.import",
+        json!({ "sourceId": "internal", "owner": { "kind": "personal" },
+                "record": { "tool": "docker", "version": 2, "name": "internal",
+                            "fields": { "transport": "ssh", "sshHostId": docker_host, "routeId": route } } }),
     )
     .await;
-    let id = tab.result(14).await["id"].clone();
-    tab.call(15, "docker.connect", json!({ "profileId": id }))
-        .await;
-    let err = tab.error(15, Code::FailedPrecondition).await;
-    // jump1's key is trusted already: this is the Docker host's own, saved in its SSH host.
-    let mut key = err.details.unwrap()["hostKey"].clone();
-    key["sshHostId"] = docker_host.clone();
-    trust(&mut tab, 16, &key).await;
-    tab.call(18, "docker.connect", json!({ "profileId": id }))
-        .await;
-    let before = tab.result(18).await;
-    assert_eq!(before["host"]["transport"], "ssh");
-
+    let id = tab.result(14).await["profile"]["id"].clone();
     let report = t.server.profiles().migrate_to_tree(None, 1_000).unwrap();
     assert!(report.copies.is_empty(), "{report:?}");
     tab.call(19, "profiles.get", json!({ "id": id })).await;
@@ -448,7 +374,14 @@ async fn the_tree_tests_a_host_behind_another_and_docker_keeps_its_way_through_t
     assert_eq!(migrated["line"]["method"], "sshChannel");
     tab.call(20, "docker.connect", json!({ "profileId": id }))
         .await;
-    let after = tab.result(20).await;
+    let err = tab.error(20, Code::FailedPrecondition).await;
+    // jump1's key is trusted already: this is the Docker host's own, saved in its SSH host.
+    let mut key = err.details.unwrap()["hostKey"].clone();
+    key["sshHostId"] = docker_host.clone();
+    trust(&mut tab, 16, &key).await;
+    tab.call(18, "docker.connect", json!({ "profileId": id }))
+        .await;
+    let after = tab.result(18).await;
     assert_eq!(after["host"]["transport"], "ssh");
     assert_eq!(after["host"]["route"], "jump1");
 

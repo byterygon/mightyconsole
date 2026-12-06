@@ -7,14 +7,14 @@ import type { MightyClient } from "@/app/client";
 import { ErrorState } from "@/app/states";
 import type { LineView, Parent, SshHostView } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
-import { resetRoutes } from "@/profiles/routes";
+import { resetProxies } from "@/profiles/proxies";
 import { resetSshHosts } from "@/profiles/ssh-hosts";
 import { axeViolations, byRole, byText, cleanup, click, render, settle, type, useLanguage, waitFor } from "./support/render";
 
 afterEach(() => {
   cleanup();
   resetSshHosts();
-  resetRoutes();
+  resetProxies();
   localStorage.clear();
 });
 

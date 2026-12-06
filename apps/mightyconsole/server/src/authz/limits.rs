@@ -235,7 +235,7 @@ mod tests {
 
     #[test]
     fn a_secret_inside_arrays_counts() {
-        let m = meta("routes.create", &["hops.env.value"]);
+        let m = meta("lines.importRoutes", &["hops.env.value"]);
         let with = serde_json::json!({ "hops": [{ "kind": "proxy" }, { "env": [{ "name": "A" }, { "name": "B", "value": "s" }] }] });
         let without = serde_json::json!({ "hops": [{ "env": [{ "name": "A", "value": "" }] }] });
         assert!(carries_secret(&m, &with));

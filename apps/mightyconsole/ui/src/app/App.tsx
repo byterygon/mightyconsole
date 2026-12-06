@@ -46,7 +46,7 @@ import { CloseTabDialog, DeleteProfileDialog, DiscardChangesDialog, ExportDialog
 import { moveToServer } from "@/profiles/move";
 import { storedSteps, useHopTree } from "./network/useHopTree";
 import { draftOfLine, thingKey, treeOf } from "@/profiles/tree";
-import { proxies as savedProxies, reloadRoutes, routes as savedRoutes } from "@/profiles/routes";
+import { proxies as savedProxies, reloadProxies } from "@/profiles/proxies";
 import { reloadSshHosts, sshHosts } from "@/profiles/ssh-hosts";
 import { SettingsDialog } from "./dialogs/SettingsDialog";
 import { OwnerMoveDialog } from "./dialogs/OwnerMoveDialog";
@@ -376,7 +376,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   const reloadHosts = useCallback(() => {
     reloadSshHosts(client).catch(() => {});
     // Routes list the hosts and proxies they pass, and a host's change shows in a route's hops.
-    reloadRoutes(client).catch(() => {});
+    reloadProxies(client).catch(() => {});
   }, [client]);
 
   useEffect(() => {
@@ -1359,7 +1359,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     const ids = new Set(dialog.ids ?? profiles.map((p) => p.id));
     const file = exportFile(
       profiles.filter((p) => ids.has(p.id)),
-      { includeSecrets, app: state.info?.version ?? "0.1.0", hosts: sshHosts(), routes: savedRoutes(), proxies: savedProxies() },
+      { includeSecrets, app: state.info?.version ?? "0.1.0", hosts: sshHosts(), proxies: savedProxies() },
     );
     const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -1407,10 +1407,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       }
     }
     for (const r of fileRoutes) {
-      const out = await client.routes.import({ sourceId: r.id, name: r.name, owner: { kind: "personal" }, kind: r.kind, hops: r.hops.map((h) => remapHop(h, ids)) });
-      ids.set(r.id, out.route.id);
+      const out = await client.lines.importRoutes({ sourceId: r.id, name: r.name, owner: { kind: "personal" }, kind: r.kind, hops: r.hops.map((h) => remapHop(h, ids)) });
+      ids.set(r.id, out.routeId);
     }
-    if (fileRoutes.length > 0) await reloadRoutes(client).catch(() => {});
     for (const write of writes) {
       const host = write.fields["sshHostId"];
       const route = write.fields["routeId"];

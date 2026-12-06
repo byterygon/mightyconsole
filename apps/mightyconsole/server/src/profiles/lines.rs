@@ -27,7 +27,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-use super::routes::{EnvInput, LinkConfirmation, Resolution, User, route_id_of, takes_routes};
+use super::api::OwnerWire;
+use super::routes::{
+    EnvInput, HopInput, LinkConfirmation, Resolution, RouteKind, User, route_id_of, takes_routes,
+};
 use super::routes_api::EnvView;
 use super::table::{self, LINES, Ownership, StoredProfile, WriteError};
 use super::tree::{LINE_TOOL, LineFields, LineMethod, LineSpec, Parent, Thing, Tree};
@@ -184,6 +187,33 @@ impl LinesApi {
         Ok(Empty {})
     }
 
+    /// One route of an export file from before the tree (DOC-29 "Migration"): once per
+    /// `(user, sourceId)`, personal, the hops naming proxies and SSH hosts already imported. A
+    /// command arrives not confirmed unless the owner confirmed the very same one. The route is
+    /// kept only for `lines.adopt` to turn into lines; nothing else reads it.
+    #[rpc::mutation(name = "importRoutes", perm = "profiles.personal", risk = Risk::Write, redact = ["hops.env.value"])]
+    async fn import_routes(&self, ctx: Ctx, input: OldRouteInput) -> ToolResult<OldRouteOutput> {
+        let s = super::routes_api::service(&self.0)?;
+        let p = ctx.principal().clone();
+        let out = super::routes_api::blocking(move || {
+            let (route, created) = s.import_route(
+                &p,
+                &input.source_id,
+                input.owner.ownership(&p.id),
+                &input.name,
+                input.kind.unwrap_or(RouteKind::Path),
+                &input.hops,
+                security_types::unix_now_ms(),
+            )?;
+            Ok(OldRouteOutput {
+                route_id: route.id,
+                created,
+            })
+        })
+        .await?;
+        Ok(out)
+    }
+
     /// After an import of an export file that has routes: gives the caller's own things that
     /// have no Reached from their line, as the migration does (DOC-29 "Migration"). Nothing
     /// of anyone else is touched, and a thing with a line stays as it is.
@@ -200,6 +230,38 @@ impl LinesApi {
         .await?;
         Ok(Empty {})
     }
+}
+
+/// A route of an export file from before the tree.
+#[derive(Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OldRouteInput {
+    pub source_id: String,
+    pub owner: OwnerWire,
+    pub name: String,
+    /// `path` (the default) or `system`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub kind: Option<RouteKind>,
+    /// Secret variables' values redacted.
+    pub hops: Vec<HopInput>,
+}
+
+impl std::fmt::Debug for OldRouteInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OldRouteInput")
+            .field("source_id", &self.source_id)
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OldRouteOutput {
+    /// The id profiles written next name in `routeId`.
+    pub route_id: String,
+    pub created: bool,
 }
 
 // ---- planning a line -------------------------------------------------------------------------
@@ -460,7 +522,7 @@ impl ProfileService {
         match thing {
             Thing::Connection { id } => self.get(p, id),
             Thing::SshHost { id } => self.get_host(p, id),
-            Thing::Proxy { id } => self.get_proxy(p, id).map(|(row, access, _)| (row, access)),
+            Thing::Proxy { id } => self.get_proxy(p, id),
         }
     }
 

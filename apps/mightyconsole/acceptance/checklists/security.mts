@@ -348,7 +348,7 @@ export default {
       checks: [
         command("in four Chromes through Dex: a workspace from its creation to a session ended by a removed assignment (screenshots workspace-*)", ["node", "apps/mightyconsole/acceptance/workspace-walk.mts", "{server}", "{evidence}"], { requires: ["node"] }),
         cargo("access_comes_from_the_workspace_alone"),
-        cargo("a_workspace_profile_names_only_its_workspaces_hosts_and_routes"),
+        cargo("a_workspace_profile_names_only_its_workspaces_hosts"),
         cargo("losing_what_a_workspace_gave_ends_the_sessions"),
         vitest("test/workspaces.test.tsx"),
       ],

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:564a8e54ca7bde2f6ebd7c69844564b9e6d20bd3109c4c8d2692c96f5395b888";
+export const SCHEMA_HASH = "sha256:fddbc3805d6377002288c6f5ff7981deccb1ae83774be795d7249ab6432bc107";
 
 // ---- Types
 
@@ -1496,39 +1496,6 @@ size: number, };
 export type HopInput = { "kind": "proxy", proxyId: string, } | { "kind": "ssh", sshHostId: string, } | { "kind": "sshCommand", sshHostId: string, command: string, } | { "kind": "command", program: string, args: Array<string>, env: Array<EnvInput>, cwd?: string | null, };
 
 /**
- * One hop of a route as the editor and the path figure show it.
- */
-export type HopView = { 
-/**
- * `httpConnect`, `socks5`, `ssh`, `sshCommand` or `command`.
- */
-kind: string, 
-/**
- * `host:port`, or a local command's program name.
- */
-label: string, proxyId?: string, sshHostId?: string, 
-/**
- * The proxy's or SSH host's name.
- */
-nodeName?: string, 
-/**
- * `sshCommand`: the line run on the host.
- */
-command?: string, 
-/**
- * `command`: the program, its arguments, its variables and working directory.
- */
-program?: string, args: Array<string>, env: Array<EnvView>, cwd?: string, 
-/**
- * The link this hop's behaviour is saved in (what `routes.confirm` names).
- */
-linkId: string, 
-/**
- * A command (local or on the host) a person must confirm before it runs.
- */
-needsConfirmation: boolean, confirmed?: LinkConfirmation, };
-
-/**
  * `docker.host.counts`: what the tree shows beside Images, Volumes and Networks.
  */
 export type HostCounts = { images: number, volumes: number, networks: number, };
@@ -2012,57 +1979,6 @@ export type LinkConfirmation = { by: string,
  */
 at: string, };
 
-export type LinkCreateInput = { owner: OwnerWire, from: Node, to: Node, spec: LinkSpecInput, };
-
-/**
- * What a link does, as `links.create` and `links.update` take it.
- */
-export type LinkSpecInput = { method: Method, 
-/**
- * `command`: the program (no shell), its arguments one by one, its variables and its
- * working directory. Secret variables' values are redacted.
- */
-program?: string | null, args: Array<string>, env: Array<EnvInput>, cwd?: string | null, 
-/**
- * `sshCommand`: the line run on the host (`{host}` and `{port}` are the next address).
- */
-command?: string | null, };
-
-export type LinkUpdateInput = { id: string, etag: string, spec: LinkSpecInput, };
-
-/**
- * A link as the caller may see it.
- */
-export type LinkView = { id: string, from: Node, 
-/**
- * The target for the last link of a route (the profile's own address); the map draws it
- * from the profiles that name the route.
- */
-to: Node, method: Method, 
-/**
- * `command`: the program, its arguments, variables and working directory (not for a
- * caller who sees the link's metadata only).
- */
-program?: string, args: Array<string>, env: Array<EnvView>, cwd?: string, 
-/**
- * `sshCommand`: the line run on the host.
- */
-command?: string, 
-/**
- * A command (local or on the host) a person must confirm before it runs.
- */
-needsConfirmation: boolean, confirmed?: LinkConfirmation, owner: OwnerWire, etag: string, createdAt: string, updatedAt: string, createdBy: string, updatedBy: string, 
-/**
- * `owner`, `edit`, `use` or `metadata`.
- */
-access: string, 
-/**
- * The routes that name it and the caller sees.
- */
-usedBy: Array<SshHostUser>, usedByHidden: number, };
-
-export type LinksOutput = { links: Array<LinkView>, };
-
 /**
  * The input of `k8s.resources.list`.
  */
@@ -2321,11 +2237,6 @@ payloadRaw: string, payloadSize: number, payloadTruncated: boolean,
  * The decoded value: canonical JSON text, or text.
  */
 payloadText?: string, payloadCodec: CodecId, schemaRef?: string, decodeError?: string, };
-
-/**
- * How a link's source reaches its destination.
- */
-export type Method = "tcp" | "command" | "connect" | "ssh" | "sshCommand";
 
 export type MineOutput = { workspaces: Array<MineRow>, };
 
@@ -3200,11 +3111,6 @@ export type NetworksListInput = { connId: string, };
 export type NetworksRemoveInput = { connId: string, ids: Array<string>, };
 
 /**
- * A node of the network map (DOC-23 (aa)).
- */
-export type Node = { "kind": "server" } | { "kind": "sshHost", id: string, } | { "kind": "proxy", id: string, } | { "kind": "target" };
-
-/**
  * One node of the graph over the runs counted.
  */
 export type NodeStat = { node: string, 
@@ -3256,6 +3162,25 @@ export type NodeStatsInput = { connId: string, assistantId: string,
  * How many of the latest runs to count: 1 to 200, 50 when absent.
  */
 runs?: number | null, };
+
+/**
+ * A route of an export file from before the tree.
+ */
+export type OldRouteInput = { sourceId: string, owner: OwnerWire, name: string, 
+/**
+ * `path` (the default) or `system`.
+ */
+kind?: RouteKind | null, 
+/**
+ * Secret variables' values redacted.
+ */
+hops: Array<HopInput>, };
+
+export type OldRouteOutput = { 
+/**
+ * The id profiles written next name in `routeId`.
+ */
+routeId: string, created: boolean, };
 
 /**
  * Who a profile belongs to, on the wire.
@@ -3516,10 +3441,6 @@ owner: OwnerWire,
  * owner does not own it).
  */
 sshHostId?: string | null, 
-/**
- * A route of the new owner, replacing the one the profile names; `""` connects Direct.
- */
-routeId?: string | null, 
 /**
  * A Reached from of the new owner (needed when it is reached from a thing of the old one).
  */
@@ -4050,124 +3971,10 @@ permissions: Array<string>, };
 
 export type RolesListOutput = { roles: Array<RoleInfo>, catalogue: Array<CataloguePermission>, };
 
-export type RouteConfirmInput = { id: string, 
-/**
- * The links the confirmation showed (`HopView.linkId`).
- */
-links: Array<string>, };
-
-export type RouteCreateInput = { name: string, owner: OwnerWire, 
-/**
- * `path` (the default) or `system`.
- */
-kind?: RouteKind | null, 
-/**
- * 1 to 8 hops for a path; none for the System route. Secret variables' values redacted.
- */
-hops: Array<HopInput>, };
-
-export type RouteImportInput = { sourceId: string, owner: OwnerWire, name: string, kind?: RouteKind | null, hops: Array<HopInput>, };
-
-export type RouteImportOutput = { route: RouteView, created: boolean, };
-
 /**
  * A route's kind.
  */
 export type RouteKind = "path" | "system";
-
-/**
- * `routes.move` (DOC-27 §3.4).
- */
-export type RouteMoveInput = { id: string, 
-/**
- * The new owner: a group or `shared`; never personal.
- */
-owner: OwnerWire, 
-/**
- * A proxy's or SSH host's id the route goes through → one of the new owner's to go through
- * instead (needed for each the new owner does not own).
- */
-replacements?: { [key in string]: string } | null, };
-
-export type RouteTestInput = { 
-/**
- * A saved route (confirmed), or …
- */
-routeId?: string | null, 
-/**
- * … the editor's draft (secret variables redacted; empty ones take the stored values of
- * the same command).
- */
-hops?: Array<HopInput> | null, target: TestTarget, };
-
-/**
- * One line of `routes.test` (DOC-23 §9, (q)): a hop, or the target last.
- */
-export type RouteTestLine = { hop: ErrorHop, ok: boolean, 
-/**
- * From the end of the line before (or the start) to this one.
- */
-ms: number, 
-/**
- * An SSH hop that was reached: the (trusted) key it presented.
- */
-hostKey?: HostKeyFingerprint, 
-/**
- * The saved SSH host of an `ssh` or `sshCommand` hop.
- */
-sshHostId?: string, 
-/**
- * For a failure: `Invalid`, `Connect`, `Timeout`, `Auth`, `Forbidden` or `HostKey`.
- */
-failure?: string, 
-/**
- * For a failure: the error as a connect would report it (host key details included).
- */
-error?: ToolError, };
-
-export type RouteTestOutput = { 
-/**
- * One line per hop up to the first failure, then the target when every hop passed.
- */
-lines: Array<RouteTestLine>, 
-/**
- * The route's hops (lines after a failure are "Not tried").
- */
-hops: number, 
-/**
- * The whole time, ms.
- */
-ms: number, };
-
-export type RouteUpdateInput = { id: string, etag: string, name?: string | null, 
-/**
- * The whole path again; a command whose program, arguments, variable names or line
- * changed is not confirmed. `null` keeps the hops.
- */
-hops?: Array<HopInput> | null, };
-
-/**
- * A route as the caller may see it.
- */
-export type RouteView = { id: string, name: string, kind: RouteKind, 
-/**
- * In order: the first is the one this server contacts.
- */
-hops: Array<HopView>, 
-/**
- * Every command of the route is confirmed: it may be tested, chosen and used.
- */
-confirmed: boolean, owner: OwnerWire, etag: string, createdAt: string, updatedAt: string, createdBy: string, updatedBy: string, 
-/**
- * `owner`, `edit`, `use` or `metadata`.
- */
-access: string, 
-/**
- * The profiles that name it and the caller sees.
- */
-usedBy: Array<SshHostUser>, usedByHidden: number, };
-
-export type RoutesOutput = { routes: Array<RouteView>, };
 
 export type Run = { runId: string, threadId: string, assistantId: string, 
 /**
@@ -4636,8 +4443,8 @@ export type SecretOwnerInput = { owner: SecretOwnerWire, };
  */
 export type SecretOwnerWire = { 
 /**
- * `profile`, `sshHost` or `proxy` (a command hop's secret variables are set through
- * `routes.create` and `routes.update`).
+ * `profile`, `sshHost` or `proxy` (a command line's secret variables are set in the save call
+ * of the thing it goes into).
  */
 kind: string, id: string, };
 
@@ -5130,11 +4937,6 @@ secrets: { [key in string]: string },
  * The form's Reached from (DOC-29); left out, the stored one (or the route) decides.
  */
 line?: LineInput | null, };
-
-/**
- * Where a Test goes.
- */
-export type TestTarget = { host: string, port: number, };
 
 /**
  * A text match (spec §5.4, `TextMatch`).
@@ -5994,12 +5796,7 @@ export interface Procedures {
   readonly "lines.adopt": ProcedureDef<"mutation", Empty, Empty, ToolError>;
   readonly "lines.confirm": ProcedureDef<"mutation", LineConfirmInput, Empty, ToolError>;
   readonly "lines.impact": ProcedureDef<"query", ImpactInput, ImpactOutput, ToolError>;
-  readonly "links.confirm": ProcedureDef<"mutation", IdInput, LinkView, ToolError>;
-  readonly "links.create": ProcedureDef<"mutation", LinkCreateInput, LinkView, ToolError>;
-  readonly "links.delete": ProcedureDef<"mutation", IdInput, Empty, ToolError>;
-  readonly "links.get": ProcedureDef<"query", IdInput, LinkView, ToolError>;
-  readonly "links.list": ProcedureDef<"query", Empty, LinksOutput, ToolError>;
-  readonly "links.update": ProcedureDef<"mutation", LinkUpdateInput, LinkView, ToolError>;
+  readonly "lines.importRoutes": ProcedureDef<"mutation", OldRouteInput, OldRouteOutput, ToolError>;
   readonly "messaging.codecs.list": ProcedureDef<"query", Empty, Array<CodecInfo>, never>;
   readonly "messaging.decode": ProcedureDef<"query", DecodeInput, DecodeOutput, ToolError>;
   readonly "messaging.encode": ProcedureDef<"query", EncodeInput, EncodeOutput, ToolError>;
@@ -6077,16 +5874,6 @@ export interface Procedures {
   readonly "proxies.import": ProcedureDef<"mutation", ProxyImportInput, ProxyImportOutput, ToolError>;
   readonly "proxies.list": ProcedureDef<"query", Empty, ProxiesOutput, ToolError>;
   readonly "proxies.update": ProcedureDef<"mutation", ProxyUpdateInput, ProxyUpdateOutput, ToolError>;
-  readonly "routes.confirm": ProcedureDef<"mutation", RouteConfirmInput, RouteView, ToolError>;
-  readonly "routes.create": ProcedureDef<"mutation", RouteCreateInput, RouteView, ToolError>;
-  readonly "routes.delete": ProcedureDef<"mutation", NamedIdInput, Empty, ToolError>;
-  readonly "routes.duplicate": ProcedureDef<"mutation", NamedIdInput, RouteView, ToolError>;
-  readonly "routes.get": ProcedureDef<"query", IdInput, RouteView, ToolError>;
-  readonly "routes.import": ProcedureDef<"mutation", RouteImportInput, RouteImportOutput, ToolError>;
-  readonly "routes.list": ProcedureDef<"query", Empty, RoutesOutput, ToolError>;
-  readonly "routes.move": ProcedureDef<"mutation", RouteMoveInput, RouteView, ToolError>;
-  readonly "routes.test": ProcedureDef<"mutation", RouteTestInput, RouteTestOutput, ToolError>;
-  readonly "routes.update": ProcedureDef<"mutation", RouteUpdateInput, RouteView, ToolError>;
   readonly "secrets.remove": ProcedureDef<"mutation", SecretFieldInput, SecretRemoveOutput, ToolError>;
   readonly "secrets.set": ProcedureDef<"mutation", SecretSetInput, SecretRow, ToolError>;
   readonly "secrets.status": ProcedureDef<"query", SecretOwnerInput, SecretsOutput, ToolError>;
@@ -6360,14 +6147,7 @@ export interface Api {
     readonly adopt: Procedures["lines.adopt"];
     readonly confirm: Procedures["lines.confirm"];
     readonly impact: Procedures["lines.impact"];
-  };
-  readonly links: {
-    readonly confirm: Procedures["links.confirm"];
-    readonly create: Procedures["links.create"];
-    readonly delete: Procedures["links.delete"];
-    readonly get: Procedures["links.get"];
-    readonly list: Procedures["links.list"];
-    readonly update: Procedures["links.update"];
+    readonly importRoutes: Procedures["lines.importRoutes"];
   };
   readonly messaging: {
     readonly codecs: {
@@ -6487,18 +6267,6 @@ export interface Api {
     readonly import: Procedures["proxies.import"];
     readonly list: Procedures["proxies.list"];
     readonly update: Procedures["proxies.update"];
-  };
-  readonly routes: {
-    readonly confirm: Procedures["routes.confirm"];
-    readonly create: Procedures["routes.create"];
-    readonly delete: Procedures["routes.delete"];
-    readonly duplicate: Procedures["routes.duplicate"];
-    readonly get: Procedures["routes.get"];
-    readonly import: Procedures["routes.import"];
-    readonly list: Procedures["routes.list"];
-    readonly move: Procedures["routes.move"];
-    readonly test: Procedures["routes.test"];
-    readonly update: Procedures["routes.update"];
   };
   readonly secrets: {
     readonly remove: Procedures["secrets.remove"];
@@ -7969,60 +7737,8 @@ export const procedures: Api = {
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
     },
-  },
-  links: {
-    confirm: {
-      name: "links.confirm",
-      kind: "mutation",
-      perm: "profiles.personal",
-      risk: "Write",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    create: {
-      name: "links.create",
-      kind: "mutation",
-      perm: "profiles.personal",
-      risk: "Write",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    delete: {
-      name: "links.delete",
-      kind: "mutation",
-      perm: "profiles.personal",
-      risk: "Write",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    get: {
-      name: "links.get",
-      kind: "query",
-      perm: "profiles.personal",
-      risk: "Read",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    list: {
-      name: "links.list",
-      kind: "query",
-      perm: "profiles.personal",
-      risk: "Read",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    update: {
-      name: "links.update",
+    importRoutes: {
+      name: "lines.importRoutes",
       kind: "mutation",
       perm: "profiles.personal",
       risk: "Write",
@@ -8835,108 +8551,6 @@ export const procedures: Api = {
     },
     update: {
       name: "proxies.update",
-      kind: "mutation",
-      perm: "profiles.personal",
-      risk: "Write",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-  },
-  routes: {
-    confirm: {
-      name: "routes.confirm",
-      kind: "mutation",
-      perm: "profiles.personal",
-      risk: "Write",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    create: {
-      name: "routes.create",
-      kind: "mutation",
-      perm: "profiles.personal",
-      risk: "Write",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    delete: {
-      name: "routes.delete",
-      kind: "mutation",
-      perm: "profiles.personal",
-      risk: "Destructive",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    duplicate: {
-      name: "routes.duplicate",
-      kind: "mutation",
-      perm: "profiles.personal",
-      risk: "Write",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    get: {
-      name: "routes.get",
-      kind: "query",
-      perm: "profiles.personal",
-      risk: "Read",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    import: {
-      name: "routes.import",
-      kind: "mutation",
-      perm: "profiles.personal",
-      risk: "Write",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    list: {
-      name: "routes.list",
-      kind: "query",
-      perm: "profiles.personal",
-      risk: "Read",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    move: {
-      name: "routes.move",
-      kind: "mutation",
-      perm: "profiles.personal",
-      risk: "Write",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 30000,
-      timeoutMaxMs: 300000,
-    },
-    test: {
-      name: "routes.test",
-      kind: "mutation",
-      perm: "profiles.personal",
-      risk: "Read",
-      agent: "hidden",
-      deprecated: false,
-      timeoutDefaultMs: 60000,
-      timeoutMaxMs: 60000,
-    },
-    update: {
-      name: "routes.update",
       kind: "mutation",
       perm: "profiles.personal",
       risk: "Write",

@@ -149,7 +149,7 @@ fn expected_tool_perm(tool: &str, risk: &str) -> Option<String> {
 }
 
 /// The namespaces whose reads may be in [`catalogue::PROFILE_READS`].
-pub const PROFILE_READ_NAMESPACES: [&str; 3] = ["profiles", "routes", "sshHosts"];
+pub const PROFILE_READ_NAMESPACES: [&str; 2] = ["profiles", "sshHosts"];
 
 /// Every broken rule, one line each (`<procedure>: <what>`); empty when the API is complete.
 pub fn problems(manifest: &Value) -> Vec<String> {
@@ -277,7 +277,7 @@ pub fn problems_with(manifest: &Value, profile_reads: &[&str]) -> Vec<String> {
         };
         let namespace = name.rsplit_once('.').map_or("", |(ns, _)| ns);
         if !PROFILE_READ_NAMESPACES.contains(&namespace) {
-            problem("is in PROFILE_READS but not a read of profiles, routes or SSH hosts");
+            problem("is in PROFILE_READS but not a read of profiles or SSH hosts");
         }
         if p["kind"].as_str() != Some("query") || p["risk"].as_str() != Some("Read") {
             problem("is in PROFILE_READS but is not a Read query (<tool>.read may only read)");

@@ -1255,21 +1255,16 @@ async fn a_langgraph_server_is_reached_through_a_route() {
         2,
         "proxies.create",
         json!({ "name": "corp", "owner": { "kind": "personal" },
-                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": port, "tls": false } }),
+                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": port, "tls": false },
+                "line": { "from": { "kind": "server" }, "method": "tcp" } }),
     )
     .await;
     let proxy = tab.result(2).await["id"].clone();
-    tab.call(
-        3,
-        "routes.create",
-        json!({ "name": "corp", "owner": { "kind": "personal" }, "hops": [{ "kind": "proxy", "proxyId": proxy }] }),
-    )
-    .await;
-    let route = tab.result(3).await["id"].clone();
+    let line = json!({ "from": { "kind": "proxy", "id": proxy }, "method": "connect" });
     connect(
         &mut tab,
         4,
-        json!({ "name": "lab", "url": format!("http://{addr}/"), "routeId": route }),
+        json!({ "name": "lab", "url": format!("http://{addr}/"), "line": line }),
     )
     .await;
     assert_eq!(asked.lock().unwrap().as_slice(), [addr.to_string()]);

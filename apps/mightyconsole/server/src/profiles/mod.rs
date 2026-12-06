@@ -31,8 +31,6 @@ pub mod api;
 pub mod connect;
 pub mod docker;
 pub mod lines;
-pub mod links;
-pub mod links_api;
 pub mod migrate_tree;
 pub mod routes;
 pub mod routes_api;
@@ -806,7 +804,12 @@ impl ProfileService {
         } else {
             self.check_link(&profile.owner, &profile.fields, None)?;
         }
-        self.check_route_link(tool, &profile.owner, &profile.fields)?;
+        if import.is_some() {
+            // An old file's profile names its file's route, kept until `lines.adopt` (DOC-29).
+            self.check_route_link(tool, &profile.owner, &profile.fields)?;
+        } else {
+            routes::refuse_route(&profile.fields)?;
+        }
         let thing = tree::Thing::Connection {
             id: profile.id.clone(),
         };
@@ -908,7 +911,7 @@ impl ProfileService {
             )?;
         }
         self.check_link(&next.owner, &next.fields, None)?;
-        self.check_route_link(&next.tool, &next.owner, &next.fields)?;
+        routes::refuse_route(&next.fields)?;
         let secrets = check_secrets(spec, secrets)?;
         let thing = tree::Thing::Connection { id: id.to_owned() };
         let stored_line = self.line_of(&thing)?;
@@ -1262,9 +1265,8 @@ impl ProfileService {
     }
 
     /// `profiles.move` (DOC-27 §3.4): gives the profile to `to` by the
-    /// move rules (`may_move`). An SSH host or a route it names that `to` does not own is
-    /// refused (`sshHostId`, `routeId`) until a replacement of `to`'s is given (`""` for a route:
-    /// Direct). Its live connections end; moved out of a group, the sessions of the people who
+    /// move rules (`may_move`). An SSH host it names that `to` does not own is
+    /// refused (`sshHostId`) until a replacement of `to`'s is given. Its live connections end; moved out of a group, the sessions of the people who
     /// lose it end too.
     #[allow(clippy::too_many_arguments, reason = "the move's parts")]
     pub fn move_profile(
@@ -1273,7 +1275,6 @@ impl ProfileService {
         id: &str,
         to: Ownership,
         host: Option<&str>,
-        route: Option<&str>,
         line: Option<&tree::LineSpec>,
         now_ms: u64,
     ) -> Result<StoredProfile, ProfileError> {
@@ -1283,22 +1284,13 @@ impl ProfileService {
         let planned = self.moved_line(p, &thing, line, &self.tree()?)?;
         let mut next = current.clone();
         next.owner = to.clone();
-        if let Some(fields) = next.fields.as_object_mut() {
-            if let Some(h) = host {
-                fields.insert(
-                    ssh_hosts::HOST_FIELD.to_owned(),
-                    Value::String(h.to_owned()),
-                );
-            }
-            match route {
-                Some("") => {
-                    fields.remove(spec::ROUTE_FIELD);
-                }
-                Some(r) => {
-                    fields.insert(spec::ROUTE_FIELD.to_owned(), Value::String(r.to_owned()));
-                }
-                None => {}
-            }
+        if let Some(fields) = next.fields.as_object_mut()
+            && let Some(h) = host
+        {
+            fields.insert(
+                ssh_hosts::HOST_FIELD.to_owned(),
+                Value::String(h.to_owned()),
+            );
         }
         if let Some(h) = ssh_hosts::host_id_of(&next.fields)
             && let Some(row) = self.store.ssh_host(h)?
@@ -1313,21 +1305,8 @@ impl ProfileService {
                 ),
             ));
         }
-        if let Some(r) = routes::route_id_of(&next.fields)
-            && let Some(row) = self.store.row(table::ROUTES, r)?
-            && row.owner != to
-        {
-            return Err(invalid(
-                "routeId",
-                format!(
-                    "this profile connects through the route {}, which its new owner does not \
-                     own: choose one of theirs, or Direct",
-                    row.name
-                ),
-            ));
-        }
         self.check_link(&next.owner, &next.fields, None)?;
-        self.check_route_link(&next.tool, &next.owner, &next.fields)?;
+        routes::refuse_route(&next.fields)?;
         if let Some(planned) = &planned {
             lines::check_connection_line(&next.tool, &next.fields, &planned.fields)?;
             // A socket the move takes from an SSH host to this server becomes the server's own.

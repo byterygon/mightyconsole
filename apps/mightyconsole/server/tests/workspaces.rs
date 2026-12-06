@@ -1,6 +1,6 @@
 //! Workspaces over the wire (DOC-27 §3.1 to §3.6, TSK-168 batch 2): workspace records, access by
 //! assignments only, workspace admins who cannot reach administration, the workspace's own SSH
-//! hosts and routes, moves, every revocation of §3.6, `app.me.workspaces` and the audit detail.
+//! hosts, moves, every revocation of §3.6, `app.me.workspaces` and the audit detail.
 
 use crate::support::*;
 use ambidex::Code;
@@ -480,7 +480,7 @@ async fn workspace_admins_cannot_reach_administration() {
 }
 
 #[tokio::test]
-async fn a_workspace_profile_names_only_its_workspaces_hosts_and_routes() {
+async fn a_workspace_profile_names_only_its_workspaces_hosts() {
     let t = start().await;
     let (mut a, ws) = payments(&t).await;
     let mut b = tab_of(&t, BOB, &[]).await;
@@ -510,13 +510,6 @@ async fn a_workspace_profile_names_only_its_workspaces_hosts_and_routes() {
         field(&b.error(2, Code::InvalidArgument).await),
         "fields.sshHostId"
     );
-    b.call(
-        3,
-        "routes.create",
-        json!({ "name": "via tenant", "owner": owner(&ws), "hops": [{ "kind": "ssh", "sshHostId": shared }] }),
-    )
-    .await;
-    b.error(3, Code::InvalidArgument).await;
     b.call(
         4,
         "profiles.create",
@@ -646,15 +639,6 @@ async fn moves_follow_the_owners_rules() {
     )
     .await;
     assert_eq!(b.result(11).await["owner"], owner(&ws));
-    // A route moves through the workspace's own hosts.
-    b.call(
-        12,
-        "routes.create",
-        json!({ "name": "prod", "owner": { "kind": "personal" }, "hops": [{ "kind": "ssh", "sshHostId": team }] }),
-    )
-    .await;
-    b.error(12, Code::InvalidArgument).await;
-
     // Moved out to shared by a tenant administrator: the assignments scoped to it go, and the
     // person who used it is signed out.
     assign(
@@ -692,54 +676,6 @@ async fn moves_follow_the_owners_rules() {
 }
 
 #[tokio::test]
-async fn a_route_moves_into_a_workspace_with_replacements() {
-    let t = start().await;
-    let (_a, ws) = payments(&t).await;
-    let mut b = tab_of(&t, BOB, &[]).await;
-    let login = json!({ "host": "jump.lan", "port": 22, "username": "u", "auth": "privateKey" });
-    b.call(
-        1,
-        "sshHosts.create",
-        json!({ "name": "mine", "owner": { "kind": "personal" }, "fields": login }),
-    )
-    .await;
-    let mine = b.result(1).await["id"].as_str().unwrap().to_owned();
-    b.call(
-        2,
-        "sshHosts.create",
-        json!({ "name": "team", "owner": owner(&ws), "fields": login }),
-    )
-    .await;
-    let team = b.result(2).await["id"].as_str().unwrap().to_owned();
-    b.call(
-        3,
-        "routes.create",
-        json!({ "name": "prod", "owner": { "kind": "personal" }, "hops": [{ "kind": "ssh", "sshHostId": mine }] }),
-    )
-    .await;
-    let route = b.result(3).await["id"].as_str().unwrap().to_owned();
-    b.call(
-        4,
-        "routes.move",
-        json!({ "id": route, "owner": owner(&ws) }),
-    )
-    .await;
-    assert_eq!(
-        field(&b.error(4, Code::InvalidArgument).await),
-        "replacements"
-    );
-    b.call(
-        5,
-        "routes.move",
-        json!({ "id": route, "owner": owner(&ws), "replacements": { mine.clone(): team } }),
-    )
-    .await;
-    let moved = b.result(5).await;
-    assert_eq!(moved["owner"], owner(&ws));
-    assert_eq!(moved["hops"][0]["sshHostId"], team);
-}
-
-#[tokio::test]
 async fn a_workspace_assignment_alone_opens_the_app() {
     let t = start_configured(None, StartOptions::default(), |c| {
         c.auth.default_role = None;
@@ -748,7 +684,7 @@ async fn a_workspace_assignment_alone_opens_the_app() {
     let (_a, ws) = payments(&t).await;
     let mut b = tab_of(&t, BOB, &[]).await;
     // Its admin, with no role, runs the workspace's connections (lists and reads them, its SSH
-    // hosts and routes too) but keeps no personal ones.
+    // hosts too) but keeps no personal ones.
     let bus = connection(&mut b, 1, &ws, "Bus").await;
     b.call(
         9,
@@ -765,13 +701,6 @@ async fn a_workspace_assignment_alone_opens_the_app() {
     )
     .await;
     let host = b.result(10).await["id"].as_str().unwrap().to_owned();
-    b.call(
-        11,
-        "routes.create",
-        json!({ "name": "prod", "owner": owner(&ws), "hops": [{ "kind": "ssh", "sshHostId": host }] }),
-    )
-    .await;
-    let route = b.result(11).await["id"].as_str().unwrap().to_owned();
     b.call(12, "profiles.list", json!({})).await;
     assert_eq!(ids(&b.result(12).await), std::slice::from_ref(&bus));
     b.call(13, "profiles.get", json!({ "id": bus })).await;
@@ -780,10 +709,6 @@ async fn a_workspace_assignment_alone_opens_the_app() {
     assert_eq!(b.result(14).await["hosts"][0]["id"], host);
     b.call(15, "sshHosts.get", json!({ "id": host })).await;
     b.result(15).await;
-    b.call(16, "routes.list", json!({})).await;
-    assert_eq!(b.result(16).await["routes"][0]["id"], route);
-    b.call(17, "routes.get", json!({ "id": route })).await;
-    b.result(17).await;
     assign(
         &mut b,
         2,

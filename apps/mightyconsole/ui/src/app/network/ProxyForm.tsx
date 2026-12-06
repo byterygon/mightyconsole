@@ -10,7 +10,7 @@ import type { ImpactOutput, ProxyKind, ProxyView } from "@/gen/api";
 import { ImpactDialog } from "./ImpactDialog";
 import { ReachedFrom } from "./ReachedFrom";
 import { draftSteps, storedSteps, useHopTree, useHostAccess } from "./useHopTree";
-import { type ProxyDraft, type ProxyErrors, DEFAULT_PROXY_PORT, emptyProxyDraft, proxyChangesBelow, proxyDraftOf, proxyUrl, saveProxy, validateProxy } from "@/profiles/routes";
+import { type ProxyDraft, type ProxyErrors, DEFAULT_PROXY_PORT, emptyProxyDraft, proxyChangesBelow, proxyDraftOf, proxyUrl, saveProxy, validateProxy } from "@/profiles/proxies";
 import type { MightyClient } from "../client";
 import { describeError } from "../messages";
 import { ErrorState } from "../states";

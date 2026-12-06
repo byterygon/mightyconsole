@@ -926,7 +926,7 @@ mod tests {
             "secrets.status",
             "secrets.set",
             "proxies.list",
-            "links.list",
+            "lines.confirm",
             "sshHosts.create",
         ] {
             assert_eq!(

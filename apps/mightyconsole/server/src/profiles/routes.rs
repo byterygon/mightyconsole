@@ -1,35 +1,20 @@
-//! Proxies, links and routes (DOC-23 §8.1 as revised by (aa) to (ac), TSK-117).
+//! Proxies, and what a store from before the connection tree held (DOC-29, TSK-214).
 //!
-//! Four things are saved once and named by id: **SSH hosts** ([`super::ssh_hosts`]),
-//! **proxies** (an HTTP CONNECT or SOCKS5 proxy with its login), **links** (one way of reaching
-//! a node from another: `{ from, to, method, settings, confirmed }`) and **routes** (a name and
-//! the ordered links from this server to the target). net-route never sees any of this: a route
-//! is resolved here into the hops it takes (`ProfileService::route_plan`, DOC-23 (ab)).
+//! **Proxies** (an HTTP CONNECT or SOCKS5 proxy with its login) are things of the tree: other
+//! things are reached from them ([`super::tree`]). **Routes and links** are gone as a concept;
+//! their rows and types stay only as the input of the migration ([`super::migrate_tree`]) and of
+//! an old export file's import (`lines.importRoutes`, which writes the route and its links, then
+//! `lines.adopt` turns them into lines). A connection that still names a route is refused, never
+//! connected Direct.
 //!
-//! - **A route as a path.** Nodes are this server, SSH hosts, proxies and the target (the
-//!   profile's address). A link's method follows its source: from this server `tcp` or
-//!   `command` (a local program), from an SSH host `ssh` (a channel) or `sshCommand` (a command
-//!   run there), from a proxy `connect`. The route editor works in hops; [`links_of`] turns them
-//!   into the links of the path and [`hops_of`] back: the hop of a proxy or an SSH host is the
-//!   link that leaves it, a command hop is the link it is.
-//! - **Links are shared.** Saving a route reuses a link of the same owner with the same source,
-//!   destination, method and settings, so a command confirmed once is confirmed for every route
-//!   that runs it, and a route's duplicate names the same links (its secrets come with it,
-//!   DOC-23 (w)). A link into the target that no route uses any more is deleted with its
-//!   secrets; a link between two nodes stays, for the network map to show ([`super::links`]).
-//! - **LinkConfirmation** (DOC-23 11.3, (j), (s)). A `command` or `sshCommand` link starts not
-//!   confirmed, and changing its program, an argument, an environment name or the command makes
-//!   a new link, not confirmed. A route with such a link cannot be tested, chosen or connected
-//!   with until a person confirms it (`routes.confirm`), which records who and when.
+//! - **LinkConfirmation** (DOC-23 11.3, (j), (s)). An imported `command` or `sshCommand` link
+//!   arrives not confirmed unless the owner confirmed the very same one; the migration keeps
+//!   that on the line it becomes.
 //! - **Owners** as for SSH hosts (DOC-23 (ae)): a route, its links and the proxies and SSH hosts
-//!   it goes through have one owner; a personal profile names its owner's own routes and a
-//!   shared profile shared ones.
+//!   it goes through have one owner.
 //! - **Host access** (DOC-25 §3.4.2): a route with a local `command` hop and the System route
-//!   run or read something on the server's own machine, so saving or confirming one needs
+//!   run or read something on the server's own machine, so importing one needs
 //!   `profiles.hostAccess`.
-//! - **Deleting.** A proxy or an SSH host a route goes through cannot be deleted (the refusal
-//!   lists the routes). A route can: the profiles that name it show "Route missing" and never
-//!   connect Direct on their own (DOC-23 (v)).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -504,145 +489,6 @@ pub(crate) fn ssh_command_line(index: usize, command: &str) -> Result<String, Pr
     Ok(command.trim().to_owned())
 }
 
-/// The links of the path the editor's `hops` describe, from this server to the target, with
-/// the secret values of each new link's variables by link position. Checks each hop's own
-/// fields; the nodes' existence and owners are checked by the caller.
-pub fn links_of(hops: &[HopInput]) -> Result<Vec<PlannedLink>, ProfileError> {
-    if hops.is_empty() || hops.len() > MAX_HOPS {
-        return Err(invalid("hops", format!("a route has 1 to {MAX_HOPS} hops")));
-    }
-    let mut out = Vec::new();
-    let mut from = Node::Server;
-    let mut pending = LinkFields::new(Node::Server, Node::Target, Method::Tcp);
-    let mut pending_secrets: Vec<(String, String)> = Vec::new();
-    let mut seen: BTreeSet<Node> = BTreeSet::new();
-    for (index, hop) in hops.iter().enumerate() {
-        let node = match hop {
-            HopInput::Command {
-                program,
-                args,
-                env,
-                cwd,
-            } => {
-                if index > 0 {
-                    return Err(invalid(
-                        &hop_field(index, "kind"),
-                        "a local command hop comes first in a route: it starts on this server and \
-                         reaches the next address itself (DOC-23 4.4)",
-                    ));
-                }
-                (pending, pending_secrets) = command_link(index, program, args, env, cwd.as_ref())?;
-                continue;
-            }
-            HopInput::Proxy { proxy_id } => Node::Proxy {
-                id: proxy_id.clone(),
-            },
-            HopInput::Ssh { ssh_host_id } | HopInput::SshCommand { ssh_host_id, .. } => {
-                Node::SshHost {
-                    id: ssh_host_id.clone(),
-                }
-            }
-        };
-        if !seen.insert(node.clone()) {
-            return Err(invalid(
-                &hop_field(index, "kind"),
-                "a route passes each proxy and SSH host once (no loop)",
-            ));
-        }
-        pending.from = from.clone();
-        pending.to = node.clone();
-        out.push((pending, std::mem::take(&mut pending_secrets)));
-        from = node.clone();
-        pending = match hop {
-            HopInput::Proxy { .. } => LinkFields::new(node, Node::Target, Method::Connect),
-            HopInput::Ssh { .. } => LinkFields::new(node, Node::Target, Method::Ssh),
-            HopInput::SshCommand { command, .. } => LinkFields {
-                command: Some(ssh_command_line(index, command)?),
-                ..LinkFields::new(node, Node::Target, Method::SshCommand)
-            },
-            HopInput::Command { .. } => unreachable!("handled above"),
-        };
-    }
-    pending.from = from;
-    pending.to = Node::Target;
-    out.push((pending, pending_secrets));
-    // The first link from this server is plain TCP unless a command opened it.
-    Ok(out)
-}
-
-/// The editor's hops of a path of links (the inverse of [`links_of`]).
-pub fn hops_of(links: &[LinkFields]) -> Vec<HopInput> {
-    let mut hops = Vec::new();
-    for link in links {
-        match link.method {
-            Method::Command => hops.push(HopInput::Command {
-                program: link.program.clone().unwrap_or_default(),
-                args: link.args.clone(),
-                env: link
-                    .env
-                    .iter()
-                    .map(|v| EnvInput {
-                        name: v.name.clone(),
-                        secret: v.secret,
-                        value: v.value.clone(),
-                    })
-                    .collect(),
-                cwd: link.cwd.clone(),
-            }),
-            Method::Tcp => {}
-            Method::Connect | Method::Ssh | Method::SshCommand => match &link.from {
-                Node::Proxy { id } => hops.push(HopInput::Proxy {
-                    proxy_id: id.clone(),
-                }),
-                Node::SshHost { id } if link.method == Method::Ssh => hops.push(HopInput::Ssh {
-                    ssh_host_id: id.clone(),
-                }),
-                Node::SshHost { id } => hops.push(HopInput::SshCommand {
-                    ssh_host_id: id.clone(),
-                    command: link.command.clone().unwrap_or_default(),
-                }),
-                Node::Server | Node::Target => {}
-            },
-        }
-    }
-    hops
-}
-
-/// Checks that `links` are a path from this server to the target whose methods follow their
-/// sources (a row changed by hand, or a future map, can break that).
-fn check_path(links: &[LinkFields]) -> Result<(), ProfileError> {
-    let broken = |why: &str| ProfileError::Invalid {
-        field: "links".into(),
-        message: format!("the route's path is broken ({why}): open it and save it again"),
-    };
-    let mut at = Node::Server;
-    for (i, link) in links.iter().enumerate() {
-        if link.from != at {
-            return Err(broken("a link does not start where the one before ends"));
-        }
-        let allowed = match &link.from {
-            Node::Server => {
-                matches!(link.method, Method::Tcp | Method::Command)
-                    && (link.method == Method::Command || link.to != Node::Target)
-            }
-            Node::Proxy { .. } => link.method == Method::Connect,
-            Node::SshHost { .. } => matches!(link.method, Method::Ssh | Method::SshCommand),
-            Node::Target => false,
-        };
-        if !allowed {
-            return Err(broken("a link's method does not fit its source"));
-        }
-        if (link.to == Node::Target) != (i + 1 == links.len()) {
-            return Err(broken("only the last link reaches the target"));
-        }
-        at = link.to.clone();
-    }
-    if at != Node::Target {
-        return Err(broken("it does not reach the target"));
-    }
-    Ok(())
-}
-
 // ---- resolving into net-route's hops ---------------------------------------------------------
 
 fn text(secret: Option<&Secret>) -> Option<net_route::Secret> {
@@ -798,26 +644,6 @@ impl Graph {
             .unwrap_or(false)
     }
 
-    /// The routes whose links pass `node`.
-    pub fn routes_through(&self, node: &Node) -> Vec<&StoredProfile> {
-        self.routes
-            .iter()
-            .filter(|route| {
-                self.route_links(route)
-                    .map(|links| links.iter().any(|(_, l)| l.from == *node || l.to == *node))
-                    .unwrap_or(false)
-            })
-            .collect()
-    }
-
-    /// The profiles that name `route_id`.
-    pub fn profiles_of(&self, route_id: &str) -> Vec<&StoredProfile> {
-        self.profiles
-            .iter()
-            .filter(|p| route_id_of(&p.fields) == Some(route_id))
-            .collect()
-    }
-
     /// The ids of the links into the target that no route names any more.
     fn orphan_links(&self) -> Vec<String> {
         let used: BTreeSet<String> = self
@@ -836,14 +662,17 @@ impl Graph {
             .map(|(id, _)| id.clone())
             .collect()
     }
-}
 
-/// The thing of the tree a node of the map is, for an SSH host or a proxy.
-fn node_thing(node: &Node) -> Option<Thing> {
-    match node {
-        Node::SshHost { id } => Some(Thing::SshHost { id: id.clone() }),
-        Node::Proxy { id } => Some(Thing::Proxy { id: id.clone() }),
-        Node::Server | Node::Target => None,
+    /// The routes whose links pass `node`.
+    pub fn routes_through(&self, node: &Node) -> Vec<&StoredProfile> {
+        self.routes
+            .iter()
+            .filter(|route| {
+                self.route_links(route)
+                    .map(|links| links.iter().any(|(_, l)| l.from == *node || l.to == *node))
+                    .unwrap_or(false)
+            })
+            .collect()
     }
 }
 
@@ -902,96 +731,35 @@ impl ProfileService {
         }
     }
 
-    /// What `p` may do with a route: as an SSH host; a shared one is seen (never its secrets) by
-    /// whoever may use a profile that names it.
-    pub fn route_access(&self, p: &Principal, route: &StoredProfile, graph: &Graph) -> Access {
-        self.owned_access(p, &route.owner, || {
-            graph
-                .profiles_of(&route.id)
-                .iter()
-                .any(|profile| self.access(p, profile).may_use())
+    /// What `p` may do with a proxy: a shared one is seen by whoever may use something reached
+    /// from it.
+    pub fn proxy_access(&self, p: &Principal, proxy: &StoredProfile) -> Access {
+        self.owned_access(p, &proxy.owner, || {
+            self.tree().is_ok_and(|tree| {
+                self.uses_below(
+                    p,
+                    &Thing::Proxy {
+                        id: proxy.id.clone(),
+                    },
+                    &tree,
+                )
+            })
         })
     }
 
-    /// What `p` may do with a proxy (or, for [`super::ssh_hosts`], an SSH host's routes): a
-    /// shared one is seen by whoever may use a route that passes it.
-    pub fn node_access(
-        &self,
-        p: &Principal,
-        row: &StoredProfile,
-        node: &Node,
-        graph: &Graph,
-    ) -> Access {
-        self.owned_access(p, &row.owner, || {
-            graph
-                .routes_through(node)
-                .iter()
-                .any(|route| self.route_access(p, route, graph).may_use())
-                || node_thing(node)
-                    .is_some_and(|t| self.tree().is_ok_and(|tree| self.uses_below(p, &t, &tree)))
-        })
-    }
-
-    /// The routes that pass `node`, and whether `p` sees each.
-    pub fn node_users(&self, p: &Principal, node: &Node, graph: &Graph) -> Vec<User> {
-        graph
-            .routes_through(node)
-            .into_iter()
-            .map(|route| User {
-                id: route.id.clone(),
-                tool: ROUTE_TOOL.into(),
-                name: route.name.clone(),
-                visible: self.route_access(p, route, graph) > Access::None,
-            })
-            .collect()
-    }
-
-    /// The routes that pass a proxy and the things reached from it, and whether `p` sees each.
-    pub fn proxy_users(&self, p: &Principal, id: &str, graph: &Graph) -> Vec<User> {
-        let mut users = self.node_users(p, &Node::Proxy { id: id.to_owned() }, graph);
-        if let Ok(tree) = self.tree() {
-            users.extend(self.reached_from(p, &Parent::Proxy { id: id.to_owned() }, &tree));
-        }
-        users
-    }
-
-    /// The profiles that name a route, and whether `p` sees each.
-    pub fn route_users(&self, p: &Principal, route_id: &str, graph: &Graph) -> Vec<User> {
-        graph
-            .profiles_of(route_id)
-            .into_iter()
-            .map(|profile| User {
-                id: profile.id.clone(),
-                tool: profile.tool.clone(),
-                name: profile.name.clone(),
-                visible: self.access(p, profile) > Access::None,
-            })
-            .collect()
-    }
-
-    pub(super) fn route_changed(&self, route: &StoredProfile) {
-        let event = AppEvent::RouteChanged {
-            id: route.id.clone(),
-        };
-        let graph = self.graph().ok();
-        self.hub.publish_where(&event, |p| match &graph {
-            Some(g) => self.route_access(p, route, g) > Access::None,
-            None => false,
-        });
+    /// The things reached from a proxy, and whether `p` sees each.
+    pub fn proxy_users(&self, p: &Principal, id: &str) -> Vec<User> {
+        self.tree()
+            .map(|tree| self.reached_from(p, &Parent::Proxy { id: id.to_owned() }, &tree))
+            .unwrap_or_default()
     }
 
     pub(super) fn proxy_changed(&self, proxy: &StoredProfile) {
         let event = AppEvent::ProxyChanged {
             id: proxy.id.clone(),
         };
-        let node = Node::Proxy {
-            id: proxy.id.clone(),
-        };
-        let graph = self.graph().ok();
-        self.hub.publish_where(&event, |p| match &graph {
-            Some(g) => self.node_access(p, proxy, &node, g) > Access::None,
-            None => false,
-        });
+        self.hub
+            .publish_where(&event, |p| self.proxy_access(p, proxy) > Access::None);
     }
 
     pub(super) fn may_reach_host(&self, p: &Principal) -> Result<(), ProfileError> {
@@ -1041,33 +809,25 @@ impl ProfileService {
         &self,
         p: &Principal,
         id: &str,
-    ) -> Result<(StoredProfile, Access, Graph), ProfileError> {
+    ) -> Result<(StoredProfile, Access), ProfileError> {
         let proxy = self.store.row(PROXIES, id)?.ok_or(ProfileError::NotFound)?;
-        let graph = self.graph()?;
-        let node = Node::Proxy { id: id.to_owned() };
-        match self.node_access(p, &proxy, &node, &graph) {
+        match self.proxy_access(p, &proxy) {
             Access::None => Err(ProfileError::NotFound),
-            access => Ok((proxy, access, graph)),
+            access => Ok((proxy, access)),
         }
     }
 
     /// Every proxy `p` sees, with that access and the routes that pass it.
     pub fn list_proxies(&self, p: &Principal) -> Result<Vec<Listed>, ProfileError> {
-        let graph = self.graph()?;
-        Ok(graph
-            .proxies
-            .values()
-            .filter_map(|proxy| {
-                let node = Node::Proxy {
-                    id: proxy.id.clone(),
-                };
-                match self.node_access(p, proxy, &node, &graph) {
-                    Access::None => None,
-                    access => Some((
-                        proxy.clone(),
-                        access,
-                        self.proxy_users(p, &proxy.id, &graph),
-                    )),
+        Ok(self
+            .store
+            .rows(PROXIES)?
+            .into_iter()
+            .filter_map(|proxy| match self.proxy_access(p, &proxy) {
+                Access::None => None,
+                access => {
+                    let users = self.proxy_users(p, &proxy.id);
+                    Some((proxy, access, users))
                 }
             })
             .collect())
@@ -1166,7 +926,7 @@ impl ProfileService {
         impact_seen: Option<u32>,
         now_ms: u64,
     ) -> Result<(StoredProfile, Vec<String>), ProfileError> {
-        let (current, access, _) = self.get_proxy(p, id)?;
+        let (current, access) = self.get_proxy(p, id)?;
         if !access.may_edit() {
             return Err(ProfileError::Forbidden(
                 "you may not edit this proxy".into(),
@@ -1229,9 +989,9 @@ impl ProfileService {
         Ok((stored, removed))
     }
 
-    /// `proxies.delete`: refused while a route passes it.
+    /// `proxies.delete`: refused while anything is reached from it.
     pub fn delete_proxy(&self, p: &Principal, id: &str, name: &str) -> Result<(), ProfileError> {
-        let (current, access, _) = self.get_proxy(p, id)?;
+        let (current, access) = self.get_proxy(p, id)?;
         if !self.may_remove(p, &current.owner, access) {
             return Err(ProfileError::Forbidden(
                 "you may not delete this proxy".into(),
@@ -1240,21 +1000,16 @@ impl ProfileService {
         if current.name != name {
             return Err(invalid("name", "is not the proxy's name"));
         }
-        let node = Node::Proxy { id: id.to_owned() };
         let mut in_use = None;
         self.store
             .delete_row(PROXIES, SecretOwner::proxy(id), |write| {
-                let graph = Graph::in_write(write)?;
-                let mut users = self.node_users(p, &node, &graph);
                 // Nothing may be reached from it (DOC-29).
                 let tree = Tree::in_write(write)?;
-                users.extend(self.reached_from(p, &Parent::Proxy { id: id.to_owned() }, &tree));
+                let users = self.reached_from(p, &Parent::Proxy { id: id.to_owned() }, &tree);
                 if !users.is_empty() {
                     in_use = Some(users);
                     return Err(WriteError::Stale);
                 }
-                // No route passes it: the links drawn to and from it go with it.
-                graph.delete_links_at(write, &node)?;
                 Self::delete_line_in(write, &Thing::Proxy { id: id.to_owned() })?;
                 Ok(())
             })
@@ -1275,7 +1030,7 @@ impl ProfileService {
         value: String,
         now_ms: u64,
     ) -> Result<SecretStatus, ProfileError> {
-        let (proxy, access, _) = self.get_proxy(p, id)?;
+        let (proxy, access) = self.get_proxy(p, id)?;
         if !access.may_edit() {
             return Err(ProfileError::Forbidden(
                 "you may not set this proxy's password".into(),
@@ -1306,7 +1061,7 @@ impl ProfileService {
         id: &str,
         field: &str,
     ) -> Result<bool, ProfileError> {
-        let (proxy, access, _) = self.get_proxy(p, id)?;
+        let (proxy, access) = self.get_proxy(p, id)?;
         if !access.may_edit() {
             return Err(ProfileError::Forbidden(
                 "you may not remove this proxy's password".into(),
@@ -1339,7 +1094,7 @@ impl ProfileService {
         if let Some(id) = self
             .store
             .imported(&p.id, &format!("{PROXY_IMPORT}{source_id}"))?
-            && let Ok((proxy, _, _)) = self.get_proxy(p, &id)
+            && let Ok((proxy, _)) = self.get_proxy(p, &id)
         {
             return Ok((proxy, false));
         }
@@ -1358,43 +1113,196 @@ impl ProfileService {
         Ok((proxy, true))
     }
 
-    // ---- routes ------------------------------------------------------------------------------
+    // ---- a store from before the tree (the migration's oracle and its tests) -----------------
 
-    pub fn get_route(
+    /// A stored route's hops with their secrets.
+    pub(crate) fn resolve_route(
         &self,
-        p: &Principal,
-        id: &str,
-    ) -> Result<(StoredProfile, Access, Graph), ProfileError> {
-        let route = self.store.row(ROUTES, id)?.ok_or(ProfileError::NotFound)?;
-        let graph = self.graph()?;
-        match self.route_access(p, &route, &graph) {
-            Access::None => Err(ProfileError::NotFound),
-            access => Ok((route, access, graph)),
+        route: &StoredProfile,
+        graph: &Graph,
+    ) -> Result<Resolution, ProfileError> {
+        let fields = RouteFields::of(route)?;
+        if fields.kind == RouteKind::System {
+            return Ok(Resolution {
+                id: route.id.clone(),
+                name: route.name.clone(),
+                plan: RoutePlan::System,
+            });
         }
+        let links: Vec<(String, LinkFields)> = graph.route_links(route)?;
+        let plain: Vec<LinkFields> = links.iter().map(|(_, l)| l.clone()).collect();
+        check_path(&plain)?;
+        let mut hops = Vec::new();
+        let mut hosts = Vec::new();
+        for (link_id, link) in &links {
+            if !link.is_confirmed() {
+                return Err(invalid(
+                    "links",
+                    format!("route {} runs a command nobody confirmed yet", route.name),
+                ));
+            }
+            match (&link.from, link.method) {
+                (_, Method::Tcp) => {}
+                (_, Method::Command) => {
+                    let secrets = self.open(&SecretOwner::link(link_id))?;
+                    hops.push(Hop::Command(command_hop(link, &secrets)));
+                    hosts.push(None);
+                }
+                (Node::Proxy { id }, _) => {
+                    let row = graph
+                        .proxies
+                        .get(id)
+                        .ok_or_else(|| invalid("links", "a proxy of the route is gone"))?;
+                    let secrets = self.open(&SecretOwner::proxy(id))?;
+                    hops.push(proxy_hop(&ProxyFields::of(row)?, secrets.get("password")));
+                    hosts.push(None);
+                }
+                (Node::SshHost { id }, method) => {
+                    let row = graph
+                        .hosts
+                        .get(id)
+                        .ok_or_else(|| invalid("links", "an SSH host of the route is gone"))?;
+                    let ssh = ssh_hop(row, &self.open_host_secrets(id)?);
+                    hops.push(if method == Method::SshCommand {
+                        Hop::SshCommand(SshCommandHop {
+                            ssh,
+                            command: link.command.clone().unwrap_or_default(),
+                        })
+                    } else {
+                        Hop::Ssh(ssh)
+                    });
+                    hosts.push(Some(HopHost {
+                        id: id.clone(),
+                        name: row.name.clone(),
+                    }));
+                }
+                (Node::Server | Node::Target, _) => {}
+            }
+        }
+        Ok(Resolution {
+            id: route.id.clone(),
+            name: route.name.clone(),
+            plan: RoutePlan::Hops {
+                route: net_route::Route::new(route.name.clone(), hops),
+                hosts,
+            },
+        })
     }
 
-    /// Every route `p` sees, with that access and the profiles that name it.
-    pub fn list_routes(&self, p: &Principal) -> Result<(Vec<Listed>, Graph), ProfileError> {
+    /// How a connection that names a route went out before the tree: its route's hops, or
+    /// Direct. Only the migration's tests read it, to compare what a connection took before and
+    /// after (DOC-29 "Migration": exactly the hops it took before).
+    #[doc(hidden)]
+    pub fn legacy_path(&self, profile: &StoredProfile) -> Result<Option<Resolution>, ProfileError> {
+        let Some(id) = route_id_of(&profile.fields) else {
+            return Ok(None);
+        };
+        self.check_route_link(&profile.tool, &profile.owner, &profile.fields)?;
         let graph = self.graph()?;
-        let routes = graph
+        let route = graph
             .routes
             .iter()
-            .filter_map(|route| match self.route_access(p, route, &graph) {
-                Access::None => None,
-                access => Some((
-                    route.clone(),
-                    access,
-                    self.route_users(p, &route.id, &graph),
-                )),
-            })
-            .collect();
-        Ok((routes, graph))
+            .find(|r| r.id == id)
+            .ok_or_else(|| invalid(&format!("fields.{ROUTE_FIELD}"), ROUTE_MISSING))?;
+        Ok(Some(self.resolve_route(route, &graph)?))
     }
 
-    /// The status of a link's secrets (its secret variables).
-    pub fn link_secret_status(&self, id: &str) -> Result<Vec<SecretStatus>, ProfileError> {
-        Ok(self.vault.status(&self.store, &SecretOwner::link(id))?)
+    /// Writes what an old store held, for the migration's tests: confirms every command of a
+    /// route, as `routes.confirm` did.
+    #[doc(hidden)]
+    pub fn legacy_confirm(
+        &self,
+        route_id: &str,
+        by: &str,
+        now_ms: u64,
+    ) -> Result<(), ProfileError> {
+        let graph = self.graph()?;
+        let route = graph
+            .routes
+            .iter()
+            .find(|r| r.id == route_id)
+            .ok_or(ProfileError::NotFound)?;
+        let at = now_text(now_ms);
+        let ids = RouteFields::of(route)?.links;
+        self.store.write(|write| {
+            for row in table::rows_in(write, LINKS)? {
+                if !ids.contains(&row.id) {
+                    continue;
+                }
+                let mut fields: LinkFields = serde_json::from_value(row.fields.clone())
+                    .map_err(|e| WriteError::Store(e.to_string()))?;
+                if !fields.needs_confirmation() || fields.confirmed.is_some() {
+                    continue;
+                }
+                fields.confirmed = Some(LinkConfirmation {
+                    by: by.to_owned(),
+                    at: at.clone(),
+                });
+                let mut next = row.clone();
+                next.fields =
+                    serde_json::to_value(&fields).map_err(|e| WriteError::Store(e.to_string()))?;
+                table::put_in(write, LINKS, next, Some(row.etag))?;
+            }
+            Ok(())
+        })?;
+        Ok(())
     }
+
+    /// Deletes a route as an old store did, leaving the profiles that name it: they show "Route
+    /// missing".
+    #[doc(hidden)]
+    pub fn legacy_delete(&self, route_id: &str) -> Result<(), ProfileError> {
+        self.store.write(|write| {
+            table::delete_in(
+                write,
+                ROUTES,
+                &SecretOwner::new(crate::secrets::OwnerKind::Route, route_id),
+            )?;
+            let graph = Graph::in_write(write)?;
+            for link in graph.orphan_links() {
+                table::delete_in(write, LINKS, &SecretOwner::link(&link))?;
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// Draws a line on the old network map: a link between two nodes that no route uses.
+    #[doc(hidden)]
+    pub fn legacy_link(
+        &self,
+        owner: Ownership,
+        from: Node,
+        to: Node,
+        method: Method,
+        now_ms: u64,
+    ) -> Result<(), ProfileError> {
+        let at = now_text(now_ms);
+        let fields = serde_json::to_value(LinkFields::new(from, to, method))
+            .map_err(|e| ProfileError::Store(e.to_string()))?;
+        let row = StoredProfile {
+            id: new_id(now_ms),
+            tool: LINK_TOOL.into(),
+            version: VERSION,
+            name: String::new(),
+            color: None,
+            owner,
+            fields,
+            extras: Value::Null,
+            etag: 1,
+            created_at: at.clone(),
+            updated_at: at,
+            created_by: "legacy".into(),
+            updated_by: "legacy".into(),
+        };
+        self.store.write(|write| {
+            table::put_in(write, LINKS, row.clone(), None)?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    // ---- the routes of an old file -------------------------------------------------------------
 
     /// Checks that every node the links pass exists and has `owner`.
     fn check_nodes(
@@ -1589,312 +1497,7 @@ impl ProfileService {
             now_ms,
         );
         let stored = self.write_route(&p.id, row, None, new_links, set, import, now_ms)?;
-        self.route_changed(&stored);
         Ok(stored)
-    }
-
-    /// `routes.update`: the name and the hops given, at `etag`.
-    #[allow(clippy::too_many_arguments, reason = "the record's parts")]
-    pub fn update_route(
-        &self,
-        p: &Principal,
-        id: &str,
-        etag: u64,
-        name: Option<&str>,
-        hops: Option<&[HopInput]>,
-        now_ms: u64,
-    ) -> Result<StoredProfile, ProfileError> {
-        let (current, access, graph) = self.get_route(p, id)?;
-        if !access.may_edit() {
-            return Err(ProfileError::Forbidden(
-                "you may not edit this route".into(),
-            ));
-        }
-        let mut next = current.clone();
-        if let Some(name) = name {
-            next.name = check_name(name)?;
-        }
-        let fields = RouteFields::of(&current)?;
-        let (mut new_links, mut set) = (Vec::new(), Vec::new());
-        if let Some(hops) = hops {
-            if fields.kind == RouteKind::System {
-                return Err(invalid("hops", "the System route has no hops"));
-            }
-            if hops.iter().any(|h| matches!(h, HopInput::Command { .. })) {
-                self.may_reach_host(p)?;
-            }
-            // The secret variables of the links it had, by position.
-            let mut carry = Vec::new();
-            for id in &fields.links {
-                carry.push(self.open(&SecretOwner::link(id)).unwrap_or_default());
-            }
-            let (links, n, s) =
-                self.plan_links(&p.id, &current.owner, hops, &graph, &carry, now_ms)?;
-            next.fields = Self::route_fields_value(RouteKind::Path, links);
-            new_links = n;
-            set = s;
-        }
-        next.updated_at = now_text(now_ms);
-        next.updated_by = p.id.clone();
-        let stored = self.write_route(&p.id, next, Some(etag), new_links, set, None, now_ms)?;
-        self.route_changed(&stored);
-        Ok(stored)
-    }
-
-    /// `routes.duplicate`: a copy named `name` with the same owner, over the same links (their
-    /// secrets and confirmations with them, DOC-23 (w)).
-    pub fn duplicate_route(
-        &self,
-        p: &Principal,
-        id: &str,
-        name: &str,
-        now_ms: u64,
-    ) -> Result<StoredProfile, ProfileError> {
-        let (source, access, graph) = self.get_route(p, id)?;
-        if !access.may_edit() {
-            return Err(ProfileError::Forbidden(
-                "you may not copy this route".into(),
-            ));
-        }
-        let fields = RouteFields::of(&source)?;
-        let local = fields.kind == RouteKind::System
-            || graph
-                .route_links(&source)?
-                .iter()
-                .any(|(_, l)| l.method == Method::Command);
-        if local {
-            self.may_reach_host(p)?;
-        }
-        let row = self.new_row(
-            &p.id,
-            ROUTE_TOOL,
-            source.owner.clone(),
-            check_name(name)?,
-            source.fields.clone(),
-            now_ms,
-        );
-        let stored = self.write_route(&p.id, row, None, Vec::new(), Vec::new(), None, now_ms)?;
-        self.route_changed(&stored);
-        Ok(stored)
-    }
-
-    /// `routes.delete` (confirmed by the route's name): the profiles that name it show "Route
-    /// missing" from now on.
-    pub fn delete_route(
-        &self,
-        p: &Principal,
-        id: &str,
-        name: &str,
-    ) -> Result<Ownership, ProfileError> {
-        let (current, access, graph) = self.get_route(p, id)?;
-        if !self.may_remove(p, &current.owner, access) {
-            return Err(ProfileError::Forbidden(
-                "you may not delete this route".into(),
-            ));
-        }
-        let users: Vec<(String, String)> = graph
-            .profiles_of(id)
-            .iter()
-            .map(|profile| (profile.id.clone(), profile.tool.clone()))
-            .collect();
-        if current.name != name {
-            return Err(invalid("name", "is not the route's name"));
-        }
-        self.store.write(|write| {
-            table::delete_in(
-                write,
-                ROUTES,
-                &SecretOwner::new(crate::secrets::OwnerKind::Route, id),
-            )?;
-            let graph = Graph::in_write(write)?;
-            for link in graph.orphan_links() {
-                table::delete_in(write, LINKS, &SecretOwner::link(&link))?;
-            }
-            Ok(())
-        })?;
-        if let Some(ws) = current.owner.workspace() {
-            let policy = self.authorizer.policy();
-            self.revoke_losers(
-                &policy,
-                &policy,
-                &p.id,
-                |policy, user, groups| super::reached_row(policy, user, groups, ws, &users),
-                |_, _, _| false,
-            );
-        }
-        self.route_changed(&current);
-        Ok(current.owner)
-    }
-
-    /// `routes.move` (DOC-27 §3.4): gives the route to `to` by
-    /// the move rules (`may_move`). Refused while a profile of another owner names it; a proxy
-    /// or SSH host it goes through that `to` does not own is refused until `replacements` (its id
-    /// → one of `to`'s) names one. The route gets links of its new owner: an identical one `to`
-    /// has, else a new one (a command not confirmed, as a new command is: a confirmation is
-    /// never handed to another owner), with the secret variables of the links it had. Moved out
-    /// of a group, the sessions of the people who lose it end.
-    pub fn move_route(
-        &self,
-        p: &Principal,
-        id: &str,
-        to: Ownership,
-        replacements: &BTreeMap<String, String>,
-        now_ms: u64,
-    ) -> Result<StoredProfile, ProfileError> {
-        let (current, access, graph) = self.get_route(p, id)?;
-        self.may_move(p, &current.owner, &to, access)?;
-        let users: Vec<User> = graph
-            .profiles_of(id)
-            .into_iter()
-            .filter(|profile| profile.owner != to)
-            .map(|profile| User {
-                id: profile.id.clone(),
-                tool: profile.tool.clone(),
-                name: profile.name.clone(),
-                visible: self.access(p, profile) > Access::None,
-            })
-            .collect();
-        if !users.is_empty() {
-            return Err(in_use_error(&current.name, "route", &users));
-        }
-        let fields = RouteFields::of(&current)?;
-        let mut next = current.clone();
-        next.owner = to.clone();
-        let (mut new_links, mut set) = (Vec::new(), Vec::new());
-        match fields.kind {
-            RouteKind::System => self.may_reach_host(p)?,
-            RouteKind::Path => {
-                let links = graph.route_links(&current)?;
-                let path: Vec<LinkFields> = links.iter().map(|(_, l)| l.clone()).collect();
-                let mut hops = hops_of(&path);
-                for hop in &mut hops {
-                    let (node_id, rows, what) = match hop {
-                        HopInput::Proxy { proxy_id } => (proxy_id, &graph.proxies, "proxy"),
-                        HopInput::Ssh { ssh_host_id }
-                        | HopInput::SshCommand { ssh_host_id, .. } => {
-                            (ssh_host_id, &graph.hosts, "SSH host")
-                        }
-                        HopInput::Command { .. } => continue,
-                    };
-                    if let Some(replacement) = replacements.get(node_id.as_str()) {
-                        *node_id = replacement.clone();
-                    } else if let Some(row) = rows.get(node_id.as_str())
-                        && row.owner != to
-                    {
-                        return Err(invalid(
-                            "replacements",
-                            format!(
-                                "the route goes through the {what} {}, which its new owner does \
-                                 not own: give one of theirs to replace it",
-                                row.name
-                            ),
-                        ));
-                    }
-                }
-                if hops.iter().any(|h| matches!(h, HopInput::Command { .. })) {
-                    self.may_reach_host(p)?;
-                }
-                let carry: Vec<_> = fields
-                    .links
-                    .iter()
-                    .map(|l| self.open(&SecretOwner::link(l)).unwrap_or_default())
-                    .collect();
-                let (ids, n, s) = self.plan_links(&p.id, &to, &hops, &graph, &carry, now_ms)?;
-                next.fields = Self::route_fields_value(RouteKind::Path, ids);
-                new_links = n;
-                set = s;
-            }
-        }
-        next.updated_at = now_text(now_ms);
-        next.updated_by = p.id.clone();
-        let stored = self.write_route(
-            &p.id,
-            next,
-            Some(current.etag),
-            new_links,
-            set,
-            None,
-            now_ms,
-        )?;
-        if let Some(ws) = current.owner.workspace() {
-            // No profile of another owner names it (refused above): its admins reached it.
-            let policy = self.authorizer.policy();
-            self.revoke_losers(
-                &policy,
-                &policy,
-                &p.id,
-                |policy, user, groups| super::reached_row(policy, user, groups, ws, &[]),
-                |policy, user, groups| super::reaches_row(policy, &to, user, groups),
-            );
-        }
-        self.route_changed(&current);
-        self.route_changed(&stored);
-        Ok(stored)
-    }
-
-    /// `routes.confirm`: a person read the commands of `links` (as the confirmation showed
-    /// them) and lets the route run them. Only links of this route; a local command needs
-    /// `profiles.hostAccess`.
-    pub fn confirm_route(
-        &self,
-        p: &Principal,
-        id: &str,
-        links: &[String],
-        now_ms: u64,
-    ) -> Result<StoredProfile, ProfileError> {
-        let (route, access, graph) = self.get_route(p, id)?;
-        if !access.may_edit() {
-            return Err(ProfileError::Forbidden(
-                "you may not confirm this route".into(),
-            ));
-        }
-        let path = graph.route_links(&route)?;
-        for link_id in links {
-            let Some((_, link)) = path.iter().find(|(lid, _)| lid == link_id) else {
-                return Err(invalid(
-                    "links",
-                    "a link is no longer part of this route: reload it and read it again",
-                ));
-            };
-            if link.method == Method::Command {
-                self.may_reach_host(p)?;
-            }
-        }
-        let at = now_text(now_ms);
-        self.store.write(|write| {
-            for link_id in links {
-                let Some(row) = table::rows_in(write, LINKS)?
-                    .into_iter()
-                    .find(|r| r.id == *link_id)
-                else {
-                    return Err(WriteError::Missing);
-                };
-                let mut fields: LinkFields = serde_json::from_value(row.fields.clone())
-                    .map_err(|e| WriteError::Store(e.to_string()))?;
-                if !fields.needs_confirmation() || fields.confirmed.is_some() {
-                    continue;
-                }
-                fields.confirmed = Some(LinkConfirmation {
-                    by: p.id.clone(),
-                    at: at.clone(),
-                });
-                let mut next = row.clone();
-                next.fields =
-                    serde_json::to_value(&fields).map_err(|e| WriteError::Store(e.to_string()))?;
-                next.updated_at = at.clone();
-                next.updated_by = p.id.clone();
-                table::put_in(write, LINKS, next, Some(row.etag))?;
-            }
-            Ok(())
-        })?;
-        // Every route over these links changed state.
-        let graph = self.graph()?;
-        for other in &graph.routes {
-            if RouteFields::of(other).is_ok_and(|f| f.links.iter().any(|l| links.contains(l))) {
-                self.route_changed(other);
-            }
-        }
-        Ok(self.store.row(ROUTES, id)?.unwrap_or(route))
     }
 
     /// `routes.import`: once per `(user, sourceId)`; the hops name proxies and SSH hosts already
@@ -1914,7 +1517,8 @@ impl ProfileService {
         if let Some(id) = self
             .store
             .imported(&p.id, &format!("{ROUTE_IMPORT}{source_id}"))?
-            && let Ok((route, _, _)) = self.get_route(p, &id)
+            && let Some(route) = self.store.row(ROUTES, &id)?
+            && route.owner == owner
         {
             return Ok((route, false));
         }
@@ -1964,210 +1568,35 @@ impl ProfileService {
         Ok(())
     }
 
-    /// The route a profile names, resolved with its secrets for a connection: `None` for Direct.
+    /// A connection that still names a route has no way to connect: the migration turns routes
+    /// into lines (DOC-29), so one left over is reached from nothing, never Direct.
     pub(crate) fn route_plan(
         &self,
-        tool: &str,
-        owner: &Ownership,
+        _tool: &str,
+        _owner: &Ownership,
         fields: &Value,
     ) -> Result<Option<Resolution>, ProfileError> {
-        let Some(id) = route_id_of(fields) else {
-            return Ok(None);
-        };
-        self.check_route_link(tool, owner, fields)?;
-        let graph = self.graph()?;
-        let route = graph
-            .routes
-            .iter()
-            .find(|r| r.id == id)
-            .ok_or_else(|| invalid(&format!("fields.{ROUTE_FIELD}"), ROUTE_MISSING))?;
-        Ok(Some(self.resolve_route(route, &graph)?))
-    }
-
-    /// A stored route's hops with their secrets.
-    pub(crate) fn resolve_route(
-        &self,
-        route: &StoredProfile,
-        graph: &Graph,
-    ) -> Result<Resolution, ProfileError> {
-        let fields = RouteFields::of(route)?;
-        if fields.kind == RouteKind::System {
-            return Ok(Resolution {
-                id: route.id.clone(),
-                name: route.name.clone(),
-                plan: RoutePlan::System,
-            });
+        if route_id_of(fields).is_some() {
+            return Err(invalid(&format!("fields.{ROUTE_FIELD}"), ROUTE_GONE));
         }
-        let links: Vec<(String, LinkFields)> = graph.route_links(route)?;
-        let plain: Vec<LinkFields> = links.iter().map(|(_, l)| l.clone()).collect();
-        check_path(&plain)?;
-        let mut hops = Vec::new();
-        let mut hosts = Vec::new();
-        for (link_id, link) in &links {
-            if !link.is_confirmed() {
-                return Err(invalid(
-                    "links",
-                    format!("route {} runs a command nobody confirmed yet", route.name),
-                ));
-            }
-            match (&link.from, link.method) {
-                (_, Method::Tcp) => {}
-                (_, Method::Command) => {
-                    let secrets = self.open(&SecretOwner::link(link_id))?;
-                    hops.push(Hop::Command(command_hop(link, &secrets)));
-                    hosts.push(None);
-                }
-                (Node::Proxy { id }, _) => {
-                    let row = graph
-                        .proxies
-                        .get(id)
-                        .ok_or_else(|| invalid("links", "a proxy of the route is gone"))?;
-                    let secrets = self.open(&SecretOwner::proxy(id))?;
-                    hops.push(proxy_hop(&ProxyFields::of(row)?, secrets.get("password")));
-                    hosts.push(None);
-                }
-                (Node::SshHost { id }, method) => {
-                    let row = graph
-                        .hosts
-                        .get(id)
-                        .ok_or_else(|| invalid("links", "an SSH host of the route is gone"))?;
-                    let ssh = ssh_hop(row, &self.open_host_secrets(id)?);
-                    hops.push(if method == Method::SshCommand {
-                        Hop::SshCommand(SshCommandHop {
-                            ssh,
-                            command: link.command.clone().unwrap_or_default(),
-                        })
-                    } else {
-                        Hop::Ssh(ssh)
-                    });
-                    hosts.push(Some(HopHost {
-                        id: id.clone(),
-                        name: row.name.clone(),
-                    }));
-                }
-                (Node::Server | Node::Target, _) => {}
-            }
-        }
-        Ok(Resolution {
-            id: route.id.clone(),
-            name: route.name.clone(),
-            plan: RoutePlan::Hops {
-                route: net_route::Route::new(route.name.clone(), hops),
-                hosts,
-            },
-        })
-    }
-
-    /// A draft of the route editor resolved for `routes.test`: the hops as they would be saved
-    /// for a route of the caller (or shared, when every node is shared and the caller manages
-    /// shared profiles). A secret variable left empty takes the stored value of a link of the
-    /// same owner that does the same thing.
-    pub fn resolve_draft(
-        &self,
-        p: &Principal,
-        hops: &[HopInput],
-    ) -> Result<Resolution, ProfileError> {
-        let may_keep = self
-            .authorizer
-            .permits(p, crate::authz::catalogue::PROFILES_PERSONAL, None)
-            || self.authorizer.permits(p, "profiles.manage", None);
-        if !may_keep {
-            return Err(ProfileError::Forbidden(
-                "testing a route needs profiles.personal or profiles.manage".into(),
-            ));
-        }
-        if hops.iter().any(|h| matches!(h, HopInput::Command { .. })) {
-            self.may_reach_host(p)?;
-        }
-        let graph = self.graph()?;
-        let wanted = links_of(hops)?;
-        let fields: Vec<LinkFields> = wanted.iter().map(|(f, _)| f.clone()).collect();
-        // The nodes' one owner, when every node has the same: a draft takes it when the caller
-        // may (`draft_owner`: profiles.manage for shared ones, its admin for a workspace's).
-        let mut owners = fields.iter().filter_map(|l| match &l.to {
-            Node::Proxy { id } => Some(graph.proxies.get(id).map(|r| &r.owner)),
-            Node::SshHost { id } => Some(graph.hosts.get(id).map(|r| &r.owner)),
-            _ => None,
-        });
-        let first = owners.next().flatten();
-        let owner = match first {
-            Some(first) if owners.all(|o| o == Some(first)) => self.draft_owner(p, first),
-            _ => Ownership::Personal { user: p.id.clone() },
-        };
-        self.check_nodes(&owner, &fields, &graph)?;
-        let mut hops_out = Vec::new();
-        let mut hosts = Vec::new();
-        for (link, given) in &wanted {
-            let mut secrets: BTreeMap<String, Secret> = given
-                .iter()
-                .map(|(k, v)| (k.clone(), Secret::new(v.clone().into_bytes())))
-                .collect();
-            if let Some(row) = graph.links.values().find(|row| {
-                row.owner == owner && LinkFields::of(row).is_ok_and(|l| l.same_as(link))
-            }) {
-                for (k, v) in self.open(&SecretOwner::link(&row.id))? {
-                    secrets.entry(k).or_insert(v);
-                }
-            }
-            match (&link.from, link.method) {
-                (_, Method::Tcp) => {}
-                (_, Method::Command) => {
-                    hops_out.push(Hop::Command(command_hop(link, &secrets)));
-                    hosts.push(None);
-                }
-                (Node::Proxy { id }, _) => {
-                    let row = &graph.proxies[id];
-                    let stored = self.open(&SecretOwner::proxy(id))?;
-                    hops_out.push(proxy_hop(&ProxyFields::of(row)?, stored.get("password")));
-                    hosts.push(None);
-                }
-                (Node::SshHost { id }, method) => {
-                    let row = &graph.hosts[id];
-                    let ssh = ssh_hop(row, &self.open_host_secrets(id)?);
-                    hops_out.push(if method == Method::SshCommand {
-                        Hop::SshCommand(SshCommandHop {
-                            ssh,
-                            command: link.command.clone().unwrap_or_default(),
-                        })
-                    } else {
-                        Hop::Ssh(ssh)
-                    });
-                    hosts.push(Some(HopHost {
-                        id: id.clone(),
-                        name: row.name.clone(),
-                    }));
-                }
-                (Node::Server | Node::Target, _) => {}
-            }
-        }
-        Ok(Resolution {
-            id: String::new(),
-            name: "draft".into(),
-            plan: RoutePlan::Hops {
-                route: net_route::Route::new("draft", hops_out),
-                hosts,
-            },
-        })
-    }
-
-    /// A stored route for `routes.test`: one the caller may use, confirmed.
-    pub fn resolve_for_test(&self, p: &Principal, id: &str) -> Result<Resolution, ProfileError> {
-        let (route, access, graph) = self.get_route(p, id)?;
-        if !access.may_use() {
-            return Err(ProfileError::Forbidden("you may not use this route".into()));
-        }
-        if !graph.route_confirmed(&route) {
-            return Err(invalid(
-                "routeId",
-                format!(
-                    "route {} runs a command nobody confirmed yet: confirm it first",
-                    route.name
-                ),
-            ));
-        }
-        self.resolve_route(&route, &graph)
+        Ok(None)
     }
 }
+
+/// Refuses a save whose fields name a route: routes are gone, a connection takes a line (DOC-29).
+pub fn refuse_route(fields: &Value) -> Result<(), ProfileError> {
+    match fields.get(ROUTE_FIELD) {
+        Some(v) if !v.is_null() && v != "" => {
+            Err(invalid(&format!("fields.{ROUTE_FIELD}"), ROUTE_GONE))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The message of a connection that still names a route.
+pub const ROUTE_GONE: &str = "This connection names a route, and routes are gone: it is reached \
+    from nothing until Reached from is chosen (Settings → Network); it never connects Direct on \
+    its own";
 
 /// The message of a profile whose route was deleted (DOC-23 (v)).
 pub const ROUTE_MISSING: &str = "Route missing: the route this profile connects through was \
@@ -2191,35 +1620,6 @@ pub fn takes_routes(tool: &str, fields: &Value) -> Result<(), ProfileError> {
         )),
         _ => Ok(()),
     }
-}
-
-fn same_owner(profile: &Ownership, route: &Ownership, field: &str) -> Result<(), ProfileError> {
-    match (profile, route) {
-        (Ownership::Personal { user: a }, Ownership::Personal { user: b }) if a == b => Ok(()),
-        (Ownership::Shared, Ownership::Shared) => Ok(()),
-        (Ownership::Workspace { id: a }, Ownership::Workspace { id: b }) if a == b => Ok(()),
-        // Never a shared route (DOC-27 §3.4): a workspace admin could aim the tenant's hops at
-        // any target.
-        (Ownership::Workspace { .. }, _) => Err(invalid(
-            field,
-            "a workspace's profile connects through a route of the same workspace",
-        )),
-        (Ownership::Personal { .. }, _) => Err(invalid(
-            field,
-            "a personal profile connects through one of its owner's own routes",
-        )),
-        (Ownership::Shared, _) => Err(invalid(
-            field,
-            "a shared profile connects through a shared route",
-        )),
-    }
-}
-
-fn check_source(source_id: &str) -> Result<(), ProfileError> {
-    if source_id.is_empty() || source_id.len() > 128 {
-        return Err(invalid("sourceId", "1 to 128 characters"));
-    }
-    Ok(())
 }
 
 /// `base`, or `base-2`, `base-3`, … whichever no row of `tool` that `owner` sees has.
@@ -2262,21 +1662,139 @@ pub(crate) fn in_use_error(name: &str, what: &str, users: &[User]) -> ProfileErr
     ProfileError::Conflict(message)
 }
 
+/// The links of the path the editor's `hops` describe, from this server to the target, with
+/// the secret values of each new link's variables by link position. Checks each hop's own
+/// fields; the nodes' existence and owners are checked by the caller.
+pub fn links_of(hops: &[HopInput]) -> Result<Vec<PlannedLink>, ProfileError> {
+    if hops.is_empty() || hops.len() > MAX_HOPS {
+        return Err(invalid("hops", format!("a route has 1 to {MAX_HOPS} hops")));
+    }
+    let mut out = Vec::new();
+    let mut from = Node::Server;
+    let mut pending = LinkFields::new(Node::Server, Node::Target, Method::Tcp);
+    let mut pending_secrets: Vec<(String, String)> = Vec::new();
+    let mut seen: BTreeSet<Node> = BTreeSet::new();
+    for (index, hop) in hops.iter().enumerate() {
+        let node = match hop {
+            HopInput::Command {
+                program,
+                args,
+                env,
+                cwd,
+            } => {
+                if index > 0 {
+                    return Err(invalid(
+                        &hop_field(index, "kind"),
+                        "a local command hop comes first in a route: it starts on this server and \
+                         reaches the next address itself (DOC-23 4.4)",
+                    ));
+                }
+                (pending, pending_secrets) = command_link(index, program, args, env, cwd.as_ref())?;
+                continue;
+            }
+            HopInput::Proxy { proxy_id } => Node::Proxy {
+                id: proxy_id.clone(),
+            },
+            HopInput::Ssh { ssh_host_id } | HopInput::SshCommand { ssh_host_id, .. } => {
+                Node::SshHost {
+                    id: ssh_host_id.clone(),
+                }
+            }
+        };
+        if !seen.insert(node.clone()) {
+            return Err(invalid(
+                &hop_field(index, "kind"),
+                "a route passes each proxy and SSH host once (no loop)",
+            ));
+        }
+        pending.from = from.clone();
+        pending.to = node.clone();
+        out.push((pending, std::mem::take(&mut pending_secrets)));
+        from = node.clone();
+        pending = match hop {
+            HopInput::Proxy { .. } => LinkFields::new(node, Node::Target, Method::Connect),
+            HopInput::Ssh { .. } => LinkFields::new(node, Node::Target, Method::Ssh),
+            HopInput::SshCommand { command, .. } => LinkFields {
+                command: Some(ssh_command_line(index, command)?),
+                ..LinkFields::new(node, Node::Target, Method::SshCommand)
+            },
+            HopInput::Command { .. } => unreachable!("handled above"),
+        };
+    }
+    pending.from = from;
+    pending.to = Node::Target;
+    out.push((pending, pending_secrets));
+    // The first link from this server is plain TCP unless a command opened it.
+    Ok(out)
+}
+
+fn same_owner(profile: &Ownership, route: &Ownership, field: &str) -> Result<(), ProfileError> {
+    match (profile, route) {
+        (Ownership::Personal { user: a }, Ownership::Personal { user: b }) if a == b => Ok(()),
+        (Ownership::Shared, Ownership::Shared) => Ok(()),
+        (Ownership::Workspace { id: a }, Ownership::Workspace { id: b }) if a == b => Ok(()),
+        // Never a shared route (DOC-27 §3.4): a workspace admin could aim the tenant's hops at
+        // any target.
+        (Ownership::Workspace { .. }, _) => Err(invalid(
+            field,
+            "a workspace's profile connects through a route of the same workspace",
+        )),
+        (Ownership::Personal { .. }, _) => Err(invalid(
+            field,
+            "a personal profile connects through one of its owner's own routes",
+        )),
+        (Ownership::Shared, _) => Err(invalid(
+            field,
+            "a shared profile connects through a shared route",
+        )),
+    }
+}
+
+fn check_source(source_id: &str) -> Result<(), ProfileError> {
+    if source_id.is_empty() || source_id.len() > 128 {
+        return Err(invalid("sourceId", "1 to 128 characters"));
+    }
+    Ok(())
+}
+
+/// Checks that `links` are a path from this server to the target whose methods follow their
+/// sources (a row changed by hand, or a future map, can break that).
+fn check_path(links: &[LinkFields]) -> Result<(), ProfileError> {
+    let broken = |why: &str| ProfileError::Invalid {
+        field: "links".into(),
+        message: format!("the route's path is broken ({why}): open it and save it again"),
+    };
+    let mut at = Node::Server;
+    for (i, link) in links.iter().enumerate() {
+        if link.from != at {
+            return Err(broken("a link does not start where the one before ends"));
+        }
+        let allowed = match &link.from {
+            Node::Server => {
+                matches!(link.method, Method::Tcp | Method::Command)
+                    && (link.method == Method::Command || link.to != Node::Target)
+            }
+            Node::Proxy { .. } => link.method == Method::Connect,
+            Node::SshHost { .. } => matches!(link.method, Method::Ssh | Method::SshCommand),
+            Node::Target => false,
+        };
+        if !allowed {
+            return Err(broken("a link's method does not fit its source"));
+        }
+        if (link.to == Node::Target) != (i + 1 == links.len()) {
+            return Err(broken("only the last link reaches the target"));
+        }
+        at = link.to.clone();
+    }
+    if at != Node::Target {
+        return Err(broken("it does not reach the target"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn proxy(id: &str) -> HopInput {
-        HopInput::Proxy {
-            proxy_id: id.into(),
-        }
-    }
-
-    fn ssh(id: &str) -> HopInput {
-        HopInput::Ssh {
-            ssh_host_id: id.into(),
-        }
-    }
 
     fn command(program: &str) -> HopInput {
         HopInput::Command {
@@ -2289,96 +1807,6 @@ mod tests {
             }],
             cwd: None,
         }
-    }
-
-    #[test]
-    fn hops_become_a_path_of_links_and_back() {
-        let hops = vec![
-            proxy("P"),
-            ssh("A"),
-            HopInput::SshCommand {
-                ssh_host_id: "B".into(),
-                command: "nc {host} {port}".into(),
-            },
-        ];
-        let links = links_of(&hops).unwrap();
-        let fields: Vec<LinkFields> = links.iter().map(|(l, _)| l.clone()).collect();
-        let shape: Vec<(Node, Node, Method)> = fields
-            .iter()
-            .map(|l| (l.from.clone(), l.to.clone(), l.method))
-            .collect();
-        let p = Node::Proxy { id: "P".into() };
-        let a = Node::SshHost { id: "A".into() };
-        let b = Node::SshHost { id: "B".into() };
-        assert_eq!(
-            shape,
-            vec![
-                (Node::Server, p.clone(), Method::Tcp),
-                (p, a.clone(), Method::Connect),
-                (a, b.clone(), Method::Ssh),
-                (b, Node::Target, Method::SshCommand),
-            ]
-        );
-        check_path(&fields).unwrap();
-        assert_eq!(hops_of(&fields), hops);
-    }
-
-    #[test]
-    fn a_command_hop_is_the_first_link_and_keeps_its_secret_out_of_the_record() {
-        let links = links_of(&[command("/usr/bin/ssh"), ssh("A")]).unwrap();
-        assert_eq!(links.len(), 2);
-        let (first, secrets) = &links[0];
-        assert_eq!(
-            (first.from.clone(), first.method),
-            (Node::Server, Method::Command)
-        );
-        assert_eq!(first.to, Node::SshHost { id: "A".into() });
-        assert_eq!(first.env[0].value, None);
-        assert_eq!(
-            secrets,
-            &vec![("env.TOKEN".to_owned(), "s3cret".to_owned())]
-        );
-        assert!(!serde_json::to_string(first).unwrap().contains("s3cret"));
-        assert!(first.needs_confirmation() && !first.is_confirmed());
-        // A command alone reaches the target itself.
-        let alone = links_of(&[command("cloudflared")]).unwrap();
-        assert_eq!(alone.len(), 1);
-        assert_eq!(alone[0].0.to, Node::Target);
-        check_path(&[alone[0].0.clone()]).unwrap();
-    }
-
-    #[test]
-    fn bad_paths_are_refused() {
-        assert!(links_of(&[]).is_err());
-        assert!(links_of(&vec![ssh("A"); 9]).is_err());
-        let err = links_of(&[ssh("A"), command("tsh")]).unwrap_err();
-        assert!(matches!(err, ProfileError::Invalid { field, .. } if field == "hops.1.kind"));
-        assert!(links_of(&[ssh("A"), proxy("P"), ssh("A")]).is_err());
-        assert!(
-            links_of(&[HopInput::SshCommand {
-                ssh_host_id: "A".into(),
-                command: "nc {host}\n{port}".into()
-            }])
-            .is_err()
-        );
-        assert!(
-            links_of(&[HopInput::Command {
-                program: "x".into(),
-                args: vec![],
-                env: vec![EnvInput {
-                    name: "1BAD".into(),
-                    secret: false,
-                    value: None
-                }],
-                cwd: None
-            }])
-            .is_err()
-        );
-        // A path whose methods do not fit their sources.
-        let mut broken = links_of(&[ssh("A")]).unwrap();
-        broken[1].0.method = Method::Connect;
-        let fields: Vec<LinkFields> = broken.into_iter().map(|(l, _)| l).collect();
-        assert!(check_path(&fields).is_err());
     }
 
     #[test]

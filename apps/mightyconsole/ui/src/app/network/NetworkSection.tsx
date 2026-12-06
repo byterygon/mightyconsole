@@ -16,7 +16,7 @@ import type { ImpactOutput, LineView, ProxyKind, Thing } from "@/gen/api";
 import { Add, ChevronDown, Delete, Edit, Play } from "@/lib/icons";
 import { Icon } from "@/components/ui/icon";
 import type { ProfileRecord } from "@/profiles/record";
-import { deleteProxy, proxyDraftOf, reloadRoutes, saveProxy, useProxies } from "@/profiles/routes";
+import { deleteProxy, proxyDraftOf, reloadProxies, saveProxy, useProxies } from "@/profiles/proxies";
 import { serverSecrets, testProfile } from "@/profiles/server";
 import { addressOf, deleteHost, draftOf, reloadSshHosts, saveHost, testHost, useSshHosts } from "@/profiles/ssh-hosts";
 import { type Kind, type LineDraft, SERVER_KEY, type Tree, type TreeNode, belowOf, changesWay, draftOfLine, lineInput, lineRefusal, parentKey, pathOf, takesPath, thingKey, treeOf, unconfirmed, withFrom } from "@/profiles/tree";
@@ -126,7 +126,7 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
   const [error, setError] = useState<DescribedError | null>(null);
 
   useEffect(() => {
-    void Promise.all([reloadSshHosts(client), reloadRoutes(client)]).catch((e) => setError(describeError(e)));
+    void Promise.all([reloadSshHosts(client), reloadProxies(client)]).catch((e) => setError(describeError(e)));
   }, [client]);
   const dirty = node !== undefined && edit !== null && changesWay(node.line, edit);
   useEffect(() => {
@@ -154,7 +154,7 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
   };
 
   const reload = async () => {
-    await Promise.all([reloadSshHosts(client), reloadRoutes(client)]);
+    await Promise.all([reloadSshHosts(client), reloadProxies(client)]);
     onProfilesChanged?.();
   };
 

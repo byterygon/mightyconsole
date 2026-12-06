@@ -154,7 +154,7 @@ services:
     environment:
       DOCKER_TLS_CERTDIR: ""
     # TSK-116: the API on 2376 (TLS, client certificates) and 2375 (no TLS), and a copy of the socket
-    # in .generated/docker-socket for the local socket transport; on routes-internal for TSK-117.
+    # in .generated/docker-socket for the local socket transport; on routes-internal for TSK-117 (reached through a proxy or a jump host).
     volumes: ["./.generated:/generated:ro", "./.generated/docker-socket:/run/lab-docker", "docker-host-data:/var/lib/docker"]
     networks:
       default: {}
@@ -191,7 +191,7 @@ services:
 
   # Connection routes (TSK-115, DOC-23 section 12): the proxies publish their ports on 127.0.0.1
   # and also sit on routes-internal, a network with no way out and no published port, where the
-  # targets live; only a route reaches them. Logins and the TLS certificate are in .generated/routes/.
+  # targets live; only a proxy or a jump host reaches them. Logins and the TLS certificate are in .generated/routes/.
   routes-squid:
     image: mightyconsole-lab-routes:local
     build: { context: routes }

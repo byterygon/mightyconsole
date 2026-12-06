@@ -1,10 +1,12 @@
-// TSK-117, connection routes (DOC-23 section 12: "a routes checklist (each hop kind, multi-hop,
-// errors per hop, host key on a jump host, a command hop, Test in the editor)"), against the lab's
-// routes profile (squid, Dante, two jump hosts, targets on an internal network only a route
-// reaches) with the Docker, Temporal and LangGraph profiles beside it. The server's checks:
-// tests/routes.rs (storage, ownership, confirmation, routes.test through an in-process proxy),
-// tests/docker.rs and tests/langgraph.rs (the tools through a route), tests/routes_lab.rs (feature
-// lab-tests) and net-route's own lab test. The UI's: test/network.test.tsx (jsdom). Run
+// TSK-117 and DOC-29 (TSK-211 to TSK-214), the connection tree against the lab's routes profile
+// (squid, Dante, two jump hosts, targets on an internal network that only a proxy or a jump host
+// reaches) with the Docker, Temporal and LangGraph profiles beside it. Named routes are gone: every
+// SSH host, proxy and connection has one line saying where it is reached from. The server's checks:
+// tests/tree.rs (lines, confirmation, secrets, impact check, Docker sockets), tests/tree_migration.rs
+// (what an old store's routes become, and an old file's import), tests/docker.rs and
+// tests/langgraph.rs (the tools through a proxy), tests/routes_lab.rs (feature lab-tests) and
+// net-route's own lab test. The UI's: test/network.test.tsx and test/connection-tree.test.ts
+// (jsdom); the screens are walked by the `network-map` checklist. Run
 // `pnpm --filter @byterygon/mightyconsole acceptance routes --lab-up --strict`.
 import { type Checklist, cargo, command, vitest } from "../checklist.mts";
 
@@ -12,66 +14,73 @@ const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
 
 export default {
   id: "routes",
-  task: "TSK-117",
-  title: "Connection routes",
-  builtWhen: "apps/mightyconsole/server/src/profiles/routes.rs",
+  task: "TSK-214",
+  title: "Connection tree: proxies, SSH hosts and the line into each thing",
+  builtWhen: "apps/mightyconsole/server/src/profiles/tree.rs",
   lab: ["routes", "docker", "temporal", "langgraph"],
   items: [
     {
-      id: "storage",
-      text: "(DOC-23 §8.1, (aa) to (ac)) Proxies, links and routes are saved once on the server with the owners of SSH hosts; a proxy's password and a command's secret variables are write-only; a proxy or an SSH host a route passes is not deleted; a deleted route leaves its profiles with Route missing, never Direct; export and import carry the routes the profiles name, their proxies and SSH hosts, never a secret value.",
+      id: "lines",
+      text: "(DOC-29) Every SSH host, proxy and connection has one line (Reached from) saved in the same call as the thing; a connection never connects Direct on its own (from nothing is refused); no loop, one owner per chain; a proxy's password and a command line's secret variables are write-only; a thing with something below it is not deleted; export and import carry each connection's chain, never a secret value.",
       lab: false,
       checks: [
-        cargo("a_route_goes_through_its_owner_s_proxies_and_hosts_and_they_stay_while_it_uses_them"),
-        cargo("hops_become_a_path_of_links_and_back"),
+        cargo("a_connection_follows_its_reached_from_and_never_connects_direct"),
+        cargo("lines_make_no_loop_and_keep_one_owner"),
+        cargo("a_connection_s_own_reached_from_takes_its_secrets_a_change_higher_up_keeps_them"),
         vitest("test/connection-tree.test.ts", "export and import"),
       ],
     },
     {
+      id: "migration",
+      text: "(DOC-29 Migration) What an old store's routes become: every connection takes exactly the hops it took before, with its secrets and trusted keys; a host reached two ways is copied; a missing route is reached from nothing; the old routes and links stay in the backup table; an old export file with routes still imports and follows the same rule.",
+      lab: false,
+      checks: [
+        cargo("every_connection_takes_the_hops_it_took_before"),
+        cargo("a_start_over_routes_gives_every_connection_its_line"),
+        cargo("an_import_carries_lines_and_an_old_file_s_routes_follow_the_same_rule"),
+      ],
+    },
+    {
       id: "hop-kinds",
-      text: "(DOC-23 §4) Each hop kind reaches a target only a route reaches: HTTP CONNECT (http and https, Basic), SOCKS5 (user and password), an SSH jump host, an SSH command, a local command, and the System route when chosen.",
+      text: "(DOC-23 §4) Each hop kind reaches a target only a proxy or a jump host reaches: HTTP CONNECT (http and https, Basic), SOCKS5 (user and password), an SSH jump host, an SSH command, a local command, and the System proxy when chosen.",
       lab: true,
       checks: [command("net-route through the lab's proxies", ["cargo", "test", "-p", "net-route", "--locked", "--features", "lab-tests", "--test", "lab"])],
     },
     {
       id: "multi-hop",
-      text: "(DOC-23 §4.3) Two SSH hops in a row are a multi-hop jump: routes.test through jump1 then jump2 reaches the internal target, each key trusted in its own SSH host.",
+      text: "(DOC-29) An SSH host behind another is a multi-hop path: the SSH host Test of jump2 goes through jump1, each key trusted in its own SSH host.",
       lab: true,
-      checks: [lab("a_test_through_two_jump_hosts_reaches_an_internal_target")],
+      checks: [lab("the_tree_tests_a_host_behind_another_and_docker_keeps_its_way_through_the_migration")],
     },
     {
       id: "tools",
-      text: "(DOC-23 §7) Docker over SSH and over TCP (with TLS end to end, or plain with its warning), Temporal (with its codec server and S3) and LangGraph connect through a profile's route.",
+      text: "(DOC-29 Docker) Docker over TCP (with TLS end to end, or plain with its warning) and a Docker unix socket on an SSH host, Temporal (with its codec server and S3) and LangGraph connect through the line into the connection.",
       lab: true,
       checks: [
-        cargo("a_docker_host_is_reached_through_a_route_over_ssh_and_tcp"),
+        cargo("a_docker_api_port_is_reached_through_a_proxy"),
         cargo("a_langgraph_server_is_reached_through_a_route"),
+        cargo("a_docker_socket_on_an_ssh_host_goes_through_the_host_s_path"),
         lab("docker_on_the_internal_network_over_tcp_through_squid_and_with_tls_through_dante"),
         lab("temporal_and_langgraph_through_squid"),
       ],
     },
     {
       id: "errors-per-hop",
-      text: "(DOC-23 §9, (q)) A failure names the hop (or the target) and its kind: routes.test stops at the first failing hop, a tool's error carries ToolError.hop through hyper and tonic, and the error state draws the path with the failing hop red and the later ones Not tried.",
+      text: "(DOC-23 §9, (q)) A failure names the hop (or the target) and its kind: a tool's error carries ToolError.hop through hyper and tonic, and the error state draws the path with the failing hop red and the later ones Not tried.",
       lab: false,
-      checks: [
-        cargo("a_test_reports_each_hop_and_names_the_one_that_failed"),
-        cargo("a_hop_that_refuses_is_named_in_docker_s_error"),
-        cargo("temporal_s_error_names_the_hop_through_tonic"),
-        vitest("test/network.test.tsx", "a failing hop"),
-      ],
+      checks: [cargo("a_hop_that_refuses_is_named_in_docker_s_error"), vitest("test/network.test.tsx", "a failing hop")],
     },
     {
       id: "host-key-on-a-jump-host",
-      text: "(DOC-23 4.3, (r)) An SSH hop's unknown key stops the connection before any login, names the hop and the SSH host, and Trust saves it into that SSH host; the Docker host's own key behind the route is asked for next.",
+      text: "(DOC-23 4.3, (r)) An SSH hop's unknown key stops the connection before any login, names the hop and the SSH host, and Trust saves it into that SSH host; the Docker host's own key behind the jump host is asked for next.",
       lab: true,
       checks: [lab("docker_over_ssh_through_a_jump_host_trusts_each_key_in_its_own_ssh_host")],
     },
     {
-      id: "command-hop",
-      text: "(DOC-23 4.4, 11.3, (s)) A local command needs profiles.hostAccess; a command starts not confirmed and cannot be tested, chosen or used until a person confirms it after reading it in full; a changed argument asks again.",
+      id: "command-line",
+      text: "(DOC-23 4.4, 11.3, (s)) A local command needs profiles.hostAccess; a command line starts not confirmed and nothing below it can be tested or used until a person confirms it after reading it in full; a changed argument asks again.",
       lab: false,
-      checks: [cargo("a_command_hop_needs_host_access_and_a_confirmation_and_a_change_asks_again"), vitest("test/network.test.tsx", "a command is read before it is confirmed")],
+      checks: [cargo("a_command_line_needs_host_access_and_a_confirmation"), vitest("test/network.test.tsx", "a command is read before it is confirmed")],
     },
   ],
 } satisfies Checklist;

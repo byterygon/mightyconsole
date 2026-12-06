@@ -42,7 +42,6 @@ mod preferences;
 mod profiles;
 mod redaction;
 mod roles;
-mod routes;
 mod routes_lab;
 mod secrets;
 mod sign_in;
