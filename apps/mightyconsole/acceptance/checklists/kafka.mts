@@ -1,10 +1,13 @@
 // TSK-86, Kafka and Schema Registry (Mightyconsole spec section 18, against the lab). Each batch wires
 // the checks of its items (cargo tests with the lab-tests feature, UI tests, a browser walk with
-// screenshots: see foundation.mts); the server half of batch 1 wires spike and connect with tests/kafka_lab.rs.
+// screenshots: see foundation.mts); the server half of batch 1 wires spike and connect with tests/kafka_lab.rs, its UI half topics.
 // Before the task closes: `pnpm --filter @byterygon/mightyconsole acceptance kafka --lab-up --strict`.
-import { cargo, type Checklist } from "../checklist.mts";
+import { browser, cargo, type Checklist, confirmDestroy, vitest } from "../checklist.mts";
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
+
+/** The visible button whose text is `label` (a hidden tool's pane may have one of the same name). */
+const visible = (label: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && (b.textContent || "").trim() === ${JSON.stringify(label)})`;
 
 export default {
   id: "kafka",
@@ -35,7 +38,58 @@ export default {
       id: "topics",
       text: "Cluster and brokers; topics list, describe (partitions, watermarks, configs), create, delete with the typed name.",
       lab: true,
-      checks: [],
+      checks: [
+        vitest("src/tools/kafka/profile.test.ts"),
+        browser("a profile on the lab's PLAINTEXT listener, its tree, the cluster, the topics; a topic created, described and deleted with its typed name", async ({ page, origin, until, run, shot }) => {
+          await page.navigate(`${origin}/`);
+          await until(`__mc.button("Kafka")`, "the tool rail");
+          await run(`__mc.click(__mc.button("Kafka"))`);
+          await until(`__mc.has("No Kafka connections yet") || __mc.item("lab")`, "the Kafka connection list");
+          if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
+            await run(`__mc.click(${visible("Add connection")})`);
+            await until(`__mc.field("Name") && __mc.has("Bootstrap servers")`, "the profile sheet");
+            // The defaults are the lab's PLAINTEXT listener, 127.0.0.1:9092.
+            await run(`__mc.type(__mc.field("Name"), "lab")`);
+            await shot("profile sheet");
+            await run(`__mc.click(__mc.button("Save"))`);
+            await until(`__mc.item("lab")`, "the saved profile");
+          }
+          if (!(await run<boolean>(`Boolean(__mc.item("Brokers"))`))) await run(`__mc.dblclick(__mc.item("lab"))`);
+          await until(`__mc.item("Brokers") && __mc.item("orders") && __mc.item("Internal")`, "the tree: brokers, the topics, the internal ones apart", 30_000);
+          await shot("tree");
+
+          await run(`__mc.open("Brokers")`);
+          await until(`__mc.has("Controller") && __mc.has("Reachable") && __mc.has("log.dirs")`, "the brokers and the first one's configs", 30_000);
+          await shot("cluster");
+
+          await run(`__mc.open("Topics")`);
+          await until(`__mc.link("orders") && __mc.has("2,000")`, "the topics with their message counts", 30_000);
+          await shot("topics");
+
+          const name = `walk-${Date.now().toString(36)}`;
+          const form = `document.querySelector('form[aria-label="Create topic"]')`;
+          await run(`__mc.click(${visible("Create topic")})`);
+          await until(form, "the Create topic sheet");
+          await run(`__mc.type(${form}.querySelectorAll("input")[0], ${JSON.stringify(name)})`);
+          await run(`__mc.type(${form}.querySelectorAll("input")[1], "3")`);
+          await shot("create topic");
+          await run(`__mc.click(${visible("Create")})`);
+          await until(`__mc.has(${JSON.stringify(`Created the topic ${name}`)}) && __mc.link(${JSON.stringify(name)})`, "the created topic in the list", 30_000);
+
+          await run(`__mc.click(__mc.link(${JSON.stringify(name)}))`);
+          await until(`__mc.has("Low watermark") && __mc.has("3 partitions")`, "the topic's partitions", 30_000);
+          await shot("topic, partitions");
+          await run(`__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.checkVisibility() && (t.textContent || "").trim() === "Configs"))`);
+          await until(`__mc.has("cleanup.policy") && __mc.has("Source")`, "the topic's configs");
+          await shot("topic, configs");
+
+          await run(`__mc.click(${visible("Delete topic")})`);
+          await confirmDestroy({ run, until }, `${name}'s deletion`);
+          await until(`__mc.has(${JSON.stringify(`Deleted the topic ${name}`)})`, "deleted");
+          await until(`!__mc.link(${JSON.stringify(name)})`, `${name} gone from the topics`, 30_000);
+          await shot("deleted");
+        }),
+      ],
     },
     {
       id: "consume",
