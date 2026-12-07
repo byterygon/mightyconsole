@@ -33,7 +33,20 @@
     "jqTimeoutDescription": "Máy chủ dừng truy vấn chạy lâu hơn (0,5 đến 30 giây).",
     "logBuffer": "Số dòng giữ trong màn hình log"
   },
+  "map": {
+    "name": "Bản đồ mạng",
+    "unsaved": "Một Truy cập từ trên bản đồ mạng có thay đổi chưa lưu. Rời đi sẽ bỏ thay đổi."
+  },
   "moreSections": "Thêm mục",
+  "profiles": {
+    "export": "Xuất…",
+    "exportAll": "Xuất mọi hồ sơ",
+    "import": "Nhập hồ sơ",
+    "importButton": "Nhập…",
+    "importFrom": "Từ tệp do trình duyệt khác xuất ra.",
+    "kept_other": "{{count}} hồ sơ trong trình duyệt này.",
+    "keptStored_other": "{{count}} hồ sơ trong trình duyệt này, đang lưu {{size}}."
+  },
   "scheme": {
     "dark": "Tối",
     "label": "Chế độ màu",

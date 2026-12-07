@@ -513,6 +513,10 @@ export default interface Resources {
       "stop": "Stop",
       "validate": "Validate"
     },
+    "crashed": {
+      "advice": "Try again, or reload the page; if it comes back, report this message.",
+      "title": "{{what}} stopped with an error"
+    },
     "disconnected": {
       "description": "This tab shows nothing until the profile is connected.",
       "title": "Connect to {{name}}"
@@ -662,6 +666,7 @@ export default interface Resources {
       "kept": "{{count}} profile is kept in this browser." | "{{count}} profiles are kept in this browser.",
       "leftHere": "Left here",
       "leftNames": "{{names}}. They stay in this browser until you move them.",
+      "missingSecrets": "{{name}}: the server does not have {{fields}}",
       "moving": "Moving",
       "movingLine": "Moving {{index}} of {{total}}: {{name}}",
       "nameLabel": "Name of {{name}} on the server",
@@ -2359,6 +2364,10 @@ export default interface Resources {
       "server": "This server",
       "serverWays": "TCP, command, system proxy"
     },
+    "hop": {
+      "target": "Target {{label}}",
+      "title": "Hop {{n}}, {{kind}} {{label}}"
+    },
     "impact": {
       "after": "After",
       "cancel": "Cancel",
@@ -2419,6 +2428,34 @@ export default interface Resources {
       "separator": ", ",
       "step": "{{method}} to {{name}}"
     },
+    "proxy": {
+      "applies": "{{url}} · a change applies to everything reached through it ({{total}})",
+      "ca": "Pinned CA (PEM)",
+      "caChecked": "Checked against the proxy's name, {{host}}.",
+      "caCheckedNoHost": "Checked against the proxy's name, the host.",
+      "caPlaceholder": "{{pem}} (the system's roots when empty)",
+      "editLabel": "Edit proxy {{name}}",
+      "fallbackName": "proxy",
+      "host": "Host",
+      "https": "https:// to the proxy",
+      "invalid": {
+        "ca": "A CA certificate in PEM.",
+        "host": "The proxy's host name or address is required.",
+        "hostOnly": "Only the host: the scheme is the kind, the login has its own fields.",
+        "name": "A name is required.",
+        "port": "A port from 1 to 65535.",
+        "username": "A Basic login's user has no colon."
+      },
+      "name": "Proxy name",
+      "newLabel": "New proxy",
+      "noLogin": "No login",
+      "password": "Password",
+      "passwordHint": "It stays with the proxy, and everything reached through it uses it.",
+      "port": "Port",
+      "save": "Save proxy",
+      "username": "Username",
+      "writeOnly": "Write-only."
+    },
     "refusal": {
       "directOnly": "This tool cannot follow a path yet: it is reached from this server over TCP.",
       "hostAccess": "A local command and the system proxy run or read something on this server's machine: they need profiles.hostAccess.",
@@ -2467,7 +2504,20 @@ export default interface Resources {
       "jqTimeoutDescription": "The server stops a query that runs longer (0.5 to 30 s).",
       "logBuffer": "Lines kept in a log view"
     },
+    "map": {
+      "name": "The network map",
+      "unsaved": "A Reached from on the network map has changes that are not saved. Leaving drops them."
+    },
     "moreSections": "More sections",
+    "profiles": {
+      "export": "Export…",
+      "exportAll": "Export all profiles",
+      "import": "Import profiles",
+      "importButton": "Import…",
+      "importFrom": "From a file another browser exported.",
+      "kept": "{{count}} profile in this browser." | "{{count}} profiles in this browser.",
+      "keptStored": "{{count}} profile in this browser, {{size}} stored." | "{{count}} profiles in this browser, {{size}} stored."
+    },
     "scheme": {
       "dark": "Dark",
       "label": "Colour scheme",
@@ -3122,6 +3172,105 @@ export default interface Resources {
     },
     "unreachable": "The server cannot be reached. Try again.",
     "yourIdp": "your identity provider"
+  },
+  "sshHosts": {
+    "about": "About SSH hosts",
+    "aboutDetail": "The host key is trusted once, here, for everything that uses the host; a host in use cannot be deleted.",
+    "andHidden": "and {{count}} you do not see" | "and {{count}} you do not see",
+    "auth": {
+      "agent": "ssh-agent",
+      "password": "Password",
+      "privateKey": "Private key"
+    },
+    "column": {
+      "actions": "Actions",
+      "address": "Address",
+      "auth": "Authentication",
+      "hostKey": "Host key",
+      "name": "Name",
+      "usedBy": "Used by",
+      "user": "User"
+    },
+    "count": "{{count}} host · a saved login to one machine; other things can be reached from it" | "{{count}} hosts · a saved login to one machine; other things can be reached from it",
+    "deleteName": "Delete {{name}}",
+    "deleteTitle": "Delete the host",
+    "edit": "Edit",
+    "editName": "Edit {{name}}",
+    "editor": {
+      "agent": "Uses the server user's ssh-agent.",
+      "agentAbout": "About the ssh-agent",
+      "agentDetail": "The agent of the user running mightyconsole-server (<code>SSH_AUTH_SOCK</code>), on Linux and macOS.",
+      "chooseKey": "Choose key file",
+      "fallbackName": "SSH host",
+      "forget": "Forget",
+      "forgetNote": "Forgetting or replacing it removes the stored secrets.",
+      "host": "Host",
+      "hostKeyHint": "Checked every time anything connects to this host. A different key stops the connection; there is no option to skip the check.",
+      "hostPlaceholder": "10.40.2.17 or build-host.lan",
+      "keep": "Keep",
+      "keepalive": "Keepalive (seconds)",
+      "keepaliveHint": "0 turns it off.",
+      "keyFile": "Private key file",
+      "keySecret": "A secret of this host: write-only.",
+      "keyShared": "Everything that logs in through this host shares it.",
+      "nameHint": "How lists and Reached from show it.",
+      "newDescription": "A login to one machine, saved once; connections can be reached from it.",
+      "notSet": "Not set",
+      "ok": "The login works",
+      "okDetail": "Logged in to {{address}} as {{user}} in {{ms}} ms and closed again.",
+      "orPaste": "Or paste OpenSSH or PEM text above",
+      "passphrase": "Passphrase",
+      "passphrasePlaceholder": "Only for an encrypted key",
+      "port": "Port",
+      "remove": "Remove",
+      "removedOnSave": "removed on save",
+      "save": "Save host",
+      "set": "set",
+      "setReplace": "Set (type to replace)",
+      "stored": "Stored secrets",
+      "storedHint": "Set on the server; their values are never shown.",
+      "summaryUnused": "{{name}} · not used yet",
+      "summaryUsed": "{{name}} · used by {{count}}" | "{{name}} · used by {{count}}",
+      "test": "Test",
+      "untrustedNote": "Not trusted yet: Test shows its fingerprint.",
+      "usedByHint": "A change applies to them at their next connect.",
+      "username": "Username",
+      "usernameDocker": "For Docker: a user in the host's docker group.",
+      "usernameHint": "Nothing is installed on the host."
+    },
+    "empty": "No SSH host yet. A Docker host over SSH needs one: New SSH host.",
+    "filter": "Filter SSH hosts",
+    "filterPlaceholder": "Filter by name, address or user",
+    "hidden": "{{count}} you do not see" | "{{count}} you do not see",
+    "inUse": {
+      "about": "About hosts in use",
+      "aboutDetail": "A host cannot be deleted while anything is reached from it.",
+      "lead": "Give each of these another Reached from first, or they would lose their way in.",
+      "open": "Open",
+      "title": "{{name}} is in use"
+    },
+    "inUseSee": "In use: see who",
+    "invalid": {
+      "host": "The host name or address is required.",
+      "hostOnly": "Only the host: put the user in Username and the port in Port.",
+      "keepalive": "Seconds from 0 (off) to 3600.",
+      "name": "A name is required.",
+      "password": "The password is required.",
+      "port": "A port from 1 to 65535.",
+      "privateKey": "Paste the private key or choose its file.",
+      "username": "The user to log in as is required.",
+      "usernameSpaces": "A user name without spaces."
+    },
+    "kind": {
+      "proxy": "Proxy",
+      "sshHost": "SSH host"
+    },
+    "new": "New SSH host",
+    "noMatch": "No host matches the filter.",
+    "notTrusted": "Not trusted yet",
+    "notUsed": "Not used",
+    "title": "SSH hosts",
+    "writeOnly": "Keys and passphrases are write-only."
   },
   "ui": {
     "add": "Add",

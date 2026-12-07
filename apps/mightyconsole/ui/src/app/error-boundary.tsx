@@ -5,6 +5,7 @@
 import { Component, type ReactNode } from "react";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { i18n } from "@/i18n/i18n";
 
 export interface ErrorBoundaryProps {
   /** What failed, for the title: "The network map". */
@@ -24,14 +25,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, { error: Error 
     if (!error) return this.props.children;
     return (
       <Alert intent="danger" className="m-inset-md">
-        <AlertTitle>{this.props.what} stopped with an error</AlertTitle>
+        <AlertTitle>{i18n.t(($) => $.crashed.title, { ns: "common", what: this.props.what })}</AlertTitle>
         <AlertDescription>
-          <code className="block font-mono wrap-break-word">{error.message || error.name}</code>
-          <span>Try again, or reload the page; if it comes back, report this message.</span>
+          <code lang="en" className="block font-mono wrap-break-word">{error.message || error.name}</code>
+          <span>{i18n.t(($) => $.crashed.advice, { ns: "common" })}</span>
         </AlertDescription>
         <AlertActions>
           <Button appearance="primary" size="small" onClick={() => this.setState({ error: null })}>
-            Try again
+            {i18n.t(($) => $.action.retry, { ns: "common" })}
           </Button>
         </AlertActions>
       </Alert>

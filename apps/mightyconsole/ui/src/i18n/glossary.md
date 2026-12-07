@@ -20,7 +20,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 - Temporal: workflow, activity, schedule, namespace, task queue, worker, history, event
 - LangGraph: assistant, thread, run, checkpoint, state
 - Data: payload, codec, schema, JSON, Avro, Protobuf, MessagePack, CBOR, Hex, Base64, jq
-- Connections: token, secret, fingerprint, host key, route, hop, TLS, SSH, proxy
+- Connections: token, secret, fingerprint, host key, route, hop, TLS, SSH, proxy, SSH host, host, passphrase, keepalive, ssh-agent
 - Brands and tool names: Mightyconsole, Echo, Ping, NATS, Kafka, Docker, Temporal, LangGraph
 - The UI's own: tab
 - Access (TSK-168): tenant, IdP (as in "quản trị viên tenant", "nhóm IdP")
@@ -61,7 +61,12 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | owner (of a connection) | chủ sở hữu |
 | personal / shared (owners) | cá nhân / dùng chung |
 | pause / resume | tạm dừng / tiếp tục |
+| port (network) | cổng |
+| private key | khoá riêng |
 | profile (connection) | hồ sơ |
+| Reached from (the connection tree) | Truy cập từ |
+| user name (to log in) | tên đăng nhập |
+| write-only (a secret) | chỉ ghi |
 | query | truy vấn |
 | refresh | làm mới |
 | remove (someone from a list) | gỡ |

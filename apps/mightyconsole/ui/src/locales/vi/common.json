@@ -20,6 +20,10 @@
     "stop": "Dừng",
     "validate": "Kiểm tra"
   },
+  "crashed": {
+    "advice": "Thử lại hoặc tải lại trang; nếu vẫn lỗi, hãy báo lại thông báo này.",
+    "title": "{{what}} đã dừng vì lỗi"
+  },
   "disconnected": {
     "description": "Tab này không hiện gì cho tới khi hồ sơ được kết nối.",
     "title": "Kết nối tới {{name}}"

@@ -122,6 +122,7 @@
     "kept_other": "{{count}} hồ sơ đang được giữ trong trình duyệt này.",
     "leftHere": "Còn ở đây",
     "leftNames": "{{names}}. Chúng ở lại trình duyệt này cho đến khi bạn chuyển.",
+    "missingSecrets": "{{name}}: máy chủ chưa có {{fields}}",
     "moving": "Đang chuyển",
     "movingLine": "Đang chuyển {{index}}/{{total}}: {{name}}",
     "nameLabel": "Tên của {{name}} trên máy chủ",

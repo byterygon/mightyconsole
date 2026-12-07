@@ -58,6 +58,10 @@
     "server": "This server",
     "serverWays": "TCP, command, system proxy"
   },
+  "hop": {
+    "target": "Target {{label}}",
+    "title": "Hop {{n}}, {{kind}} {{label}}"
+  },
   "impact": {
     "after": "After",
     "cancel": "Cancel",
@@ -121,6 +125,34 @@
     "label": "Path: {{steps}}",
     "separator": ", ",
     "step": "{{method}} to {{name}}"
+  },
+  "proxy": {
+    "applies": "{{url}} · a change applies to everything reached through it ({{total}})",
+    "ca": "Pinned CA (PEM)",
+    "caChecked": "Checked against the proxy's name, {{host}}.",
+    "caCheckedNoHost": "Checked against the proxy's name, the host.",
+    "caPlaceholder": "{{pem}} (the system's roots when empty)",
+    "editLabel": "Edit proxy {{name}}",
+    "fallbackName": "proxy",
+    "host": "Host",
+    "https": "https:// to the proxy",
+    "invalid": {
+      "ca": "A CA certificate in PEM.",
+      "host": "The proxy's host name or address is required.",
+      "hostOnly": "Only the host: the scheme is the kind, the login has its own fields.",
+      "name": "A name is required.",
+      "port": "A port from 1 to 65535.",
+      "username": "A Basic login's user has no colon."
+    },
+    "name": "Proxy name",
+    "newLabel": "New proxy",
+    "noLogin": "No login",
+    "password": "Password",
+    "passwordHint": "It stays with the proxy, and everything reached through it uses it.",
+    "port": "Port",
+    "save": "Save proxy",
+    "username": "Username",
+    "writeOnly": "Write-only."
   },
   "refusal": {
     "directOnly": "This tool cannot follow a path yet: it is reached from this server over TCP.",

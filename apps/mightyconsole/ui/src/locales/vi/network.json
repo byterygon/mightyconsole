@@ -58,6 +58,10 @@
     "server": "Máy chủ này",
     "serverWays": "TCP, lệnh, proxy hệ thống"
   },
+  "hop": {
+    "target": "Hệ thống đích {{label}}",
+    "title": "Hop {{n}}, {{kind}} {{label}}"
+  },
   "impact": {
     "after": "Sau khi đổi",
     "cancel": "Huỷ",
@@ -121,6 +125,34 @@
     "label": "Đường đi: {{steps}}",
     "separator": "; ",
     "step": "{{method}} tới {{name}}"
+  },
+  "proxy": {
+    "applies": "{{url}} · thay đổi áp dụng cho mọi thứ truy cập qua proxy này ({{total}})",
+    "ca": "CA được ghim (PEM)",
+    "caChecked": "Đối chiếu với tên của proxy, {{host}}.",
+    "caCheckedNoHost": "Đối chiếu với tên của proxy (ô Host).",
+    "caPlaceholder": "{{pem}} (để trống thì dùng root của hệ thống)",
+    "editLabel": "Sửa proxy {{name}}",
+    "fallbackName": "proxy",
+    "host": "Host",
+    "https": "https:// tới proxy",
+    "invalid": {
+      "ca": "Cần chứng chỉ CA dạng PEM.",
+      "host": "Cần tên hoặc địa chỉ của proxy.",
+      "hostOnly": "Chỉ nhập host: scheme do loại proxy quyết định, đăng nhập có ô riêng.",
+      "name": "Cần có tên.",
+      "port": "Cổng từ 1 đến 65535.",
+      "username": "Người dùng của đăng nhập Basic không có dấu hai chấm."
+    },
+    "name": "Tên proxy",
+    "newLabel": "Proxy mới",
+    "noLogin": "Không đăng nhập",
+    "password": "Mật khẩu",
+    "passwordHint": "Mật khẩu gắn với proxy; mọi thứ truy cập qua proxy đều dùng nó.",
+    "port": "Cổng",
+    "save": "Lưu proxy",
+    "username": "Tên đăng nhập",
+    "writeOnly": "Chỉ ghi."
   },
   "refusal": {
     "directOnly": "Công cụ này chưa đi theo đường được: nó được truy cập từ máy chủ này qua TCP.",

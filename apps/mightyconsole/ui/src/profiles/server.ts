@@ -6,6 +6,7 @@ import type { LineInput } from "@/gen/api";
 //
 // The forms keep the secret keys the browser always used; the server names some of them
 // differently (DOC-25 §3.4.1, Open question 23): the maps below translate both ways.
+import { i18n } from "@/i18n/i18n";
 import { type LineDraft, changesWay, directDraft, lineInput } from "./tree";
 import type { MightyClient } from "@/app/client";
 import type { ProfileView } from "@/gen/api";
@@ -187,7 +188,7 @@ export async function importRecord(client: MightyClient, record: ProfileRecord, 
     for (const s of host.secrets) if (s.set) set.add(s.field);
   }
   const missing = Object.keys(secrets).filter((f) => !set.has(f));
-  if (missing.length > 0) throw new Error(`${record.name}: the server does not have ${missing.join(", ")}`);
+  if (missing.length > 0) throw new Error(i18n.t(($) => $.move.missingSecrets, { ns: "dialogs", name: record.name, fields: missing.join(", ") }));
   return fromView(out.profile);
 }
 

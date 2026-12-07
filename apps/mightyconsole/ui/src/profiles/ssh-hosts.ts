@@ -3,8 +3,11 @@
 // their key, passphrase and password as write-only secrets; this module keeps the list the server
 // answered, so the Docker form, the host picker and Settings → SSH hosts read the same one, and
 // reloads it when the server says a host or a profile changed.
+import type { TFunction } from "i18next";
 import { useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
+import { formatFor } from "@/i18n/format";
+import { formatLocaleOf, i18n } from "@/i18n/i18n";
 import { type OwnerKey, PERSONAL, ownerKey, ownerWire } from "@/app/workspaces/owners";
 import type { DockerAuth, HostKeyFingerprint, SshHostFields, SshHostView } from "@/gen/api";
 import { type LineDraft, changesWay, directDraft, draftOfLine, lineInput } from "./tree";
@@ -21,7 +24,7 @@ let loaded = false;
 const listeners = new Set<() => void>();
 
 function publish(next: readonly SshHostView[]) {
-  hosts = [...next].sort((a, b) => a.name.localeCompare(b.name));
+  hosts = [...next].sort((a, b) => formatFor(formatLocaleOf(i18n.language)).compare(a.name, b.name));
   loaded = true;
   for (const l of listeners) l();
 }
@@ -75,15 +78,15 @@ export function authOf(fields: Pick<SshHostFields, "auth">): DockerAuth {
   return fields.auth ?? "privateKey";
 }
 
-export const AUTH_LABELS: Record<DockerAuth, string> = { privateKey: "Private key", password: "Password", agent: "ssh-agent" };
-
-/** "2 Docker hosts", "1 profile", or "Not used". */
-export function usedByText(host: SshHostView): string {
-  const n = host.usedBy.length + host.usedByHidden;
-  if (n === 0) return "Not used";
-  const docker = host.usedBy.filter((u) => u.tool === "docker").length;
-  if (docker === n) return `${n} Docker host${n === 1 ? "" : "s"}`;
-  return `${n} profile${n === 1 ? "" : "s"}`;
+export function authLabel(t: TFunction<"sshHosts">, auth: DockerAuth): string {
+  switch (auth) {
+    case "privateKey":
+      return t(($) => $.auth.privateKey);
+    case "password":
+      return t(($) => $.auth.password);
+    case "agent":
+      return t(($) => $.auth.agent);
+  }
 }
 
 /** The form's draft of a host. */
@@ -130,19 +133,19 @@ export function draftOf(view: SshHostView): SshHostDraft {
 export type HostErrors = Partial<Record<"name" | "host" | "port" | "username" | "keepaliveSec" | SshHostSecret, string>>;
 
 /** Field errors of a draft; `stored` are the secrets the saved host holds. */
-export function validateHost(d: SshHostDraft, stored: ReadonlySet<string> = new Set()): HostErrors {
+export function validateHost(t: TFunction<"sshHosts">, d: SshHostDraft, stored: ReadonlySet<string> = new Set()): HostErrors {
   const errors: HostErrors = {};
-  if (d.name.trim() === "") errors.name = "A name is required.";
+  if (d.name.trim() === "") errors.name = t(($) => $.invalid.name);
   const host = d.host.trim();
-  if (host === "") errors.host = "The host name or address is required.";
-  else if (/\s|@/.test(host)) errors.host = "Only the host: put the user in Username and the port in Port.";
-  if (d.port.trim() !== "" && !(/^\d+$/.test(d.port.trim()) && Number(d.port) >= 1 && Number(d.port) <= 65535)) errors.port = "A port from 1 to 65535.";
-  if (d.username.trim() === "") errors.username = "The user to log in as is required.";
-  else if (/\s/.test(d.username.trim())) errors.username = "A user name without spaces.";
-  if (d.keepaliveSec.trim() !== "" && !(/^\d+$/.test(d.keepaliveSec.trim()) && Number(d.keepaliveSec) <= 3600)) errors.keepaliveSec = "Seconds from 0 (off) to 3600.";
+  if (host === "") errors.host = t(($) => $.invalid.host);
+  else if (/\s|@/.test(host)) errors.host = t(($) => $.invalid.hostOnly);
+  if (d.port.trim() !== "" && !(/^\d+$/.test(d.port.trim()) && Number(d.port) >= 1 && Number(d.port) <= 65535)) errors.port = t(($) => $.invalid.port);
+  if (d.username.trim() === "") errors.username = t(($) => $.invalid.username);
+  else if (/\s/.test(d.username.trim())) errors.username = t(($) => $.invalid.usernameSpaces);
+  if (d.keepaliveSec.trim() !== "" && !(/^\d+$/.test(d.keepaliveSec.trim()) && Number(d.keepaliveSec) <= 3600)) errors.keepaliveSec = t(($) => $.invalid.keepalive);
   const has = (k: SshHostSecret) => (d.secrets[k] ?? "") !== "" || (stored.has(k) && !d.remove.includes(k));
-  if (d.auth === "privateKey" && !has("privateKey")) errors.privateKey = "Paste the private key or choose its file.";
-  if (d.auth === "password" && !has("password")) errors.password = "The password is required.";
+  if (d.auth === "privateKey" && !has("privateKey")) errors.privateKey = t(($) => $.invalid.privateKey);
+  if (d.auth === "password" && !has("password")) errors.password = t(($) => $.invalid.password);
   return errors;
 }
 

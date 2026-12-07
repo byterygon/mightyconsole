@@ -20,6 +20,10 @@
     "stop": "Stop",
     "validate": "Validate"
   },
+  "crashed": {
+    "advice": "Try again, or reload the page; if it comes back, report this message.",
+    "title": "{{what}} stopped with an error"
+  },
   "disconnected": {
     "description": "This tab shows nothing until the profile is connected.",
     "title": "Connect to {{name}}"

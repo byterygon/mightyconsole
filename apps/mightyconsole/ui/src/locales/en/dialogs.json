@@ -130,6 +130,7 @@
     "kept_other": "{{count}} profiles are kept in this browser.",
     "leftHere": "Left here",
     "leftNames": "{{names}}. They stay in this browser until you move them.",
+    "missingSecrets": "{{name}}: the server does not have {{fields}}",
     "moving": "Moving",
     "movingLine": "Moving {{index}} of {{total}}: {{name}}",
     "nameLabel": "Name of {{name}} on the server",

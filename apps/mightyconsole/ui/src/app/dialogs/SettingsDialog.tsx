@@ -24,6 +24,7 @@ import { DiscardChangesDialog } from "./ProfileDialogs";
 import type { Settings } from "../store";
 import { useTranslation } from "react-i18next";
 import { chooseLanguage } from "@/i18n/account";
+import { useFormat } from "@/i18n/format";
 import { i18n } from "@/i18n/i18n";
 import { LANGUAGE_NAMES, type LanguagePreference, readPreference, systemLanguage } from "@/i18n/language";
 import { Globe } from "@/lib/icons";
@@ -124,6 +125,7 @@ function LanguageRow({ client, onNotSaved }: { client: MightyClient | undefined;
 export function SettingsDialog(props: SettingsDialogProps) {
   const { open, onOpenChange, settings, onChange } = props;
   const { t } = useTranslation("settings");
+  const fmt = useFormat();
   const [used, setUsed] = useState<number | null>(null);
   const [confirm, setConfirm] = useState("");
   const [forgetting, setForgetting] = useState(false);
@@ -202,22 +204,22 @@ export function SettingsDialog(props: SettingsDialogProps) {
               </SettingRow>
             </TabsContent>
             <TabsContent value="profiles" className="flex flex-col gap-stack-sm">
-              <SettingRow icon={ArrowExport} label="Export all profiles" description={`${props.profileCount} profiles in this browser${used !== null ? `, ${Math.ceil(used / 1024)} KiB stored` : ""}.`}>
+              <SettingRow icon={ArrowExport} label={t(($) => $.profiles.exportAll)} description={used === null ? t(($) => $.profiles.kept, { count: props.profileCount }) : t(($) => $.profiles.keptStored, { count: props.profileCount, size: fmt.bytes(used) })}>
                 <Button appearance="secondary" onClick={props.onExportAll} disabled={props.profileCount === 0}>
-                  Export…
+                  {t(($) => $.profiles.export)}
                 </Button>
               </SettingRow>
-              <SettingRow icon={ArrowImport} label="Import profiles" description="From a file another browser exported.">
+              <SettingRow icon={ArrowImport} label={t(($) => $.profiles.import)} description={t(($) => $.profiles.importFrom)}>
                 <Gated refusal={props.importRefusal ?? null}>
                   <Button appearance="secondary" onClick={props.onImport}>
-                    Import…
+                    {t(($) => $.profiles.importButton)}
                   </Button>
                 </Gated>
               </SettingRow>
             </TabsContent>
             {props.client ? (
               <TabsContent value="networkMap" className="flex min-w-0 flex-col gap-stack-sm">
-                <ErrorBoundary what="The network map">
+                <ErrorBoundary what={t(($) => $.map.name)}>
                   <NetworkSection client={props.client} {...(props.tools ? { tools: props.tools } : {})} {...(props.onAddProfile ? { onAddProfile: props.onAddProfile } : {})} profiles={props.profiles ?? []} onUnsavedChange={setMapUnsaved} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} {...(props.onProfilesChanged ? { onProfilesChanged: props.onProfilesChanged } : {})} />
                 </ErrorBoundary>
               </TabsContent>
@@ -258,7 +260,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       </DialogContent>
       <DiscardChangesDialog
         open={leaving !== null}
-        description="A Reached from on the network map has changes that are not saved. Leaving drops them."
+        description={t(($) => $.map.unsaved)}
         onKeep={() => setLeaving(null)}
         onDiscard={() => {
           const go = leaving;

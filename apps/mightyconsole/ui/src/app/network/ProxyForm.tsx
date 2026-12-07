@@ -1,5 +1,6 @@
 // A proxy's editor (DOC-23 (ac), DOC-29 mockup form-proxy): its address, login and Reached from.
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -28,6 +29,7 @@ export interface ProxyFormProps {
 }
 
 export function ProxyForm({ client, kind, owner, base, onSaved, onCancel }: ProxyFormProps) {
+  const { t } = useTranslation("network");
   const [draft, setDraft] = useState<ProxyDraft>(() => (base ? proxyDraftOf(base) : { ...emptyProxyDraft(kind), owner }));
   const [errors, setErrors] = useState<ProxyErrors>({});
   const [saving, setSaving] = useState(false);
@@ -38,7 +40,7 @@ export function ProxyForm({ client, kind, owner, base, onSaved, onCancel }: Prox
   const hostAccess = useHostAccess();
   const stored = base?.secrets.some((s) => s.field === "password" && s.set) ?? false;
   const save = async (impactSeen?: number) => {
-    const next = validateProxy(draft);
+    const next = validateProxy(t, draft);
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setSaving(true);
@@ -59,60 +61,60 @@ export function ProxyForm({ client, kind, owner, base, onSaved, onCancel }: Prox
     }
   };
   const port = draft.port.trim() === "" ? DEFAULT_PROXY_PORT[draft.kind] : Number(draft.port);
+  const url = proxyUrl({ kind: draft.kind, tls: draft.tls, host: draft.host.trim() || "host", port: Number.isFinite(port) ? port : 0 });
   return (
-    <fieldset className="flex flex-col gap-stack-sm rounded-md border border-border-subtle p-inset-sm" aria-label={base ? `Edit proxy ${base.name}` : "New proxy"}>
+    <fieldset className="flex flex-col gap-stack-sm rounded-md border border-border-subtle p-inset-sm" aria-label={base ? t(($) => $.proxy.editLabel, { name: base.name }) : t(($) => $.proxy.newLabel)}>
       <div className="grid grid-cols-2 gap-inline-md">
         <Field invalid={errors.name !== undefined}>
-          <FieldLabel>Proxy name</FieldLabel>
+          <FieldLabel>{t(($) => $.proxy.name)}</FieldLabel>
           <Input value={draft.name} onValueChange={(name) => set({ name })} placeholder="proxy-corp" autoComplete="off" />
           {errors.name ? <FieldError match>{errors.name}</FieldError> : null}
         </Field>
         {draft.kind === "httpConnect" ? (
           <Field orientation="horizontal" className="self-end">
             <Checkbox checked={draft.tls} onCheckedChange={(v) => set({ tls: v === true })} />
-            <FieldLabel>https:// to the proxy</FieldLabel>
+            <FieldLabel>{t(($) => $.proxy.https)}</FieldLabel>
           </Field>
         ) : (
           <span />
         )}
         <Field invalid={errors.host !== undefined}>
-          <FieldLabel>Host</FieldLabel>
+          <FieldLabel>{t(($) => $.proxy.host)}</FieldLabel>
           <Input value={draft.host} onValueChange={(host) => set({ host })} placeholder="proxy.corp" autoComplete="off" spellCheck={false} />
           {errors.host ? <FieldError match>{errors.host}</FieldError> : null}
         </Field>
         <Field invalid={errors.port !== undefined}>
-          <FieldLabel>Port</FieldLabel>
+          <FieldLabel>{t(($) => $.proxy.port)}</FieldLabel>
           <Input inputMode="numeric" value={draft.port} onValueChange={(p) => set({ port: p })} placeholder={String(DEFAULT_PROXY_PORT[draft.kind])} />
           {errors.port ? <FieldError match>{errors.port}</FieldError> : null}
         </Field>
         <Field invalid={errors.username !== undefined}>
-          <FieldLabel>Username</FieldLabel>
-          <Input value={draft.username} onValueChange={(username) => set({ username })} placeholder="No login" autoComplete="off" />
+          <FieldLabel>{t(($) => $.proxy.username)}</FieldLabel>
+          <Input value={draft.username} onValueChange={(username) => set({ username })} placeholder={t(($) => $.proxy.noLogin)} autoComplete="off" />
           {errors.username ? <FieldError match>{errors.username}</FieldError> : null}
         </Field>
         <Field>
-          <HintLabel hint="It stays with the proxy, and everything reached through it uses it.">Password</HintLabel>
-          <PasswordInput value={draft.password} onValueChange={(password) => set({ password })} placeholder={stored ? "Set (type to replace)" : "Not set"} autoComplete="off" />
-          <FieldDescription>Write-only.</FieldDescription>
+          <HintLabel hint={t(($) => $.proxy.passwordHint)}>{t(($) => $.proxy.password)}</HintLabel>
+          <PasswordInput value={draft.password} onValueChange={(password) => set({ password })} placeholder={stored ? t(($) => $.field.envSet) : t(($) => $.field.envUnset)} autoComplete="off" />
+          <FieldDescription>{t(($) => $.proxy.writeOnly)}</FieldDescription>
         </Field>
       </div>
       {draft.kind === "httpConnect" && draft.tls ? (
         <Field invalid={errors.caPem !== undefined}>
-          <FieldLabel>Pinned CA (PEM)</FieldLabel>
-          <Textarea value={draft.caPem} onValueChange={(caPem) => set({ caPem })} rows={3} spellCheck={false} placeholder="-----BEGIN CERTIFICATE----- (the system's roots when empty)" />
-          <FieldDescription>Checked against the proxy's name, {draft.host.trim() || "the host"}.</FieldDescription>
+          <FieldLabel>{t(($) => $.proxy.ca)}</FieldLabel>
+          <Textarea value={draft.caPem} onValueChange={(caPem) => set({ caPem })} rows={3} spellCheck={false} placeholder={t(($) => $.proxy.caPlaceholder, { pem: "-----BEGIN CERTIFICATE-----" })} />
+          <FieldDescription>{draft.host.trim() ? t(($) => $.proxy.caChecked, { host: draft.host.trim() }) : t(($) => $.proxy.caCheckedNoHost)}</FieldDescription>
           {errors.caPem ? <FieldError match>{errors.caPem}</FieldError> : null}
         </Field>
       ) : null}
       <p className="text-caption-1 text-fg-muted">
-        {proxyUrl({ kind: draft.kind, tls: draft.tls, host: draft.host.trim() || "host", port: Number.isFinite(port) ? port : 0 })}
-        {base && base.usedBy.length + base.usedByHidden > 1 ? ` · a change applies to everything reached through it (${base.usedBy.length + base.usedByHidden})` : ""}
+        {base && base.usedBy.length + base.usedByHidden > 1 ? t(($) => $.proxy.applies, { url, total: base.usedBy.length + base.usedByHidden }) : url}
       </p>
       <ReachedFrom
         tree={tree}
         owner={base ? ownerKey(base.owner) : draft.owner}
         selfKey={base ? `proxy/${base.id}` : undefined}
-        name={draft.name.trim() || "proxy"}
+        name={draft.name.trim() || t(($) => $.proxy.fallbackName)}
         kind={{ kind: "proxy" }}
         draft={draft.line}
         stored={base?.line?.env}
@@ -133,9 +135,9 @@ export function ProxyForm({ client, kind, owner, base, onSaved, onCancel }: Prox
       />
       {error ? <ErrorState error={error} /> : null}
       <div className="flex justify-end gap-inline-sm">
-        {onCancel ? <Button appearance="secondary" onClick={onCancel}>Cancel</Button> : null}
+        {onCancel ? <Button appearance="secondary" onClick={onCancel}>{t(($) => $.action.cancel, { ns: "common" })}</Button> : null}
         <Button appearance="primary" loading={saving} onClick={() => void save()}>
-          Save proxy
+          {t(($) => $.proxy.save)}
         </Button>
       </div>
     </fieldset>
