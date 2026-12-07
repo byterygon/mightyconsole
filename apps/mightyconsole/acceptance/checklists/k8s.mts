@@ -318,7 +318,9 @@ export default {
       text: "(DOC-21 OQ 88) Top: CPU and memory of nodes and pods from metrics.k8s.io, polled every 15 s, meters against allocatable and limits; one namespace leaves the nodes out.",
       lab: true,
       checks: [
-        cargo("tools::k8s::metrics"),
+        cargo("quantities_in_base_units"),
+        cargo("pods_join_their_samples_and_limits_and_nodes_count_their_pods"),
+        cargo("a_missing_metrics_api_is_named"),
         lab("top_has_the_nodes_and_the_pods_once_metrics_server_samples_them"),
         vitest("src/tools/k8s/top.test.ts"),
         browser("Top of the lab: nodes and pods with their usage, then the lab namespace without nodes", async (ctx) => {
