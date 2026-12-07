@@ -11,13 +11,7 @@ import { defineConfig } from "i18next-cli";
  */
 const NOT_CONVERTED = [
   // TSK-171 batch 2 converts the shell file by file; the ones not yet converted:
-  "src/app/!(states|sign-in|sign-in-page|auth-shell|account-gate|App|tab-strip|shortcuts|nav-row|conn-status|access|access-ui|my-access|session|session-ui|account-menu|confirmations|missing-profile|page|form-parts|secret-control|sharing).{ts,tsx}",
-  // TSK-177 Settings sections.
-  "src/app/dialogs/SettingsDialog.tsx",
-  "src/app/ssh-hosts/**",
-  // The proxy form moved from the removed route screens; TSK-177 converts it with the other Settings forms.
-  "src/app/network/ProxyForm.tsx",
-  "src/profiles/!(transfer).ts",
+  "src/app/!(states|sign-in|sign-in-page|auth-shell|account-gate|App|tab-strip|shortcuts|nav-row|conn-status|access|access-ui|my-access|session|session-ui|account-menu|confirmations|missing-profile|page|form-parts|secret-control|sharing|error-boundary).{ts,tsx}",
   // TSK-179 schema library.
   "src/messaging/schemas/**",
   // TSK-180 to TSK-184: the tools.
@@ -154,6 +148,16 @@ export default defineConfig({
       "nats:value.seq",
       "nats:value.storageReplicas",
       "nats:value.ttl",
+      // Connection terms that stay English (glossary: host, passphrase, host key, proxy, SSH).
+      "network:proxy.host",
+      "network:proxy.fallbackName",
+      "network:hop.title",
+      "sshHosts:editor.host",
+      "sshHosts:editor.passphrase",
+      "sshHosts:editor.fallbackName",
+      "sshHosts:column.hostKey",
+      "sshHosts:kind.*",
+      "sshHosts:auth.agent",
       // A theme's name.
       "settings:theme.preset.terminal",
       // "tab" stays as it is in Vietnamese UIs.

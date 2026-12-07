@@ -3,8 +3,11 @@
 // the password write-only; this module keeps the list the server answered, so Settings → Network
 // and every form's Reached from read the same one, and reloads it when the server says a proxy
 // or an SSH host changed.
+import type { TFunction } from "i18next";
 import { useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
+import { formatFor } from "@/i18n/format";
+import { formatLocaleOf, i18n } from "@/i18n/i18n";
 import { type OwnerKey, PERSONAL, ownerKey, ownerWire } from "@/app/workspaces/owners";
 import { type LineDraft, changesWay, directDraft, draftOfLine, lineInput } from "./tree";
 import type { ProxyFields, ProxyKind, ProxyView } from "@/gen/api";
@@ -24,7 +27,7 @@ function store<T extends { id: string; name: string }>() {
       return () => listeners.delete(listener);
     },
     publish(next: readonly T[]) {
-      items = [...next].sort((a, b) => a.name.localeCompare(b.name));
+      items = [...next].sort((a, b) => formatFor(formatLocaleOf(i18n.language)).compare(a.name, b.name));
       loaded = true;
       notify();
     },
@@ -68,19 +71,27 @@ export function resetProxies(list: readonly ProxyView[] = []) {
 
 // ---- labels ------------------------------------------------------------------------------------
 
-export const HOP_KIND_LABELS: Record<string, string> = {
-  httpConnect: "HTTP CONNECT",
-  socks5: "SOCKS5",
-  ssh: "SSH",
-  sshCommand: "SSH command",
-  command: "Local command",
-  target: "Target",
-};
+function hopKind(kind: string): string {
+  switch (kind) {
+    case "httpConnect":
+      return "HTTP CONNECT";
+    case "socks5":
+      return "SOCKS5";
+    case "ssh":
+      return "SSH";
+    case "sshCommand":
+      return i18n.t(($) => $.method.sshCommand, { ns: "network" });
+    case "command":
+      return i18n.t(($) => $.method.command, { ns: "network" });
+    default:
+      return kind;
+  }
+}
 
 /** "Hop 2, SSH bastion.prod:22" (an error's or a line's node). */
 export function hopTitle(hop: { index: number; kind: string; label: string }): string {
-  if (hop.kind === "target") return `Target ${hop.label}`;
-  return `Hop ${hop.index + 1}, ${HOP_KIND_LABELS[hop.kind] ?? hop.kind} ${hop.label}`;
+  if (hop.kind === "target") return i18n.t(($) => $.hop.target, { ns: "network", label: hop.label });
+  return i18n.t(($) => $.hop.title, { ns: "network", n: hop.index + 1, kind: hopKind(hop.kind), label: hop.label });
 }
 
 export function proxyUrl(fields: Pick<ProxyFields, "kind" | "tls" | "host" | "port">): string {
@@ -119,15 +130,15 @@ export function proxyDraftOf(view: ProxyView): ProxyDraft {
 
 export type ProxyErrors = Partial<Record<"name" | "host" | "port" | "username" | "caPem", string>>;
 
-export function validateProxy(d: ProxyDraft): ProxyErrors {
+export function validateProxy(t: TFunction<"network">, d: ProxyDraft): ProxyErrors {
   const errors: ProxyErrors = {};
-  if (d.name.trim() === "") errors.name = "A name is required.";
+  if (d.name.trim() === "") errors.name = t(($) => $.proxy.invalid.name);
   const host = d.host.trim();
-  if (host === "") errors.host = "The proxy's host name or address is required.";
-  else if (/\s|@|\/|:\/\//.test(host)) errors.host = "Only the host: the scheme is the kind, the login has its own fields.";
-  if (d.port.trim() !== "" && !(/^\d+$/.test(d.port.trim()) && Number(d.port) >= 1 && Number(d.port) <= 65535)) errors.port = "A port from 1 to 65535.";
-  if (d.kind === "httpConnect" && d.username.includes(":")) errors.username = "A Basic login's user has no colon.";
-  if (d.caPem.trim() !== "" && !d.caPem.includes("-----BEGIN CERTIFICATE-----")) errors.caPem = "A CA certificate in PEM.";
+  if (host === "") errors.host = t(($) => $.proxy.invalid.host);
+  else if (/\s|@|\/|:\/\//.test(host)) errors.host = t(($) => $.proxy.invalid.hostOnly);
+  if (d.port.trim() !== "" && !(/^\d+$/.test(d.port.trim()) && Number(d.port) >= 1 && Number(d.port) <= 65535)) errors.port = t(($) => $.proxy.invalid.port);
+  if (d.kind === "httpConnect" && d.username.includes(":")) errors.username = t(($) => $.proxy.invalid.username);
+  if (d.caPem.trim() !== "" && !d.caPem.includes("-----BEGIN CERTIFICATE-----")) errors.caPem = t(($) => $.proxy.invalid.ca);
   return errors;
 }
 

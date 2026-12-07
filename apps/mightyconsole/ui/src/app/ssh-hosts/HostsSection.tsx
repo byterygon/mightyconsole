@@ -12,13 +12,16 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { SshHostView } from "@/gen/api";
 import { Add, ArrowExport, Delete, Edit } from "@/lib/icons";
-import { AUTH_LABELS, addressOf, authOf, deleteHost, useSshHosts } from "@/profiles/ssh-hosts";
+import { authLabel, addressOf, authOf, deleteHost, useSshHosts } from "@/profiles/ssh-hosts";
 import type { MightyClient } from "../client";
 import { keyTypeLabel } from "../dialogs/HostKeyDialog";
 import { describeError } from "../messages";
 import { ErrorState } from "../states";
 import type { DescribedError } from "@/tools/types";
 import { HostEditor } from "./HostEditor";
+import { isProfile, toolLabel } from "./tool-label";
+import { useFormat } from "@/i18n/format";
+import type { TFunction } from "i18next";
 import { InfoHint } from "@/components/ui/info-hint";
 import { useTranslation } from "react-i18next";
 import { ALL_OWNERS, OwnerCell, OwnerFilter, ownerMatches } from "../workspaces/OwnerChoice";
@@ -36,19 +39,18 @@ export interface HostsSectionProps {
   canAdd?: boolean;
 }
 
-/** "Docker", "Route", or the tool's id. */
-export const toolLabel = (tool: string): string => (tool === "docker" ? "Docker" : tool === "route" ? "Route" : tool);
-
 const shortKey = (fingerprint: string) => (fingerprint.length > 22 ? `${fingerprint.slice(0, 13)}…${fingerprint.slice(-5)}` : fingerprint);
 
-function usedBy(host: SshHostView): string {
-  const names = host.usedBy.map((u) => `${toolLabel(u.tool)} ${u.name}`);
-  if (host.usedByHidden > 0) names.push(`${host.usedByHidden} you do not see`);
-  return names.join(", ");
+function usedBy(t: TFunction<"sshHosts">, host: SshHostView): string[] {
+  const names = host.usedBy.map((u) => `${toolLabel(t, u.tool)} ${u.name}`);
+  if (host.usedByHidden > 0) names.push(t(($) => $.hidden, { count: host.usedByHidden }));
+  return names;
 }
 
 export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: HostsSectionProps) {
   const { t } = useTranslation("workspaces");
+  const { t: th } = useTranslation("sshHosts");
+  const fmt = useFormat();
   const { me } = useAccess();
   const [moving, setMoving] = useState<SshHostView | null>(null);
   const every = useSshHosts();
@@ -79,34 +81,34 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
     <div className="flex flex-col gap-stack-sm">
       <div className="flex items-start gap-inline-md">
         <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
-          <h3 className="text-subtitle-2">SSH hosts</h3>
+          <h3 className="text-subtitle-2">{th(($) => $.title)}</h3>
           <p className="text-body-1 text-fg-muted">
-            {hosts.length} host{hosts.length === 1 ? "" : "s"} · a saved login to one machine, chosen by Docker's SSH profiles
+            {th(($) => $.count, { count: hosts.length })}
           </p>
         </div>
         {canAdd ? (
           <Button appearance="primary" onClick={() => setEditing({})}>
-            <Icon icon={Add} /> New SSH host
+            <Icon icon={Add} /> {th(($) => $.new)}
           </Button>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-inline-sm">
-        <Input aria-label="Filter SSH hosts" value={filter} onValueChange={setFilter} placeholder="Filter by name, address or user" className="w-panel-xs" />
+        <Input aria-label={th(($) => $.filter)} value={filter} onValueChange={setFilter} placeholder={th(($) => $.filterPlaceholder)} className="w-panel-xs" />
         {owner === undefined ? <OwnerFilter value={ownerFilter} onChange={setOwnerFilter} present={hosts.map((h) => ownerKey(h.owner))} /> : null}
       </div>
       {error ? <ErrorState error={error} /> : null}
-      <Table aria-label="SSH hosts" size="small">
+      <Table aria-label={th(($) => $.title)} size="small">
         <TableHeader>
           <TableRow>
-            <TableHead>Name</TableHead>
+            <TableHead>{th(($) => $.column.name)}</TableHead>
             {owner === undefined ? <TableHead>{t(($) => $.owner.column)}</TableHead> : null}
-            <TableHead>Address</TableHead>
-            <TableHead>User</TableHead>
-            <TableHead>Authentication</TableHead>
-            <TableHead>Host key</TableHead>
-            <TableHead>Used by</TableHead>
+            <TableHead>{th(($) => $.column.address)}</TableHead>
+            <TableHead>{th(($) => $.column.user)}</TableHead>
+            <TableHead>{th(($) => $.column.auth)}</TableHead>
+            <TableHead>{th(($) => $.column.hostKey)}</TableHead>
+            <TableHead>{th(($) => $.column.usedBy)}</TableHead>
             <TableHead align="end">
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{th(($) => $.column.actions)}</span>
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -114,7 +116,7 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
           {shown.length === 0 ? (
             <TableRow>
               <TableCell colSpan={owner === undefined ? 8 : 7} className="text-fg-muted">
-                {hosts.length === 0 ? "No SSH host yet. A Docker host over SSH needs one: New SSH host." : "No host matches the filter."}
+                {hosts.length === 0 ? th(($) => $.empty) : th(($) => $.noMatch)}
               </TableCell>
             </TableRow>
           ) : (
@@ -133,12 +135,12 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
                   ) : null}
                   <TableCell className="font-mono">{addressOf(h.fields)}</TableCell>
                   <TableCell className="font-mono">{h.fields.username}</TableCell>
-                  <TableCell>{AUTH_LABELS[authOf(h.fields)]}</TableCell>
-                  <TableCell className="font-mono">{h.fields.hostKey ? `${keyTypeLabel(h.fields.hostKey.algorithm)} · ${shortKey(h.fields.hostKey.fingerprintSha256)}` : <span className="text-fg-muted">Not trusted yet</span>}</TableCell>
-                  <TableCell className="text-fg-muted">{usedBy(h) || "Not used"}</TableCell>
+                  <TableCell>{authLabel(th, authOf(h.fields))}</TableCell>
+                  <TableCell className="font-mono">{h.fields.hostKey ? `${keyTypeLabel(h.fields.hostKey.algorithm)} · ${shortKey(h.fields.hostKey.fingerprintSha256)}` : <span className="text-fg-muted">{th(($) => $.notTrusted)}</span>}</TableCell>
+                  <TableCell className="text-fg-muted">{used ? fmt.list(usedBy(th, h)) : th(($) => $.notUsed)}</TableCell>
                   <TableCell align="end">
                     <span className="inline-flex gap-inline-xs">
-                      <IconButton aria-label={`Edit ${h.name}`} title="Edit" size="small" appearance="subtle" onClick={() => setEditing({ host: h })}>
+                      <IconButton aria-label={th(($) => $.editName, { name: h.name })} title={th(($) => $.edit)} size="small" appearance="subtle" onClick={() => setEditing({ host: h })}>
                         <Icon icon={Edit} />
                       </IconButton>
                       {movable(me, h) ? (
@@ -146,7 +148,7 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
                           <Icon icon={ArrowExport} />
                         </IconButton>
                       ) : null}
-                      <IconButton aria-label={`Delete ${h.name}`} title={used ? "In use: see who" : "Delete the host"} size="small" appearance="subtle" disabled={!editable} onClick={() => void remove(h)}>
+                      <IconButton aria-label={th(($) => $.deleteName, { name: h.name })} title={used ? th(($) => $.inUseSee) : th(($) => $.deleteTitle)} size="small" appearance="subtle" disabled={!editable} onClick={() => void remove(h)}>
                         <Icon icon={Delete} />
                       </IconButton>
                     </span>
@@ -158,8 +160,8 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
         </TableBody>
       </Table>
       <p className="text-caption-1 text-fg-muted">
-        Keys and passphrases are write-only.{" "}
-        <InfoHint label="About SSH hosts">The host key is trusted once, here, for everything that uses the host; a host in use cannot be deleted.</InfoHint>
+        {th(($) => $.writeOnly)}{" "}
+        <InfoHint label={th(($) => $.about)}>{th(($) => $.aboutDetail)}</InfoHint>
       </p>
       {moving ? <OwnerMoveDialog open onOpenChange={(o) => !o && setMoving(null)} client={client} host={moving} /> : null}
       {editing ? (
@@ -185,20 +187,20 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
       <AlertDialog open={inUse !== null} onOpenChange={(open) => !open && setInUse(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{inUse?.name} is in use</AlertDialogTitle>
+            <AlertDialogTitle>{th(($) => $.inUse.title, { name: inUse?.name ?? "" })}</AlertDialogTitle>
             <AlertDialogDescription>
-              Choose another host in each of these first, or they would lose their login.{" "}
-              <InfoHint label="About hosts in use">A host cannot be deleted while a Docker host or a route uses it. A route's host is chosen in Settings → Routes.</InfoHint>
+              {th(($) => $.inUse.lead)}{" "}
+              <InfoHint label={th(($) => $.inUse.about)}>{th(($) => $.inUse.aboutDetail)}</InfoHint>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogBody>
-            <ul className="flex flex-col gap-stack-xs" aria-label="Used by">
+            <ul className="flex flex-col gap-stack-xs" aria-label={th(($) => $.column.usedBy)}>
               {inUse?.usedBy.map((u) => (
                 <li key={u.id} className="flex items-center gap-inline-sm text-body-1">
                   <span>
-                    {toolLabel(u.tool)} <b>{u.name}</b>
+                    {toolLabel(th, u.tool)} <b>{u.name}</b>
                   </span>
-                  {onOpenProfile && u.tool !== "route" ? (
+                  {onOpenProfile && isProfile(u.tool) ? (
                     <Button
                       size="small"
                       appearance="subtle"
@@ -208,16 +210,16 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
                         onOpenProfile(u.id, u.tool);
                       }}
                     >
-                      Open
+                      {th(($) => $.inUse.open)}
                     </Button>
                   ) : null}
                 </li>
               ))}
-              {inUse && inUse.usedByHidden > 0 ? <li className="text-caption-1 text-fg-muted">and {inUse.usedByHidden} you do not see</li> : null}
+              {inUse && inUse.usedByHidden > 0 ? <li className="text-caption-1 text-fg-muted">{th(($) => $.andHidden, { count: inUse.usedByHidden })}</li> : null}
             </ul>
           </AlertDialogBody>
           <AlertDialogFooter>
-            <AlertDialogCancel>Close</AlertDialogCancel>
+            <AlertDialogCancel>{th(($) => $.action.close, { ns: "common" })}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

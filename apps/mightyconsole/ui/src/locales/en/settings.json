@@ -33,7 +33,22 @@
     "jqTimeoutDescription": "The server stops a query that runs longer (0.5 to 30 s).",
     "logBuffer": "Lines kept in a log view"
   },
+  "map": {
+    "name": "The network map",
+    "unsaved": "A Reached from on the network map has changes that are not saved. Leaving drops them."
+  },
   "moreSections": "More sections",
+  "profiles": {
+    "export": "Export…",
+    "exportAll": "Export all profiles",
+    "import": "Import profiles",
+    "importButton": "Import…",
+    "importFrom": "From a file another browser exported.",
+    "kept_one": "{{count}} profile in this browser.",
+    "kept_other": "{{count}} profiles in this browser.",
+    "keptStored_one": "{{count}} profile in this browser, {{size}} stored.",
+    "keptStored_other": "{{count}} profiles in this browser, {{size}} stored."
+  },
   "scheme": {
     "dark": "Dark",
     "label": "Colour scheme",
