@@ -11,6 +11,7 @@ pub mod client;
 pub mod kubeconfig;
 pub mod pods;
 pub mod resources;
+pub mod write;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -396,6 +397,59 @@ impl K8sResourcesApi {
         let handle = client(&self.0, &ctx, &input.conn_id)?;
         Ok(resources::get(&handle.value, &input).await?)
     }
+    /// Server-side apply of documents, field manager `mightyconsole`: a result per document
+    /// (created, configured, unchanged, or its refusal). The documents are left out of the
+    /// audit's input digest; the entry names the objects.
+    #[rpc::mutation(perm = "k8s.write", risk = Risk::Write, redact = ["documents"], timeout_default = "2m")]
+    async fn apply(&self, ctx: Ctx, input: write::ApplyInput) -> ToolResult<write::ApplyOutput> {
+        let handle = client(&self.0, &ctx, &input.conn_id)?;
+        let mut notes = Vec::new();
+        let out = write::apply(&handle.value, &input, &mut notes).await;
+        self.0.audit_notes().add(&ctx, notes);
+        Ok(out?)
+    }
+
+    /// Deletes objects of one resource type with a propagation: a result per name.
+    #[rpc::mutation(perm = "k8s.destroy", risk = Risk::Destructive, timeout_default = "2m")]
+    async fn delete(&self, ctx: Ctx, input: write::DeleteInput) -> ToolResult<write::DeleteOutput> {
+        let handle = client(&self.0, &ctx, &input.conn_id)?;
+        let mut notes = Vec::new();
+        let out = write::delete(&handle.value, &input, &mut notes).await;
+        self.0.audit_notes().add(&ctx, notes);
+        Ok(out?)
+    }
+}
+
+/// `k8s.workloads.*`.
+pub struct K8sWorkloadsApi(pub Arc<Hub>);
+
+#[rpc::router(namespace = "k8s.workloads")]
+impl K8sWorkloadsApi {
+    /// The desired replicas of a Deployment, StatefulSet or ReplicaSet (the scale subresource).
+    #[rpc::mutation(perm = "k8s.write", risk = Risk::Write)]
+    async fn scale(&self, ctx: Ctx, input: write::ScaleInput) -> ToolResult<write::ScaleOutput> {
+        let handle = client(&self.0, &ctx, &input.conn_id)?;
+        let mut notes = Vec::new();
+        let out = write::scale(&handle.value, &input, &mut notes).await;
+        self.0.audit_notes().add(&ctx, notes);
+        Ok(out?)
+    }
+
+    /// Rolls a Deployment, StatefulSet or DaemonSet's pods out again, as
+    /// `kubectl rollout restart`.
+    #[rpc::mutation(perm = "k8s.write", risk = Risk::Write)]
+    async fn restart(
+        &self,
+        ctx: Ctx,
+        input: write::RestartInput,
+    ) -> ToolResult<write::RestartOutput> {
+        let handle = client(&self.0, &ctx, &input.conn_id)?;
+        let mut notes = Vec::new();
+        let now = self.0.clock().now_unix_ms();
+        let out = write::restart(&handle.value, &input, now, &mut notes).await;
+        self.0.audit_notes().add(&ctx, notes);
+        Ok(out?)
+    }
 }
 
 /// `k8s.events.*`.
@@ -447,7 +501,8 @@ impl K8sPodsApi {
 
     /// A process in a container on a TTY (`bytes`: channel 1, then the output); its input
     /// through `term.*` on `terminalId`. Ends with the exit code. The audit log has its start
-    /// and its end, never what is typed (Open question 80).
+    /// (`terminal.start`) and its end, both with the pod, the container and the command; never
+    /// what is typed (Open question 80).
     #[rpc::stream(perm = "k8s.exec", risk = Risk::Write, timeout_max = "12h")]
     async fn exec(
         &self,
@@ -464,6 +519,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(K8sApi(Arc::clone(hub)))?;
     router.mount(K8sKubeconfigApi(Arc::clone(hub)))?;
     router.mount(K8sResourcesApi(Arc::clone(hub)))?;
+    router.mount(K8sWorkloadsApi(Arc::clone(hub)))?;
     router.mount(K8sEventsApi(Arc::clone(hub)))?;
     router.mount(K8sSecretsApi(Arc::clone(hub)))?;
     router.mount(K8sPodsApi(Arc::clone(hub)))?;

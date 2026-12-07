@@ -2,8 +2,11 @@
 // mockups l-pods, l-selectors): one kind's objects with the API server's printer columns (the
 // Table API, as `kubectl get`), in one namespace or all, kept live by the watch. Find by name,
 // a label selector, Wide for `-o wide`'s columns (Open question 72). A row opens the object.
+// Rows can be picked for Delete… (Open question 79: one dialog for the selection, by namespace);
+// Apply YAML… opens the Apply tab in this context and namespace.
 // Lists are Tables, not the Arrow data grid (500 rows a page, as the NATS monitor, DOC-28 OQ 26).
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useGateFor } from "@/app/access-ui";
 import { useTranslation } from "react-i18next";
 import { liveTimeout } from "@/app/client";
 import { describeError } from "@/app/messages";
@@ -11,6 +14,7 @@ import { LinkButton, Page, PageHeader, PageRegion, gutterTable } from "@/app/pag
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { RelativeTime } from "@/components/ui/relative-time";
@@ -19,9 +23,10 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import * as api from "@/gen/api";
-import { ArrowClockwise } from "@/lib/icons";
+import { ArrowClockwise, Code } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
+import { DeleteButton, DeleteDialog, type Target } from "./actions";
 import { chooseNamespace, chosenNamespace, useContextConn } from "./contexts";
 import { type Kind, type ListState, type WatchLine, applyWatch, cellText, shownColumns } from "./model";
 import { namespaceOf } from "./profile";
@@ -59,6 +64,9 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
   const [namespaces, setNamespaces] = useState<string[]>([]);
   const [run, setRun] = useState(0);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
+  const deleteRefusal = useGateFor("k8s.resources.delete", t(($) => $.actions.deleteWhat), profile, { namespace: namespace || undefined, context });
 
   // The namespaces for the Select (best effort: a role that may not list them types one instead).
   useEffect(() => {
@@ -123,6 +131,7 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
   }, [client, connId, active, kind.group, kind.version, kind.resource, namespace, appliedLabels, note, run]);
 
   useEffect(() => onLive(live ? { status: "live" } : null), [live, onLive]);
+  useEffect(() => setPicked(new Set()), [connId, namespace, kind.group, kind.resource]);
   const refresh = useCallback(() => setRun((n) => n + 1), []);
   useTabActions({ refresh });
 
@@ -146,6 +155,20 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
   const allNamespaces = kind.namespaced && namespace === "";
   const nameIndex = list?.columns.findIndex((c) => c.format === "name") ?? -1;
   const nsOptions = [...new Set([...(namespace ? [namespace] : []), ...namespaces])].sort();
+  const keyOf = (r: { namespace?: string | null | undefined; name: string }) => `${r.namespace ?? ""}/${r.name}`;
+  const targets: Target[] = (list?.rows ?? []).filter((r) => picked.has(keyOf(r))).map((r) => ({ namespace: r.namespace ?? undefined, name: r.name }));
+  const allPicked = rows.length > 0 && rows.every((r) => picked.has(keyOf(r)));
+  const somePicked = rows.some((r) => picked.has(keyOf(r)));
+  const pick = (keys: readonly string[], on: boolean) =>
+    setPicked((p) => {
+      const next = new Set(p);
+      for (const k of keys) {
+        if (on) next.add(k);
+        else next.delete(k);
+      }
+      return next;
+    });
+  const applyPlace = { kind: "k8s.apply", params: { context, ...(namespace ? { namespace } : {}) }, title: t(($) => $.apply.tabTitle, { context }) };
 
   return (
     <Page>
@@ -153,10 +176,31 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
         title={kind.kind ? t(($) => $.list.title, { kind: kind.kind, context }) : kind.resource}
         subtitle={[profile.name, context, kind.namespaced ? (allNamespaces ? t(($) => $.list.allNamespaces) : namespace) : t(($) => $.list.clusterScoped), list ? t(($) => $.list.count, { count: rows.length }) : null].filter(Boolean).join(" · ")}
         actions={
-          <Button appearance="subtle" onClick={refresh} loading={loading}>
-            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
-          </Button>
+          <>
+            {targets.length > 0 ? <span className="text-body-1 text-fg-muted">{t(($) => $.actions.selected, { count: targets.length })}</span> : null}
+            <DeleteButton refusal={deleteRefusal} disabled={targets.length === 0 || connId === null} onClick={() => setDeleting(true)}>
+              {t(($) => $.actions.delete)}
+            </DeleteButton>
+            <Button appearance="subtle" onClick={(e) => go(applyPlace, e)}>
+              <Icon icon={Code} /> {t(($) => $.apply.open)}
+            </Button>
+            <Button appearance="subtle" onClick={refresh} loading={loading}>
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
+            </Button>
+          </>
         }
+      />
+      <DeleteDialog
+        client={client}
+        connId={connId}
+        note={note}
+        gvr={{ group: kind.group, version: kind.version, resource: kind.resource }}
+        kind={kind.kind}
+        context={context}
+        targets={targets}
+        open={deleting}
+        onOpenChange={setDeleting}
+        onDone={(failed) => setPicked(new Set(failed.map((f) => `${f.namespace}/${f.name}`)))}
       />
       <PageRegion className="mt-stack-md">
         <div className="flex flex-wrap items-center gap-inline-sm px-inset-lg pb-stack-sm">
@@ -198,6 +242,9 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
           <Table aria-label={kind.kind} className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-control-md">
+                  <Checkbox aria-label={t(($) => $.actions.pickAll)} checked={allPicked} indeterminate={!allPicked && somePicked} onCheckedChange={(c) => pick(rows.map(keyOf), c === true)} />
+                </TableHead>
                 {allNamespaces ? <TableHead>{t(($) => $.list.namespace)}</TableHead> : null}
                 {columns.map(({ column, index }) => (
                   <TableHead key={index} {...(column.description ? { title: column.description } : {})} align={numeric(column.type) ? "end" : "start"}>
@@ -208,7 +255,10 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
             </TableHeader>
             <TableBody>
               {rows.map((r) => (
-                <TableRow key={r.uid || `${r.namespace ?? ""}/${r.name}`}>
+                <TableRow key={r.uid || keyOf(r)} {...(picked.has(keyOf(r)) ? { "data-selected": "" } : {})}>
+                  <TableCell>
+                    <Checkbox aria-label={t(($) => $.actions.pick, { name: r.name })} checked={picked.has(keyOf(r))} onCheckedChange={(c) => pick([keyOf(r)], c === true)} />
+                  </TableCell>
                   {allNamespaces ? <TableCell className="font-mono text-fg-muted">{r.namespace ?? ""}</TableCell> : null}
                   {columns.map(({ column, index }) => (
                     <TableCell key={index} align={numeric(column.type) ? "end" : "start"}>

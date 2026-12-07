@@ -70,6 +70,22 @@ describe("CodeEditor", () => {
     expect(fake.editors[0]!.model.getValue()).toBe('{"b":2}');
   });
 
+  test("readOnly: a new value replaces the text too", async () => {
+    function Harness() {
+      const [v, setV] = useState("a: 1");
+      return (
+        <>
+          <CodeEditor value={v} readOnly />
+          <button onClick={() => setV("a: 2")}>next</button>
+        </>
+      );
+    }
+    const { container } = render(<Harness />);
+    await settle();
+    await act(async () => container.querySelector("button")!.click());
+    expect(fake.editors[0]!.model.getValue()).toBe("a: 2");
+  });
+
   test("Mod+Enter submits the text, before and after Monaco", async () => {
     const onSubmit = vi.fn();
     const { container } = render(<CodeEditor defaultValue="x" onSubmit={onSubmit} language="plaintext" />);

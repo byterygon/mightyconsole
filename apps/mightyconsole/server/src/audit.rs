@@ -435,6 +435,16 @@ pub enum Event {
         token: Option<String>,
         status: u16,
     },
+    /// `terminal.start` (DOC-21 Open question 80): a terminal the call `procedure` of
+    /// `principal` opened, with what it runs (`fields`: identifiers, never what is typed). The
+    /// call's own entries carry the same `input_digest`; its completion entry the same fields.
+    TerminalStart {
+        principal: Principal,
+        procedure: String,
+        target: Option<security_types::TargetRef>,
+        input_digest: Digest,
+        fields: Vec<Note>,
+    },
 }
 
 /// Clips `text` to the detail's value limit on a character boundary and replaces control
@@ -469,6 +479,7 @@ impl Event {
             Event::Lockout { .. } => "auth.lockout",
             Event::SecretsRewrap { .. } => "secrets.rewrap",
             Event::ServerRestore { .. } => "server.restore",
+            Event::TerminalStart { .. } => "terminal.start",
             Event::Codec { operation, .. } => match operation.as_str() {
                 "decode" => "codec.decode",
                 "encode" => "codec.encode",
@@ -648,21 +659,50 @@ impl Event {
                         ("status", status.to_string()),
                     ],
                 ),
+                Event::TerminalStart {
+                    principal,
+                    procedure,
+                    fields,
+                    ..
+                } => {
+                    let mut all = vec![
+                        (
+                            "tool",
+                            procedure.split('.').next().unwrap_or_default().to_owned(),
+                        ),
+                        ("procedure", clip(procedure)),
+                    ];
+                    all.extend(fields.iter().map(|(k, v)| (*k, clip(v))));
+                    (
+                        AuditPrincipal::chain_of(principal),
+                        AuditDecision::Allow,
+                        Outcome::Success,
+                        all,
+                    )
+                }
             };
         let name = self.name();
+        let (target, risk, input_digest) = match self {
+            Event::TerminalStart {
+                target,
+                input_digest,
+                ..
+            } => (target.clone(), Risk::Write, *input_digest),
+            _ => (None, Risk::Read, Digest::ZERO),
+        };
         AuditEntry {
             timestamp_unix_ms: now_ms,
             principal_chain,
             tenant: tenant.clone(),
             action: Action::new(name, name),
-            target: None,
-            risk: Risk::Read,
+            target,
+            risk,
             decision,
             approval_id: None,
             outcome,
             duration_ms: None,
             correlation_id,
-            input_digest: Digest::ZERO,
+            input_digest,
             statement_digest: None,
             delivery: None,
             parent_correlation_id: None,
@@ -742,6 +782,20 @@ impl Event {
                 "codec {operation} profile={profile} namespace={} origin={} payloads={count} -> {status}",
                 if namespace.is_empty() { "-" } else { namespace },
                 origin.as_deref().unwrap_or("-"),
+            ),
+            Event::TerminalStart {
+                principal,
+                procedure,
+                fields,
+                ..
+            } => format!(
+                "terminal.start {procedure} by {}: {}",
+                principal.id,
+                fields
+                    .iter()
+                    .map(|(k, v)| format!("{k}={}", clip(v)))
+                    .collect::<Vec<_>>()
+                    .join(" ")
             ),
         };
         format!("mightyconsole-server: {text}")
@@ -1209,6 +1263,42 @@ mod tests {
             (detail["token"].as_str(), detail["origin"].as_str()),
             (Some("-"), Some("-"))
         );
+    }
+
+    #[test]
+    fn a_terminal_start_is_the_callers_write_with_where_it_runs() {
+        let principal = Principal {
+            kind: PrincipalKind::Human,
+            id: "human:oidc:alice".into(),
+            tenant: tenant(),
+            on_behalf_of: None,
+            roles: vec![],
+            session: SessionId::new("s-1"),
+        };
+        let event = Event::TerminalStart {
+            principal,
+            procedure: "k8s.pods.exec".into(),
+            target: Some(security_types::TargetRef::new(
+                "profile",
+                "01P/ctx:lab/ns:lab",
+            )),
+            input_digest: Digest([7; 32]),
+            fields: crate::tools::k8s::pods::exec_fields("lab", "web-1", "web", None),
+        };
+        let entry = event.entry(&tenant(), "c-1".into(), 5);
+        assert_eq!(entry.action.name, "terminal.start");
+        assert_eq!(entry.principal_chain[0].id, "human:oidc:alice");
+        assert_eq!(entry.principal_chain[0].session.as_str(), "s-1");
+        assert_eq!(entry.risk, Risk::Write);
+        assert_eq!(entry.input_digest, Digest([7; 32]));
+        assert_eq!(entry.target.as_ref().unwrap().id, "01P/ctx:lab/ns:lab");
+        assert_eq!(
+            fields(&entry),
+            serde_json::json!({"tool": "k8s", "procedure": "k8s.pods.exec", "namespace": "lab",
+                               "pod": "web-1", "container": "web",
+                               "command": "bash or sh (the default)"})
+        );
+        assert!(event.line().contains("pod=web-1"), "{}", event.line());
     }
 
     #[test]

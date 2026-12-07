@@ -10,8 +10,9 @@
 //! as every other request): a TTY with stdin and stdout, the terminal's size on its own channel.
 //! The output is a `bytes` stream as Docker's exec sends it (spec §2.5: the channel byte 1, then
 //! raw bytes, sent at 64 KiB or 16 ms); the input comes through `term.*` on the terminal the
-//! call opened. The audit log records the call's start and its end (Open question 80); `term.*`
-//! input is never recorded.
+//! call opened. The audit log records the session's start, once the cluster opened it, as a
+//! `terminal.start` event, and the call's end; both name the namespace, the pod, the container
+//! and the command (Open question 80). `term.*` input is never recorded.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,6 +31,8 @@ use ts_rs::TS;
 use super::TOOL;
 use super::client::K8sClient;
 use super::resources::segment;
+use crate::audit::{Event, Note};
+use crate::authz::targets::with_namespace;
 use crate::core::{Hub, RemoteError, TermInput, ToolError, ToolErrorKind, ToolResult};
 
 /// A log line longer than this is cut, with [`PodLogLine::cut`] set (spec §8.5).
@@ -399,6 +402,26 @@ pub fn exit_code(status: &Status) -> Option<i64> {
         .and_then(|c| c.message.as_deref()?.parse().ok())
 }
 
+/// What the audit log keeps of an exec (Open question 80): where, and the command as typed
+/// (the default when none). Never its input or output.
+pub fn exec_fields(
+    namespace: &str,
+    pod: &str,
+    container: &str,
+    command: Option<&[String]>,
+) -> Vec<Note> {
+    let command = match command {
+        Some(words) if !words.is_empty() => words.join(" "),
+        _ => "bash or sh (the default)".to_owned(),
+    };
+    vec![
+        ("namespace", namespace.to_owned()),
+        ("pod", pod.to_owned()),
+        ("container", container.to_owned()),
+        ("command", command),
+    ]
+}
+
 /// `k8s.pods.exec`: see the module docs.
 pub async fn exec(
     hub: &Arc<Hub>,
@@ -414,6 +437,9 @@ pub async fn exec(
     check_size(input.cols, input.rows)?;
     let (handle, _busy) = hub.busy::<K8sClient>(&session, TOOL, &input.conn_id)?;
     let mut terminal = hub.open_terminal(&session, TOOL, &input.conn_id, &input.terminal_id)?;
+    // Open question 80: the start and the end name the pod, the container and the command.
+    let fields = exec_fields(&namespace, &pod, &container, input.command.as_deref());
+    hub.audit_notes().add(ctx, fields.clone());
     let ended = || ambidex::RpcError::new(ambidex::Code::Cancelled, "the connection was closed");
 
     let pods: Api<Pod> = Api::namespaced(handle.value.client.clone(), &namespace);
@@ -431,7 +457,18 @@ pub async fn exec(
         started = pods.exec(&pod, cmd, &params) => started,
     };
     let mut process = match started {
-        Ok(process) => process,
+        Ok(process) => {
+            hub.audit_event(&Event::TerminalStart {
+                principal: ctx.principal().clone(),
+                procedure: ctx.procedure().name.clone(),
+                target: hub
+                    .terminal_target(&session, &input.terminal_id)
+                    .map(|t| with_namespace(&t, &namespace)),
+                input_digest: ctx.input_digest(),
+                fields,
+            });
+            process
+        }
         Err(e) => {
             let e = handle.value.error(e);
             terminal.exit(None, e.message.clone());

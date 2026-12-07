@@ -1,6 +1,7 @@
 // `k8s`: Kubernetes (Mightyconsole spec §8, TSK-82). A profile is one kubeconfig; the tree shows
 // its contexts (Open question 71), each with the built-in kinds by group and the custom resources
-// its discovery found. Tabs: a kind's live list (`k8s.list`) and one object (`k8s.object`). The
+// its discovery found. Tabs: a kind's live list (`k8s.list`), one object (`k8s.object`) and the
+// Apply editor (`k8s.apply`, from a list's Apply YAML… or the palette). The
 // browser talks only to mightyconsole-server, which holds the kubeconfig and calls the cluster.
 import { Icon } from "@/components/ui/icon";
 import { i18n } from "@/i18n/i18n";
@@ -8,6 +9,7 @@ import { Braces, Cube, Folder, Server } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import { KubernetesMark } from "../marks";
 import type { ResourceNode, ToolModule } from "../types";
+import { ApplyTab } from "./ApplyTab";
 import { ConnectionForm } from "./ConnectionForm";
 import { connectDefault, contextsOf, defaultContextOf, discoveredOf, k8sTreeData, release } from "./contexts";
 import { kindOf, ListTab } from "./ListTab";
@@ -94,6 +96,7 @@ export const k8sTool: ToolModule = {
   sidebarData: k8sTreeData,
   // The tree that follows the tab (DOC-21 §3.2.1): a list or an object under its kind's node.
   nodeOfTab: ({ kind, params }, p) => {
+    if (kind === "k8s.apply") return [contextNode(p, text(params["context"]))];
     if (kind !== "k8s.list" && kind !== "k8s.object") return [];
     const context = text(params["context"]);
     const resource = kindOf(params);
@@ -103,8 +106,21 @@ export const k8sTool: ToolModule = {
   tabKinds: {
     "k8s.list": { title: (params) => `${text(params["kind"]) || text(params["resource"])} · ${text(params["context"])}`, Component: ListTab },
     "k8s.object": { title: (params) => text(params["name"]), Component: ObjectTab },
+    "k8s.apply": { title: (params) => k((t) => t(($) => $.apply.tabTitle, { ns: "k8s", context: text(params["context"]) })), Component: ApplyTab },
   },
-  actions: [],
+  actions: [
+    {
+      id: "k8s.apply",
+      get label() {
+        return k((t) => t(($) => $.apply.paletteLabel, { ns: "k8s" }));
+      },
+      keywords: ["kubectl apply", "yaml", "manifest"],
+      run: ({ connId, openTab }) => {
+        const context = defaultContextOf(connId)?.context ?? "";
+        openTab({ kind: "k8s.apply", params: { context }, title: k((t) => t(($) => $.apply.tabTitle, { ns: "k8s", context })) });
+      },
+    },
+  ],
   connect: (client, record) => connectDefault(client, record),
   disconnect: (client, connId) => release(client, connId),
 };

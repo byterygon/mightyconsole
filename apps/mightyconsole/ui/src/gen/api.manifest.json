@@ -795,6 +795,151 @@
       ],
       "type": "object"
     },
+    "ApplyAction": {
+      "description": "What an apply did to one document.",
+      "oneOf": [
+        {
+          "enum": [
+            "created",
+            "configured",
+            "unchanged"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "Refused: see `error`.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApplyConflict": {
+      "description": "A field another manager owns, from an apply's conflict.",
+      "properties": {
+        "field": {
+          "description": "As the API server names it (`.spec.replicas`).",
+          "type": "string"
+        },
+        "manager": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "manager",
+        "field"
+      ],
+      "type": "object"
+    },
+    "ApplyInput": {
+      "description": "The input of `k8s.resources.apply`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "documents": {
+          "description": "The documents as JSON (the browser parses the YAML); a namespaced kind names its\n`metadata.namespace`.",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "force": {
+          "description": "Take over the fields other managers own.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "connId",
+        "documents",
+        "dryRun",
+        "force"
+      ],
+      "type": "object"
+    },
+    "ApplyOutput": {
+      "description": "What `k8s.resources.apply` returns.",
+      "properties": {
+        "results": {
+          "items": {
+            "$ref": "#/$defs/ApplyResult"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "type": "object"
+    },
+    "ApplyResult": {
+      "description": "One document's result.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/ApplyAction"
+        },
+        "conflicts": {
+          "description": "For a field-manager conflict: who owns what (Force takes them over); else empty.",
+          "items": {
+            "$ref": "#/$defs/ApplyConflict"
+          },
+          "type": "array"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gvk": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Gvk"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "index": {
+          "description": "The document's place in the input.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "result": {
+          "additionalProperties": true,
+          "description": "The object as the API server returned it (as it would be, on a dry run), redacted.",
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "name",
+        "action",
+        "conflicts"
+      ],
+      "type": "object"
+    },
     "ApprovalRequiredDetails": {
       "description": "`details` of an `ApprovalRequired` error raised by the authorizer: the id of the recorded\napproval request.",
       "properties": {
@@ -3071,6 +3216,87 @@
       ],
       "type": "object"
     },
+    "DeleteInput": {
+      "description": "The input of `k8s.resources.delete`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "gracePeriodSeconds": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gvr": {
+          "$ref": "#/$defs/Gvr"
+        },
+        "names": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "namespace": {
+          "default": null,
+          "description": "For a namespaced resource, required; for a cluster-wide one, absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "propagation": {
+          "$ref": "#/$defs/Propagation"
+        }
+      },
+      "required": [
+        "connId",
+        "gvr",
+        "names",
+        "propagation"
+      ],
+      "type": "object"
+    },
+    "DeleteOutput": {
+      "description": "What `k8s.resources.delete` returns.",
+      "properties": {
+        "results": {
+          "items": {
+            "$ref": "#/$defs/DeleteResult"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "type": "object"
+    },
+    "DeleteResult": {
+      "description": "One name's result.",
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "DeleteUserInput": {
       "properties": {
         "userId": {
@@ -4805,6 +5031,27 @@
       "required": [
         "etag",
         "mappings"
+      ],
+      "type": "object"
+    },
+    "Gvk": {
+      "description": "A group, version and kind.",
+      "properties": {
+        "group": {
+          "description": "`\"\"` for the core group.",
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group",
+        "version",
+        "kind"
       ],
       "type": "object"
     },
@@ -12294,6 +12541,15 @@
       ],
       "type": "object"
     },
+    "Propagation": {
+      "description": "How a delete reaches what the object owns.",
+      "enum": [
+        "Background",
+        "Foreground",
+        "Orphan"
+      ],
+      "type": "string"
+    },
     "ProxiesOutput": {
       "properties": {
         "proxies": {
@@ -13403,6 +13659,42 @@
         }
       ]
     },
+    "RestartInput": {
+      "description": "The input of `k8s.workloads.restart`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "gvr": {
+          "$ref": "#/$defs/Gvr"
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "gvr",
+        "namespace",
+        "name"
+      ],
+      "type": "object"
+    },
+    "RestartOutput": {
+      "description": "What `k8s.workloads.restart` returns: the annotation's value.",
+      "properties": {
+        "restartedAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "restartedAt"
+      ],
+      "type": "object"
+    },
     "RetryPolicyForm": {
       "description": "A retry policy; empty fields take the server's defaults.",
       "properties": {
@@ -14037,6 +14329,50 @@
         "assistantId",
         "streamMode",
         "streamId"
+      ],
+      "type": "object"
+    },
+    "ScaleInput": {
+      "description": "The input of `k8s.workloads.scale`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "gvr": {
+          "$ref": "#/$defs/Gvr"
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "replicas": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connId",
+        "gvr",
+        "namespace",
+        "name",
+        "replicas"
+      ],
+      "type": "object"
+    },
+    "ScaleOutput": {
+      "description": "What `k8s.workloads.scale` returns: the desired replicas the API server kept.",
+      "properties": {
+        "replicas": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "replicas"
       ],
       "type": "object"
     },
@@ -21151,6 +21487,50 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApplyInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "k8s.resources.apply",
+      "output": {
+        "$ref": "#/$defs/ApplyOutput"
+      },
+      "perm": "k8s.write",
+      "redact": [
+        "documents"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DeleteInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "k8s.resources.delete",
+      "output": {
+        "$ref": "#/$defs/DeleteOutput"
+      },
+      "perm": "k8s.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/GetInput"
       },
       "kind": "query",
@@ -21251,6 +21631,48 @@
         "draft.line.env.value"
       ],
       "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RestartInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "k8s.workloads.restart",
+      "output": {
+        "$ref": "#/$defs/RestartOutput"
+      },
+      "perm": "k8s.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ScaleInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "k8s.workloads.scale",
+      "output": {
+        "$ref": "#/$defs/ScaleOutput"
+      },
+      "perm": "k8s.write",
+      "redact": [],
+      "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -25093,5 +25515,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:a446e8299e75e217eaf237cb0b5bbfab138ad777bb5bd013b720a34a36bd0f09"
+  "schema_hash": "sha256:8c25a136574905c7c8fdc7063b704c0fa9a5d9f85dc571c7d6435ed659840d5f"
 }

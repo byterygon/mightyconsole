@@ -116,6 +116,26 @@ impl K8sClient {
             .map_err(|e| self.error(e))
     }
 
+    /// `method path` with `body` of `content_type` (empty for none), the answer as JSON. kube's
+    /// error stays as it is: an apply reads a conflict's causes ([`K8sClient::error`] for the rest).
+    pub async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        content_type: &str,
+        body: Vec<u8>,
+    ) -> Result<Value, kube::Error> {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("accept", "application/json");
+        if !body.is_empty() {
+            request = request.header("content-type", content_type);
+        }
+        let request = request.body(body).map_err(kube::Error::HttpError)?;
+        self.client.request::<Value>(request).await
+    }
+
     /// A streaming `GET path` (a watch): its body, line by line.
     pub async fn stream(
         &self,

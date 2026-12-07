@@ -854,6 +854,8 @@ impl Server {
             &log,
         ));
         let hub = Arc::new(Hub::new(options.clock, options.idle_timeout));
+        // A terminal's start is an event of its own (DOC-21 Open question 80).
+        hub.set_audit_events(events.clone());
         // Profiles on the server (DOC-25 §3.4.2).
         let notes = hub.audit_notes().clone();
         let management = Arc::new(
