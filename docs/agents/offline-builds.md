@@ -6,6 +6,9 @@ On a connected machine, run `cargo vendor --locked vendor` and copy its printed 
 replacement into `.cargo/config.toml`; transfer the vendor directory and configuration to the
 offline environment, then build with `cargo build --workspace --locked --offline`. An internal
 crates mirror is another option. Keep the pinned Rust toolchain available locally as well.
+Some crates compile C they carry in their own source (`ring`; Mightyconsole's Kafka codecs
+`lz4-sys` and `zstd-sys`, TSK-86): they need the platform's C compiler, never a download, so the
+vendor directory is enough.
 
 For Node dependencies, run `pnpm fetch --frozen-lockfile` while connected, transfer the pnpm
 store, then run `pnpm install --frozen-lockfile --offline` with that store configured. An internal
