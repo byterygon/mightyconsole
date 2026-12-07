@@ -7,6 +7,7 @@
 // of an image with other tags only takes the tag off; Force removes an image stopped containers
 // use. Live through `docker.events`. Pull, build and prune are later (DOC-20).
 import { useContext, useMemo, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,11 +20,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { CopyButton, NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
+import { i18n } from "@/i18n/i18n";
 import type { ImageRow } from "@/gen/api";
 import { ArrowClockwise, Code, Copy, Delete, MoreHorizontal } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
-import { formatBytes, formatCreated, shortId } from "./format";
+import { formatBytes, formatCreated, shortId, verbDone } from "./format";
 import { type InspectTarget, InspectSheet, UsedBy, namesText, removeOutcome, runningUsers, useDockerList } from "./resources";
 import { deniedItem, useGateFor } from "@/app/access-ui";
 import { containerPlace } from "./places";
@@ -73,7 +75,8 @@ export function matchesImage(line: ImageLine, search: string): boolean {
 }
 
 export function ImagesTab({ profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
-  const removeGate = useGateFor("docker.images.remove", "Removing an image", profile);
+  const { t } = useTranslation("docker");
+  const removeGate = useGateFor("docker.images.remove", t(($) => $.refusal.removeImage), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const notify = useContext(NoticeContext);
   const list = useDockerList({ client, connId, note, active, kind: "image", load: (id) => client.docker.images.list({ connId: id }), count: (rows) => rows.length });
@@ -105,7 +108,7 @@ export function ImagesTab({ profile, connId, client, useTabActions, note, openTa
       } else {
         const name = line.ref === line.image.id ? shortId(line.ref) : line.ref;
         const deleted = result?.deleted.length ?? 0;
-        notify({ title: `Removed ${name}`, description: deleted > 0 ? `${deleted} ${deleted === 1 ? "image or layer" : "images and layers"} deleted` : "Only the tag was taken off; the image stays for its other tags", type: "success" });
+        notify({ title: verbDone("remove", name), description: deleted > 0 ? t(($) => $.images.deleted, { count: deleted }) : t(($) => $.images.onlyTag), type: "success" });
       }
       setConfirm(null);
     } catch (e) {
@@ -120,35 +123,35 @@ export function ImagesTab({ profile, connId, client, useTabActions, note, openTa
   return (
     <Page>
       <PageHeader
-        title="Images"
+        title={t(($) => $.nav.images)}
         adornment={
           list.events.live ? (
             <Badge appearance="tint" variant="success">
-              Live
+              {t(($) => $.containers.live)}
             </Badge>
           ) : null
         }
         subtitle={[
           profile.name,
-          list.data ? `${images.length} ${images.length === 1 ? "image" : "images"}` : null,
+          list.data ? t(($) => $.count.image, { count: images.length }) : null,
           list.data ? formatBytes(total) : null,
-          dangling.length > 0 ? `${dangling.length} dangling (${formatBytes(dangling.reduce((n, i) => n + i.size, 0))})${showDangling ? "" : " hidden"}` : null,
+          dangling.length > 0 ? (showDangling ? t(($) => $.images.dangling, { n: dangling.length, size: formatBytes(dangling.reduce((n, i) => n + i.size, 0)) }) : t(($) => $.images.danglingHidden, { n: dangling.length, size: formatBytes(dangling.reduce((n, i) => n + i.size, 0)) })) : null,
         ]
           .filter(Boolean)
           .join(" · ")}
         actions={
           <Button appearance="subtle" onClick={list.reload} loading={list.loading && list.data !== null}>
-            <Icon icon={ArrowClockwise} /> Refresh
+            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
           </Button>
         }
       />
-      <PageBar aria-label="Filters">
-        <SearchInput aria-label="Filter images" value={search} onValueChange={setSearch} placeholder="Filter by repository, tag or ID" className="w-panel-sm" />
+      <PageBar aria-label={t(($) => $.images.filters)}>
+        <SearchInput aria-label={t(($) => $.images.filterLabel)} value={search} onValueChange={setSearch} placeholder={t(($) => $.images.filterPlaceholder)} className="w-panel-sm" />
         <label className="flex items-center gap-inline-sm whitespace-nowrap text-body-1 text-fg">
-          <Checkbox checked={showDangling} onCheckedChange={(c) => setShowDangling(c === true)} /> Show dangling ({dangling.length})
+          <Checkbox checked={showDangling} onCheckedChange={(c) => setShowDangling(c === true)} /> {t(($) => $.images.showDangling, { n: dangling.length })}
         </label>
         <label className="flex items-center gap-inline-sm whitespace-nowrap text-body-1 text-fg">
-          <Checkbox checked={onlyUnused} onCheckedChange={(c) => setOnlyUnused(c === true)} /> Only unused
+          <Checkbox checked={onlyUnused} onCheckedChange={(c) => setOnlyUnused(c === true)} /> {t(($) => $.images.onlyUnused)}
         </label>
       </PageBar>
       <PageRegion>
@@ -157,20 +160,20 @@ export function ImagesTab({ profile, connId, client, useTabActions, note, openTa
             <ErrorState error={list.error} onRetry={list.reload} />
           </div>
         ) : null}
-        {list.data === null && list.loading ? <LoadingRows label="Loading the images" /> : null}
-        {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{images.length === 0 ? "No images on this host." : "No image matches the filter."}</EmptyLine> : null}
+        {list.data === null && list.loading ? <LoadingRows label={t(($) => $.images.loading)} /> : null}
+        {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{images.length === 0 ? t(($) => $.images.none) : t(($) => $.images.noMatch)}</EmptyLine> : null}
         {shown.length > 0 ? (
-          <Table aria-label="Images" size="small" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.nav.images)} size="small" className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Repository</TableHead>
-                <TableHead>Tag</TableHead>
-                <TableHead>ID</TableHead>
-                <TableHead align="end">Size</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead>Used by</TableHead>
+                <TableHead>{t(($) => $.column.repository)}</TableHead>
+                <TableHead>{t(($) => $.column.tag)}</TableHead>
+                <TableHead>{t(($) => $.column.id)}</TableHead>
+                <TableHead align="end">{t(($) => $.column.size)}</TableHead>
+                <TableHead>{t(($) => $.column.created)}</TableHead>
+                <TableHead>{t(($) => $.column.usedBy)}</TableHead>
                 <TableHead align="end">
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t(($) => $.column.actions)}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -187,7 +190,7 @@ export function ImagesTab({ profile, connId, client, useTabActions, note, openTa
                     <TableCell>
                       <span className="flex items-center gap-inline-xs font-mono text-code text-fg-muted" title={line.image.id}>
                         {shortId(line.image.id)}
-                        <CopyButton value={line.image.id} what="image ID" />
+                        <CopyButton value={line.image.id} what={t(($) => $.images.imageId)} />
                       </span>
                     </TableCell>
                     <TableCell align="end" className="whitespace-nowrap tabular-nums">
@@ -199,19 +202,19 @@ export function ImagesTab({ profile, connId, client, useTabActions, note, openTa
                     </TableCell>
                     <TableCell align="end">
                       <DropdownMenu>
-                        <DropdownMenuTrigger render={<IconButton size="small" appearance="subtle" aria-label={`Actions for ${label}`} />}>
+                        <DropdownMenuTrigger render={<IconButton size="small" appearance="subtle" aria-label={t(($) => $.images.actionsFor, { name: label })} />}>
                           <Icon icon={MoreHorizontal} />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="max-w-panel-xs">
                           <DropdownMenuItem onClick={() => setInspect({ what: "image", name: line.ref, load: () => client.docker.images.inspect({ connId, id: line.image.id }) })}>
-                            <Icon icon={Code} /> Inspect
+                            <Icon icon={Code} /> {t(($) => $.action.inspect)}
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => void copy(notify, line.image.id, "image ID")}>
-                            <Icon icon={Copy} /> Copy ID
+                          <DropdownMenuItem onClick={() => void copy(notify, line.image.id, t(($) => $.images.imageId))}>
+                            <Icon icon={Copy} /> {t(($) => $.images.copyId)}
                           </DropdownMenuItem>
                           {line.pull ? (
-                            <DropdownMenuItem onClick={() => void copy(notify, line.pull!, "docker pull name")}>
-                              <Icon icon={Copy} /> Copy <span className="font-mono">docker pull</span> name
+                            <DropdownMenuItem onClick={() => void copy(notify, line.pull!, t(($) => $.images.pullName))}>
+                              <Icon icon={Copy} /> <Trans t={t} i18nKey={($) => $.images.copyPull} components={{ code: <span className="font-mono" /> }} />
                             </DropdownMenuItem>
                           ) : null}
                           <DropdownMenuSeparator />
@@ -222,11 +225,11 @@ export function ImagesTab({ profile, connId, client, useTabActions, note, openTa
                               setConfirm(line);
                             }}
                           >
-                            <Icon icon={Delete} /> Remove…
+                            <Icon icon={Delete} /> {t(($) => $.action.remove)}
                           </DropdownMenuItem>
                           {running.length > 0 ? (
                             <p className="px-inset-sm py-stack-xs text-caption-1 text-fg-muted">
-                              Used by {running.length} running {running.length === 1 ? "container" : "containers"} ({namesText(running)}). Stop and remove {running.length === 1 ? "it" : "them"} first; Docker refuses to remove an image a running container uses.
+                              {t(($) => $.images.runningUse, { count: running.length, names: namesText(running) })}
                             </p>
                           ) : null}
                         </DropdownMenuContent>
@@ -239,9 +242,9 @@ export function ImagesTab({ profile, connId, client, useTabActions, note, openTa
           </Table>
         ) : null}
         <PageFooter>
-          <span>Pull, build and prune are later (DOC-20)</span>
+          <span>{t(($) => $.images.later)}</span>
           <span className="flex-1" />
-          <span>Remove of an unused image asks once; Force also removes it when stopped containers use it</span>
+          <span>{t(($) => $.images.footer)}</span>
         </PageFooter>
       </PageRegion>
       <InspectSheet target={inspect} host={profile.name} note={note} onClose={() => setInspect(null)} />
@@ -249,10 +252,10 @@ export function ImagesTab({ profile, connId, client, useTabActions, note, openTa
         <AlertDialogContent>
           {confirm ? <RemoveImageBody line={confirm} host={profile.name} force={force} onForce={setForce} /> : null}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             {confirm ? (
               <AlertDialogAction appearance="danger" loading={busy} onClick={() => void remove(confirm)}>
-                {untagsOnly(confirm) ? "Remove tag" : "Remove image"}
+                {untagsOnly(confirm) ? t(($) => $.images.removeTag) : t(($) => $.images.removeImage)}
               </AlertDialogAction>
             ) : null}
           </AlertDialogFooter>
@@ -270,9 +273,9 @@ export function untagsOnly(line: ImageLine): boolean {
 async function copy(notify: (n: { title: string; description?: string; type: "success" | "warning" }) => void, value: string, what: string) {
   try {
     await navigator.clipboard.writeText(value);
-    notify({ title: `Copied ${what}`, description: value, type: "success" });
+    notify({ title: i18n.t(($) => $.copy.copied, { ns: "shell", what }), description: value, type: "success" });
   } catch {
-    notify({ title: `Could not copy ${what}`, description: "The browser refused the clipboard.", type: "warning" });
+    notify({ title: i18n.t(($) => $.copy.failed, { ns: "shell", what }), description: i18n.t(($) => $.copy.failedDetail, { ns: "shell" }), type: "warning" });
   }
 }
 
@@ -280,28 +283,29 @@ function RemoveImageBody({ line, host, force, onForce }: { line: ImageLine; host
   const name = line.ref === line.image.id ? shortId(line.image.id) : line.ref;
   const others = line.image.repoTags.filter((t) => t !== line.ref);
   const stopped = line.image.usedBy.filter((u) => u.state !== "running");
+  const { t } = useTranslation("docker");
   return (
     <>
       <AlertDialogHeader>
         <AlertDialogTitle>
-          Remove <span className="font-mono">{name}</span>?
+          <Trans t={t} i18nKey={($) => $.images.removeTitle} values={{ name }} components={{ code: <span className="font-mono" /> }} />
         </AlertDialogTitle>
         <AlertDialogDescription>
           {untagsOnly(line)
-            ? `Only the tag goes: the image stays on ${host} for ${others.length === 1 ? "its other tag" : "its other tags"} ${others.join(", ")}.`
-            : `The image (${formatBytes(line.image.size)}) is deleted from ${host} with the layers no other image uses. Pulling it again needs its registry.`}
+            ? t(($) => $.images.tagOnly, { count: others.length, host, tags: others.join(", ") })
+            : t(($) => $.images.deletedText, { size: formatBytes(line.image.size), host })}
         </AlertDialogDescription>
       </AlertDialogHeader>
       {!untagsOnly(line) ? (
         <AlertDialogBody className="flex flex-col gap-stack-sm">
           {stopped.length > 0 ? (
             <p className="text-body-1 text-fg">
-              Stopped containers use it: {namesText(stopped)}. Docker refuses without Force; with it, the image goes and they cannot start again until it is pulled.
+              {t(($) => $.images.stoppedUse, { names: namesText(stopped) })}
             </p>
           ) : null}
           <label className="flex items-center gap-inline-sm text-body-1 text-fg">
-            <Checkbox checked={force} onCheckedChange={(c) => onForce(c === true)} /> Force
-            <span className="text-fg-muted">· remove it even when stopped containers use it or other tags point at it</span>
+            <Checkbox checked={force} onCheckedChange={(c) => onForce(c === true)} /> {t(($) => $.images.force)}
+            <span className="text-fg-muted">· {t(($) => $.images.forceNote)}</span>
           </label>
         </AlertDialogBody>
       ) : null}

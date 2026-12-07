@@ -8,6 +8,7 @@
 // `docker inspect`). The header follows the container's events, so a restart or a health change
 // shows without a refresh.
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { JsonView } from "@/app/json-view";
+import { i18n } from "@/i18n/i18n";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, NoticeContext, Page, PageHeader } from "@/app/page";
@@ -27,7 +29,7 @@ import { ArrowClockwise, CheckmarkCircle, ChevronDown, ChevronRight, Delete, Err
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
 import { StateBadge } from "./ContainersTab";
-import { type DockerEvent, changesRows, commandLine, imageLabel, shortId, spanWords } from "./format";
+import { type DockerEvent, changesRows, clockText, commandLine, fmt, imageLabel, shortId, spanWords, verbDone, verbFailed } from "./format";
 import { useDockerEvents } from "./live";
 import { FilesPanel } from "./FilesPanel";
 import { LogsPanel } from "./LogsPanel";
@@ -42,35 +44,30 @@ export type ContainerView = (typeof CONTAINER_VIEWS)[number];
 /** Events kept for the Overview's "Recent events". */
 const RECENT_EVENTS = 8;
 
-/** `07:12:09` in the browser's time zone. */
-function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
-
 /** `18 Nov, 07:12` from an RFC 3339 time. */
 function when(rfc3339: string | undefined): string {
   if (!rfc3339) return "—";
   const d = new Date(rfc3339);
   if (Number.isNaN(d.getTime())) return rfc3339;
-  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  return `${d.toLocaleDateString(fmt().locale, { day: "numeric", month: "short" })}, ${d.toLocaleTimeString(fmt().locale, { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 /** `up 3 hours`, `exited (3) 2 minutes ago` for the subtitle. */
 export function runningFor(o: ContainerOverview, now = Date.now()): string {
-  if (o.running && o.startedAt) return `up ${spanWords(now - Date.parse(o.startedAt))}`;
-  if (o.finishedAt) return `exited (${o.exitCode ?? "?"}) ${spanWords(now - Date.parse(o.finishedAt))} ago`;
+  if (o.running && o.startedAt) return i18n.t(($) => $.container.up, { ns: "docker", span: spanWords(now - Date.parse(o.startedAt)) });
+  if (o.finishedAt) return i18n.t(($) => $.container.exitedAgo, { ns: "docker", code: o.exitCode ?? "?", span: spanWords(now - Date.parse(o.finishedAt)) });
   return o.state;
 }
 
 /** `2 CPUs · 1 GiB`, or `none`. */
 export function limitsText(o: ContainerOverview): string {
   const parts: string[] = [];
-  if (o.cpus !== undefined) parts.push(`${Number(o.cpus.toFixed(2))} ${o.cpus === 1 ? "CPU" : "CPUs"}`);
+  if (o.cpus !== undefined) parts.push(i18n.t(($) => $.cpus.n, { ns: "docker", count: o.cpus, n: fmt().number(o.cpus, { maximumFractionDigits: 2, useGrouping: false }) }));
   if (o.memoryLimit !== undefined) {
     const gib = o.memoryLimit / 1024 ** 3;
-    parts.push(gib >= 1 ? `${Number(gib.toFixed(1))} GiB` : `${Math.round(o.memoryLimit / 1024 ** 2)} MiB`);
+    parts.push(gib >= 1 ? `${fmt().number(gib, { maximumFractionDigits: 1, useGrouping: false })} GiB` : `${Math.round(o.memoryLimit / 1024 ** 2)} MiB`);
   }
-  return parts.length > 0 ? parts.join(" · ") : "none";
+  return parts.length > 0 ? parts.join(" · ") : i18n.t(($) => $.container.none, { ns: "docker" });
 }
 
 function Fact({ term, children }: { term: string; children: React.ReactNode }) {
@@ -94,7 +91,8 @@ function Pair({ term, children }: { term: string; children: React.ReactNode }) {
 const mono = "font-mono text-code";
 
 export function ContainerTab({ tab, profile, connId, client, note, onLive, useTabActions, navigate, active }: TabProps) {
-  const removeGate = useGateFor("docker.containers.remove", "Removing a container", profile);
+  const { t } = useTranslation("docker");
+  const removeGate = useGateFor("docker.containers.remove", t(($) => $.refusal.removeContainer), profile);
   const notify = useContext(NoticeContext);
   const id = typeof tab.params["id"] === "string" ? tab.params["id"] : "";
   const [view, setView] = useTabView({ tab, navigate }, CONTAINER_VIEWS, "overview");
@@ -157,8 +155,8 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
     setBusy(verb);
     try {
       const [result] = verb === "remove" ? await client.docker.containers.remove({ connId, ids: [o.id], force, volumes: removeVolumes }) : await client.docker.containers[verb]({ connId, ids: [o.id], timeoutSec: null });
-      if (result?.error) notify({ title: `Could not ${verb} ${o.name}`, description: result.error, type: "warning" });
-      else notify({ title: `${{ start: "Started", stop: "Stopped", restart: "Restarted", remove: "Removed" }[verb]} ${o.name}`, type: "success" });
+      if (result?.error) notify({ title: verbFailed(verb, o.name), description: result.error, type: "warning" });
+      else notify({ title: verbDone(verb, o.name), type: "success" });
       if (verb === "remove" && !result?.error) setRemoving(false);
     } catch (e) {
       const d = note(e);
@@ -178,7 +176,7 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
         adornment={
           o ? (
             <>
-              <CopyButton value={o.id} what="container ID" />
+              <CopyButton value={o.id} what={t(($) => $.container.id)} />
               <StateBadge row={{ state: o.state, exitCode: o.exitCode, health }} />
               {health && health !== "none" ? (
                 <Badge appearance="tint" size="sm" variant={health === "healthy" ? "success" : health === "unhealthy" ? "danger" : "warning"}>
@@ -194,14 +192,13 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
               {profile.name} · <span className={mono}>{shortId(o.id)}</span>
               {o.project ? (
                 <>
-                  {" · project "}
-                  <span className="text-body-1-strong text-fg">{o.project}</span>
-                  {o.service ? (
-                    <>
-                      {", service "}
-                      <span className="text-body-1-strong text-fg">{o.service}</span>
-                    </>
-                  ) : null}
+                  {" · "}
+                  <Trans
+                    t={t}
+                    i18nKey={o.service ? ($) => $.container.projectService : ($) => $.container.project}
+                    values={{ project: o.project, service: o.service }}
+                    components={{ b: <span className="text-body-1-strong text-fg" /> }}
+                  />
                 </>
               ) : null}
               {" · "}
@@ -219,26 +216,26 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
             <>
               {stoppable ? (
                 <Button appearance="secondary" loading={busy === "stop"} disabled={busy !== null} onClick={() => void act("stop")}>
-                  <Icon icon={Stop} /> Stop
+                  <Icon icon={Stop} /> {t(($) => $.action.stop, { ns: "common" })}
                 </Button>
               ) : (
                 <Button appearance="secondary" loading={busy === "start"} disabled={busy !== null} onClick={() => void act("start")}>
-                  <Icon icon={Play} /> Start
+                  <Icon icon={Play} /> {t(($) => $.action.start, { ns: "common" })}
                 </Button>
               )}
               <Button appearance="secondary" loading={busy === "restart"} disabled={busy !== null} onClick={() => void act("restart")}>
-                <Icon icon={ArrowClockwise} /> Restart
+                <Icon icon={ArrowClockwise} /> {t(($) => $.action.restart, { ns: "common" })}
               </Button>
               <Button appearance="subtle" disabled={!o.running} onClick={() => setView("terminal")}>
-                <Icon icon={WindowConsole} /> Terminal
+                <Icon icon={WindowConsole} /> {t(($) => $.view.terminal)}
               </Button>
               <DropdownMenu>
-                <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label="More actions" />}>
+                <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.more)} />}>
                   <Icon icon={MoreHorizontal} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onClick={() => void load()}>
-                    <Icon icon={ArrowClockwise} /> Refresh
+                    <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
@@ -249,7 +246,7 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
                       setRemoving(true);
                     }}
                   >
-                    <Icon icon={Delete} /> Remove…
+                    <Icon icon={Delete} /> {t(($) => $.action.remove)}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -262,16 +259,16 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
           <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} />
         </div>
       ) : null}
-      {loading && data === null ? <LoadingRows label="Loading the container" /> : null}
+      {loading && data === null ? <LoadingRows label={t(($) => $.container.loading)} /> : null}
       {data && o ? (
         <Tabs value={view} onValueChange={(v) => setView(v as ContainerView)} className="mt-stack-md flex min-h-0 flex-1 flex-col gap-0">
-          <TabsList aria-label="Container views" className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="logs">Logs</TabsTrigger>
-            <TabsTrigger value="stats">Stats</TabsTrigger>
-            <TabsTrigger value="terminal">Terminal</TabsTrigger>
-            <TabsTrigger value="files">Files</TabsTrigger>
-            <TabsTrigger value="inspect">Inspect</TabsTrigger>
+          <TabsList aria-label={t(($) => $.container.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
+            <TabsTrigger value="overview">{t(($) => $.view.overview)}</TabsTrigger>
+            <TabsTrigger value="logs">{t(($) => $.view.logs)}</TabsTrigger>
+            <TabsTrigger value="stats">{t(($) => $.view.stats)}</TabsTrigger>
+            <TabsTrigger value="terminal">{t(($) => $.view.terminal)}</TabsTrigger>
+            <TabsTrigger value="files">{t(($) => $.view.files)}</TabsTrigger>
+            <TabsTrigger value="inspect">{t(($) => $.view.inspect)}</TabsTrigger>
           </TabsList>
           <TabsContent value="overview" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <Overview o={o} recent={recent} />
@@ -292,7 +289,7 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
           <TabsContent value="inspect" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <div className="flex items-center gap-inline-sm px-inset-lg py-stack-sm text-body-1 text-fg-muted">
               <span className="flex-1">
-                <span className={mono}>docker inspect {o.name}</span> · environment values included
+                <Trans t={t} i18nKey={($) => $.container.envIncluded} values={{ name: o.name }} components={{ code: <span className={mono} /> }} />
               </span>
             </div>
             <JsonView modeKey="docker.container.inspect" value={data.inspect} aria-label={`docker inspect ${o.name}`} defaultExpandDepth={1} className="min-h-0 flex-1" />
@@ -302,24 +299,24 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
       <AlertDialog open={removing} onOpenChange={(open) => !open && busy === null && setRemoving(false)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {o?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>{t(($) => $.containers.removeTitle, { what: o?.name ?? "" })}</AlertDialogTitle>
             <AlertDialogDescription>
-              <span className={mono}>{o?.name}</span> on {profile.name}. Its logs and writable layer go with it; named volumes stay.
+              <Trans t={t} i18nKey={($) => $.container.removeText} values={{ name: o?.name ?? "", host: profile.name }} components={{ code: <span className={mono} /> }} />
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogBody className="flex flex-col gap-stack-sm">
             <label className="flex items-center gap-inline-sm text-body-1 text-fg">
-              <Checkbox checked={removeVolumes} onCheckedChange={(c) => setRemoveVolumes(c === true)} /> Remove its anonymous volumes
+              <Checkbox checked={removeVolumes} onCheckedChange={(c) => setRemoveVolumes(c === true)} /> {t(($) => $.container.removeVolumes)}
             </label>
             <label className={cn("flex items-center gap-inline-sm text-body-1", stoppable ? "text-fg" : "text-fg-disabled")}>
-              <Checkbox checked={force} disabled={!stoppable} onCheckedChange={(c) => setForce(c === true)} /> Force: stop it first
-              <span className="text-fg-muted">· {stoppable ? "it is running" : "it is not running"}</span>
+              <Checkbox checked={force} disabled={!stoppable} onCheckedChange={(c) => setForce(c === true)} /> {t(($) => $.container.force)}
+              <span className="text-fg-muted">· {stoppable ? t(($) => $.container.isRunning) : t(($) => $.container.isNotRunning)}</span>
             </label>
           </AlertDialogBody>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy !== null}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy !== null}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             <AlertDialogAction appearance="danger" loading={busy === "remove"} disabled={stoppable && !force} onClick={() => void act("remove")}>
-              Remove container
+              {t(($) => $.container.removeButton)}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -334,36 +331,37 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
   const allShown = o.env.length > 0 && o.env.every((e) => shown.has(e.name));
   const labels = Object.entries(o.labels).sort(([a], [b]) => a.localeCompare(b));
   const health = o.health;
+  const { t } = useTranslation("docker");
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col gap-stack-lg overflow-auto px-inset-lg py-inset-md">
-        <dl aria-label="Facts" className="m-0 flex flex-wrap gap-x-inline-xl gap-y-stack-sm">
-          <Fact term="Created">{when(o.created)}</Fact>
-          <Fact term="Started">
-            {o.startedAt ? when(o.startedAt) : "never"} · {o.restartCount} {o.restartCount === 1 ? "restart" : "restarts"}
+        <dl aria-label={t(($) => $.overview.facts)} className="m-0 flex flex-wrap gap-x-inline-xl gap-y-stack-sm">
+          <Fact term={t(($) => $.overview.created)}>{when(o.created)}</Fact>
+          <Fact term={t(($) => $.overview.started)}>
+            {o.startedAt ? when(o.startedAt) : t(($) => $.overview.never)} · {t(($) => $.overview.restarts, { count: o.restartCount })}
           </Fact>
-          <Fact term="Restart policy">{o.restartPolicy}</Fact>
-          <Fact term="Health">{health ? `${health.status}${health.intervalSec ? ` · every ${health.intervalSec} s` : ""}` : "no check"}</Fact>
-          <Fact term="Limits">{limitsText(o)}</Fact>
-          <Fact term="User">{o.user ? <span className={mono}>{o.user}</span> : "image default"}</Fact>
+          <Fact term={t(($) => $.overview.restartPolicy)}>{o.restartPolicy}</Fact>
+          <Fact term={t(($) => $.overview.health)}>{health ? (health.intervalSec ? t(($) => $.overview.every, { status: health.status, n: health.intervalSec }) : health.status) : t(($) => $.overview.noCheck)}</Fact>
+          <Fact term={t(($) => $.overview.limits)}>{limitsText(o)}</Fact>
+          <Fact term={t(($) => $.overview.user)}>{o.user ? <span className={mono}>{o.user}</span> : t(($) => $.overview.imageDefault)}</Fact>
         </dl>
         {o.error || o.oomKilled ? (
           <p className="text-body-1 text-danger-fg">
-            {o.oomKilled ? "Killed for running out of memory. " : ""}
+            {o.oomKilled ? `${t(($) => $.overview.oom)} ` : ""}
             {o.error}
           </p>
         ) : null}
         <div className="flex flex-wrap gap-inline-xl">
-          <DescriptionList aria-label="Process" className="min-w-0 flex-1">
-            <Pair term="Command">{o.command.length > 0 ? <span className={cn(mono, "break-words")}>{commandLine(o.command)}</span> : "image default"}</Pair>
-            <Pair term="Entrypoint">{o.entrypoint.length > 0 ? <span className={cn(mono, "break-words")}>{commandLine(o.entrypoint)}</span> : "none"}</Pair>
-            <Pair term="Working dir">{o.workingDir ? <span className={mono}>{o.workingDir}</span> : "/"}</Pair>
-            <Pair term="TTY">{o.tty ? "yes" : "no"}</Pair>
+          <DescriptionList aria-label={t(($) => $.overview.process)} className="min-w-0 flex-1">
+            <Pair term={t(($) => $.overview.command)}>{o.command.length > 0 ? <span className={cn(mono, "break-words")}>{commandLine(o.command)}</span> : t(($) => $.overview.imageDefault)}</Pair>
+            <Pair term={t(($) => $.overview.entrypoint)}>{o.entrypoint.length > 0 ? <span className={cn(mono, "break-words")}>{commandLine(o.entrypoint)}</span> : t(($) => $.container.none)}</Pair>
+            <Pair term={t(($) => $.overview.workingDir)}>{o.workingDir ? <span className={mono}>{o.workingDir}</span> : "/"}</Pair>
+            <Pair term={t(($) => $.overview.tty)}>{o.tty ? t(($) => $.overview.yes) : t(($) => $.overview.no)}</Pair>
           </DescriptionList>
-          <DescriptionList aria-label="Connections" className="min-w-0 flex-1">
-            <Pair term="Networks">
+          <DescriptionList aria-label={t(($) => $.overview.connections)} className="min-w-0 flex-1">
+            <Pair term={t(($) => $.overview.networks)}>
               {o.networks.length === 0
-                ? "none"
+                ? t(($) => $.container.none)
                 : o.networks.map((n) => (
                     <span key={n.name} className="flex items-center gap-inline-xs">
                       <span className={mono}>{n.name}</span>
@@ -371,24 +369,24 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
                         <>
                           {" · "}
                           {n.ipAddress}
-                          <CopyButton value={n.ipAddress} what="IP address" />
+                          <CopyButton value={n.ipAddress} what={t(($) => $.overview.ipAddress)} />
                         </>
                       ) : null}
                     </span>
                   ))}
             </Pair>
-            <Pair term="Ports">
+            <Pair term={t(($) => $.overview.ports)}>
               {o.ports.length === 0
-                ? "none"
+                ? t(($) => $.container.none)
                 : o.ports.map((p) => (
                     <span key={p.port} className={cn(mono, "block")}>
-                      {p.published.length > 0 ? `${p.published.join(", ")} → ${p.port}` : `${p.port} (not published)`}
+                      {p.published.length > 0 ? `${p.published.join(", ")} → ${p.port}` : t(($) => $.overview.notPublished, { port: p.port })}
                     </span>
                   ))}
             </Pair>
-            <Pair term="Mounts">
+            <Pair term={t(($) => $.overview.mounts)}>
               {o.mounts.length === 0
-                ? "none"
+                ? t(($) => $.container.none)
                 : o.mounts.map((m) => (
                     <span key={m.destination} className="block">
                       <span className={mono}>{m.name ?? m.source}</span> → <span className={mono}>{m.destination}</span>{" "}
@@ -400,23 +398,23 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
             </Pair>
           </DescriptionList>
         </div>
-        <section aria-label="Environment" className="flex flex-col gap-stack-sm">
+        <section aria-label={t(($) => $.overview.environment)} className="flex flex-col gap-stack-sm">
           <h3 className="flex items-center gap-inline-sm text-body-1-strong text-fg">
-            Environment
+            {t(($) => $.overview.environment)}
             <span className="text-body-1 text-fg-muted">
-              {o.env.length} {o.env.length === 1 ? "variable" : "variables"} · values hidden until shown
+              {t(($) => $.overview.variables, { count: o.env.length })}
             </span>
             <span className="flex-1" />
             {o.env.length > 0 ? (
               <Button appearance="subtle" size="small" onClick={() => setShown(allShown ? new Set() : new Set(o.env.map((e) => e.name)))}>
-                <Icon icon={allShown ? EyeOff : Eye} /> {allShown ? "Hide all" : "Show all"}
+                <Icon icon={allShown ? EyeOff : Eye} /> {allShown ? t(($) => $.overview.hideAll) : t(($) => $.overview.showAll)}
               </Button>
             ) : null}
           </h3>
           {o.env.length === 0 ? (
-            <EmptyLine>No environment variables.</EmptyLine>
+            <EmptyLine>{t(($) => $.overview.noEnv)}</EmptyLine>
           ) : (
-            <Table aria-label="Environment variables" size="small">
+            <Table aria-label={t(($) => $.overview.envTable)} size="small">
               <TableBody>
                 {o.env.map((e) => {
                   const visible = shown.has(e.name);
@@ -424,14 +422,14 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
                     <TableRow key={e.name}>
                       <TableCell className={cn(mono, "w-panel-xs")}>{e.name}</TableCell>
                       <TableCell className={cn(mono, "break-all", visible ? "text-fg" : "text-fg-muted")} wrap>
-                        {visible ? e.value || <span className="text-fg-muted">(empty)</span> : "••••••••••••"}
+                        {visible ? e.value || <span className="text-fg-muted">{t(($) => $.overview.empty)}</span> : "••••••••••••"}
                       </TableCell>
                       <TableCell align="end" className="w-control-lg">
                         <span className="flex items-center justify-end gap-inline-xs">
                           <IconButton
                             size="small"
                             appearance="subtle"
-                            aria-label={visible ? `Hide ${e.name}` : `Show ${e.name}`}
+                            aria-label={visible ? t(($) => $.overview.hide, { name: e.name }) : t(($) => $.overview.show, { name: e.name })}
                             aria-pressed={visible}
                             onClick={() =>
                               setShown((s) => {
@@ -444,7 +442,7 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
                           >
                             <Icon icon={visible ? EyeOff : Eye} />
                           </IconButton>
-                          <CopyButton value={e.value} what={`the value of ${e.name}`} />
+                          <CopyButton value={e.value} what={t(($) => $.overview.valueOf, { name: e.name })} />
                         </span>
                       </TableCell>
                     </TableRow>
@@ -454,12 +452,12 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
             </Table>
           )}
         </section>
-        <section aria-label="Labels" className="flex flex-col gap-stack-sm">
+        <section aria-label={t(($) => $.overview.labels)} className="flex flex-col gap-stack-sm">
           <button type="button" className="flex items-center gap-inline-sm text-start text-body-1-strong text-fg" aria-expanded={labelsOpen} onClick={() => setLabelsOpen((v) => !v)}>
-            <Icon icon={labelsOpen ? ChevronDown : ChevronRight} /> Labels <span className="text-body-1 text-fg-muted">{labels.length}</span>
+            <Icon icon={labelsOpen ? ChevronDown : ChevronRight} /> {t(($) => $.overview.labels)} <span className="text-body-1 text-fg-muted">{labels.length}</span>
           </button>
           {labelsOpen ? (
-            <Table aria-label="Labels" size="small">
+            <Table aria-label={t(($) => $.overview.labels)} size="small">
               <TableBody>
                 {labels.map(([k, v]) => (
                   <TableRow key={k}>
@@ -476,22 +474,22 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
           ) : null}
         </section>
       </div>
-      <aside aria-label="Health and events" className="flex w-panel-sm shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle px-inset-md py-inset-md">
+      <aside aria-label={t(($) => $.overview.aside)} className="flex w-panel-sm shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle px-inset-md py-inset-md">
         <section className="flex flex-col gap-stack-sm">
-          <h3 className="text-body-1-strong text-fg">Health check</h3>
+          <h3 className="text-body-1-strong text-fg">{t(($) => $.overview.healthCheck)}</h3>
           {health ? (
             <>
-              <p className={cn(mono, "break-all text-fg-muted")}>{health.test.filter((t) => t !== "CMD" && t !== "CMD-SHELL").join(" ") || "(the image's)"}</p>
+              <p className={cn(mono, "break-all text-fg-muted")}>{health.test.filter((x) => x !== "CMD" && x !== "CMD-SHELL").join(" ") || t(($) => $.overview.imagesCheck)}</p>
               {health.log.length === 0 ? (
-                <p className="text-body-1 text-fg-muted">No result yet.</p>
+                <p className="text-body-1 text-fg-muted">{t(($) => $.overview.noResult)}</p>
               ) : (
                 <ol className="flex flex-col gap-stack-xs">
                   {[...health.log].reverse().map((r) => (
                     <li key={r.start} className="flex items-start gap-inline-sm text-body-1">
                       <Icon icon={r.exitCode === 0 ? CheckmarkCircle : ErrorCircle} className={r.exitCode === 0 ? "text-success-fg" : "text-danger-fg"} />
-                      <span className={mono}>{clock(Date.parse(r.start))}</span>
+                      <span className={mono}>{clockText(Date.parse(r.start))}</span>
                       <span className="min-w-0 truncate text-fg-muted" title={r.output}>
-                        exit {r.exitCode}
+                        {t(($) => $.event.exit, { code: r.exitCode })}
                         {r.output.trim() ? ` · ${r.output.trim()}` : ""}
                       </span>
                     </li>
@@ -500,21 +498,21 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
               )}
             </>
           ) : (
-            <p className="text-body-1 text-fg-muted">The container has no health check.</p>
+            <p className="text-body-1 text-fg-muted">{t(($) => $.overview.noHealth)}</p>
           )}
         </section>
         <section className="flex flex-col gap-stack-sm">
-          <h3 className="text-body-1-strong text-fg">Recent events</h3>
+          <h3 className="text-body-1-strong text-fg">{t(($) => $.overview.recent)}</h3>
           <p className="text-caption-1 text-fg-muted">
-            from <span className={mono}>docker.events</span> since this tab opened
+            <Trans t={t} i18nKey={($) => $.overview.recentFrom} components={{ code: <span className={mono} /> }} />
           </p>
           {recent.length === 0 ? (
-            <p className="text-body-1 text-fg-muted">None yet.</p>
+            <p className="text-body-1 text-fg-muted">{t(($) => $.overview.noneYet)}</p>
           ) : (
             <ol className="flex flex-col gap-stack-xs">
               {recent.map((e) => (
                 <li key={`${e.timeMs}-${e.action}`} className="flex items-baseline gap-inline-sm text-body-1">
-                  <span className={mono}>{clock(e.timeMs)}</span>
+                  <span className={mono}>{clockText(e.timeMs)}</span>
                   <span className="min-w-0 truncate">{e.action}</span>
                 </li>
               ))}

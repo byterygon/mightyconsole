@@ -3,6 +3,15 @@
 // chips' categories, the grouping by Compose project, and the `jsonl` lines of
 // `docker.containers.logs` and `docker.events` (chunk lines are not in the generated API).
 import type { ContainerPort, ContainerRow } from "@/gen/api";
+import { formatFor } from "@/i18n/format";
+import { formatLocaleOf, i18n } from "@/i18n/i18n";
+
+/** The formatters of the UI's language now: these helpers run at render, so a language change shows. */
+export const fmt = () => formatFor(formatLocaleOf(i18n.language));
+/** Exactly `digits` decimals, never grouped: "12.0", "12,0". */
+export const fixed = (n: number, digits: number) => fmt().number(n, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+/** `10:42:16` in the browser's time zone. */
+export const clockText = (ms: number) => fmt().time(new Date(ms));
 
 /** One line of `docker.containers.logs` (the server's `LogLine`). */
 export interface DockerLogLine {
@@ -58,9 +67,28 @@ export function stateTone(row: StateFacts): Tone {
   }
 }
 
-/** `Running`, `Exited`, ... */
+/** `Running`, `Exited`, ...; a state Docker adds later is shown as it came. */
 export function stateLabel(state: string): string {
-  return state === "" ? "Unknown" : state[0]!.toUpperCase() + state.slice(1);
+  switch (state) {
+    case "":
+      return i18n.t(($) => $.state.unknown, { ns: "docker" });
+    case "created":
+      return i18n.t(($) => $.state.created, { ns: "docker" });
+    case "running":
+      return i18n.t(($) => $.state.running, { ns: "docker" });
+    case "paused":
+      return i18n.t(($) => $.state.paused, { ns: "docker" });
+    case "restarting":
+      return i18n.t(($) => $.state.restarting, { ns: "docker" });
+    case "removing":
+      return i18n.t(($) => $.state.removing, { ns: "docker" });
+    case "exited":
+      return i18n.t(($) => $.state.exited, { ns: "docker" });
+    case "dead":
+      return i18n.t(($) => $.state.dead, { ns: "docker" });
+    default:
+      return state[0]!.toUpperCase() + state.slice(1);
+  }
 }
 
 /** `127.0.0.1:8080→80/tcp`, `8000/tcp` (an exposed port only), IPv6 addresses in brackets. */
@@ -138,15 +166,43 @@ export function groupByProject(rows: readonly ContainerRow[]): ContainerGroup[] 
 
 /** `5 containers · 4 running · 1 restarting`. */
 export function countWords(rows: readonly ContainerRow[]): string {
-  const n = rows.length;
-  const parts = [`${n} ${n === 1 ? "container" : "containers"}`];
+  const parts: string[] = [i18n.t(($) => $.count.container, { ns: "docker", count: rows.length })];
   const running = rows.filter((r) => r.state === "running").length;
-  if (running > 0) parts.push(`${running} running`);
+  if (running > 0) parts.push(i18n.t(($) => $.count.running, { ns: "docker", n: running }));
   const restarting = rows.filter((r) => r.state === "restarting").length;
-  if (restarting > 0) parts.push(`${restarting} restarting`);
+  if (restarting > 0) parts.push(i18n.t(($) => $.count.restarting, { ns: "docker", n: restarting }));
   const paused = rows.filter((r) => r.state === "paused").length;
-  if (paused > 0) parts.push(`${paused} paused`);
+  if (paused > 0) parts.push(i18n.t(($) => $.count.paused, { ns: "docker", n: paused }));
   return parts.join(" · ");
+}
+
+export type ContainerVerb = "start" | "stop" | "restart" | "remove";
+
+/** "Started shop-api-1", "Removed 2 containers": a toast's title; `what` is a name or a counted noun. */
+export function verbDone(verb: ContainerVerb, what: string): string {
+  switch (verb) {
+    case "start":
+      return i18n.t(($) => $.toast.started, { ns: "docker", what });
+    case "stop":
+      return i18n.t(($) => $.toast.stopped, { ns: "docker", what });
+    case "restart":
+      return i18n.t(($) => $.toast.restarted, { ns: "docker", what });
+    case "remove":
+      return i18n.t(($) => $.toast.removed, { ns: "docker", what });
+  }
+}
+
+export function verbFailed(verb: ContainerVerb, what: string): string {
+  switch (verb) {
+    case "start":
+      return i18n.t(($) => $.toast.couldNotStart, { ns: "docker", what });
+    case "stop":
+      return i18n.t(($) => $.toast.couldNotStop, { ns: "docker", what });
+    case "restart":
+      return i18n.t(($) => $.toast.couldNotRestart, { ns: "docker", what });
+    case "remove":
+      return i18n.t(($) => $.toast.couldNotRemove, { ns: "docker", what });
+  }
 }
 
 /** The container events that change a list row (the others, `exec_*`, `attach`, `top`, leave it). */
@@ -167,7 +223,7 @@ export function eventText(event: DockerEvent): { action: string; detail: string 
   const argument = cut < 0 ? "" : event.action.slice(cut + 1).trim();
   const subject = event.name ?? event.attributes["name"] ?? (event.kind === "container" ? shortId(event.id) : event.id);
   const exit = event.attributes["exitCode"];
-  return { action, detail: [subject, exit !== undefined ? `exit ${exit}` : "", argument].filter(Boolean).join(" · ") };
+  return { action, detail: [subject, exit !== undefined ? i18n.t(($) => $.event.exit, { ns: "docker", code: exit }) : "", argument].filter(Boolean).join(" · ") };
 }
 
 /** Which of `docker top`'s columns the Processes table shows, by index: PID, user, CPU, command. */
@@ -189,7 +245,7 @@ export function processColumns(titles: readonly string[]): ProcessColumns {
 }
 
 /** `18 Nov, 07:12` (the mockup's created column) from Unix seconds. */
-export function formatCreated(seconds: number, locale = "en-GB"): string {
+export function formatCreated(seconds: number, locale = fmt().locale): string {
   const date = new Date(seconds * 1000);
   return `${date.toLocaleDateString(locale, { day: "numeric", month: "short" })}, ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
 }
@@ -208,21 +264,20 @@ export function shortId(id: string): string {
 /** `3 hours`, `1 minute`, `12 seconds`, `4 days`: a span in words, rounded down to its largest unit. */
 export function spanWords(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
-  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  if (s < 60) return unit(s, "second");
-  if (s < 3600) return unit(Math.floor(s / 60), "minute");
-  if (s < 48 * 3600) return unit(Math.floor(s / 3600), "hour");
-  return unit(Math.floor(s / 86400), "day");
+  if (s < 60) return i18n.t(($) => $.span.second, { ns: "docker", count: s });
+  if (s < 3600) return i18n.t(($) => $.span.minute, { ns: "docker", count: Math.floor(s / 60) });
+  if (s < 48 * 3600) return i18n.t(($) => $.span.hour, { ns: "docker", count: Math.floor(s / 3600) });
+  return i18n.t(($) => $.span.day, { ns: "docker", count: Math.floor(s / 86400) });
 }
 
 /** `3 hours ago` from an event's time (the footer's "last event"). */
 export function agoText(ms: number, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 60) return `${s} s ago`;
+  if (s < 60) return i18n.t(($) => $.ago.s, { ns: "docker", n: s });
   const m = Math.round(s / 60);
-  if (m < 60) return `${m} min ago`;
+  if (m < 60) return i18n.t(($) => $.ago.min, { ns: "docker", n: m });
   const h = Math.round(m / 60);
-  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+  return h < 48 ? i18n.t(($) => $.ago.h, { ns: "docker", n: h }) : i18n.t(($) => $.ago.d, { ns: "docker", n: Math.round(h / 24) });
 }
 
 /** A container's command as one line, arguments with spaces quoted. */
@@ -277,7 +332,7 @@ export function formatBytes(bytes: number): string {
     value /= 1000;
     unit += 1;
   }
-  return `${unit === 0 || value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+  return `${unit === 0 || value >= 100 ? Math.round(value) : fixed(value, 1)} ${units[unit]}`;
 }
 
 /** `1.2 MB/s`. */
@@ -288,8 +343,8 @@ export function formatRate(bytesPerSecond: number): string {
 /** `418 MiB` (binary units, as `docker stats` prints memory). */
 export function formatMiB(bytes: number): string {
   const mib = bytes / 1024 ** 2;
-  if (mib >= 1024) return `${(mib / 1024).toFixed(1)} GiB`;
-  return `${mib >= 100 ? Math.round(mib) : mib.toFixed(1)} MiB`;
+  if (mib >= 1024) return `${fixed(mib / 1024, 1)} GiB`;
+  return `${mib >= 100 ? Math.round(mib) : fixed(mib, 1)} MiB`;
 }
 
 /** Bytes as base64 for `term.write`, in pieces so a long paste does not overflow the call stack. */

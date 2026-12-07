@@ -3,6 +3,7 @@
 // PID, user, CPU and command. The host's `ps` decides the columns (`ps -ef`: UID and C, the CPU
 // share; BusyBox: USER and no CPU), so a column the host does not print is left out.
 import { useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyLine, ErrorState } from "@/app/states";
 import type { ContainerTop } from "@/gen/api";
@@ -25,6 +26,7 @@ export function ProcessesPanel({ client, connId, note, container, active }: Proc
   const [retry, setRetry] = useState(0);
   const noteRef = useRef(note);
   noteRef.current = note;
+  const { t } = useTranslation("docker");
 
   useEffect(() => {
     // The tab in the background does not ask (TSK-107); shown again, it asks at once.
@@ -67,13 +69,13 @@ export function ProcessesPanel({ client, connId, note, container, active }: Proc
   const cols = top ? processColumns(top.titles) : null;
   const cell = (row: readonly string[], i: number) => (i < 0 ? "" : (row[i] ?? ""));
   return (
-    <aside aria-label="Processes" className="flex w-panel-sm max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle py-inset-md">
+    <aside aria-label={t(($) => $.processes.title)} className="flex w-panel-sm max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle py-inset-md">
       <div className="flex flex-col gap-stack-xs px-inset-md">
         <h3 className="text-body-1-strong text-fg">
-          Processes {top ? <span className="text-body-1 text-fg-muted">{top.processes.length}</span> : null}
+          {t(($) => $.processes.title)} {top ? <span className="text-body-1 text-fg-muted">{top.processes.length}</span> : null}
         </h3>
         <p className="text-caption-1 text-fg-muted">
-          <span className={mono}>docker top</span> every 5 s while this page is visible
+          <Trans t={t} i18nKey={($) => $.processes.every} components={{ code: <span className={mono} /> }} />
         </p>
       </div>
       {error ? (
@@ -83,15 +85,15 @@ export function ProcessesPanel({ client, connId, note, container, active }: Proc
       ) : null}
       {top && cols ? (
         top.processes.length === 0 ? (
-          <EmptyLine>No processes.</EmptyLine>
+          <EmptyLine>{t(($) => $.processes.none)}</EmptyLine>
         ) : (
-          <Table aria-label="Processes" size="small" className="[&_td:first-child]:ps-inset-md [&_td:last-child]:pe-inset-md [&_th:first-child]:ps-inset-md [&_th:last-child]:pe-inset-md">
+          <Table aria-label={t(($) => $.processes.title)} size="small" className="[&_td:first-child]:ps-inset-md [&_td:last-child]:pe-inset-md [&_th:first-child]:ps-inset-md [&_th:last-child]:pe-inset-md">
             <TableHeader>
               <TableRow>
-                <TableHead align="end">PID</TableHead>
-                {cols.user >= 0 ? <TableHead>User</TableHead> : null}
-                {cols.cpu >= 0 ? <TableHead align="end">CPU %</TableHead> : null}
-                <TableHead>Command</TableHead>
+                <TableHead align="end">{t(($) => $.column.pid)}</TableHead>
+                {cols.user >= 0 ? <TableHead>{t(($) => $.column.user)}</TableHead> : null}
+                {cols.cpu >= 0 ? <TableHead align="end">{t(($) => $.column.cpuPercent)}</TableHead> : null}
+                <TableHead>{t(($) => $.column.command)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

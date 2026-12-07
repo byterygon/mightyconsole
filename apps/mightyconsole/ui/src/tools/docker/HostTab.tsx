@@ -7,6 +7,7 @@
 // newest first, kept while the tab is open. Container events that change the counts load the facts
 // again; the disk usage only on Refresh, because Docker sizes every volume for it.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,28 +16,22 @@ import { DescriptionList, DescriptionListDetails, DescriptionListItem, Descripti
 import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CopyButton, Page, PageHeader, PageRegion } from "@/app/page";
+import { i18n } from "@/i18n/i18n";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
-import { formatCount } from "@/app/messages";
 import { keyTypeLabel } from "@/app/dialogs/HostKeyDialog";
 import type { DiskUsage, DiskUsageKind, HostInfo } from "@/gen/api";
 import { ArrowClockwise, Warning } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
-import { type DockerEvent, changesRows, eventText, formatBytes } from "./format";
+import { type DockerEvent, changesRows, clockText, eventText, fixed, fmt, formatBytes } from "./format";
 import { useDockerEvents } from "./live";
 import { acceptanceOf } from "./profile";
 import { RELOAD_DEBOUNCE_MS } from "./resources";
-import { clockText } from "./StatsPanel";
 
 /** Events the page keeps, newest first. */
 export const HOST_EVENTS_KEPT = 200;
 
 /** The rows of the disk usage table, as `docker system df` orders them. */
-export const DISK_KINDS = [
-  ["images", "Images", "in use"],
-  ["containers", "Containers", "running"],
-  ["volumes", "Volumes", "in use"],
-  ["buildCache", "Build cache", "in use"],
-] as const satisfies readonly (readonly [keyof DiskUsage, string, string])[];
+export const DISK_KINDS = ["images", "containers", "volumes", "buildCache"] as const satisfies readonly (keyof DiskUsage)[];
 
 /** `1.2 GB (38 %)`; a size of 0 has no share. */
 export function reclaimableText(kind: DiskUsageKind): string {
@@ -53,14 +48,15 @@ export function formatMemory(bytes: number): string {
     value /= 1024;
     unit += 1;
   }
-  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
+  return `${unit === 0 ? value : fixed(value, 1)} ${units[unit]}`;
 }
 
 /** "11 · 7 running · 3 stopped" (paused only when there are some). */
 export function containerCounts(host: HostInfo): string {
-  const parts = [formatCount(host.containers), `${formatCount(host.containersRunning)} running`];
-  if (host.containersPaused > 0) parts.push(`${formatCount(host.containersPaused)} paused`);
-  parts.push(`${formatCount(host.containersStopped)} stopped`);
+  const count = fmt().count;
+  const parts = [count(host.containers), i18n.t(($) => $.count.running, { ns: "docker", n: count(host.containersRunning) })];
+  if (host.containersPaused > 0) parts.push(i18n.t(($) => $.count.paused, { ns: "docker", n: count(host.containersPaused) }));
+  parts.push(i18n.t(($) => $.count.stopped, { ns: "docker", n: count(host.containersStopped) }));
   return parts.join(" · ");
 }
 
@@ -71,11 +67,11 @@ export function containerCounts(host: HostInfo): string {
 export function hostSubtitle(host: HostInfo): string {
   const ssh = host.ssh;
   if (ssh) {
-    const how = ssh.auth === "password" ? "password" : ssh.auth === "agent" ? "ssh-agent" : "private key";
-    return `${ssh.target} · ${how} · ${keyTypeLabel(ssh.hostKey.algorithm)} host key trusted · socket ${ssh.socketPath} · ping ${host.pingMs} ms`;
+    const how = ssh.auth === "password" ? i18n.t(($) => $.host.password, { ns: "docker" }) : ssh.auth === "agent" ? i18n.t(($) => $.host.sshAgent, { ns: "docker" }) : i18n.t(($) => $.host.privateKey, { ns: "docker" });
+    return i18n.t(($) => $.host.sshLine, { ns: "docker", target: ssh.target, how, keyType: keyTypeLabel(ssh.hostKey.algorithm), socket: ssh.socketPath, ms: host.pingMs });
   }
-  if (host.transport === "socket") return `local socket ${host.endpoint} · ping ${host.pingMs} ms`;
-  return `tcp://${host.endpoint} · ${host.tls ? "TLS" : "no TLS"} · ping ${host.pingMs} ms`;
+  if (host.transport === "socket") return i18n.t(($) => $.host.localLine, { ns: "docker", endpoint: host.endpoint, ms: host.pingMs });
+  return host.tls ? i18n.t(($) => $.host.tlsLine, { ns: "docker", endpoint: host.endpoint, ms: host.pingMs }) : i18n.t(($) => $.host.plainLine, { ns: "docker", endpoint: host.endpoint, ms: host.pingMs });
 }
 
 /**
@@ -83,11 +79,12 @@ export function hostSubtitle(host: HostInfo): string {
  * means and how to remove it. It has no Dismiss: it stays while the profile is unencrypted.
  */
 export function UnencryptedBanner({ endpoint, acceptedAt }: { endpoint: string; acceptedAt: string | null }) {
+  const { t } = useTranslation("docker");
   return (
     <Alert intent="warning" data-testid="unencrypted-banner">
-      <AlertTitle>This connection is not encrypted.</AlertTitle>
+      <AlertTitle>{t(($) => $.host.plainTitle)}</AlertTitle>
       <AlertDescription>
-        Anyone on the network between this server and {endpoint} can read it and act as root on the host. {acceptedAt ? `You accepted this on ${acceptedAt.slice(0, 10)}. ` : ""}Switch the profile to TCP with TLS to remove the warning.
+        {acceptedAt ? t(($) => $.host.plainTextAccepted, { endpoint, date: acceptedAt.slice(0, 10) }) : t(($) => $.host.plainText, { endpoint })}
       </AlertDescription>
     </Alert>
   );
@@ -114,28 +111,30 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
 
 /** The disk usage table: a row per kind with its items, size (a bar against the largest) and reclaimable. */
 function DiskUsageTable({ usage }: { usage: DiskUsage }) {
-  const largest = Math.max(1, ...DISK_KINDS.map(([key]) => usage[key].size));
+  const largest = Math.max(1, ...DISK_KINDS.map((key) => usage[key].size));
+  const { t } = useTranslation("docker");
+  const labels = { images: t(($) => $.host.images), containers: t(($) => $.host.containers), volumes: t(($) => $.host.volumes), buildCache: t(($) => $.host.buildCache) };
   return (
-    <Table aria-label="Disk usage" size="small">
+    <Table aria-label={t(($) => $.host.disk)} size="small">
       <TableHeader>
         <TableRow>
-          <TableHead>Kind</TableHead>
-          <TableHead>Items</TableHead>
-          <TableHead align="end">Size</TableHead>
+          <TableHead>{t(($) => $.column.kind)}</TableHead>
+          <TableHead>{t(($) => $.column.items)}</TableHead>
+          <TableHead align="end">{t(($) => $.column.size)}</TableHead>
           <TableHead>
-            <span className="sr-only">Share of the largest</span>
+            <span className="sr-only">{t(($) => $.column.share)}</span>
           </TableHead>
-          <TableHead align="end">Reclaimable</TableHead>
+          <TableHead align="end">{t(($) => $.column.reclaimable)}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
-        {DISK_KINDS.map(([key, label, active]) => {
+        {DISK_KINDS.map((key) => {
           const kind = usage[key];
           return (
             <TableRow key={key}>
-              <TableCell>{label}</TableCell>
+              <TableCell>{labels[key]}</TableCell>
               <TableCell className="whitespace-nowrap text-fg-muted tabular-nums">
-                {formatCount(kind.count)} · {formatCount(kind.active)} {active}
+                {fmt().count(kind.count)} · {key === "containers" ? t(($) => $.count.running, { n: fmt().count(kind.active) }) : t(($) => $.host.inUse, { n: fmt().count(kind.active) })}
               </TableCell>
               <TableCell align="end" className="whitespace-nowrap tabular-nums">
                 {formatBytes(kind.size)}
@@ -168,6 +167,7 @@ export function HostTab({ profile, connId, client, useTabActions, note, active }
   const generation = useRef(0);
   const usageGeneration = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { t } = useTranslation("docker");
 
   const loadInfo = useCallback(async () => {
     if (connId === null) return;
@@ -232,13 +232,13 @@ export function HostTab({ profile, connId, client, useTabActions, note, active }
         adornment={
           host ? (
             <>
-              <CopyButton value={host.name} what="host name" />
+              <CopyButton value={host.name} what={t(($) => $.host.hostName)} />
               <Badge appearance="tint" variant="success">
-                Connected
+                {t(($) => $.host.connected)}
               </Badge>
               {host.unencrypted ? (
                 <Badge appearance="tint" variant="warning">
-                  <Icon icon={Warning} /> Unencrypted
+                  <Icon icon={Warning} /> {t(($) => $.tool.unencrypted)}
                 </Badge>
               ) : null}
             </>
@@ -247,29 +247,29 @@ export function HostTab({ profile, connId, client, useTabActions, note, active }
         subtitle={host ? hostSubtitle(host) : profile.name}
         actions={
           <Button appearance="subtle" onClick={load} loading={(loading && host !== null) || (usageLoading && usage !== null)}>
-            <Icon icon={ArrowClockwise} /> Refresh
+            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
           </Button>
         }
       >
         {host ? (
-          <dl aria-label="Counts" className="m-0 flex flex-wrap gap-x-inline-xl gap-y-stack-sm">
-            <HeaderFact label="Containers">{containerCounts(host)}</HeaderFact>
-            <HeaderFact label="Images">{formatCount(host.images)}</HeaderFact>
-            <HeaderFact label="CPUs">{formatCount(host.cpus)}</HeaderFact>
-            <HeaderFact label="Memory">{formatMemory(host.memoryBytes)}</HeaderFact>
+          <dl aria-label={t(($) => $.host.counts)} className="m-0 flex flex-wrap gap-x-inline-xl gap-y-stack-sm">
+            <HeaderFact label={t(($) => $.host.containers)}>{containerCounts(host)}</HeaderFact>
+            <HeaderFact label={t(($) => $.host.images)}>{fmt().count(host.images)}</HeaderFact>
+            <HeaderFact label={t(($) => $.host.cpus)}>{fmt().count(host.cpus)}</HeaderFact>
+            <HeaderFact label={t(($) => $.host.memory)}>{formatMemory(host.memoryBytes)}</HeaderFact>
           </dl>
         ) : null}
       </PageHeader>
       <PageRegion className="flex-row">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
           {error ? <ErrorState error={error} onRetry={() => void loadInfo()} /> : null}
-          {loading && host === null ? <LoadingRows label="Loading the host" /> : null}
+          {loading && host === null ? <LoadingRows label={t(($) => $.host.loading)} /> : null}
           {host ? (
             <div className="flex flex-col gap-stack-lg px-inset-lg py-inset-md">
               {host.unencrypted ? <UnencryptedBanner endpoint={host.endpoint} acceptedAt={acceptanceOf(profile.fields)?.at ?? null} /> : null}
               {host.warnings.length > 0 ? (
                 <Alert intent="warning">
-                  <AlertTitle>The engine reports {host.warnings.length === 1 ? "a warning" : `${host.warnings.length} warnings`}</AlertTitle>
+                  <AlertTitle>{t(($) => $.host.warnings, { count: host.warnings.length })}</AlertTitle>
                   <AlertDescription>
                     <ul className="list-disc ps-inset-md">
                       {host.warnings.map((w) => (
@@ -280,72 +280,71 @@ export function HostTab({ profile, connId, client, useTabActions, note, active }
                 </Alert>
               ) : null}
               <div className="flex flex-wrap gap-x-inline-xl gap-y-stack-lg">
-                <DescriptionList aria-label="System" className="min-w-panel-sm flex-1">
-                  <Fact term="Name">{host.name}</Fact>
-                  <Fact term="OS">{host.operatingSystem}</Fact>
-                  <Fact term="Kernel">
+                <DescriptionList aria-label={t(($) => $.host.system)} className="min-w-panel-sm flex-1">
+                  <Fact term={t(($) => $.host.name)}>{host.name}</Fact>
+                  <Fact term={t(($) => $.host.os)}>{host.operatingSystem}</Fact>
+                  <Fact term={t(($) => $.host.kernel)}>
                     <Code>{host.kernelVersion}</Code>
                   </Fact>
-                  <Fact term="Architecture">{host.architecture}</Fact>
-                  {cgroups ? <Fact term="Cgroups">{cgroups}</Fact> : null}
-                  {host.securityOptions.length > 0 ? <Fact term="Security">{host.securityOptions.join(", ")}</Fact> : null}
+                  <Fact term={t(($) => $.host.architecture)}>{host.architecture}</Fact>
+                  {cgroups ? <Fact term={t(($) => $.host.cgroups)}>{cgroups}</Fact> : null}
+                  {host.securityOptions.length > 0 ? <Fact term={t(($) => $.host.security)}>{host.securityOptions.join(", ")}</Fact> : null}
                 </DescriptionList>
-                <DescriptionList aria-label="Engine" className="min-w-panel-sm flex-1">
-                  <Fact term="Docker">{[host.serverVersion, host.containerdVersion ? `containerd ${host.containerdVersion}` : ""].filter(Boolean).join(" · ")}</Fact>
-                  <Fact term="API">
-                    {host.apiVersion}
-                    {host.serverApiVersion !== host.apiVersion ? ` (the host speaks up to ${host.serverApiVersion})` : " (negotiated, minimum 1.41)"}
+                <DescriptionList aria-label={t(($) => $.host.engine)} className="min-w-panel-sm flex-1">
+                  <Fact term={"Docker"}>{[host.serverVersion, host.containerdVersion ? `containerd ${host.containerdVersion}` : ""].filter(Boolean).join(" · ")}</Fact>
+                  <Fact term={t(($) => $.host.api)}>
+                    {host.serverApiVersion !== host.apiVersion ? t(($) => $.host.apiHost, { version: host.apiVersion, server: host.serverApiVersion }) : t(($) => $.host.apiNegotiated, { version: host.apiVersion })}
                   </Fact>
-                  <Fact term="Storage driver">{host.storageBackingFilesystem ? `${host.storageDriver} on ${host.storageBackingFilesystem}` : host.storageDriver}</Fact>
-                  <Fact term="Logging driver">{host.loggingDriver}</Fact>
-                  <Fact term="Root dir">
+                  <Fact term={t(($) => $.host.storageDriver)}>{host.storageBackingFilesystem ? t(($) => $.host.storageOn, { driver: host.storageDriver, filesystem: host.storageBackingFilesystem }) : host.storageDriver}</Fact>
+                  <Fact term={t(($) => $.host.loggingDriver)}>{host.loggingDriver}</Fact>
+                  <Fact term={t(($) => $.host.rootDir)}>
                     <Code>{host.dockerRootDir}</Code>
                   </Fact>
-                  <Fact term="Rootless">{host.rootless ? "yes" : "no"}</Fact>
+                  <Fact term={t(($) => $.host.rootless)}>{host.rootless ? t(($) => $.host.yes) : t(($) => $.host.no)}</Fact>
                 </DescriptionList>
               </div>
               {host.ssh ? (
-                <DescriptionList aria-label="Connection">
-                  <Fact term="Host key">
+                <DescriptionList aria-label={t(($) => $.host.connection)}>
+                  <Fact term={t(($) => $.host.hostKey)}>
                     <span className="flex min-w-0 items-center gap-inline-xs">
                       <Code className="break-all">
                         {keyTypeLabel(host.ssh.hostKey.algorithm)} · {host.ssh.hostKey.fingerprintSha256}
                       </Code>
-                      <CopyButton value={host.ssh.hostKey.fingerprintSha256} what="fingerprint" />
+                      <CopyButton value={host.ssh.hostKey.fingerprintSha256} what={t(($) => $.host.fingerprint)} />
                     </span>
                   </Fact>
                 </DescriptionList>
               ) : null}
             </div>
           ) : null}
-          <section aria-label="Disk usage" className="flex max-w-panel-xl flex-col gap-stack-sm px-inset-lg pb-inset-lg">
+          <section aria-label={t(($) => $.host.disk)} className="flex max-w-panel-xl flex-col gap-stack-sm px-inset-lg pb-inset-lg">
             <h3 className="text-body-1-strong text-fg">
-              Disk usage <span className="text-caption-1 text-fg-muted">from /system/df · reclaimable is what a prune could free</span>
+              {t(($) => $.host.disk)} <span className="text-caption-1 text-fg-muted">{t(($) => $.host.diskNote)}</span>
             </h3>
             {usageError ? <ErrorState error={usageError} onRetry={() => void loadUsage()} /> : null}
-            {usageLoading && usage === null ? <LoadingRows label="Reading the disk usage (Docker sizes every volume)" /> : null}
+            {usageLoading && usage === null ? <LoadingRows label={t(($) => $.host.diskLoading)} /> : null}
             {usage ? <DiskUsageTable usage={usage} /> : null}
           </section>
         </div>
-        <aside aria-label="Events" className="flex w-panel-sm max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle py-inset-md">
+        <aside aria-label={t(($) => $.host.events)} className="flex w-panel-sm max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle py-inset-md">
           <div className="flex flex-col gap-stack-xs px-inset-md">
             <h3 className="flex items-center gap-inline-sm text-body-1-strong text-fg">
-              Events
+              {t(($) => $.host.events)}
               {live.live ? (
                 <Badge appearance="tint" variant="success">
-                  Live
+                  {t(($) => $.host.live)}
                 </Badge>
               ) : null}
             </h3>
             <p className="text-caption-1 text-fg-muted">
-              from <span className="font-mono">docker.events</span>, newest first, since this tab opened
-              {live.error ? ` · ${live.error}; trying again` : ""}
+              <Trans t={t} i18nKey={($) => $.host.eventsFrom} components={{ code: <span className="font-mono" /> }} />
+              {live.error ? ` · ${t(($) => $.host.retrying, { error: live.error })}` : ""}
             </p>
           </div>
           {events.length === 0 ? (
-            <p className="px-inset-md text-body-1 text-fg-muted">None yet.</p>
+            <p className="px-inset-md text-body-1 text-fg-muted">{t(($) => $.host.noneYet)}</p>
           ) : (
-            <ol aria-label="Events" className="flex flex-col">
+            <ol aria-label={t(($) => $.host.events)} className="flex flex-col">
               {events.map((e, i) => {
                 const { action, detail } = eventText(e);
                 return (

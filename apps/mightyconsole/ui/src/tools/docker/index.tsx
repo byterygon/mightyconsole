@@ -11,6 +11,7 @@ import type { AnyRoute } from "@tanstack/react-router";
 import { Icon } from "@/components/ui/icon";
 import { type SiblingContext, type SiblingList, levelRoute, path, placeRoute, str } from "@/app/router";
 import { viewOf } from "@/app/tab-view";
+import { i18n } from "@/i18n/i18n";
 import type { ContainerRow } from "@/gen/api";
 import { BoxMultiple, Cube, Globe, HardDrive, Image, Server, Stack } from "@/lib/icons";
 import type { ResourceNode, ToolModule } from "../types";
@@ -27,8 +28,18 @@ import { PROJECT_VIEWS, ProjectTab } from "./ProjectTab";
 import { dockerTreeData, treeContainersOf, treeCountsOf } from "./tree-data";
 import { VolumesTab } from "./VolumesTab";
 
-const VIEW_LABELS: Record<(typeof CONTAINER_VIEWS)[number], string> = { overview: "Overview", logs: "Logs", stats: "Stats", terminal: "Terminal", files: "Files", inspect: "Inspect" };
-const PROJECT_VIEW_LABELS: Record<(typeof PROJECT_VIEWS)[number], string> = { logs: "Logs", containers: "Containers" };
+const VIEW_LABELS: Record<(typeof CONTAINER_VIEWS)[number], () => string> = {
+  overview: () => i18n.t(($) => $.view.overview, { ns: "docker" }),
+  logs: () => i18n.t(($) => $.view.logs, { ns: "docker" }),
+  stats: () => i18n.t(($) => $.view.stats, { ns: "docker" }),
+  terminal: () => i18n.t(($) => $.view.terminal, { ns: "docker" }),
+  files: () => i18n.t(($) => $.view.files, { ns: "docker" }),
+  inspect: () => i18n.t(($) => $.view.inspect, { ns: "docker" }),
+};
+const PROJECT_VIEW_LABELS: Record<(typeof PROJECT_VIEWS)[number], () => string> = {
+  logs: () => i18n.t(($) => $.view.logs, { ns: "docker" }),
+  containers: () => i18n.t(($) => $.view.containers, { ns: "docker" }),
+};
 
 /** A container's tree node: it opens the container's Overview. */
 function containerNode(profileId: string, row: ContainerRow, label = row.name): ResourceNode {
@@ -63,23 +74,23 @@ export function containersTree(profileId: string, rows: readonly ContainerRow[])
 
 /** The container segment's siblings: the host's containers, running first. */
 async function containerSiblings({ client, connId, profile: p }: SiblingContext): Promise<SiblingList> {
-  if (!connId) throw new Error("Connect the profile to list them.");
+  if (!connId) throw new Error(i18n.t(($) => $.siblings.connectFirst, { ns: "docker" }));
   const rows = [...(await client.docker.containers.list({ connId, all: true }))].sort(byStateThenName);
   return {
-    heading: `Containers on ${p.name}`,
+    heading: i18n.t(($) => $.siblings.containersOn, { ns: "docker", profile: p.name }),
     items: rows.map((r) => ({ label: r.name, description: stateLabel(r.state), params: { container: r.name } })),
-    all: { label: "All containers…", place: { kind: "docker.containers", params: {} } },
+    all: { label: i18n.t(($) => $.siblings.allContainers, { ns: "docker" }), place: { kind: "docker.containers", params: {} } },
   };
 }
 
 /** The project segment's siblings: the host's Compose projects. */
 async function projectSiblings({ client, connId, profile: p }: SiblingContext): Promise<SiblingList> {
-  if (!connId) throw new Error("Connect the profile to list them.");
+  if (!connId) throw new Error(i18n.t(($) => $.siblings.connectFirst, { ns: "docker" }));
   const projects = await client.docker.compose.projects({ connId });
   return {
-    heading: `Compose projects on ${p.name}`,
-    items: projects.map((pr) => ({ label: pr.project, description: `${pr.services.length} ${pr.services.length === 1 ? "service" : "services"}`, params: { project: pr.project } })),
-    all: { label: "All containers…", place: { kind: "docker.containers", params: {} } },
+    heading: i18n.t(($) => $.siblings.projectsOn, { ns: "docker", profile: p.name }),
+    items: projects.map((pr) => ({ label: pr.project, description: i18n.t(($) => $.count.service, { ns: "docker", count: pr.services.length }), params: { project: pr.project } })),
+    all: { label: i18n.t(($) => $.siblings.allContainers, { ns: "docker" }), place: { kind: "docker.containers", params: {} } },
   };
 }
 
@@ -91,7 +102,9 @@ export const dockerTool: ToolModule = {
   icon: BoxMultiple,
   category: "Infrastructure",
   order: 40,
-  description: "Containers, images, volumes and networks of a Docker host, over SSH, a local socket or TCP.",
+  get description() {
+    return i18n.t(($) => $.tool.description, { ns: "docker" });
+  },
   profile,
   ConnectionForm,
   sidebarTree({ profile: p, connId }): readonly ResourceNode[] {
@@ -102,38 +115,38 @@ export const dockerTool: ToolModule = {
     return [
       {
         id: `${p.id}/containers`,
-        label: "Containers",
+        label: i18n.t(($) => $.nav.containers, { ns: "docker" }),
         icon: <Icon icon={BoxMultiple} />,
-        ...(rows ? { meta: <span className="text-caption-1 text-fg-muted">{`${rows.length} · ${up} up`}</span> } : {}),
-        open: { kind: "docker.containers", params: {}, title: `Containers · ${p.name}` },
+        ...(rows ? { meta: <span className="text-caption-1 text-fg-muted">{i18n.t(($) => $.nav.containersMeta, { ns: "docker", total: rows.length, up })}</span> } : {}),
+        open: { kind: "docker.containers", params: {}, title: i18n.t(($) => $.nav.containersOn, { ns: "docker", profile: p.name }) },
         ...(rows && rows.length > 0 ? { children: containersTree(p.id, rows), expanded: true } : {}),
       },
       {
         id: `${p.id}/images`,
-        label: "Images",
+        label: i18n.t(($) => $.nav.images, { ns: "docker" }),
         ...countMeta(counts.images),
         icon: <Icon icon={Image} />,
-        open: { kind: "docker.images", params: {}, title: `Images · ${p.name}` },
+        open: { kind: "docker.images", params: {}, title: i18n.t(($) => $.nav.imagesOn, { ns: "docker", profile: p.name }) },
       },
       {
         id: `${p.id}/volumes`,
-        label: "Volumes",
+        label: i18n.t(($) => $.nav.volumes, { ns: "docker" }),
         ...countMeta(counts.volumes),
         icon: <Icon icon={HardDrive} />,
-        open: { kind: "docker.volumes", params: {}, title: `Volumes · ${p.name}` },
+        open: { kind: "docker.volumes", params: {}, title: i18n.t(($) => $.nav.volumesOn, { ns: "docker", profile: p.name }) },
       },
       {
         id: `${p.id}/networks`,
-        label: "Networks",
+        label: i18n.t(($) => $.nav.networks, { ns: "docker" }),
         ...countMeta(counts.networks),
         icon: <Icon icon={Globe} />,
-        open: { kind: "docker.networks", params: {}, title: `Networks · ${p.name}` },
+        open: { kind: "docker.networks", params: {}, title: i18n.t(($) => $.nav.networksOn, { ns: "docker", profile: p.name }) },
       },
       {
         id: `${p.id}/host`,
-        label: "Host",
+        label: i18n.t(($) => $.nav.host, { ns: "docker" }),
         icon: <Icon icon={Server} />,
-        open: { kind: "docker.host", params: {}, title: `Host · ${p.name}` },
+        open: { kind: "docker.host", params: {}, title: i18n.t(($) => $.nav.hostOn, { ns: "docker", profile: p.name }) },
       },
     ];
   },
@@ -165,43 +178,43 @@ export const dockerTool: ToolModule = {
   },
   tabKinds: {
     "docker.containers": {
-      title: () => "Containers",
+      title: () => i18n.t(($) => $.nav.containers, { ns: "docker" }),
       Component: ContainersTab,
       href: () => ({ path: "containers" }),
     },
     "docker.container": {
-      title: (params) => str(params["id"]) || "Container",
+      title: (params) => str(params["id"]) || i18n.t(($) => $.nav.container, { ns: "docker" }),
       Component: ContainerTab,
       href: (params) => (str(params["id"]) ? { path: path("containers", str(params["id"]), viewOf(params, CONTAINER_VIEWS, "overview")) } : null),
     },
     "docker.project": {
-      title: (params) => str(params["project"]) || "Project",
+      title: (params) => str(params["project"]) || i18n.t(($) => $.nav.project, { ns: "docker" }),
       Component: ProjectTab,
       href: (params) => (str(params["project"]) ? { path: path("projects", str(params["project"]), viewOf(params, PROJECT_VIEWS, "logs")) } : null),
     },
     "docker.images": {
-      title: () => "Images",
+      title: () => i18n.t(($) => $.nav.images, { ns: "docker" }),
       Component: ImagesTab,
       href: () => ({ path: "images" }),
     },
     "docker.volumes": {
-      title: () => "Volumes",
+      title: () => i18n.t(($) => $.nav.volumes, { ns: "docker" }),
       Component: VolumesTab,
       href: () => ({ path: "volumes" }),
     },
     "docker.networks": {
-      title: () => "Networks",
+      title: () => i18n.t(($) => $.nav.networks, { ns: "docker" }),
       Component: NetworksTab,
       href: () => ({ path: "networks" }),
     },
     "docker.host": {
-      title: () => "Host",
+      title: () => i18n.t(($) => $.nav.host, { ns: "docker" }),
       Component: HostTab,
       href: () => ({ path: "host" }),
     },
   },
   routes: (parent: AnyRoute) => [
-    placeRoute(parent, "containers", "Containers", () => ({ kind: "docker.containers", params: {} }), {
+    placeRoute(parent, "containers", () => i18n.t(($) => $.nav.containers, { ns: "docker" }), () => ({ kind: "docker.containers", params: {} }), {
       children: (containers) => [
         levelRoute(
           containers,
@@ -213,7 +226,7 @@ export const dockerTool: ToolModule = {
       ],
     }),
     // The Projects crumb opens the containers, grouped by project.
-    placeRoute(parent, "projects", "Projects", () => ({ kind: "docker.containers", params: {} }), {
+    placeRoute(parent, "projects", () => i18n.t(($) => $.nav.projects, { ns: "docker" }), () => ({ kind: "docker.containers", params: {} }), {
       children: (projects) => [
         levelRoute(
           projects,
@@ -224,10 +237,10 @@ export const dockerTool: ToolModule = {
         ),
       ],
     }),
-    placeRoute(parent, "images", "Images", () => ({ kind: "docker.images", params: {} })),
-    placeRoute(parent, "volumes", "Volumes", () => ({ kind: "docker.volumes", params: {} })),
-    placeRoute(parent, "networks", "Networks", () => ({ kind: "docker.networks", params: {} })),
-    placeRoute(parent, "host", "Host", () => ({ kind: "docker.host", params: {} })),
+    placeRoute(parent, "images", () => i18n.t(($) => $.nav.images, { ns: "docker" }), () => ({ kind: "docker.images", params: {} })),
+    placeRoute(parent, "volumes", () => i18n.t(($) => $.nav.volumes, { ns: "docker" }), () => ({ kind: "docker.volumes", params: {} })),
+    placeRoute(parent, "networks", () => i18n.t(($) => $.nav.networks, { ns: "docker" }), () => ({ kind: "docker.networks", params: {} })),
+    placeRoute(parent, "host", () => i18n.t(($) => $.nav.host, { ns: "docker" }), () => ({ kind: "docker.host", params: {} })),
   ],
   actions: [],
   async connect(client, record) {
@@ -243,6 +256,6 @@ export const dockerTool: ToolModule = {
   },
   targetOf,
   profileBadges(record) {
-    return isPlainTcp(record.fields) ? [{ label: "Unencrypted", tone: "warning", hint: "Docker over TCP without TLS: anyone on the network who reaches the port is root on that host." }] : [];
+    return isPlainTcp(record.fields) ? [{ label: i18n.t(($) => $.tool.unencrypted, { ns: "docker" }), tone: "warning", hint: i18n.t(($) => $.tool.unencryptedHint, { ns: "docker" }) }] : [];
   },
 };

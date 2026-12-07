@@ -6,6 +6,7 @@
 // downloads as the .tar Docker makes of it. A listing stops at 2,000 entries or 64 MiB read and
 // says so. Nothing is ever written to the container.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { CodeEditor } from "@/components/ui/code-editor";
 import { Icon } from "@/components/ui/icon";
@@ -87,6 +88,7 @@ export function FilesPanel({ client, connId, note, useTabActions, container }: F
   const generation = useRef(0);
   const pathRef = useRef(path);
   pathRef.current = path;
+  const { t } = useTranslation("docker");
 
   const show = useCallback(
     async (file: string, entry: FileEntry) => {
@@ -188,8 +190,8 @@ export function FilesPanel({ client, connId, note, useTabActions, container }: F
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageBar aria-label="Path" className="pb-stack-sm">
-        <nav aria-label="Folder" className="flex min-w-0 flex-wrap items-center gap-inline-xs font-mono text-code">
+      <PageBar aria-label={t(($) => $.files.path)} className="pb-stack-sm">
+        <nav aria-label={t(($) => $.files.folder)} className="flex min-w-0 flex-wrap items-center gap-inline-xs font-mono text-code">
           {pathSteps(path).map((step, i, all) => (
             <span key={step.path} className="flex items-center gap-inline-xs">
               {i > 1 ? <span className="text-fg-muted">/</span> : null}
@@ -211,16 +213,16 @@ export function FilesPanel({ client, connId, note, useTabActions, container }: F
             </span>
           ))}
         </nav>
-        <CopyButton value={path} what="path" />
+        <CopyButton value={path} what={t(($) => $.files.pathWhat)} />
         <span className="flex-1" />
-        <span className="text-body-1 text-fg-muted">Read only</span>
+        <span className="text-body-1 text-fg-muted">{t(($) => $.files.readOnly)}</span>
         {downloading ? (
           <Button appearance="subtle" size="small" onClick={downloading.cancel}>
-            Cancel download ({formatBytes(downloading.bytes)})
+            {t(($) => $.files.cancel, { bytes: formatBytes(downloading.bytes) })}
           </Button>
         ) : (
           <Button appearance="secondary" size="small" disabled={list === null} onClick={() => void download(path)}>
-            <Icon icon={ArrowDownload} /> Download folder (.tar)
+            <Icon icon={ArrowDownload} /> {t(($) => $.files.downloadFolder)}
           </Button>
         )}
       </PageBar>
@@ -231,18 +233,18 @@ export function FilesPanel({ client, connId, note, useTabActions, container }: F
               <ErrorState error={error} onRetry={() => void open(path)} />
             </div>
           ) : null}
-          {loading && list === null ? <LoadingRows label="Reading the folder" /> : null}
-          {list !== null && entries.length === 0 && !error ? <EmptyLine>An empty folder.</EmptyLine> : null}
+          {loading && list === null ? <LoadingRows label={t(($) => $.files.reading)} /> : null}
+          {list !== null && entries.length === 0 && !error ? <EmptyLine>{t(($) => $.files.empty)}</EmptyLine> : null}
           {entries.length > 0 ? (
-            <Table aria-label="Files" size="small" className={cn("min-h-0 flex-1", gutterTable)}>
+            <Table aria-label={t(($) => $.files.table)} size="small" className={cn("min-h-0 flex-1", gutterTable)}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead align="end">Size</TableHead>
-                  <TableHead>Mode</TableHead>
-                  <TableHead>Modified</TableHead>
+                  <TableHead>{t(($) => $.column.name)}</TableHead>
+                  <TableHead align="end">{t(($) => $.column.size)}</TableHead>
+                  <TableHead>{t(($) => $.column.mode)}</TableHead>
+                  <TableHead>{t(($) => $.column.modified)}</TableHead>
                   <TableHead align="end">
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{t(($) => $.column.actions)}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -266,7 +268,7 @@ export function FilesPanel({ client, connId, note, useTabActions, container }: F
                       <TableCell className="whitespace-nowrap text-fg-muted">{formatCreated(entry.mtimeMs / 1000)}</TableCell>
                       <TableCell align="end">
                         {entry.kind === "file" ? (
-                          <IconButton size="small" appearance="subtle" aria-label={`Download ${entry.name}`} title={`Download ${entry.name} (.tar)`} disabled={downloading !== null} onClick={() => void download(full)}>
+                          <IconButton size="small" appearance="subtle" aria-label={t(($) => $.files.download, { name: entry.name })} title={t(($) => $.files.downloadTar, { name: entry.name })} disabled={downloading !== null} onClick={() => void download(full)}>
                             <Icon icon={ArrowDownload} />
                           </IconButton>
                         ) : null}
@@ -279,39 +281,39 @@ export function FilesPanel({ client, connId, note, useTabActions, container }: F
           ) : null}
           <PageFooter>
             <span className="shrink-0">
-              {list ? `${entries.length} ${entries.length === 1 ? "entry" : "entries"}` : ""}
-              {list?.truncated === "entries" ? " · stopped at 2,000 entries" : list?.truncated === "bytes" ? " · stopped after reading 64 MiB (the folder holds large files): download it to see everything" : ""}
+              {list ? t(($) => $.files.entries, { count: entries.length }) : ""}
+              {list?.truncated === "entries" ? ` · ${t(($) => $.files.stoppedEntries)}` : list?.truncated === "bytes" ? ` · ${t(($) => $.files.stoppedBytes)}` : ""}
             </span>
             <span className="flex-1" />
-            <span className="truncate" title="Listed from the tar Docker makes of the folder (GET /containers/{id}/archive): no shell in the image is needed, and stopped containers work too">
-              From the folder's tar: no shell needed, stopped containers too
+            <span className="truncate" title={t(($) => $.files.tarTitle)}>
+              {t(($) => $.files.tarNote)}
             </span>
           </PageFooter>
         </div>
         {preview ? (
-          <aside aria-label={`Preview of ${preview.entry.name}`} className="flex w-panel-pane max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle px-inset-md py-inset-md">
+          <aside aria-label={t(($) => $.files.preview, { name: preview.entry.name })} className="flex w-panel-pane max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle px-inset-md py-inset-md">
             <div className="flex flex-col gap-stack-xs">
               <h3 className="truncate text-body-1-strong text-fg">{preview.entry.name}</h3>
               <p className="text-caption-1 text-fg-muted">
                 {preview.state === "ready"
-                  ? `${formatBytes(preview.out.size)} · ${preview.out.text !== undefined ? "text" : preview.out.tooLarge ? "larger than 1 MiB" : "binary"}`
+                  ? `${formatBytes(preview.out.size)} · ${preview.out.text !== undefined ? t(($) => $.files.text) : preview.out.tooLarge ? t(($) => $.files.tooLarge) : t(($) => $.files.binary)}`
                   : preview.state === "loading"
-                    ? "Reading…"
+                    ? t(($) => $.files.loading)
                     : ""}
               </p>
             </div>
             {preview.state === "error" ? <ErrorState error={preview.error} onRetry={() => void show(preview.path, preview.entry)} /> : null}
             {preview.state === "ready" && preview.out.text !== undefined ? (
-              <CodeEditor aria-label={`${preview.entry.name}, read only`} language={previewLanguage(preview.entry.name)} value={preview.out.text} readOnly lineNumbers rows={20} />
+              <CodeEditor aria-label={t(($) => $.files.readOnlyName, { name: preview.entry.name })} language={previewLanguage(preview.entry.name)} value={preview.out.text} readOnly lineNumbers rows={20} />
             ) : null}
             {preview.state === "ready" && preview.out.text === undefined ? (
-              <p className="text-body-1 text-fg-muted">{preview.out.tooLarge ? "Larger than 1 MiB: download it to read it." : "Not text: download it to open it."}</p>
+              <p className="text-body-1 text-fg-muted">{preview.out.tooLarge ? t(($) => $.files.tooLargeText) : t(($) => $.files.notText)}</p>
             ) : null}
             <div className="flex items-center gap-inline-md">
               <Button appearance="secondary" size="small" disabled={downloading !== null} onClick={() => void download(preview.path)}>
-                <Icon icon={ArrowDownload} /> Download (.tar)
+                <Icon icon={ArrowDownload} /> {t(($) => $.files.downloadOne)}
               </Button>
-              {preview.state === "ready" && preview.out.text !== undefined ? <CopyButton value={preview.out.text} what="text" /> : null}
+              {preview.state === "ready" && preview.out.text !== undefined ? <CopyButton value={preview.out.text} what={t(($) => $.files.textWhat)} /> : null}
             </div>
           </aside>
         ) : null}

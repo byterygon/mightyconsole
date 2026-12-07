@@ -5,6 +5,7 @@
 // in its tooltip; removing asks for the volume's name typed (§10.5) because the data cannot come
 // back. Live through `docker.events`.
 import { useContext, useMemo, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import { ToggleButton } from "@/components/ui/toggle-button";
 import { NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
+import { i18n } from "@/i18n/i18n";
 import type { VolumeRow } from "@/gen/api";
 import { ArrowClockwise } from "@/lib/icons";
 import { cn } from "@/lib/cn";
@@ -36,11 +38,12 @@ export function matchesVolume(row: VolumeRow, search: string): boolean {
 
 /** Why a volume cannot be removed, or `null`. */
 export function volumeRefusal(row: VolumeRow): string | null {
-  return row.usedBy.length > 0 ? `In use by ${namesText(row.usedBy)}` : null;
+  return row.usedBy.length > 0 ? i18n.t(($) => $.volumes.inUse, { ns: "docker", names: namesText(row.usedBy) }) : null;
 }
 
 export function VolumesTab({ profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
-  const removeGate = useGateFor("docker.volumes.remove", "Removing a volume", profile);
+  const { t } = useTranslation("docker");
+  const removeGate = useGateFor("docker.volumes.remove", t(($) => $.refusal.removeVolume), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const notify = useContext(NoticeContext);
   const list = useDockerList({ client, connId, note, active, kind: "volume", load: (id) => client.docker.volumes.list({ connId: id }), count: (out) => out.volumes.length });
@@ -79,28 +82,28 @@ export function VolumesTab({ profile, connId, client, useTabActions, note, openT
   return (
     <Page>
       <PageHeader
-        title="Volumes"
+        title={t(($) => $.nav.volumes)}
         adornment={
           list.events.live ? (
             <Badge appearance="tint" variant="success">
-              Live
+              {t(($) => $.containers.live)}
             </Badge>
           ) : null
         }
-        subtitle={[profile.name, list.data ? `${volumes.length} ${volumes.length === 1 ? "volume" : "volumes"}` : null, sized.length > 0 ? formatBytes(total) : null, list.data ? `${unused.length} unused` : null].filter(Boolean).join(" · ")}
+        subtitle={[profile.name, list.data ? t(($) => $.count.volume, { count: volumes.length }) : null, sized.length > 0 ? formatBytes(total) : null, list.data ? t(($) => $.count.unused, { n: unused.length }) : null].filter(Boolean).join(" · ")}
         actions={
           <Button appearance="subtle" onClick={list.reload} loading={list.loading && list.data !== null}>
-            <Icon icon={ArrowClockwise} /> Refresh
+            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
           </Button>
         }
       />
-      <PageBar aria-label="Filters">
-        <SearchInput aria-label="Filter volumes" value={search} onValueChange={setSearch} placeholder="Filter by name or label" className="w-panel-sm" />
+      <PageBar aria-label={t(($) => $.images.filters)}>
+        <SearchInput aria-label={t(($) => $.volumes.filterLabel)} value={search} onValueChange={setSearch} placeholder={t(($) => $.volumes.filterPlaceholder)} className="w-panel-sm" />
         <span className="flex items-center gap-inline-xs">
           {(
             [
-              ["all", "All", volumes.length],
-              ["unused", "Unused", unused.length],
+              ["all", t(($) => $.filter.all), volumes.length],
+              ["unused", t(($) => $.filter.unused), unused.length],
             ] as const
           ).map(([id, label, n]) => (
             <ToggleButton key={id} size="small" appearance="outline" pressed={filter === id} onPressedChange={(p) => p && setFilter(id)} className={chipClass}>
@@ -115,19 +118,19 @@ export function VolumesTab({ profile, connId, client, useTabActions, note, openT
             <ErrorState error={list.error} onRetry={list.reload} />
           </div>
         ) : null}
-        {list.data === null && list.loading ? <LoadingRows label="Loading the volumes" /> : null}
-        {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{volumes.length === 0 ? "No volumes on this host." : "No volume matches the filter."}</EmptyLine> : null}
+        {list.data === null && list.loading ? <LoadingRows label={t(($) => $.volumes.loading)} /> : null}
+        {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{volumes.length === 0 ? t(($) => $.volumes.none) : t(($) => $.volumes.noMatch)}</EmptyLine> : null}
         {shown.length > 0 ? (
-          <Table aria-label="Volumes" size="small" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.nav.volumes)} size="small" className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Driver</TableHead>
-                <TableHead>Mountpoint</TableHead>
-                <TableHead align="end">Size</TableHead>
-                <TableHead>Used by</TableHead>
+                <TableHead>{t(($) => $.column.name)}</TableHead>
+                <TableHead>{t(($) => $.column.driver)}</TableHead>
+                <TableHead>{t(($) => $.column.mountpoint)}</TableHead>
+                <TableHead align="end">{t(($) => $.column.size)}</TableHead>
+                <TableHead>{t(($) => $.column.usedBy)}</TableHead>
                 <TableHead align="end">
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t(($) => $.column.actions)}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -165,9 +168,9 @@ export function VolumesTab({ profile, connId, client, useTabActions, note, openT
           </Table>
         ) : null}
         <PageFooter>
-          <span>Remove is off while a container, running or stopped, uses the volume; hover it for which one</span>
+          <span>{t(($) => $.volumes.footer)}</span>
           <span className="flex-1" />
-          <span>{list.data?.sizeError ? `No sizes: /system/df failed (${list.data.sizeError})` : "Size from /system/df"}</span>
+          <span>{list.data?.sizeError ? t(($) => $.volumes.noSizes, { error: list.data.sizeError }) : t(($) => $.volumes.sizeFrom)}</span>
         </PageFooter>
       </PageRegion>
       <InspectSheet target={inspect} host={profile.name} note={note} onClose={() => setInspect(null)} />
@@ -177,16 +180,16 @@ export function VolumesTab({ profile, connId, client, useTabActions, note, openT
             <>
               <AlertDialogHeader>
                 <AlertDialogTitle>
-                  Remove volume <span className="font-mono">{confirm.name}</span>?
+                  <Trans t={t} i18nKey={($) => $.volumes.removeTitle} values={{ name: confirm.name }} components={{ code: <span className="font-mono" /> }} />
                 </AlertDialogTitle>
                 <AlertDialogDescription>
-                  {confirm.size ? `Its ${formatBytes(confirm.size)} of data on ${profile.name} are` : `Its data on ${profile.name} is`} deleted and cannot be brought back. No container uses it.
+                  {confirm.size ? t(($) => $.volumes.textSize, { size: formatBytes(confirm.size), host: profile.name }) : t(($) => $.volumes.text, { host: profile.name })}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogBody>
                 <Field>
                   <FieldLabel>
-                    Type <span className="font-mono">{confirm.name}</span> to remove it
+                    <Trans t={t} i18nKey={($) => $.volumes.type} values={{ name: confirm.name }} components={{ code: <span className="font-mono" /> }} />
                   </FieldLabel>
                   <Input
                     value={typed}
@@ -203,10 +206,10 @@ export function VolumesTab({ profile, connId, client, useTabActions, note, openT
             </>
           ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             {confirm ? (
               <AlertDialogAction appearance="danger" disabled={typed !== confirm.name} loading={busy} onClick={() => void remove(confirm)}>
-                Remove volume
+                {t(($) => $.volumes.removeButton)}
               </AlertDialogAction>
             ) : null}
           </AlertDialogFooter>

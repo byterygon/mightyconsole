@@ -13,6 +13,7 @@
 //
 // Connect through (routes) comes with TSK-117. The profile's name and colour are the shell's.
 import { type ReactNode, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -35,11 +36,13 @@ import { HintLabel } from "@/app/form-parts";
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
+const PEM = "-----BEGIN CERTIFICATE-----";
 const TRANSPORT_ICONS = { socket: HardDrive, tcp: Globe } as const;
 
 export function ConnectionForm(props: ConnectionFormProps) {
   const { fields, onFields, disabled } = props;
   const transport = transportOf(fields);
+  const { t } = useTranslation("docker");
   // What the person typed for a transport they left, to give back if they return to it.
   const left = useRef<Partial<Record<DockerTransport, Record<string, unknown>>>>({});
   const choose = (next: DockerTransport) => {
@@ -53,15 +56,15 @@ export function ConnectionForm(props: ConnectionFormProps) {
   return (
     <>
       <Field>
-        <FieldLabel>Transport</FieldLabel>
-        <ToggleGroup aria-label="Transport" value={[transport]} onValueChange={(v) => v[0] && choose(v[0] as DockerTransport)} disabled={disabled}>
-          {TRANSPORTS.map((t) => (
-            <ToggleGroupItem key={t} value={t}>
-              <Icon icon={TRANSPORT_ICONS[t]} /> {TRANSPORT_LABELS[t]}
+        <FieldLabel>{t(($) => $.form.transport)}</FieldLabel>
+        <ToggleGroup aria-label={t(($) => $.form.transport)} value={[transport]} onValueChange={(v) => v[0] && choose(v[0] as DockerTransport)} disabled={disabled}>
+          {TRANSPORTS.map((kind) => (
+            <ToggleGroupItem key={kind} value={kind}>
+              <Icon icon={TRANSPORT_ICONS[kind]} /> {TRANSPORT_LABELS[kind]}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <FieldDescription>Over SSH is a socket reached from an SSH host.</FieldDescription>
+        <FieldDescription>{t(($) => $.form.overSsh)}</FieldDescription>
       </Field>
       {transport === "socket" ? <SocketFields {...props} /> : <TcpFields {...props} />}
     </>
@@ -71,20 +74,21 @@ export function ConnectionForm(props: ConnectionFormProps) {
 function SocketFields({ fields, errors, onFields, disabled, reachedFrom }: ConnectionFormProps) {
   const host = useSshHosts().find((h) => reachedFrom?.kind === "sshHost" && h.id === reachedFrom.id);
   const local = reachedFrom?.kind !== "sshHost";
+  const { t } = useTranslation("docker");
   return (
     <>
       <Field invalid={errors["socketPath"] !== undefined}>
-        <HintLabel hint="~ is the home of the user running mightyconsole-server, in this field only. A host's sshd must forward Unix sockets.">Socket path</HintLabel>
+        <HintLabel hint={t(($) => $.form.socketHint)}>{t(($) => $.form.socketPath)}</HintLabel>
         <div className="flex gap-inline-sm">
           <Input className="min-w-0 flex-1 font-mono" value={str(fields["socketPath"])} onValueChange={(v) => onFields({ socketPath: v })} placeholder={DEFAULT_SOCKET} disabled={disabled} autoComplete="off" spellCheck={false} required />
           {local ? (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button appearance="secondary" disabled={disabled} />}>
-              Usual places <Icon icon={ChevronDown} />
+              {t(($) => $.form.usualPlaces)} <Icon icon={ChevronDown} />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" aria-label="Usual sockets">
+            <DropdownMenuContent align="end" aria-label={t(($) => $.form.usualSockets)}>
               <DropdownMenuGroup>
-                <DropdownMenuLabel>Usual places on the server's machine</DropdownMenuLabel>
+                <DropdownMenuLabel>{t(($) => $.form.usualOnServer)}</DropdownMenuLabel>
                 {USUAL_SOCKETS.map((s) => (
                   <DropdownMenuItem key={s.path} onClick={() => onFields({ socketPath: s.path })}>
                     <span className="flex min-w-0 flex-col">
@@ -98,14 +102,14 @@ function SocketFields({ fields, errors, onFields, disabled, reachedFrom }: Conne
           </DropdownMenu>
           ) : null}
         </div>
-        <FieldDescription>{local ? "A Unix socket or named pipe on this server's machine." : `On ${host?.name ?? "the SSH host"}.`}</FieldDescription>
+        <FieldDescription>{local ? t(($) => $.form.localSocketNote) : t(($) => $.form.onHost, { host: host?.name ?? t(($) => $.form.theSshHost) })}</FieldDescription>
         {errors["socketPath"] ? <FieldError match>{errors["socketPath"]}</FieldError> : null}
       </Field>
       {local ? (
       <Alert intent="warning">
-        <AlertTitle>Whoever can open this page is root on the server's machine.</AlertTitle>
+        <AlertTitle>{t(($) => $.form.rootTitle)}</AlertTitle>
         <AlertDescription>
-          Docker's socket gives full control of the machine that runs Mightyconsole. Saving a profile like this needs the <Code>profiles.hostAccess</Code> permission (administrators by default).
+          <Trans t={t} i18nKey={($) => $.form.rootText} components={{ code: <Code /> }} />
         </AlertDescription>
       </Alert>
       ) : null}
@@ -122,71 +126,72 @@ function TcpFields({ fields, secrets, storedSecrets, errors, onFields, onSecrets
   // The acceptance is for one Engine: another host or port asks for it again (the server too).
   const target = (patch: Record<string, unknown>) => onFields(recorded ? { ...patch, unencrypted: undefined } : patch);
   const port = fields["port"];
-  const name = str(fields["host"]).trim() || "this host";
+  const { t } = useTranslation("docker");
+  const name = str(fields["host"]).trim() || t(($) => $.form.thisHost);
   return (
     <>
       <div className="flex flex-wrap gap-inline-md">
         <Field className="min-w-0 flex-1" invalid={errors["host"] !== undefined}>
-          <FieldLabel>Host</FieldLabel>
+          <FieldLabel>{t(($) => $.form.host)}</FieldLabel>
           <Input className="font-mono" value={str(fields["host"])} onValueChange={(v) => target({ host: v })} placeholder="docker.example.internal" disabled={disabled} autoComplete="off" spellCheck={false} required />
           {error("host")}
         </Field>
         <Field className="min-w-0 flex-1" invalid={errors["port"] !== undefined}>
-          <FieldLabel>Port</FieldLabel>
-          <NumberInput aria-label="Port" value={typeof port === "number" ? port : null} min={1} max={65535} onValueChange={(v) => target({ port: v ?? undefined })} placeholder={String(tls.enabled ? DEFAULT_TLS_PORT : DEFAULT_TCP_PORT)} disabled={disabled} />
-          <FieldDescription>2376 with TLS, 2375 without.</FieldDescription>
+          <FieldLabel>{t(($) => $.form.port)}</FieldLabel>
+          <NumberInput aria-label={t(($) => $.form.port)} value={typeof port === "number" ? port : null} min={1} max={65535} onValueChange={(v) => target({ port: v ?? undefined })} placeholder={String(tls.enabled ? DEFAULT_TLS_PORT : DEFAULT_TCP_PORT)} disabled={disabled} />
+          <FieldDescription>{t(($) => $.form.portDefaults)}</FieldDescription>
           {error("port")}
         </Field>
       </div>
       <Field>
-        <HintLabel about="Use TLS" hint="Verifies the daemon against the pinned CA and signs in with a client certificate (dockerd --tlsverify).">
-          <Switch checked={tls.enabled} onCheckedChange={(enabled) => setTls({ enabled })} disabled={disabled} /> Use TLS
+        <HintLabel about={t(($) => $.form.useTls)} hint={t(($) => $.form.useTlsHint)}>
+          <Switch checked={tls.enabled} onCheckedChange={(enabled) => setTls({ enabled })} disabled={disabled} /> {t(($) => $.form.useTls)}
         </HintLabel>
-        <FieldDescription>{tls.enabled ? "Pinned CA and a client certificate (--tlsverify)." : "Off: everything travels in clear text."}</FieldDescription>
+        <FieldDescription>{tls.enabled ? t(($) => $.form.tlsOn) : t(($) => $.form.tlsOff)}</FieldDescription>
       </Field>
       {tls.enabled ? (
         <>
           <Field invalid={errors["tls.caPem"] !== undefined}>
-            <FieldLabel>CA certificate (PEM)</FieldLabel>
-            <Textarea value={tls.caPem} onValueChange={(v) => setTls({ caPem: v })} rows={3} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" disabled={disabled} />
-            <FieldDescription>Pinned for this host: only this CA is trusted.</FieldDescription>
+            <FieldLabel>{t(($) => $.form.caPem)}</FieldLabel>
+            <Textarea value={tls.caPem} onValueChange={(v) => setTls({ caPem: v })} rows={3} spellCheck={false} placeholder={PEM} disabled={disabled} />
+            <FieldDescription>{t(($) => $.form.caPinned)}</FieldDescription>
             {error("tls.caPem")}
           </Field>
           <Field invalid={errors["tls.clientCertPem"] !== undefined}>
-            <FieldLabel>Client certificate (PEM)</FieldLabel>
-            <Textarea value={tls.clientCertPem} onValueChange={(v) => setTls({ clientCertPem: v })} rows={3} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" disabled={disabled} />
+            <FieldLabel>{t(($) => $.form.clientCert)}</FieldLabel>
+            <Textarea value={tls.clientCertPem} onValueChange={(v) => setTls({ clientCertPem: v })} rows={3} spellCheck={false} placeholder={PEM} disabled={disabled} />
             {error("tls.clientCertPem")}
           </Field>
           <Field invalid={errors["tls.clientKeyPem"] !== undefined}>
-            <FieldLabel>Client key (PEM)</FieldLabel>
+            <FieldLabel>{t(($) => $.form.clientKey)}</FieldLabel>
             <Textarea
               value={str(secrets["clientKeyPem"])}
               onValueChange={(v) => onSecrets({ clientKeyPem: v })}
               rows={3}
               spellCheck={false}
-              placeholder={storedSecrets.has("clientKeyPem") ? "Set (paste to replace)" : "Not set"}
+              placeholder={storedSecrets.has("clientKeyPem") ? t(($) => $.form.secretSet) : t(($) => $.form.secretNotSet)}
               disabled={disabled}
             />
-            <FieldDescription>A profile secret: write-only, never shown again.</FieldDescription>
+            <FieldDescription>{t(($) => $.form.secretNote)}</FieldDescription>
             {error("tls.clientKeyPem")}
           </Field>
           <Field>
-            <HintLabel hint="There is no option to skip verification.">Server name</HintLabel>
-            <Input className="font-mono" value={tls.serverName} onValueChange={(v) => setTls({ serverName: v })} placeholder="The host" disabled={disabled} autoComplete="off" spellCheck={false} />
-            <FieldDescription>Only when the certificate names another host.</FieldDescription>
+            <HintLabel hint={t(($) => $.form.noSkip)}>{t(($) => $.form.serverName)}</HintLabel>
+            <Input className="font-mono" value={tls.serverName} onValueChange={(v) => setTls({ serverName: v })} placeholder={t(($) => $.form.serverNamePlaceholder)} disabled={disabled} autoComplete="off" spellCheck={false} />
+            <FieldDescription>{t(($) => $.form.serverNameNote)}</FieldDescription>
           </Field>
         </>
       ) : (
         <Alert intent="danger">
-          <AlertTitle>Unencrypted: anyone on the network who reaches this port is root on that host.</AlertTitle>
+          <AlertTitle>{t(($) => $.form.plainTitle)}</AlertTitle>
           <AlertDescription>
             <span className="flex flex-col gap-stack-sm">
-              <span>Nothing is encrypted or authenticated. Use it only for a host on a network you fully control, or turn TLS on.</span>
+              <span>{t(($) => $.form.plainText)}</span>
               <Field invalid={errors["unencrypted"] !== undefined}>
                 <FieldLabel className="flex items-center gap-inline-sm text-body-1-strong">
-                  <Checkbox checked={accepted} onCheckedChange={(on) => onFields({ unencrypted: on === true ? { accepted: true } : undefined })} disabled={disabled} />I understand, and I accept this for {name}
+                  <Checkbox checked={accepted} onCheckedChange={(on) => onFields({ unencrypted: on === true ? { accepted: true } : undefined })} disabled={disabled} />{t(($) => $.form.accept, { name })}
                 </FieldLabel>
-                {recorded && accepted ? <FieldDescription>Accepted on {recorded.at.slice(0, 10)}; it is recorded with the profile.</FieldDescription> : null}
+                {recorded && accepted ? <FieldDescription>{t(($) => $.form.acceptedOn, { date: recorded.at.slice(0, 10) })}</FieldDescription> : null}
                 {error("unencrypted")}
               </Field>
             </span>

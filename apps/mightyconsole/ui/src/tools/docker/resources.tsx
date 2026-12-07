@@ -4,10 +4,12 @@
 // (running containers first, each a link to its container), the Inspect sheet (`docker inspect` in
 // the JsonViewer) and the toast after a remove. Each list it loads gives the tree its count.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { JsonView } from "@/app/json-view";
+import { i18n } from "@/i18n/i18n";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { MightyClient } from "@/app/client";
@@ -16,7 +18,7 @@ import { ErrorState, LoadingRows } from "@/app/states";
 import type { ContainerUse } from "@/gen/api";
 import { Code, Delete } from "@/lib/icons";
 import type { DescribedError, LinkEvent } from "../types";
-import { type DockerEvent, changesRows } from "./format";
+import { type DockerEvent, changesRows, fmt, verbDone, verbFailed } from "./format";
 import { type EventsState, useDockerEvents } from "./live";
 import { setTreeCount } from "./tree-data";
 import { Gated } from "@/app/access-ui";
@@ -98,6 +100,7 @@ export function useDockerList<T>({ client, connId, note, kind, load, count, acti
 
 /** `shop-api-1, shop-api-2` with a dot per container (green while running); a link to each. */
 export function UsedBy({ list, onOpen }: { list: readonly ContainerUse[]; onOpen(name: string, event?: LinkEvent): void }) {
+  const { t } = useTranslation("docker");
   if (list.length === 0) return <span className="text-fg-muted">—</span>;
   const shown = list.slice(0, USED_BY_SHOWN);
   const rest = list.length - shown.length;
@@ -110,7 +113,7 @@ export function UsedBy({ list, onOpen }: { list: readonly ContainerUse[]; onOpen
           </LinkButton>
         </Badge>
       ))}
-      {rest > 0 ? <span className="text-fg-muted">+{rest} more</span> : null}
+      {rest > 0 ? <span className="text-fg-muted">{t(($) => $.resources.more, { n: rest })}</span> : null}
     </span>
   );
 }
@@ -123,9 +126,8 @@ export function runningUsers(list: readonly ContainerUse[]): ContainerUse[] {
 /** `shop-api-1`, `shop-api-1 and shop-api-2`, `shop-api-1, shop-api-2 and 3 more`. */
 export function namesText(list: readonly ContainerUse[]): string {
   const names = list.map((u) => u.name);
-  if (names.length <= 1) return names.join("");
-  if (names.length <= 3) return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+  if (names.length <= 3) return fmt().list(names);
+  return i18n.t(($) => $.resources.andMore, { ns: "docker", names: names.slice(0, 2).join(", "), n: names.length - 2 });
 }
 
 /** What `docker inspect` of an item shows in the sheet. */
@@ -141,6 +143,7 @@ export function InspectSheet({ target, host, note, onClose }: { target: InspectT
   const [value, setValue] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const { t } = useTranslation("docker");
 
   useEffect(() => {
     setValue(null);
@@ -165,12 +168,12 @@ export function InspectSheet({ target, host, note, onClose }: { target: InspectT
             <span className="font-mono">{target?.name}</span>
           </SheetTitle>
           <SheetDescription>
-            <span className="font-mono text-code">{command}</span> on {host}
+            <Trans t={t} i18nKey={($) => $.resources.inspectCommand} values={{ command, host }} components={{ code: <span className="font-mono text-code" /> }} />
           </SheetDescription>
         </SheetHeader>
         <SheetBody className="flex min-h-0 flex-1 flex-col gap-stack-sm">
           {error ? <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} /> : null}
-          {!value && !error ? <LoadingRows label={`Loading ${command}`} /> : null}
+          {!value && !error ? <LoadingRows label={t(($) => $.resources.loading, { command })} /> : null}
           {value ? (
             <>
               <JsonView modeKey="docker.resource.inspect" value={value} aria-label={command} defaultExpandDepth={1} className="min-h-0 flex-1" />
@@ -183,12 +186,12 @@ export function InspectSheet({ target, host, note, onClose }: { target: InspectT
 }
 
 /** A toast's sentences after a remove: `Removed old-cache`, `Could not remove shop_data: …`. */
-export function removeOutcome(what: string, done: readonly string[], failed: readonly { name: string; error: string }[]): { title: string; description?: string; type: "success" | "warning" } {
-  const many = (n: number) => `${n} ${what}${n === 1 ? "" : "s"}`;
-  if (failed.length === 0) return { title: `Removed ${done.length === 1 ? done[0] : many(done.length)}`, type: "success" };
+export function removeOutcome(what: "image" | "volume" | "network", done: readonly string[], failed: readonly { name: string; error: string }[]): { title: string; description?: string; type: "success" | "warning" } {
+  const many = (count: number) => (what === "image" ? i18n.t(($) => $.count.image, { ns: "docker", count }) : what === "volume" ? i18n.t(($) => $.count.volume, { ns: "docker", count }) : i18n.t(($) => $.count.network, { ns: "docker", count }));
+  if (failed.length === 0) return { title: verbDone("remove", done.length === 1 ? done[0]! : many(done.length)), type: "success" };
   const first = failed[0]!;
   return {
-    title: done.length > 0 ? `Removed ${many(done.length)}; ${failed.length} failed` : `Could not remove ${failed.length === 1 ? first.name : many(failed.length)}`,
+    title: done.length > 0 ? i18n.t(($) => $.toast.partly, { ns: "docker", done: verbDone("remove", many(done.length)), failed: failed.length }) : verbFailed("remove", failed.length === 1 ? first.name : many(failed.length)),
     description: failed.length === 1 ? first.error : failed.map((f) => `${f.name}: ${f.error}`).join("\n"),
     type: "warning",
   };
@@ -196,24 +199,25 @@ export function removeOutcome(what: string, done: readonly string[], failed: rea
 
 /** A row's Inspect and Remove as icon buttons with tooltips; Remove is off with the reason in its tooltip (and its name). */
 export function RowActions({ name, onInspect, onRemove, refusal, denied = null }: { name: string; onInspect(): void; onRemove(): void; refusal: string | null; denied?: Refusal | null }) {
+  const { t } = useTranslation("docker");
   return (
     <span className="flex items-center justify-end gap-inline-xs">
       <Tooltip>
-        <TooltipTrigger render={<IconButton size="small" appearance="subtle" onClick={onInspect} aria-label={`Inspect ${name}`} />}>
+        <TooltipTrigger render={<IconButton size="small" appearance="subtle" onClick={onInspect} aria-label={t(($) => $.resources.inspectName, { name })} />}>
           <Icon icon={Code} />
         </TooltipTrigger>
-        <TooltipContent>Inspect</TooltipContent>
+        <TooltipContent>{t(($) => $.action.inspect)}</TooltipContent>
       </Tooltip>
       {denied ? (
         <Gated refusal={denied}>
-          <IconButton size="small" appearance="subtle" aria-label={`Remove ${name}`} />
+          <IconButton size="small" appearance="subtle" aria-label={t(($) => $.resources.removeName, { name })} />
         </Gated>
       ) : (
               <Tooltip>
-          <TooltipTrigger render={refusal === null ? <IconButton size="small" appearance="subtle" onClick={onRemove} aria-label={`Remove ${name}`} /> : <IconButton size="small" appearance="subtle" disabled focusableWhenDisabled aria-label={`Remove ${name}: ${refusal}`} />}>
+          <TooltipTrigger render={refusal === null ? <IconButton size="small" appearance="subtle" onClick={onRemove} aria-label={t(($) => $.resources.removeName, { name })} /> : <IconButton size="small" appearance="subtle" disabled focusableWhenDisabled aria-label={t(($) => $.resources.removeRefused, { name, reason: refusal })} />}>
             <Icon icon={Delete} />
           </TooltipTrigger>
-          <TooltipContent>{refusal ?? "Remove…"}</TooltipContent>
+          <TooltipContent>{refusal ?? t(($) => $.action.remove)}</TooltipContent>
         </Tooltip>
       )}
     </span>
