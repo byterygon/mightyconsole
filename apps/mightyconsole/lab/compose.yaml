@@ -98,7 +98,7 @@ services:
 
   k3s:
     image: rancher/k3s:v1.34.1-k3s1@sha256:5e0707cfd1239b358ef73f3254bc3eadc027dd30cd5ec6ca41e29e47652a1b8c
-    command: ["server", "--disable=traefik", "--disable=metrics-server", "--tls-san=127.0.0.1", "--write-kubeconfig=/output/kubeconfig.yaml", "--write-kubeconfig-mode=644"]
+    command: ["server", "--disable=traefik", "--tls-san=127.0.0.1", "--write-kubeconfig=/output/kubeconfig.yaml", "--write-kubeconfig-mode=644"]
     privileged: true
     tmpfs: ["/run", "/var/run"]
     volumes: ["k3s-data:/var/lib/rancher/k3s", "k3s-output:/output", "./k8s:/lab-seed:ro"]

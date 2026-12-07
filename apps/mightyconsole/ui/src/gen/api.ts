@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:8c25a136574905c7c8fdc7063b704c0fa9a5d9f85dc571c7d6435ed659840d5f";
+export const SCHEMA_HASH = "sha256:9b470ef2e9d6af26f6191e8d7572ce1e0fa11acd657b53272f5d94e5deae05a7";
 
 // ---- Types
 
@@ -1890,6 +1890,11 @@ version: string,
 user?: string, };
 
 /**
+ * One container of a pod.
+ */
+export type K8sContainerTop = { name: string, cpuMillis: number | null, memoryBytes: number | null, cpuLimitMillis: number | null, memoryLimitBytes: number | null, };
+
+/**
  * The input of `k8s.discovery`.
  */
 export type K8sDiscoveryInput = { connId: string, 
@@ -1912,9 +1917,65 @@ basedOn?: string | null,
 context?: string | null, };
 
 /**
+ * A node's usage and what it can give.
+ */
+export type K8sNodeTop = { name: string, ready: boolean, 
+/**
+ * Absent when metrics-server has no sample of it yet.
+ */
+cpuMillis: number | null, memoryBytes: number | null, cpuAllocatableMillis: number | null, memoryAllocatableBytes: number | null, 
+/**
+ * Unfinished pods scheduled on it.
+ */
+pods: number, podCapacity: number | null, };
+
+/**
+ * A pod's usage against its limits.
+ */
+export type K8sPodTop = { namespace: string, name: string, node: string | null, phase: string, 
+/**
+ * A container's waiting reason (`CrashLoopBackOff`), the first there is.
+ */
+reason: string | null, 
+/**
+ * Absent when there is no sample (a restarting container, a pod just started).
+ */
+cpuMillis: number | null, memoryBytes: number | null, 
+/**
+ * The sum of the containers' limits; absent when one of them has none.
+ */
+cpuLimitMillis: number | null, memoryLimitBytes: number | null, containers: Array<K8sContainerTop>, };
+
+/**
  * What `k8s.test` returns.
  */
 export type K8sTestOutput = { context: string, version: string, user?: string, };
+
+/**
+ * The input of `k8s.metrics.top`.
+ */
+export type K8sTopInput = { connId: string, 
+/**
+ * One namespace's pods, and no node; absent for every namespace and the nodes.
+ */
+namespace?: string | null, };
+
+/**
+ * What `k8s.metrics.top` returns.
+ */
+export type K8sTopOutput = { 
+/**
+ * Absent when the call named a namespace.
+ */
+nodes: Array<K8sNodeTop> | null, 
+/**
+ * The pods that are not finished (Succeeded and Failed pods have no usage).
+ */
+pods: Array<K8sPodTop>, 
+/**
+ * The newest sample's time (RFC 3339), when there is one.
+ */
+sampledAt: string | null, };
 
 /**
  * One key, as `admin.secrets.status` shows it.
@@ -5903,6 +5964,7 @@ export interface Procedures {
   readonly "k8s.discovery": ProcedureDef<"query", K8sDiscoveryInput, DiscoveryOutput, ToolError>;
   readonly "k8s.events.forObject": ProcedureDef<"query", EventsInput, EventsOutput, ToolError>;
   readonly "k8s.kubeconfig.inspect": ProcedureDef<"query", K8sDraftInput, KubeconfigInfo, ToolError>;
+  readonly "k8s.metrics.top": ProcedureDef<"query", K8sTopInput, K8sTopOutput, ToolError>;
   readonly "k8s.pods.exec": ProcedureDef<"stream", PodExecInput, PodExecSummary, ToolError>;
   readonly "k8s.pods.logs": ProcedureDef<"stream", PodLogsInput, PodLogsSummary, ToolError>;
   readonly "k8s.resources.apply": ProcedureDef<"mutation", ApplyInput, ApplyOutput, ToolError>;
@@ -6241,6 +6303,9 @@ export interface Api {
     };
     readonly kubeconfig: {
       readonly inspect: Procedures["k8s.kubeconfig.inspect"];
+    };
+    readonly metrics: {
+      readonly top: Procedures["k8s.metrics.top"];
     };
     readonly pods: {
       readonly exec: Procedures["k8s.pods.exec"];
@@ -7473,6 +7538,18 @@ export const procedures: Api = {
     kubeconfig: {
       inspect: {
         name: "k8s.kubeconfig.inspect",
+        kind: "query",
+        perm: "k8s.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    metrics: {
+      top: {
+        name: "k8s.metrics.top",
         kind: "query",
         perm: "k8s.read",
         risk: "Read",

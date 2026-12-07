@@ -9,6 +9,7 @@
 
 pub mod client;
 pub mod kubeconfig;
+pub mod metrics;
 pub mod pods;
 pub mod resources;
 pub mod write;
@@ -465,6 +466,25 @@ impl K8sEventsApi {
     }
 }
 
+/// `k8s.metrics.*`.
+pub struct K8sMetricsApi(pub Arc<Hub>);
+
+#[rpc::router(namespace = "k8s.metrics")]
+impl K8sMetricsApi {
+    /// CPU and memory of the nodes and pods now (`kubectl top`), from `metrics.k8s.io`, with
+    /// the nodes' allocatable and the pods' limits; a `namespace` narrows it to that namespace's
+    /// pods, without nodes (Open questions 88 and 105).
+    #[rpc::query(perm = "k8s.read", risk = Risk::Read)]
+    async fn top(
+        &self,
+        ctx: Ctx,
+        input: metrics::K8sTopInput,
+    ) -> ToolResult<metrics::K8sTopOutput> {
+        let handle = client(&self.0, &ctx, &input.conn_id)?;
+        Ok(metrics::top(&handle.value, &input).await?)
+    }
+}
+
 /// `k8s.secrets.*`.
 pub struct K8sSecretsApi(pub Arc<Hub>);
 
@@ -521,6 +541,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(K8sResourcesApi(Arc::clone(hub)))?;
     router.mount(K8sWorkloadsApi(Arc::clone(hub)))?;
     router.mount(K8sEventsApi(Arc::clone(hub)))?;
+    router.mount(K8sMetricsApi(Arc::clone(hub)))?;
     router.mount(K8sSecretsApi(Arc::clone(hub)))?;
     router.mount(K8sPodsApi(Arc::clone(hub)))?;
     Ok(())
