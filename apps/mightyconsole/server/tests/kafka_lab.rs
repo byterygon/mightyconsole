@@ -22,6 +22,7 @@ use kafka_protocol::records::{Compression, RecordBatchDecoder};
 use mightyconsole_server::core::ToolErrorKind;
 use mightyconsole_server::core::route::Via;
 use mightyconsole_server::core::tls::{TlsOptions, client_config};
+use mightyconsole_server::tools::kafka::admin;
 use mightyconsole_server::tools::kafka::client::{Cluster, Mechanism, Options, Sasl, Tls};
 use serde_json::{Value, json};
 
@@ -98,6 +99,10 @@ async fn an_advertised_address_can_be_dialled_elsewhere() {
         .address_map
         .insert("localhost:9092".into(), "127.0.0.1:1".into());
     let (cluster, metadata) = Cluster::connect(options).await.unwrap();
+    // The topics are still listed, without the counts only their leader knows.
+    let topics = admin::list_topics(&cluster, false).await.unwrap();
+    let orders = topics.iter().find(|t| t.name == "orders").unwrap();
+    assert_eq!((orders.partitions, orders.messages), (6, None));
     let error = cluster
         .at(
             metadata.brokers[0].node_id.0,

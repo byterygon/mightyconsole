@@ -293,7 +293,12 @@ async fn offsets(
                     })
                     .collect(),
             );
-        for topic in cluster.at(leader, &request).await?.topics {
+        let answer = match cluster.at(leader, &request).await {
+            // The rest of the cluster stays browsable with a broker down.
+            Err(e) if e.kind == ToolErrorKind::Connect => continue,
+            answer => answer?,
+        };
+        for topic in answer.topics {
             for p in topic.partitions {
                 if p.error_code == 0 {
                     found.insert((topic.name.0.to_string(), p.partition_index), p.offset);
