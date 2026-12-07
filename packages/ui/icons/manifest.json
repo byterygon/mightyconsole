@@ -656,6 +656,12 @@
       { "path": "fluent/stop-24-regular.svg", "size": 24, "style": "regular", "sha256": "b044b3a88cd2fd50f0f8372b2baa7baf296821f048ba155338bb0304d5439663", "upstreamSha256": "5c1242adf53802802a9e72418650a49e24fec00916bbe3b705b76c971aa085c8" },
       { "path": "fluent/stop-24-filled.svg", "size": 24, "style": "filled", "sha256": "73dca6414303d5a98e0c137e925b69a6340c18a151a02c3cf45a2f7e5bc96279", "upstreamSha256": "904a657833af0bdd82aa121c0f01373ee9e728ad8e011057ace81cace58f208a" }
     ] },
+    { "name": "stream", "files": [
+      { "path": "fluent/stream-20-regular.svg", "size": 20, "style": "regular", "sha256": "3517a6abcb66410da033e57beb68555a985592f882128a5b9838a373351b5d84", "upstreamSha256": "6a60d0cbbadf083899788d737ec91bb41b02c587e3974c1d9151cf8117cf411e" },
+      { "path": "fluent/stream-20-filled.svg", "size": 20, "style": "filled", "sha256": "5535a36cdf7cd2019dfef870d131fb96d5add207914ba7f994396b2346a7c72b", "upstreamSha256": "f3176a18c4e4a85396a5b05d604e6cd29972fc2cfd31f46c5495972ca6381211" },
+      { "path": "fluent/stream-24-regular.svg", "size": 24, "style": "regular", "sha256": "330bb05c9188767a961afda88b2d79000714d585d5a53c350ab026d35b3a81fb", "upstreamSha256": "8e2070133eb1470a452d0483304b4a617d5de91595f30848a682c3c76403636e" },
+      { "path": "fluent/stream-24-filled.svg", "size": 24, "style": "filled", "sha256": "7d90a9b8df78a0153679e3788cf4b638c848b55c268a1af87bc30232f27021d0", "upstreamSha256": "2b878e6a65330eba6b43e184665a091acd324fb9154eb6431eed897f923b0f9f" }
+    ] },
     { "name": "subtract", "files": [
       { "path": "fluent/subtract-16-regular.svg", "size": 16, "style": "regular", "sha256": "4a786d6f613dafabd2e0ea1743532ba7859dc00747d262f8df6b17ab104ff1f3", "upstreamSha256": "70e6ea1034de2462d670562e50d108a8ba9e26f110a22858cca03b866989147a" },
       { "path": "fluent/subtract-16-filled.svg", "size": 16, "style": "filled", "sha256": "46b6b877c0f3000c3c14b180982435103a5490bc1e8f22ae4fd964e5f229d1b2", "upstreamSha256": "1ae437ae2cff45bc514cd78f8efe0f150e0f4598ee5eef30d49a8ed1586dec89" },
