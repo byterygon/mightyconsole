@@ -2,11 +2,12 @@
 // its contexts (Open question 71), each with the built-in kinds by group and the custom resources
 // its discovery found. Tabs: a kind's live list (`k8s.list`), one object (`k8s.object`) and the
 // Apply editor (`k8s.apply`, from a list's Apply YAML… or the palette), and Top (`k8s.top`, from
-// the tree's Top under a context or the palette). The
+// the tree's Top under a context or the palette), and the namespace map (`k8s.map`, from the tree's
+// Map, a Service's or Ingress's Show on the map, or the palette). The
 // browser talks only to mightyconsole-server, which holds the kubeconfig and calls the cluster.
 import { Icon } from "@/components/ui/icon";
 import { i18n } from "@/i18n/i18n";
-import { Braces, Cube, Flash, Folder, Server } from "@/lib/icons";
+import { Braces, ColumnTriple, Cube, Flash, Folder, Server } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import { KubernetesMark } from "../marks";
 import type { ResourceNode, ToolModule } from "../types";
@@ -14,6 +15,7 @@ import { ApplyTab } from "./ApplyTab";
 import { ConnectionForm } from "./ConnectionForm";
 import { connectDefault, contextsOf, defaultContextOf, discoveredOf, k8sTreeData, release } from "./contexts";
 import { kindOf, ListTab } from "./ListTab";
+import { MapTab } from "./MapTab";
 import { type Kind, TREE_GROUPS, customKinds, kindKey } from "./model";
 import { ObjectTab } from "./ObjectTab";
 import { TopTab } from "./TopTab";
@@ -28,6 +30,8 @@ const groupNode = (p: ProfileRecord, context: string, group: string) => `${conte
 const kindNode = (p: ProfileRecord, context: string, group: string, kind: Kind) => `${groupNode(p, context, group)}/${kindKey(kind)}`;
 const topNode = (p: ProfileRecord, context: string) => `${contextNode(p, context)}/top`;
 const topTitle = (context: string) => k((t) => t(($) => $.top.tabTitle, { ns: "k8s", context }));
+const mapNode = (p: ProfileRecord, context: string) => `${contextNode(p, context)}/map`;
+const mapTitle = (namespace: string, context: string) => k((t) => t(($) => $.map.tabTitle, { ns: "k8s", namespace, context }));
 
 /** The tree group a kind sits in: a built-in group's id, or `crd:<api group>`. */
 export function groupOf(kind: Pick<Kind, "group" | "resource">): string {
@@ -76,7 +80,13 @@ function contextTree(p: ProfileRecord, connId: string, context: string, isDefaul
     icon: <Icon icon={Server} />,
     expanded: isDefault,
     ...(isDefault ? { meta: k((t) => t(($) => $.tree.default, { ns: "k8s" })) } : {}),
-    children: [{ id: topNode(p, context), label: k((t) => t(($) => $.top.title, { ns: "k8s" })), icon: <Icon icon={Flash} />, open: { kind: "k8s.top", params: { context }, title: topTitle(context) } }, ...builtIn, ...crds],
+    children: [
+      { id: topNode(p, context), label: k((t) => t(($) => $.top.title, { ns: "k8s" })), icon: <Icon icon={Flash} />, open: { kind: "k8s.top", params: { context }, title: topTitle(context) } },
+      // The namespace is the one last chosen in this context, else the profile's (the tab resolves it).
+      { id: mapNode(p, context), label: k((t) => t(($) => $.map.treeLabel, { ns: "k8s" })), icon: <Icon icon={ColumnTriple} />, open: { kind: "k8s.map", params: { context }, title: k((t) => t(($) => $.map.treeLabel, { ns: "k8s" })) } },
+      ...builtIn,
+      ...crds,
+    ],
   };
 }
 
@@ -102,6 +112,7 @@ export const k8sTool: ToolModule = {
   nodeOfTab: ({ kind, params }, p) => {
     if (kind === "k8s.apply") return [contextNode(p, text(params["context"]))];
     if (kind === "k8s.top") return [contextNode(p, text(params["context"])), topNode(p, text(params["context"]))];
+    if (kind === "k8s.map") return [contextNode(p, text(params["context"])), mapNode(p, text(params["context"]))];
     if (kind !== "k8s.list" && kind !== "k8s.object") return [];
     const context = text(params["context"]);
     const resource = kindOf(params);
@@ -113,6 +124,7 @@ export const k8sTool: ToolModule = {
     "k8s.object": { title: (params) => text(params["name"]), Component: ObjectTab },
     "k8s.apply": { title: (params) => k((t) => t(($) => $.apply.tabTitle, { ns: "k8s", context: text(params["context"]) })), Component: ApplyTab },
     "k8s.top": { title: (params) => topTitle(text(params["context"])), Component: TopTab },
+    "k8s.map": { title: (params) => (text(params["namespace"]) ? mapTitle(text(params["namespace"]), text(params["context"])) : k((t) => t(($) => $.map.treeLabel, { ns: "k8s" }))), Component: MapTab },
   },
   actions: [
     {
@@ -135,6 +147,18 @@ export const k8sTool: ToolModule = {
       run: ({ connId, openTab }) => {
         const context = defaultContextOf(connId)?.context ?? "";
         openTab({ kind: "k8s.top", params: { context }, title: topTitle(context) });
+      },
+    },
+    {
+      id: "k8s.map",
+      get label() {
+        return k((t) => t(($) => $.map.paletteLabel, { ns: "k8s" }));
+      },
+      keywords: ["map", "graph", "topology", "ingress", "service"],
+      run: ({ connId, openTab }) => {
+        const own = defaultContextOf(connId);
+        const context = own?.context ?? "";
+        openTab({ kind: "k8s.map", params: { context, ...(own?.namespace ? { namespace: own.namespace } : {}) }, title: own?.namespace ? mapTitle(own.namespace, context) : k((t) => t(($) => $.map.treeLabel, { ns: "k8s" })) });
       },
     },
   ],

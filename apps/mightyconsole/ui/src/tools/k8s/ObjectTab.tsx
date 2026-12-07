@@ -12,7 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useGateFor } from "@/app/access-ui";
 import { useTranslation } from "react-i18next";
 import { JsonView } from "@/app/json-view";
-import { useTabView } from "@/app/tab-view";
+import { linkTo, useTabView } from "@/app/tab-view";
 import { CopyButton, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { Badge } from "@/components/ui/badge";
@@ -23,7 +23,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { EventRow, SecretValue } from "@/gen/api";
-import { ArrowClockwise, Eye, EyeOff, List, WindowConsole } from "@/lib/icons";
+import { ArrowClockwise, ColumnTriple, Eye, EyeOff, List, WindowConsole } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { ReactNode } from "react";
 import type { DescribedError, TabProps } from "../types";
@@ -68,7 +68,7 @@ function Tags({ values }: { values: Record<string, unknown> }) {
   );
 }
 
-export function ObjectTab({ tab, profile, connId: profileConn, client, useTabActions, note, navigate, onLive, active }: TabProps) {
+export function ObjectTab({ tab, profile, connId: profileConn, client, useTabActions, note, navigate, onLive, active, openTab, go: goProp }: TabProps) {
   const { t } = useTranslation("k8s");
   const context = text(tab.params["context"]);
   const kind = kindOf(tab.params);
@@ -158,6 +158,9 @@ export function ObjectTab({ tab, profile, connId: profileConn, client, useTabAct
   };
   const replicas = typeof record(object?.["spec"])["replicas"] === "number" ? (record(object?.["spec"])["replicas"] as number) : 1;
   const acting = { client, connId, note, gvr, namespace, name, kind: kind.kind, context, onDone: () => void load() };
+  // A Service or an Ingress: its path lit on the namespace map (DOC-21 OQ 84).
+  const onMap = kind.kind === "Service" || kind.kind === "Ingress" ? `${kind.kind === "Service" ? "svc" : "ing"}/${name}` : null;
+  const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   // Once deleted, the tab shows the kind's list instead.
   const toList = () => navigate?.({ kind: "k8s.list", params: { context, ...kind, ...(namespace ? { namespace } : {}) }, title: `${kind.kind} · ${context}` }, { replace: true });
 
@@ -168,6 +171,11 @@ export function ObjectTab({ tab, profile, connId: profileConn, client, useTabAct
         subtitle={[kind.kind, profile.name, context, namespace || null].filter(Boolean).join(" · ")}
         actions={
           <>
+            {onMap && namespace ? (
+              <Button appearance="subtle" onClick={(e) => go({ kind: "k8s.map", params: { context, namespace, select: onMap }, title: t(($) => $.map.tabTitle, { namespace, context }) }, e)}>
+                <Icon icon={ColumnTriple} /> {t(($) => $.map.showOnMap)}
+              </Button>
+            ) : null}
             {object !== null && canScale(gvr) ? <ScaleButton {...acting} current={replicas} refusal={scaleRefusal} /> : null}
             {object !== null && canRestart(gvr) ? <RestartButton {...acting} refusal={restartRefusal} /> : null}
             {object !== null ? (

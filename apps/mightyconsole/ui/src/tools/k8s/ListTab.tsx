@@ -5,11 +5,9 @@
 // Rows can be picked for Delete… (Open question 79: one dialog for the selection, by namespace);
 // Apply YAML… opens the Apply tab in this context and namespace.
 // Lists are Tables, not the Arrow data grid (500 rows a page, as the NATS monitor, DOC-28 OQ 26).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useGateFor } from "@/app/access-ui";
 import { useTranslation } from "react-i18next";
-import { liveTimeout } from "@/app/client";
-import { describeError } from "@/app/messages";
 import { LinkButton, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
@@ -22,17 +20,15 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import * as api from "@/gen/api";
 import { ArrowClockwise, Code } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { DeleteButton, DeleteDialog, type Target } from "./actions";
 import { chooseNamespace, chosenNamespace, useContextConn } from "./contexts";
-import { type Kind, type ListState, type WatchLine, applyWatch, cellText, shownColumns } from "./model";
+import { type Kind, type ListState, cellText, shownColumns } from "./model";
 import { namespaceOf } from "./profile";
+import { watchList } from "./watch";
 
-/** The pause before a broken watch lists again and watches from there. */
-export const WATCH_RETRY_MS = 3000;
 /** The value of the namespace Select that means every namespace. */
 const ALL = "*";
 
@@ -78,56 +74,20 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
   }, [client, connId, kind.namespaced]);
 
   // List, then watch from the list's version; a broken watch lists again after a pause.
-  const generation = useRef(0);
   useEffect(() => {
     if (connId === null || !active) return undefined;
-    const mine = ++generation.current;
-    let cancel: (() => void) | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const gvr = { group: kind.group, version: kind.version, resource: kind.resource };
-    const scope = { namespace: namespace === "" ? null : namespace, labelSelector: appliedLabels.trim() || null, fieldSelector: null };
-    const start = async () => {
-      if (mine !== generation.current) return;
-      setLoading(true);
-      try {
-        const out = await client.k8s.resources.list({ connId, gvr, ...scope, limit: null, continue: null });
-        if (mine !== generation.current) return;
-        setList({ columns: out.columns, rows: out.rows });
-        setError(null);
-        setLoading(false);
-        const call = client.k8s.resources.watch({ connId, gvr, ...scope, resourceVersion: out.resourceVersion, streamId: crypto.randomUUID() }, liveTimeout(api.procedures.k8s.resources.watch));
-        cancel = () => call.cancel();
-        setLive(true);
-        const decoder = new TextDecoder();
-        for await (const chunk of call.chunks()) {
-          if (mine !== generation.current) return;
-          const lines = decoder
-            .decode(chunk)
-            .split("\n")
-            .filter((l) => l !== "")
-            .map((l) => JSON.parse(l) as WatchLine);
-          setList((s) => lines.reduce(applyWatch, s ?? { columns: [], rows: [] }));
-        }
-        await call.result;
-      } catch (e) {
-        if (mine !== generation.current) return;
-        setLoading(false);
-        setLive(false);
-        const described = describeError(e);
-        // The handle is gone or the call was cancelled: the shell reconnects and gives a new one.
-        if (described.code === "NotFound" || described.code === "Cancelled") return;
-        setError(note(e));
-        // Refused (RBAC) or invalid (a bad selector) stays shown; anything else lists again.
-        if (described.kind !== "Forbidden" && described.kind !== "Invalid") timer = setTimeout(() => void start(), WATCH_RETRY_MS);
-      }
-    };
-    void start();
-    return () => {
-      generation.current += 1;
-      cancel?.();
-      if (timer !== null) clearTimeout(timer);
-      setLive(false);
-    };
+    return watchList({
+      client,
+      connId,
+      gvr: { group: kind.group, version: kind.version, resource: kind.resource },
+      namespace: namespace === "" ? null : namespace,
+      labelSelector: appliedLabels.trim() || null,
+      note,
+      onState: (update) => setList((s) => update(s)),
+      onLoading: setLoading,
+      onLive: setLive,
+      onError: setError,
+    });
   }, [client, connId, active, kind.group, kind.version, kind.resource, namespace, appliedLabels, note, run]);
 
   useEffect(() => onLive(live ? { status: "live" } : null), [live, onLive]);

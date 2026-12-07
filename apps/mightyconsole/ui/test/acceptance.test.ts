@@ -37,8 +37,8 @@ describe("acceptance checklists", () => {
       // Monitor and Dead letters items of DOC-28 section 6.
       ["nats", "TSK-85", 22],
       ["kafka", "TSK-86", 7],
-      // TSK-82 batch 4 added top.
-      ["k8s", "TSK-82", 8],
+      // TSK-82 batch 4 added top, batch 5 map.
+      ["k8s", "TSK-82", 9],
       // TSK-109 added long-histories.
       ["temporal", "TSK-83", 8],
       ["temporal-more", "TSK-92", 8],
