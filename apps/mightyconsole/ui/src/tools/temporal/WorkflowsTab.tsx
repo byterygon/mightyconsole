@@ -9,6 +9,8 @@
 // their types, values seen in the rows and recent and saved queries (Ctrl+Space), Enter or
 // Mod+Enter runs, and the server's error marked on the part it names.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError } from "@/components/ui/field";
@@ -20,12 +22,11 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { CopyButton, NoticeContext, Page, PageFooter, PageHeader, PageRegion, Pager, gutterTable, LinkButton } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { cn } from "@/lib/cn";
-import { formatCount } from "@/app/messages";
 import type { NamespaceSummary, SearchAttribute, WorkflowRow, WorkflowStatus } from "@/gen/api";
 import { Add, ArrowClockwise, Copy, Filter, Folder, Play, Window } from "@/lib/icons";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { linkTo } from "@/app/tab-view";
-import { formatDuration, formatShortTime, formatTime } from "./format";
+import { formatCount, formatDuration, formatShortTime, formatTime, statusLabel } from "./format";
 import { namespaceOf, pageSizeOf, savedQueriesOf } from "./profile";
 import { STATUS_CHIPS, statusOf, withStatus } from "./query";
 import { useSheetRequest } from "./sheet-parts";
@@ -49,11 +50,10 @@ const STATUS_VARIANT: Record<WorkflowStatus, "neutral" | "accent" | "danger" | "
   Unspecified: "neutral",
 };
 
-/** "ContinuedAsNew" as the chips and rows read it. */
 /** The Status menu's "any" entry. */
 const ANY = "any";
 
-export const statusLabel = (s: WorkflowStatus): string => s.replace(/([a-z])([A-Z])/g, "$1 $2");
+export { statusLabel };
 
 /** The namespace Select's value: the mockup's folder, then the name. */
 function FolderLabel({ name }: { name: string }) {
@@ -70,12 +70,13 @@ const PAGE_SIZES = [25, 50, 100, 200] as const;
 
 export function WorkflowsTab(props: TabProps) {
   const { tab, profile, connId, client, active, useTabActions, note, openTab, updateProfile } = props;
+  const { t } = useTranslation("temporal");
   const go = linkTo(props);
   const notify = useContext(NoticeContext);
   const [choice, setChoice] = useColumnChoice("temporal.workflows");
   const [menuRow, setMenuRow] = useState<WorkflowRow | null>(null);
   const links = usePlaceLinks();
-  const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns, q) => `${(ns === namespaceOf(profile) ? savedQueriesOf(profile.extras).find((s) => s.query === q)?.name : undefined) ?? "Workflows"} · ${ns}`);
+  const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns, q) => `${(ns === namespaceOf(profile) ? savedQueriesOf(profile.extras).find((s) => s.query === q)?.name : undefined) ?? i18n.t(($) => $.list.title, { ns: "temporal" })} · ${ns}`);
   const [namespaces, setNamespaces] = useState<NamespaceSummary[]>([]);
   const [rows, setRows] = useState<WorkflowRow[]>([]);
   const [count, setCount] = useState<number | null>(null);
@@ -239,16 +240,16 @@ export function WorkflowsTab(props: TabProps) {
   const copy = async (value: string, what: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      notify({ title: `Copied ${what}`, description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
+      notify({ title: i18n.t(($) => $.copy.copied, { ns: "shell", what }), description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
     } catch {
-      notify({ title: `Could not copy ${what}`, description: "The browser refused the clipboard. Select the text instead.", type: "warning" });
+      notify({ title: i18n.t(($) => $.copy.failed, { ns: "shell", what }), description: i18n.t(($) => $.copy.failedDetail, { ns: "shell" }), type: "warning" });
     }
   };
   /** Ctrl+C on a focused row copies its workflow ID; Enter opens it. */
   const onRowKey = (e: KeyboardEvent<HTMLTableRowElement>, w: WorkflowRow) => {
     if (e.target !== e.currentTarget) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
-      void copy(w.workflowId, "workflow ID");
+      void copy(w.workflowId, t(($) => $.noun.workflowId));
       e.preventDefault();
     } else if (e.key === "Enter") {
       openWorkflow(w, e);
@@ -304,7 +305,7 @@ export function WorkflowsTab(props: TabProps) {
               <span className="font-mono text-code text-fg-muted" title={w.runId}>
                 {w.runId.slice(0, 8)}
               </span>
-              <CopyButton value={w.runId} what="run ID" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+              <CopyButton value={w.runId} what={t(($) => $.noun.runId)} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
             </span>
           </TableCell>
         );
@@ -314,23 +315,23 @@ export function WorkflowsTab(props: TabProps) {
   return (
     <Page>
       <PageHeader
-        title="Workflows"
+        title={t(($) => $.list.title)}
         subtitle={
           <>
-            {profile.name} · namespace <span className="text-body-1-strong text-fg">{namespace}</span>
+            <Trans t={t} i18nKey={($) => $.list.subtitle} values={{ profile: profile.name, namespace }} components={{ ns: <span className="text-body-1-strong text-fg" /> }} />
             {count !== null ? (
               <span role="status">
                 {" "}
-                · {formatCount(count)} {count === 1 ? "workflow" : "workflows"}
+                · {t(($) => $.list.count, { count })}
               </span>
             ) : null}
-            {running > 0 ? ` · ${formatCount(running)} running on this page` : ""}
+            {running > 0 ? ` · ${t(($) => $.list.running, { count: running })}` : ""}
           </>
         }
         actions={
           <>
-            <Button appearance="subtle" onClick={refresh} aria-label="Refresh" loading={loading && rows.length > 0}>
-              <Icon icon={ArrowClockwise} /> Refresh
+            <Button appearance="subtle" onClick={refresh} aria-label={t(($) => $.list.refresh)} loading={loading && rows.length > 0}>
+              <Icon icon={ArrowClockwise} /> {t(($) => $.list.refresh)}
             </Button>
             <SaveQueryButton
               query={query}
@@ -340,7 +341,7 @@ export function WorkflowsTab(props: TabProps) {
               onRemove={(name) => (updateProfile ? updateProfile((r) => ({ ...r, extras: { ...r.extras, savedQueries: savedQueriesOf(r.extras).filter((q) => q.name !== name) } })) : Promise.resolve())}
             />
             <Button appearance="primary" onClick={() => setStarting(true)}>
-              <Icon icon={Add} /> Start workflow
+              <Icon icon={Add} /> {t(($) => $.action.startWorkflow)}
             </Button>
           </>
         }
@@ -359,7 +360,7 @@ export function WorkflowsTab(props: TabProps) {
       />
       <form
         className="flex shrink-0 flex-col gap-stack-xs px-inset-lg pt-stack-md"
-        aria-label="Workflow query"
+        aria-label={t(($) => $.list.queryForm)}
         onSubmit={(e) => {
           e.preventDefault();
           run();
@@ -370,7 +371,7 @@ export function WorkflowsTab(props: TabProps) {
           {/* The Selects take their content's width (no size role is near the mockup's 168 and 176 px; Open question 45), so the query keeps the rest. */}
           <div className="flex items-center gap-inline-md">
             <Select
-              aria-label="Namespace"
+              aria-label={t(($) => $.list.namespace)}
               value={namespace}
               onValueChange={(v) => show(String(v), query)}
               items={Object.fromEntries(names.map((n) => [n, <FolderLabel key={n} name={n} />]))}
@@ -383,13 +384,13 @@ export function WorkflowsTab(props: TabProps) {
               ))}
             </Select>
             <Select
-              aria-label="Status"
+              aria-label={t(($) => $.list.status)}
               value={chip ?? ANY}
               onValueChange={(v) => pickStatus(v === ANY ? null : (v as WorkflowStatus))}
-              items={{ [ANY]: "Status: Any", ...Object.fromEntries(STATUS_CHIPS.map((s) => [s, `Status: ${statusLabel(s)}`])) }}
+              items={{ [ANY]: t(($) => $.list.statusAny), ...Object.fromEntries(STATUS_CHIPS.map((s) => [s, t(($) => $.list.statusIs, { status: statusLabel(s) })])) }}
               className="w-auto max-w-panel-xs shrink-0"
             >
-              <SelectItem value={ANY}>Any status</SelectItem>
+              <SelectItem value={ANY}>{t(($) => $.list.anyStatus)}</SelectItem>
               {STATUS_CHIPS.map((s) => (
                 <SelectItem key={s} value={s}>
                   {statusLabel(s)}
@@ -403,7 +404,7 @@ export function WorkflowsTab(props: TabProps) {
               <CodeEditor
                 singleLine
                 language={VISIBILITY_LANGUAGE}
-                aria-label="Visibility query"
+                aria-label={t(($) => $.list.visibilityQuery)}
                 value={draft}
                 onValueChange={setDraft}
                 onSubmit={run}
@@ -416,12 +417,12 @@ export function WorkflowsTab(props: TabProps) {
             </div>
             <ColumnsButton choice={choice} onChange={setChoice} />
             <Button type="submit" appearance="primary" loading={loading}>
-              <Icon icon={Play} /> Run
+              <Icon icon={Play} /> {t(($) => $.list.run)}
             </Button>
           </div>
           {invalid ? (
             <FieldError match>
-              <Badge appearance="tint" variant="danger">Invalid</Badge> {invalid}
+              <Badge appearance="tint" variant="danger">{t(($) => $.list.invalid)}</Badge> {invalid}
             </FieldError>
           ) : null}
         </Field>
@@ -429,9 +430,9 @@ export function WorkflowsTab(props: TabProps) {
       <PageRegion>
         {error ? <ErrorState error={error} onRetry={refresh} /> : null}
         {loading && rows.length === 0 ? (
-          <LoadingRows label="Loading workflows" />
+          <LoadingRows label={t(($) => $.list.loading)} />
         ) : rows.length === 0 && !error && !invalid ? (
-          <EmptyLine>{query === "" ? `No workflows in ${namespace}.` : "No workflow matches this query."}</EmptyLine>
+          <EmptyLine>{query === "" ? t(($) => $.list.empty, { namespace }) : t(($) => $.list.noMatch)}</EmptyLine>
         ) : rows.length > 0 ? (
           <>
             <ContextMenu>
@@ -444,10 +445,10 @@ export function WorkflowsTab(props: TabProps) {
                   setMenuRow(rows.find((w) => `${w.workflowId}/${w.runId}` === key) ?? null);
                 }}
               >
-                <Table aria-label="Workflows" className={cn("min-h-0 flex-1", gutterTable)}>
+                <Table aria-label={t(($) => $.list.title)} className={cn("min-h-0 flex-1", gutterTable)}>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Workflow ID</TableHead>
+                      <TableHead>{t(($) => $.column.workflowId)}</TableHead>
                       {columns.map((c) => (
                         <TableHead key={c} align={c === "duration" || c === "history" ? "end" : "start"}>
                           {WORKFLOW_COLUMNS.find((x) => x.id === c)!.label}
@@ -464,7 +465,7 @@ export function WorkflowsTab(props: TabProps) {
                               {w.workflowId}
                             </LinkButton>
                             <PlaceRowButton place={workflowPlace(w)} />
-                            <CopyButton value={w.workflowId} what="workflow ID" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+                            <CopyButton value={w.workflowId} what={t(($) => $.noun.workflowId)} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
                           </span>
                         </TableCell>
                         {columns.map((c) => cell(c, w))}
@@ -480,26 +481,26 @@ export function WorkflowsTab(props: TabProps) {
                       <PlaceMenuItems links={links} place={workflowPlace(menuRow)} />
                     ) : (
                       <ContextMenuItem onClick={() => openTab(workflowPlace(menuRow))}>
-                        <Icon icon={Window} /> Open in a new tab
+                        <Icon icon={Window} /> {t(($) => $.list.openNewTab)}
                       </ContextMenuItem>
                     )}
                     <ContextMenuSeparator />
-                    <ContextMenuItem onClick={() => void copy(menuRow.workflowId, "workflow ID")}>
-                      <Icon icon={Copy} /> Copy workflow ID
+                    <ContextMenuItem onClick={() => void copy(menuRow.workflowId, t(($) => $.noun.workflowId))}>
+                      <Icon icon={Copy} /> {t(($) => $.list.copyWorkflowId)}
                     </ContextMenuItem>
-                    <ContextMenuItem onClick={() => void copy(menuRow.runId, "run ID")}>
-                      <Icon icon={Copy} /> Copy run ID
+                    <ContextMenuItem onClick={() => void copy(menuRow.runId, t(($) => $.noun.runId))}>
+                      <Icon icon={Copy} /> {t(($) => $.list.copyRunId)}
                     </ContextMenuItem>
-                    <ContextMenuItem onClick={() => void copy(JSON.stringify(menuRow, null, 2), "the row as JSON")}>
-                      <Icon icon={Copy} /> Copy as JSON
+                    <ContextMenuItem onClick={() => void copy(JSON.stringify(menuRow, null, 2), t(($) => $.noun.rowJson))}>
+                      <Icon icon={Copy} /> {t(($) => $.list.copyJson)}
                     </ContextMenuItem>
                   </>
                 ) : null}
               </ContextMenuContent>
             </ContextMenu>
             <PageFooter>
-              <span className="whitespace-nowrap">Rows per page</span>
-              <Select aria-label="Rows per page" size="small" className="w-auto shrink-0" value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))} items={Object.fromEntries(PAGE_SIZES.map((n) => [String(n), String(n)]))}>
+              <span className="whitespace-nowrap">{t(($) => $.list.rowsPerPage)}</span>
+              <Select aria-label={t(($) => $.list.rowsPerPage)} size="small" className="w-auto shrink-0" value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))} items={Object.fromEntries(PAGE_SIZES.map((n) => [String(n), String(n)]))}>
                 {PAGE_SIZES.map((n) => (
                   <SelectItem key={n} value={String(n)}>
                     {n}
@@ -507,7 +508,11 @@ export function WorkflowsTab(props: TabProps) {
                 ))}
               </Select>
               <Pager
-                range={`${formatCount(first)}–${formatCount(first + rows.length - 1)}${count !== null ? ` of ${formatCount(count)}` : ""}`}
+                range={
+                  count !== null
+                    ? t(($) => $.list.rangeOf, { from: formatCount(first), to: formatCount(first + rows.length - 1), total: formatCount(count) })
+                    : t(($) => $.list.range, { from: formatCount(first), to: formatCount(first + rows.length - 1) })
+                }
                 page={page}
                 hasPrev={page > 1}
                 hasNext={next !== null}

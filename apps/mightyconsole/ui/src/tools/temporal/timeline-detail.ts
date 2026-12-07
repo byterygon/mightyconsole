@@ -3,7 +3,8 @@
 // Its times with the waits between them, the worker, the retry policy, the failure with its cause
 // chain, and the events themselves. Pure, over the decoded `HistoryEvent`s; the pane draws it.
 import type { HistoryEvent } from "@/gen/api";
-import { clockText, durationMs, eventMs, failureChain, spanText, type ItemInfo } from "./history";
+import { i18n } from "@/i18n/i18n";
+import { clockText, durationMs, eventMs, failureChain, payloadCount, spanText, stateText, type ItemInfo } from "./history";
 
 type Attributes = Record<string, unknown>;
 
@@ -81,15 +82,23 @@ export function retryWords(policy: unknown): string {
   const p = obj(policy);
   if (Object.keys(p).length === 0) return "";
   const max = num(p["maximumAttempts"]);
-  const parts = [max ? `${max} attempt${max === 1 ? "" : "s"}` : "unlimited attempts"];
+  const parts: string[] = [max ? i18n.t(($) => $.detail.attempts, { ns: "temporal", count: max }) : i18n.t(($) => $.detail.unlimitedAttempts, { ns: "temporal" })];
   const coefficient = num(p["backoffCoefficient"]);
   const initial = durationMs(p["initialInterval"]);
-  if (coefficient !== null || initial !== null) parts.push(["backoff", coefficient === null ? "" : `${coefficient} ×`, initial === null ? "" : `from ${spanText(initial)}`].filter(Boolean).join(" "));
+  const backoff = backoffWords(coefficient, initial);
+  if (backoff) parts.push(backoff);
   const longest = durationMs(p["maximumInterval"]);
-  if (longest !== null) parts.push(`at most ${spanText(longest)} apart`);
+  if (longest !== null) parts.push(i18n.t(($) => $.detail.atMost, { ns: "temporal", span: spanText(longest) }));
   const types = Array.isArray(p["nonRetryableErrorTypes"]) ? (p["nonRetryableErrorTypes"] as unknown[]).map(text).filter(Boolean) : [];
-  if (types.length > 0) parts.push(`not retried: ${types.join(", ")}`);
+  if (types.length > 0) parts.push(i18n.t(($) => $.detail.notRetried, { ns: "temporal", types: types.join(", ") }));
   return parts.join(" · ");
+}
+
+/** "backoff 2 × from 1 s", with the parts the policy has; "" with neither. */
+export function backoffWords(coefficient: number | null, initial: number | null): string {
+  if (coefficient !== null && initial !== null) return i18n.t(($) => $.detail.backoff, { ns: "temporal", coefficient, span: spanText(initial) });
+  if (coefficient !== null) return i18n.t(($) => $.detail.backoffTimes, { ns: "temporal", coefficient });
+  return initial === null ? "" : i18n.t(($) => $.detail.backoffFrom, { ns: "temporal", span: spanText(initial) });
 }
 
 /** A failure and its causes as text: "Type: message (non-retryable)", its stack, then "Caused by: …". */
@@ -110,6 +119,9 @@ export function failureText(failure: Attributes): string {
     .join("\n");
 }
 
+/** A time to come: "10:43:30.000 · in 4 s", the time alone once it has passed. */
+const due = (when: number, now: number): string => (when > now ? i18n.t(($) => $.detail.in, { ns: "temporal", time: clockText(when, true), span: spanText(when - now) }) : clockText(when, true));
+
 /**
  * The pane's content for an item: its title and own id, the context line, the facts (when it was
  * scheduled, started and closed, with the waits; the worker; the retry policy; a timer's firing; a
@@ -124,72 +136,73 @@ export function itemDetail(info: ItemInfo, byId: { get(id: number): HistoryEvent
   const out: ItemDetail = { title: `${info.name} · ${info.what}`, context: [], facts: [], events };
 
   // The item's own id.
-  if (info.kind === "activity" && at(a, "activityId")) out.copy = { value: at(a, "activityId"), what: "activity ID" };
-  else if (info.kind === "child" && at(a, "workflowId")) out.copy = { value: at(a, "workflowId"), what: "workflow ID" };
-  else if (info.kind === "timer") out.copy = { value: info.name, what: "timer ID" };
-  else if (info.kind === "workflow") out.copy = { value: info.name, what: "workflow ID" };
-  else if (info.kind === "signal") out.copy = { value: info.name, what: "signal name" };
-  else if (info.kind === "update") out.copy = { value: info.name, what: "update name" };
-  else if (info.kind === "marker") out.copy = { value: info.name, what: "marker name" };
+  if (info.kind === "activity" && at(a, "activityId")) out.copy = { value: at(a, "activityId"), what: i18n.t(($) => $.noun.activityId, { ns: "temporal" }) };
+  else if (info.kind === "child" && at(a, "workflowId")) out.copy = { value: at(a, "workflowId"), what: i18n.t(($) => $.noun.workflowId, { ns: "temporal" }) };
+  else if (info.kind === "timer") out.copy = { value: info.name, what: i18n.t(($) => $.noun.timerId, { ns: "temporal" }) };
+  else if (info.kind === "workflow") out.copy = { value: info.name, what: i18n.t(($) => $.noun.workflowId, { ns: "temporal" }) };
+  else if (info.kind === "signal") out.copy = { value: info.name, what: i18n.t(($) => $.noun.signalName, { ns: "temporal" }) };
+  else if (info.kind === "update") out.copy = { value: info.name, what: i18n.t(($) => $.noun.updateName, { ns: "temporal" }) };
+  else if (info.kind === "marker") out.copy = { value: info.name, what: i18n.t(($) => $.noun.markerName, { ns: "temporal" }) };
 
   const p = info.kind === "activity" ? pending.find((x) => text(x["activityId"]) === at(a, "activityId")) : undefined;
   const open = info.end === null;
 
   // Context: task queue, type, attempt, non-retryable.
   if (info.kind === "child" && at(a, "workflowType", "name")) out.context.push(at(a, "workflowType", "name"));
-  if (info.taskQueue) out.context.push(`task queue ${info.taskQueue}`);
-  if (info.attempt) out.context.push(`attempt ${info.attempt}${info.maximumAttempts ? ` of ${info.maximumAttempts}` : ""}`);
-  if (info.failure?.nonRetryable) out.context.push("non-retryable");
+  if (info.taskQueue) out.context.push(i18n.t(($) => $.detail.taskQueue, { ns: "temporal", queue: info.taskQueue }));
+  if (info.attempt) out.context.push(info.maximumAttempts ? i18n.t(($) => $.detail.attemptOf, { ns: "temporal", attempt: info.attempt, max: info.maximumAttempts }) : i18n.t(($) => $.detail.attemptN, { ns: "temporal", attempt: info.attempt }));
+  if (info.failure?.nonRetryable) out.context.push(i18n.t(($) => $.detail.nonRetryable, { ns: "temporal" }));
   if (info.kind === "timer") {
     const fire = durationMs(a["startToFireTimeout"]);
-    if (fire !== null) out.context.push(`${spanText(fire)} timer`);
+    if (fire !== null) out.context.push(i18n.t(($) => $.detail.timer, { ns: "temporal", span: spanText(fire) }));
   }
   if (info.kind === "signal" || info.kind === "update") {
     const input = info.kind === "signal" ? a["input"] : obj(obj(a["acceptedRequest"])["input"])["args"];
-    const n = Array.isArray(input) ? input.length : input === undefined || input === null ? 0 : 1;
-    out.context.push(`${n} payload${n === 1 ? "" : "s"}`);
+    out.context.push(payloadCount(input));
   }
 
   // Times, with the wait before the work started and how long it ran.
-  out.facts.push({ label: (first && FIRST_WORD[first.eventType]) ?? "At", value: clockText(t0, true), mono: true });
+  const firstWord = first ? FIRST_WORD[first.eventType] : undefined;
+  out.facts.push({ label: firstWord ? stateText(firstWord) : i18n.t(($) => $.detail.at, { ns: "temporal" }), value: clockText(t0, true), mono: true });
   const started = events.find((e) => STARTED.has(e.eventType));
   let startedAt: number | null = started ? eventMs(started) : null;
   if (started) {
-    out.facts.push({ label: "Started", value: `${clockText(startedAt!, true)} · waited ${spanText(startedAt! - t0)}`, mono: true });
+    out.facts.push({ label: stateText("Started"), value: i18n.t(($) => $.detail.waited, { ns: "temporal", time: clockText(startedAt!, true), span: spanText(startedAt! - t0) }), mono: true });
   } else if (p && open) {
     startedAt = timeMs(p["lastStartedTime"]);
-    if (startedAt !== null) out.facts.push({ label: "Last started", value: `${clockText(startedAt, true)} · attempt ${num(p["attempt"]) ?? 1}`, mono: true });
+    if (startedAt !== null) out.facts.push({ label: i18n.t(($) => $.detail.lastStarted, { ns: "temporal" }), value: i18n.t(($) => $.detail.atAttempt, { ns: "temporal", time: clockText(startedAt, true), attempt: num(p["attempt"]) ?? 1 }), mono: true });
   }
   const instant = info.kind === "signal" || info.kind === "update" || info.kind === "marker";
   if (!instant) {
     if (!open && info.end !== null && events.length > 1) {
-      out.facts.push({ label: info.state, value: `${clockText(info.end, true)} · ${started || info.kind === "workflow" ? "ran" : "after"} ${spanText(info.end - (started ? startedAt! : t0))}`, mono: true });
+      const values = { ns: "temporal", time: clockText(info.end, true), span: spanText(info.end - (started ? startedAt! : t0)) } as const;
+      out.facts.push({ label: stateText(info.state), value: started || info.kind === "workflow" ? i18n.t(($) => $.detail.ran, values) : i18n.t(($) => $.detail.after, values), mono: true });
     } else if (open) {
-      out.facts.push({ label: "So far", value: `${info.state} · ${spanText(now - t0)}` });
+      out.facts.push({ label: i18n.t(($) => $.detail.soFar, { ns: "temporal" }), value: i18n.t(($) => $.caption.stateSpan, { ns: "temporal", state: stateText(info.state), span: spanText(now - t0) }) });
       if (info.kind === "timer") {
         const fire = durationMs(a["startToFireTimeout"]);
-        if (fire !== null) out.facts.push({ label: "Fires", value: `${clockText(t0 + fire, true)}${t0 + fire > now ? ` · in ${spanText(t0 + fire - now)}` : ""}`, mono: true });
+        if (fire !== null) out.facts.push({ label: i18n.t(($) => $.detail.fires, { ns: "temporal" }), value: due(t0 + fire, now), mono: true });
       }
       const next = p ? timeMs(p["nextAttemptScheduleTime"]) : null;
-      if (next !== null) out.facts.push({ label: "Next attempt", value: `${clockText(next, true)}${next > now ? ` · in ${spanText(next - now)}` : ""}`, mono: true });
+      if (next !== null) out.facts.push({ label: i18n.t(($) => $.detail.nextAttempt, { ns: "temporal" }), value: due(next, now), mono: true });
     }
   }
 
   // Who did the work (or sent the signal).
   const worker = text(started?.attributes["identity"]) || (p ? text(p["lastWorkerIdentity"]) : "");
-  if (worker) out.facts.push({ label: "Worker", value: worker, mono: true, copy: { value: worker, what: "worker identity" } });
-  if ((info.kind === "signal" || info.kind === "update") && at(a, "identity")) out.facts.push({ label: "Sent by", value: at(a, "identity"), mono: true, copy: { value: at(a, "identity"), what: "sender identity" } });
+  if (worker) out.facts.push({ label: i18n.t(($) => $.detail.worker, { ns: "temporal" }), value: worker, mono: true, copy: { value: worker, what: i18n.t(($) => $.noun.workerIdentity, { ns: "temporal" }) } });
+  if ((info.kind === "signal" || info.kind === "update") && at(a, "identity")) out.facts.push({ label: i18n.t(($) => $.detail.sentBy, { ns: "temporal" }), value: at(a, "identity"), mono: true, copy: { value: at(a, "identity"), what: i18n.t(($) => $.noun.senderIdentity, { ns: "temporal" }) } });
 
   // A child's run.
   if (info.kind === "child" && at(a, "workflowId")) {
     const runId = started ? at(started.attributes, "workflowExecution", "runId") : "";
-    if (runId) out.facts.push({ label: "Run ID", value: runId, mono: true, copy: { value: runId, what: "run ID" } });
+    if (runId) out.facts.push({ label: i18n.t(($) => $.detail.runId, { ns: "temporal" }), value: runId, mono: true, copy: { value: runId, what: i18n.t(($) => $.noun.runId, { ns: "temporal" }) } });
     out.workflow = runId ? { workflowId: at(a, "workflowId"), runId } : { workflowId: at(a, "workflowId") };
   }
 
   // The retry policy the work runs under.
   const policy = retryWords(a["retryPolicy"]);
-  if (policy) out.facts.push({ label: "Retry policy", value: policy });
+  if (policy) out.facts.push({ label: i18n.t(($) => $.detail.retryPolicy, { ns: "temporal" }), value: policy });
 
   // The failure: from the last event that has one (the closing one), else the pending activity's last.
   const failed = [...events].reverse().find((e) => Object.keys(obj(e.attributes["failure"])).length > 0);

@@ -5,6 +5,8 @@
 // payloads decoded. The facts come from `itemDetail` (timeline-detail.ts).
 import type { LinkEvent } from "../types";
 import { useContext, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
@@ -18,7 +20,7 @@ import { cn } from "@/lib/cn";
 import type { HistoryEvent } from "@/gen/api";
 import { ArrowImport, CheckmarkCircle, ChevronDown, ChevronRight, Clock, Copy, ErrorCircle, Flash, Link, List, Pin, Play, SplitVertical, Window, type IconDefinition } from "@/lib/icons";
 import { focusRing } from "@/lib/control";
-import { clockText, eventMs, type ItemInfo, type ItemStatus, type LaneKind } from "./history";
+import { clockText, eventMs, stateText, type ItemInfo, type ItemStatus, type LaneKind } from "./history";
 import { EventIcon, payloadLabel } from "./HistoryPanel";
 import { itemDetail } from "./timeline-detail";
 
@@ -48,25 +50,28 @@ export interface TimelinePaneProps {
 
 /** An event's input or result, so it is read without unfolding events (TSK-202). */
 function Data({ title, eventId, value, onOpenPayload }: { title: "Input" | "Result"; eventId: number; value: unknown; onOpenPayload?: ((stub: LargeStub, label: string) => void) | undefined }) {
+  const { t } = useTranslation("temporal");
   const stubs = largeStubs(value);
+  const heading = t(($) => $.data[title]);
   return (
-    <section aria-label={title} className="flex flex-col gap-stack-xs">
-      <h4 className="text-body-1-strong text-fg">{title}</h4>
+    <section aria-label={heading} className="flex flex-col gap-stack-xs">
+      <h4 className="text-body-1-strong text-fg">{heading}</h4>
       {stubs.map(({ path, stub }) => (
-        <LargeStubCard key={stub.id + path} stub={stub} label={`${title.toLowerCase()}${path}`} onOpen={() => onOpenPayload?.(stub, `Event ${eventId} · ${title.toLowerCase()}${path}`)} />
+        <LargeStubCard key={stub.id + path} stub={stub} label={`${title.toLowerCase()}${path}`} onOpen={() => onOpenPayload?.(stub, t(($) => $.data.eventLabel, { id: eventId, path: `${title.toLowerCase()}${path}` }))} />
       ))}
       {/* With stubs, the JSON only says what else there is. */}
-      {stubs.length > 0 && Array.isArray(value) && stubs.length === value.length ? null : <JsonView resizable modeKey={`temporal.timeline.${title.toLowerCase()}`} value={withoutPreviews(value)} defaultExpandDepth={3} aria-label={`${title} of event ${eventId}`} className="max-h-panel-md" />}
+      {stubs.length > 0 && Array.isArray(value) && stubs.length === value.length ? null : <JsonView resizable modeKey={`temporal.timeline.${title.toLowerCase()}`} value={withoutPreviews(value)} defaultExpandDepth={3} aria-label={t(($) => $.data.ofEvent, { what: heading, id: eventId })} className="max-h-panel-md" />}
     </section>
   );
 }
 
 /** The pane's content; the Timeline puts it in its `aside`. Keyed by the item, so its folds reset. */
 export function TimelinePane({ info, events, pending, now, onOpenWorkflow, onOpenPayload }: TimelinePaneProps) {
+  const { t } = useTranslation("temporal");
   if (!info) {
     return (
       <div className="px-inset-md py-inset-sm">
-        <EmptyLine>Click a bar, a diamond or a pin, or focus it and press Enter: its times, worker, failure and events show here.</EmptyLine>
+        <EmptyLine>{t(($) => $.timeline.hint)}</EmptyLine>
       </div>
     );
   }
@@ -75,6 +80,7 @@ export function TimelinePane({ info, events, pending, now, onOpenWorkflow, onOpe
 
 function ItemPane({ info, byId, pending, now, onOpenWorkflow, onOpenPayload }: { onOpenPayload?: ((stub: LargeStub, label: string) => void) | undefined; info: ItemInfo; byId: { get(id: number): HistoryEvent | undefined }; pending: readonly Record<string, unknown>[]; now: number; onOpenWorkflow?: ((workflowId: string, runId?: string, event?: LinkEvent) => void) | undefined }) {
   const notify = useContext(NoticeContext);
+  const { t } = useTranslation("temporal");
   const detail = itemDetail(info, byId, pending, now);
   // The first event starts open, as the mockup draws it; the others unfold on a click.
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(detail.events.slice(0, 1).map((e) => e.eventId)));
@@ -88,9 +94,9 @@ function ItemPane({ info, byId, pending, now, onOpenWorkflow, onOpenPayload }: {
   const copyFailure = async (value: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      notify({ title: "Copied the failure", description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
+      notify({ title: i18n.t(($) => $.copy.copied, { ns: "shell", what: t(($) => $.noun.failure) }), description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
     } catch {
-      notify({ title: "Could not copy the failure", description: "The browser refused the clipboard. Select the text instead.", type: "warning" });
+      notify({ title: i18n.t(($) => $.copy.failed, { ns: "shell", what: t(($) => $.noun.failure) }), description: i18n.t(($) => $.copy.failedDetail, { ns: "shell" }), type: "warning" });
     }
   };
   const workflow = detail.workflow;
@@ -103,17 +109,17 @@ function ItemPane({ info, byId, pending, now, onOpenWorkflow, onOpenPayload }: {
           <span className="min-w-0 break-all">{detail.title}</span>
           {detail.copy ? <CopyButton value={detail.copy.value} what={detail.copy.what} /> : null}
           <Badge appearance="tint" variant={ITEM_BADGE[info.status]}>
-            {info.state}
+            {stateText(info.state)}
           </Badge>
         </h3>
         {detail.context.length > 0 ? <p className="text-body-1 text-fg-muted">{detail.context.join(" · ")}</p> : null}
       </div>
       {workflow && onOpenWorkflow ? (
         <Button size="small" appearance="secondary" className="self-start" onClick={(e) => onOpenWorkflow(workflow.workflowId, workflow.runId, e)} onAuxClick={(e) => e.button === 1 && onOpenWorkflow(workflow.workflowId, workflow.runId, e)}>
-          <Icon icon={Window} /> Open {workflow.workflowId}
+          <Icon icon={Window} /> {t(($) => $.timeline.open, { workflow: workflow.workflowId })}
         </Button>
       ) : null}
-      <DescriptionList layout="aligned" aria-label="Facts">
+      <DescriptionList layout="aligned" aria-label={t(($) => $.timeline.facts)}>
         {detail.facts.map((f) => (
           <DescriptionListItem key={f.label}>
             <DescriptionListTerm>{f.label}</DescriptionListTerm>
@@ -125,14 +131,14 @@ function ItemPane({ info, byId, pending, now, onOpenWorkflow, onOpenPayload }: {
         ))}
       </DescriptionList>
       {detail.failure ? (
-        <section aria-label="Failure" className="flex flex-col gap-stack-sm">
+        <section aria-label={t(($) => $.timeline.failure)} className="flex flex-col gap-stack-sm">
           <div className="flex items-center justify-between gap-inline-md">
-            <h4 className="text-body-1-strong text-fg">Failure</h4>
+            <h4 className="text-body-1-strong text-fg">{t(($) => $.timeline.failure)}</h4>
             <Button size="small" appearance="subtle" onClick={() => void copyFailure(detail.failure!.text)}>
-              <Icon icon={Copy} /> Copy
+              <Icon icon={Copy} /> {t(($) => $.timeline.copy)}
             </Button>
           </div>
-          <CodeBlock code={detail.failure.text} language="text" wrap appearance="inset" aria-label="Failure chain" />
+          <CodeBlock code={detail.failure.text} language="text" wrap appearance="inset" aria-label={t(($) => $.timeline.failureChain)} />
         </section>
       ) : null}
       {(["input", "result"] as const).flatMap((key) =>
@@ -141,9 +147,9 @@ function ItemPane({ info, byId, pending, now, onOpenWorkflow, onOpenPayload }: {
           return value === undefined || value === null || (Array.isArray(value) && value.length === 0) ? [] : [<Data key={`${key}-${e.eventId}`} title={key === "input" ? "Input" : "Result"} eventId={e.eventId} value={value} onOpenPayload={onOpenPayload} />];
         }),
       )}
-      <section aria-label="Events" className="flex flex-col gap-stack-sm">
+      <section aria-label={t(($) => $.timeline.events)} className="flex flex-col gap-stack-sm">
         <h4 className="flex items-center gap-inline-sm text-body-1-strong text-fg">
-          Events <span className="text-body-1 text-fg-muted">{detail.events.length}</span>
+          {t(($) => $.timeline.events)} <span className="text-body-1 text-fg-muted">{detail.events.length}</span>
         </h4>
         <ul className="flex flex-col rounded-md border border-border-subtle">
           {detail.events.map((e) => {
@@ -165,7 +171,7 @@ function ItemPane({ info, byId, pending, now, onOpenWorkflow, onOpenPayload }: {
                 {isOpen ? (
                   <div className="flex flex-col gap-stack-xs ps-inline-xl pe-inline-sm pb-stack-sm">
                     <span className="text-caption-1 text-fg-muted">{payloadLabel(e.encodings)}</span>
-                    <JsonView modeKey="temporal.event.attributes" value={withoutPreviews(e.attributes)} defaultExpandDepth={2} aria-label={`Attributes of event ${e.eventId}`} />
+                    <JsonView modeKey="temporal.event.attributes" value={withoutPreviews(e.attributes)} defaultExpandDepth={2} aria-label={t(($) => $.data.attributes, { id: e.eventId })} />
                   </div>
                 ) : null}
               </li>

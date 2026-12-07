@@ -2,6 +2,7 @@
 // profile and its form, namespaces, the workflow list and detail, the actions with their
 // confirmations, schedules, task queues, workers and standalone activities (TSK-92).
 import { Icon } from "@/components/ui/icon";
+import { i18n } from "@/i18n/i18n";
 import { CalendarClock, Clock, Flash, Folder, List, Search, Server } from "@/lib/icons";
 import type { ResourceNode, ToolModule } from "../types";
 import { ActivitiesTab } from "./ActivitiesTab";
@@ -22,6 +23,19 @@ import { requestSheet } from "./sheet-parts";
 import { temporalTreeData, treeDataOf } from "./tree-data";
 import { TemporalMark } from "../marks";
 
+const NAV = {
+  workflows: () => i18n.t(($) => $.nav.workflows, { ns: "temporal" }),
+  activities: () => i18n.t(($) => $.nav.activities, { ns: "temporal" }),
+  schedules: () => i18n.t(($) => $.nav.schedules, { ns: "temporal" }),
+  taskQueues: () => i18n.t(($) => $.nav.taskQueues, { ns: "temporal" }),
+  workers: () => i18n.t(($) => $.nav.workers, { ns: "temporal" }),
+  namespaces: () => i18n.t(($) => $.nav.namespaces, { ns: "temporal" }),
+} as const;
+
+/** "Workflows · default": a list's tab in a namespace. */
+const inNamespace = (what: keyof typeof NAV, namespace: unknown): string =>
+  i18n.t(($) => $.nav.inNamespace, { ns: "temporal", what: NAV[what](), namespace: typeof namespace === "string" ? namespace : "default" });
+
 export const temporalTool: ToolModule = {
   id: "temporal",
   label: "Temporal",
@@ -29,7 +43,9 @@ export const temporalTool: ToolModule = {
   mark: TemporalMark,
   category: "Workflows and agents",
   order: 50,
-  description: "Workflows, schedules and task queues of a Temporal cluster.",
+  get description() {
+    return i18n.t(($) => $.tool.description, { ns: "temporal" });
+  },
   profile,
   ConnectionForm,
   // The TSK-91 mockup's tree: Namespaces with their count, then a folder per namespace of the
@@ -51,7 +67,7 @@ export const temporalTool: ToolModule = {
       const activities =
         counts.activitiesUnsupported !== undefined ? (
           <span className="text-caption-1 text-fg-muted" title={counts.activitiesUnsupported}>
-            not supported
+            {i18n.t(($) => $.nav.notSupported, { ns: "temporal" })}
           </span>
         ) : (
           count(counts.activities)
@@ -64,9 +80,9 @@ export const temporalTool: ToolModule = {
         children: [
           {
             id: id("workflows"),
-            label: "Workflows",
+            label: NAV.workflows(),
             icon: <Icon icon={Flash} />,
-            open: { kind: "temporal.workflows", params: { namespace: ns, query: "" }, title: `Workflows · ${ns}` },
+            open: { kind: "temporal.workflows", params: { namespace: ns, query: "" }, title: inNamespace("workflows", ns) },
             ...(mine
               ? {
                   children: savedQueriesOf(p.extras).map((saved) => ({
@@ -82,30 +98,30 @@ export const temporalTool: ToolModule = {
           },
           {
             id: id("activities"),
-            label: "Activities",
+            label: NAV.activities(),
             icon: <Icon icon={Flash} />,
             ...(activities ? { meta: activities } : {}),
-            open: { kind: "temporal.activities", params: { namespace: ns, query: "" }, title: `Activities · ${ns}` },
+            open: { kind: "temporal.activities", params: { namespace: ns, query: "" }, title: inNamespace("activities", ns) },
           },
           {
             id: id("schedules"),
-            label: "Schedules",
+            label: NAV.schedules(),
             icon: <Icon icon={CalendarClock} />,
             ...(schedules ? { meta: schedules } : {}),
-            open: { kind: "temporal.schedules", params: { namespace: ns }, title: `Schedules · ${ns}` },
+            open: { kind: "temporal.schedules", params: { namespace: ns }, title: inNamespace("schedules", ns) },
           },
           {
             id: id("task-queues"),
-            label: "Task queues",
+            label: NAV.taskQueues(),
             icon: <Icon icon={List} />,
-            open: { kind: "temporal.taskQueue", params: { namespace: ns, name: "" }, title: `Task queues · ${ns}` },
+            open: { kind: "temporal.taskQueue", params: { namespace: ns, name: "" }, title: inNamespace("taskQueues", ns) },
           },
           {
             id: id("workers"),
-            label: "Workers",
+            label: NAV.workers(),
             icon: <Icon icon={Server} />,
             ...(workers ? { meta: workers } : {}),
-            open: { kind: "temporal.workers", params: { namespace: ns }, title: `Workers · ${ns}` },
+            open: { kind: "temporal.workers", params: { namespace: ns }, title: inNamespace("workers", ns) },
           },
         ],
       };
@@ -114,10 +130,10 @@ export const temporalTool: ToolModule = {
     return [
       {
         id: `${p.id}/namespaces`,
-        label: "Namespaces",
+        label: NAV.namespaces(),
         icon: <Icon icon={List} />,
         ...(namespacesCount ? { meta: namespacesCount } : {}),
-        open: { kind: "temporal.namespaces", params: {}, title: "Namespaces" },
+        open: { kind: "temporal.namespaces", params: {}, title: NAV.namespaces() },
       },
       ...names.map(folder),
     ];
@@ -158,52 +174,52 @@ export const temporalTool: ToolModule = {
   },
   tabKinds: {
     "temporal.namespaces": {
-      title: () => "Namespaces",
+      title: () => NAV.namespaces(),
       Component: NamespacesTab,
       href: temporalHrefs["temporal.namespaces"]!,
     },
     "temporal.workers": {
-      title: (params) => `Workers · ${typeof params["namespace"] === "string" ? params["namespace"] : "default"}`,
+      title: (params) => inNamespace("workers", params["namespace"]),
       Component: WorkersTab,
       href: temporalHrefs["temporal.workers"]!,
     },
     "temporal.workflows": {
-      title: (params) => `Workflows · ${typeof params["namespace"] === "string" ? params["namespace"] : "default"}`,
+      title: (params) => inNamespace("workflows", params["namespace"]),
       Component: WorkflowsTab,
       href: temporalHrefs["temporal.workflows"]!,
     },
     "temporal.activities": {
-      title: (params) => `Activities · ${typeof params["namespace"] === "string" ? params["namespace"] : "default"}`,
+      title: (params) => inNamespace("activities", params["namespace"]),
       Component: ActivitiesTab,
       href: temporalHrefs["temporal.activities"]!,
     },
     "temporal.activity": {
-      title: (params) => (typeof params["activityId"] === "string" ? params["activityId"] : "Activity"),
+      title: (params) => (typeof params["activityId"] === "string" ? params["activityId"] : i18n.t(($) => $.nav.activity, { ns: "temporal" })),
       Component: ActivityTab,
       href: temporalHrefs["temporal.activity"]!,
     },
     // A large payload kept on the server (TSK-92): no URL, its id lives 10 minutes.
     "temporal.payload": {
-      title: (params) => (typeof params["label"] === "string" ? params["label"] : "Payload"),
+      title: (params) => (typeof params["label"] === "string" ? params["label"] : i18n.t(($) => $.nav.payload, { ns: "temporal" })),
       Component: PayloadTab,
     },
     "temporal.schedules": {
-      title: (params) => `Schedules · ${typeof params["namespace"] === "string" ? params["namespace"] : "default"}`,
+      title: (params) => inNamespace("schedules", params["namespace"]),
       Component: SchedulesTab,
       href: temporalHrefs["temporal.schedules"]!,
     },
     "temporal.schedule": {
-      title: (params) => (typeof params["scheduleId"] === "string" ? params["scheduleId"] : "Schedule"),
+      title: (params) => (typeof params["scheduleId"] === "string" ? params["scheduleId"] : i18n.t(($) => $.nav.schedule, { ns: "temporal" })),
       Component: ScheduleTab,
       href: temporalHrefs["temporal.schedule"]!,
     },
     "temporal.taskQueue": {
-      title: (params) => (typeof params["name"] === "string" && params["name"] !== "" ? `Task queue ${params["name"]}` : "Task queues"),
+      title: (params) => (typeof params["name"] === "string" && params["name"] !== "" ? i18n.t(($) => $.nav.taskQueue, { ns: "temporal", name: params["name"] }) : NAV.taskQueues()),
       Component: TaskQueueTab,
       href: temporalHrefs["temporal.taskQueue"]!,
     },
     "temporal.workflow": {
-      title: (params) => (typeof params["workflowId"] === "string" ? params["workflowId"] : "Workflow"),
+      title: (params) => (typeof params["workflowId"] === "string" ? params["workflowId"] : i18n.t(($) => $.nav.workflow, { ns: "temporal" })),
       Component: WorkflowTab,
       href: temporalHrefs["temporal.workflow"]!,
     },
@@ -212,32 +228,38 @@ export const temporalTool: ToolModule = {
   actions: [
     {
       id: "startWorkflow",
-      label: "Start workflow",
+      get label() {
+        return i18n.t(($) => $.action.startWorkflow, { ns: "temporal" });
+      },
       keywords: ["temporal", "run", "execute"],
       run({ profile: p, openTab }) {
         const namespace = namespaceOf(p);
         requestSheet(p.id, "startWorkflow");
-        openTab({ kind: "temporal.workflows", params: { namespace, query: "" }, title: `Workflows · ${namespace}` });
+        openTab({ kind: "temporal.workflows", params: { namespace, query: "" }, title: inNamespace("workflows", namespace) });
       },
     },
     {
       id: "runActivity",
-      label: "Run activity",
+      get label() {
+        return i18n.t(($) => $.action.runActivity, { ns: "temporal" });
+      },
       keywords: ["temporal", "standalone", "activity", "execute"],
       run({ profile: p, openTab }) {
         const namespace = namespaceOf(p);
         requestSheet(p.id, "runActivity");
-        openTab({ kind: "temporal.activities", params: { namespace, query: "" }, title: `Activities · ${namespace}` });
+        openTab({ kind: "temporal.activities", params: { namespace, query: "" }, title: inNamespace("activities", namespace) });
       },
     },
     {
       id: "createSchedule",
-      label: "Create schedule",
+      get label() {
+        return i18n.t(($) => $.action.createSchedule, { ns: "temporal" });
+      },
       keywords: ["temporal", "cron", "calendar", "interval"],
       run({ profile: p, openTab }) {
         const namespace = namespaceOf(p);
         requestSheet(p.id, "createSchedule");
-        openTab({ kind: "temporal.schedules", params: { namespace }, title: `Schedules · ${namespace}` });
+        openTab({ kind: "temporal.schedules", params: { namespace }, title: inNamespace("schedules", namespace) });
       },
     },
   ],

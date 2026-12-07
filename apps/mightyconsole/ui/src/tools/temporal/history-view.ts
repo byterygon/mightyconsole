@@ -3,7 +3,8 @@
 // Completed and back), summaries as the mockup writes them, the category counts and the search.
 // Pure, over the `HistoryEvent`s the server sends (payloads decoded).
 import type { EventCategory, HistoryEvent } from "@/gen/api";
-import { clockText, durationMs, eventMs, eventSummary, spanText } from "./history";
+import { i18n } from "@/i18n/i18n";
+import { clockText, durationMs, eventMs, eventSummary, payloadCount, spanText } from "./history";
 
 type Attributes = Record<string, unknown>;
 const obj = (value: unknown): Attributes => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Attributes) : {});
@@ -17,14 +18,14 @@ const at = (attributes: Attributes, ...path: string[]): string => {
 
 /** The chips of the History filter, in the mockup's order; "All" first. Workflow tasks are folded, not filtered. */
 export const HISTORY_CHIPS: readonly { category: EventCategory | "All"; label: string }[] = [
-  { category: "All", label: "All" },
-  { category: "Workflow", label: "Workflow" },
-  { category: "Activity", label: "Activities" },
-  { category: "Timer", label: "Timers" },
-  { category: "Signal", label: "Signals" },
-  { category: "Marker", label: "Markers" },
-  { category: "ChildWorkflow", label: "Child workflows" },
-  { category: "Update", label: "Updates" },
+  { category: "All", get label() { return i18n.t(($) => $.chip.all, { ns: "temporal" }); } },
+  { category: "Workflow", get label() { return i18n.t(($) => $.chip.workflow, { ns: "temporal" }); } },
+  { category: "Activity", get label() { return i18n.t(($) => $.chip.activities, { ns: "temporal" }); } },
+  { category: "Timer", get label() { return i18n.t(($) => $.chip.timers, { ns: "temporal" }); } },
+  { category: "Signal", get label() { return i18n.t(($) => $.chip.signals, { ns: "temporal" }); } },
+  { category: "Marker", get label() { return i18n.t(($) => $.chip.markers, { ns: "temporal" }); } },
+  { category: "ChildWorkflow", get label() { return i18n.t(($) => $.chip.childWorkflows, { ns: "temporal" }); } },
+  { category: "Update", get label() { return i18n.t(($) => $.chip.updates, { ns: "temporal" }); } },
 ];
 
 /** How many events of each category, and "All". */
@@ -174,10 +175,6 @@ export class HistoryFacts {
   }
 }
 
-const payloads = (value: unknown): string => {
-  const n = Array.isArray(value) ? value.length : value === undefined || value === null ? 0 : 1;
-  return `${n} payload${n === 1 ? "" : "s"}`;
-};
 
 /** One line about an event, as the mockup writes it: "ReserveInventory · 1.67 s · result 1 payload". */
 export function historySummary(event: HistoryEvent, ctx: SummaryContext): string {
@@ -186,48 +183,50 @@ export function historySummary(event: HistoryEvent, ctx: SummaryContext): string
   const activity = ctx.activities.get(num(a["scheduledEventId"]) ?? -1);
   switch (event.eventType) {
     case "WorkflowExecutionStarted":
-      parts.push(at(a, "workflowType", "name"), `task queue ${at(a, "taskQueue", "name")}`, `input ${payloads(a["input"])}`);
+      parts.push(at(a, "workflowType", "name"), i18n.t(($) => $.summary.taskQueue, { ns: "temporal", queue: at(a, "taskQueue", "name") }), i18n.t(($) => $.summary.input, { ns: "temporal", payloads: payloadCount(a["input"]) }));
       break;
     case "ActivityTaskScheduled": {
       parts.push(at(a, "activityType", "name"));
       const p = ctx.pending.get(at(a, "activityId"));
-      if (p && !ctx.closed.has(event.eventId)) parts.push(`pending, attempt ${p.attempt}${p.maximumAttempts > 0 ? ` of ${p.maximumAttempts}` : ""}`);
+      if (p && !ctx.closed.has(event.eventId)) {
+        parts.push(p.maximumAttempts > 0 ? i18n.t(($) => $.summary.pendingAttemptOf, { ns: "temporal", attempt: p.attempt, max: p.maximumAttempts }) : i18n.t(($) => $.summary.pendingAttempt, { ns: "temporal", attempt: p.attempt }));
+      }
       break;
     }
     case "ActivityTaskStarted":
-      parts.push(activity?.name ?? "", `attempt ${at(a, "attempt") || "1"}`);
+      parts.push(activity?.name ?? "", i18n.t(($) => $.summary.attempt, { ns: "temporal", attempt: at(a, "attempt") || "1" }));
       break;
     case "ActivityTaskCompleted":
-      parts.push(activity?.name ?? "", activity ? spanText(eventMs(event) - activity.at) : "", `result ${payloads(a["result"])}`);
+      parts.push(activity?.name ?? "", activity ? spanText(eventMs(event) - activity.at) : "", i18n.t(($) => $.summary.result, { ns: "temporal", payloads: payloadCount(a["result"]) }));
       break;
     case "ActivityTaskFailed": {
       const failure = obj(a["failure"]);
       const info = obj(failure["applicationFailureInfo"]);
-      parts.push(activity?.name ?? "", text(info["type"]) || text(failure["message"]), info["nonRetryable"] === true ? "non-retryable" : "");
+      parts.push(activity?.name ?? "", text(info["type"]) || text(failure["message"]), info["nonRetryable"] === true ? i18n.t(($) => $.summary.nonRetryable, { ns: "temporal" }) : "");
       break;
     }
     case "ActivityTaskTimedOut":
-      parts.push(activity?.name ?? "", "timed out");
+      parts.push(activity?.name ?? "", i18n.t(($) => $.summary.timedOut, { ns: "temporal" }));
       break;
     case "ActivityTaskCanceled":
-      parts.push(activity?.name ?? "", "canceled");
+      parts.push(activity?.name ?? "", i18n.t(($) => $.summary.canceled, { ns: "temporal" }));
       break;
     case "TimerStarted": {
       const fire = durationMs(a["startToFireTimeout"]);
-      parts.push(at(a, "timerId"), fire === null ? "" : spanText(fire), fire === null ? "" : `fires ${clockText(eventMs(event) + fire)}`);
+      parts.push(at(a, "timerId"), fire === null ? "" : spanText(fire), fire === null ? "" : i18n.t(($) => $.summary.fires, { ns: "temporal", time: clockText(eventMs(event) + fire) }));
       break;
     }
     case "TimerFired":
-      parts.push(at(a, "timerId"), "fired");
+      parts.push(at(a, "timerId"), i18n.t(($) => $.summary.fired, { ns: "temporal" }));
       break;
     case "TimerCanceled":
-      parts.push(at(a, "timerId"), "canceled");
+      parts.push(at(a, "timerId"), i18n.t(($) => $.summary.canceled, { ns: "temporal" }));
       break;
     case "WorkflowExecutionSignaled":
-      parts.push(at(a, "signalName"), payloads(a["input"]));
+      parts.push(at(a, "signalName"), payloadCount(a["input"]));
       break;
     case "WorkflowExecutionCompleted":
-      parts.push(`result ${payloads(a["result"])}`);
+      parts.push(i18n.t(($) => $.summary.result, { ns: "temporal", payloads: payloadCount(a["result"]) }));
       break;
     default:
       return eventSummary(event);
@@ -382,7 +381,7 @@ export function allRows(model: RowModel): HistoryRow[] {
 export function groupSummary(events: readonly HistoryEvent[]): string {
   const span = events.length > 1 ? eventMs(events[events.length - 1]!) - eventMs(events[0]!) : 0;
   const worker = events.map((e) => at(e.attributes, "identity")).find(Boolean);
-  return [`${events.length} events`, spanText(span), worker ? `worker ${worker}` : ""].filter(Boolean).join(" · ");
+  return [i18n.t(($) => $.summary.events, { ns: "temporal", count: events.length }), spanText(span), worker ? i18n.t(($) => $.summary.worker, { ns: "temporal", identity: worker }) : ""].filter(Boolean).join(" · ");
 }
 
 /** The whole history as Temporal's CLI writes it (`temporal workflow show --output json`): `{ "events": [...] }`, payloads decoded. */

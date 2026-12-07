@@ -18,7 +18,8 @@ These are the targets' own nouns, as their docs and CLIs use them.
 - Docker: container, image, volume, network, compose, project, service, repository, tag, driver, entrypoint, label, mount,
   Engine, dangling, Force, prune, pull, build, exec, cgroups, named pipe
 - Kubernetes: context, namespace
-- Temporal: workflow, activity, schedule, namespace, task queue, worker, history, event
+- Temporal: workflow, activity, schedule, namespace, task queue, worker, history, event, run, signal, timer, marker, update,
+  memo, search attribute, workflow task, codec server, External Storage, Parent close policy, backoff, replay, stack trace
 - LangGraph: assistant, thread, run, checkpoint, state
 - Schemas: schema registry, wire format, descriptor set, magic byte, message index, compatibility, mode
 - Data: payload, codec, schema, JSON, Avro, Protobuf, MessagePack, CBOR, Hex, Base64, jq
@@ -152,3 +153,15 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | import root | gốc import |
 | pattern (of a subject) | mẫu khớp |
 | wildcard | ký tự đại diện |
+| timeline | dòng thời gian |
+| relations (between workflows) | quan hệ |
+| parent / child workflow | workflow cha / workflow con |
+| pending | đang chờ |
+| attempt | lần (thử) |
+| terminate | chấm dứt |
+| fire (a timer) | kích hoạt |
+| saved query | truy vấn đã lưu |
+| result | kết quả |
+| fold / unfold (rows) | gập / mở nhóm |
+| completed / failed / canceled / timed out | hoàn thành / thất bại / đã huỷ / hết thời gian |
+| continue as new | tiếp tục thành run mới |

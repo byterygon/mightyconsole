@@ -5,6 +5,7 @@
 import { linkTo } from "@/app/tab-view";
 import { useActiveClock } from "@/app/while-active";
 import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
@@ -19,7 +20,6 @@ import { useStoreIfAny } from "@/app/store";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { useTabView } from "@/app/tab-view";
 import { cn } from "@/lib/cn";
-import { formatCount } from "@/app/messages";
 import type { EventCategory, HistoryEvent, WorkflowDetail } from "@/gen/api";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Add, ArrowClockwise, ArrowCounterclockwise, Checkmark, Code, Dismiss, Flash, MoreHorizontal, Stop } from "@/lib/icons";
@@ -27,10 +27,10 @@ import { ToggleButton } from "@/components/ui/toggle-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { IconButton } from "@/components/ui/icon-button";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
-import { STATUS_TONE, formatDuration, formatTime } from "./format";
+import { STATUS_TONE, fmt, formatBytes, formatCount, formatDuration, formatTime, statusLabel } from "./format";
 import { RelationsPanel } from "./RelationsPanel";
 import { formatDurationText } from "./schedule-preview";
-import { eventMs, failureChain, inputAndResult, inputAndResultOf, itemEventId, spanText, type LaneKind } from "./history";
+import { CLOSE_WORD, eventMs, failureChain, inputAndResult, inputAndResultOf, itemEventId, spanText, stateText, type LaneKind } from "./history";
 import type { HistoryStore } from "./history-store";
 import { saveBlob } from "../nats/objects-io";
 import * as api from "@/gen/api";
@@ -42,10 +42,9 @@ import { SidePane } from "@/app/side-pane";
 import { KIND_ICON, TimelinePane } from "./TimelinePane";
 import { PendingPanel } from "./PendingPanel";
 import { workflowPlace } from "./places";
-import { statusLabel } from "./WorkflowsTab";
 import { useWorkflow, type HistoryOrder } from "./useWorkflow";
+import { i18n } from "@/i18n/i18n";
 import { LIMITS, PayloadValues, largeOf, largeStubs, type LargeStub, type PayloadContext } from "./LargePayload";
-import { formatBytes } from "./NamespacesTab";
 import type { MightyClient } from "@/app/client";
 import { deniedItem, useGateFor } from "@/app/access-ui";
 
@@ -104,11 +103,12 @@ function stateLabel(value: unknown): string {
 }
 
 export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTabActions, openTab, navigate, go: goProp, active }: TabProps) {
+  const { t } = useTranslation("temporal");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const notify = useContext(NoticeContext);
   const namespace = text(tab.params["namespace"]) || "default";
-  const resetGate = useGateFor("temporal.workflows.reset", "Resetting a workflow", profile, { namespace });
-  const terminateGate = useGateFor("temporal.workflows.terminate", "Terminating a workflow", profile, { namespace });
+  const resetGate = useGateFor("temporal.workflows.reset", t(($) => $.workflow.resetting), profile, { namespace });
+  const terminateGate = useGateFor("temporal.workflows.terminate", t(($) => $.workflow.terminating), profile, { namespace });
   const workflowId = text(tab.params["workflowId"]);
   const runId = text(tab.params["runId"]) || undefined;
   // Newest first by default (Uy Son, 2026-11-20); the choice is a setting, kept in the workspace (TSK-109).
@@ -161,7 +161,7 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
       saveBlob(new Blob(parts as BlobPart[], { type: "application/json" }), `${workflowId}_${detail.workflow.runId}_history${form === "stored" ? "_stored" : ""}.json`);
     } catch (e) {
       const d = note(e);
-      notify({ title: "Could not download the history", description: d.title, type: "warning" });
+      notify({ title: t(($) => $.workflow.downloadFailed), description: d.title, type: "warning" });
     }
   };
   const openPayload = (stub: LargeStub, label: string) => openTab({ kind: "temporal.payload", params: { namespace, payloadId: stub.id, label, workflowId, runId: detail!.workflow.runId }, title: label });
@@ -171,16 +171,16 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
         title={workflowId}
         adornment={
           <>
-            <CopyButton value={workflowId} what="workflow ID" />
+            <CopyButton value={workflowId} what={t(($) => $.noun.workflowId)} />
             {w ? <Badge appearance="tint" variant={STATUS_VARIANT[w.status]}>{statusLabel(w.status)}</Badge> : null}
           </>
         }
         subtitle={
           w ? (
             <>
-              {w.workflowType} · task queue <span className="text-body-1-strong text-fg">{w.taskQueue}</span>
-              {w.startTime ? ` · started ${formatTime(w.startTime)}` : ""}
-              {running && w.startTime ? ` · running for ${spanText(now - Date.parse(w.startTime))}` : w.durationMs !== undefined ? ` · took ${formatDuration(w.durationMs)}` : ""}
+              {w.workflowType} · <Trans t={t} i18nKey={($) => $.workflow.taskQueue} values={{ queue: w.taskQueue }} components={{ queue: <span className="text-body-1-strong text-fg" /> }} />
+              {w.startTime ? ` · ${t(($) => $.workflow.started, { time: formatTime(w.startTime) })}` : ""}
+              {running && w.startTime ? ` · ${t(($) => $.workflow.runningFor, { span: spanText(now - Date.parse(w.startTime)) })}` : w.durationMs !== undefined ? ` · ${t(($) => $.workflow.took, { span: formatDuration(w.durationMs) })}` : ""}
             </>
           ) : (
             `${namespace} · ${profile.name}`
@@ -189,31 +189,31 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
         actions={
           <>
             <Button appearance="secondary" disabled={!running} onClick={() => setDialog("signal")}>
-              <Icon icon={Flash} /> Signal
+              <Icon icon={Flash} /> {t(($) => $.workflow.signal)}
             </Button>
             <Button appearance="secondary" disabled={detail === null} onClick={() => setSection("queries")}>
-              <Icon icon={Code} /> Query
+              <Icon icon={Code} /> {t(($) => $.workflow.query)}
             </Button>
             <Button appearance="secondary" disabled={!running} onClick={() => setDialog("cancel")}>
-              <Icon icon={Dismiss} /> Request cancellation
+              <Icon icon={Dismiss} /> {t(($) => $.workflow.cancel)}
             </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label="More actions" disabled={w === undefined} />}>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.workflow.more)} disabled={w === undefined} />}>
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={state.refresh}>
-                  <Icon icon={ArrowClockwise} /> Refresh
+                  <Icon icon={ArrowClockwise} /> {t(($) => $.workflow.refresh)}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setDialog("startAnother")}>
-                  <Icon icon={Add} /> Start another like this
+                  <Icon icon={Add} /> {t(($) => $.workflow.startAnother)}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setDialog("reset")} {...(resetGate ? deniedItem(resetGate) : { disabled: detail === null || store.size === 0 })}>
-                  <Icon icon={ArrowCounterclockwise} /> Reset…
+                  <Icon icon={ArrowCounterclockwise} /> {t(($) => $.workflow.reset)}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setDialog("terminate")} {...(terminateGate ? deniedItem(terminateGate) : { disabled: !running })}>
-                  <Icon icon={Stop} /> Terminate…
+                  <Icon icon={Stop} /> {t(($) => $.workflow.terminate)}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -222,65 +222,65 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
       >
         {w ? (
           <dl className="m-0 flex flex-wrap gap-x-inset-xl gap-y-stack-sm">
-            <Fact label="Run ID">
+            <Fact label={t(($) => $.workflow.runId)}>
               <span className="font-mono text-code">{w.runId}</span>
-              <CopyButton value={w.runId} what="run ID" />
+              <CopyButton value={w.runId} what={t(($) => $.noun.runId)} />
             </Fact>
-            <Fact label="Namespace">{namespace}</Fact>
-            <Fact label="History">{formatCount(Math.max(store.size, w.historyLength))} events</Fact>
+            <Fact label={t(($) => $.workflow.namespace)}>{namespace}</Fact>
+            <Fact label={t(($) => $.workflow.history)}>{t(($) => $.summary.events, { count: Math.max(store.size, w.historyLength) })}</Fact>
             {detail.historySizeBytes > 0 ? (
-              <Fact label="History size">
+              <Fact label={t(($) => $.workflow.historySize)}>
                 <span className="flex items-center gap-inline-xs">
-                  {formatBytes(detail.historySizeBytes)} of 50 MiB
+                  {t(($) => $.workflow.ofLimit, { size: formatBytes(detail.historySizeBytes) })}
                   {detail.historySizeBytes >= LIMITS.historyWarn ? (
                     <Badge appearance="tint" variant="warning">
-                      Over 10 MiB
+                      {t(($) => $.workflow.overWarn)}
                     </Badge>
                   ) : null}
                 </span>
               </Fact>
             ) : null}
-            <Fact label="Pending">{pendingWords(detail)}</Fact>
-            <Fact label="Parent">{w.parentWorkflowId ?? "None"}</Fact>
-            {w.closeTime ? <Fact label="Closed">{formatTime(w.closeTime)}</Fact> : null}
+            <Fact label={t(($) => $.workflow.pending)}>{pendingWords(detail)}</Fact>
+            <Fact label={t(($) => $.workflow.parent)}>{w.parentWorkflowId ?? t(($) => $.workflow.none)}</Fact>
+            {w.closeTime ? <Fact label={t(($) => $.workflow.closed)}>{formatTime(w.closeTime)}</Fact> : null}
           </dl>
         ) : null}
       </PageHeader>
       {newRun ? (
         <Alert intent="success" className="mx-inset-lg mt-stack-md">
-          <AlertTitle>A new run started</AlertTitle>
+          <AlertTitle>{t(($) => $.workflow.newRun)}</AlertTitle>
           <AlertDescription>
-            The reset made run <span className="font-mono text-code">{newRun}</span>.
+            <Trans t={t} i18nKey={($) => $.workflow.resetMade} values={{ run: newRun }} components={{ run: <span className="font-mono text-code" /> }} />
           </AlertDescription>
           <AlertActions>
             <Button appearance="secondary" size="small" onClick={() => go({ kind: "temporal.workflow", params: { namespace, workflowId, runId: newRun }, title: workflowId })}>
-              Open new run
+              {t(($) => $.workflow.openNewRun)}
             </Button>
             <Button size="small" appearance="subtle" onClick={() => setNewRun(null)}>
-              Dismiss
+              {t(($) => $.workflow.dismiss)}
             </Button>
           </AlertActions>
         </Alert>
       ) : null}
       {state.error ? <ErrorState error={state.error} onRetry={state.refresh} onRefresh={state.refresh} /> : null}
       {state.loading && detail === null ? (
-        <LoadingRows label="Loading the workflow" />
+        <LoadingRows label={t(($) => $.workflow.loading)} />
       ) : detail === null ? null : (
         <Tabs value={section} onValueChange={(v) => setSection(v as Section)} className="mt-stack-md flex min-h-0 flex-1 flex-col gap-0">
-          <TabsList aria-label="Workflow views" className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
-            <TabsTrigger value="timeline">Timeline</TabsTrigger>
-            <TabsTrigger value="history" count={Math.max(store.size, detail.workflow.historyLength)} countLabel={["event", "events"]}>
-              History
+          <TabsList aria-label={t(($) => $.workflow.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
+            <TabsTrigger value="timeline">{t(($) => $.view.timeline)}</TabsTrigger>
+            <TabsTrigger value="history" count={Math.max(store.size, detail.workflow.historyLength)} countLabel={[t(($) => $.tabCount.event, { count: 1 }), t(($) => $.tabCount.event, { count: 2 })]}>
+              {t(($) => $.view.history)}
             </TabsTrigger>
-            <TabsTrigger value="relations" count={related} countLabel={["workflow", "workflows"]}>
-              Relations
+            <TabsTrigger value="relations" count={related} countLabel={[t(($) => $.tabCount.workflow, { count: 1 }), t(($) => $.tabCount.workflow, { count: 2 })]}>
+              {t(($) => $.view.relations)}
             </TabsTrigger>
-            <TabsTrigger value="input">Input and result</TabsTrigger>
-            <TabsTrigger value="pending" count={pending} countLabel={["item", "items"]}>
-              Pending
+            <TabsTrigger value="input">{t(($) => $.view.input)}</TabsTrigger>
+            <TabsTrigger value="pending" count={pending} countLabel={[t(($) => $.tabCount.item, { count: 1 }), t(($) => $.tabCount.item, { count: 2 })]}>
+              {t(($) => $.view.pending)}
             </TabsTrigger>
-            <TabsTrigger value="queries">Queries</TabsTrigger>
-            <TabsTrigger value="stack">Stack trace</TabsTrigger>
+            <TabsTrigger value="queries">{t(($) => $.view.queries)}</TabsTrigger>
+            <TabsTrigger value="stack">{t(($) => $.view.stack)}</TabsTrigger>
           </TabsList>
           <TabsContent value="timeline" className="flex min-h-0 flex-1 flex-col">
             <TimelinePanel
@@ -340,7 +340,7 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
               now={now}
               note={note}
               onOpenWorkflow={(workflowId2, runId2, event) => go(workflowPlace(namespace, workflowId2, runId2), event)}
-              onListWorkflows={(query) => go({ kind: "temporal.workflows", params: { namespace, query }, title: `Workflows · ${namespace}` })}
+              onListWorkflows={(query) => go({ kind: "temporal.workflows", params: { namespace, query }, title: t(($) => $.nav.inNamespace, { what: t(($) => $.nav.workflows), namespace }) })}
             />
           </TabsContent>
           <TabsContent value="input" className="min-h-0 flex-1 overflow-auto px-inset-lg py-inset-md">
@@ -430,13 +430,14 @@ export function WorkflowTab({ tab, profile, connId, client, note, onLive, useTab
 
 /** "1 activity", "2 activities and 1 child workflow", "None". */
 function pendingWords(detail: WorkflowDetail | null): string {
-  if (!detail) return "None";
+  const none = () => i18n.t(($) => $.workflow.none, { ns: "temporal" });
+  if (!detail) return none();
   const parts: string[] = [];
   const a = detail.pendingActivities.length;
   const c = detail.pendingChildren.length;
-  if (a > 0) parts.push(`${a} ${a === 1 ? "activity" : "activities"}`);
-  if (c > 0) parts.push(`${c} child workflow${c === 1 ? "" : "s"}`);
-  return parts.length === 0 ? "None" : parts.join(" and ");
+  if (a > 0) parts.push(i18n.t(($) => $.workflow.activities, { ns: "temporal", count: a }));
+  if (c > 0) parts.push(i18n.t(($) => $.workflow.children, { ns: "temporal", count: c }));
+  return parts.length === 0 ? none() : fmt().list(parts);
 }
 
 /** One fact of the header row: a muted label over its value. */
@@ -450,14 +451,14 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 /** The filter chips, in the mockup's order. */
-const KIND_CHIPS: readonly { kind: LaneKind; label: string }[] = [
-  { kind: "activity", label: "Activities" },
-  { kind: "timer", label: "Timers" },
-  { kind: "signal", label: "Signals" },
-  { kind: "marker", label: "Markers" },
-  { kind: "child", label: "Child workflows" },
-  { kind: "update", label: "Updates" },
-  { kind: "workflowTask", label: "Workflow tasks" },
+const KIND_CHIPS: readonly { kind: LaneKind; label: () => string }[] = [
+  { kind: "activity", label: () => i18n.t(($) => $.chip.activities, { ns: "temporal" }) },
+  { kind: "timer", label: () => i18n.t(($) => $.chip.timers, { ns: "temporal" }) },
+  { kind: "signal", label: () => i18n.t(($) => $.chip.signals, { ns: "temporal" }) },
+  { kind: "marker", label: () => i18n.t(($) => $.chip.markers, { ns: "temporal" }) },
+  { kind: "child", label: () => i18n.t(($) => $.chip.childWorkflows, { ns: "temporal" }) },
+  { kind: "update", label: () => i18n.t(($) => $.chip.updates, { ns: "temporal" }) },
+  { kind: "workflowTask", label: () => i18n.t(($) => $.chip.workflowTasks, { ns: "temporal" }) },
 ];
 
 /**
@@ -498,6 +499,9 @@ interface TimelinePanelProps {
 
 function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMore, onLoadMore, pending, now, live, workflowId, selected, onSelect, onOpenWorkflow, onOpenPayload }: TimelinePanelProps) {
   const version = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { t, i18n: ui } = useTranslation("temporal");
+  // The store's words follow the UI's language; asked before its Timeline is read.
+  store.speak(ui.language);
   // The open items' captions and states at this clock (the closed ones were set as they closed).
   const data = store.timeline.view(now, pending);
   const [hidden, setHidden] = useState<ReadonlySet<LaneKind>>(() => new Set());
@@ -518,7 +522,7 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data.items, lanes, version],
   );
-  if (store.size === 0) return <EmptyLine>No history yet.</EmptyLine>;
+  if (store.size === 0) return <EmptyLine>{t(($) => $.timeline.noHistory)}</EmptyLine>;
   const selectedId = selected === null ? null : (data.itemOfEvent.get(selected) ?? null);
   const picked = selectedId ? data.info.get(selectedId) : undefined;
   const whole = Math.max(total, store.size);
@@ -532,14 +536,14 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
 
   const toolbar = (
     <>
-      <div role="group" aria-label="Lanes shown" className="flex flex-wrap items-center gap-inline-xs">
+      <div role="group" aria-label={t(($) => $.timeline.lanes)} className="flex flex-wrap items-center gap-inline-xs">
         {KIND_CHIPS.map(({ kind, label }) => {
           const count = data.counts[kind];
           const on = count > 0 && !hidden.has(kind);
           return (
             <ToggleButton key={kind} size="small" appearance="outline" pressed={on} disabled={count === 0} onPressedChange={(p) => toggle(kind, p)} className={chipClass}>
               {on ? <Icon icon={Checkmark} /> : null}
-              {label} <span className={on || count === 0 ? undefined : "text-fg-muted"}>{count}</span>
+              {label()} <span className={on || count === 0 ? undefined : "text-fg-muted"}>{count}</span>
             </ToggleButton>
           );
         })}
@@ -547,24 +551,22 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
       <div className="ms-auto flex items-center gap-inline-sm text-caption-1 text-fg-muted">
         <ToggleButton size="small" appearance="outline" pressed={order === "oldest"} onPressedChange={(p) => onOrderChange(p ? "oldest" : "newest")} className={chipClass}>
           {order === "oldest" ? <Icon icon={Checkmark} /> : null}
-          Oldest first
+          {t(($) => $.timeline.oldestFirst)}
         </ToggleButton>
-        <span>
-          {formatCount(store.size)} of {formatCount(whole)} events
-        </span>
+        <span>{t(($) => $.timeline.loaded, { shown: formatCount(store.size), total: formatCount(whole) })}</span>
         {hasMore ? (
           <Button size="small" appearance="subtle" loading={loadingMore} onClick={onLoadMore}>
-            Load more
+            {t(($) => $.timeline.loadMore)}
           </Button>
         ) : null}
       </div>
       {live ? (
         <div className="flex items-center gap-inline-sm">
           <ToggleButton size="small" appearance="outline" pressed={follow} onPressedChange={setFollow} className={chipClass}>
-            <span aria-hidden="true" className={cn("size-icon-xs rounded-full", follow ? "bg-success" : "bg-fg-muted")} /> Following
+            <span aria-hidden="true" className={cn("size-icon-xs rounded-full", follow ? "bg-success" : "bg-fg-muted")} /> {t(($) => $.timeline.following)}
           </ToggleButton>
           <Button size="small" appearance="subtle" disabled={follow} onClick={() => setFollow(true)}>
-            Jump to now
+            {t(($) => $.timeline.jump)}
           </Button>
         </div>
       ) : null}
@@ -575,16 +577,16 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
     <div className="flex min-h-0 flex-1 flex-col">
       <SidePane
         paneKey="temporal.timeline"
-        aria-label="Timeline and the selected item"
-        handleLabel="Resize the item detail"
+        aria-label={t(($) => $.timeline.region)}
+        handleLabel={t(($) => $.timeline.resize)}
         detail={
-          <aside data-slot="timeline-aside" aria-label={picked ? `${picked.name}, ${picked.what}` : "Selected item"} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+          <aside data-slot="timeline-aside" aria-label={picked ? t(($) => $.timeline.selectedNamed, { name: picked.name, what: picked.what }) : t(($) => $.timeline.selected)} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
             <TimelinePane info={picked} events={store} pending={pending} now={now} onOpenWorkflow={onOpenWorkflow} onOpenPayload={onOpenPayload} />
           </aside>
         }
       >
         <Timeline
-          aria-label={`History timeline of ${workflowId}`}
+          aria-label={t(($) => $.timeline.label, { workflow: workflowId })}
           lanes={lanes}
           items={items}
           now={now}
@@ -594,7 +596,7 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
             if (n !== null) onSelect(n);
           }}
           defaultAxis="clock"
-          overviewLabel="Whole run"
+          overviewLabel={t(($) => $.timeline.whole)}
           follow={live && follow}
           onFollowChange={setFollow}
           toolbar={toolbar}
@@ -624,6 +626,7 @@ export function largestPayloads(events: readonly HistoryEvent[]): { eventId: num
 
 function InputResultPanel({ store, shown, detail, client, connId, note, workflowId, onReload, onGoToEvent }: { store: HistoryStore; shown: boolean; detail: WorkflowDetail; client: MightyClient; connId: string | null; note(e: unknown): DescribedError; workflowId: string; onReload(): void; onGoToEvent(id: number): void }) {
   const version = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { t } = useTranslation("temporal");
   const io = inputAndResultOf(store.first, store.facts.closing);
   // The largest payloads walk every loaded event: only while this view is shown.
   const context: PayloadContext = useMemo(
@@ -637,44 +640,44 @@ function InputResultPanel({ store, shown, detail, client, connId, note, workflow
   const hasSearch = Object.keys(detail.searchAttributes).length > 0;
   return (
     <div className="flex flex-col">
-      <Section title="Input">
-        <PayloadValues modeKey="temporal.workflow.payload" aria-label="Workflow input" values={io.input} what="Input" {...shared} />
+      <Section title={t(($) => $.data.Input)}>
+        <PayloadValues modeKey="temporal.workflow.payload" aria-label={t(($) => $.io.input)} values={io.input} what="Input" {...shared} />
       </Section>
       {io.closedBy === undefined ? (
-        <Section title="Result">
-          <EmptyLine>The workflow is still running.</EmptyLine>
+        <Section title={t(($) => $.data.Result)}>
+          <EmptyLine>{t(($) => $.io.stillRunning)}</EmptyLine>
         </Section>
       ) : chain.length > 0 ? (
-        <Section title="Failure">
+        <Section title={t(($) => $.timeline.failure)}>
           <ol className="flex flex-col gap-stack-sm">
             {chain.map((f, i) => (
               <li key={i} className="flex flex-col gap-stack-xs">
                 <p className="text-body-1 text-fg">
-                  {i > 0 ? <span className="text-fg-muted">Caused by: </span> : null}
+                  {i > 0 ? <span className="text-fg-muted">{t(($) => $.io.causedBy)} </span> : null}
                   {f.type ? <Badge appearance="tint" variant="danger">{f.type}</Badge> : null} {f.message}
                 </p>
-                {f.stackTrace ? <CodeBlock code={f.stackTrace} language="text" copyable aria-label={`Stack of failure ${i + 1}`} className="max-h-panel-sm" /> : null}
+                {f.stackTrace ? <CodeBlock code={f.stackTrace} language="text" copyable aria-label={t(($) => $.io.stackOf, { n: i + 1 })} className="max-h-panel-sm" /> : null}
               </li>
             ))}
           </ol>
         </Section>
       ) : "result" in io ? (
-        <Section title="Result">
-          <PayloadValues modeKey="temporal.workflow.payload" aria-label="Workflow result" values={io.result} what="Result" {...shared} />
+        <Section title={t(($) => $.data.Result)}>
+          <PayloadValues modeKey="temporal.workflow.payload" aria-label={t(($) => $.io.result)} values={io.result} what="Result" {...shared} />
         </Section>
       ) : (
-        <Section title="Result">
-          <EmptyLine>Closed by {io.closedBy.replace("WorkflowExecution", "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}; no result.</EmptyLine>
+        <Section title={t(($) => $.data.Result)}>
+          <EmptyLine>{t(($) => $.io.closedBy, { how: stateText(CLOSE_WORD[io.closedBy!] ?? io.closedBy!).toLocaleLowerCase() })}</EmptyLine>
         </Section>
       )}
       {hasMemo ? (
-        <Section title="Memo">
-          <JsonView modeKey="temporal.workflow.memo" value={detail.memo} defaultExpandDepth={2} aria-label="Memo" className="max-h-panel-sm" />
+        <Section title={t(($) => $.io.memo)}>
+          <JsonView modeKey="temporal.workflow.memo" value={detail.memo} defaultExpandDepth={2} aria-label={t(($) => $.io.memo)} className="max-h-panel-sm" />
         </Section>
       ) : null}
       {hasSearch ? (
-        <Section title="Search attributes">
-          <JsonView modeKey="temporal.workflow.search-attributes" value={detail.searchAttributes} defaultExpandDepth={2} aria-label="Search attributes" className="max-h-panel-sm" />
+        <Section title={t(($) => $.io.search)}>
+          <JsonView modeKey="temporal.workflow.search-attributes" value={detail.searchAttributes} defaultExpandDepth={2} aria-label={t(($) => $.io.search)} className="max-h-panel-sm" />
         </Section>
       ) : null}
     </div>
@@ -682,6 +685,7 @@ function InputResultPanel({ store, shown, detail, client, connId, note, workflow
 }
 
 function StackPanel({ active, running, client, connId, namespace, workflowId, runId, note }: Pick<TabProps, "client" | "connId" | "note"> & { active: boolean; running: boolean; namespace: string; workflowId: string; runId: string }) {
+  const { t } = useTranslation("temporal");
   const [stack, setStack] = useState<string | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -704,22 +708,22 @@ function StackPanel({ active, running, client, connId, namespace, workflowId, ru
     if (active && running && stack === null && error === null && !busy) void ask();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, running]);
-  if (!running) return <EmptyLine>The workflow is not running: a stack trace needs a worker that holds it.</EmptyLine>;
+  if (!running) return <EmptyLine>{t(($) => $.stack.notRunning)}</EmptyLine>;
   return (
     <div className="flex flex-col gap-stack-sm">
       <div>
         <Button appearance="secondary" size="small" onClick={() => void ask()} loading={busy}>
-          <Icon icon={ArrowClockwise} /> Fetch stack trace
+          <Icon icon={ArrowClockwise} /> {t(($) => $.stack.fetch)}
         </Button>
       </div>
       {error ? (
         error.kind === "Connect" ? (
-          <EmptyLine>No worker answered. A running worker on the task queue must hold this workflow to report its stack.</EmptyLine>
+          <EmptyLine>{t(($) => $.stack.noWorker)}</EmptyLine>
         ) : (
           <ErrorState error={error} onRetry={() => void ask()} />
         )
       ) : null}
-      {stack !== null ? <CodeBlock code={stack} language="text" copyable aria-label="Stack trace" className="max-h-panel-md" /> : null}
+      {stack !== null ? <CodeBlock code={stack} language="text" copyable aria-label={t(($) => $.stack.label)} className="max-h-panel-md" /> : null}
     </div>
   );
 }

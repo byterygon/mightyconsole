@@ -12,6 +12,8 @@ import { ErrorState } from "@/app/states";
 import type { HistoryEvent, ResetReapply, ScheduleOverlap } from "@/gen/api";
 import type { DescribedError } from "../types";
 import { formatTime } from "./format";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 
 /** Runs an action, tracking its busy state and error; `ok` is called when it succeeds. */
 export function useAction(note: (e: unknown) => DescribedError) {
@@ -97,7 +99,7 @@ export function parseArgs(text: string): { args: unknown[] } | { error: string }
     const value: unknown = JSON.parse(trimmed);
     return { args: Array.isArray(value) ? value : [value] };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Not valid JSON." };
+    return { error: e instanceof Error ? e.message : i18n.t(($) => $.args.notJson, { ns: "temporal" }) };
   }
 }
 
@@ -116,17 +118,18 @@ export interface ArgsFieldProps {
 }
 
 /** The arguments of a signal or query: a JSON array (one argument each) or a single JSON value. */
-export function ArgsField({ value, onChange, label = "Arguments", onSubmit, hideLabel = false, description, compact = false }: ArgsFieldProps) {
+export function ArgsField({ value, onChange, label, onSubmit, hideLabel = false, description, compact = false }: ArgsFieldProps) {
+  const { t } = useTranslation("temporal");
   const parsed = parseArgs(value);
   const bad = "error" in parsed ? parsed.error : null;
   const labelId = useId();
   return (
     <Field invalid={bad !== null}>
       <FieldLabel id={labelId} {...(hideLabel ? { className: "sr-only" } : {})}>
-        {label}
+        {label ?? t(($) => $.args.label)}
       </FieldLabel>
       <CodeEditor value={value} onValueChange={onChange} language="json" aria-labelledby={labelId} placeholder='["approver", 42]' invalid={bad !== null} lineNumbers={compact} onSubmit={onSubmit ? () => onSubmit() : undefined} className={compact ? "h-[calc(var(--by-size-control-md)*3)]" : "h-panel-xs"} />
-      {description === null ? null : <FieldDescription>{description ?? "An array is one argument per item; other JSON is one."}</FieldDescription>}
+      {description === null ? null : <FieldDescription>{description ?? t(($) => $.args.help)}</FieldDescription>}
       {bad ? <FieldError match>{bad}</FieldError> : null}
     </Field>
   );

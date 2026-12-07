@@ -6,6 +6,7 @@
 import type { CodeCompletion, CodeCompletionItem, CodeCompletionKind, CodeMarker } from "@/components/ui/code-editor";
 import type { SearchAttribute, SearchAttributeType, WorkflowRow } from "@/gen/api";
 import { registerCodeLanguage, type Monaco } from "@/lib/monaco";
+import { i18n } from "@/i18n/i18n";
 import { STATUS_CHIPS } from "./query";
 
 export const VISIBILITY_LANGUAGE = "temporal-visibility";
@@ -71,7 +72,9 @@ const TYPE_WORDS: Record<SearchAttributeType, string> = {
   Double: "Double",
   Datetime: "Datetime",
   Bool: "Bool",
-  Unspecified: "Unknown type",
+  get Unspecified() {
+    return i18n.t(($) => $.visibility.unknownType, { ns: "temporal" });
+  },
 };
 
 /** The icon of an attribute in the list, by its type (TSK-94): coloured by the syntax role of the kind. */
@@ -90,29 +93,29 @@ const KIND_OF: Record<SearchAttributeType, CodeCompletionKind> = {
  * What Temporal's built-in attributes hold (its `searchattribute/defs.go`), for the details pane.
  * A built-in attribute that is not here gets its type and "built-in" only.
  */
-export const BUILT_IN_DOCS: Readonly<Record<string, string>> = {
-  WorkflowId: "The workflow's ID, as the starter gave it.",
-  WorkflowType: "The workflow's type: the name of its workflow function.",
-  RunId: "The ID of one run of the workflow.",
-  ExecutionStatus: "The run's state.",
-  StartTime: "When the run started.",
-  CloseTime: "When the run closed (completed, failed, timed out, was canceled or terminated). Open runs have none.",
-  ExecutionTime: "When the run's first workflow task was due: the start time, or later for a cron or delayed start.",
-  ExecutionDuration: "How long a closed run took, in nanoseconds, from its execution time to its close time.",
-  TaskQueue: "The task queue the run's workflow tasks go to.",
-  HistoryLength: "How many events the run's history has.",
-  HistorySizeBytes: "The size of the run's history, in bytes.",
-  StateTransitionCount: "How many times the run's state changed.",
-  ParentWorkflowId: "The parent's workflow ID, for a child workflow.",
-  ParentRunId: "The parent's run ID, for a child workflow.",
-  RootWorkflowId: "The workflow ID at the root of the run's parent chain.",
-  RootRunId: "The run ID at the root of the run's parent chain.",
-  BuildIds: "The worker build IDs that processed the run, as versioning records them.",
-  BatcherUser: "Who started the batch operation, on the batcher's own workflows.",
-  TemporalChangeVersion: "The change IDs and versions the workflow's GetVersion calls recorded.",
-  TemporalScheduledById: "The ID of the schedule that started the run.",
-  TemporalScheduledStartTime: "When the schedule meant the run to start.",
-  TemporalSchedulePaused: "Whether the schedule is paused, on a schedule's own workflow.",
+export const BUILT_IN_DOCS: Readonly<Record<string, () => string>> = {
+  WorkflowId: () => i18n.t(($) => $.attribute.WorkflowId, { ns: "temporal" }),
+  WorkflowType: () => i18n.t(($) => $.attribute.WorkflowType, { ns: "temporal" }),
+  RunId: () => i18n.t(($) => $.attribute.RunId, { ns: "temporal" }),
+  ExecutionStatus: () => i18n.t(($) => $.attribute.ExecutionStatus, { ns: "temporal" }),
+  StartTime: () => i18n.t(($) => $.attribute.StartTime, { ns: "temporal" }),
+  CloseTime: () => i18n.t(($) => $.attribute.CloseTime, { ns: "temporal" }),
+  ExecutionTime: () => i18n.t(($) => $.attribute.ExecutionTime, { ns: "temporal" }),
+  ExecutionDuration: () => i18n.t(($) => $.attribute.ExecutionDuration, { ns: "temporal" }),
+  TaskQueue: () => i18n.t(($) => $.attribute.TaskQueue, { ns: "temporal" }),
+  HistoryLength: () => i18n.t(($) => $.attribute.HistoryLength, { ns: "temporal" }),
+  HistorySizeBytes: () => i18n.t(($) => $.attribute.HistorySizeBytes, { ns: "temporal" }),
+  StateTransitionCount: () => i18n.t(($) => $.attribute.StateTransitionCount, { ns: "temporal" }),
+  ParentWorkflowId: () => i18n.t(($) => $.attribute.ParentWorkflowId, { ns: "temporal" }),
+  ParentRunId: () => i18n.t(($) => $.attribute.ParentRunId, { ns: "temporal" }),
+  RootWorkflowId: () => i18n.t(($) => $.attribute.RootWorkflowId, { ns: "temporal" }),
+  RootRunId: () => i18n.t(($) => $.attribute.RootRunId, { ns: "temporal" }),
+  BuildIds: () => i18n.t(($) => $.attribute.BuildIds, { ns: "temporal" }),
+  BatcherUser: () => i18n.t(($) => $.attribute.BatcherUser, { ns: "temporal" }),
+  TemporalChangeVersion: () => i18n.t(($) => $.attribute.TemporalChangeVersion, { ns: "temporal" }),
+  TemporalScheduledById: () => i18n.t(($) => $.attribute.TemporalScheduledById, { ns: "temporal" }),
+  TemporalScheduledStartTime: () => i18n.t(($) => $.attribute.TemporalScheduledStartTime, { ns: "temporal" }),
+  TemporalSchedulePaused: () => i18n.t(($) => $.attribute.TemporalSchedulePaused, { ns: "temporal" }),
 };
 
 /** A value written as the query takes it: a quoted string, a number, a boolean. */
@@ -133,7 +136,7 @@ function exampleOf(name: string, type: SearchAttributeType, seen: readonly strin
     case "KeywordList":
       return `${field} IN (${(seen.length > 0 ? seen.slice(0, 2) : ["a", "b"]).map(quote).join(", ")})`;
     case "Text":
-      return `${field} = ${quote(seen[0] ?? "words in the text")}`;
+      return `${field} = ${quote(seen[0] ?? i18n.t(($) => $.visibility.wordsInText, { ns: "temporal" }))}`;
     default:
       return `${field} = ${literal(type, seen[0] ?? (name === "ExecutionStatus" ? "Running" : "…"))}`;
   }
@@ -146,12 +149,14 @@ function exampleOf(name: string, type: SearchAttributeType, seen: readonly strin
 export function attributeDocumentation(a: SearchAttribute, seen: readonly string[], now: Date): string {
   // A code span; text with a backquote (a `quoted name`) takes a double-backquote span.
   const code = (text: string) => (text.includes("`") ? `\`\` ${text} \`\`` : `\`${text}\``);
-  const lines = [`**${a.name.replace(/[*_`]/g, "\\$&")}** · ${TYPE_WORDS[a.valueType]} · ${a.custom ? "custom" : "built-in"}`];
-  const about = a.custom ? "Registered for this namespace by its users." : (BUILT_IN_DOCS[a.name] ?? "Built into Temporal.");
+  const lines = [`**${a.name.replace(/[*_`]/g, "\\$&")}** · ${TYPE_WORDS[a.valueType]} · ${a.custom ? i18n.t(($) => $.visibility.custom, { ns: "temporal" }) : i18n.t(($) => $.visibility.builtIn, { ns: "temporal" })}`];
+  const about = a.custom ? i18n.t(($) => $.visibility.registered, { ns: "temporal" }) : (BUILT_IN_DOCS[a.name]?.() ?? i18n.t(($) => $.visibility.builtInto, { ns: "temporal" }));
   const values = a.name === "ExecutionStatus" && !a.custom ? [...STATUS_CHIPS] : seen.slice(0, 8);
-  lines.push(values.length > 0 ? `${about} ${a.name === "ExecutionStatus" ? "Values" : "Seen in the list"}: ${values.map(code).join(", ")}.` : about);
-  lines.push(`Example: ${code(exampleOf(a.name, a.valueType, seen, now))}`);
-  lines.push("From the namespace's search attributes. Ctrl+Space toggles details.");
+  const listed = values.map(code).join(", ");
+  const known = a.name === "ExecutionStatus" ? i18n.t(($) => $.visibility.values, { ns: "temporal", values: listed }) : i18n.t(($) => $.visibility.seenValues, { ns: "temporal", values: listed });
+  lines.push(values.length > 0 ? `${about} ${known}` : about);
+  lines.push(i18n.t(($) => $.visibility.example, { ns: "temporal", example: code(exampleOf(a.name, a.valueType, seen, now)) }));
+  lines.push(i18n.t(($) => $.visibility.footer, { ns: "temporal" }));
   return lines.join("\n\n");
 }
 
@@ -280,8 +285,8 @@ function datetimeExamples(now: Date): { label: string; detail: string }[] {
   const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "Z");
   const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   return [
-    { label: quote(iso(midnight)), detail: "today, 00:00 UTC" },
-    { label: quote(iso(new Date(now.getTime() - 24 * 3600 * 1000))), detail: "24 hours ago" },
+    { label: quote(iso(midnight)), detail: i18n.t(($) => $.visibility.today, { ns: "temporal" }) },
+    { label: quote(iso(new Date(now.getTime() - 24 * 3600 * 1000))), detail: i18n.t(($) => $.visibility.dayAgo, { ns: "temporal" }) },
   ];
 }
 
@@ -317,7 +322,7 @@ export function visibilityCompletion(sources: () => VisibilitySources): CodeComp
           items.push({
             label: a.name,
             kind: KIND_OF[a.valueType],
-            detail: `${TYPE_WORDS[a.valueType]}${a.custom ? " · custom" : ""}`,
+            detail: `${TYPE_WORDS[a.valueType]}${a.custom ? ` · ${i18n.t(($) => $.visibility.custom, { ns: "temporal" })}` : ""}`,
             documentation: { markdown: attributeDocumentation(a, [...(s.values.get(a.name) ?? [])], now) },
             insertText: /^[A-Za-z_][\w]*$/.test(a.name) ? a.name : `\`${a.name}\``,
             sortText: `${a.custom ? "2" : "1"}${a.name}`,
@@ -332,14 +337,14 @@ export function visibilityCompletion(sources: () => VisibilitySources): CodeComp
         const insert = (q: string) => (whole ? q : `(${q})`);
         const range = whole ? { start: 0, end: text.length } : undefined;
         s.recent.forEach((q, i) =>
-          items.push({ label: q, kind: "history", detail: "recent", insertText: insert(q), sortText: `${empty ? "0" : "3"}a${String(i).padStart(2, "0")}`, ...(range ? { replace: range } : {}) }),
+          items.push({ label: q, kind: "history", detail: i18n.t(($) => $.visibility.recent, { ns: "temporal" }), insertText: insert(q), sortText: `${empty ? "0" : "3"}a${String(i).padStart(2, "0")}`, ...(range ? { replace: range } : {}) }),
         );
         s.saved.forEach((q, i) =>
           items.push({
             label: q.name,
             kind: "saved",
-            detail: "saved",
-            documentation: { markdown: `**${q.name.replace(/[*_`]/g, "\\$&")}** · saved query\n\n\`${q.query.replace(/`/g, "'")}\`` },
+            detail: i18n.t(($) => $.visibility.saved, { ns: "temporal" }),
+            documentation: { markdown: `**${q.name.replace(/[*_`]/g, "\\$&")}** · ${i18n.t(($) => $.visibility.savedQuery, { ns: "temporal" })}\n\n\`${q.query.replace(/`/g, "'")}\`` },
             insertText: insert(q.query),
             filterText: `${q.name} ${q.query}`,
             sortText: `${empty ? "0" : "3"}b${String(i).padStart(2, "0")}`,
@@ -351,7 +356,7 @@ export function visibilityCompletion(sources: () => VisibilitySources): CodeComp
       } else if (place.kind === "value") {
         items.push(...valuesOf(place.attribute, typeOf(place.attribute), s));
       } else if (place.kind === "in") {
-        items.push({ label: "(…)", kind: "snippet", insertText: '("$1")', snippet: true, detail: "a list of values" });
+        items.push({ label: "(…)", kind: "snippet", insertText: '("$1")', snippet: true, detail: i18n.t(($) => $.visibility.list, { ns: "temporal" }) });
       } else if (place.kind === "is") {
         for (const k of ["NULL", "NOT NULL"]) items.push({ label: k, kind: "keyword" });
       } else if (place.kind === "order") {
@@ -369,8 +374,8 @@ function valuesOf(attribute: string, type: SearchAttributeType, s: VisibilitySou
   if (type === "Datetime") return datetimeExamples((s.now ?? (() => new Date()))()).map((e) => ({ ...e, kind: "value" }));
   const seen = [...(s.values.get(attribute) ?? [])];
   const known = attribute === "ExecutionStatus" ? [...new Set([...STATUS_CHIPS, ...seen])] : seen;
-  if (type === "Int" || type === "Double") return known.map((label) => ({ label, kind: "value", detail: "seen" }));
-  return known.map((v) => ({ label: quote(v), kind: "value", detail: attribute === "ExecutionStatus" && !seen.includes(v) ? "status" : "seen in the list", filterText: v }));
+  if (type === "Int" || type === "Double") return known.map((label) => ({ label, kind: "value", detail: i18n.t(($) => $.visibility.seen, { ns: "temporal" }) }));
+  return known.map((v) => ({ label: quote(v), kind: "value", detail: attribute === "ExecutionStatus" && !seen.includes(v) ? i18n.t(($) => $.visibility.status, { ns: "temporal" }) : i18n.t(($) => $.visibility.seenInList, { ns: "temporal" }), filterText: v }));
 }
 
 /**
