@@ -146,6 +146,7 @@ class FakeEditor {
     this.textarea.readOnly = Boolean(this.options.readOnly);
   }
   executeEdits(_source: string, edits: { text: string }[]) {
+    if (this.options.readOnly) return false; // as Monaco: a read-only editor refuses edits
     this.model.setValue(edits[0]!.text);
     return true;
   }

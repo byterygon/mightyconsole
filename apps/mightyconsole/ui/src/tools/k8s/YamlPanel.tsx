@@ -60,6 +60,7 @@ export function YamlPanel({ client, connId, note, gvr, namespace, name, object, 
   const [markers, setMarkers] = useState<CodeMarker[]>([]);
   const isSecret = gvr.group === "" && gvr.resource === "secrets";
 
+  const { group, version, resource } = gvr;
   // managedFields on request: the same get with them kept.
   useEffect(() => {
     if (!managed || connId === null) {
@@ -67,14 +68,15 @@ export function YamlPanel({ client, connId, note, gvr, namespace, name, object, 
       return;
     }
     let live = true;
-    client.k8s.resources.get({ connId, gvr, namespace: namespace || null, name, managedFields: true }).then(
+    client.k8s.resources.get({ connId, gvr: { group, version, resource }, namespace: namespace || null, name, managedFields: true }).then(
       (out) => live && setWithManaged(out.object),
       (e: unknown) => live && setError(note(e)),
     );
     return () => {
       live = false;
     };
-  }, [client, connId, gvr, namespace, name, managed, note, object]);
+    // gvr by value: the tab makes a new one each render, which would cancel every get.
+  }, [client, connId, group, version, resource, namespace, name, managed, note, object]);
 
   const startEdit = () => {
     setText(toYaml(editable(object)));

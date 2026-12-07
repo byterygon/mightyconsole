@@ -629,7 +629,8 @@ export function CodeEditor({
     if (model.getValue() === next) return;
     applying.current = true;
     try {
-      editor.editor.executeEdits("byterygon.code-editor.value", [{ range: model.getFullModelRange(), text: next, forceMoveMarkers: true }]);
+      // A read-only editor refuses edits: its text is replaced outright (nothing to undo there).
+      if (!editor.editor.executeEdits("byterygon.code-editor.value", [{ range: model.getFullModelRange(), text: next, forceMoveMarkers: true }])) model.setValue(next);
     } finally {
       applying.current = false;
     }

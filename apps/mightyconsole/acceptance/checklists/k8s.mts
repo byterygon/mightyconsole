@@ -31,26 +31,21 @@ const walkNamespace = (what: string) => `walk-${what}-${Date.now().toString(36)}
 /** The lines the drawn Monaco editor named `label` shows. */
 const editorText = (label: string) => `((${editorArea(label)})?.closest(".monaco-editor")?.querySelector(".view-lines")?.textContent ?? "")`;
 
-/** The Deployment `walk-web`, as the YAML walk applies and edits it. */
+/**
+ * The Deployment `walk-web`, as the YAML walk applies and edits it: one line of JSON (YAML takes it),
+ * because Monaco indents every line typed after an indented one.
+ */
 const walkWeb = (replicas: number, namespace?: string) =>
-  [
-    "apiVersion: apps/v1",
-    "kind: Deployment",
-    "metadata:",
-    "  name: walk-web",
-    ...(namespace ? [`  namespace: ${namespace}`] : []),
-    "spec:",
-    `  replicas: ${replicas}`,
-    "  selector: {matchLabels: {app: walk-web}}",
-    "  template:",
-    "    metadata: {labels: {app: walk-web}}",
-    "    spec:",
-    "      containers:",
-    "        - name: web",
-    `          image: ${BUSYBOX}`,
-    '          command: ["sleep", "3600"]',
-    "",
-  ].join("\n");
+  JSON.stringify({
+    apiVersion: "apps/v1",
+    kind: "Deployment",
+    metadata: { name: "walk-web", ...(namespace ? { namespace } : {}) },
+    spec: {
+      replicas,
+      selector: { matchLabels: { app: "walk-web" } },
+      template: { metadata: { labels: { app: "walk-web" } }, spec: { containers: [{ name: "web", image: BUSYBOX, command: ["sleep", "3600"] }] } },
+    },
+  });
 
 /** The list of `kind` in `namespace`, from a fresh page. */
 async function openList(kind: string, namespace: string, ctx: Pick<BrowserContext, "page" | "origin" | "until" | "run" | "shot">): Promise<void> {
@@ -191,8 +186,8 @@ export default {
             await openList("Deployment", ns, ctx);
             await run(`__mc.click(${visible("Apply YAML…")})`);
             await until(`Boolean(${editorArea("YAML to apply")})`, "the Apply tab");
-            const settings = ["apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: walk-settings", "data:", "  colour: violet", ""].join("\n");
-            await typeInEditor(ctx, "YAML to apply", `${settings}---\n${walkWeb(1)}`);
+            const settings = JSON.stringify({ apiVersion: "v1", kind: "ConfigMap", metadata: { name: "walk-settings" }, data: { colour: "violet" } });
+            await typeInEditor(ctx, "YAML to apply", `${settings}\n---\n${walkWeb(1)}`);
             await until(`__mc.has("2 documents") && ${visible("Apply")}?.disabled === true`, "two documents parsed, Apply off before a dry run");
             await run(`__mc.click(${visible("Dry run")})`);
             await until(`__mc.has("Dry run at") && __mc.has("2 of 2 documents") && __mc.has(${JSON.stringify(`ConfigMap ${ns}/walk-settings`)})`, "the dry run's results");
@@ -215,6 +210,7 @@ export default {
             // Edit to two replicas: dry run, the diff, Apply.
             const edit = "Editing the YAML of walk-web";
             await run(`__mc.click(${visible("Edit")})`);
+            await typeInEditor(ctx, edit, ""); // empty first: typed over a selection, Monaco wraps it in the brackets
             await typeInEditor(ctx, edit, walkWeb(2, ns));
             await run(`__mc.click(${visible("Dry run and review…")})`);
             await until(`__mc.has("The dry run passed") && [...document.querySelectorAll(".monaco-diff-editor")].some((d) => d.checkVisibility())`, "the dry run's diff");
@@ -225,6 +221,7 @@ export default {
             // kubectl takes .spec.replicas over; an apply of one replica conflicts, Force takes it back.
             kubectl("scale", "deployment/walk-web", "-n", ns, "--replicas=3");
             await run(`__mc.click(${visible("Edit")})`);
+            await typeInEditor(ctx, edit, ""); // empty first: typed over a selection, Monaco wraps it in the brackets
             await typeInEditor(ctx, edit, walkWeb(1, ns));
             await run(`__mc.click(${visible("Dry run and review…")})`);
             await until(`__mc.has("Apply conflicts with another field manager") && __mc.has("owns .spec.replicas")`, "the field-manager conflict", 30_000);
