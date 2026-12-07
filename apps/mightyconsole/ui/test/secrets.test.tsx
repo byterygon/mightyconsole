@@ -40,7 +40,7 @@ describe("what a changed target takes", () => {
     const rust = readFileSync(resolve(process.cwd(), "../server/src/profiles/spec.rs"), "utf8");
     // Each tool's `groups:` block, in the order the file lists the tools.
     const tools = [...rust.matchAll(/tool: "(\w+)",[\s\S]*?(?=\n    ToolSpec \{|\n\];)/g)];
-    expect(tools.length).toBe(6);
+    expect(tools.length).toBe(7);
     for (const [block, tool] of tools.map((m) => [m[0], m[1]!] as const)) {
       const groups = [...block.matchAll(/TargetGroup \{\s*targets: &\[([\s\S]*?)\],\s*secrets: &\[([\s\S]*?)\],\s*\}/g)].map((g) => ({
         targets: [...g[1]!.matchAll(/"([^"]+)"/g)].map((x) => x[1]!),

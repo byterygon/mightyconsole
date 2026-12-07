@@ -42,7 +42,7 @@ pub struct HostAccess {
 /// The target field of every profile (DOC-23).
 pub const ROUTE_FIELD: &str = "routeId";
 
-pub const SPECS: [ToolSpec; 6] = [
+pub const SPECS: [ToolSpec; 7] = [
     ToolSpec {
         tool: "echo",
         version: 1,
@@ -83,6 +83,24 @@ pub const SPECS: [ToolSpec; 6] = [
                 ],
             },
         ],
+        host_access: &[],
+    },
+    // The address map is a target field: it decides where the password is sent. So is
+    // `security`: a change to a plaintext listener would send the password in the clear.
+    ToolSpec {
+        tool: "kafka",
+        version: 1,
+        secrets: &["saslPassword", "tls.clientKeyPem"],
+        groups: &[TargetGroup {
+            targets: &[
+                "bootstrapServers",
+                "addressMap",
+                "security",
+                "tls.caPem",
+                "tls.serverName",
+            ],
+            secrets: &["saslPassword", "tls.clientKeyPem"],
+        }],
         host_access: &[],
     },
     ToolSpec {
@@ -361,5 +379,28 @@ mod tests {
         assert_eq!(ssh_host_secrets_to_unbind(&trusted, &first).len(), 3);
         let moved = json!({ "host": "evil", "port": 22, "username": "u", "hostKey": null });
         assert_eq!(ssh_host_secrets_to_unbind(&first, &moved).len(), 3);
+    }
+
+    /// A stored Kafka password never follows a profile to another address, nor onto a
+    /// listener that would send it in the clear.
+    #[test]
+    fn kafka_secrets_stay_with_their_brokers() {
+        let kafka = spec("kafka").unwrap();
+        let before = json!({ "bootstrapServers": ["a:9092"], "security": "SASL_SSL" });
+        for after in [
+            json!({ "bootstrapServers": ["evil:9092"], "security": "SASL_SSL" }),
+            json!({ "bootstrapServers": ["a:9092"], "security": "SASL_PLAINTEXT" }),
+            json!({ "bootstrapServers": ["a:9092"], "security": "SASL_SSL",
+                "addressMap": { "a:9092": "evil:9092" } }),
+        ] {
+            assert_eq!(
+                kafka.secrets_to_unbind(&before, &after).len(),
+                kafka.secrets.len(),
+                "{after}"
+            );
+        }
+        let mut same = before.clone();
+        same["clientId"] = json!("x");
+        assert!(kafka.secrets_to_unbind(&before, &same).is_empty());
     }
 }

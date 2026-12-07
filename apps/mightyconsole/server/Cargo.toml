@@ -74,6 +74,12 @@ http-body-util = "0.1.5"
 hyper = { version = "1.12.0", default-features = false, features = ["client", "http1"] }
 hyper-rustls = { version = "0.27.10", default-features = false, features = ["http1", "ring", "tls12"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["client-legacy", "http1", "tokio"] }
+# Kafka (TSK-86, DOC-21 §7.6): the protocol types and record batches; the networking is ours
+# (tools/kafka/client.rs, on core::outbound and core::tls). lz4 and zstd build their C sources
+# from the crate; `broker` is only there because the crate implements `Request` with both sides.
+# SCRAM is pbkdf2 with hmac and sha2.
+kafka-protocol = { version = "=0.18.0", default-features = false, features = ["client", "broker", "gzip", "snappy", "lz4", "zstd"] }
+pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
 # Kubernetes (TSK-82, DOC-21 §8.6): kube's client on our own connector and core::tls (Reached from, the outbound
 # allowlist, the house TLS rules); no TLS, proxy or tracing feature of its own. k8s-openapi needs
 # one Kubernetes version feature. `ws` is exec (`pods/exec` over a WebSocket, batch 2): tokio-tungstenite without TLS.

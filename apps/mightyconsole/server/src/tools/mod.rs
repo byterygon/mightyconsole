@@ -28,6 +28,7 @@
 pub mod docker;
 pub mod echo;
 pub mod k8s;
+pub mod kafka;
 pub mod langgraph;
 pub mod nats;
 pub mod temporal;
@@ -49,6 +50,10 @@ pub fn infos() -> Vec<ToolInfo> {
         ToolInfo {
             id: nats::TOOL.into(),
             version: nats::LIBRARY.into(),
+        },
+        ToolInfo {
+            id: kafka::TOOL.into(),
+            version: kafka::LIBRARY.into(),
         },
         ToolInfo {
             id: docker::TOOL.into(),
@@ -76,6 +81,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(echo::EchoApi(Arc::clone(hub)))?;
     router.mount(echo::EchoMessagesApi(Arc::clone(hub)))?;
     nats::mount(router, hub)?;
+    kafka::mount(router, hub)?;
     docker::mount(router, hub)?;
     k8s::mount(router, hub)?;
     langgraph::mount(router, hub)?;

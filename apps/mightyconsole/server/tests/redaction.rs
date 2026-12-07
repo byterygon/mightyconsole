@@ -114,6 +114,12 @@ fn drafts(tool: &str) -> Vec<Value> {
         ],
         "langgraph" => vec![json!({ "url": format!("http://{closed}"), "headers": ["X-Seed"] })],
         "k8s" => vec![json!({})],
+        "kafka" => ["SASL_SSL", "SASL_PLAINTEXT"]
+            .map(|security| {
+                json!({ "bootstrapServers": [closed], "security": security,
+                        "sasl": { "mechanism": "SCRAM-SHA-512", "username": "u" } })
+            })
+            .into(),
         _ => unreachable!(),
     }
 }

@@ -252,6 +252,8 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
             // A Secret's values (DOC-21 Open question 76).
             "k8s.secrets.reveal",
             "k8s.test",
+            "kafka.connect",
+            "kafka.test",
             "langgraph.connect",
             "langgraph.test",
             "langgraph.values.download",
