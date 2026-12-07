@@ -414,7 +414,17 @@ export default {
           const previous = `[...document.querySelectorAll("label")].find((l) => l.checkVisibility() && (l.textContent || "").trim() === "Previous")`;
           await until(`${onView("Logs")} && ${previous}`, "the Logs view");
           await run(`__mc.click(${previous}.querySelector("[role=checkbox]"))`);
-          await until(`${previous}.querySelector("[role=checkbox]").getAttribute("aria-checked") === "true" && ${lines}.includes("fatal: config missing")`, "Previous ticked, the previous container's stderr", 30_000);
+          // In a crash loop the kubelet can remove the dead container just as it is asked for its
+          // logs ("unable to retrieve container logs for containerd://…"): ask again, as a person would.
+          const gone = `${lines}.includes("unable to retrieve container logs")`;
+          for (let attempt = 1; ; attempt++) {
+            await until(`${previous}.querySelector("[role=checkbox]").getAttribute("aria-checked") === "true" && (${lines}.includes("fatal: config missing") || ${gone})`, "Previous ticked, the previous container's stderr", 30_000);
+            if (!(await run(gone)) || attempt === 3) break;
+            await run(`__mc.click(${previous}.querySelector("[role=checkbox]"))`);
+            await until(`${previous}.querySelector("[role=checkbox]").getAttribute("aria-checked") === "false"`, "Previous unticked");
+            await run(`__mc.click(${previous}.querySelector("[role=checkbox]"))`);
+          }
+          await until(`${lines}.includes("fatal: config missing")`, "the previous container's stderr");
           await shot("logs, previous");
 
           // A shell in web (busybox has no bash, so sh) to its exit code.
