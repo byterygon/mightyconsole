@@ -235,6 +235,144 @@ async fn the_watch_sends_rows_and_ends_with_the_connection() {
     }
 }
 
+#[tokio::test]
+async fn the_maps_view_carries_the_links_and_no_values() {
+    let (_t, mut tab, conn) = setup().await;
+    let list = |resource: (&str, &str, &str)| json!({ "connId": conn, "gvr": gvr(resource.0, resource.1, resource.2), "namespace": "lab", "view": "map" });
+    let pods = call(&mut tab, 3, "k8s.resources.list", list(("", "v1", "pods"))).await;
+    let rows = pods["rows"].as_array().unwrap();
+    let object = |name: &str| {
+        rows.iter()
+            .find(|r| r["name"].as_str().is_some_and(|n| n.starts_with(name)))
+            .map(|r| r["object"].clone())
+            .unwrap_or_else(|| panic!("{name}: {pods}"))
+    };
+    assert!(rows.iter().all(|r| r["cells"] == json!([])), "{pods}");
+    let web = object("web-");
+    assert_eq!(
+        web["metadata"]["ownerReferences"][0]["kind"],
+        json!("ReplicaSet"),
+        "{web}"
+    );
+    assert_eq!(
+        web["spec"]["containers"][0]["envFrom"][0]["configMapRef"]["name"],
+        json!("shop-config"),
+        "{web}"
+    );
+    assert!(
+        web["spec"]["nodeName"].is_string() && web["metadata"].get("annotations").is_none(),
+        "{web}"
+    );
+    let db = object("db-0");
+    assert_eq!(
+        db["spec"]["containers"][0]["env"][0],
+        json!({ "name": "DB_PASSWORD", "valueFrom": { "secretKeyRef": { "name": "shop-db" } } })
+    );
+
+    // A Secret: its name and type only; a ConfigMap: its name.
+    let secrets = call(
+        &mut tab,
+        4,
+        "k8s.resources.list",
+        list(("", "v1", "secrets")),
+    )
+    .await;
+    let config = call(
+        &mut tab,
+        5,
+        "k8s.resources.list",
+        list(("", "v1", "configmaps")),
+    )
+    .await;
+    for text in [secrets.to_string(), config.to_string()] {
+        assert!(
+            !text.contains("lab-only-not-a-secret")
+                && !text.contains("EUR")
+                && !text.contains("last-applied"),
+            "{text}"
+        );
+    }
+    assert!(
+        secrets["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["object"]
+                == json!({ "type": "Opaque", "metadata": r["object"]["metadata"] })
+                && r["name"] == json!("shop-db")),
+        "{secrets}"
+    );
+
+    // The links: the Ingress's rule to web, web's EndpointSlice to its pods.
+    let ingresses = call(
+        &mut tab,
+        6,
+        "k8s.resources.list",
+        list(("networking.k8s.io", "v1", "ingresses")),
+    )
+    .await;
+    assert_eq!(
+        ingresses["rows"][0]["object"]["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]
+            ["name"],
+        json!("web"),
+        "{ingresses}"
+    );
+    let slices = call(
+        &mut tab,
+        7,
+        "k8s.resources.list",
+        list(("discovery.k8s.io", "v1", "endpointslices")),
+    )
+    .await;
+    let web_slice = slices["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["object"]["metadata"]["labels"]["kubernetes.io/service-name"] == json!("web"))
+        .unwrap_or_else(|| panic!("{slices}"));
+    assert!(
+        web_slice["object"]["endpoints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["targetRef"]["kind"] == json!("Pod")),
+        "{web_slice}"
+    );
+
+    // A kind the map does not draw is refused.
+    tab.call(
+        8,
+        "k8s.resources.list",
+        list(("rbac.authorization.k8s.io", "v1", "roles")),
+    )
+    .await;
+    tab.error(8, ambidex::Code::InvalidArgument).await;
+
+    // The watch carries the same projection.
+    tab.call_for(
+        9,
+        "k8s.resources.watch",
+        json!({ "connId": conn, "gvr": gvr("", "v1", "pods"), "namespace": "lab", "resourceVersion": "0", "streamId": "m1", "view": "map" }),
+        60_000,
+    )
+    .await;
+    let frame = tab.frame(9).await;
+    assert_eq!(
+        frame.kind,
+        Kind::Chunk,
+        "{}",
+        String::from_utf8_lossy(&frame.payload)
+    );
+    let first: Value =
+        serde_json::from_slice(frame.payload.split(|b| *b == b'\n').next().unwrap()).unwrap();
+    assert!(
+        first["row"]["object"]["metadata"]["name"].is_string()
+            && first["row"]["cells"] == json!([]),
+        "{first}"
+    );
+    call(&mut tab, 10, "k8s.disconnect", json!({ "connId": conn })).await;
+}
+
 /// A `jsonl` stream's lines until it ends, and its summary.
 async fn drain_lines(tab: &mut Tab, id: u32) -> (Vec<Value>, Value) {
     let mut out = Vec::new();
