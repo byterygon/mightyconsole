@@ -5,7 +5,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatCount } from "@/app/messages";
-import { NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
+import { NoticeContext, Page, PageHeader, gutterTable } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { useTabView } from "@/app/tab-view";
 import { Badge } from "@/components/ui/badge";
@@ -120,14 +120,14 @@ export function TopicTab({ tab, profile, connId, client, useTabActions, note, op
             <TabsTrigger value="configs">{t(($) => $.topic.configs)}</TabsTrigger>
           </TabsList>
           <TabsContent value="partitions" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
-            <PageRegion className="overflow-auto">
+            <div className="flex min-h-0 flex-1 flex-col overflow-auto">
               <PartitionsTable partitions={partitions} label={t(($) => $.topics.partitions)} />
-            </PageRegion>
+            </div>
           </TabsContent>
           <TabsContent value="configs" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle pt-stack-sm">
-            <PageRegion className="overflow-auto">
+            <div className="flex min-h-0 flex-1 flex-col overflow-auto">
               <ConfigsTable entries={detail.configs} label={t(($) => $.topic.configs)} />
-            </PageRegion>
+            </div>
           </TabsContent>
         </Tabs>
       ) : null}

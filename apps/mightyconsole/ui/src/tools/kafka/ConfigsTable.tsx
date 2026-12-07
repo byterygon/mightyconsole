@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { KafkaConfigEntry } from "@/gen/api";
+import { cn } from "@/lib/cn";
 import { i18n } from "@/i18n/i18n";
 
 /** Where a config's value comes from, in the UI's language. */
@@ -35,36 +36,35 @@ export function ConfigsTable({ entries, label }: { entries: readonly KafkaConfig
   const [find, setFind] = useState("");
   const shown = entries.filter((e) => e.name.includes(find.trim()));
   return (
-    <div className="flex min-h-0 flex-col gap-stack-sm">
+    <div className="flex shrink-0 flex-col gap-stack-sm">
       <div className="px-inset-lg">
         <SearchInput aria-label={t(($) => $.configs.find)} value={find} onValueChange={setFind} placeholder={t(($) => $.configs.findPlaceholder)} className="max-w-panel-md font-mono" />
       </div>
       {shown.length === 0 ? (
         <EmptyLine>{t(($) => $.configs.none)}</EmptyLine>
       ) : (
-        <Table aria-label={label} className={gutterTable}>
+        <Table aria-label={label} className={cn("shrink-0", gutterTable)}>
           <TableHeader>
             <TableRow>
               <TableHead>{t(($) => $.configs.name)}</TableHead>
               <TableHead>{t(($) => $.configs.value)}</TableHead>
               <TableHead>{t(($) => $.configs.source)}</TableHead>
+              <TableHead>{t(($) => $.configs.readOnly)}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {shown.map((e) => (
               <TableRow key={e.name}>
-                <TableCell className="font-mono">
-                  <span className="flex items-center gap-inline-sm">
-                    {e.name}
-                    {e.readOnly ? (
-                      <Badge appearance="tint" variant="neutral">
-                        {t(($) => $.configs.readOnly)}
-                      </Badge>
-                    ) : null}
-                  </span>
-                </TableCell>
+                <TableCell className="break-all font-mono">{e.name}</TableCell>
                 <TableCell className="break-all font-mono">{e.sensitive ? <span className="text-fg-muted">{t(($) => $.configs.hidden)}</span> : (e.value ?? <span className="text-fg-muted">{t(($) => $.value.none)}</span>)}</TableCell>
                 <TableCell>{sourceLabel(e.source)}</TableCell>
+                <TableCell>
+                  {e.readOnly ? (
+                    <Badge appearance="tint" variant="neutral">
+                      {t(($) => $.configs.readOnly)}
+                    </Badge>
+                  ) : null}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>

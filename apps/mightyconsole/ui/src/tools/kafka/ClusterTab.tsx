@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { KafkaClusterInfo, KafkaConfigEntry } from "@/gen/api";
 import { ArrowClockwise, ErrorCircle } from "@/lib/icons";
+import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
 import { ConfigsTable } from "./ConfigsTable";
 
@@ -80,7 +81,7 @@ export function ClusterTab({ profile, connId, client, useTabActions, note }: Tab
         ) : null}
         {!info && loading ? <LoadingRows label={t(($) => $.cluster.loading)} /> : null}
         {info ? (
-          <Table aria-label={t(($) => $.cluster.brokers)} className={gutterTable}>
+          <Table aria-label={t(($) => $.cluster.brokers)} className={cn("shrink-0", gutterTable)}>
             <TableHeader>
               <TableRow>
                 <TableHead>{t(($) => $.cluster.broker)}</TableHead>
@@ -125,7 +126,7 @@ export function ClusterTab({ profile, connId, client, useTabActions, note }: Tab
           </Table>
         ) : null}
         {broker ? (
-          <section aria-label={t(($) => $.cluster.brokerConfigs, { id: broker.id })} className="flex flex-col gap-stack-sm">
+          <section aria-label={t(($) => $.cluster.brokerConfigs, { id: broker.id })} className="flex shrink-0 flex-col gap-stack-sm">
             <h3 className="px-inset-lg text-subtitle-2 text-fg">{t(($) => $.cluster.brokerConfigs, { id: broker.id })}</h3>
             {configs === null || configs.broker !== broker.id ? <LoadingRows label={t(($) => $.cluster.loadingConfigs)} /> : "error" in configs ? <div className="px-inset-lg"><ErrorState error={configs.error} /></div> : <ConfigsTable entries={configs.entries} label={t(($) => $.cluster.brokerConfigs, { id: broker.id })} />}
             {broker.apiVersions.length > 0 ? (

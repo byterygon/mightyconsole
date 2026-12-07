@@ -60,6 +60,8 @@ export default {
 
           await run(`__mc.open("Brokers")`);
           await until(`__mc.has("Controller") && __mc.has("Reachable") && __mc.has("log.dirs")`, "the brokers and the first one's configs", 30_000);
+          // The brokers' table is drawn, not squashed to nothing by the configs below it.
+          await until(`[...document.querySelectorAll('[aria-label="Brokers"]')].some((t) => t.checkVisibility() && t.getBoundingClientRect().height > 60)`, "the brokers table on screen");
           await shot("cluster");
 
           await run(`__mc.open("Topics")`);
