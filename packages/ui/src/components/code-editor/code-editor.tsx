@@ -178,6 +178,11 @@ export interface CodeEditorProps extends Omit<ComponentProps<"div">, "className"
   jsonSchema?: object | undefined;
   /** The app's problems to underline (a hover shows the message; F8 moves to the next one). */
   markers?: readonly CodeMarker[] | undefined;
+  /**
+   * Text ranges (offsets in the text) drawn as their label instead, such as a credential as
+   * "•••• 1.2 KiB". Only the drawing changes: the text, its copy and its edits stay the same.
+   */
+  concealed?: readonly { start: number; end: number; label: string }[] | undefined;
   /** Called when the language service's problems change (JSON syntax and schema), for a status line. */
   onDiagnosticsChange?: ((diagnostics: CodeDiagnostic[]) => void) | undefined;
   /** Shows the text against `original` side by side (inline when narrow); the text stays editable unless readOnly. */
@@ -270,14 +275,15 @@ function gutter(reader: { value: (cssVar: string) => string }, field: boolean) {
 }
 
 /** Scrollbars and the overview ruler, shown only while the text overflows (TSK-94). */
+/** A field wraps long lines rather than scrolling sideways. */
+const FIELD_WRAP = { wordWrap: "on" as const };
+
 function scrolling(overflowing: boolean, field: boolean) {
   return {
     scrollbar: { vertical: overflowing ? ("auto" as const) : ("hidden" as const), horizontal: field ? ("hidden" as const) : ("auto" as const), alwaysConsumeMouseWheel: overflowing, useShadows: overflowing },
     overviewRulerLanes: overflowing ? 2 : 0,
     overviewRulerBorder: overflowing,
     hideCursorInOverviewRuler: !overflowing,
-    // A field wraps long lines rather than scrolling sideways.
-    ...(field ? { wordWrap: "on" as const } : {}),
   };
 }
 
@@ -299,6 +305,7 @@ export function CodeEditor({
   onSubmit,
   jsonSchema,
   markers,
+  concealed,
   onDiagnosticsChange,
   diff,
   readOnly = false,
@@ -388,7 +395,7 @@ export function CodeEditor({
           links: false,
           // The tokens colour brackets as delimiters; Monaco's rainbow pairs are not used (TSK-94).
           bracketPairColorization: { enabled: false },
-          ...(o.singleLine ? SINGLE_LINE_OPTIONS : { ...MULTI_LINE_OPTIONS, ...gutter(reader, o.fit !== undefined), ...scrolling(false, o.fit !== undefined) }),
+          ...(o.singleLine ? SINGLE_LINE_OPTIONS : { ...MULTI_LINE_OPTIONS, ...gutter(reader, o.fit !== undefined), ...scrolling(false, o.fit !== undefined), ...(o.fit !== undefined ? FIELD_WRAP : {}) }),
         };
         let instance: MonacoEditor;
         let originalModel: ReturnType<Monaco["editor"]["createModel"]> | undefined;
@@ -649,6 +656,32 @@ export function CodeEditor({
       }),
     );
   }, [editor, markers, value]);
+
+  useEffect(() => {
+    const model = editor?.editor.getModel();
+    if (!model || !editor || !concealed?.length) return;
+    const at = (offset: number) => model.getPositionAt(offset);
+    const shown = editor.editor.createDecorationsCollection(
+      concealed.map(({ start, end, label }) => {
+        const [from, to] = [at(start), at(end)];
+        return {
+          range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column },
+          // The text takes no width (CONCEALED_RULES); Monaco then measures the line in the DOM.
+          options: { inlineClassName: "by-concealed", inlineClassNameAffectsLetterSpacing: true, before: { content: label, inlineClassName: "by-concealed-label" } },
+        };
+      }),
+    );
+    return () => shown.clear();
+  }, [editor, concealed, value]);
+
+  // Monaco wraps by characters, not by what is drawn: a concealed value would still wrap into blank rows.
+  const concealing = Boolean(concealed?.length);
+  useEffect(() => {
+    if (!editor || !concealing) return;
+    const wrap = editor.editor.getRawOptions().wordWrap;
+    editor.editor.updateOptions({ wordWrap: "off" });
+    return () => editor.editor.updateOptions({ wordWrap: wrap ?? "off" });
+  }, [editor, concealing]);
 
   const onFallbackKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey || singleLine)) return;

@@ -6147,6 +6147,54 @@
       ],
       "type": "object"
     },
+    "K8sContainerTop": {
+      "description": "One container of a pod.",
+      "properties": {
+        "cpuLimitMillis": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cpuMillis": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memoryBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memoryLimitBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "cpuMillis",
+        "memoryBytes",
+        "cpuLimitMillis",
+        "memoryLimitBytes"
+      ],
+      "type": "object"
+    },
     "K8sDiscoveryInput": {
       "description": "The input of `k8s.discovery`.",
       "properties": {
@@ -6195,6 +6243,155 @@
       ],
       "type": "object"
     },
+    "K8sNodeTop": {
+      "description": "A node's usage and what it can give.",
+      "properties": {
+        "cpuAllocatableMillis": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cpuMillis": {
+          "description": "Absent when metrics-server has no sample of it yet.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memoryAllocatableBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memoryBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "podCapacity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pods": {
+          "description": "Unfinished pods scheduled on it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "ready",
+        "cpuMillis",
+        "memoryBytes",
+        "cpuAllocatableMillis",
+        "memoryAllocatableBytes",
+        "pods",
+        "podCapacity"
+      ],
+      "type": "object"
+    },
+    "K8sPodTop": {
+      "description": "A pod's usage against its limits.",
+      "properties": {
+        "containers": {
+          "items": {
+            "$ref": "#/$defs/K8sContainerTop"
+          },
+          "type": "array"
+        },
+        "cpuLimitMillis": {
+          "description": "The sum of the containers' limits; absent when one of them has none.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cpuMillis": {
+          "description": "Absent when there is no sample (a restarting container, a pod just started).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memoryBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memoryLimitBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "node": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phase": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "A container's waiting reason (`CrashLoopBackOff`), the first there is.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "namespace",
+        "name",
+        "node",
+        "phase",
+        "reason",
+        "cpuMillis",
+        "memoryBytes",
+        "cpuLimitMillis",
+        "memoryLimitBytes",
+        "containers"
+      ],
+      "type": "object"
+    },
     "K8sTestOutput": {
       "description": "What `k8s.test` returns.",
       "properties": {
@@ -6214,6 +6411,61 @@
       "required": [
         "context",
         "version"
+      ],
+      "type": "object"
+    },
+    "K8sTopInput": {
+      "description": "The input of `k8s.metrics.top`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "namespace": {
+          "default": null,
+          "description": "One namespace's pods, and no node; absent for every namespace and the nodes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "K8sTopOutput": {
+      "description": "What `k8s.metrics.top` returns.",
+      "properties": {
+        "nodes": {
+          "description": "Absent when the call named a namespace.",
+          "items": {
+            "$ref": "#/$defs/K8sNodeTop"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "pods": {
+          "description": "The pods that are not finished (Succeeded and Failed pods have no usage).",
+          "items": {
+            "$ref": "#/$defs/K8sPodTop"
+          },
+          "type": "array"
+        },
+        "sampledAt": {
+          "description": "The newest sample's time (RFC 3339), when there is one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "nodes",
+        "pods",
+        "sampledAt"
       ],
       "type": "object"
     },
@@ -21445,6 +21697,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/K8sTopInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "k8s.metrics.top",
+      "output": {
+        "$ref": "#/$defs/K8sTopOutput"
+      },
+      "perm": "k8s.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/PodExecInput"
       },
       "kind": "stream",
@@ -25515,5 +25788,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:8c25a136574905c7c8fdc7063b704c0fa9a5d9f85dc571c7d6435ed659840d5f"
+  "schema_hash": "sha256:9b470ef2e9d6af26f6191e8d7572ce1e0fa11acd657b53272f5d94e5deae05a7"
 }

@@ -611,6 +611,7 @@ fn the_procedures_of_the_spec() {
             Risk::Read,
             defaults,
         ),
+        ("k8s.metrics.top", Query, "k8s.read", Risk::Read, defaults),
         ("k8s.pods.exec", Stream, "k8s.exec", Risk::Write, live),
         ("k8s.pods.logs", Stream, "k8s.read", Risk::Read, live),
         (

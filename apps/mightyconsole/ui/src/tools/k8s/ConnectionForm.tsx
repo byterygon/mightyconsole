@@ -2,7 +2,7 @@
 // code editor or from a file, write-only once saved (Open question 87); then its contexts as the
 // server reads them (`k8s.kubeconfig.inspect`, as you type, from the draft or the saved
 // kubeconfig), the ones the tree shows and the default; and the exec plugin switch.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HintLabel } from "@/app/form-parts";
 import { SecretControl } from "@/app/secret-control";
@@ -10,12 +10,15 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { FileInput } from "@/components/ui/file-input";
+import { Icon } from "@/components/ui/icon";
+import { ToggleButton } from "@/components/ui/toggle-button";
+import { Eye } from "@/lib/icons";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import type { KubeconfigInfo } from "@/gen/api";
 import { describeError } from "@/app/messages";
 import type { ConnectionFormProps } from "../types";
-import { MAX_KUBECONFIG, authLabel } from "./profile";
+import { MAX_KUBECONFIG, authLabel, credentialRanges } from "./profile";
 import { shownContexts } from "./contexts";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -28,6 +31,8 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
   const [problem, setProblem] = useState<string | null>(null);
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const allowExec = fields["allowExecPlugins"] === true;
+  const [showCredentials, setShowCredentials] = useState(false);
+  const credentials = useMemo(() => credentialRanges(typed), [typed]);
 
   // The contexts, as the server reads the kubeconfig: debounced while it is typed.
   useEffect(() => {
@@ -89,8 +94,16 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
     <>
       <Field invalid={errors["kubeconfig"] !== undefined || fileProblem !== null}>
         <HintLabel hint={t(($) => $.form.kubeconfigHint)}>{t(($) => $.form.kubeconfig)}</HintLabel>
-        <SecretControl secretKey="kubeconfig" noun={t(($) => $.form.kubeconfigNoun)} multiline language="yaml" rows={12} value={typed} onValueChange={(v) => onSecrets({ kubeconfig: v })} placeholder="apiVersion: v1&#10;kind: Config&#10;…" disabled={disabled} />
-        <FileInput aria-label={t(($) => $.form.upload)} onFilesChange={(files) => void readFile(files)} chooseLabel={t(($) => $.form.upload)} emptyLabel={t(($) => $.form.uploadEmpty)} disabled={disabled} />
+        <SecretControl secretKey="kubeconfig" noun={t(($) => $.form.kubeconfigNoun)} multiline language="yaml" rows={12} concealed={showCredentials ? undefined : credentials} value={typed} onValueChange={(v) => onSecrets({ kubeconfig: v })} placeholder="apiVersion: v1&#10;kind: Config&#10;…" disabled={disabled} />
+        <div className="flex flex-wrap items-center gap-inline-sm">
+          <FileInput className="min-w-0 flex-1" aria-label={t(($) => $.form.upload)} onFilesChange={(files) => void readFile(files)} chooseLabel={t(($) => $.form.upload)} emptyLabel={t(($) => $.form.uploadEmpty)} disabled={disabled} />
+          {credentials.length > 0 ? (
+            <ToggleButton size="small" pressed={showCredentials} onPressedChange={setShowCredentials}>
+              <Icon icon={Eye} />
+              {t(($) => $.form.showCredentials)}
+            </ToggleButton>
+          ) : null}
+        </div>
         <FieldDescription>{t(($) => $.form.kubeconfigLine)}</FieldDescription>
         {errors["kubeconfig"] ? <FieldError match>{errors["kubeconfig"]}</FieldError> : null}
         {fileProblem ? <FieldError match>{fileProblem}</FieldError> : null}

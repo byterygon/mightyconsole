@@ -3,7 +3,8 @@
 // foundation.mts); batch 1 (connect and browse) wires kubeconfig, discovery and secrets with
 // tests/k8s_lab.rs, the unit tests of tools/k8s and a browser walk against the lab's k3s; batch 2
 // wires logs-exec the same way; batch 3 wires yaml and actions, each walk in a namespace of its own
-// (created and deleted by the walk, so a run leaves the lab as it found it). Before the
+// (created and deleted by the walk, so a run leaves the lab as it found it); batch 4 wires top
+// (metrics-server, which the lab's k3s runs). Before the
 // task closes: `pnpm --filter @byterygon/mightyconsole acceptance k8s --lab-up --strict`.
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
@@ -82,7 +83,12 @@ async function labTree({ page, until, run, shot }: Pick<BrowserContext, "page" |
     const input = (await page.send("Runtime.evaluate", { expression: `document.querySelector('[role=dialog] input[type="file"]')` })) as { result: { objectId: string } };
     await page.send("DOM.setFileInputFiles", { objectId: input.result.objectId, files: [join(LAB, ".generated", "kubeconfig")] });
     await until(`__mc.has("Client certificate") && __mc.has("https://127.0.0.1:6443")`, "the kubeconfig's contexts, read on the server");
+    // OQ 95: the certificate and the key are drawn as "•••• <size>", their text taking no room, until Show credentials.
+    await until(`[...document.querySelectorAll("[role=dialog] .by-concealed-label")].length >= 2 && [...document.querySelectorAll("[role=dialog] .by-concealed")].every((e) => e.getBoundingClientRect().width < 1)`, "the credentials masked in the editor");
     await shot("profile sheet");
+    await run(`__mc.click(__mc.button("Show credentials"))`);
+    await until(`!document.querySelector("[role=dialog] .by-concealed-label")`, "the credentials shown");
+    await shot("profile sheet, credentials shown");
     await run(`__mc.click(__mc.button("Save"))`);
     await until(`__mc.item("lab")`, "the saved profile");
   }
@@ -308,6 +314,33 @@ export default {
       ],
     },
     {
+      id: "top",
+      text: "(DOC-21 OQ 88) Top: CPU and memory of nodes and pods from metrics.k8s.io, polled every 15 s, meters against allocatable and limits; one namespace leaves the nodes out.",
+      lab: true,
+      checks: [
+        cargo("quantities_in_base_units"),
+        cargo("pods_join_their_samples_and_limits_and_nodes_count_their_pods"),
+        cargo("a_missing_metrics_api_is_named"),
+        lab("top_has_the_nodes_and_the_pods_once_metrics_server_samples_them"),
+        vitest("src/tools/k8s/top.test.ts"),
+        browser("Top of the lab: nodes and pods with their usage, then the lab namespace without nodes", async (ctx) => {
+          const { page, origin, run, until, shot } = ctx;
+          await page.navigate(`${origin}/`);
+          await labTree(ctx);
+          await run(`__mc.open("Top")`);
+          const region = `[...document.querySelectorAll('section[aria-label="Pods"]')].find((s) => s.checkVisibility())`;
+          // metrics-server samples a minute or so after the lab starts.
+          await until(`__mc.has("Sampled at") && [...document.querySelectorAll('section[aria-label="Nodes"] [role=meter]')].some((m) => m.checkVisibility()) && /db-0\\s*lab\\s*\\d+m/.test(${region}?.innerText ?? "")`, "the nodes and db-0 with a sample", 150_000);
+          await shot("top");
+          await run(`__mc.click(${visible("Pause")})`);
+          await until(`${visible("Resume")} && __mc.has("Paused")`, "paused");
+          await pickNamespace("lab", { run, until });
+          await until(`__mc.has("Nodes need a grant on the whole context") && ![...document.querySelectorAll('section[aria-label="Nodes"]')].some((s) => s.checkVisibility()) && /crashloop/.test(${region}?.innerText ?? "")`, "the lab namespace's pods, no nodes", 30_000);
+          await shot("top, lab namespace");
+        }),
+      ],
+    },
+    {
       id: "secrets",
       text: "Secrets are redacted in list and get and shown only after Reveal.",
       lab: true,
@@ -381,7 +414,17 @@ export default {
           const previous = `[...document.querySelectorAll("label")].find((l) => l.checkVisibility() && (l.textContent || "").trim() === "Previous")`;
           await until(`${onView("Logs")} && ${previous}`, "the Logs view");
           await run(`__mc.click(${previous}.querySelector("[role=checkbox]"))`);
-          await until(`${previous}.querySelector("[role=checkbox]").getAttribute("aria-checked") === "true" && ${lines}.includes("fatal: config missing")`, "Previous ticked, the previous container's stderr", 30_000);
+          // In a crash loop the kubelet can remove the dead container just as it is asked for its
+          // logs ("unable to retrieve container logs for containerd://…"): ask again, as a person would.
+          const gone = `${lines}.includes("unable to retrieve container logs")`;
+          for (let attempt = 1; ; attempt++) {
+            await until(`${previous}.querySelector("[role=checkbox]").getAttribute("aria-checked") === "true" && (${lines}.includes("fatal: config missing") || ${gone})`, "Previous ticked, the previous container's stderr", 30_000);
+            if (!(await run(gone)) || attempt === 3) break;
+            await run(`__mc.click(${previous}.querySelector("[role=checkbox]"))`);
+            await until(`${previous}.querySelector("[role=checkbox]").getAttribute("aria-checked") === "false"`, "Previous unticked");
+            await run(`__mc.click(${previous}.querySelector("[role=checkbox]"))`);
+          }
+          await until(`${lines}.includes("fatal: config missing")`, "the previous container's stderr");
           await shot("logs, previous");
 
           // A shell in web (busybox has no bash, so sh) to its exit code.

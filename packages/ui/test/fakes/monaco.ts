@@ -118,6 +118,11 @@ class FakeEditor {
   getModel() {
     return this.model;
   }
+  /** The decorations shown, as `fake.decorations` (one collection at a time is enough here). */
+  createDecorationsCollection(decorations: unknown[]) {
+    fake.decorations = decorations;
+    return { clear: () => (fake.decorations = []) };
+  }
   getDomNode() {
     return this.textarea.parentElement;
   }
@@ -139,6 +144,9 @@ class FakeEditor {
   addAction(action: Action) {
     this.actions.push(action);
     return { dispose: () => this.actions.splice(this.actions.indexOf(action), 1) };
+  }
+  getRawOptions() {
+    return this.options;
   }
   updateOptions(options: Record<string, unknown>) {
     this.options = { ...this.options, ...options };
@@ -196,6 +204,7 @@ export const fake = {
   themes: new Map<string, unknown>(),
   theme: undefined as string | undefined,
   markers: [] as unknown[],
+  decorations: [] as unknown[],
   editors: [] as FakeEditor[],
   diffEditors: [] as FakeDiffEditor[],
   jsonOptions: undefined as Record<string, unknown> | undefined,
@@ -211,6 +220,7 @@ export const fake = {
     // The JSON language's own provider is registered once per page (lib/monaco), as Monaco's is.
     this.providers = this.providers.filter((p) => !p.disposed && p.language === "json");
     this.markers = [];
+    this.decorations = [];
     this.editors = [];
     this.diffEditors = [];
     this.diagnostics = [];

@@ -515,6 +515,9 @@ const WIDGET_RULES = [
   // chunks for the bundle checks, and this file is in the page's first chunk.)
   `${W} .suggest-details-container > .suggest-details > *, ${W} .suggest-details-container > .suggest-details .body { height: auto !important; max-height: 100%; }`,
   `${W} .suggest-details code, ${W} .monaco-hover code, ${W} .suggest-details .header .type { font-family: var(--by-font-mono); }`,
+  // CodeEditor's `concealed` ranges: the text takes no room, its label is a muted chip in its place.
+  `${W} .by-concealed { font-size: 0; letter-spacing: 0; }`,
+  `${W} .by-concealed-label { padding-inline: var(--by-space-1); border-radius: var(--by-radius-md); background: var(--by-color-bg-layer-alt); color: var(--by-color-fg-muted); font-family: var(--by-font-sans); font-size: var(--by-text-caption-1-size); }`,
 ];
 
 /** Monaco's own stylesheets, and the scoped one, so an observer can ignore their updates. */

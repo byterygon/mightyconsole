@@ -1,6 +1,7 @@
 //! The `k8s` tool against the test lab's k3s (Mightyconsole spec §8, TSK-82 batches 1 and 2):
 //! the kubeconfig's contexts, connect, discovery, Table lists, a Secret kept out of `get` and
-//! given by `reveal`, an object's events, the watch, a pod's logs and a terminal in it. Needs
+//! given by `reveal`, an object's events, the watch, a pod's logs and a terminal in it, and Top
+//! (metrics-server, which k3s runs). Needs
 //! `pnpm --filter @byterygon/mightyconsole lab up k8s`; run with
 //! `cargo test -p mightyconsole-server --features lab-tests --test integration k8s_lab::`.
 //! The kubeconfig is `lab/.generated/kubeconfig` unless `MIGHTYCONSOLE_LAB_KUBECONFIG` names
@@ -727,4 +728,85 @@ async fn apply_scale_restart_and_delete_in_a_namespace_of_its_own() {
     )
     .await;
     assert!(out["results"][0].get("error").is_none(), "{out}");
+}
+
+/// Top: nodes and pods with their samples once metrics-server has them (a minute or so after the
+/// lab starts); a namespace narrows the pods and leaves the nodes out (Open question 105).
+#[tokio::test]
+async fn top_has_the_nodes_and_the_pods_once_metrics_server_samples_them() {
+    let (_t, mut tab, conn) = setup().await;
+    let sampled = |out: &Value| {
+        let node = out["nodes"]
+            .as_array()
+            .and_then(|n| n.first())
+            .cloned()
+            .unwrap_or_default();
+        let db = out["pods"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["namespace"] == "lab" && p["name"] == "db-0")
+            .cloned()
+            .unwrap_or_default();
+        node["cpuMillis"].is_u64() && db["memoryBytes"].is_u64()
+    };
+    let mut last = String::new();
+    let mut out = Value::Null;
+    for attempt in 0..60u32 {
+        let id = 10 + attempt;
+        tab.call(id, "k8s.metrics.top", json!({ "connId": conn }))
+            .await;
+        let frame = tab.frame(id).await;
+        last = String::from_utf8_lossy(&frame.payload).into_owned();
+        if frame.kind == Kind::Result {
+            out = serde_json::from_slice(&frame.payload).unwrap();
+            if sampled(&out) {
+                break;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    }
+    assert!(sampled(&out), "no samples after 3 minutes: {last}");
+    let node = &out["nodes"][0];
+    assert_eq!(node["ready"], json!(true), "{node}");
+    assert!(
+        node["cpuAllocatableMillis"].as_u64().unwrap() >= 1000,
+        "{node}"
+    );
+    assert!(
+        node["pods"].as_u64().unwrap() >= 5 && node["podCapacity"].is_u64(),
+        "{node}"
+    );
+    assert!(out["sampledAt"].is_string(), "{out}");
+    let pods = out["pods"].as_array().unwrap();
+    assert!(
+        pods.iter().all(|p| p["phase"] != "Succeeded"),
+        "finished pods are left out"
+    );
+    assert!(
+        pods.iter().any(|p| p["namespace"] == "kube-system"),
+        "every namespace"
+    );
+    let crashy = pods
+        .iter()
+        .find(|p| p["name"] == "crashloop")
+        .expect("crashloop");
+    assert!(crashy["containers"][0]["name"] == "crash", "{crashy}");
+
+    tab.call(
+        80,
+        "k8s.metrics.top",
+        json!({ "connId": conn, "namespace": "lab" }),
+    )
+    .await;
+    let lab = tab.result(80).await;
+    assert!(lab["nodes"].is_null(), "{lab}");
+    assert!(
+        lab["pods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["namespace"] == "lab"),
+        "{lab}"
+    );
 }
