@@ -52,6 +52,10 @@ pub fn infos() -> Vec<ToolInfo> {
             version: nats::LIBRARY.into(),
         },
         ToolInfo {
+            id: kafka::TOOL.into(),
+            version: kafka::LIBRARY.into(),
+        },
+        ToolInfo {
             id: docker::TOOL.into(),
             // Docker over SSH (spec §10.7).
             version: "russh 0.65".into(),
@@ -77,6 +81,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(echo::EchoApi(Arc::clone(hub)))?;
     router.mount(echo::EchoMessagesApi(Arc::clone(hub)))?;
     nats::mount(router, hub)?;
+    kafka::mount(router, hub)?;
     docker::mount(router, hub)?;
     k8s::mount(router, hub)?;
     langgraph::mount(router, hub)?;

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:12394a6cb2176d4151abc161782d5bdc86137c306bd4354f17ee98e9af461d16";
+export const SCHEMA_HASH = "sha256:828cc9ea771898c6472039dcbbf16e3bc42408b5e512bf0c789ffa6fe26e5727";
 
 // ---- Types
 
@@ -1976,6 +1976,59 @@ pods: Array<K8sPodTop>,
  * The newest sample's time (RFC 3339), when there is one.
  */
 sampledAt: string | null, };
+
+export type KafkaApiVersion = { key: number, name: string, min: number, max: number, };
+
+export type KafkaBroker = { id: number, host: string, port: number, rack?: string, };
+
+export type KafkaBrokerDetail = { apiVersions: Array<KafkaApiVersion>, 
+/**
+ * Why this broker could not be reached (it is in the metadata all the same).
+ */
+error?: string, id: number, host: string, port: number, rack?: string, };
+
+export type KafkaBrokerInput = { connId: string, brokerId: number, };
+
+export type KafkaClusterInfo = { clusterId: string, controllerId: number, brokers: Array<KafkaBrokerDetail>, };
+
+export type KafkaConfigEntry = { name: string, 
+/**
+ * Absent for a sensitive entry.
+ */
+value?: string, 
+/**
+ * `default`, `dynamicTopic`, `dynamicBroker`, `dynamicDefaultBroker`, `staticBroker`,
+ * `dynamicLogger` or `unknown`.
+ */
+source: string, readOnly: boolean, sensitive: boolean, };
+
+export type KafkaConnIdInput = { connId: string, };
+
+export type KafkaConnectInput = { profileId: string, };
+
+export type KafkaConnectOutput = { connId: string, clusterId: string, controllerId: number, brokers: Array<KafkaBroker>, };
+
+export type KafkaCreateTopicInput = { connId: string, name: string, partitions: number, replicationFactor: number, configs?: { [key in string]: string } | null, };
+
+export type KafkaPartition = { partition: number, 
+/**
+ * -1 without a leader.
+ */
+leader: number, replicas: Array<number>, isr: Array<number>, offline: Array<number>, low?: number, high?: number, };
+
+export type KafkaTestOutput = { clusterId: string, brokers: Array<KafkaBroker>, };
+
+export type KafkaTopicDetail = { partitions: Array<KafkaPartition>, configs: Array<KafkaConfigEntry>, };
+
+export type KafkaTopicInput = { connId: string, topic: string, };
+
+export type KafkaTopicSummary = { name: string, partitions: number, replicationFactor: number, 
+/**
+ * High minus low watermarks over the partitions; absent when one has no leader.
+ */
+messages?: number, internal: boolean, };
+
+export type KafkaTopicsListInput = { connId: string, includeInternal?: boolean | null, };
 
 /**
  * One key, as `admin.secrets.status` shows it.
@@ -5993,6 +6046,15 @@ export interface Procedures {
   readonly "k8s.test": ProcedureDef<"mutation", K8sDraftInput, K8sTestOutput, ToolError>;
   readonly "k8s.workloads.restart": ProcedureDef<"mutation", RestartInput, RestartOutput, ToolError>;
   readonly "k8s.workloads.scale": ProcedureDef<"mutation", ScaleInput, ScaleOutput, ToolError>;
+  readonly "kafka.brokers.configs": ProcedureDef<"query", KafkaBrokerInput, Array<KafkaConfigEntry>, ToolError>;
+  readonly "kafka.cluster.describe": ProcedureDef<"query", KafkaConnIdInput, KafkaClusterInfo, ToolError>;
+  readonly "kafka.connect": ProcedureDef<"mutation", KafkaConnectInput, KafkaConnectOutput, ToolError>;
+  readonly "kafka.disconnect": ProcedureDef<"mutation", KafkaConnIdInput, Empty, ToolError>;
+  readonly "kafka.test": ProcedureDef<"mutation", ToolTestInput, KafkaTestOutput, ToolError>;
+  readonly "kafka.topics.create": ProcedureDef<"mutation", KafkaCreateTopicInput, KafkaTopicSummary, ToolError>;
+  readonly "kafka.topics.delete": ProcedureDef<"mutation", KafkaTopicInput, Empty, ToolError>;
+  readonly "kafka.topics.describe": ProcedureDef<"query", KafkaTopicInput, KafkaTopicDetail, ToolError>;
+  readonly "kafka.topics.list": ProcedureDef<"query", KafkaTopicsListInput, Array<KafkaTopicSummary>, ToolError>;
   readonly "langgraph.assistants.get": ProcedureDef<"query", AssistantIdInput, Assistant, ToolError>;
   readonly "langgraph.assistants.graph": ProcedureDef<"query", AssistantGraphInput, AssistantGraph, ToolError>;
   readonly "langgraph.assistants.nodeStats": ProcedureDef<"query", NodeStatsInput, NodeStats, ToolError>;
@@ -6342,6 +6404,23 @@ export interface Api {
     readonly workloads: {
       readonly restart: Procedures["k8s.workloads.restart"];
       readonly scale: Procedures["k8s.workloads.scale"];
+    };
+  };
+  readonly kafka: {
+    readonly brokers: {
+      readonly configs: Procedures["kafka.brokers.configs"];
+    };
+    readonly cluster: {
+      readonly describe: Procedures["kafka.cluster.describe"];
+    };
+    readonly connect: Procedures["kafka.connect"];
+    readonly disconnect: Procedures["kafka.disconnect"];
+    readonly test: Procedures["kafka.test"];
+    readonly topics: {
+      readonly create: Procedures["kafka.topics.create"];
+      readonly delete: Procedures["kafka.topics.delete"];
+      readonly describe: Procedures["kafka.topics.describe"];
+      readonly list: Procedures["kafka.topics.list"];
     };
   };
   readonly langgraph: {
@@ -7688,6 +7767,104 @@ export const procedures: Api = {
         kind: "mutation",
         perm: "k8s.write",
         risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+  },
+  kafka: {
+    brokers: {
+      configs: {
+        name: "kafka.brokers.configs",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    cluster: {
+      describe: {
+        name: "kafka.cluster.describe",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    connect: {
+      name: "kafka.connect",
+      kind: "mutation",
+      perm: "kafka.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    disconnect: {
+      name: "kafka.disconnect",
+      kind: "mutation",
+      perm: "kafka.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    test: {
+      name: "kafka.test",
+      kind: "mutation",
+      perm: "kafka.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    topics: {
+      create: {
+        name: "kafka.topics.create",
+        kind: "mutation",
+        perm: "kafka.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      delete: {
+        name: "kafka.topics.delete",
+        kind: "mutation",
+        perm: "kafka.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      describe: {
+        name: "kafka.topics.describe",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "kafka.topics.list",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
         agent: "hidden",
         deprecated: false,
         timeoutDefaultMs: 30000,

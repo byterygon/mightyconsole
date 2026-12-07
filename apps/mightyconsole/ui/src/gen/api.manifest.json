@@ -6469,6 +6469,425 @@
       ],
       "type": "object"
     },
+    "KafkaApiVersion": {
+      "properties": {
+        "key": {
+          "format": "int16",
+          "maximum": 32767,
+          "minimum": -32768,
+          "type": "integer"
+        },
+        "max": {
+          "format": "int16",
+          "maximum": 32767,
+          "minimum": -32768,
+          "type": "integer"
+        },
+        "min": {
+          "format": "int16",
+          "maximum": 32767,
+          "minimum": -32768,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "min",
+        "max"
+      ],
+      "type": "object"
+    },
+    "KafkaBroker": {
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "id": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "port": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "rack": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "host",
+        "port"
+      ],
+      "type": "object"
+    },
+    "KafkaBrokerDetail": {
+      "properties": {
+        "apiVersions": {
+          "items": {
+            "$ref": "#/$defs/KafkaApiVersion"
+          },
+          "type": "array"
+        },
+        "error": {
+          "description": "Why this broker could not be reached (it is in the metadata all the same).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "host": {
+          "type": "string"
+        },
+        "id": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "port": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "rack": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "host",
+        "port",
+        "apiVersions"
+      ],
+      "type": "object"
+    },
+    "KafkaBrokerInput": {
+      "properties": {
+        "brokerId": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "connId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "brokerId"
+      ],
+      "type": "object"
+    },
+    "KafkaClusterInfo": {
+      "properties": {
+        "brokers": {
+          "items": {
+            "$ref": "#/$defs/KafkaBrokerDetail"
+          },
+          "type": "array"
+        },
+        "clusterId": {
+          "type": "string"
+        },
+        "controllerId": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clusterId",
+        "controllerId",
+        "brokers"
+      ],
+      "type": "object"
+    },
+    "KafkaConfigEntry": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        },
+        "sensitive": {
+          "type": "boolean"
+        },
+        "source": {
+          "description": "`default`, `dynamicTopic`, `dynamicBroker`, `dynamicDefaultBroker`, `staticBroker`,\n`dynamicLogger` or `unknown`.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Absent for a sensitive entry.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "readOnly",
+        "sensitive"
+      ],
+      "type": "object"
+    },
+    "KafkaConnIdInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "KafkaConnectInput": {
+      "properties": {
+        "profileId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "profileId"
+      ],
+      "type": "object"
+    },
+    "KafkaConnectOutput": {
+      "properties": {
+        "brokers": {
+          "items": {
+            "$ref": "#/$defs/KafkaBroker"
+          },
+          "type": "array"
+        },
+        "clusterId": {
+          "type": "string"
+        },
+        "connId": {
+          "type": "string"
+        },
+        "controllerId": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connId",
+        "clusterId",
+        "controllerId",
+        "brokers"
+      ],
+      "type": "object"
+    },
+    "KafkaCreateTopicInput": {
+      "properties": {
+        "configs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": null,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "partitions": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "replicationFactor": {
+          "format": "int16",
+          "maximum": 32767,
+          "minimum": -32768,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connId",
+        "name",
+        "partitions",
+        "replicationFactor"
+      ],
+      "type": "object"
+    },
+    "KafkaPartition": {
+      "properties": {
+        "high": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "isr": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "leader": {
+          "description": "-1 without a leader.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "low": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "offline": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "partition": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "replicas": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "partition",
+        "leader",
+        "replicas",
+        "isr",
+        "offline"
+      ],
+      "type": "object"
+    },
+    "KafkaTestOutput": {
+      "properties": {
+        "brokers": {
+          "items": {
+            "$ref": "#/$defs/KafkaBroker"
+          },
+          "type": "array"
+        },
+        "clusterId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "clusterId",
+        "brokers"
+      ],
+      "type": "object"
+    },
+    "KafkaTopicDetail": {
+      "properties": {
+        "configs": {
+          "items": {
+            "$ref": "#/$defs/KafkaConfigEntry"
+          },
+          "type": "array"
+        },
+        "partitions": {
+          "items": {
+            "$ref": "#/$defs/KafkaPartition"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "partitions",
+        "configs"
+      ],
+      "type": "object"
+    },
+    "KafkaTopicInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "topic"
+      ],
+      "type": "object"
+    },
+    "KafkaTopicSummary": {
+      "properties": {
+        "internal": {
+          "type": "boolean"
+        },
+        "messages": {
+          "description": "High minus low watermarks over the partitions; absent when one has no leader.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "partitions": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "replicationFactor": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "partitions",
+        "replicationFactor",
+        "internal"
+      ],
+      "type": "object"
+    },
+    "KafkaTopicsListInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "includeInternal": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
     "KeyRow": {
       "description": "One key, as `admin.secrets.status` shows it.",
       "properties": {
@@ -21993,6 +22412,206 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/KafkaBrokerInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.brokers.configs",
+      "output": {
+        "items": {
+          "$ref": "#/$defs/KafkaConfigEntry"
+        },
+        "type": "array"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.cluster.describe",
+      "output": {
+        "$ref": "#/$defs/KafkaClusterInfo"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaConnectInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "kafka.connect",
+      "output": {
+        "$ref": "#/$defs/KafkaConnectOutput"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaConnIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "kafka.disconnect",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ToolTestInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "kafka.test",
+      "output": {
+        "$ref": "#/$defs/KafkaTestOutput"
+      },
+      "perm": "kafka.read",
+      "redact": [
+        "draft.secrets",
+        "draft.line.env.value"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaCreateTopicInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "kafka.topics.create",
+      "output": {
+        "$ref": "#/$defs/KafkaTopicSummary"
+      },
+      "perm": "kafka.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaTopicInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "kafka.topics.delete",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "kafka.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaTopicInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.topics.describe",
+      "output": {
+        "$ref": "#/$defs/KafkaTopicDetail"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaTopicsListInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.topics.list",
+      "output": {
+        "items": {
+          "$ref": "#/$defs/KafkaTopicSummary"
+        },
+        "type": "array"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/AssistantIdInput"
       },
       "kind": "query",
@@ -25825,5 +26444,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:12394a6cb2176d4151abc161782d5bdc86137c306bd4354f17ee98e9af461d16"
+  "schema_hash": "sha256:828cc9ea771898c6472039dcbbf16e3bc42408b5e512bf0c789ffa6fe26e5727"
 }

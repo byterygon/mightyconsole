@@ -1,8 +1,8 @@
-// TSK-86, Kafka and Schema Registry (Mightyconsole spec section 18, against the lab). Not wired yet: TSK-86 adds the
-// checks of each item (cargo tests with the lab-tests feature, UI tests, a browser walk with
-// screenshots: see foundation.mts) before it closes, then runs
-// `pnpm --filter @byterygon/mightyconsole acceptance kafka --lab-up --strict`.
-import type { Checklist } from "../checklist.mts";
+// TSK-86, Kafka and Schema Registry (Mightyconsole spec section 18, against the lab). Each batch wires
+// the checks of its items (cargo tests with the lab-tests feature, UI tests, a browser walk with
+// screenshots: see foundation.mts); the server half of batch 1 wires connect with tests/kafka_lab.rs.
+// Before the task closes: `pnpm --filter @byterygon/mightyconsole acceptance kafka --lab-up --strict`.
+import { cargo, type Checklist } from "../checklist.mts";
 
 export default {
   id: "kafka",
@@ -20,7 +20,7 @@ export default {
       id: "connect",
       text: "Connect over PLAINTEXT, SASL SCRAM-SHA-512 and SSL; wrong credentials give Auth.",
       lab: true,
-      checks: [],
+      checks: [cargo("kafka_lab::", { features: ["lab-tests"] }), cargo("tools::kafka::sasl::")],
     },
     {
       id: "topics",

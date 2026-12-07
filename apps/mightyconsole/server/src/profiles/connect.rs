@@ -92,6 +92,7 @@ pub fn connect_profile(tool: &str, view: &View<'_>) -> Result<Value, ProfileErro
     match tool {
         "echo" => Ok(echo(view)),
         "nats" => Ok(nats(view)),
+        "kafka" => Ok(kafka(view)),
         "temporal" => Ok(temporal(view)),
         "docker" => Ok(docker(view)),
         "langgraph" => Ok(langgraph(view)),
@@ -426,6 +427,40 @@ pub fn header_lines(lines: &str) -> Vec<Value> {
         }
     }
     out
+}
+
+/// Kafka (TSK-86, DOC-21 §7.1). Secrets only for the security protocol that uses them.
+fn kafka(v: &View<'_>) -> Value {
+    let security = match text(v.field("security")) {
+        s @ ("SSL" | "SASL_PLAINTEXT" | "SASL_SSL") => s,
+        _ => "PLAINTEXT",
+    };
+    let sasl = security.starts_with("SASL").then(|| {
+        json!({
+            "mechanism": non_empty(v.field("sasl.mechanism")),
+            "username": text(v.field("sasl.username")),
+            "password": v.secret("saslPassword"),
+        })
+    });
+    let tls = security.ends_with("SSL").then(|| {
+        json!({
+            "caPem": non_empty(v.field("tls.caPem")),
+            "clientCertPem": non_empty(v.field("tls.clientCertPem")),
+            "clientKeyPem": v.secret("tls.clientKeyPem"),
+            "serverName": non_empty(v.field("tls.serverName")),
+        })
+    });
+    let map = v.field("addressMap");
+    json!({
+        "name": v.name,
+        "bootstrapServers": array_or(v.field("bootstrapServers"), json!([])),
+        "clientId": trimmed(v.field("clientId")),
+        "security": security,
+        "sasl": sasl,
+        "tls": tls,
+        "addressMap": if map.is_object() { map.clone() } else { json!({}) },
+        "requestTimeoutMs": v.field("requestTimeoutMs").as_u64(),
+    })
 }
 
 /// Kubernetes (TSK-82, DOC-21 §8.1): the kubeconfig (a secret) and the context choices.

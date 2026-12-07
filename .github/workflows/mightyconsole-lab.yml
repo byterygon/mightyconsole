@@ -112,13 +112,14 @@ jobs:
           # adds the ids it wired to nats_only (TSK-139: stored-profile), and TSK-104 to detail
           # (temporal-detail). Security (DOC-25 section 6) runs with the idp profile (Dex): its
           # login items (TSK-136). Kubernetes (TSK-82) runs only the items wired so far, as NATS:
-          # each batch adds the ids it wired to k8s_only.
+          # each batch adds the ids it wired to k8s_only. Kafka (TSK-86) the same, in kafka_only.
           # Which tool switches on which checklist is SWITCHES in scripts/lab-labels.mjs, which also adds
           # the tools those checklists need to a label's scope (TSK-154); a test compares the two.
           more=""
           detail=""
           nats_only=""
           k8s_only=""
+          kafka_only=""
           case " $LAB_TOOLS " in
             " all ") lists="foundation langgraph messaging temporal security" ;;
             *)
@@ -132,12 +133,14 @@ jobs:
           case " $lists " in *" temporal "*) more="all"; detail="relations,schedule-detail" ;; esac
           case " $LAB_TOOLS " in " all "|*" nats "*) nats_only="stored-profile,connect,core,streams,consumers,kv-objects,services,schemas,audit,monitor-list,monitor-rates,monitor-ack-saturated,monitor-thresholds,monitor-polling,monitor-limits,monitor-i18n,dead-letters-advisories,dead-letters-capture,dead-letters-redeliver,dead-letters-no-destroy,dead-letters-gone" ;; esac
           case " $LAB_TOOLS " in " all "|*" k8s "*) k8s_only="kubeconfig,discovery,secrets,logs-exec,yaml,actions,top,map" ;; esac
-          echo "checklists: ${lists:-none}${more:+, temporal-more ($more)}${detail:+, temporal-detail ($detail)}${nats_only:+, nats ($nats_only)}${k8s_only:+, k8s ($k8s_only)}"
+          case " $LAB_TOOLS " in " all "|*" kafka "*) kafka_only="connect" ;; esac
+          echo "checklists: ${lists:-none}${more:+, temporal-more ($more)}${detail:+, temporal-detail ($detail)}${nats_only:+, nats ($nats_only)}${k8s_only:+, k8s ($k8s_only)}${kafka_only:+, kafka ($kafka_only)}"
           echo "lists=$lists" >> "$GITHUB_OUTPUT"
           echo "more=$more" >> "$GITHUB_OUTPUT"
           echo "detail=$detail" >> "$GITHUB_OUTPUT"
           echo "nats=$nats_only" >> "$GITHUB_OUTPUT"
           echo "k8s=$k8s_only" >> "$GITHUB_OUTPUT"
+          echo "kafka=$kafka_only" >> "$GITHUB_OUTPUT"
           # TSK-115: net-route's tests against the routes profile (squid, Dante, internal targets).
           routes=""
           case " $LAB_TOOLS " in " all "|*" routes "*) routes="1" ;; esac
@@ -228,6 +231,7 @@ jobs:
           DETAIL: ${{ steps.checklists.outputs.detail }}
           NATS_ONLY: ${{ steps.checklists.outputs.nats }}
           K8S_ONLY: ${{ steps.checklists.outputs.k8s }}
+          KAFKA_ONLY: ${{ steps.checklists.outputs.kafka }}
         run: |
           status=0
           if [ -n "$LISTS" ]; then node apps/mightyconsole/acceptance/acceptance.mts $LISTS || status=$?; fi
@@ -235,6 +239,7 @@ jobs:
           if [ -n "$DETAIL" ]; then node apps/mightyconsole/acceptance/acceptance.mts temporal-detail --only "$DETAIL" || status=$?; fi
           if [ -n "$NATS_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts nats --only "$NATS_ONLY" || status=$?; fi
           if [ -n "$K8S_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts k8s --only "$K8S_ONLY" || status=$?; fi
+          if [ -n "$KAFKA_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts kafka --only "$KAFKA_ONLY" || status=$?; fi
           cat apps/mightyconsole/acceptance/evidence/*/summary.md >> "$GITHUB_STEP_SUMMARY"
           exit $status
       # TSK-115, TSK-147 (approved by Uy Son 2026-11-26): after the checklists, and whether or not

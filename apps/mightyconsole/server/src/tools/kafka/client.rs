@@ -193,20 +193,13 @@ impl Connection {
                     None => split(address)?.0.to_owned(),
                 };
                 let name = ServerName::try_from(name.clone()).map_err(|_| {
-                    ToolError::invalid(
-                        TOOL,
-                        "tls.serverName",
-                        format!("{name}: not a server name"),
-                    )
+                    ToolError::invalid(TOOL, "tls.serverName", format!("{name}: not a server name"))
                 })?;
                 let handshake = TlsConnector::from(Arc::clone(&tls.config)).connect(name, stream);
                 let stream = tokio::time::timeout(options.timeout, handshake)
                     .await
                     .map_err(|_| {
-                        failed(
-                            address,
-                            "no TLS answer in time (is this a plaintext port?)",
-                        )
+                        failed(address, "no TLS answer in time (is this a plaintext port?)")
                     })?
                     .map_err(|e| {
                         ToolError::new(ToolErrorKind::Tls, TOOL, format!("{address}: {e}"))
@@ -458,7 +451,7 @@ impl Cluster {
     }
 
     /// Sends to a broker that is already connected, or to the first that can be.
-    pub async fn any<R: Request>(&self, request: &R) -> Result<R::Response, ToolError> {
+    pub async fn any<R: Request + Clone>(&self, request: &R) -> Result<R::Response, ToolError> {
         let ids: Vec<i32> = lock(&self.brokers).keys().copied().collect();
         let open = |id: &i32| {
             lock(&self.slots)
@@ -478,7 +471,21 @@ impl Cluster {
     }
 
     /// Sends to broker `id`.
-    pub async fn at<R: Request>(&self, id: i32, request: &R) -> Result<R::Response, ToolError> {
+    pub async fn at<R: Request + Clone>(
+        &self,
+        id: i32,
+        request: &R,
+    ) -> Result<R::Response, ToolError> {
+        self.at_version(id, |_| request.clone()).await
+    }
+
+    /// Sends to broker `id` the request `make` builds for the negotiated version, for the
+    /// requests that name things differently from one version to another.
+    pub async fn at_version<R: Request>(
+        &self,
+        id: i32,
+        make: impl FnOnce(i16) -> R,
+    ) -> Result<R::Response, ToolError> {
         let slot = self.slot(id);
         let mut slot = slot.lock().await;
         let mut connection = match slot.take().filter(|c| c.used.elapsed() < IDLE) {
@@ -499,15 +506,16 @@ impl Cluster {
         };
         // Taken out above and put back only on success: after a failure, or a cancelled call,
         // the stream may hold half a response.
-        let response = connection.call(&self.options, request).await?;
+        let request = make(connection.version::<R>()?);
+        let response = connection.call(&self.options, &request).await?;
         *slot = Some(connection);
         Ok(response)
     }
 
-    /// Sends to the controller (CreateTopics, DeleteTopics).
-    pub async fn controller<R: Request>(&self, request: &R) -> Result<R::Response, ToolError> {
+    /// The broker CreateTopics and DeleteTopics go to.
+    pub async fn controller(&self) -> Result<i32, ToolError> {
         let BrokerId(id) = self.metadata(Some(Vec::new())).await?.controller_id;
-        self.at(id, request).await
+        Ok(id)
     }
 
     /// The API versions broker `id` offers: key to oldest and newest.
