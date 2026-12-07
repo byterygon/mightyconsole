@@ -19,6 +19,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 - Kubernetes: context, namespace
 - Temporal: workflow, activity, schedule, namespace, task queue, worker, history, event
 - LangGraph: assistant, thread, run, checkpoint, state
+- Schemas: schema registry, wire format, descriptor set, magic byte, message index, compatibility, mode
 - Data: payload, codec, schema, JSON, Avro, Protobuf, MessagePack, CBOR, Hex, Base64, jq
 - Connections: token, secret, fingerprint, host key, route, hop, TLS, SSH, proxy, SSH host, host, passphrase, keepalive, ssh-agent
 - Brands and tool names: Mightyconsole, Echo, Ping, NATS, Kafka, Docker, Temporal, LangGraph
@@ -137,3 +138,9 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | setup link | liên kết thiết lập |
 | turn on / turn off (an account) | bật / tắt |
 | unlock | mở khoá |
+| compile (a schema) | biên dịch |
+| decode | giải mã |
+| detection (of a codec) | tự nhận dạng |
+| import root | gốc import |
+| pattern (of a subject) | mẫu khớp |
+| wildcard | ký tự đại diện |

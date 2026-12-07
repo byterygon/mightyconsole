@@ -19,17 +19,26 @@ import { Required } from "@/app/form-parts";
 import { useSheetGuard } from "@/app/leave-guard";
 import type { CodecId, LocalSchema, MappingTarget, MappingTestOutput, Part, SchemaMapping, SchemaVersion, WireFormat } from "@/gen/api";
 import { CheckmarkCircle, ErrorCircle, Play, Save } from "@/lib/icons";
-import { CODEC_LABELS, PLAIN_CODECS, SCHEMA_CODECS, TARGET_LABELS, codecOfType, mappingCodec, needsSchema, targetProblem, targetText, withTargetText } from "./model";
+import { PLAIN_CODECS, SCHEMA_CODECS, codecLabel, codecOfType, mappingCodec, needsSchema, targetProblem, targetText, withTargetText } from "./model";
 import { issueText } from "./SchemaSheet";
 import { HintLabel } from "@/app/form-parts";
+import { Trans, useTranslation } from "react-i18next";
+import { useFormat } from "@/i18n/format";
+import { i18n } from "@/i18n/i18n";
 
 /** How the Where select names each target. */
-export const WHERE_LABELS: Record<MappingTarget["kind"], string> = {
-  subject: "NATS subject (core and JetStream)",
-  stream: "JetStream stream",
-  kvBucket: "KV bucket",
-  topic: "Kafka topic",
-};
+export function whereLabel(kind: MappingTarget["kind"]): string {
+  switch (kind) {
+    case "subject":
+      return i18n.t(($) => $.where.subject, { ns: "schemas" });
+    case "stream":
+      return i18n.t(($) => $.where.stream, { ns: "schemas" });
+    case "kvBucket":
+      return i18n.t(($) => $.where.kvBucket, { ns: "schemas" });
+    case "topic":
+      return i18n.t(($) => $.where.topic, { ns: "schemas" });
+  }
+}
 
 const PLACEHOLDER: Record<MappingTarget["kind"], string> = { subject: "orders.>", stream: "ORDERS", kvBucket: "sessions", topic: "orders" };
 
@@ -61,8 +70,6 @@ export interface MappingSheetProps {
 /** Where a mapping's schema comes from. */
 type SchemaSource = "local" | "subject" | "message";
 
-const SOURCE_LABELS: Record<SchemaSource, string> = { local: "A local schema", subject: "A registry subject", message: "The id in each message" };
-
 function sourceOf(m: SchemaMapping): SchemaSource {
   if (m.registry) return "subject";
   if (!m.schemaId && m.wireFormat === "confluent" && m.codec && needsSchema(m.codec)) return "message";
@@ -72,6 +79,11 @@ function sourceOf(m: SchemaMapping): SchemaSource {
 const versionOf = (m: SchemaMapping): string => (m.registry && "subject" in m.registry ? String(m.registry.version) : "latest");
 
 export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targets, parts, client, connId, hasRegistry, profileName, test, onSave }: MappingSheetProps) {
+  const { t } = useTranslation("schemas");
+  const { t: tc } = useTranslation("common");
+  const fmt = useFormat();
+  const sourceLabels: Record<SchemaSource, string> = { local: t(($) => $.mapping.fromLocal), subject: t(($) => $.mapping.fromSubject), message: t(($) => $.mapping.fromMessage) };
+  const nameLabels = { stream: t(($) => $.mapping.theStream), kvBucket: t(($) => $.mapping.theBucket), topic: t(($) => $.mapping.theTopic) };
   const [kind, setKind] = useState<MappingTarget["kind"]>(mapping.target.kind);
   const [text, setText] = useState(targetText(mapping.target));
   const [part, setPart] = useState<Part>(mapping.part);
@@ -182,14 +194,16 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
     ? null
     : source === "subject"
       ? chosenSubject === ""
-        ? "Choose a registry subject."
+        ? t(($) => $.mapping.chooseSubject)
         : null
       : source === "message"
         ? null
         : !schema
           ? offered.length === 0
-            ? `No ${CODEC_LABELS[codec]} schema yet: add one first${hasRegistry ? ", or take it from the registry" : ""}.`
-            : "Choose a schema."
+            ? hasRegistry
+              ? t(($) => $.mapping.noSchemaYetOrRegistry, { codec: codecLabel(codec) })
+              : t(($) => $.mapping.noSchemaYet, { codec: codecLabel(codec) })
+            : t(($) => $.mapping.chooseSchemaError)
           : null;
   const invalid = whereError !== null || schemaError !== null;
   const changed = () => {
@@ -232,13 +246,13 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
     <Sheet open={open} onOpenChange={onOpenChange} size="lg">
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>{isNew ? "Map messages to a codec" : "Edit the mapping"}</SheetTitle>
-          <SheetDescription>{profileName} · the first mapping that matches wins</SheetDescription>
+          <SheetTitle>{isNew ? t(($) => $.mapping.titleNew) : t(($) => $.mapping.titleEdit)}</SheetTitle>
+          <SheetDescription>{t(($) => $.mapping.about, { profile: profileName })}</SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
             id="mapping-form"
-            aria-label="Mapping"
+            aria-label={t(($) => $.mapping.form)}
             className="grid grid-cols-2 gap-x-inline-md gap-y-stack-md"
             onSubmit={(e) => {
               e.preventDefault();
@@ -246,9 +260,9 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
             }}
           >
             <Field>
-              <FieldLabel>Where</FieldLabel>
+              <FieldLabel>{t(($) => $.mapping.where)}</FieldLabel>
               <Select<MappingTarget["kind"]>
-                items={targets.map((t) => ({ value: t, label: WHERE_LABELS[t] }))}
+                items={targets.map((x) => ({ value: x, label: whereLabel(x) }))}
                 value={kind}
                 onValueChange={(k) => {
                   if (!k) return;
@@ -256,16 +270,16 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
                   changed();
                 }}
               >
-                {targets.map((t) => (
-                  <SelectItem key={t} value={t}>
-                    {WHERE_LABELS[t]}
+                {targets.map((x) => (
+                  <SelectItem key={x} value={x}>
+                    {whereLabel(x)}
                   </SelectItem>
                 ))}
               </Select>
             </Field>
             <Field invalid={tried && whereError !== null}>
               <FieldLabel>
-                {kind === "subject" ? "Pattern" : `The ${TARGET_LABELS[kind]}`}
+                {kind === "subject" ? t(($) => $.mapping.pattern) : nameLabels[kind]}
                 <Required />
               </FieldLabel>
               <Input
@@ -279,22 +293,22 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
                 autoComplete="off"
                 spellCheck={false}
               />
-              <FieldDescription>{kind === "subject" ? "Wildcards * and >." : "Its name."}</FieldDescription>
+              <FieldDescription>{kind === "subject" ? t(($) => $.mapping.wildcards) : t(($) => $.mapping.itsName)}</FieldDescription>
               {tried && whereError ? <FieldError match>{whereError}</FieldError> : null}
             </Field>
             {parts ? (
               <Field>
-                <FieldLabel>Part</FieldLabel>
-                <ToggleGroup aria-label="Part" value={[part]} onValueChange={(v) => v[0] && (setPart(v[0] as Part), changed())}>
-                  <ToggleGroupItem value="value">Value</ToggleGroupItem>
-                  <ToggleGroupItem value="key">Key</ToggleGroupItem>
+                <FieldLabel>{t(($) => $.mapping.part)}</FieldLabel>
+                <ToggleGroup aria-label={t(($) => $.mapping.part)} value={[part]} onValueChange={(v) => v[0] && (setPart(v[0] as Part), changed())}>
+                  <ToggleGroupItem value="value">{t(($) => $.mapping.partValue)}</ToggleGroupItem>
+                  <ToggleGroupItem value="key">{t(($) => $.mapping.partKey)}</ToggleGroupItem>
                 </ToggleGroup>
               </Field>
             ) : null}
             <Field>
-              <FieldLabel>Codec</FieldLabel>
+              <FieldLabel>{t(($) => $.mapping.codec)}</FieldLabel>
               <Select<CodecId>
-                items={[...PLAIN_CODECS, ...SCHEMA_CODECS].map((c) => ({ value: c, label: CODEC_LABELS[c] }))}
+                items={[...PLAIN_CODECS, ...SCHEMA_CODECS].map((c) => ({ value: c, label: codecLabel(c) }))}
                 value={codec}
                 onValueChange={(c) => {
                   if (!c) return;
@@ -308,16 +322,16 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
               >
                 {[...PLAIN_CODECS, ...SCHEMA_CODECS].map((c) => (
                   <SelectItem key={c} value={c}>
-                    {CODEC_LABELS[c]}
+                    {codecLabel(c)}
                   </SelectItem>
                 ))}
               </Select>
             </Field>
             {needsSchema(codec) && sources.length > 1 ? (
               <Field className="col-span-2">
-                <HintLabel hint="From message, in the Confluent wire format: each message starts with a schema id; for Protobuf, its message indexes name the type.">Schema from</HintLabel>
+                <HintLabel hint={t(($) => $.mapping.schemaFromHint)}>{t(($) => $.mapping.schemaFrom)}</HintLabel>
                 <ToggleGroup
-                  aria-label="Schema from"
+                  aria-label={t(($) => $.mapping.schemaFrom)}
                   value={[source]}
                   onValueChange={(v) => {
                     const next = v[0] as SchemaSource | undefined;
@@ -329,23 +343,23 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
                 >
                   {sources.map((x) => (
                     <ToggleGroupItem key={x} value={x}>
-                      {SOURCE_LABELS[x]}
+                      {sourceLabels[x]}
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
-                {source === "message" ? <FieldDescription>The registry's schema for the id each message starts with.</FieldDescription> : null}
+                {source === "message" ? <FieldDescription>{t(($) => $.mapping.fromMessageHint)}</FieldDescription> : null}
               </Field>
             ) : null}
             {needsSchema(codec) && source === "local" ? (
               <Field invalid={tried && schemaError !== null}>
                 <FieldLabel>
-                  Schema
+                  {t(($) => $.mapping.schema)}
                   <Required />
                 </FieldLabel>
                 <Select<string>
                   items={offered.map((s) => ({ value: s.id, label: s.name }))}
                   value={schemaId}
-                  placeholder={offered.length === 0 ? "None of this type" : "Choose a schema"}
+                  placeholder={offered.length === 0 ? t(($) => $.mapping.noneOfType) : t(($) => $.mapping.chooseSchema)}
                   onValueChange={(id) => {
                     setSchemaId(id);
                     setMessageType(null);
@@ -365,7 +379,7 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
               <>
                 <Field invalid={tried && schemaError !== null}>
                   <FieldLabel>
-                    Registry subject
+                    {t(($) => $.mapping.registrySubject)}
                     <Required />
                   </FieldLabel>
                   <Combobox<string>
@@ -377,7 +391,7 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
                       changed();
                     }}
                     placeholder="orders-value"
-                    emptyMessage={connId === null ? "Connect to list the subjects; any name is accepted." : "No such subject; any name is accepted."}
+                    emptyMessage={connId === null ? t(($) => $.mapping.connectToList) : t(($) => $.mapping.noSuchSubject)}
                     className="font-mono"
                   >
                     {(item: string) => (
@@ -389,9 +403,9 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
                   {tried && schemaError ? <FieldError match>{schemaError}</FieldError> : null}
                 </Field>
                 <Field>
-                  <FieldLabel>Version</FieldLabel>
+                  <FieldLabel>{t(($) => $.mapping.version)}</FieldLabel>
                   <Select<string>
-                    items={[{ value: "latest", label: "Latest" }, ...versions.map((v) => ({ value: String(v), label: `Version ${v}` }))]}
+                    items={[{ value: "latest", label: t(($) => $.mapping.latest) }, ...versions.map((v) => ({ value: String(v), label: t(($) => $.mapping.versionN, { version: v }) }))]}
                     value={version}
                     onValueChange={(v) => {
                       if (!v) return;
@@ -399,32 +413,32 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
                       changed();
                     }}
                   >
-                    <SelectItem value="latest">Latest</SelectItem>
+                    <SelectItem value="latest">{t(($) => $.mapping.latest)}</SelectItem>
                     {(versions.includes(Number(version)) || version === "latest" ? versions : [...versions, Number(version)]).map((v) => (
                       <SelectItem key={v} value={String(v)}>
-                        Version {v}
+                        {t(($) => $.mapping.versionN, { version: v })}
                       </SelectItem>
                     ))}
                   </Select>
-                  <FieldDescription>Latest follows new versions as they are registered.</FieldDescription>
+                  <FieldDescription>{t(($) => $.mapping.versionHint)}</FieldDescription>
                 </Field>
               </>
             ) : null}
             {codec === "protobuf" && source === "local" && schema ? (
               <Field className="col-span-2">
-                <FieldLabel>Message type</FieldLabel>
+                <FieldLabel>{t(($) => $.mapping.messageType)}</FieldLabel>
                 <Select<string>
-                  items={types.map((t) => ({ value: t, label: t }))}
+                  items={types.map((x) => ({ value: x, label: x }))}
                   value={messageType}
-                  placeholder={types[0] ? `${types[0]} (the first)` : "The schema's first"}
-                  onValueChange={(t) => {
-                    setMessageType(t);
+                  placeholder={types[0] ? t(($) => $.mapping.firstType, { type: types[0] }) : t(($) => $.mapping.schemasFirst)}
+                  onValueChange={(x) => {
+                    setMessageType(x);
                     changed();
                   }}
                 >
-                  {types.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      <span className="font-mono">{t}</span>
+                  {types.map((x) => (
+                    <SelectItem key={x} value={x}>
+                      <span className="font-mono">{x}</span>
                     </SelectItem>
                   ))}
                 </Select>
@@ -432,46 +446,46 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
             ) : null}
             {codec === "protobuf" && source === "subject" && wire !== "confluent" ? (
               <Field className="col-span-2">
-                <HintLabel hint="Raw bytes name no type, so the schema's first message is used unless you give another.">Message type</HintLabel>
+                <HintLabel hint={t(($) => $.mapping.rawTypeHint)}>{t(($) => $.mapping.messageType)}</HintLabel>
                 <Input
                   value={messageType ?? ""}
                   onValueChange={(v) => {
                     setMessageType(v.trim() === "" ? null : v.trim());
                     changed();
                   }}
-                  placeholder="The schema's first message"
+                  placeholder={t(($) => $.mapping.schemasFirstMessage)}
                   className="font-mono"
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <FieldDescription>Its full name, when it is not the schema's first.</FieldDescription>
+                <FieldDescription>{t(($) => $.mapping.fullName)}</FieldDescription>
               </Field>
             ) : null}
             <Field className="col-span-2">
-              <HintLabel hint="Confluent: the magic byte, the schema id and, for Protobuf, the message indexes come first and are skipped.">Wire format</HintLabel>
-              <ToggleGroup aria-label="Wire format" value={[wire]} disabled={needsSchema(codec) && source === "message"} onValueChange={(v) => v[0] && (setWire(v[0] as WireFormat), changed())}>
-                <ToggleGroupItem value="none">None (raw bytes)</ToggleGroupItem>
-                <ToggleGroupItem value="confluent">Confluent (magic byte + id)</ToggleGroupItem>
+              <HintLabel hint={t(($) => $.mapping.wireFormatHint)}>{t(($) => $.mapping.wireFormat)}</HintLabel>
+              <ToggleGroup aria-label={t(($) => $.mapping.wireFormat)} value={[wire]} disabled={needsSchema(codec) && source === "message"} onValueChange={(v) => v[0] && (setWire(v[0] as WireFormat), changed())}>
+                <ToggleGroupItem value="none">{t(($) => $.mapping.wireNone)}</ToggleGroupItem>
+                <ToggleGroupItem value="confluent">{t(($) => $.mapping.wireConfluent)}</ToggleGroupItem>
               </ToggleGroup>
-              <FieldDescription>Confluent: the leading header is skipped.</FieldDescription>
+              <FieldDescription>{t(($) => $.mapping.wireShort)}</FieldDescription>
             </Field>
           </form>
 
-          <section aria-label="Test" className="mt-stack-lg flex flex-col gap-stack-sm border-t border-border-subtle pt-stack-md">
+          <section aria-label={t(($) => $.mapping.test)} className="mt-stack-lg flex flex-col gap-stack-sm border-t border-border-subtle pt-stack-md">
             <div className="flex flex-wrap items-center gap-inline-md">
-              <h3 className="text-body-1-strong text-fg">Test on the last 20 messages{whereError ? "" : ` of ${targetText(target)}`}</h3>
+              <h3 className="text-body-1-strong text-fg">{whereError ? t(($) => $.mapping.testTitle) : t(($) => $.mapping.testTitleOf, { target: targetText(target) })}</h3>
               {result ? (
                 <span className="text-caption-1 text-fg-muted">
                   {result.source ? `${result.source} · ` : ""}
-                  {result.decoded} decoded · {result.failed} failed
+                  {t(($) => $.mapping.testCounts, { decoded: fmt.count(result.decoded), failed: fmt.count(result.failed) })}
                 </span>
               ) : null}
               <span className="min-w-0 flex-1" />
               <Button appearance="secondary" size="small" onClick={() => void runTest()} loading={testing} disabled={!test || invalid}>
-                <Icon icon={Play} /> {result ? "Test again" : "Run the test"}
+                <Icon icon={Play} /> {result ? t(($) => $.mapping.testAgain) : t(($) => $.mapping.runTest)}
               </Button>
             </div>
-            {!test ? <p className="text-caption-1 text-fg-muted">Connect the profile to test the mapping on its messages.</p> : null}
+            {!test ? <p className="text-caption-1 text-fg-muted">{t(($) => $.mapping.connectToTest)}</p> : null}
             {testError ? (
               <Alert intent="danger">
                 <AlertDescription>{testError}</AlertDescription>
@@ -482,15 +496,15 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
                 <AlertDescription>{result.issues.map(issueText).join("; ")}</AlertDescription>
               </Alert>
             ) : null}
-            {result && result.rows.length === 0 ? <p className="text-caption-1 text-fg-muted">{result.note ?? "No messages to test on."}</p> : null}
+            {result && result.rows.length === 0 ? <p className="text-caption-1 text-fg-muted">{result.note ?? t(($) => $.mapping.noMessages)}</p> : null}
             {result && result.rows.length > 0 ? (
-              <Table aria-label="Test results" size="small">
+              <Table aria-label={t(($) => $.mapping.results)} size="small">
                 <TableBody>
                   {result.rows.map((r, i) => (
                     <TableRow key={`${r.subject}-${r.sequence ?? i}`} data-failed={r.error ? "" : undefined}>
                       <TableCell className="font-mono">{r.subject}</TableCell>
                       <TableCell>
-                        <Icon icon={r.error ? ErrorCircle : CheckmarkCircle} className={r.error ? "text-danger-fg" : "text-success-fg"} aria-label={r.error ? "failed" : "decoded"} />
+                        <Icon icon={r.error ? ErrorCircle : CheckmarkCircle} className={r.error ? "text-danger-fg" : "text-success-fg"} aria-label={r.error ? t(($) => $.mapping.failed) : t(($) => $.mapping.decoded)} />
                       </TableCell>
                       <TableCell className="max-w-panel-sm truncate font-mono text-fg-muted" title={r.error ?? r.text}>
                         {r.error ? `${r.error} · ${r.text ?? ""}` : r.text}
@@ -502,8 +516,11 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
             ) : null}
             {failing.length > 0 ? (
               <p className="text-caption-1 text-fg-muted">
-                The failures are on <span className="font-mono">{failing.slice(0, 3).join(", ")}</span>
-                {failing.length > 3 ? ` and ${failing.length - 3} more` : ""}: add a narrower mapping above this one, or leave them as they are.
+                {failing.length > 3 ? (
+                  <Trans t={t} i18nKey={($) => $.mapping.failuresOnMore} values={{ subjects: failing.slice(0, 3).join(", "), more: failing.length - 3 }} components={{ mono: <span className="font-mono" /> }} />
+                ) : (
+                  <Trans t={t} i18nKey={($) => $.mapping.failuresOn} values={{ subjects: failing.join(", ") }} components={{ mono: <span className="font-mono" /> }} />
+                )}
               </p>
             ) : null}
           </section>
@@ -514,9 +531,9 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
           ) : null}
         </SheetBody>
         <SheetFooter>
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>{tc(($) => $.action.cancel)}</Button>
           <Button appearance="primary" type="submit" form="mapping-form" loading={saving}>
-            <Icon icon={Save} /> Save mapping
+            <Icon icon={Save} /> {t(($) => $.mapping.save)}
           </Button>
         </SheetFooter>
       </SheetContent>

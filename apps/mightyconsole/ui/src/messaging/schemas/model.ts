@@ -4,9 +4,9 @@
 import type { CodecChoice, CodecId, LocalSchema, MappingTarget, Part, SchemaMapping, SchemaType, Target } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { registryRefText } from "./registry";
+import { i18n } from "@/i18n/i18n";
 
-export const CODEC_LABELS: Record<CodecId, string> = {
-  utf8: "UTF-8 text",
+const CODEC_NAMES: Record<Exclude<CodecId, "utf8">, string> = {
   json: "JSON",
   hex: "Hex",
   base64: "Base64",
@@ -16,6 +16,11 @@ export const CODEC_LABELS: Record<CodecId, string> = {
   protobuf: "Protobuf",
   jsonschema: "JSON Schema",
 };
+
+/** A codec's name: a format's own, except plain text, which is words. */
+export function codecLabel(codec: CodecId): string {
+  return codec === "utf8" ? i18n.t(($) => $.codec.utf8, { ns: "schemas" }) : CODEC_NAMES[codec];
+}
 
 /** The codecs that need no schema, in the menu's order. */
 export const PLAIN_CODECS: readonly CodecId[] = ["json", "cbor", "msgpack", "utf8", "hex", "base64"];
@@ -109,7 +114,18 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
 // --- Words ---------------------------------------------------------------------------------------
 
 /** What a mapping applies to, in the system's words. */
-export const TARGET_LABELS: Record<MappingTarget["kind"], string> = { subject: "subject", stream: "stream", kvBucket: "KV bucket", topic: "topic" };
+export function targetLabel(kind: MappingTarget["kind"]): string {
+  switch (kind) {
+    case "subject":
+      return i18n.t(($) => $.target.subject, { ns: "schemas" });
+    case "stream":
+      return i18n.t(($) => $.target.stream, { ns: "schemas" });
+    case "kvBucket":
+      return i18n.t(($) => $.target.kvBucket, { ns: "schemas" });
+    case "topic":
+      return i18n.t(($) => $.target.topic, { ns: "schemas" });
+  }
+}
 
 export function targetText(t: MappingTarget): string {
   switch (t.kind) {
@@ -125,9 +141,9 @@ export function targetText(t: MappingTarget): string {
 }
 
 export function schemaSource(s: LocalSchema): string {
-  if (!Array.isArray(s.files)) return "descriptor set";
+  if (!Array.isArray(s.files)) return i18n.t(($) => $.source.descriptorSet, { ns: "schemas" });
   if (s.files.length === 1) return s.files[0]!.path;
-  return `${s.files.length} files`;
+  return i18n.t(($) => $.source.files, { ns: "schemas", count: s.files.length });
 }
 
 /** Whether a mapping reads its schema from the registry: by subject or id, or the id in each message. */
@@ -144,8 +160,8 @@ export function mappingCodec(m: SchemaMapping, schemas: readonly LocalSchema[]):
 
 export function mappingSchemaText(m: SchemaMapping, schemas: readonly LocalSchema[]): string {
   if (m.registry) return m.messageType ? `${registryRefText(m.registry)} · ${m.messageType}` : registryRefText(m.registry);
-  if (!m.schemaId) return m.wireFormat === "confluent" && m.codec && needsSchema(m.codec) ? "registry id in each message" : "—";
-  const name = schemas.find((x) => x.id === m.schemaId)?.name ?? `${m.schemaId} (missing)`;
+  if (!m.schemaId) return m.wireFormat === "confluent" && m.codec && needsSchema(m.codec) ? i18n.t(($) => $.ref.registryIdEach, { ns: "schemas" }) : "—";
+  const name = schemas.find((x) => x.id === m.schemaId)?.name ?? i18n.t(($) => $.ref.missing, { ns: "schemas", id: m.schemaId });
   return m.messageType ? `${name} · ${m.messageType}` : name;
 }
 
@@ -174,17 +190,17 @@ export function choiceKey(c: CodecChoice): string {
 
 /** Every codec, then every schema (and Protobuf type) as a choice. */
 export function decodeChoices(schemas: readonly SchemaChoice[]): DecodeChoice[] {
-  const out: DecodeChoice[] = PLAIN_CODECS.map((codec) => ({ key: choiceKey({ codec }), label: CODEC_LABELS[codec], choice: { codec } }));
+  const out: DecodeChoice[] = PLAIN_CODECS.map((codec) => ({ key: choiceKey({ codec }), label: codecLabel(codec), choice: { codec } }));
   for (const s of schemas) {
     const codec = codecOfType(s.type);
     const types = s.type === "protobuf" ? s.messageTypes : [];
     if (types.length === 0) {
       const choice: CodecChoice = { codec, schema: { local: s.id } };
-      out.push({ key: choiceKey(choice), label: `${CODEC_LABELS[codec]} · ${s.name}`, choice });
+      out.push({ key: choiceKey(choice), label: `${codecLabel(codec)} · ${s.name}`, choice });
     }
     for (const t of types) {
       const choice: CodecChoice = { codec, schema: { local: s.id }, messageType: t };
-      out.push({ key: choiceKey(choice), label: `${CODEC_LABELS[codec]} · ${s.name} · ${t}`, choice });
+      out.push({ key: choiceKey(choice), label: `${codecLabel(codec)} · ${s.name} · ${t}`, choice });
     }
   }
   return out;
@@ -193,11 +209,11 @@ export function decodeChoices(schemas: readonly SchemaChoice[]): DecodeChoice[] 
 /** The text of a codec choice, for the menu's trigger. */
 export function choiceText(c: CodecChoice, schemas: readonly SchemaChoice[]): string {
   const codec = c.codec ?? "auto";
-  if (codec === "auto") return "Auto (mappings)";
+  if (codec === "auto") return i18n.t(($) => $.codec.autoMappings, { ns: "schemas" });
   const local = c.schema && "local" in c.schema ? c.schema.local : null;
-  if (!local) return CODEC_LABELS[codec];
+  if (!local) return codecLabel(codec);
   const name = schemas.find((s) => s.id === local)?.name ?? local;
-  return [CODEC_LABELS[codec], name, c.messageType].filter(Boolean).join(" · ");
+  return [codecLabel(codec), name, c.messageType].filter(Boolean).join(" · ");
 }
 
 /** A mapping that keeps a codec choice for one message's place (the result of "Decode as…"). */
@@ -207,16 +223,29 @@ export function mappingFromChoice(id: string, target: MappingTarget, part: Part,
   return { id, target, part, codec, schemaId, registry: null, messageType: c.messageType ?? null, wireFormat: null };
 }
 
+function requiredText(kind: MappingTarget["kind"]): string {
+  switch (kind) {
+    case "subject":
+      return i18n.t(($) => $.problem.subjectRequired, { ns: "schemas" });
+    case "stream":
+      return i18n.t(($) => $.problem.streamRequired, { ns: "schemas" });
+    case "kvBucket":
+      return i18n.t(($) => $.problem.bucketRequired, { ns: "schemas" });
+    case "topic":
+      return i18n.t(($) => $.problem.topicRequired, { ns: "schemas" });
+  }
+}
+
 /** Why a mapping's subject pattern, stream, bucket or topic cannot be saved, or null. */
 export function targetProblem(t: MappingTarget): string | null {
   const text = targetText(t).trim();
-  if (text === "") return t.kind === "subject" ? "A subject pattern is required." : `A ${TARGET_LABELS[t.kind]} name is required.`;
-  if (/\s/.test(text)) return "No spaces.";
+  if (text === "") return requiredText(t.kind);
+  if (/\s/.test(text)) return i18n.t(($) => $.problem.noSpaces, { ns: "schemas" });
   if (t.kind === "subject") {
     const tokens = text.split(".");
-    if (tokens.some((x) => x === "")) return "No empty tokens (..).";
-    if (tokens.slice(0, -1).includes(">")) return "> comes last.";
-  } else if (/[.*>]/.test(text) && t.kind !== "topic") return "A name without dots or wildcards.";
+    if (tokens.some((x) => x === "")) return i18n.t(($) => $.problem.emptyToken, { ns: "schemas" });
+    if (tokens.slice(0, -1).includes(">")) return i18n.t(($) => $.problem.wildcardLast, { ns: "schemas" });
+  } else if (/[.*>]/.test(text) && t.kind !== "topic") return i18n.t(($) => $.problem.plainName, { ns: "schemas" });
   return null;
 }
 

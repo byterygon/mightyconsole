@@ -9,6 +9,7 @@ import k8s from "./k8s.json";
 import messaging from "./messaging.json";
 import nats from "./nats.json";
 import network from "./network.json";
+import schemas from "./schemas.json";
 import settings from "./settings.json";
 import shell from "./shell.json";
 import signIn from "./signIn.json";
@@ -16,4 +17,4 @@ import sshHosts from "./sshHosts.json";
 import ui from "./ui.json";
 import workspaces from "./workspaces.json";
 
-export const VI = { admin, audit, common, dialogs, echo, errors, k8s, messaging, nats, network, settings, shell, signIn, sshHosts, ui, workspaces };
+export const VI = { admin, audit, common, dialogs, echo, errors, k8s, messaging, nats, network, schemas, settings, shell, signIn, sshHosts, ui, workspaces };

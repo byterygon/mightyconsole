@@ -12,8 +12,6 @@ import { defineConfig } from "i18next-cli";
 const NOT_CONVERTED = [
   // TSK-171 batch 2 converts the shell file by file; the ones not yet converted:
   "src/app/!(states|sign-in|sign-in-page|auth-shell|account-gate|App|tab-strip|shortcuts|nav-row|conn-status|access|access-ui|my-access|session|session-ui|account-menu|confirmations|missing-profile|page|form-parts|secret-control|sharing|error-boundary).{ts,tsx}",
-  // TSK-179 schema library.
-  "src/messaging/schemas/**",
   // TSK-180 to TSK-184: the tools.
   "src/tools/docker/**",
   "src/tools/langgraph/**",
@@ -170,6 +168,29 @@ export default defineConfig({
       "sshHosts:column.hostKey",
       "sshHosts:kind.*",
       "sshHosts:auth.agent",
+      // The schema library: formats, nouns the glossary keeps English, and placeholders only.
+      "schemas:auth.bearer",
+      "schemas:column.codec",
+      "schemas:column.wireFormat",
+      "schemas:kind.avro",
+      "schemas:kind.jsonschema",
+      "schemas:library.registry",
+      "schemas:library.registryAt",
+      "schemas:mapping.codec",
+      "schemas:mapping.partKey",
+      "schemas:mapping.schema",
+      "schemas:mapping.wireConfluent",
+      "schemas:mapping.wireFormat",
+      "schemas:part.key",
+      "schemas:registry.compatibility",
+      "schemas:registry.mode",
+      "schemas:registry.token",
+      "schemas:registry.url",
+      "schemas:schema.descriptorSet",
+      "schemas:source.descriptorSet",
+      "schemas:target.*",
+      "schemas:wire.confluent",
+      "schemas:where.kvBucket",
       // A theme's name.
       "settings:theme.preset.terminal",
       // "tab" stays as it is in Vietnamese UIs.

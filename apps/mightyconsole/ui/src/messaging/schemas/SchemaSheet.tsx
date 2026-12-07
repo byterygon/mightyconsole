@@ -22,16 +22,27 @@ import type { Inspection, LocalSchema, SchemaFile, SchemaIssue, SchemaType } fro
 import { Add, Checkmark, Delete, Document, Save } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import { toBase64 } from "./DecodeAs";
+import { useTranslation } from "react-i18next";
+import { useFormat } from "@/i18n/format";
+import { i18n } from "@/i18n/i18n";
 
 /** What the Add schema menu offers. */
 export type SchemaKind = "protobuf" | "descriptor" | "avro" | "jsonschema";
 
-export const SCHEMA_KIND_LABELS: Record<SchemaKind, string> = {
-  protobuf: "Protobuf (.proto files)",
-  descriptor: "Protobuf descriptor set",
-  avro: "Avro (.avsc)",
-  jsonschema: "JSON Schema",
-};
+export const SCHEMA_KINDS: readonly SchemaKind[] = ["protobuf", "descriptor", "avro", "jsonschema"];
+
+export function schemaKindLabel(kind: SchemaKind): string {
+  switch (kind) {
+    case "protobuf":
+      return i18n.t(($) => $.kind.protobuf, { ns: "schemas" });
+    case "descriptor":
+      return i18n.t(($) => $.kind.descriptor, { ns: "schemas" });
+    case "avro":
+      return i18n.t(($) => $.kind.avro, { ns: "schemas" });
+    case "jsonschema":
+      return i18n.t(($) => $.kind.jsonschema, { ns: "schemas" });
+  }
+}
 
 export function kindOf(s: LocalSchema): SchemaKind {
   if (s.type === "protobuf") return Array.isArray(s.files) ? "protobuf" : "descriptor";
@@ -70,6 +81,9 @@ export interface SchemaSheetProps {
 }
 
 export function SchemaSheet({ open, onOpenChange, kind, schema, others, newId, client, profileName, onSave }: SchemaSheetProps) {
+  const { t } = useTranslation("schemas");
+  const { t: tc } = useTranslation("common");
+  const fmt = useFormat();
   const [name, setName] = useState("");
   const [files, setFiles] = useState<SchemaFile[]>([]);
   const [current, setCurrent] = useState(0);
@@ -88,7 +102,7 @@ export function SchemaSheet({ open, onOpenChange, kind, schema, others, newId, c
     if (!open) return;
     setName(schema?.name ?? "");
     setFiles(schema && Array.isArray(schema.files) ? schema.files : []);
-    setDescriptor(schema && !Array.isArray(schema.files) ? { name: "descriptor set", base64: schema.files.descriptorSetBase64 } : null);
+    setDescriptor(schema && !Array.isArray(schema.files) ? { name: "", base64: schema.files.descriptorSetBase64 } : null);
     setCurrent(0);
     setRoot("");
     setTicked(schema?.messageTypes ?? null);
@@ -108,8 +122,8 @@ export function SchemaSheet({ open, onOpenChange, kind, schema, others, newId, c
     setInspection(null);
     setFailure(null);
   };
-  const nameError = name.trim() === "" ? "A name is required." : others.some((o) => o.name === name.trim() && o.id !== schema?.id) ? "Another schema has this name." : null;
-  const sourceError = kind === "descriptor" ? (descriptor ? null : "Choose a descriptor set file.") : files.length === 0 ? "Add at least one file." : files.some((f) => f.path.trim() === "") ? "Every file needs a path." : null;
+  const nameError = name.trim() === "" ? t(($) => $.schema.nameRequired) : others.some((o) => o.name === name.trim() && o.id !== schema?.id) ? t(($) => $.schema.nameTaken) : null;
+  const sourceError = kind === "descriptor" ? (descriptor ? null : t(($) => $.schema.chooseDescriptor)) : files.length === 0 ? t(($) => $.schema.needFile) : files.some((f) => f.path.trim() === "") ? t(($) => $.schema.needPaths) : null;
 
   const compile = async (): Promise<Inspection | null> => {
     const mine = ++generation.current;
@@ -122,7 +136,7 @@ export function SchemaSheet({ open, onOpenChange, kind, schema, others, newId, c
       setInspection(out);
       if (kind === "protobuf" || kind === "descriptor") {
         // Ticked types that no longer exist are dropped.
-        setTicked((t) => (t ? t.filter((x) => out.allMessageTypes.includes(x)) : t));
+        setTicked((list) => (list ? list.filter((x) => out.allMessageTypes.includes(x)) : list));
       }
       return out;
     } catch (e) {
@@ -138,7 +152,7 @@ export function SchemaSheet({ open, onOpenChange, kind, schema, others, newId, c
     const out = inspection ?? (await compile());
     if (!out || out.errors.length > 0) return;
     if (ticked !== null && ticked.length === 0 && (kind === "protobuf" || kind === "descriptor")) {
-      setFailure("Tick at least one message type.");
+      setFailure(t(($) => $.schema.tickOne));
       return;
     }
     setSaving(true);
@@ -197,17 +211,29 @@ export function SchemaSheet({ open, onOpenChange, kind, schema, others, newId, c
   const proto = kind === "protobuf" || kind === "descriptor";
   const all = inspection?.allMessageTypes ?? [];
   const offered = ticked ?? inspection?.messageTypes ?? [];
-  const toggle = (t: string, on: boolean) => {
+  const toggle = (type: string, on: boolean) => {
     const base = ticked ?? inspection?.messageTypes ?? [];
-    setTicked(on ? [...base.filter((x) => x !== t), t] : base.filter((x) => x !== t));
+    setTicked(on ? [...base.filter((x) => x !== type), type] : base.filter((x) => x !== type));
   };
-  const title = `${schema ? "Edit" : "Add"} ${kind === "descriptor" ? "a Protobuf descriptor set" : kind === "protobuf" ? "a Protobuf schema" : kind === "avro" ? "an Avro schema" : "a JSON Schema"}`;
+  const titles = {
+    protobuf: [t(($) => $.schema.title.addProtobuf), t(($) => $.schema.title.editProtobuf)],
+    descriptor: [t(($) => $.schema.title.addDescriptor), t(($) => $.schema.title.editDescriptor)],
+    avro: [t(($) => $.schema.title.addAvro), t(($) => $.schema.title.editAvro)],
+    jsonschema: [t(($) => $.schema.title.addJsonschema), t(($) => $.schema.title.editJsonschema)],
+  } as const;
+  const title = titles[kind][schema ? 1 : 0];
   return (
     <Sheet open={open} onOpenChange={onOpenChange} size="lg">
       <SheetContent>
         <SheetHeader>
           <SheetTitle>{title}</SheetTitle>
-          <SheetDescription>{profileName} · {kind === "protobuf" ? ".proto files compiled here, no protoc" : kind === "descriptor" ? "a FileDescriptorSet, such as a buf image" : "the first file is the schema, the others its references"}</SheetDescription>
+          <SheetDescription>
+            {kind === "protobuf"
+              ? t(($) => $.schema.about.protobuf, { profile: profileName })
+              : kind === "descriptor"
+                ? t(($) => $.schema.about.descriptor, { profile: profileName })
+                : t(($) => $.schema.about.files, { profile: profileName })}
+          </SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
@@ -222,62 +248,67 @@ export function SchemaSheet({ open, onOpenChange, kind, schema, others, newId, c
             <div className="grid grid-cols-2 gap-inline-md">
               <Field invalid={tried && nameError !== null}>
                 <FieldLabel>
-                  Name
+                  {t(($) => $.schema.name)}
                   <Required />
                 </FieldLabel>
                 <Input value={name} onValueChange={setName} placeholder="orders" autoComplete="off" spellCheck={false} />
-                <FieldDescription>How mappings and the viewer call it.</FieldDescription>
+                <FieldDescription>{t(($) => $.schema.nameHint)}</FieldDescription>
                 {tried && nameError ? <FieldError match>{nameError}</FieldError> : null}
               </Field>
               {kind === "protobuf" ? (
                 <Field>
-                  <FieldLabel>Import root</FieldLabel>
+                  <FieldLabel>{t(($) => $.schema.importRoot)}</FieldLabel>
                   <Input value={root} onValueChange={setRoot} placeholder="/" autoComplete="off" spellCheck={false} className="font-mono" />
-                  <FieldDescription>Dropped paths are cut to start here, as imports name them.</FieldDescription>
+                  <FieldDescription>{t(($) => $.schema.importRootHint)}</FieldDescription>
                 </Field>
               ) : null}
             </div>
             <Field invalid={tried && sourceError !== null}>
-              <FieldLabel>{kind === "descriptor" ? "Descriptor set" : "Files"}</FieldLabel>
+              <FieldLabel>{kind === "descriptor" ? t(($) => $.schema.descriptorSet) : t(($) => $.schema.files)}</FieldLabel>
               <FileInput
                 variant="dropzone"
                 multiple={kind !== "descriptor"}
                 accept={ACCEPT[kind]}
-                dropLabel={kind === "descriptor" ? "Drop a descriptor set (.binpb, .desc), or choose it" : `Drop ${ACCEPT[kind].split(",").join(" or ")} files, or choose them`}
+                dropLabel={kind === "descriptor" ? t(($) => $.schema.dropDescriptor) : t(($) => $.schema.dropFiles, { kinds: fmt.list(ACCEPT[kind].split(","), "disjunction") })}
                 onFilesChange={(picked) => void addFiles(picked)}
               />
-              {descriptor ? <FieldDescription>{descriptor.name}</FieldDescription> : null}
+              {descriptor ? <FieldDescription>{descriptor.name || t(($) => $.schema.descriptorSet)}</FieldDescription> : null}
               {tried && sourceError ? <FieldError match>{sourceError}</FieldError> : null}
             </Field>
             {kind !== "descriptor" ? (
               <div className="flex min-h-0 gap-inline-lg">
-                <div role="list" aria-label="Files" className="flex w-panel-xs shrink-0 flex-col gap-stack-xs">
-                  {files.map((f, i) => {
-                    const bad = errors.some((e) => e.file === f.path);
-                    return (
-                      <div key={`${f.path}-${i}`} role="listitem" className={cn("flex items-center gap-inline-xs rounded-md px-inline-sm", i === current ? "bg-selected" : null)}>
-                        <button type="button" className="flex min-w-0 flex-1 items-center gap-inline-xs py-stack-xs text-start" aria-current={i === current} onClick={() => setCurrent(i)}>
-                          <Icon icon={Document} />
-                          <span className={cn("truncate font-mono text-caption-1", bad ? "text-danger-fg" : "text-fg")}>{f.path || "(no path)"}</span>
-                        </button>
-                        <IconButton aria-label={`Remove ${f.path || "the file"}`} size="small" onClick={() => removeFile(i)}>
-                          <Icon icon={Delete} />
-                        </IconButton>
-                      </div>
-                    );
-                  })}
+                <div className="flex w-panel-xs shrink-0 flex-col gap-stack-xs">
+                  {/* A list holds items only: the buttons stay outside it, and no empty list. */}
+                  {files.length > 0 ? (
+                    <div role="list" aria-label={t(($) => $.schema.files)} className="flex flex-col gap-stack-xs">
+                      {files.map((f, i) => {
+                        const bad = errors.some((e) => e.file === f.path);
+                        return (
+                          <div key={`${f.path}-${i}`} role="listitem" className={cn("flex items-center gap-inline-xs rounded-md px-inline-sm", i === current ? "bg-selected" : null)}>
+                            <button type="button" className="flex min-w-0 flex-1 items-center gap-inline-xs py-stack-xs text-start" aria-current={i === current} onClick={() => setCurrent(i)}>
+                              <Icon icon={Document} />
+                              <span className={cn("truncate font-mono text-caption-1", bad ? "text-danger-fg" : "text-fg")}>{f.path || t(($) => $.schema.noPath)}</span>
+                            </button>
+                            <IconButton aria-label={f.path ? t(($) => $.schema.remove, { path: f.path }) : t(($) => $.schema.removeUnnamed)} size="small" onClick={() => removeFile(i)}>
+                              <Icon icon={Delete} />
+                            </IconButton>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                   <Button appearance="subtle" size="small" className="self-start" onClick={addEmpty}>
-                    <Icon icon={Add} /> {files.length === 0 ? "Paste a file" : "Add a file"}
+                    <Icon icon={Add} /> {files.length === 0 ? t(($) => $.schema.paste) : t(($) => $.schema.addFile)}
                   </Button>
-                  {kind === "protobuf" ? <p className="text-caption-1 text-fg-muted">google/protobuf/* is built in.</p> : null}
+                  {kind === "protobuf" ? <p className="text-caption-1 text-fg-muted">{t(($) => $.schema.builtIn)}</p> : null}
                 </div>
                 {file ? (
                   <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
                     <Field>
-                      <FieldLabel>Path</FieldLabel>
+                      <FieldLabel>{t(($) => $.schema.path)}</FieldLabel>
                       <Input value={file.path} onValueChange={(path) => setFile({ path })} size="small" className="font-mono" autoComplete="off" spellCheck={false} />
                     </Field>
-                    <CodeEditor aria-label={`${file.path || "File"} text`} language={kind === "protobuf" ? "protobuf" : "json"} value={file.text} onValueChange={(text) => setFile({ text })} markers={markers} className="h-panel-sm" />
+                    <CodeEditor aria-label={file.path ? t(($) => $.schema.text, { path: file.path }) : t(($) => $.schema.textUnnamed)} language={kind === "protobuf" ? "protobuf" : "json"} value={file.text} onValueChange={(text) => setFile({ text })} markers={markers} className="h-panel-sm" />
                   </div>
                 ) : null}
               </div>
@@ -285,7 +316,7 @@ export function SchemaSheet({ open, onOpenChange, kind, schema, others, newId, c
           </form>
           {errors.length > 0 ? (
             <Alert intent="danger" className="mt-stack-md">
-              <AlertTitle>{errors.length === 1 ? "1 problem" : `${errors.length} problems`}</AlertTitle>
+              <AlertTitle>{t(($) => $.schema.problems, { count: errors.length })}</AlertTitle>
               <AlertDescription>
                 <ul className="flex flex-col gap-stack-xs font-mono">
                   {errors.map((e, i) => (
@@ -305,17 +336,17 @@ export function SchemaSheet({ open, onOpenChange, kind, schema, others, newId, c
           ) : null}
           {inspection && errors.length === 0 ? (
             <p className="mt-stack-md text-caption-1 text-success-fg">
-              Compiled{proto ? `: ${all.length} message ${all.length === 1 ? "type" : "types"}` : ""}.
+              {proto ? t(($) => $.schema.compiledTypes, { count: all.length }) : t(($) => $.schema.compiled)}
             </p>
           ) : null}
           {proto && inspection && errors.length === 0 ? (
             <fieldset className="mt-stack-md flex flex-col gap-stack-xs">
-              <legend className="text-body-1-strong text-fg">Message types</legend>
-              <p className="text-caption-1 text-fg-muted">The ticked ones are offered in the viewer's codec menu and in mappings.</p>
+              <legend className="text-body-1-strong text-fg">{t(($) => $.schema.messageTypes)}</legend>
+              <p className="text-caption-1 text-fg-muted">{t(($) => $.schema.messageTypesHint)}</p>
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-xs">
-                {all.map((t) => (
-                  <label key={t} className="flex items-center gap-inline-sm font-mono text-caption-1 text-fg">
-                    <Checkbox checked={offered.includes(t)} onCheckedChange={(on) => toggle(t, on)} /> {t}
+                {all.map((type) => (
+                  <label key={type} className="flex items-center gap-inline-sm font-mono text-caption-1 text-fg">
+                    <Checkbox checked={offered.includes(type)} onCheckedChange={(on) => toggle(type, on)} /> {type}
                   </label>
                 ))}
               </div>
@@ -328,12 +359,12 @@ export function SchemaSheet({ open, onOpenChange, kind, schema, others, newId, c
           ) : null}
         </SheetBody>
         <SheetFooter>
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>{tc(($) => $.action.cancel)}</Button>
           <Button appearance="subtle" onClick={() => void compile()} loading={compiling} disabled={sourceError !== null}>
-            <Icon icon={Checkmark} /> Compile
+            <Icon icon={Checkmark} /> {t(($) => $.schema.compile)}
           </Button>
           <Button appearance="primary" type="submit" form="schema-form" loading={saving}>
-            <Icon icon={Save} /> Save schema
+            <Icon icon={Save} /> {t(($) => $.schema.save)}
           </Button>
         </SheetFooter>
       </SheetContent>
