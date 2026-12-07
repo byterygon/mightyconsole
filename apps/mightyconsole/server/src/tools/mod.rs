@@ -28,6 +28,7 @@
 pub mod docker;
 pub mod echo;
 pub mod k8s;
+pub mod kafka;
 pub mod langgraph;
 pub mod nats;
 pub mod temporal;
