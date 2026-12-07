@@ -2,6 +2,7 @@
 // worker's `__temporal_workflow_metadata` when the SDK offers it), JSON arguments, Run, and the
 // decoded result. A query never changes the workflow.
 import { useEffect, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
@@ -34,6 +35,7 @@ export interface QueriesPanelProps {
 }
 
 export function QueriesPanel({ client, connId, namespace, workflowId, runId, active, note }: QueriesPanelProps) {
+  const { t } = useTranslation("temporal");
   const [type, setType] = useState("");
   const [args, setArgs] = useState("");
   const [names, setNames] = useState<string[]>([]);
@@ -82,7 +84,7 @@ export function QueriesPanel({ client, connId, namespace, workflowId, runId, act
       }}
     >
       <Field>
-        <FieldLabel>Query type</FieldLabel>
+        <FieldLabel>{t(($) => $.queries.type)}</FieldLabel>
         <Input value={type} onValueChange={setType} list={listId} placeholder="status" autoComplete="off" spellCheck={false} />
         <datalist id={listId}>
           {["__stack_trace", ...names.filter((n) => n !== "__stack_trace")].map((n) => (
@@ -93,19 +95,19 @@ export function QueriesPanel({ client, connId, namespace, workflowId, runId, act
       <ArgsField value={args} onChange={setArgs} onSubmit={() => void run()} />
       <div>
         <Button type="submit" appearance="primary" loading={busy} disabled={type.trim() === "" || "error" in parsed}>
-          <Icon icon={Play} /> Run query
+          <Icon icon={Play} /> {t(($) => $.queries.run)}
         </Button>
       </div>
       {error ? <ErrorState error={error} onRetry={() => void run()} /> : null}
       {result && largeOf(result.value) && connId !== null ? (
         // A result over 64 KiB of JSON stays on the server (TSK-92).
         <div className="flex h-panel-xl min-h-0 rounded-md border border-border-subtle bg-layer">
-          <PayloadView client={client} connId={connId} stub={largeOf(result.value)!} label="Query result" fileName={`${workflowId}-query`} note={note} />
+          <PayloadView client={client} connId={connId} stub={largeOf(result.value)!} label={t(($) => $.queries.result)} fileName={`${workflowId}-query`} note={note} />
         </div>
       ) : result ? (
-        <JsonView resizable modeKey="temporal.query.result" value={result.value} defaultExpandDepth={3} aria-label="Query result" className="max-h-panel-md" />
+        <JsonView resizable modeKey="temporal.query.result" value={result.value} defaultExpandDepth={3} aria-label={t(($) => $.queries.result)} className="max-h-panel-md" />
       ) : error ? null : (
-        <EmptyLine>The result shows here.</EmptyLine>
+        <EmptyLine>{t(($) => $.queries.empty)}</EmptyLine>
       )}
     </form>
   );

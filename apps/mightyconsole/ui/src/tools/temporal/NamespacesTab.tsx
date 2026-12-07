@@ -19,6 +19,7 @@ import { cn } from "@/lib/cn";
 import type { NamespaceDetail, NamespaceSummary, SearchAttributesOutput } from "@/gen/api";
 import { ArrowClockwise, CalendarClock, Flash, Server } from "@/lib/icons";
 import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
+import { formatBytes } from "./format";
 import { namespaceOf } from "./profile";
 
 /** "30 days", "36 hours", "" when unknown. */
@@ -30,12 +31,7 @@ export function formatRetention(seconds: number | undefined): string {
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
-/** "2 MiB", "512 KiB", "980 B". */
-export function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${+(bytes / (1024 * 1024)).toFixed(2)} MiB`;
-  if (bytes >= 1024) return `${+(bytes / 1024).toFixed(1)} KiB`;
-  return `${bytes} B`;
-}
+export { formatBytes };
 
 const STATE_VARIANT: Record<string, "success" | "warning" | "danger" | "neutral"> = { Registered: "success", Deprecated: "warning", Deleted: "danger" };
 

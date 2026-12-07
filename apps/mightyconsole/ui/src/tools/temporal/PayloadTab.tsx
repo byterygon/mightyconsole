@@ -3,6 +3,7 @@
 // Pending or Queries. Its value is kept on the server for 10 minutes after its last use, so the tab
 // has no URL; once it is gone the tab says so and opens the workflow to read the event again.
 import { useEffect, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Page, PageHeader, PageRegion, LinkButton } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
@@ -15,10 +16,11 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 export function PayloadTab(props: TabProps) {
   const { tab, profile, connId, client, note } = props;
+  const { t } = useTranslation("temporal");
   const go = linkTo(props);
   const namespace = str(tab.params["namespace"]) || namespaceOf(profile);
   const payloadId = str(tab.params["payloadId"]);
-  const label = str(tab.params["label"]) || "Payload";
+  const label = str(tab.params["label"]) || t(($) => $.nav.payload);
   const workflowId = str(tab.params["workflowId"]);
   const runId = str(tab.params["runId"]);
   const [root, setRoot] = useState<PayloadNode | null>(null);
@@ -48,11 +50,11 @@ export function PayloadTab(props: TabProps) {
         title={label}
         subtitle={
           <>
-            Large payload · namespace <span className="text-body-1-strong text-fg">{namespace}</span>
+            <Trans t={t} i18nKey={($) => $.payload.subtitle} values={{ namespace }} components={{ ns: <span className="text-body-1-strong text-fg" /> }} />
             {workflowId ? (
               <>
                 {" "}
-                · workflow <LinkButton {...(historyPlace ? { place: historyPlace } : {})} {...(openWorkflow ? { onOpen: openWorkflow } : {})}>{workflowId}</LinkButton>
+                <Trans t={t} i18nKey={($) => $.payload.workflow} values={{ workflow: workflowId }} components={{ open: <LinkButton {...(historyPlace ? { place: historyPlace } : {})} {...(openWorkflow ? { onOpen: openWorkflow } : {})} /> }} />
               </>
             ) : null}
           </>
@@ -61,14 +63,14 @@ export function PayloadTab(props: TabProps) {
       <PageRegion>
         {error ? (
           error.kind === "NotFound" ? (
-            <ErrorState error={{ ...error, description: workflowId ? "Open the workflow and its event to read the payload again." : "Read its event again to open it." }} {...(openWorkflow ? { onRetry: openWorkflow } : {})} />
+            <ErrorState error={{ ...error, description: workflowId ? t(($) => $.payload.readAgainWorkflow) : t(($) => $.payload.readAgain) }} {...(openWorkflow ? { onRetry: openWorkflow } : {})} />
           ) : (
             <ErrorState error={error} />
           )
         ) : stub ? (
           <PayloadView client={client} connId={connId} stub={stub} label={label} fileName={`${workflowId || "payload"}-${payloadId.slice(0, 8)}`} note={note} {...(openWorkflow ? { onReload: openWorkflow } : {})} />
         ) : (
-          <LoadingRows label="Loading the payload" />
+          <LoadingRows label={t(($) => $.payload.loading)} />
         )}
       </PageRegion>
     </Page>

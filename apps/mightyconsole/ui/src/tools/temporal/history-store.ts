@@ -5,6 +5,7 @@
 // Timeline at a cost that does not grow with the history; an older page (scrolling newest first)
 // makes them anew, once for the page.
 import type { HistoryEvent } from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
 import { TimelineBuilder } from "./history";
 import { HistoryFacts } from "./history-view";
 
@@ -31,9 +32,22 @@ export class HistoryStore {
   private published = 0;
   private pending = false;
   private readonly listeners = new Set<() => void>();
+  /** The language the facts' and the Timeline's words were written in. */
+  private language = i18n.language;
 
   constructor(private readonly workflowId = "") {
     this.timeline = new TimelineBuilder(workflowId);
+  }
+
+  /**
+   * Writes the words again when the UI's language has changed (DOC-26 §3.2): the Timeline's lanes
+   * and captions and the search texts are built once per event, so they are built anew. Called by
+   * the views at render.
+   */
+  speak(language: string): void {
+    if (language === this.language) return;
+    this.language = language;
+    this.rebuild();
   }
 
   /** How many events are loaded. */

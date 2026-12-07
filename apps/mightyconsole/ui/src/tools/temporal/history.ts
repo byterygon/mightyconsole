@@ -2,6 +2,47 @@
 // lanes and items, one line of summary per event, and the input and result. Pure, over the
 // `HistoryEvent`s the server sends (payloads already decoded); nothing here knows the network.
 import type { EventCategory, HistoryEvent } from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
+import { formatDecimal } from "./format";
+
+/**
+ * The words of an item's state. The state itself stays the English word (the code reads it); an
+ * unknown one (a pending activity's, from the server) shows as written.
+ */
+const STATE_TEXT = {
+  Scheduled: () => i18n.t(($) => $.state.scheduled, { ns: "temporal" }),
+  Started: () => i18n.t(($) => $.state.started, { ns: "temporal" }),
+  Running: () => i18n.t(($) => $.state.running, { ns: "temporal" }),
+  Completed: () => i18n.t(($) => $.state.completed, { ns: "temporal" }),
+  Failed: () => i18n.t(($) => $.state.failed, { ns: "temporal" }),
+  "Timed out": () => i18n.t(($) => $.state.timedOut, { ns: "temporal" }),
+  Canceled: () => i18n.t(($) => $.state.canceled, { ns: "temporal" }),
+  Terminated: () => i18n.t(($) => $.state.terminated, { ns: "temporal" }),
+  "Failed to start": () => i18n.t(($) => $.state.failedToStart, { ns: "temporal" }),
+  Waiting: () => i18n.t(($) => $.state.waiting, { ns: "temporal" }),
+  Fired: () => i18n.t(($) => $.state.fired, { ns: "temporal" }),
+  Starting: () => i18n.t(($) => $.state.starting, { ns: "temporal" }),
+  Received: () => i18n.t(($) => $.state.received, { ns: "temporal" }),
+  Rejected: () => i18n.t(($) => $.state.rejected, { ns: "temporal" }),
+  Accepted: () => i18n.t(($) => $.state.accepted, { ns: "temporal" }),
+  Recorded: () => i18n.t(($) => $.state.recorded, { ns: "temporal" }),
+  Retrying: () => i18n.t(($) => $.state.retrying, { ns: "temporal" }),
+  "Continued as new": () => i18n.t(($) => $.state.continuedAsNew, { ns: "temporal" }),
+  Closed: () => i18n.t(($) => $.state.closed, { ns: "temporal" }),
+  Initiated: () => i18n.t(($) => $.state.initiated, { ns: "temporal" }),
+  "Cancel requested": () => i18n.t(($) => $.state.cancelRequested, { ns: "temporal" }),
+  "Pause requested": () => i18n.t(($) => $.state.pauseRequested, { ns: "temporal" }),
+  Paused: () => i18n.t(($) => $.state.paused, { ns: "temporal" }),
+  Pending: () => i18n.t(($) => $.state.pending, { ns: "temporal" }),
+} as const satisfies Record<string, () => string>;
+
+export const stateText = (state: string): string => (state in STATE_TEXT ? STATE_TEXT[state as keyof typeof STATE_TEXT]() : state);
+
+/** "3 payloads" of an event's input or result. */
+export function payloadCount(value: unknown): string {
+  const count = Array.isArray(value) ? value.length : value === undefined || value === null ? 0 : 1;
+  return i18n.t(($) => $.summary.payloads, { ns: "temporal", count });
+}
 
 type Attributes = Record<string, unknown>;
 
@@ -37,13 +78,16 @@ export function eventTitle(eventType: string): string {
 export function eventSummary(event: HistoryEvent): string {
   const a = event.attributes;
   const parts: string[] = [];
-  const add = (label: string, value: string) => {
-    if (value) parts.push(label ? `${label} ${value}` : value);
+  const add = (value: string, words: (value: string) => string = (v) => v) => {
+    if (value) parts.push(words(value));
   };
+  const on = (queue: string) => i18n.t(($) => $.summary.on, { ns: "temporal", queue });
+  const named = (id: string) => i18n.t(($) => $.summary.id, { ns: "temporal", id });
+  const by = (identity: string) => i18n.t(($) => $.summary.by, { ns: "temporal", identity });
   switch (event.eventType) {
     case "WorkflowExecutionStarted":
-      add("", at(a, "workflowType", "name"));
-      add("on", at(a, "taskQueue", "name"));
+      add(at(a, "workflowType", "name"));
+      add(at(a, "taskQueue", "name"), on);
       break;
     case "WorkflowExecutionCompleted":
       break;
@@ -51,59 +95,59 @@ export function eventSummary(event: HistoryEvent): string {
     case "ActivityTaskFailed":
     case "ChildWorkflowExecutionFailed":
     case "WorkflowTaskFailed":
-      add("", failureMessage(a));
+      add(failureMessage(a));
       break;
     case "WorkflowExecutionSignaled":
-      add("", at(a, "signalName"));
+      add(at(a, "signalName"));
       break;
     case "WorkflowExecutionCancelRequested":
     case "WorkflowExecutionTerminated":
-      add("", at(a, "cause") || at(a, "reason"));
+      add(at(a, "cause") || at(a, "reason"));
       break;
     case "ActivityTaskScheduled":
-      add("", at(a, "activityType", "name"));
-      add("id", at(a, "activityId"));
+      add(at(a, "activityType", "name"));
+      add(at(a, "activityId"), named);
       break;
     case "ActivityTaskStarted":
-      add("attempt", at(a, "attempt"));
-      add("by", at(a, "identity"));
+      add(at(a, "attempt"), (attempt) => i18n.t(($) => $.summary.attempt, { ns: "temporal", attempt }));
+      add(at(a, "identity"), by);
       break;
     case "ActivityTaskCompleted":
     case "ActivityTaskCanceled":
     case "ActivityTaskTimedOut":
-      add("scheduled at", at(a, "scheduledEventId"));
+      add(at(a, "scheduledEventId"), (id) => i18n.t(($) => $.summary.scheduledAt, { ns: "temporal", id }));
       break;
     case "TimerStarted":
-      add("", at(a, "timerId"));
-      add("fires in", at(a, "startToFireTimeout"));
+      add(at(a, "timerId"));
+      add(at(a, "startToFireTimeout"), (span) => i18n.t(($) => $.summary.firesIn, { ns: "temporal", span }));
       break;
     case "TimerFired":
     case "TimerCanceled":
-      add("", at(a, "timerId"));
+      add(at(a, "timerId"));
       break;
     case "StartChildWorkflowExecutionInitiated":
-      add("", at(a, "workflowType", "name"));
-      add("id", at(a, "workflowId"));
+      add(at(a, "workflowType", "name"));
+      add(at(a, "workflowId"), named);
       break;
     case "ChildWorkflowExecutionStarted":
     case "ChildWorkflowExecutionCompleted":
-      add("", at(a, "workflowType", "name"));
-      add("id", at(a, "workflowExecution", "workflowId"));
+      add(at(a, "workflowType", "name"));
+      add(at(a, "workflowExecution", "workflowId"), named);
       break;
     case "WorkflowTaskScheduled":
-      add("on", at(a, "taskQueue", "name"));
+      add(at(a, "taskQueue", "name"), on);
       break;
     case "WorkflowTaskStarted":
-      add("by", at(a, "identity"));
+      add(at(a, "identity"), by);
       break;
     case "MarkerRecorded":
-      add("", at(a, "markerName"));
+      add(at(a, "markerName"));
       break;
     case "UpsertWorkflowSearchAttributes":
-      add("", Object.keys(obj(a["searchAttributes"])).join(", "));
+      add(Object.keys(obj(a["searchAttributes"])).join(", "));
       break;
     default:
-      if (event.eventType.startsWith("WorkflowExecutionUpdate")) add("", at(a, "acceptedRequest", "input", "name") || at(a, "updateId"));
+      if (event.eventType.startsWith("WorkflowExecutionUpdate")) add(at(a, "acceptedRequest", "input", "name") || at(a, "updateId"));
   }
   return parts.join(" ");
 }
@@ -127,6 +171,18 @@ export function isClosed(events: readonly HistoryEvent[]): boolean {
 
 /** What a lane holds; the Timeline's filter chips go by it. */
 export type LaneKind = "workflow" | "workflowTask" | "activity" | "timer" | "child" | "signal" | "update" | "marker";
+
+const WHAT_TEXT = {
+  task: (id: number) => i18n.t(($) => $.what.task, { ns: "temporal", id }),
+  activity: (id: number) => i18n.t(($) => $.what.activity, { ns: "temporal", id }),
+  timer: (id: number) => i18n.t(($) => $.what.timer, { ns: "temporal", id }),
+  child: (id: number) => i18n.t(($) => $.what.child, { ns: "temporal", id }),
+  signal: (id: number) => i18n.t(($) => $.what.signal, { ns: "temporal", id }),
+  update: (id: number) => i18n.t(($) => $.what.update, { ns: "temporal", id }),
+  marker: (id: number) => i18n.t(($) => $.what.marker, { ns: "temporal", id }),
+} as const;
+/** A thing's kind and first event: "activity 18". */
+const whatText = (kind: keyof typeof WHAT_TEXT, eventId: number): string => WHAT_TEXT[kind](eventId);
 
 /** A Timeline lane, as `packages/ui`'s Timeline takes it (the app adds the icon by `kind`). */
 export interface Lane {
@@ -201,8 +257,8 @@ export interface TimelineOptions {
 export function spanText(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return "";
   if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 10_000) return `${Number((ms / 1000).toFixed(2))} s`;
-  if (ms < 60_000) return `${Number((ms / 1000).toFixed(1))} s`;
+  if (ms < 10_000) return `${formatDecimal(ms / 1000, 2)} s`;
+  if (ms < 60_000) return `${formatDecimal(ms / 1000, 1)} s`;
   const s = Math.round(ms / 1000);
   const two = (big: number, bigUnit: string, small: number, smallUnit: string) => `${big}${bigUnit}${small > 0 ? ` ${small}${smallUnit}` : ""}`;
   if (s < 3600) return two(Math.floor(s / 60), "m", s % 60, "s");
@@ -251,7 +307,7 @@ const CHILD_END: Record<string, [ItemStatus, string]> = {
   ChildWorkflowExecutionTerminated: ["warning", "Terminated"],
   StartChildWorkflowExecutionFailed: ["danger", "Failed to start"],
 };
-const CLOSE_WORD: Record<string, string> = {
+export const CLOSE_WORD: Record<string, string> = {
   WorkflowExecutionCompleted: "Completed",
   WorkflowExecutionContinuedAsNew: "Continued as new",
   WorkflowExecutionFailed: "Failed",
@@ -333,12 +389,12 @@ export class TimelineBuilder {
   }
 
   // Signals, updates and markers share a lane by name: "signal 13" for one, "3 signals" for more.
-  private grouped(kind: LaneKind, word: string, name: string, eventId: number): Lane {
+  private grouped(kind: "signal" | "update" | "marker", name: string, eventId: number): Lane {
     const key = `${kind}:${name}`;
     const n = (this.groupCount.get(key) ?? 0) + 1;
     this.groupCount.set(key, n);
-    const l = this.lane(key, kind, name, `${word} ${eventId}`);
-    if (n > 1) l.detail = `${n} ${word}s`;
+    const l = this.lane(key, kind, name, whatText(kind, eventId));
+    if (n > 1) l.detail = kind === "signal" ? i18n.t(($) => $.lane.signals, { ns: "temporal", count: n }) : kind === "update" ? i18n.t(($) => $.lane.updates, { ns: "temporal", count: n }) : i18n.t(($) => $.lane.markers, { ns: "temporal", count: n });
     this.counts[kind] += 1;
     return l;
   }
@@ -368,19 +424,19 @@ export class TimelineBuilder {
     const counts = this.counts;
     switch (event.eventType) {
       case "WorkflowExecutionStarted": {
-        const name = this.workflowId || at(a, "workflowType", "name") || "Workflow";
-        const l = this.lane("workflow", "workflow", name, "workflow");
+        const name = this.workflowId || at(a, "workflowType", "name") || i18n.t(($) => $.lane.workflow, { ns: "temporal" });
+        const l = this.lane("workflow", "workflow", name, i18n.t(($) => $.what.workflow, { ns: "temporal" }));
         counts.workflow = 1;
         const item: Item = { id: `e${id}`, laneId: l.id, start: t, end: null, status: "running", label: name };
-        this.put(item, { name, what: "workflow", state: "Running", status: "running", start: t, end: null, firstEventId: id, lastEventId: id, taskQueue: at(a, "taskQueue", "name") }, id, "workflow");
+        this.put(item, { name, what: i18n.t(($) => $.what.workflow, { ns: "temporal" }), state: "Running", status: "running", start: t, end: null, firstEventId: id, lastEventId: id, taskQueue: at(a, "taskQueue", "name") }, id, "workflow");
         this.workflow = item;
         break;
       }
       case "WorkflowTaskScheduled": {
-        const l = this.lane("workflowTask", "workflowTask", "Workflow tasks", "");
+        const l = this.lane("workflowTask", "workflowTask", i18n.t(($) => $.lane.workflowTasks, { ns: "temporal" }), "");
         counts.workflowTask += 1;
-        l.detail = `${counts.workflowTask} task${counts.workflowTask === 1 ? "" : "s"}`;
-        this.put({ id: `e${id}`, laneId: l.id, start: t, end: t, status: "neutral", label: `Workflow task ${id}`, shape: "tick" }, { name: "Workflow task", what: `task ${id}`, state: "Scheduled", status: "neutral", start: t, end: null, firstEventId: id, lastEventId: id, taskQueue: at(a, "taskQueue", "name") }, id, "workflowTask");
+        l.detail = i18n.t(($) => $.lane.tasks, { ns: "temporal", count: counts.workflowTask });
+        this.put({ id: `e${id}`, laneId: l.id, start: t, end: t, status: "neutral", label: i18n.t(($) => $.lane.workflowTaskN, { ns: "temporal", id }), shape: "tick" }, { name: i18n.t(($) => $.lane.workflowTask, { ns: "temporal" }), what: whatText("task", id), state: "Scheduled", status: "neutral", start: t, end: null, firstEventId: id, lastEventId: id, taskQueue: at(a, "taskQueue", "name") }, id, "workflowTask");
         break;
       }
       case "WorkflowTaskStarted":
@@ -406,11 +462,11 @@ export class TimelineBuilder {
         break;
       }
       case "ActivityTaskScheduled": {
-        const name = at(a, "activityType", "name") || "Activity";
-        const l = this.lane(`activity:${id}`, "activity", name, `activity ${id}`);
+        const name = at(a, "activityType", "name") || i18n.t(($) => $.lane.activity, { ns: "temporal" });
+        const l = this.lane(`activity:${id}`, "activity", name, whatText("activity", id));
         counts.activity += 1;
         const max = num(obj(a["retryPolicy"])["maximumAttempts"]);
-        const meta: NewInfo = { name, what: `activity ${id}`, state: "Scheduled", status: "running", start: t, end: null, firstEventId: id, lastEventId: id, taskQueue: at(a, "taskQueue", "name") };
+        const meta: NewInfo = { name, what: whatText("activity", id), state: "Scheduled", status: "running", start: t, end: null, firstEventId: id, lastEventId: id, taskQueue: at(a, "taskQueue", "name") };
         if (max) meta.maximumAttempts = max;
         const item: Item = { id: `e${id}`, laneId: l.id, start: t, end: null, status: "running", label: name };
         const info = this.put(item, meta, id, "activity");
@@ -448,11 +504,11 @@ export class TimelineBuilder {
       }
       case "TimerStarted": {
         const timerId = at(a, "timerId") || String(id);
-        const l = this.lane(`timer:${id}`, "timer", timerId, `timer ${id}`);
+        const l = this.lane(`timer:${id}`, "timer", timerId, whatText("timer", id));
         counts.timer += 1;
         const fire = durationMs(a["startToFireTimeout"]);
-        const item: Item = { id: `e${id}`, laneId: l.id, start: t, end: null, status: "info", label: `Timer ${timerId}`, shape: "dashed", caption: fire === null ? "Waiting" : `${spanText(fire)} · fires ${clockText(t + fire)}` };
-        this.put(item, { name: timerId, what: `timer ${id}`, state: "Waiting", status: "info", start: t, end: null, firstEventId: id, lastEventId: id }, id, "timer");
+        const item: Item = { id: `e${id}`, laneId: l.id, start: t, end: null, status: "info", label: i18n.t(($) => $.item.timer, { ns: "temporal", id: timerId }), shape: "dashed", caption: fire === null ? stateText("Waiting") : i18n.t(($) => $.caption.timerFires, { ns: "temporal", span: spanText(fire), time: clockText(t + fire) }) };
+        this.put(item, { name: timerId, what: whatText("timer", id), state: "Waiting", status: "info", start: t, end: null, firstEventId: id, lastEventId: id }, id, "timer");
         // A timer's caption does not follow the clock.
         this.open.delete(item);
         break;
@@ -462,14 +518,17 @@ export class TimelineBuilder {
         const started = num(a["startedEventId"]);
         const fired = event.eventType === "TimerFired";
         const done = started === null ? null : this.close(started, t, fired ? "success" : "neutral", fired ? "Fired" : "Canceled", id);
-        if (done) done.item.caption = fired ? `${spanText(t - done.item.start)} · fired` : `Canceled after ${spanText(t - done.item.start)}`;
+        if (done) {
+          const span = spanText(t - done.item.start);
+          done.item.caption = fired ? i18n.t(($) => $.caption.timerFired, { ns: "temporal", span }) : i18n.t(($) => $.caption.timerCanceled, { ns: "temporal", span });
+        }
         break;
       }
       case "StartChildWorkflowExecutionInitiated": {
-        const name = at(a, "workflowId") || at(a, "workflowType", "name") || "Child workflow";
-        const l = this.lane(`child:${id}`, "child", name, `child ${id}`);
+        const name = at(a, "workflowId") || at(a, "workflowType", "name") || i18n.t(($) => $.lane.childWorkflow, { ns: "temporal" });
+        const l = this.lane(`child:${id}`, "child", name, whatText("child", id));
         counts.child += 1;
-        this.put({ id: `e${id}`, laneId: l.id, start: t, end: null, status: "running", label: name }, { name, what: `child ${id}`, state: "Starting", status: "running", start: t, end: null, firstEventId: id, lastEventId: id, taskQueue: at(a, "taskQueue", "name") }, id, "child");
+        this.put({ id: `e${id}`, laneId: l.id, start: t, end: null, status: "running", label: name }, { name, what: whatText("child", id), state: "Starting", status: "running", start: t, end: null, firstEventId: id, lastEventId: id, taskQueue: at(a, "taskQueue", "name") }, id, "child");
         break;
       }
       case "ChildWorkflowExecutionStarted": {
@@ -496,10 +555,10 @@ export class TimelineBuilder {
       }
       case "WorkflowExecutionSignaled": {
         const name = at(a, "signalName") || "signal";
-        const l = this.grouped("signal", "signal", name, id);
+        const l = this.grouped("signal", name, id);
         const input = a["input"];
         const n = Array.isArray(input) ? input.length : input === undefined || input === null ? 0 : 1;
-        this.put({ id: `e${id}`, laneId: l.id, start: t, end: t, status: "info", label: `Signal ${name}`, shape: "diamond", caption: `${clockText(t, true)} · ${n} payload${n === 1 ? "" : "s"}` }, { name, what: `signal ${id}`, state: "Received", status: "info", start: t, end: t, firstEventId: id, lastEventId: id }, id, "signal");
+        this.put({ id: `e${id}`, laneId: l.id, start: t, end: t, status: "info", label: i18n.t(($) => $.item.signal, { ns: "temporal", name }), shape: "diamond", caption: i18n.t(($) => $.caption.payloadsAt, { ns: "temporal", time: clockText(t, true), count: n }) }, { name, what: whatText("signal", id), state: "Received", status: "info", start: t, end: t, firstEventId: id, lastEventId: id }, id, "signal");
         break;
       }
       case "WorkflowExecutionUpdateAccepted":
@@ -508,17 +567,17 @@ export class TimelineBuilder {
         const name = at(a, "acceptedRequest", "input", "name") || at(a, "rejectedRequest", "input", "name") || at(a, "meta", "updateId") || "update";
         const rejected = event.eventType === "WorkflowExecutionUpdateRejected";
         const state = rejected ? "Rejected" : event.eventType === "WorkflowExecutionUpdateCompleted" ? "Completed" : "Accepted";
-        const l = this.grouped("update", "update", name, id);
+        const l = this.grouped("update", name, id);
         const status: ItemStatus = rejected ? "danger" : "info";
-        this.put({ id: `e${id}`, laneId: l.id, start: t, end: t, status, label: `Update ${name}`, shape: "diamond", caption: `${clockText(t, true)} · ${state.toLowerCase()}` }, { name, what: `update ${id}`, state, status, start: t, end: t, firstEventId: id, lastEventId: id }, id, "update");
+        this.put({ id: `e${id}`, laneId: l.id, start: t, end: t, status, label: i18n.t(($) => $.item.update, { ns: "temporal", name }), shape: "diamond", caption: i18n.t(($) => $.caption.stateSpan, { ns: "temporal", state: clockText(t, true), span: stateText(state).toLocaleLowerCase() }) }, { name, what: whatText("update", id), state, status, start: t, end: t, firstEventId: id, lastEventId: id }, id, "update");
         break;
       }
       case "MarkerRecorded": {
         const name = at(a, "markerName") || "marker";
-        const l = this.grouped("marker", "marker", name, id);
+        const l = this.grouped("marker", name, id);
         const failure = failureOf(a["failure"]);
         const status: ItemStatus = failure ? "danger" : "neutral";
-        this.put({ id: `e${id}`, laneId: l.id, start: t, end: t, status, label: `Marker ${name}`, shape: "pin", caption: clockText(t, true) }, { name, what: `marker ${id}`, state: failure ? "Failed" : "Recorded", status, start: t, end: t, firstEventId: id, lastEventId: id, ...(failure ? { failure } : {}) }, id, "marker");
+        this.put({ id: `e${id}`, laneId: l.id, start: t, end: t, status, label: i18n.t(($) => $.item.marker, { ns: "temporal", name }), shape: "pin", caption: clockText(t, true) }, { name, what: whatText("marker", id), state: failure ? "Failed" : "Recorded", status, start: t, end: t, firstEventId: id, lastEventId: id, ...(failure ? { failure } : {}) }, id, "marker");
         break;
       }
       default: {
@@ -543,21 +602,25 @@ export class TimelineBuilder {
 
   /** An item's caption, which depends on its end or the clock: workflow, activity, child workflow. */
   private caption(item: Item, meta: ItemInfo, now: number) {
-    const so = spanText((item.end ?? now) - item.start);
+    const span = spanText((item.end ?? now) - item.start);
+    const done = () => i18n.t(($) => $.caption.stateSpan, { ns: "temporal", state: stateText(meta.state), span });
+    const soFar = () => i18n.t(($) => $.caption.stateSoFar, { ns: "temporal", state: stateText(meta.state), span });
     switch (meta.kind) {
       case "workflow":
-        item.caption = item.end === null ? `Running · ${so}` : `${meta.state} · ${so}`;
+        item.caption = item.end === null ? i18n.t(($) => $.caption.stateSpan, { ns: "temporal", state: stateText("Running"), span }) : done();
         break;
       case "activity":
-        if (item.end === null) {
-          const of = meta.maximumAttempts ? ` of ${meta.maximumAttempts}` : "";
-          item.caption = meta.state === "Retrying" ? `Retrying · attempt ${meta.attempt ?? 1}${of} · ${so} so far` : `${meta.state} · ${so} so far`;
-        } else {
-          item.caption = meta.state === "Completed" ? so : `${meta.state} · ${so}`;
+        if (item.end !== null) item.caption = meta.state === "Completed" ? span : done();
+        else if (meta.state !== "Retrying") item.caption = soFar();
+        else {
+          const attempt = meta.attempt ?? 1;
+          item.caption = meta.maximumAttempts
+            ? i18n.t(($) => $.caption.retryingOf, { ns: "temporal", attempt, max: meta.maximumAttempts, span })
+            : i18n.t(($) => $.caption.retrying, { ns: "temporal", attempt, span });
         }
         break;
       case "child":
-        item.caption = item.end === null ? `${meta.state} · ${so} so far` : `${meta.state} · ${so}`;
+        item.caption = item.end === null ? soFar() : done();
         break;
       default:
     }

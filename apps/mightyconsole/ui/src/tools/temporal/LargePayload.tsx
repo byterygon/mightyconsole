@@ -11,6 +11,8 @@
 // and opens it in its own tab.
 import { useStoreIfAny } from "@/app/store";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,13 +26,12 @@ import { Progress } from "@/components/ui/progress";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CopyButton, LinkButton } from "@/app/page";
 import { ErrorState } from "@/app/states";
-import { formatCount } from "@/app/messages";
 import type { MightyClient } from "@/app/client";
 import type { PayloadChild, PayloadNode, PayloadQueryOutput } from "@/gen/api";
 import { cn } from "@/lib/cn";
 import { ArrowDownload, ArrowRight, ChevronDown, ChevronRight, Play, Window } from "@/lib/icons";
 import type { DescribedError } from "../types";
-import { formatBytes } from "./NamespacesTab";
+import { formatBytes, formatCount } from "./format";
 import { saveBlob } from "../nats/objects-io";
 
 /** What the server sends in place of a payload over 64 KiB of JSON. */
@@ -69,7 +70,7 @@ export function largeStubs(value: unknown, path = ""): { path: string; stub: Lar
 /** The value with each stub's preview replaced by a short note, for a JSON listing. */
 export function withoutPreviews(value: unknown): unknown {
   const stub = largeOf(value);
-  if (stub) return { $large: { ...stub, preview: `(${formatBytes(stub.decodedBytes)} of JSON, kept on the server)` } };
+  if (stub) return { $large: { ...stub, preview: i18n.t(($) => $.payload.kept, { ns: "temporal", size: formatBytes(stub.decodedBytes) }) } };
   if (Array.isArray(value)) return value.map(withoutPreviews);
   if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutPreviews(v)]));
   return value;
@@ -92,16 +93,16 @@ export function jqPath(pointer: string, arrays: ReadonlySet<string> = new Set())
 /** "1.62 MiB, near the 2 MiB limit" and the badge's tone for a payload's stored size. */
 export function sizeVerdict(bytes: number): { text: string; tone: "warning" | "danger" | "neutral" } {
   const size = formatBytes(bytes);
-  if (bytes > LIMITS.payload) return { text: `${size}, over the 2 MiB limit`, tone: "danger" };
-  if (bytes >= LIMITS.payload * 0.75) return { text: `${size}, near the 2 MiB limit`, tone: "warning" };
-  if (bytes >= LIMITS.payloadWarn) return { text: `${size}, over the 512 KiB warning`, tone: "warning" };
+  if (bytes > LIMITS.payload) return { text: i18n.t(($) => $.payload.overLimit, { ns: "temporal", size }), tone: "danger" };
+  if (bytes >= LIMITS.payload * 0.75) return { text: i18n.t(($) => $.payload.nearLimit, { ns: "temporal", size }), tone: "warning" };
+  if (bytes >= LIMITS.payloadWarn) return { text: i18n.t(($) => $.payload.overWarn, { ns: "temporal", size }), tone: "warning" };
   return { text: size, tone: "neutral" };
 }
 
 /** A child's line in the tree: an array entry's start, a member's type and length, or its value. */
 function describe(c: Pick<PayloadChild, "kind" | "length" | "preview">, inArray = false): string {
   if (inArray && (c.kind === "object" || c.kind === "array")) return c.preview;
-  if (c.kind === "object") return `object · ${formatCount(c.length ?? 0)} ${c.length === 1 ? "key" : "keys"}`;
+  if (c.kind === "object") return i18n.t(($) => $.payload.object, { ns: "temporal", count: c.length ?? 0 });
   if (c.kind === "array") return `array[${formatCount(c.length ?? 0)}]`;
   return c.preview;
 }
@@ -125,6 +126,7 @@ export function CodecChain({ stub }: { stub: LargeStub }) {
 
 /** A stub where the view does not fit: what it is, and Open. */
 export function LargeStubCard({ stub, label, onOpen }: { stub: LargeStub; label: string; onOpen: () => void }) {
+  const { t } = useTranslation("temporal");
   const verdict = sizeVerdict(stub.bytes);
   return (
     <div className="flex flex-wrap items-center gap-inline-md rounded-md border border-border-subtle bg-layer px-inset-md py-stack-sm" data-slot="large-payload">
@@ -135,7 +137,7 @@ export function LargeStubCard({ stub, label, onOpen }: { stub: LargeStub; label:
       <CodecChain stub={stub} />
       <span className="flex-1" />
       <Button size="small" appearance="secondary" onClick={onOpen}>
-        <Icon icon={Window} /> Open {label}
+        <Icon icon={Window} /> {t(($) => $.payload.open, { label })}
       </Button>
     </div>
   );
@@ -171,6 +173,7 @@ export interface PayloadValuesProps {
  * in External Storage), else the JSON. A stub shown as JSON reads as a string (TSK-200).
  */
 export function PayloadValues({ values, what, "aria-label": ariaLabel, modeKey, resizable = false, defaultExpandDepth = 3, client, connId, note, fileName, context, onReload }: PayloadValuesProps) {
+  const { t } = useTranslation("temporal");
   const list = Array.isArray(values) ? values : [values];
   const json = (value: unknown, label: string, key?: number) => <JsonView key={key} resizable={resizable} modeKey={modeKey} value={value} defaultExpandDepth={defaultExpandDepth} aria-label={label} className="max-h-panel-sm" />;
   if (connId === null || !list.some((v) => largeOf(v) !== null)) return json(values, ariaLabel);
@@ -178,7 +181,7 @@ export function PayloadValues({ values, what, "aria-label": ariaLabel, modeKey, 
     <div className="flex flex-col gap-stack-md">
       {list.map((v, i) => {
         const stub = largeOf(v);
-        const label = `${what} · argument ${i + 1} of ${list.length}`;
+        const label = t(($) => $.payload.argument, { what: t(($) => $.data[what]), n: i + 1, total: list.length });
         return stub ? (
           <TallBox key={i} heightKey={`${modeKey}.large`}>
             <PayloadView client={client} connId={connId} stub={stub} label={label} fileName={`${fileName}-${what.toLowerCase()}-${i + 1}`} context={context} note={note} onReload={onReload} />
@@ -236,6 +239,7 @@ interface Loaded {
 }
 
 export function PayloadView({ client, connId, stub, label, fileName, context, note, onReload, calls }: PayloadViewProps) {
+  const { t } = useTranslation("temporal");
   const api = calls ?? client.temporal.payload;
   const [view, setView] = useState<View>("tree");
   const [nodes, setNodes] = useState<ReadonlyMap<string, Loaded>>(new Map());
@@ -401,7 +405,7 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
     if (!loaded) {
       rows.push(
         <li key={`${parent}#loading`} className="text-caption-1 text-fg-muted" style={{ paddingInlineStart: `calc(${depth} * var(--by-space-inline-xl))` }}>
-          Loading…
+          {t(($) => $.payload.loadingNode)}
         </li>,
       );
       return;
@@ -423,8 +427,9 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
             <span className={cn("min-w-0 flex-1 truncate font-mono text-code", container && loaded.node.kind !== "array" ? "text-fg-muted" : "text-fg")}>{describe(c, loaded.node.kind === "array")}</span>
             {container && c.kind === "array" && isOpen && nodes.get(c.path) ? (
               <span className="shrink-0 text-caption-1 text-fg-muted">
-                showing {formatCount(nodes.get(c.path)!.node.offset + 1)}–{formatCount(nodes.get(c.path)!.node.offset + nodes.get(c.path)!.children.length)}
-                {(c.length ?? 0) > 0 ? `, each about ${formatBytes(Math.round(c.bytes / (c.length ?? 1)))}` : ""}
+                {(c.length ?? 0) > 0
+                  ? t(($) => $.payload.showingEach, { from: formatCount(nodes.get(c.path)!.node.offset + 1), to: formatCount(nodes.get(c.path)!.node.offset + nodes.get(c.path)!.children.length), size: formatBytes(Math.round(c.bytes / (c.length ?? 1))) })
+                  : t(($) => $.payload.showing, { from: formatCount(nodes.get(c.path)!.node.offset + 1), to: formatCount(nodes.get(c.path)!.node.offset + nodes.get(c.path)!.children.length) })}
               </span>
             ) : null}
             <span className="shrink-0 text-caption-1 text-fg-muted tabular-nums">{formatBytes(c.bytes)}</span>
@@ -440,10 +445,10 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
             <li key={`${c.path}#more`} className="flex items-center gap-inline-md py-stack-xs text-caption-1 text-fg-muted" style={{ paddingInlineStart: `calc(${depth + 1} * var(--by-space-inline-xl) + var(--by-size-icon-md))` }}>
               {shownTo < child.node.total ? (
                 <LinkButton className="text-caption-1" onClick={() => void load(c.path, shownTo)}>
-                  Load {Math.min(50, child.node.total - shownTo)} more
+                  {t(($) => $.payload.loadMore, { count: Math.min(50, child.node.total - shownTo) })}
                 </LinkButton>
               ) : (
-                <span>All {formatCount(child.node.total)} shown</span>
+                <span>{t(($) => $.payload.allShown, { count: child.node.total })}</span>
               )}
               <form
                 className="flex items-center gap-inline-xs"
@@ -453,7 +458,7 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
                   if (Number.isInteger(n) && n >= 0 && n < child.node.total) void load(c.path, n);
                 }}
               >
-                <Input size="small" aria-label={`Go to index in ${jqPath(c.path, arrays)}`} placeholder="Go to index" inputMode="numeric" value={goTo[c.path] ?? ""} onValueChange={(v) => setGoTo((g) => ({ ...g, [c.path]: v }))} className="w-panel-xs" />
+                <Input size="small" aria-label={t(($) => $.payload.goToIndexIn, { path: jqPath(c.path, arrays) })} placeholder={t(($) => $.payload.goToIndex)} inputMode="numeric" value={goTo[c.path] ?? ""} onValueChange={(v) => setGoTo((g) => ({ ...g, [c.path]: v }))} className="w-panel-xs" />
               </form>
             </li>,
           );
@@ -461,7 +466,7 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
           rows.push(
             <li key={`${c.path}#more`} className="py-stack-xs" style={{ paddingInlineStart: `calc(${depth + 1} * var(--by-space-inline-xl) + var(--by-size-icon-md))` }}>
               <LinkButton className="text-caption-1" onClick={() => void load(c.path, child.node.offset + child.children.length)}>
-                Load {Math.min(50, child.node.total - child.node.offset - child.children.length)} more
+                {t(($) => $.payload.loadMore, { count: Math.min(50, child.node.total - child.node.offset - child.children.length) })}
               </LinkButton>
             </li>,
           );
@@ -484,14 +489,14 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
           </Badge>
           <CodecChain stub={stub} />
           <span className="flex-1" />
-          <ToggleGroup aria-label="View" size="small" value={[view]} onValueChange={(v) => v[0] && setView(v[0] as View)}>
-            <ToggleGroupItem value="tree">Tree</ToggleGroupItem>
-            <ToggleGroupItem value="text">Text</ToggleGroupItem>
-            <ToggleGroupItem value="stored">Stored bytes</ToggleGroupItem>
+          <ToggleGroup aria-label={t(($) => $.payload.view)} size="small" value={[view]} onValueChange={(v) => v[0] && setView(v[0] as View)}>
+            <ToggleGroupItem value="tree">{t(($) => $.payload.tree)}</ToggleGroupItem>
+            <ToggleGroupItem value="text">{t(($) => $.payload.text)}</ToggleGroupItem>
+            <ToggleGroupItem value="stored">{t(($) => $.payload.storedBytes)}</ToggleGroupItem>
           </ToggleGroup>
         </div>
         <form
-          aria-label="jq on the server"
+          aria-label={t(($) => $.payload.jqForm)}
           className="flex shrink-0 flex-wrap items-center gap-x-inline-md gap-y-stack-xs px-inset-lg pb-stack-sm"
           onSubmit={(e) => {
             e.preventDefault();
@@ -500,22 +505,22 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
         >
           <CodeEditor singleLine size="small" language="jq" aria-label="jq" value={jq} onValueChange={setJq} onSubmit={() => void runJq()} invalid={jqError !== null} placeholder=".items | map(select(.qty == 0)) | length" className="min-w-panel-xs flex-1" />
           <Button type="submit" size="small" appearance="primary" loading={running} disabled={jq.trim() === ""}>
-            <Icon icon={Play} /> Run jq
+            <Icon icon={Play} /> {t(($) => $.payload.runJq)}
           </Button>
           {single !== null && result ? (
             <span role="status" className="flex items-center gap-inline-sm">
               <span className="font-mono text-code text-fg">
                 → <strong>{single}</strong>
               </span>
-              <span className="text-caption-1 text-fg-muted">on the server, {result.ms} ms</span>
+              <span className="text-caption-1 text-fg-muted">{t(($) => $.payload.onServer, { ms: result.ms })}</span>
             </span>
           ) : null}
           <span aria-hidden="true" className="h-control-sm border-s border-border-subtle" />
           <Button size="small" appearance="subtle" loading={downloading === "decoded"} onClick={() => void save("decoded")}>
-            <Icon icon={ArrowDownload} /> Decoded JSON
+            <Icon icon={ArrowDownload} /> {t(($) => $.payload.decodedJson)}
           </Button>
           <Button size="small" appearance="subtle" loading={downloading === "stored"} onClick={() => void save("stored")}>
-            <Icon icon={ArrowDownload} /> Stored bytes
+            <Icon icon={ArrowDownload} /> {t(($) => $.payload.storedBytes)}
           </Button>
         </form>
         {jqError ? (
@@ -526,11 +531,14 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
         {result && single === null ? (
           <div className="shrink-0 px-inset-lg pb-stack-sm">
             <p role="status" className="pb-stack-xs text-caption-1 text-fg-muted">
-              {formatCount(result.results.length)} {result.results.length === 1 ? "result" : "results"}, {formatBytes(result.bytes)}
-              {result.stopped === "deadline" ? ", stopped at the time limit" : result.truncated ? ", cut at 1 MiB" : ""} · on the server, {result.ms} ms
+              {result.stopped === "deadline"
+                ? t(($) => $.payload.resultsDeadline, { count: result.results.length, size: formatBytes(result.bytes), ms: result.ms })
+                : result.truncated
+                  ? t(($) => $.payload.resultsCut, { count: result.results.length, size: formatBytes(result.bytes), ms: result.ms })
+                  : t(($) => $.payload.results, { count: result.results.length, size: formatBytes(result.bytes), ms: result.ms })}
             </p>
             {/* json-exception: jq prints a sequence of JSON values, one after another, which is not one JSON value */}
-            <CodeBlock code={result.results.map((r) => JSON.stringify(r, null, 2)).join("\n")} language="json" appearance="inset" copyable aria-label="jq results" className="max-h-panel-sm" />
+            <CodeBlock code={result.results.map((r) => JSON.stringify(r, null, 2)).join("\n")} language="json" appearance="inset" copyable aria-label={t(($) => $.payload.jqResults)} className="max-h-panel-sm" />
           </div>
         ) : null}
         {error ? (
@@ -542,7 +550,7 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
                   {onReload ? (
                     <>
                       {" "}
-                      <LinkButton onClick={onReload}>Reload the event</LinkButton>
+                      <LinkButton onClick={onReload}>{t(($) => $.payload.reload)}</LinkButton>
                     </>
                   ) : null}
                 </AlertDescription>
@@ -556,7 +564,7 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
           {view === "tree" ? (
             root ? (
               root.node.kind === "object" || root.node.kind === "array" ? (
-                <ul aria-label={`${label} as a tree`} className="flex flex-col">
+                <ul aria-label={t(($) => $.payload.asTree, { label })} className="flex flex-col">
                   {rows}
                 </ul>
               ) : (
@@ -564,75 +572,77 @@ export function PayloadView({ client, connId, stub, label, fileName, context, no
               )
             ) : !error ? (
               <p role="status" className="px-inset-sm text-body-1 text-fg-muted">
-                Loading the payload from the server…
+                {t(($) => $.payload.loadingFromServer)}
               </p>
             ) : null
           ) : view === "text" ? (
             text !== null ? (
               <div className="flex flex-col gap-stack-xs">
-                <p className="px-inset-sm text-caption-1 text-fg-muted">The first {formatBytes(Math.min(new TextEncoder().encode(text).byteLength, 64 * 1024))} of {formatBytes(stub.decodedBytes)} of JSON; download the decoded JSON for all of it.</p>
+                <p className="px-inset-sm text-caption-1 text-fg-muted">{t(($) => $.payload.firstText, { shown: formatBytes(Math.min(new TextEncoder().encode(text).byteLength, 64 * 1024)), total: formatBytes(stub.decodedBytes) })}</p>
                 {/* json-exception: the first 64 KiB of the JSON, cut mid-text, so not a JSON value */}
-                <CodeBlock code={text} language="json" appearance="inset" lineNumbers aria-label={`${label} as text`} virtualizeAfter={2000} resizable {...textHeight} />
+                <CodeBlock code={text} language="json" appearance="inset" lineNumbers aria-label={t(($) => $.payload.asText, { label })} virtualizeAfter={2000} resizable {...textHeight} />
               </div>
             ) : (
               <p role="status" className="px-inset-sm text-body-1 text-fg-muted">
-                Reading the text…
+                {t(($) => $.payload.readingText)}
               </p>
             )
           ) : stored ? (
             <div className="flex flex-col gap-stack-xs">
               <p className="px-inset-sm text-caption-1 text-fg-muted">
-                The first {formatBytes(stored.byteLength)} of {formatBytes(stub.bytes)} as the {stub.encoding} encoding read them{stub.codec ? `, after the codec ${stub.codec.codec}` : ""}.
+                {stub.codec
+                  ? t(($) => $.payload.firstStoredCodec, { shown: formatBytes(stored.byteLength), total: formatBytes(stub.bytes), encoding: stub.encoding, codec: stub.codec!.codec })
+                  : t(($) => $.payload.firstStored, { shown: formatBytes(stored.byteLength), total: formatBytes(stub.bytes), encoding: stub.encoding })}
               </p>
-              <HexView bytes={stored} aria-label={`${label}, stored bytes`} className="h-panel-sm" />
+              <HexView bytes={stored} aria-label={t(($) => $.payload.storedLabel, { label })} className="h-panel-sm" />
             </div>
           ) : (
             <p role="status" className="px-inset-sm text-body-1 text-fg-muted">
-              Reading the stored bytes…
+              {t(($) => $.payload.readingStored)}
             </p>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-inline-md border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
-          <span>Selected</span>
+          <span>{t(($) => $.payload.selected)}</span>
           <span className="font-mono text-code text-fg">{path}</span>
-          <CopyButton value={path} what="path" />
+          <CopyButton value={path} what={t(($) => $.noun.path)} />
           <span aria-hidden="true" className="h-control-sm border-s border-border-subtle" />
-          <span className="min-w-0 truncate">Nodes load from the server as you open them; the browser holds only what is open.</span>
+          <span className="min-w-0 truncate">{t(($) => $.payload.lazy)}</span>
         </div>
       </div>
-      <aside aria-label="Payload size" className="flex w-panel-pane max-w-1/2 shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">
+      <aside aria-label={t(($) => $.payload.size)} className="flex w-panel-pane max-w-1/2 shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">
         <section className="flex flex-col gap-stack-sm">
           <div>
-            <h3 className="text-body-1-strong text-fg">What makes it big</h3>
-            <p className="text-caption-1 text-fg-muted">{root?.node.kind === "array" ? "Entries" : "Top-level keys"}, by encoded size</p>
+            <h3 className="text-body-1-strong text-fg">{t(($) => $.payload.big)}</h3>
+            <p className="text-caption-1 text-fg-muted">{root?.node.kind === "array" ? t(($) => $.payload.entries) : t(($) => $.payload.topKeys)}</p>
           </div>
           {keys.slice(0, 8).map((k) => (
             <Bar key={k.path} label={root?.node.kind === "array" ? `[${k.key}]` : k.key} mono value={(100 * k.bytes) / Math.max(1, stub.decodedBytes)} text={formatBytes(k.bytes)} variant="accent" />
           ))}
           {biggest ? (
             <p className="text-caption-1 text-fg-muted">
-              <span className="font-mono">{jqPath(biggest.path, new Set(root?.node.info?.largestArrays.map((a) => a.path)))}</span>: {formatCount(biggest.length)} entries, about {formatBytes(biggest.entryBytes)} each.
+              <span className="font-mono">{jqPath(biggest.path, new Set(root?.node.info?.largestArrays.map((a) => a.path)))}</span>{t(($) => $.payload.largestArray, { count: biggest.length, size: formatBytes(biggest.entryBytes) })}
             </p>
           ) : null}
         </section>
         <section className="flex flex-col gap-stack-sm">
           <div>
-            <h3 className="text-body-1-strong text-fg">Temporal&apos;s limits</h3>
-            <p className="text-caption-1 text-fg-muted">Defaults; a cluster can change them</p>
+            <h3 className="text-body-1-strong text-fg">{t(($) => $.payload.limits)}</h3>
+            <p className="text-caption-1 text-fg-muted">{t(($) => $.payload.defaults)}</p>
           </div>
-          <LimitBar label="Payload" used={stub.bytes} limit={LIMITS.payload} warn={LIMITS.payloadWarn} text={`${formatBytes(stub.bytes)} / 2 MiB`} />
-          {context?.historyBytes !== undefined ? <LimitBar label="History" used={context.historyBytes} limit={LIMITS.history} warn={LIMITS.historyWarn} text={`${formatBytes(context.historyBytes)} / 50 MiB`} /> : null}
-          {context?.events !== undefined ? <LimitBar label="Events" used={context.events} limit={LIMITS.events} warn={LIMITS.events * 0.2} text={`${formatCount(context.events)} / ${formatCount(LIMITS.events)}`} /> : null}
-          <p className="text-caption-1 text-fg-muted">A payload over 2 MiB fails the workflow task. Over 512 KiB the server logs a warning.</p>
+          <LimitBar label={t(($) => $.payload.payload)} used={stub.bytes} limit={LIMITS.payload} warn={LIMITS.payloadWarn} text={`${formatBytes(stub.bytes)} / 2 MiB`} />
+          {context?.historyBytes !== undefined ? <LimitBar label={t(($) => $.payload.history)} used={context.historyBytes} limit={LIMITS.history} warn={LIMITS.historyWarn} text={`${formatBytes(context.historyBytes)} / 50 MiB`} /> : null}
+          {context?.events !== undefined ? <LimitBar label={t(($) => $.payload.events)} used={context.events} limit={LIMITS.events} warn={LIMITS.events * 0.2} text={`${formatCount(context.events)} / ${formatCount(LIMITS.events)}`} /> : null}
+          <p className="text-caption-1 text-fg-muted">{t(($) => $.payload.limitNote)}</p>
         </section>
         {context?.largest && context.largest.length > 0 ? (
           <section className="flex flex-col gap-stack-sm">
-            <h3 className="text-body-1-strong text-fg">Largest payloads in this run</h3>
+            <h3 className="text-body-1-strong text-fg">{t(($) => $.payload.largest)}</h3>
             <dl className="flex flex-col gap-stack-xs text-body-1">
               {context.largest.slice(0, 5).map((p) => (
                 <div key={`${p.eventId}/${p.label}`} className="flex items-baseline gap-inline-md">
                   <dt className="font-mono text-code">
-                    {context.onGoToEvent ? <LinkButton onClick={() => context.onGoToEvent?.(p.eventId)}>event {formatCount(p.eventId)}</LinkButton> : `event ${formatCount(p.eventId)}`}
+                    {context.onGoToEvent ? <LinkButton onClick={() => context.onGoToEvent?.(p.eventId)}>{t(($) => $.payload.eventN, { id: formatCount(p.eventId) })}</LinkButton> : t(($) => $.payload.eventN, { id: formatCount(p.eventId) })}
                   </dt>
                   <dd className="text-fg-muted">
                     {p.label} · {formatBytes(p.bytes)}

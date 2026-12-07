@@ -10,6 +10,8 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { str } from "@/app/router";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { ArrowDown, ArrowUp, ColumnTriple, Star } from "@/lib/icons";
 import type { ResourceAction, TabProps } from "../types";
 import { namespaceOf, savedQueriesOf, type SavedQuery } from "./profile";
@@ -41,14 +43,14 @@ export function useListPlace({ tab, navigate, profile }: TabProps, title: (names
 
 /** The list's columns after Workflow ID (which always shows first). */
 export const WORKFLOW_COLUMNS = [
-  { id: "status", label: "Status" },
-  { id: "type", label: "Type" },
-  { id: "start", label: "Start" },
-  { id: "close", label: "Close" },
-  { id: "duration", label: "Duration" },
-  { id: "taskQueue", label: "Task queue" },
-  { id: "history", label: "History" },
-  { id: "runId", label: "Run ID" },
+  { id: "status", get label() { return i18n.t(($) => $.column.status, { ns: "temporal" }); } },
+  { id: "type", get label() { return i18n.t(($) => $.column.type, { ns: "temporal" }); } },
+  { id: "start", get label() { return i18n.t(($) => $.column.start, { ns: "temporal" }); } },
+  { id: "close", get label() { return i18n.t(($) => $.column.close, { ns: "temporal" }); } },
+  { id: "duration", get label() { return i18n.t(($) => $.column.duration, { ns: "temporal" }); } },
+  { id: "taskQueue", get label() { return i18n.t(($) => $.column.taskQueue, { ns: "temporal" }); } },
+  { id: "history", get label() { return i18n.t(($) => $.column.history, { ns: "temporal" }); } },
+  { id: "runId", get label() { return i18n.t(($) => $.column.runId, { ns: "temporal" }); } },
 ] as const;
 export type WorkflowColumn = (typeof WORKFLOW_COLUMNS)[number]["id"];
 
@@ -110,14 +112,15 @@ export function useColumnChoice(kind: string): [ColumnChoice, (next: ColumnChoic
 
 /** The Columns button beside Run: show, hide and reorder the columns. */
 export function ColumnsButton({ choice, onChange }: { choice: ColumnChoice; onChange(next: ColumnChoice): void }) {
+  const { t } = useTranslation("temporal");
   const label = (id: WorkflowColumn) => WORKFLOW_COLUMNS.find((c) => c.id === id)!.label;
   return (
     <Popover>
-      <PopoverTrigger render={<IconButton appearance="subtle" aria-label="Columns" />}>
+      <PopoverTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.columns.title)} />}>
         <Icon icon={ColumnTriple} />
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Columns">
-        <PopoverTitle>Columns</PopoverTitle>
+      <PopoverContent align="end" aria-label={t(($) => $.columns.title)}>
+        <PopoverTitle>{t(($) => $.columns.title)}</PopoverTitle>
         <ul className="flex flex-col gap-stack-xs">
           {choice.order.map((id, i) => (
             <li key={id} className="flex items-center gap-inline-sm">
@@ -125,17 +128,17 @@ export function ColumnsButton({ choice, onChange }: { choice: ColumnChoice; onCh
                 <Checkbox checked={!choice.hidden.includes(id)} onCheckedChange={(v) => onChange({ ...choice, hidden: v === true ? choice.hidden.filter((h) => h !== id) : [...choice.hidden, id] })} />
                 <FieldLabel>{label(id)}</FieldLabel>
               </Field>
-              <IconButton size="small" aria-label={`Move ${label(id)} up`} disabled={i === 0} onClick={() => onChange(moveColumn(choice, id, -1))}>
+              <IconButton size="small" aria-label={t(($) => $.columns.moveUp, { column: label(id) })} disabled={i === 0} onClick={() => onChange(moveColumn(choice, id, -1))}>
                 <Icon icon={ArrowUp} />
               </IconButton>
-              <IconButton size="small" aria-label={`Move ${label(id)} down`} disabled={i === choice.order.length - 1} onClick={() => onChange(moveColumn(choice, id, 1))}>
+              <IconButton size="small" aria-label={t(($) => $.columns.moveDown, { column: label(id) })} disabled={i === choice.order.length - 1} onClick={() => onChange(moveColumn(choice, id, 1))}>
                 <Icon icon={ArrowDown} />
               </IconButton>
             </li>
           ))}
         </ul>
         <Button size="small" appearance="subtle" className="self-start" onClick={() => onChange(DEFAULT_CHOICE)}>
-          Reset to default
+          {t(($) => $.columns.reset)}
         </Button>
       </PopoverContent>
     </Popover>
@@ -144,6 +147,7 @@ export function ColumnsButton({ choice, onChange }: { choice: ColumnChoice; onCh
 
 /** Save query: names the query shown and keeps it in the profile; a saved one can be removed. */
 export function SaveQueryButton({ query, saved, onSave, onRemove, disabled }: { query: string; saved: readonly SavedQuery[]; onSave(name: string): Promise<void>; onRemove(name: string): Promise<void>; disabled?: boolean }) {
+  const { t } = useTranslation("temporal");
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -167,9 +171,9 @@ export function SaveQueryButton({ query, saved, onSave, onRemove, disabled }: { 
       }}
     >
       <PopoverTrigger render={<Button appearance="secondary" disabled={disabled === true || query.trim() === ""} />}>
-        <Icon icon={Star} /> {existing ? "Saved" : "Save query"}
+        <Icon icon={Star} /> {existing ? t(($) => $.saved.saved) : t(($) => $.saved.saveQuery)}
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Save query">
+      <PopoverContent align="end" aria-label={t(($) => $.saved.saveQuery)}>
         <form
           className="flex flex-col gap-stack-sm"
           onSubmit={(e) => {
@@ -177,19 +181,19 @@ export function SaveQueryButton({ query, saved, onSave, onRemove, disabled }: { 
             if (name.trim()) void act(() => onSave(name.trim()));
           }}
         >
-          <PopoverTitle>{existing ? `Saved as ${existing.name}` : "Save this query"}</PopoverTitle>
+          <PopoverTitle>{existing ? t(($) => $.saved.savedAs, { name: existing.name }) : t(($) => $.saved.saveThis)}</PopoverTitle>
           <Field>
-            <FieldLabel>Name</FieldLabel>
-            <Input value={name} onValueChange={setName} placeholder="Failed today" autoComplete="off" autoFocus />
-            <FieldDescription>{clash ? `Replaces the saved query "${clash.name}".` : "Shows under Workflows in the tree and in suggestions."}</FieldDescription>
+            <FieldLabel>{t(($) => $.saved.name)}</FieldLabel>
+            <Input value={name} onValueChange={setName} placeholder={t(($) => $.saved.placeholder)} autoComplete="off" autoFocus />
+            <FieldDescription>{clash ? t(($) => $.saved.replaces, { name: clash.name }) : t(($) => $.saved.shows)}</FieldDescription>
           </Field>
           <div className="flex items-center gap-inline-sm">
             <Button type="submit" size="small" appearance="primary" disabled={name.trim() === ""} loading={busy}>
-              {existing ? "Rename" : "Save"}
+              {existing ? t(($) => $.saved.rename) : t(($) => $.saved.save)}
             </Button>
             {existing ? (
               <Button size="small" appearance="subtle" onClick={() => void act(() => onRemove(existing.name))}>
-                Remove
+                {t(($) => $.saved.remove)}
               </Button>
             ) : null}
           </div>
@@ -211,23 +215,23 @@ export function renameSaved(list: readonly SavedQuery[], from: string, to: strin
 
 /** Why `to` cannot be the new name of `from`, or null. */
 export function renameError(list: readonly SavedQuery[], from: string, to: string): string | null {
-  if (to === "") return "A name is required.";
-  return to !== from && list.some((s) => s.name === to) ? `A saved query is already named "${to}".` : null;
+  if (to === "") return i18n.t(($) => $.saved.nameRequired, { ns: "temporal" });
+  return to !== from && list.some((s) => s.name === to) ? i18n.t(($) => $.saved.nameTaken, { ns: "temporal", name: to }) : null;
 }
 
 /** A saved query's Rename and Delete in the tree's context menu (TSK-95). */
 export function savedQueryActions(name: string, list: readonly SavedQuery[]): ResourceAction[] {
   return [
     {
-      label: "Rename saved query…",
-      prompt: { title: `Rename "${name}"`, label: "Name", value: name, submit: "Rename", validate: (to) => renameError(list, name, to) },
+      label: i18n.t(($) => $.saved.renameAction, { ns: "temporal" }),
+      prompt: { title: i18n.t(($) => $.saved.renameTitle, { ns: "temporal", name }), label: i18n.t(($) => $.saved.name, { ns: "temporal" }), value: name, submit: i18n.t(($) => $.saved.rename, { ns: "temporal" }), validate: (to) => renameError(list, name, to) },
       run: ({ value, updateProfile }) => updateProfile((r) => ({ ...r, extras: { ...r.extras, savedQueries: renameSaved(savedQueriesOf(r.extras), name, value) } })),
     },
     {
       // Named in full: the profile's own Delete is in the same menu.
-      label: "Delete saved query…",
+      label: i18n.t(($) => $.saved.deleteAction, { ns: "temporal" }),
       danger: true,
-      confirm: { title: `Delete the saved query "${name}"?`, description: "It leaves the tree and the query's suggestions. Tabs showing its results stay open.", submit: "Delete" },
+      confirm: { title: i18n.t(($) => $.saved.deleteTitle, { ns: "temporal", name }), description: i18n.t(($) => $.saved.deleteDetail, { ns: "temporal" }), submit: i18n.t(($) => $.saved.delete, { ns: "temporal" }) },
       run: ({ updateProfile }) => updateProfile((r) => ({ ...r, extras: { ...r.extras, savedQueries: savedQueriesOf(r.extras).filter((s) => s.name !== name) } })),
     },
   ];

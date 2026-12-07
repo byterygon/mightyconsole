@@ -1,5 +1,6 @@
 // The Temporal profile (Mightyconsole spec §9.1): its versioned schema, defaults, validation and
 // the input of `temporal.connect`. Pure, so the form and the tests share it.
+import { i18n } from "@/i18n/i18n";
 import { hasSecret, type ProfileRecord } from "@/profiles/record";
 import type { FieldErrors, ProfileSchema } from "../types";
 
@@ -99,8 +100,8 @@ export function codecNamespacesOf(lines: string): { namespace: string; endpoint:
 /** An endpoint the server will call: https, or http on localhost. */
 export function codecEndpointError(url: string): string | null {
   const m = /^(https?):\/\/([^/:\s]+|\[[^\]]+\])(:\d+)?(\/\S*)?$/.exec(url.trim());
-  if (!m) return "An https:// URL, for example https://codec.internal:8888.";
-  if (m[1] === "http" && !["localhost", "127.0.0.1", "[::1]"].includes(m[2]!.toLowerCase())) return "Plain http is for localhost only; use https with the codec's CA.";
+  if (!m) return i18n.t(($) => $.validate.codecUrl, { ns: "temporal" });
+  if (m[1] === "http" && !["localhost", "127.0.0.1", "[::1]"].includes(m[2]!.toLowerCase())) return i18n.t(($) => $.validate.codecHttp, { ns: "temporal" });
   return null;
 }
 
@@ -165,9 +166,9 @@ const HOST_PORT = /^(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)
 
 export function validateAddress(address: string): string | null {
   const match = HOST_PORT.exec(address.trim());
-  if (!match) return "Use host:port, for example 127.0.0.1:7233.";
+  if (!match) return i18n.t(($) => $.validate.hostPort, { ns: "temporal" });
   const port = Number(match[3]);
-  return port >= 1 && port <= 65535 ? null : "The port is 1 to 65535.";
+  return port >= 1 && port <= 65535 ? null : i18n.t(($) => $.validate.port, { ns: "temporal" });
 }
 
 export const profile: ProfileSchema = {
@@ -182,33 +183,33 @@ export const profile: ProfileSchema = {
     const address = text(record.fields["address"]).trim();
     const addressError = validateAddress(address === "" ? DEFAULT_ADDRESS : address);
     if (addressError) errors["address"] = addressError;
-    if (record.fields["namespace"] !== undefined && text(record.fields["namespace"]).trim() === "") errors["namespace"] = "A namespace name is required.";
+    if (record.fields["namespace"] !== undefined && text(record.fields["namespace"]).trim() === "") errors["namespace"] = i18n.t(($) => $.validate.namespace, { ns: "temporal" });
     const pageSize = record.fields["pageSize"];
-    if (pageSize !== undefined && (typeof pageSize !== "number" || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 1000)) errors["pageSize"] = "A whole number from 1 to 1000.";
+    if (pageSize !== undefined && (typeof pageSize !== "number" || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 1000)) errors["pageSize"] = i18n.t(($) => $.validate.pageSize, { ns: "temporal" });
     const tls = tlsOf(record.fields);
     const apiKey = hasSecret(record, "apiKey");
     const clientKey = hasSecret(record, "clientKeyPem");
     const payloadCodec = payloadCodecOf(record.fields);
     if (payloadCodec.enabled) {
-      const e = payloadCodec.endpoint.trim() === "" ? "The codec server's URL is required." : codecEndpointError(payloadCodec.endpoint);
+      const e = payloadCodec.endpoint.trim() === "" ? i18n.t(($) => $.validate.codecRequired, { ns: "temporal" }) : codecEndpointError(payloadCodec.endpoint);
       if (e) errors["codec.endpoint"] = e;
-      if (codecNamespacesOf(payloadCodec.namespaces) === null) errors["codec.namespaces"] = "One namespace and its URL per line: payments https://codec-payments:8888";
+      if (codecNamespacesOf(payloadCodec.namespaces) === null) errors["codec.namespaces"] = i18n.t(($) => $.validate.codecNamespaces, { ns: "temporal" });
       const anyHttps = /^https:/.test(payloadCodec.endpoint.trim()) || (codecNamespacesOf(payloadCodec.namespaces) ?? []).some((n) => n.endpoint.startsWith("https:"));
-      if (anyHttps && payloadCodec.caPem.trim() === "") errors["codec.caPem"] = "An https codec needs its CA certificate; the system's roots are not used.";
-      if (payloadCodec.timeoutMs !== undefined && (!Number.isInteger(payloadCodec.timeoutMs) || payloadCodec.timeoutMs < 100)) errors["codec.timeoutMs"] = "A whole number of milliseconds, 100 or more.";
+      if (anyHttps && payloadCodec.caPem.trim() === "") errors["codec.caPem"] = i18n.t(($) => $.validate.codecCa, { ns: "temporal" });
+      if (payloadCodec.timeoutMs !== undefined && (!Number.isInteger(payloadCodec.timeoutMs) || payloadCodec.timeoutMs < 100)) errors["codec.timeoutMs"] = i18n.t(($) => $.validate.timeout, { ns: "temporal" });
     }
     const ext = externalStorageOf(record.fields);
     const codec = codecServerOf(record.fields);
-    if (codec.enabled && !ext.enabled) errors["codecServer"] = "The codec endpoint resolves External Storage; turn External Storage on.";
-    if (codec.enabled && bucketsOf(codec.allowedOrigins).some((o) => !/^https?:\/\/[^\s/]+$/.test(o))) errors["codecServer.allowedOrigins"] = "Origins are scheme://host[:port], for example http://localhost:8233.";
+    if (codec.enabled && !ext.enabled) errors["codecServer"] = i18n.t(($) => $.validate.codecNeedsExternal, { ns: "temporal" });
+    if (codec.enabled && bucketsOf(codec.allowedOrigins).some((o) => !/^https?:\/\/[^\s/]+$/.test(o))) errors["codecServer.allowedOrigins"] = i18n.t(($) => $.validate.origins, { ns: "temporal" });
     if (ext.enabled) {
-      if (ext.bucket.trim() === "") errors["externalStorage.bucket"] = "Name the bucket.";
-      if (ext.endpoint.trim() !== "" && !/^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(ext.endpoint.trim())) errors["externalStorage.endpoint"] = "An http:// or https:// URL, for example https://minio.example.com:9000.";
-      if (ext.thresholdBytes !== undefined && (!Number.isInteger(ext.thresholdBytes) || ext.thresholdBytes < 1)) errors["externalStorage.thresholdBytes"] = "A whole number of bytes, 1 or more.";
+      if (ext.bucket.trim() === "") errors["externalStorage.bucket"] = i18n.t(($) => $.validate.bucket, { ns: "temporal" });
+      if (ext.endpoint.trim() !== "" && !/^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(ext.endpoint.trim())) errors["externalStorage.endpoint"] = i18n.t(($) => $.validate.s3Url, { ns: "temporal" });
+      if (ext.thresholdBytes !== undefined && (!Number.isInteger(ext.thresholdBytes) || ext.thresholdBytes < 1)) errors["externalStorage.thresholdBytes"] = i18n.t(($) => $.validate.threshold, { ns: "temporal" });
     }
-    if (apiKey && !tls.enabled) errors["tls"] = "An API key is only sent over TLS; turn TLS on.";
+    if (apiKey && !tls.enabled) errors["tls"] = i18n.t(($) => $.validate.apiKeyTls, { ns: "temporal" });
     else if ((tls.clientCertPem !== undefined) !== clientKey && tls.enabled) {
-      errors["tls"] = tls.clientCertPem === undefined ? "A client key needs its certificate." : "A client certificate needs its private key.";
+      errors["tls"] = tls.clientCertPem === undefined ? i18n.t(($) => $.validate.keyNeedsCert, { ns: "temporal" }) : i18n.t(($) => $.validate.certNeedsKey, { ns: "temporal" });
     }
     return errors;
   },

@@ -10,6 +10,7 @@ import { liveTimeout, type MightyClient } from "@/app/client";
 import { useActiveGate } from "@/app/while-active";
 import * as api from "@/gen/api";
 import type { HistoryEvent, WorkflowDetail } from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
 import type { DescribedError, LiveState } from "../types";
 import { AUTO_EVENTS, HistoryStore } from "./history-store";
 
@@ -137,12 +138,12 @@ export function useWorkflow(target: WorkflowTarget): WorkflowState {
           }
           await call.result;
           if (mine !== generation.current) return;
-          onLive({ status: "ended", reason: "run closed" });
+          onLive({ status: "ended", reason: i18n.t(($) => $.live.runClosed, { ns: "temporal" }) });
           redescribe(mine);
         } catch (e) {
           if (mine !== generation.current) return;
           const described = note(e);
-          if (described.code === "Cancelled") onLive({ status: "ended", reason: "stopped" });
+          if (described.code === "Cancelled") onLive({ status: "ended", reason: i18n.t(($) => $.live.stopped, { ns: "temporal" }) });
           else {
             setError(described);
             onLive({ status: "ended", reason: described.title });

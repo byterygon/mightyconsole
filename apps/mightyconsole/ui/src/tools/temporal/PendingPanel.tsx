@@ -4,6 +4,8 @@
 // with Copy failure; pending child workflows and the pending workflow task below.
 import type { LinkEvent } from "../types";
 import { useContext, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
@@ -18,7 +20,8 @@ import { workflowPlace } from "./places";
 import { cn } from "@/lib/cn";
 import type { WorkflowDetail } from "@/gen/api";
 import { ArrowClockwise, Copy } from "@/lib/icons";
-import { clockText, durationMs, failureChain, spanText } from "./history";
+import { clockText, durationMs, failureChain, spanText, stateText } from "./history";
+import { backoffWords } from "./timeline-detail";
 
 type Attributes = Record<string, unknown>;
 const obj = (value: unknown): Attributes => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Attributes) : {});
@@ -89,7 +92,7 @@ export function readPendingActivity(a: Attributes): PendingActivity {
     scheduled: ms(a["scheduledTime"]),
     lastStarted: ms(a["lastStartedTime"]),
     taskQueue: text(obj(options["taskQueue"])["name"]),
-    backoff: coefficient && initial !== null ? `backoff ${coefficient} × from ${spanText(initial)}` : "",
+    backoff: coefficient && initial !== null ? backoffWords(coefficient, initial) : "",
     heartbeat: a["heartbeatDetails"],
     lastWorker: text(a["lastWorkerIdentity"]),
   };
@@ -99,11 +102,12 @@ export function readPendingActivity(a: Attributes): PendingActivity {
 export function nextAttemptText(at: number | null, now: number): string {
   if (at === null) return "";
   const left = at - now;
-  return left <= 0 ? "now" : `in ${spanText(Math.ceil(left / 1000) * 1000)}`;
+  return left <= 0 ? i18n.t(($) => $.pending.now, { ns: "temporal" }) : i18n.t(($) => $.pending.in, { ns: "temporal", span: spanText(Math.ceil(left / 1000) * 1000) });
 }
 
 export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow, onOpenPayload }: { namespace: string; detail: WorkflowDetail; now: number; onRefresh(): void; onOpenPayload(stub: LargeStub, label: string): void; onOpenWorkflow(workflowId: string, runId: string, event?: LinkEvent): void }) {
   const notify = useContext(NoticeContext);
+  const { t } = useTranslation("temporal");
   const activities = detail.pendingActivities.map(readPendingActivity);
   const { pendingChildren: children, pendingWorkflowTask: task } = detail;
   const [chosen, setChosen] = useState<string | null>(null);
@@ -111,31 +115,31 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
   const copyFailure = async (value: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      notify({ title: "Copied the failure", description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
+      notify({ title: i18n.t(($) => $.copy.copied, { ns: "shell", what: t(($) => $.noun.failure) }), description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
     } catch {
-      notify({ title: "Could not copy the failure", description: "The browser refused the clipboard. Select the text instead.", type: "warning" });
+      notify({ title: i18n.t(($) => $.copy.failed, { ns: "shell", what: t(($) => $.noun.failure) }), description: i18n.t(($) => $.copy.failedDetail, { ns: "shell" }), type: "warning" });
     }
   };
 
   const main = (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
         <div className="flex shrink-0 items-center gap-inline-sm border-b border-border-subtle px-inset-lg py-stack-sm">
-          <h3 className="text-body-1-strong text-fg">Activities</h3>
-          <span className="text-body-1 text-fg-muted">{activities.length === 0 ? "None pending" : `${activities.length} pending`}</span>
+          <h3 className="text-body-1-strong text-fg">{t(($) => $.pending.activities)}</h3>
+          <span className="text-body-1 text-fg-muted">{activities.length === 0 ? t(($) => $.pending.nonePending) : t(($) => $.pending.count, { count: activities.length })}</span>
           <Button size="small" appearance="subtle" className="ms-auto" onClick={onRefresh}>
-            <Icon icon={ArrowClockwise} /> Refresh
+            <Icon icon={ArrowClockwise} /> {t(($) => $.pending.refresh)}
           </Button>
         </div>
         {activities.length > 0 ? (
-          <Table aria-label="Pending activities" className={cn("shrink-0", gutterTable)}>
+          <Table aria-label={t(($) => $.pending.table)} className={cn("shrink-0", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Activity</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>State</TableHead>
-                <TableHead align="end">Attempt</TableHead>
-                <TableHead>Last failure</TableHead>
-                <TableHead>Next attempt</TableHead>
+                <TableHead>{t(($) => $.pending.activity)}</TableHead>
+                <TableHead>{t(($) => $.pending.type)}</TableHead>
+                <TableHead>{t(($) => $.pending.state)}</TableHead>
+                <TableHead align="end">{t(($) => $.pending.attempt)}</TableHead>
+                <TableHead>{t(($) => $.pending.lastFailure)}</TableHead>
+                <TableHead>{t(($) => $.pending.nextAttempt)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -144,16 +148,15 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
                   <TableCell>
                     <span className="flex items-center gap-inline-xs">
                       {a.activityId}
-                      <CopyButton value={a.activityId} what="activity ID" />
+                      <CopyButton value={a.activityId} what={t(($) => $.noun.activityId)} />
                     </span>
                   </TableCell>
                   <TableCell>{a.type}</TableCell>
                   <TableCell>
-                    <Badge appearance="tint" variant={a.retrying ? "warning" : "info"}>{a.state}</Badge>
+                    <Badge appearance="tint" variant={a.retrying ? "warning" : "info"}>{stateText(a.state)}</Badge>
                   </TableCell>
                   <TableCell align="end" className="whitespace-nowrap">
-                    {a.attempt}
-                    {a.maximumAttempts > 0 ? ` of ${a.maximumAttempts}` : ""}
+                    {a.maximumAttempts > 0 ? t(($) => $.pending.of, { attempt: a.attempt, max: a.maximumAttempts }) : a.attempt}
                   </TableCell>
                   <TableCell className="w-full max-w-0">
                     <span className="block truncate">{a.failure}</span>
@@ -165,17 +168,17 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
           </Table>
         ) : null}
         <div className="flex shrink-0 items-center gap-inline-sm border-b border-border-subtle px-inset-lg py-stack-sm">
-          <h3 className="text-body-1-strong text-fg">Child workflows</h3>
-          <span className="text-body-1 text-fg-muted">{children.length === 0 ? "None pending" : `${children.length} pending`}</span>
+          <h3 className="text-body-1-strong text-fg">{t(($) => $.pending.children)}</h3>
+          <span className="text-body-1 text-fg-muted">{children.length === 0 ? t(($) => $.pending.nonePending) : t(($) => $.pending.count, { count: children.length })}</span>
         </div>
         {children.length > 0 ? (
-          <Table aria-label="Pending child workflows" className={cn("shrink-0", gutterTable)}>
+          <Table aria-label={t(($) => $.pending.childTable)} className={cn("shrink-0", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Workflow ID</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Run ID</TableHead>
-                <TableHead>Parent close policy</TableHead>
+                <TableHead>{t(($) => $.pending.workflowId)}</TableHead>
+                <TableHead>{t(($) => $.pending.type)}</TableHead>
+                <TableHead>{t(($) => $.pending.runId)}</TableHead>
+                <TableHead>{t(($) => $.pending.closePolicy)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -195,61 +198,60 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
           </Table>
         ) : null}
         <div className="flex shrink-0 items-center gap-inline-sm border-b border-border-subtle px-inset-lg py-stack-sm">
-          <h3 className="text-body-1-strong text-fg">Workflow task</h3>
-          <span className="text-body-1 text-fg-muted">{task ? stateLabel(obj(task)["state"]) || "Pending" : "None pending"}</span>
+          <h3 className="text-body-1-strong text-fg">{t(($) => $.pending.task)}</h3>
+          <span className="text-body-1 text-fg-muted">{task ? stateText(stateLabel(obj(task)["state"]) || "Pending") : t(($) => $.pending.nonePending)}</span>
         </div>
-        {task ? <JsonView resizable modeKey="temporal.pending.task" value={task} defaultExpandDepth={1} aria-label="Pending workflow task" className="max-h-panel-sm shrink-0 px-inset-lg" /> : null}
+        {task ? <JsonView resizable modeKey="temporal.pending.task" value={task} defaultExpandDepth={1} aria-label={t(($) => $.pending.taskLabel)} className="max-h-panel-sm shrink-0 px-inset-lg" /> : null}
       </div>
   );
   if (!picked) return <div className="flex min-h-0 flex-1">{main}</div>;
   return (
         <SidePane
           paneKey="temporal.pending"
-          aria-label="Pending work and the selected activity"
-          handleLabel="Resize the activity detail"
+          aria-label={t(($) => $.pending.region)}
+          handleLabel={t(($) => $.pending.resize)}
           detail={
-        <aside aria-label="Pending activity" className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-lg py-inset-md">
+        <aside aria-label={t(($) => $.pending.aside)} className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-lg py-inset-md">
           <div className="flex flex-col gap-stack-xs">
             <h3 className="flex items-center gap-inline-xs text-body-1-strong text-fg">
-              {picked.type} · activity {picked.activityId}
-              <CopyButton value={picked.type} what="activity type" />
+              {t(($) => $.pending.title, { type: picked.type, id: picked.activityId })}
+              <CopyButton value={picked.type} what={t(($) => $.noun.activityType)} />
             </h3>
             <p className="text-body-1 text-fg-muted">
-              {[picked.scheduled !== null ? `Scheduled ${clockText(picked.scheduled)}` : "", picked.lastStarted !== null ? `last started ${clockText(picked.lastStarted)}` : "", picked.taskQueue ? `task queue ${picked.taskQueue}` : ""].filter(Boolean).join(" · ")}
+              {[picked.scheduled !== null ? t(($) => $.pending.scheduledAt, { time: clockText(picked.scheduled!) }) : "", picked.lastStarted !== null ? t(($) => $.pending.lastStartedAt, { time: clockText(picked.lastStarted!) }) : "", picked.taskQueue ? t(($) => $.detail.taskQueue, { queue: picked.taskQueue }) : ""].filter(Boolean).join(" · ")}
             </p>
           </div>
           <DescriptionList layout="aligned">
             <DescriptionListItem>
-              <DescriptionListTerm>Attempt</DescriptionListTerm>
+              <DescriptionListTerm>{t(($) => $.pending.attempt)}</DescriptionListTerm>
               <DescriptionListDetails>
-                {picked.attempt}
-                {picked.maximumAttempts > 0 ? ` of ${picked.maximumAttempts}` : " (no limit)"}
+                {picked.maximumAttempts > 0 ? t(($) => $.pending.of, { attempt: picked.attempt, max: picked.maximumAttempts }) : t(($) => $.pending.noLimit, { attempt: picked.attempt })}
                 {picked.backoff ? ` · ${picked.backoff}` : ""}
               </DescriptionListDetails>
             </DescriptionListItem>
             <DescriptionListItem>
-              <DescriptionListTerm>Next attempt</DescriptionListTerm>
+              <DescriptionListTerm>{t(($) => $.pending.nextAttempt)}</DescriptionListTerm>
               <DescriptionListDetails>{nextAttemptText(picked.nextAttempt, now) || "—"}</DescriptionListDetails>
             </DescriptionListItem>
             <DescriptionListItem>
-              <DescriptionListTerm>Heartbeat</DescriptionListTerm>
+              <DescriptionListTerm>{t(($) => $.pending.heartbeat)}</DescriptionListTerm>
               <DescriptionListDetails className="flex min-w-0 flex-col gap-stack-xs">
                 {picked.heartbeat === undefined || picked.heartbeat === null ? (
-                  "No heartbeat details"
+                  t(($) => $.pending.noHeartbeat)
                 ) : largeStubs(picked.heartbeat).length > 0 ? (
-                  largeStubs(picked.heartbeat).map(({ path, stub }) => <LargeStubCard key={stub.id + path} stub={stub} label={path || "heartbeat"} onOpen={() => onOpenPayload(stub, `Activity ${picked.activityId} · heartbeat ${path}`.trim())} />)
+                  largeStubs(picked.heartbeat).map(({ path, stub }) => <LargeStubCard key={stub.id + path} stub={stub} label={path || "heartbeat"} onOpen={() => onOpenPayload(stub, t(($) => $.pending.heartbeatTitle, { id: picked.activityId, path }).trim())} />)
                 ) : (
                   <span className="block truncate font-mono text-code">{JSON.stringify(picked.heartbeat)}</span>
                 )}
               </DescriptionListDetails>
             </DescriptionListItem>
             <DescriptionListItem>
-              <DescriptionListTerm>Last worker</DescriptionListTerm>
+              <DescriptionListTerm>{t(($) => $.pending.lastWorker)}</DescriptionListTerm>
               <DescriptionListDetails className="flex items-center gap-inline-xs">
                 {picked.lastWorker ? (
                   <>
                     <span className="truncate font-mono text-code">{picked.lastWorker}</span>
-                    <CopyButton value={picked.lastWorker} what="worker identity" />
+                    <CopyButton value={picked.lastWorker} what={t(($) => $.noun.workerIdentity)} />
                   </>
                 ) : (
                   "—"
@@ -260,12 +262,12 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
           {picked.failure ? (
             <div className="flex flex-col gap-stack-sm">
               <div className="flex flex-col gap-stack-xs">
-                <h4 className="text-body-1-strong text-fg">Last failure</h4>
+                <h4 className="text-body-1-strong text-fg">{t(($) => $.pending.lastFailure)}</h4>
                 <p className="text-body-1 text-fg-muted">{picked.failure}</p>
               </div>
-              <CodeBlock code={picked.stack} language="text" aria-label="Failure chain" />
+              <CodeBlock code={picked.stack} language="text" aria-label={t(($) => $.pending.failureChain)} />
               <Button size="small" appearance="subtle" className="self-start" onClick={() => void copyFailure(picked.stack || picked.failure)}>
-                <Icon icon={Copy} /> Copy failure
+                <Icon icon={Copy} /> {t(($) => $.pending.copyFailure)}
               </Button>
             </div>
           ) : null}

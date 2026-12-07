@@ -9,6 +9,8 @@
 // are kept up to date by the store, a filter or a search keeps its matches and adds the newer
 // events only, and Download is a stream from the server.
 import { useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SidePane } from "@/app/side-pane";
@@ -24,7 +26,6 @@ import { ToggleButton } from "@/components/ui/toggle-button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CopyButton, LinkButton, NoticeContext, chipClass, gutterTable } from "@/app/page";
 import { EmptyLine } from "@/app/states";
-import { formatCount } from "@/app/messages";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import type { EventCategory, HistoryEvent } from "@/gen/api";
@@ -33,8 +34,11 @@ import { clockText, eventMs } from "./history";
 import { HISTORY_CHIPS, flatRows, foldedRows, groupSummary, historyJson, historySummary, isFailure, sinceStart, type HistoryRow, type RowModel, type SummaryContext } from "./history-view";
 import { JSON_VIEW_EVENTS, type HistoryStore } from "./history-store";
 import { LIMITS, LargeStubCard, largeStubs, withoutPreviews, type LargeStub } from "./LargePayload";
-import { formatBytes } from "./NamespacesTab";
+import { fmt, formatBytes, formatCount } from "./format";
 import type { HistoryOrder } from "./useWorkflow";
+
+/** The key chord as the keyboard prints it (glossary). */
+const FIND_KEYS = "Ctrl+F";
 
 /** The rows as events only, largest first (folds opened). */
 export function bySizeRows(rows: readonly HistoryRow[]): HistoryRow[] {
@@ -127,6 +131,9 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
   const notify = useContext(NoticeContext);
   const version = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const newestFirst = order === "newest";
+  const { t, i18n: ui } = useTranslation("temporal");
+  // The store's words follow the UI's language; asked before its facts are read.
+  store.speak(ui.language);
   const facts = store.facts;
   const [category, setCategory] = useState<EventCategory | "All">("All");
   const [query, setQuery] = useState("");
@@ -204,12 +211,12 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
   const reveal = async (id: number) => {
     if (!store.get(id) && loadUntil && hasMore) await loadUntil(id);
     if (!store.get(id)) {
-      notify({ title: `No event ${id}`, description: id > 0 && id <= total ? "Scroll to load more of the history, then try again." : `The history has ${formatCount(Math.max(total, store.size))} events.`, type: "warning" });
+      notify({ title: t(($) => $.history.noEventN, { id }), description: id > 0 && id <= total ? t(($) => $.history.scrollMore) : t(($) => $.history.hasEvents, { count: Math.max(total, store.size) }), type: "warning" });
       return;
     }
     onSelect(id);
     revealing.current = id;
-    setRevealTick((t) => t + 1);
+    setRevealTick((n) => n + 1);
   };
 
   /** J moves down the list and K up, over the events shown; Ctrl+F finds. */
@@ -278,7 +285,7 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
             <button
               type="button"
               aria-expanded={row.open}
-              aria-label={`${row.open ? "Fold" : "Unfold"} events ${row.first}–${row.last}`}
+              aria-label={row.open ? t(($) => $.history.fold, { first: row.first, last: row.last }) : t(($) => $.history.unfold, { first: row.first, last: row.last })}
               onClick={(e) => {
                 e.stopPropagation();
                 toggle();
@@ -289,12 +296,12 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
             </button>
           </TableCell>
           <TableCell>
-            Events {row.first}–{row.last}
+            {t(($) => $.history.eventsRange, { first: row.first, last: row.last })}
           </TableCell>
           <TableCell />
           <TableCell>
             <span className="flex items-center gap-inline-sm">
-              <Icon icon={Link} className="size-icon-md" /> Workflow task
+              <Icon icon={Link} className="size-icon-md" /> {t(($) => $.history.workflowTask)}
             </span>
           </TableCell>
           <TableCell className="w-full max-w-0">
@@ -341,7 +348,7 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
             <Button
               size="small"
               appearance="transparent"
-              aria-label={`Go to event ${pair.to}`}
+              aria-label={t(($) => $.history.goTo, { id: pair.to })}
               onClick={(ev) => {
                 ev.stopPropagation();
                 void reveal(pair.to);
@@ -361,8 +368,8 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
   const whole = Math.max(total, store.size);
   return (
     <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
-      <div role="toolbar" aria-label="History filter" className="flex shrink-0 flex-wrap items-center gap-inline-md border-b border-border-subtle px-inset-lg py-stack-sm">
-        <div role="group" aria-label="Category" className="flex flex-wrap items-center gap-inline-xs">
+      <div role="toolbar" aria-label={t(($) => $.history.filter)} className="flex shrink-0 flex-wrap items-center gap-inline-md border-b border-border-subtle px-inset-lg py-stack-sm">
+        <div role="group" aria-label={t(($) => $.history.category)} className="flex flex-wrap items-center gap-inline-xs">
           {HISTORY_CHIPS.map(({ category: c, label }) => (
             <ToggleButton key={c} size="small" appearance="outline" pressed={category === c} disabled={c !== "All" && counts[c] === 0} onPressedChange={(p) => p && setCategory(c)} className={chipClass}>
               {label} <span className={category === c || (c !== "All" && counts[c] === 0) ? undefined : "text-fg-muted"}>{formatCount(counts[c])}</span>
@@ -374,9 +381,9 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
             <InputGroupAddon>
               <Icon icon={Search} />
             </InputGroupAddon>
-            <InputGroupInput ref={findRef} aria-label="Find in events" placeholder={store.size < whole ? `Find in ${formatCount(store.size)} loaded` : "Find in events"} value={query} onChange={(e) => setQuery(e.currentTarget.value)} />
+            <InputGroupInput ref={findRef} aria-label={t(($) => $.history.find)} placeholder={store.size < whole ? t(($) => $.history.findLoaded, { count: store.size }) : t(($) => $.history.find)} value={query} onChange={(e) => setQuery(e.currentTarget.value)} />
             <InputGroupAddon>
-              <Kbd>Ctrl+F</Kbd>
+              <Kbd>{FIND_KEYS}</Kbd>
             </InputGroupAddon>
           </InputGroup>
           <InputGroup size="small" className="w-[calc(var(--by-size-panel-xs)/2)]">
@@ -384,8 +391,8 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
               <Icon icon={NumberSymbol} />
             </InputGroupAddon>
             <InputGroupInput
-              aria-label="Go to event"
-              placeholder="Go to"
+              aria-label={t(($) => $.history.goToLabel)}
+              placeholder={t(($) => $.history.goToPlaceholder)}
               inputMode="numeric"
               value={goTo}
               onChange={(e) => setGoTo(e.currentTarget.value.replace(/\D/g, ""))}
@@ -395,55 +402,55 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
             />
           </InputGroup>
           {onOrderChange ? (
-            <ToggleGroup aria-label="Order" size="small" value={[order]} onValueChange={(v) => v[0] && onOrderChange(v[0] as HistoryOrder)}>
-              <ToggleGroupItem value="newest">Newest first</ToggleGroupItem>
-              <ToggleGroupItem value="oldest">Oldest first</ToggleGroupItem>
+            <ToggleGroup aria-label={t(($) => $.history.order)} size="small" value={[order]} onValueChange={(v) => v[0] && onOrderChange(v[0] as HistoryOrder)}>
+              <ToggleGroupItem value="newest">{t(($) => $.history.newest)}</ToggleGroupItem>
+              <ToggleGroupItem value="oldest">{t(($) => $.history.oldest)}</ToggleGroupItem>
             </ToggleGroup>
           ) : null}
-          <ToggleGroup aria-label="View" size="small" value={[view]} onValueChange={(v) => v[0] && setView(v[0] as "table" | "json")}>
-            <ToggleGroupItem value="table">Table</ToggleGroupItem>
-            <ToggleGroupItem value="json">JSON</ToggleGroupItem>
+          <ToggleGroup aria-label={t(($) => $.history.viewAs)} size="small" value={[view]} onValueChange={(v) => v[0] && setView(v[0] as "table" | "json")}>
+            <ToggleGroupItem value="table">{t(($) => $.history.table)}</ToggleGroupItem>
+            <ToggleGroupItem value="json">{"JSON"}</ToggleGroupItem>
           </ToggleGroup>
           {onDownload ? (
             <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton size="small" aria-label="Download the history" disabled={downloading !== null} />}>
+              <DropdownMenuTrigger render={<IconButton size="small" aria-label={t(($) => $.history.download)} disabled={downloading !== null} />}>
                 <Icon icon={ArrowDownload} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => void download("decoded")}>Download, payloads decoded (JSON)</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void download("stored")}>Download as stored (for replay)</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void download("decoded")}>{t(($) => $.history.downloadDecoded)}</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void download("stored")}>{t(($) => $.history.downloadStored)}</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
         </div>
       </div>
-      <SidePane paneKey="temporal.history" aria-label="Events and the selected one" handleLabel="Resize the event detail" detail={<EventDetail event={picked} start={start} ctx={ctx} onSelect={(id) => void reveal(id)} onOpenPending={onOpenPending} loadRaw={loadRaw} onOpenPayload={onOpenPayload} />}>
+      <SidePane paneKey="temporal.history" aria-label={t(($) => $.history.region)} handleLabel={t(($) => $.history.resize)} detail={<EventDetail event={picked} start={start} ctx={ctx} onSelect={(id) => void reveal(id)} onOpenPending={onOpenPending} loadRaw={loadRaw} onOpenPayload={onOpenPayload} />}>
         {view === "json" ? (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-md">
             {json && json.shown < model.count ? (
               <p className="text-caption-1 text-fg-muted">
-                The first {formatCount(json.shown)} events shown; Download has the whole history.
+                {t(($) => $.history.firstShown, { count: json.shown })}
               </p>
             ) : null}
-            <JsonView modeKey="temporal.history.json" defaultMode="text" text={json?.text ?? "null"} aria-label="History as JSON" className="min-h-0 flex-1" />
+            <JsonView modeKey="temporal.history.json" defaultMode="text" text={json?.text ?? "null"} aria-label={t(($) => $.history.asJson)} className="min-h-0 flex-1" />
           </div>
         ) : model.count === 0 ? (
           <div className="min-w-0 flex-1">
-            <EmptyLine>{q ? `No event matches "${query.trim()}"${store.size < whole ? ` in the ${formatCount(store.size)} events loaded` : ""}.` : store.size === 0 ? "No history yet." : "No events of this kind."}</EmptyLine>
+            <EmptyLine>{q ? (store.size < whole ? t(($) => $.history.noMatchLoaded, { query: query.trim(), count: store.size }) : t(($) => $.history.noMatch, { query: query.trim() })) : store.size === 0 ? t(($) => $.timeline.noHistory) : t(($) => $.history.noneOfKind)}</EmptyLine>
           </div>
         ) : (
-          <Table ref={scroller} aria-label="History events" className={cn("min-h-0 min-w-0 flex-1", gutterTable)}>
+          <Table ref={scroller} aria-label={t(($) => $.history.events)} className={cn("min-h-0 min-w-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead align="end">ID</TableHead>
-                <TableHead>Time</TableHead>
-                <TableHead align="end">Since start</TableHead>
-                <TableHead>Event</TableHead>
-                <TableHead>Summary</TableHead>
-                <TableHead>Pair</TableHead>
+                <TableHead align="end">{t(($) => $.history.id)}</TableHead>
+                <TableHead>{t(($) => $.history.time)}</TableHead>
+                <TableHead align="end">{t(($) => $.history.sinceStart)}</TableHead>
+                <TableHead>{t(($) => $.history.event)}</TableHead>
+                <TableHead>{t(($) => $.history.summary)}</TableHead>
+                <TableHead>{t(($) => $.history.pair)}</TableHead>
                 <TableHead align="end">
-                  <button type="button" aria-pressed={bySize} onClick={() => setBySize((b) => !b)} className={cn("inline-flex items-center gap-inline-xs rounded-sm", focusRing)} title={bySize ? "Back to event order" : "Sort by size, largest first"}>
-                    Size
+                  <button type="button" aria-pressed={bySize} onClick={() => setBySize((b) => !b)} className={cn("inline-flex items-center gap-inline-xs rounded-sm", focusRing)} title={bySize ? t(($) => $.history.backToOrder) : t(($) => $.history.sortBySize)}>
+                    {t(($) => $.history.size)}
                     {bySize ? <Icon icon={ArrowSortDown} size="xs" /> : null}
                   </button>
                 </TableHead>
@@ -460,16 +467,19 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
       <footer className="flex shrink-0 items-center gap-inline-md border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
         {live ? (
           <span className="flex items-center gap-inline-xs">
-            <span aria-hidden="true" className="size-icon-xs rounded-full bg-success" /> Following new events
+            <span aria-hidden="true" className="size-icon-xs rounded-full bg-success" /> {t(($) => $.history.following)}
           </span>
         ) : null}
         <span>
-          {formatCount(store.size)} of {formatCount(whole)} events loaded
-          {loadingMore ? ", loading more…" : hasMore ? ", more load as you scroll" : ""}
+          {loadingMore
+            ? t(($) => $.history.loadedMore, { shown: formatCount(store.size), total: formatCount(whole) })
+            : hasMore
+              ? t(($) => $.history.loadedScroll, { shown: formatCount(store.size), total: formatCount(whole) })
+              : t(($) => $.history.loaded, { shown: formatCount(store.size), total: formatCount(whole) })}
         </span>
-        <span className="ms-auto">{fold ? "Workflow tasks folded" : "Every event shown"}</span>
+        <span className="ms-auto">{fold ? t(($) => $.history.folded) : t(($) => $.history.allShown)}</span>
         <Button size="small" appearance="subtle" className="text-caption-1" onClick={() => setFold((f) => !f)}>
-          <Icon icon={fold ? Eye : EyeOff} /> {fold ? "Show all" : "Fold workflow tasks"}
+          <Icon icon={fold ? Eye : EyeOff} /> {fold ? t(($) => $.history.showAll) : t(($) => $.history.foldTasks)}
         </Button>
       </footer>
     </div>
@@ -487,13 +497,14 @@ export function cutOf(attributes: Record<string, unknown>): { bytes: number; pre
 /** The chosen event: its time, its activity's other events and pending attempt, its attributes as JSON, Copy input and Copy event. */
 /** "json/plain · 1 payload", "binary/encrypted, json/plain · 3 payloads": the forms of an event's payloads as stored. */
 export function payloadLabel(encodings: readonly string[] | undefined): string {
-  if (!encodings || encodings.length === 0) return "no payloads";
+  if (!encodings || encodings.length === 0) return i18n.t(($) => $.summary.noPayloads, { ns: "temporal" });
   const kinds = [...new Set(encodings)].join(", ");
-  return `${kinds} · ${encodings.length} payload${encodings.length === 1 ? "" : "s"}`;
+  return i18n.t(($) => $.history.kinds, { ns: "temporal", kinds, count: encodings.length });
 }
 
 function EventDetail({ event, start, ctx, onSelect, onOpenPending, loadRaw, onOpenPayload }: { event: HistoryEvent | undefined; start: number; ctx: SummaryContext; onSelect(id: number): void; onOpenPending(): void; loadRaw?: ((eventId: number) => Promise<Record<string, unknown>>) | undefined; onOpenPayload?: ((stub: LargeStub, label: string) => void) | undefined }) {
   const notify = useContext(NoticeContext);
+  const { t } = useTranslation("temporal");
   const [form, setForm] = useState<"decoded" | "raw">("decoded");
   // Raw forms already read, by event id (an error is kept as its message).
   const [raws, setRaws] = useState<ReadonlyMap<number, Record<string, unknown> | string>>(() => new Map());
@@ -511,12 +522,12 @@ function EventDetail({ event, start, ctx, onSelect, onOpenPending, loadRaw, onOp
   }, [form, eventId, loadRaw, raws]);
   if (!event) {
     return (
-      <aside aria-label="Event detail" className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <EmptyLine>Select an event: its attributes, decoded, show here. J and K step through the events.</EmptyLine>
+      <aside aria-label={t(($) => $.history.detail)} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <EmptyLine>{t(($) => $.history.selectHint)}</EmptyLine>
       </aside>
     );
   }
-  const t = eventMs(event);
+  const time = eventMs(event);
   const a = event.attributes;
   const scheduledId = event.eventType === "ActivityTaskScheduled" ? event.eventId : typeof a["scheduledEventId"] === "number" ? (a["scheduledEventId"] as number) : null;
   const activity = scheduledId === null ? undefined : ctx.activities.get(scheduledId);
@@ -525,42 +536,41 @@ function EventDetail({ event, start, ctx, onSelect, onOpenPending, loadRaw, onOp
   const copy = async (value: string, what: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      notify({ title: `Copied ${what}`, description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
+      notify({ title: i18n.t(($) => $.copy.copied, { ns: "shell", what }), description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
     } catch {
-      notify({ title: `Could not copy ${what}`, description: "The browser refused the clipboard. Select the text instead.", type: "warning" });
+      notify({ title: i18n.t(($) => $.copy.failed, { ns: "shell", what }), description: i18n.t(($) => $.copy.failedDetail, { ns: "shell" }), type: "warning" });
     }
   };
-  const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(new Date(t));
+  const date = fmt().date(new Date(time));
   return (
-    <aside aria-label="Event detail" className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-lg py-inset-md">
+    <aside aria-label={t(($) => $.history.detail)} className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-lg py-inset-md">
       <div className="flex flex-col gap-stack-xs">
         <h3 className="flex items-center gap-inline-md text-body-1-strong text-fg">
-          Event {event.eventId} · {event.eventType}
-          <CopyButton value={String(event.eventId)} what="event ID" />
+          {t(($) => $.history.title, { id: event.eventId, type: event.eventType })}
+          <CopyButton value={String(event.eventId)} what={t(($) => $.noun.eventId)} />
         </h3>
         <p className="text-body-1 text-fg-muted">
-          {date}, {clockText(t, true)} · {sinceStart(t, start)}
+          {date}, {clockText(time, true)} · {sinceStart(time, start)}
         </p>
       </div>
       {activity ? (
         <div className="flex flex-wrap items-center gap-inline-sm text-caption-1 text-fg">
-          <span className="text-fg-muted">Activity {activity.name}:</span>
+          <span className="text-fg-muted">{t(($) => $.history.activity, { name: activity.name })}</span>
           {event.eventId !== scheduledId ? (
             <LinkButton className="text-caption-1" onClick={() => onSelect(scheduledId!)}>
-              Scheduled {scheduledId}
+              {t(($) => $.history.scheduled, { id: scheduledId! })}
             </LinkButton>
           ) : (
-            <span className="text-fg-muted">scheduled here</span>
+            <span className="text-fg-muted">{t(($) => $.history.scheduledHere)}</span>
           )}
           {pending ? (
             <>
               <span aria-hidden="true">→</span>
               <span>
-                Pending, attempt {pending.attempt}
-                {pending.maximumAttempts > 0 ? ` of ${pending.maximumAttempts}` : ""}
+                {pending.maximumAttempts > 0 ? t(($) => $.history.pendingAttemptOf, { attempt: pending.attempt, max: pending.maximumAttempts }) : t(($) => $.history.pendingAttempt, { attempt: pending.attempt })}
               </span>
               <LinkButton className="text-caption-1" onClick={onOpenPending}>
-                Open Pending
+                {t(($) => $.history.openPending)}
               </LinkButton>
             </>
           ) : null}
@@ -568,54 +578,54 @@ function EventDetail({ event, start, ctx, onSelect, onOpenPending, loadRaw, onOp
       ) : null}
       <div className="flex items-center justify-between gap-inline-md">
         {loadRaw ? (
-          <ToggleGroup aria-label="Payload form" size="small" value={[form]} onValueChange={(v) => v[0] && setForm(v[0] as "decoded" | "raw")}>
-            <ToggleGroupItem value="decoded">Decoded</ToggleGroupItem>
-            <ToggleGroupItem value="raw">Raw</ToggleGroupItem>
+          <ToggleGroup aria-label={t(($) => $.history.form)} size="small" value={[form]} onValueChange={(v) => v[0] && setForm(v[0] as "decoded" | "raw")}>
+            <ToggleGroupItem value="decoded">{t(($) => $.history.decoded)}</ToggleGroupItem>
+            <ToggleGroupItem value="raw">{t(($) => $.history.raw)}</ToggleGroupItem>
           </ToggleGroup>
         ) : (
-          <Badge appearance="tint" variant="neutral">Decoded</Badge>
+          <Badge appearance="tint" variant="neutral">{t(($) => $.history.decoded)}</Badge>
         )}
         <span className="text-caption-1 text-fg-muted">{payloadLabel(event.encodings)}</span>
       </div>
       {form === "raw" ? (
         typeof raws.get(event.eventId) === "string" ? (
           <p role="alert" className="text-body-1 text-danger-fg">
-            Could not read the event as stored: {raws.get(event.eventId) as string}
+            {t(($) => $.history.rawFailed, { reason: raws.get(event.eventId) as string })}
           </p>
         ) : raws.get(event.eventId) ? (
-          <JsonView resizable modeKey="temporal.event.stored" defaultMode="text" value={raws.get(event.eventId)} aria-label={`Event ${event.eventId} as stored`} className="max-h-panel-md shrink-0" />
+          <JsonView resizable modeKey="temporal.event.stored" defaultMode="text" value={raws.get(event.eventId)} aria-label={t(($) => $.history.asStored, { id: event.eventId })} className="max-h-panel-md shrink-0" />
         ) : (
           <p role="status" className="text-body-1 text-fg-muted">
-            Reading the event as stored…
+            {t(($) => $.history.reading)}
           </p>
         )
       ) : (
         <>
           {cutOf(a) ? (
             <div role="note" className="flex flex-col gap-stack-xs rounded-md border border-border-subtle bg-layer px-inset-md py-inset-sm text-body-1">
-              <p className="text-fg">Too big to send with the rest: {formatBytes(cutOf(a)!.bytes)} of JSON. Raw shows it as stored.</p>
-              <p className="text-caption-1 text-fg-muted">The start of it:</p>
+              <p className="text-fg">{t(($) => $.history.cut, { size: formatBytes(cutOf(a)!.bytes) })}</p>
+              <p className="text-caption-1 text-fg-muted">{t(($) => $.history.cutStart)}</p>
             </div>
           ) : null}
           {largeStubs(a).map(({ path, stub }) => (
-            <LargeStubCard key={stub.id + path} stub={stub} label={path} onOpen={() => onOpenPayload?.(stub, `Event ${event.eventId} · ${path}`)} />
+            <LargeStubCard key={stub.id + path} stub={stub} label={path} onOpen={() => onOpenPayload?.(stub, t(($) => $.data.eventLabel, { id: event.eventId, path }))} />
           ))}
           {cutOf(a) ? (
             // json-exception: the server cut this event's attributes; what is left is the start of the JSON text, not a JSON value
-            <CodeBlock code={cutOf(a)!.preview} language="json" wrap appearance="inset" aria-label={`Attributes of event ${event.eventId}`} className="shrink-0" />
+            <CodeBlock code={cutOf(a)!.preview} language="json" wrap appearance="inset" aria-label={t(($) => $.data.attributes, { id: event.eventId })} className="shrink-0" />
           ) : (
-            <JsonView resizable modeKey="temporal.event.attributes-text" defaultMode="text" value={withoutPreviews(a)} aria-label={`Attributes of event ${event.eventId}`} className="max-h-panel-md shrink-0" />
+            <JsonView resizable modeKey="temporal.event.attributes-text" defaultMode="text" value={withoutPreviews(a)} aria-label={t(($) => $.data.attributes, { id: event.eventId })} className="max-h-panel-md shrink-0" />
           )}
         </>
       )}
       <div className="flex flex-wrap items-center gap-inline-md">
         {input !== undefined && largeStubs(input).length === 0 ? (
-          <Button size="small" appearance="subtle" onClick={() => void copy(JSON.stringify(input, null, 2), "the input")}>
-            <Icon icon={Copy} /> Copy input
+          <Button size="small" appearance="subtle" onClick={() => void copy(JSON.stringify(input, null, 2), t(($) => $.noun.input))}>
+            <Icon icon={Copy} /> {t(($) => $.history.copyInput)}
           </Button>
         ) : null}
-        <Button size="small" appearance="subtle" onClick={() => void copy(JSON.stringify({ ...event, attributes: withoutPreviews(event.attributes) }, null, 2), "the event")}>
-          <Icon icon={Copy} /> Copy event
+        <Button size="small" appearance="subtle" onClick={() => void copy(JSON.stringify({ ...event, attributes: withoutPreviews(event.attributes) }, null, 2), t(($) => $.noun.event))}>
+          <Icon icon={Copy} /> {t(($) => $.history.copyEvent)}
         </Button>
       </div>
     </aside>

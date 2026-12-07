@@ -15,7 +15,8 @@ import settings from "./settings.json";
 import shell from "./shell.json";
 import signIn from "./signIn.json";
 import sshHosts from "./sshHosts.json";
+import temporal from "./temporal.json";
 import ui from "./ui.json";
 import workspaces from "./workspaces.json";
 
-export const EN = { admin, audit, common, dialogs, docker, echo, errors, k8s, messaging, nats, network, schemas, settings, shell, signIn, sshHosts, ui, workspaces };
+export const EN = { admin, audit, common, dialogs, docker, echo, errors, k8s, messaging, nats, network, schemas, settings, shell, signIn, sshHosts, temporal, ui, workspaces };
