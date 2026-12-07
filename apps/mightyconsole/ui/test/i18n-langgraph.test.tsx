@@ -117,12 +117,19 @@ async function show([, screen, ready, prepare, then]: (typeof SCREENS)[number]) 
   }
 }
 
-/** The fixtures' names and values and LangGraph's own words (stream modes, node names, sources). */
+/**
+ * Regions that show records, not messages: a diff's lines, code, mono cells (values, ids, keys).
+ * `payload-view` is Temporal's large-payload viewer, which the State tab uses: TSK-183 converts it
+ * and deletes it from this list.
+ */
+const DATA_REGIONS = '[data-slot="payload-view"], [data-kind], pre, td.font-mono';
+
+/** The fixtures' names and ids and LangGraph's own words. */
 const LANGGRAPH_DATA: string[] = [
   // The fixtures' names, ids, keys and values.
-  "a1", "agent", "answer-5", "answers", "approve", "boom", "c0", "c1", "c2", "config", "configurable", "context", "metadata", "model", "options", "plan", "question", "Refund", "Hello", "small", "r1", "r2", "r9", "steps", "text", "users.ana.memories", "x", "langgraph.assistants",
-  // LangGraph's own words: stream modes, graph ends, checkpoint source, multitask strategy, a schema's type.
-  "values", "updates", "messages", "custom", "debug", "start", "start__", "end", "loop", "reject", "any",
+  "a1", "agent", "answer-5", "answers", "approve", "boom", "c0", "c2", "Hello", "model", "small", "plan", "r9", "steps", "users.ana.memories", "langgraph.assistants",
+  // LangGraph's own words: stream modes, graph ends, a checkpoint's source.
+  "values", "updates", "messages", "custom", "debug", "metadata", "start", "start__", "end", "loop",
   // A version's "v", a size's unit, a pseudo (en) date, and the HTTP words in examples.
   "v", "v1", "v2", "B", "Nov", "ago", "wk", "Authorization", "Bearer", "http",
 ];
@@ -163,8 +170,7 @@ describe("LangGraph in the pseudo-language", () => {
   test.each(SCREENS)("%s has no text outside a message", async (...screen) => {
     await useLanguage("pseudo");
     await show(screen);
-    // Temporal's large-payload viewer, which the State tab uses, is converted by TSK-183.
-    for (const el of all('[data-slot="payload-view"]')) el.remove();
+    for (const el of all(DATA_REGIONS)) el.remove();
     expect(leftovers(document.body, [...DATA, ...NOT_YET, ...LANGGRAPH_DATA])).toEqual([]);
   });
 });

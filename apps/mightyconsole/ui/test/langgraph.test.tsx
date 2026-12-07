@@ -3,12 +3,10 @@
 // threads (search, create, delete), a run that streams to an interrupt and resumes, Stop,
 // Rollback, joining a run after the connection came back, state and history with fork and time
 // travel, and the store; TSK-96's Runs tab, History's diff and the Edit state sheet.
-import { RpcError, type StreamCall } from "@byterygon/ambidex";
+import { RpcError } from "@byterygon/ambidex";
 import { act, useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Toast } from "@/components/ui/toast";
-import type { MightyClient } from "@/app/client";
-import { describeError } from "@/app/messages";
 import type * as api from "@/gen/api";
 import { AssistantTab, AssistantsTab } from "@/tools/langgraph/assistants";
 import { DEFAULT_URL, parseHeaderLines, profile } from "@/tools/langgraph/index";
