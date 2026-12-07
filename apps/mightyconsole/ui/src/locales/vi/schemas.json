@@ -277,6 +277,12 @@
     "issues_other": "{{count}} lỗi",
     "notConnected": "chưa kết nối"
   },
+  "target": {
+    "kvBucket": "KV bucket",
+    "stream": "stream",
+    "subject": "subject",
+    "topic": "topic"
+  },
   "where": {
     "kvBucket": "KV bucket",
     "stream": "Stream JetStream",
@@ -284,6 +290,7 @@
     "topic": "Topic Kafka"
   },
   "wire": {
+    "confluent": "confluent",
     "none": "không"
   }
 }

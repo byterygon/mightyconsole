@@ -286,6 +286,12 @@
     "issues_other": "{{count}} issues",
     "notConnected": "not connected"
   },
+  "target": {
+    "kvBucket": "KV bucket",
+    "stream": "stream",
+    "subject": "subject",
+    "topic": "topic"
+  },
   "where": {
     "kvBucket": "KV bucket",
     "stream": "JetStream stream",
@@ -293,6 +299,7 @@
     "topic": "Kafka topic"
   },
   "wire": {
+    "confluent": "confluent",
     "none": "none"
   }
 }

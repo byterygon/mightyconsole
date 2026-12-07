@@ -22,7 +22,7 @@ import { cn } from "@/lib/cn";
 import type { ProfileRecord } from "@/profiles/record";
 import type { TabProps } from "@/tools/types";
 import { MappingSheet, type MappingTest } from "./MappingSheet";
-import { SCHEMA_TYPE_LABELS, TARGET_LABELS, codecLabel, mappingCodec, mappingSchemaText, moveItem, newId, schemaSource, targetText, usesRegistry, withTargetText } from "./model";
+import { SCHEMA_TYPE_LABELS, codecLabel, mappingCodec, mappingSchemaText, moveItem, newId, schemaSource, targetLabel, targetText, usesRegistry, withTargetText } from "./model";
 import { RegistrySheet } from "./RegistrySheet";
 import { REGISTRY_SECRETS, type RegistryFields, registryHost, registryOf } from "./registry";
 import { SCHEMA_KINDS, SchemaSheet, type SchemaKind, issueText, kindOf, schemaKindLabel } from "./SchemaSheet";
@@ -267,7 +267,7 @@ export function SchemasLibrary({ profile, connId, client, updateProfile, useTabA
                           </IconButton>
                         </span>
                       </TableCell>
-                      <TableCell className="text-fg-muted">{TARGET_LABELS[m.target.kind]}</TableCell>
+                      <TableCell className="text-fg-muted">{targetLabel(m.target.kind)}</TableCell>
                       <TableCell className="font-mono">{targetText(m.target)}</TableCell>
                       {parts ? <TableCell>{m.part === "key" ? t(($) => $.part.key) : t(($) => $.part.value)}</TableCell> : null}
                       <TableCell>
@@ -276,7 +276,7 @@ export function SchemasLibrary({ profile, connId, client, updateProfile, useTabA
                         </Badge>
                       </TableCell>
                       <TableCell className="max-w-panel-xs truncate font-mono text-fg-muted">{mappingSchemaText(m, schemas)}</TableCell>
-                      <TableCell className="font-mono text-fg-muted">{m.wireFormat === "confluent" ? "confluent" : t(($) => $.wire.none)}</TableCell>
+                      <TableCell className="font-mono text-fg-muted">{m.wireFormat === "confluent" ? t(($) => $.wire.confluent) : t(($) => $.wire.none)}</TableCell>
                       <TableCell align="end" className={cn("tabular-nums", count && count.failed > 0 ? "text-danger-fg" : "text-fg-muted")}>
                         {count ? t(($) => $.row.counts, { decoded: fmt.count(count.decoded), failed: fmt.count(count.failed) }) : "—"}
                       </TableCell>

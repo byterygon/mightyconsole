@@ -38,8 +38,10 @@ const client = {
 
 /** Words that are data: names, paths, addresses, the server's own text and the fixtures' values. */
 const FIXTURE = [
-  "orders", "order.proto", "money.proto", "audit", "audit.avsc", "bad", "v1.Order", "v1.Refund", "PAYMENTS", "confluent", "r", "https", "mc", "READWRITE", "BACKWARD", "schema.proto", "proto", "syntax",
-  "ORDERS", "registry.internal", "BEGIN", "CERTIFICATE-----", "UTF-8", "subject", "stream", "payments.", "nope", "boom", "KiB", "s", "legacy", "a",
+  "orders", "order.proto", "money.proto", "audit", "audit.avsc", "bad", "v1.Order", "v1.Refund", "PAYMENTS", "r", "https", "mc", "READWRITE", "BACKWARD", "schema.proto", "proto", "syntax",
+  "BEGIN", "CERTIFICATE-----", "nope", "boom", "legacy", "a",
+  // The registry sheet's example values (placeholders).
+  "registry.internal", "payments.",
 ];
 
 const check = async (lang: "vi" | "pseudo", ui: ReactNode, drive: () => Promise<void> = async () => {}) => {

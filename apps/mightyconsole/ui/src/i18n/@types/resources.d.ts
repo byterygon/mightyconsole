@@ -2748,6 +2748,12 @@ export default interface Resources {
       "issues": "{{count}} issue" | "{{count}} issues",
       "notConnected": "not connected"
     },
+    "target": {
+      "kvBucket": "KV bucket",
+      "stream": "stream",
+      "subject": "subject",
+      "topic": "topic"
+    },
     "where": {
       "kvBucket": "KV bucket",
       "stream": "JetStream stream",
@@ -2755,6 +2761,7 @@ export default interface Resources {
       "topic": "Kafka topic"
     },
     "wire": {
+      "confluent": "confluent",
       "none": "none"
     }
   },

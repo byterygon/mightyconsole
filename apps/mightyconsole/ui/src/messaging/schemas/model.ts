@@ -114,7 +114,18 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
 // --- Words ---------------------------------------------------------------------------------------
 
 /** What a mapping applies to, in the system's words. */
-export const TARGET_LABELS: Record<MappingTarget["kind"], string> = { subject: "subject", stream: "stream", kvBucket: "KV bucket", topic: "topic" };
+export function targetLabel(kind: MappingTarget["kind"]): string {
+  switch (kind) {
+    case "subject":
+      return i18n.t(($) => $.target.subject, { ns: "schemas" });
+    case "stream":
+      return i18n.t(($) => $.target.stream, { ns: "schemas" });
+    case "kvBucket":
+      return i18n.t(($) => $.target.kvBucket, { ns: "schemas" });
+    case "topic":
+      return i18n.t(($) => $.target.topic, { ns: "schemas" });
+  }
+}
 
 export function targetText(t: MappingTarget): string {
   switch (t.kind) {

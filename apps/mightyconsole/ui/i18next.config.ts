@@ -176,6 +176,8 @@ export default defineConfig({
       "schemas:registry.url",
       "schemas:schema.descriptorSet",
       "schemas:source.descriptorSet",
+      "schemas:target.*",
+      "schemas:wire.confluent",
       "schemas:where.kvBucket",
       // A theme's name.
       "settings:theme.preset.terminal",
