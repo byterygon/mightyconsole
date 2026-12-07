@@ -68,7 +68,7 @@
   "containers": {
     "bar": "Bộ lọc và thao tác",
     "filterLabel": "Lọc container",
-    "filterPlaceholder": "Lọc theo tên, image hoặc label",
+    "filterPlaceholder": "Lọc theo tên, image, label",
     "footer": "Bắt đầu, Dừng và Bắt đầu lại áp dụng cho mục đã chọn; menu của project áp dụng cho mọi container của nó",
     "force": "Force: dừng container đang chạy trước",
     "group": "Nhóm theo project",
