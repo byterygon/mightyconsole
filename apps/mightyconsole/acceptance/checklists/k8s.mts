@@ -9,7 +9,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { browser, type BrowserContext, cargo, type Checklist, confirmDestroy, vitest } from "../checklist.mts";
+import { browser, type BrowserContext, cargo, type Checklist, command, confirmDestroy, manual, vitest } from "../checklist.mts";
 import { editorArea, typeInEditor } from "../editors.mts";
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
@@ -501,7 +501,12 @@ export default {
     {
       id: "components",
       text: "LogViewer and Terminal (and the terminal.* tokens) are in packages/ui if this task lands first; CI green.",
-      checks: [],
+      checks: [
+        // Docker (TSK-81) landed first and built them; the pod Logs view and Terminal reuse them.
+        command("packages/ui: the LogViewer and Terminal tests", ["pnpm", "--filter", "@byterygon/ui", "exec", "vitest", "run", "src/components/log-viewer", "src/components/terminal"]),
+        vitest("test/docker-containers.test.tsx", "stats and the terminal"),
+        manual("CI green on every TSK-82 PR (#346, #347, #348, #352, #354 and the map's)"),
+      ],
     },
   ],
 } satisfies Checklist;
