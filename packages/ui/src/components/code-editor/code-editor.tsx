@@ -671,14 +671,17 @@ export function CodeEditor({
         };
       }),
     );
-    // Monaco wraps by characters, not by what is drawn: a concealed value would still wrap into blank rows.
+    return () => shown.clear();
+  }, [editor, concealed, value]);
+
+  // Monaco wraps by characters, not by what is drawn: a concealed value would still wrap into blank rows.
+  const concealing = Boolean(concealed?.length);
+  useEffect(() => {
+    if (!editor || !concealing) return;
     const wrap = editor.editor.getRawOptions().wordWrap;
     editor.editor.updateOptions({ wordWrap: "off" });
-    return () => {
-      shown.clear();
-      editor.editor.updateOptions({ wordWrap: wrap ?? "off" });
-    };
-  }, [editor, concealed, value]);
+    return () => editor.editor.updateOptions({ wordWrap: wrap ?? "off" });
+  }, [editor, concealing]);
 
   const onFallbackKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey || singleLine)) return;
