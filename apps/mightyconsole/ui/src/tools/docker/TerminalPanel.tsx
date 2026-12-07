@@ -5,6 +5,7 @@
 // through `term.resize`, debounced by 100 ms. Disconnect ends the exec; the exit code shows in the
 // scrollback and the footer, and New session starts another in the same place.
 import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { type ExecWords, splitCommand, useExecSession } from "@/app/exec-session";
 import { useActiveGate } from "@/app/while-active";
 import { Button } from "@/components/ui/button";
@@ -23,8 +24,6 @@ export { splitCommand };
 /** The command the server runs when none is given (spec §10.4). */
 export const DEFAULT_COMMAND = "/bin/sh -c 'command -v bash >/dev/null && exec bash || exec sh'";
 
-const WORDS: ExecWords = { ended: "ended", exited: (code) => `exited with code ${code}`, disconnected: "disconnected" };
-
 export interface TerminalPanelProps extends Pick<TabProps, "client" | "connId" | "note" | "active"> {
   container: string;
   running: boolean;
@@ -34,12 +33,14 @@ export interface TerminalPanelProps extends Pick<TabProps, "client" | "connId" |
 }
 
 export function TerminalPanel({ client, connId, note, container, running, defaultUser, defaultWorkdir, active }: TerminalPanelProps) {
+  const { t } = useTranslation("docker");
   const gate = useActiveGate(active);
   const terminal = useRef<TerminalHandle>(null);
   const [command, setCommand] = useState("");
   const [user, setUser] = useState("");
   const [workdir, setWorkdir] = useState("");
-  const { session, error, size, busy, connect: start, disconnect, onData, onResize } = useExecSession({ client, connId, note, gate, terminal, words: WORDS });
+  const words: ExecWords = { ended: t(($) => $.terminal.ended), exited: (code) => t(($) => $.terminal.exited, { code }), disconnected: t(($) => $.terminal.disconnected) };
+  const { session, error, size, busy, connect: start, disconnect, onData, onResize } = useExecSession({ client, connId, note, gate, terminal, words });
   const connect = () =>
     start(({ terminalId, cols, rows }) =>
       client.docker.containers.exec(
@@ -48,25 +49,25 @@ export function TerminalPanel({ client, connId, note, container, running, defaul
       ),
     );
 
-  if (!running) return <EmptyLine>Not running: start {container} to open a terminal in it.</EmptyLine>;
-  const program = (splitCommand(command) ?? ["shell"])[0]!.split("/").pop();
+  if (!running) return <EmptyLine>{t(($) => $.terminal.notRunning, { container })}</EmptyLine>;
+  const program = (splitCommand(command) ?? ["shell"])[0]!.split("/").pop()!;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageBar aria-label="Exec options" className="flex-nowrap pb-stack-sm">
-        <Input aria-label="Command" size="small" value={command} onValueChange={setCommand} placeholder={DEFAULT_COMMAND} disabled={busy} className="min-w-0 flex-1 font-mono" />
-        <Input aria-label="User" size="small" value={user} onValueChange={setUser} placeholder={defaultUser || "image user"} disabled={busy} className="w-1/6 shrink-0" />
-        <Input aria-label="Working directory" size="small" value={workdir} onValueChange={setWorkdir} placeholder={defaultWorkdir || "/"} disabled={busy} className="w-1/6 shrink-0 font-mono" />
+      <PageBar aria-label={t(($) => $.terminal.options)} className="flex-nowrap pb-stack-sm">
+        <Input aria-label={t(($) => $.terminal.command)} size="small" value={command} onValueChange={setCommand} placeholder={DEFAULT_COMMAND} disabled={busy} className="min-w-0 flex-1 font-mono" />
+        <Input aria-label={t(($) => $.terminal.user)} size="small" value={user} onValueChange={setUser} placeholder={defaultUser || t(($) => $.terminal.imageUser)} disabled={busy} className="w-1/6 shrink-0" />
+        <Input aria-label={t(($) => $.terminal.workdir)} size="small" value={workdir} onValueChange={setWorkdir} placeholder={defaultWorkdir || "/"} disabled={busy} className="w-1/6 shrink-0 font-mono" />
         {busy ? (
           <Button size="small" appearance="secondary" onClick={disconnect}>
-            <Icon icon={Dismiss} /> Disconnect
+            <Icon icon={Dismiss} /> {t(($) => $.terminal.disconnect)}
           </Button>
         ) : session.state === "ended" ? (
           <Button size="small" appearance="primary" onClick={connect}>
-            <Icon icon={Add} /> New session
+            <Icon icon={Add} /> {t(($) => $.terminal.newSession)}
           </Button>
         ) : (
           <Button size="small" appearance="primary" onClick={connect} disabled={connId === null}>
-            <Icon icon={Play} /> Connect
+            <Icon icon={Play} /> {t(($) => $.terminal.connect)}
           </Button>
         )}
       </PageBar>
@@ -75,20 +76,20 @@ export function TerminalPanel({ client, connId, note, container, running, defaul
           <ErrorState error={error} onRetry={connect} />
         </div>
       ) : null}
-      <Terminal ref={terminal} aria-label={`Terminal, ${program} in ${container}`} readOnly={!busy} onData={onData} onResize={onResize} className="min-h-0 flex-1 border-t border-border-subtle" />
+      <Terminal ref={terminal} aria-label={t(($) => $.terminal.label, { program, container })} readOnly={!busy} onData={onData} onResize={onResize} className="min-h-0 flex-1 border-t border-border-subtle" />
       <PageFooter>
         <Icon icon={WindowConsole} />
         <span>
           {session.state === "idle"
-            ? `Not connected · Connect runs ${command.trim() ? program : "bash, or sh"} in ${container}`
+            ? t(($) => $.terminal.idle, { program: command.trim() ? program : t(($) => $.terminal.bashOrSh), container })
             : session.state === "connecting"
-              ? "Connecting…"
+              ? t(($) => $.terminal.connecting)
               : session.state === "open"
-                ? `${program} · TTY ${size.cols}×${size.rows} · resized with the panel`
+                ? t(($) => $.terminal.open, { program, cols: size.cols, rows: size.rows })
                 : `${session.reason[0]!.toUpperCase()}${session.reason.slice(1)}`}
         </span>
         <span className="flex-1" />
-        <span>Ctrl+Shift+C / V copy and paste</span>
+        <span>{t(($) => $.terminal.copyPaste)}</span>
       </PageFooter>
     </div>
   );

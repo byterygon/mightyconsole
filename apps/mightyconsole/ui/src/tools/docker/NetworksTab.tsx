@@ -5,6 +5,7 @@
 // the reason is in Remove's tooltip. Removing asks once (§10.5) and names the stopped containers
 // that will not start without it. Live through `docker.events`.
 import { useContext, useMemo, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { ToggleButton } from "@/components/ui/toggle-button";
 import { NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
+import { i18n } from "@/i18n/i18n";
 import type { NetworkRow } from "@/gen/api";
 import { ArrowClockwise } from "@/lib/icons";
 import { cn } from "@/lib/cn";
@@ -33,14 +35,15 @@ export function matchesNetwork(row: NetworkRow, search: string): boolean {
 
 /** Why a network cannot be removed, or `null`. */
 export function networkRefusal(row: NetworkRow): string | null {
-  if (row.builtIn) return `Every engine has ${row.name}; Docker cannot remove it`;
+  if (row.builtIn) return i18n.t(($) => $.networks.builtIn, { ns: "docker", name: row.name });
   const running = runningUsers(row.usedBy);
-  if (running.length > 0) return `${namesText(running)} ${running.length === 1 ? "is" : "are"} attached and running; stop ${running.length === 1 ? "it" : "them"} first`;
+  if (running.length > 0) return i18n.t(($) => $.networks.attached, { ns: "docker", count: running.length, names: namesText(running) });
   return null;
 }
 
 export function NetworksTab({ profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
-  const removeGate = useGateFor("docker.networks.remove", "Removing a network", profile);
+  const { t } = useTranslation("docker");
+  const removeGate = useGateFor("docker.networks.remove", t(($) => $.refusal.removeNetwork), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const notify = useContext(NoticeContext);
   const list = useDockerList({ client, connId, note, active, kind: "network", load: (id) => client.docker.networks.list({ connId: id }), count: (rows) => rows.length });
@@ -78,28 +81,28 @@ export function NetworksTab({ profile, connId, client, useTabActions, note, open
   return (
     <Page>
       <PageHeader
-        title="Networks"
+        title={t(($) => $.nav.networks)}
         adornment={
           list.events.live ? (
             <Badge appearance="tint" variant="success">
-              Live
+              {t(($) => $.containers.live)}
             </Badge>
           ) : null
         }
-        subtitle={[profile.name, list.data ? `${networks.length} ${networks.length === 1 ? "network" : "networks"}` : null, list.data ? `${unused.length} unused` : null].filter(Boolean).join(" · ")}
+        subtitle={[profile.name, list.data ? t(($) => $.count.network, { count: networks.length }) : null, list.data ? t(($) => $.count.unused, { n: unused.length }) : null].filter(Boolean).join(" · ")}
         actions={
           <Button appearance="subtle" onClick={list.reload} loading={list.loading && list.data !== null}>
-            <Icon icon={ArrowClockwise} /> Refresh
+            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
           </Button>
         }
       />
-      <PageBar aria-label="Filters">
-        <SearchInput aria-label="Filter networks" value={search} onValueChange={setSearch} placeholder="Filter by name, driver or subnet" className="w-panel-sm" />
+      <PageBar aria-label={t(($) => $.images.filters)}>
+        <SearchInput aria-label={t(($) => $.networks.filterLabel)} value={search} onValueChange={setSearch} placeholder={t(($) => $.networks.filterPlaceholder)} className="w-panel-sm" />
         <span className="flex items-center gap-inline-xs">
           {(
             [
-              ["all", "All", networks.length],
-              ["unused", "Unused", unused.length],
+              ["all", t(($) => $.filter.all), networks.length],
+              ["unused", t(($) => $.filter.unused), unused.length],
             ] as const
           ).map(([id, label, n]) => (
             <ToggleButton key={id} size="small" appearance="outline" pressed={filter === id} onPressedChange={(p) => p && setFilter(id)} className={chipClass}>
@@ -114,18 +117,18 @@ export function NetworksTab({ profile, connId, client, useTabActions, note, open
             <ErrorState error={list.error} onRetry={list.reload} />
           </div>
         ) : null}
-        {list.data === null && list.loading ? <LoadingRows label="Loading the networks" /> : null}
-        {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{networks.length === 0 ? "No networks on this host." : "No network matches the filter."}</EmptyLine> : null}
+        {list.data === null && list.loading ? <LoadingRows label={t(($) => $.networks.loading)} /> : null}
+        {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{networks.length === 0 ? t(($) => $.networks.none) : t(($) => $.networks.noMatch)}</EmptyLine> : null}
         {shown.length > 0 ? (
-          <Table aria-label="Networks" size="small" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.nav.networks)} size="small" className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Driver and scope</TableHead>
-                <TableHead>Subnet and gateway</TableHead>
-                <TableHead>Used by</TableHead>
+                <TableHead>{t(($) => $.column.name)}</TableHead>
+                <TableHead>{t(($) => $.column.driverScope)}</TableHead>
+                <TableHead>{t(($) => $.column.subnet)}</TableHead>
+                <TableHead>{t(($) => $.column.usedBy)}</TableHead>
                 <TableHead align="end">
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t(($) => $.column.actions)}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -137,12 +140,12 @@ export function NetworksTab({ profile, connId, client, useTabActions, note, open
                       <span className="truncate font-mono text-code">{row.name}</span>
                       {row.builtIn ? (
                         <Badge size="sm" variant="neutral">
-                          Predefined
+                          {t(($) => $.networks.predefined)}
                         </Badge>
                       ) : null}
                       {row.internal ? (
                         <Badge size="sm" variant="info">
-                          Internal
+                          {t(($) => $.networks.internal)}
                         </Badge>
                       ) : null}
                     </span>
@@ -172,7 +175,7 @@ export function NetworksTab({ profile, connId, client, useTabActions, note, open
           </Table>
         ) : null}
         <PageFooter>
-          <span>bridge, host and none cannot be removed, nor a network a running container is attached to</span>
+          <span>{t(($) => $.networks.footer)}</span>
         </PageFooter>
       </PageRegion>
       <InspectSheet target={inspect} host={profile.name} note={note} onClose={() => setInspect(null)} />
@@ -181,20 +184,19 @@ export function NetworksTab({ profile, connId, client, useTabActions, note, open
           {confirm ? (
             <AlertDialogHeader>
               <AlertDialogTitle>
-                Remove network <span className="font-mono">{confirm.name}</span>?
+                <Trans t={t} i18nKey={($) => $.networks.removeTitle} values={{ name: confirm.name }} components={{ code: <span className="font-mono" /> }} />
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {confirm.driver} network on {profile.name}
-                {confirm.subnets[0] ? ` (${confirm.subnets.map((s) => s.subnet).join(", ")})` : ""}.{" "}
-                {stopped.length > 0 ? `The stopped ${stopped.length === 1 ? "container" : "containers"} ${namesText(stopped)} ${stopped.length === 1 ? "is" : "are"} attached to it and will not start until it is made again.` : "No container is attached to it."}
+                {confirm.subnets[0] ? t(($) => $.networks.textSubnets, { driver: confirm.driver, host: profile.name, subnets: confirm.subnets.map((s) => s.subnet).join(", ") }) : t(($) => $.networks.text, { driver: confirm.driver, host: profile.name })}{" "}
+                {stopped.length > 0 ? t(($) => $.networks.stoppedAttached, { count: stopped.length, names: namesText(stopped) }) : t(($) => $.networks.noneAttached)}
               </AlertDialogDescription>
             </AlertDialogHeader>
           ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             {confirm ? (
               <AlertDialogAction appearance="danger" loading={busy} onClick={() => void remove(confirm)}>
-                Remove network
+                {t(($) => $.networks.removeButton)}
               </AlertDialogAction>
             ) : null}
           </AlertDialogFooter>

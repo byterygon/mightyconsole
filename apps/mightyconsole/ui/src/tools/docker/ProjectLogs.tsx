@@ -6,6 +6,7 @@
 // joins from its start (`docker.events`); one that stops leaves a line saying so. The merged view
 // has no stdout and stderr apart: a container's own Logs has them.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Icon } from "@/components/ui/icon";
@@ -16,6 +17,7 @@ import { liveTimeout } from "@/app/client";
 import { PageBar, chipClass } from "@/app/page";
 import { LiveBadge } from "@/app/states";
 import { useActiveGate, useActiveInterval } from "@/app/while-active";
+import { i18n } from "@/i18n/i18n";
 import * as api from "@/gen/api";
 import type { ContainerRow } from "@/gen/api";
 import { Play, Stop } from "@/lib/icons";
@@ -33,8 +35,8 @@ export const MERGE_WINDOW_MS = 250;
 /** At most this long the first lines wait for every stream's backlog. */
 export const BACKLOG_WAIT_MS = 1500;
 
-const TAILS = { "100": "Last 100 lines each", "1000": "Last 1,000 lines each", all: "Whole logs" } as const;
-type Tail = keyof typeof TAILS;
+type Tail = "100" | "1000" | "all";
+const TAIL_ORDER: readonly Tail[] = ["100", "1000", "all"];
 
 /** The Compose labels Docker copies into a container's events. */
 const PROJECT_LABEL = "com.docker.compose.project";
@@ -60,7 +62,9 @@ export interface ProjectLogsProps extends Pick<TabProps, "client" | "connId" | "
 }
 
 export function ProjectLogs({ client, connId, note, onLive, useTabActions, active, project, rows }: ProjectLogsProps) {
+  const { t } = useTranslation("docker");
   const gate = useActiveGate(active);
+  const tails: Record<Tail, string> = { "100": t(($) => $.projectLogs.tail100), "1000": t(($) => $.projectLogs.tail1000), all: t(($) => $.projectLogs.tailAll) };
   const viewer = useRef<LogViewerHandle>(null);
   const [tail, setTail] = useState<Tail>("1000");
   const [timestamps, setTimestamps] = useState(true);
@@ -88,7 +92,7 @@ export function ProjectLogs({ client, connId, note, onLive, useTabActions, activ
   const report = useCallback(() => {
     const names = [...streams.current].filter(([, s]) => s.follow && !s.ending).map(([n]) => n).sort();
     setFollowing(names);
-    onLive(names.length > 0 ? { status: "live" } : { status: "ended", reason: "no container is running" });
+    onLive(names.length > 0 ? { status: "live" } : { status: "ended", reason: i18n.t(($) => $.projectLogs.noneRunning, { ns: "docker" }) });
   }, [onLive]);
 
   /** One container's stream; its lines go to the merger. */
@@ -213,7 +217,7 @@ export function ProjectLogs({ client, connId, note, onLive, useTabActions, activ
         report();
         const label = labels.get(name) ?? name;
         const code = event.attributes["exitCode"];
-        merger.current.push(name, label, [{ ts: new Date(event.timeMs).toISOString(), stream: "stdout", text: `[${name} stopped${code !== undefined ? `, exit code ${code}` : ""}]` }]);
+        merger.current.push(name, label, [{ ts: new Date(event.timeMs).toISOString(), stream: "stdout", text: code !== undefined ? i18n.t(($) => $.projectLogs.stoppedLineCode, { ns: "docker", name, code }) : i18n.t(($) => $.projectLogs.stoppedLine, { ns: "docker", name }) }]);
       }
     },
   });
@@ -248,8 +252,8 @@ export function ProjectLogs({ client, connId, note, onLive, useTabActions, activ
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {active ? <ViewActions useActions={useTabActions} handlers={{ stop: stopAll, refresh: startAll, find: () => viewer.current?.openSearch() }} /> : null}
-      <PageBar aria-label="Log options" className="pb-stack-sm">
-        <span role="group" aria-label="Services" className="flex flex-wrap items-center gap-inline-xs">
+      <PageBar aria-label={t(($) => $.logs.options)} className="pb-stack-sm">
+        <span role="group" aria-label={t(($) => $.projectLogs.services)} className="flex flex-wrap items-center gap-inline-xs">
           {services.map((label) => (
             <ToggleButton
               key={label}
@@ -270,28 +274,28 @@ export function ProjectLogs({ client, connId, note, onLive, useTabActions, activ
             </ToggleButton>
           ))}
         </span>
-        <Select aria-label="Tail" size="small" items={TAILS} value={tail} onValueChange={(v) => setTail(v as Tail)} className="w-auto">
-          {(Object.keys(TAILS) as Tail[]).map((t) => (
-            <SelectItem key={t} value={t}>
-              {TAILS[t]}
+        <Select aria-label={t(($) => $.logs.tail)} size="small" items={tails} value={tail} onValueChange={(v) => setTail(v as Tail)} className="w-auto">
+          {TAIL_ORDER.map((n) => (
+            <SelectItem key={n} value={n}>
+              {tails[n]}
             </SelectItem>
           ))}
         </Select>
         <label className="flex items-center gap-inline-sm text-body-1 text-fg">
-          <Checkbox checked={timestamps} onCheckedChange={(c) => setTimestamps(c === true)} /> Timestamps
+          <Checkbox checked={timestamps} onCheckedChange={(c) => setTimestamps(c === true)} /> {t(($) => $.logs.timestamps)}
         </label>
         <label className="flex items-center gap-inline-sm text-body-1 text-fg">
-          <Checkbox checked={wrap} onCheckedChange={(c) => setWrap(c === true)} /> Wrap
+          <Checkbox checked={wrap} onCheckedChange={(c) => setWrap(c === true)} /> {t(($) => $.logs.wrap)}
         </label>
         <span className="flex-1" />
-        {live ? <LiveBadge live={live} unit="lines/s" /> : null}
+        {live ? <LiveBadge live={live} unit={t(($) => $.logs.unit)} /> : null}
         {following.length > 0 ? (
           <Button appearance="subtle" size="small" onClick={stopAll}>
-            <Icon icon={Stop} /> Stop
+            <Icon icon={Stop} /> {t(($) => $.action.stop, { ns: "common" })}
           </Button>
         ) : (
           <Button appearance="subtle" size="small" onClick={startAll}>
-            <Icon icon={Play} /> Follow again
+            <Icon icon={Play} /> {t(($) => $.projectLogs.followAgain)}
           </Button>
         )}
       </PageBar>
@@ -302,7 +306,7 @@ export function ProjectLogs({ client, connId, note, onLive, useTabActions, activ
       ) : null}
       <LogViewer
         ref={viewer}
-        aria-label={`${project} logs`}
+        aria-label={t(($) => $.logs.label, { name: project })}
         maxLines={MAX_PROJECT_LINES}
         defaultFollow
         wrap={wrap}
@@ -310,16 +314,16 @@ export function ProjectLogs({ client, connId, note, onLive, useTabActions, activ
         streamColumn
         streamColors={colors}
         onDownload={download}
-        emptyText={following.length > 0 ? "Waiting for the first line…" : "No lines."}
+        emptyText={following.length > 0 ? t(($) => $.logs.waiting) : t(($) => $.logs.noLines)}
         className="min-h-0 flex-1 border-t border-border-subtle"
       />
       <div className="flex shrink-0 items-center gap-inline-md border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
         <span>
-          {following.length > 0 ? `Following ${following.length} of ${labels.size} ${labels.size === 1 ? "container" : "containers"}` : `Not following (${labels.size} ${labels.size === 1 ? "container" : "containers"} read)`} · ordered by Docker's timestamps
-          {events.live ? "" : " · events not live"}
+          {following.length > 0 ? t(($) => $.projectLogs.following, { following: following.length, count: labels.size }) : t(($) => $.projectLogs.notFollowing, { count: labels.size })} · {t(($) => $.projectLogs.ordered)}
+          {events.live ? "" : ` · ${t(($) => $.projectLogs.eventsNotLive)}`}
         </span>
         <span className="flex-1" />
-        <span>A container that starts later joins; one that stops leaves a line</span>
+        <span>{t(($) => $.projectLogs.footer)}</span>
       </div>
     </div>
   );

@@ -15,7 +15,8 @@ These are the targets' own nouns, as their docs and CLIs use them.
   Object Store, object, chunk, digest, mirror, source, publish, request, reply, queue group, service, endpoint,
   ack, purge, put, watch, replay, pull, push, durable, dead letter, retention, discard, rollup, direct get, deny delete,
   deny purge, lame duck, NKey seed, domain, cluster, leader, metadata, TTL, RTT, schema registry, mapping
-- Docker: container, image, volume, network, compose
+- Docker: container, image, volume, network, compose, project, service, repository, tag, driver, entrypoint, label, mount,
+  Engine, dangling, Force, prune, pull, build, exec, cgroups, named pipe
 - Kubernetes: context, namespace
 - Temporal: workflow, activity, schedule, namespace, task queue, worker, history, event
 - LangGraph: assistant, thread, run, checkpoint, state
@@ -106,6 +107,13 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | terminal | cửa sổ dòng lệnh |
 | zoom / fit | thu phóng / vừa khung |
 | bookmark | đánh dấu |
+| stats (of a container) | số liệu |
+| processes | tiến trình |
+| health check | kiểm tra sức khoẻ |
+| environment variable | biến môi trường |
+| mountpoint | điểm gắn |
+| reclaimable (disk) | thu hồi được |
+| unused | không dùng |
 | follow (a stream) | theo dõi |
 | replica | bản sao (a count in a sentence); Replica elsewhere |
 | subscribe | đăng ký |

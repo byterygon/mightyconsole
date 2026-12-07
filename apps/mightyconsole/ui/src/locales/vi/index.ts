@@ -3,6 +3,7 @@ import admin from "./admin.json";
 import audit from "./audit.json";
 import common from "./common.json";
 import dialogs from "./dialogs.json";
+import docker from "./docker.json";
 import echo from "./echo.json";
 import errors from "./errors.json";
 import k8s from "./k8s.json";
@@ -17,4 +18,4 @@ import sshHosts from "./sshHosts.json";
 import ui from "./ui.json";
 import workspaces from "./workspaces.json";
 
-export const VI = { admin, audit, common, dialogs, echo, errors, k8s, messaging, nats, network, schemas, settings, shell, signIn, sshHosts, ui, workspaces };
+export const VI = { admin, audit, common, dialogs, docker, echo, errors, k8s, messaging, nats, network, schemas, settings, shell, signIn, sshHosts, ui, workspaces };

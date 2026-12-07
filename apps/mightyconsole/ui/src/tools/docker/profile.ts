@@ -12,6 +12,7 @@
 // A record that still says SSH (`sshHostId`, no `transport`) is an old file's, waiting for the
 // migration (TSK-214): the server refuses to save or test one, so the form saves it as a socket.
 import type { HostKeyFingerprint } from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
 import { type ProfileRecord, hasSecret } from "@/profiles/record";
 import { addressOf, sshHostById } from "@/profiles/ssh-hosts";
 import type { FieldErrors, ProfileSchema } from "../types";
@@ -25,17 +26,22 @@ export const DEFAULT_TCP_PORT = 2375;
 export type DockerTransport = "socket" | "tcp";
 
 export const TRANSPORTS: readonly DockerTransport[] = ["socket", "tcp"];
-export const TRANSPORT_LABELS: Readonly<Record<DockerTransport, string>> = { socket: "Unix socket", tcp: "TCP" };
+export const TRANSPORT_LABELS: Readonly<Record<DockerTransport, string>> = {
+  get socket() {
+    return i18n.t(($) => $.form.unixSocket, { ns: "docker" });
+  },
+  tcp: "TCP",
+};
 
 /** The usual places of Docker's socket (DOC-23 §6.2), for the socket field's menu. */
 export const USUAL_SOCKETS: readonly { path: string; label: string }[] = [
-  { path: "/var/run/docker.sock", label: "Linux, Docker Engine" },
-  { path: "~/.docker/run/docker.sock", label: "Docker Desktop on macOS" },
+  { path: "/var/run/docker.sock", get label() { return i18n.t(($) => $.sockets.linux, { ns: "docker" }); } },
+  { path: "~/.docker/run/docker.sock", get label() { return i18n.t(($) => $.sockets.desktopMac, { ns: "docker" }); } },
   { path: "~/.colima/default/docker.sock", label: "Colima" },
   { path: "~/.orbstack/run/docker.sock", label: "OrbStack" },
-  { path: "/run/user/1000/docker.sock", label: "Rootless Docker (uid 1000)" },
+  { path: "/run/user/1000/docker.sock", get label() { return i18n.t(($) => $.sockets.rootless, { ns: "docker" }); } },
   { path: "/run/user/1000/podman/podman.sock", label: "Podman (uid 1000)" },
-  { path: "//./pipe/docker_engine", label: "Windows named pipe" },
+  { path: "//./pipe/docker_engine", get label() { return i18n.t(($) => $.sockets.windowsPipe, { ns: "docker" }); } },
 ];
 
 /** The fields that belong to one transport; the others are the profile's whatever its transport. */
@@ -158,23 +164,23 @@ export const profile: ProfileSchema = {
     const transport = transportOf(fields);
     if (transport === "socket") {
       const socket = text(fields["socketPath"]).trim();
-      if (socket === "") errors["socketPath"] = "Enter the socket's path, or choose one of the usual places.";
-      else if (!isSocketPath(socket)) errors["socketPath"] = "An absolute path, ~/… for the server's user, or a named pipe like //./pipe/docker_engine.";
+      if (socket === "") errors["socketPath"] = i18n.t(($) => $.validate.socketMissing, { ns: "docker" });
+      else if (!isSocketPath(socket)) errors["socketPath"] = i18n.t(($) => $.validate.socketInvalid, { ns: "docker" });
       return errors;
     }
     const host = text(fields["host"]).trim();
-    if (host === "") errors["host"] = "Enter the Engine's host name or address.";
-    else if (!HOST.test(host)) errors["host"] = "A host name or an address, without a scheme or a port.";
+    if (host === "") errors["host"] = i18n.t(($) => $.validate.hostMissing, { ns: "docker" });
+    else if (!HOST.test(host)) errors["host"] = i18n.t(($) => $.validate.hostInvalid, { ns: "docker" });
     const port = fields["port"];
-    if (port !== undefined && port !== null && (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535)) errors["port"] = "A port from 1 to 65535.";
+    if (port !== undefined && port !== null && (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535)) errors["port"] = i18n.t(($) => $.validate.port, { ns: "docker" });
     const tls = tlsOf(fields);
     if (tls.enabled) {
       // DOC-23 §6.3: the pinned CA, the client certificate and its key; only the server name is optional.
-      if (tls.caPem.trim() === "") errors["tls.caPem"] = "Paste the CA certificate the Engine's certificate is signed by (ca.pem).";
-      if (tls.clientCertPem.trim() === "") errors["tls.clientCertPem"] = "Paste the client certificate the Engine accepts (cert.pem).";
-      if (!hasSecret(record, "clientKeyPem")) errors["tls.clientKeyPem"] = "Paste the client certificate's private key (key.pem).";
+      if (tls.caPem.trim() === "") errors["tls.caPem"] = i18n.t(($) => $.validate.caPem, { ns: "docker" });
+      if (tls.clientCertPem.trim() === "") errors["tls.clientCertPem"] = i18n.t(($) => $.validate.clientCert, { ns: "docker" });
+      if (!hasSecret(record, "clientKeyPem")) errors["tls.clientKeyPem"] = i18n.t(($) => $.validate.clientKey, { ns: "docker" });
     } else if (!unencryptedAccepted(fields)) {
-      errors["unencrypted"] = "Tick that you accept an unencrypted connection, or turn TLS on.";
+      errors["unencrypted"] = i18n.t(($) => $.validate.accept, { ns: "docker" });
     }
     return errors;
   },

@@ -4,6 +4,7 @@
 // Containers list kept to the project, with its menu that starts, stops or restarts them all. The
 // project is read from the containers' labels and follows the host's container events.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Page, PageHeader } from "@/app/page";
@@ -27,6 +28,7 @@ const WORKING_DIR_LABEL = "com.docker.compose.project.working_dir";
 export function ProjectTab(props: TabProps) {
   const { tab, profile, connId, client, note, onLive, useTabActions, navigate, active } = props;
   const project = str(tab.params["project"]);
+  const { t } = useTranslation("docker");
   const [view, setView] = useTabView({ tab, navigate }, PROJECT_VIEWS, "logs");
   const [rows, setRows] = useState<ContainerRow[] | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
@@ -80,7 +82,7 @@ export function ProjectTab(props: TabProps) {
         title={project}
         adornment={
           <Badge appearance="tint" variant="neutral">
-            Compose project
+            {t(($) => $.project.badge)}
           </Badge>
         }
         subtitle={[profile.name, rows ? countWords(rows) : null, workingDir ?? null].filter(Boolean).join(" · ")}
@@ -90,15 +92,15 @@ export function ProjectTab(props: TabProps) {
           <ErrorState error={error} onRetry={() => void load()} />
         </div>
       ) : null}
-      {rows === null && loading ? <LoadingRows label="Loading the project's containers" /> : null}
-      {rows !== null && rows.length === 0 ? <EmptyLine>No container of {project} on {profile.name}: the project is down or gone.</EmptyLine> : null}
+      {rows === null && loading ? <LoadingRows label={t(($) => $.project.loading)} /> : null}
+      {rows !== null && rows.length === 0 ? <EmptyLine>{t(($) => $.project.gone, { project, host: profile.name })}</EmptyLine> : null}
       {rows !== null && rows.length > 0 ? (
         <Tabs value={view} onValueChange={(v) => setView(v as ProjectView)} className="mt-stack-md flex min-h-0 flex-1 flex-col gap-0">
-          <TabsList aria-label="Project views" className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
-            <TabsTrigger value="containers" count={rows.length} countLabel={["container", "containers"]} showZero>
-              Containers
+          <TabsList aria-label={t(($) => $.project.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
+            <TabsTrigger value="containers" count={rows.length} countLabel={[t(($) => $.noun.container, { count: 1 }), t(($) => $.noun.container, { count: 2 })]} showZero>
+              {t(($) => $.view.containers)}
             </TabsTrigger>
-            <TabsTrigger value="logs">Logs</TabsTrigger>
+            <TabsTrigger value="logs">{t(($) => $.view.logs)}</TabsTrigger>
           </TabsList>
           <TabsContent value="logs" keepMounted={logsSeen} className="flex min-h-0 flex-1 flex-col">
             {logsSeen ? <ProjectLogs client={client} connId={connId} note={note} onLive={onLive} useTabActions={useTabActions} active={active && view === "logs"} project={project} rows={rows} /> : null}

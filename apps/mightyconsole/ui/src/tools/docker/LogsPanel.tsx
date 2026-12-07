@@ -6,7 +6,9 @@
 // (Shift+Escape) ends the stream and Resume continues after the last line, as after a lost
 // connection (spec §2.2).
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useActiveGate } from "@/app/while-active";
+import { i18n } from "@/i18n/i18n";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Icon } from "@/components/ui/icon";
@@ -24,11 +26,11 @@ import { type DockerLogLine, parseLines } from "./format";
 /** Lines the viewer keeps; older ones are dropped. */
 export const MAX_LOG_LINES = 50_000;
 
-const TAILS = { "100": "Last 100 lines", "1000": "Last 1,000 lines", "10000": "Last 10,000 lines", all: "Whole log" } as const;
-type Tail = keyof typeof TAILS;
-
-const SINCES = { any: "Any time", "300": "Last 5 minutes", "3600": "Last hour", "86400": "Last 24 hours" } as const;
-type Since = keyof typeof SINCES;
+type Tail = "100" | "1000" | "10000" | "all";
+type Since = "any" | "300" | "3600" | "86400";
+// Object.keys would put the number keys first; these keep the menu order.
+const TAIL_ORDER: readonly Tail[] = ["100", "1000", "10000", "all"];
+const SINCE_ORDER: readonly Since[] = ["300", "3600", "86400", "any"];
 
 type StreamChoice = "all" | "stdout" | "stderr";
 
@@ -60,7 +62,10 @@ export interface LogsPanelProps extends Pick<TabProps, "client" | "connId" | "no
 }
 
 export function LogsPanel({ client, connId, note, onLive, useTabActions, container, running, active }: LogsPanelProps) {
+  const { t } = useTranslation("docker");
   const gate = useActiveGate(active);
+  const tails: Record<Tail, string> = { "100": t(($) => $.logs.tail100), "1000": t(($) => $.logs.tail1000), "10000": t(($) => $.logs.tail10000), all: t(($) => $.logs.tailAll) };
+  const sinces: Record<Since, string> = { any: t(($) => $.logs.anyTime), "300": t(($) => $.logs.last5m), "3600": t(($) => $.logs.lastHour), "86400": t(($) => $.logs.last24h) };
   const viewer = useRef<LogViewerHandle>(null);
   const [tail, setTail] = useState<Tail>("1000");
   const [since, setSince] = useState<Since>("any");
@@ -165,7 +170,7 @@ export function LogsPanel({ client, connId, note, onLive, useTabActions, contain
           }
           const summary = await call.result;
           setTty(summary.tty);
-          report(running ? { status: "ended", reason: "the container stopped" } : null);
+          report(running ? { status: "ended", reason: i18n.t(($) => $.logs.containerStopped, { ns: "docker" }) } : null);
         } catch (e) {
           if (cancelled) {
             report({ status: "ended", reason: "stopped" });
@@ -220,46 +225,46 @@ export function LogsPanel({ client, connId, note, onLive, useTabActions, contain
   const streaming = live?.status === "live";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageBar aria-label="Log options" className="pb-stack-sm">
+      <PageBar aria-label={t(($) => $.logs.options)} className="pb-stack-sm">
         {tty ? (
-          <span className="text-body-1 text-fg-muted">TTY: one stream, stdout and stderr together</span>
+          <span className="text-body-1 text-fg-muted">{t(($) => $.logs.tty)}</span>
         ) : (
-          <ToggleGroup aria-label="Streams" size="small" value={[stream]} onValueChange={(v) => v[0] && setStream(v[0] as StreamChoice)}>
-            <ToggleGroupItem value="all">All</ToggleGroupItem>
-            <ToggleGroupItem value="stdout">stdout</ToggleGroupItem>
-            <ToggleGroupItem value="stderr">stderr</ToggleGroupItem>
+          <ToggleGroup aria-label={t(($) => $.logs.streams)} size="small" value={[stream]} onValueChange={(v) => v[0] && setStream(v[0] as StreamChoice)}>
+            <ToggleGroupItem value="all">{t(($) => $.logs.all)}</ToggleGroupItem>
+            <ToggleGroupItem value="stdout">{"stdout"}</ToggleGroupItem>
+            <ToggleGroupItem value="stderr">{"stderr"}</ToggleGroupItem>
           </ToggleGroup>
         )}
-        <Select aria-label="Tail" size="small" items={TAILS} value={tail} onValueChange={(v) => setTail(v as Tail)} className="w-auto">
-          {(Object.keys(TAILS) as Tail[]).map((t) => (
-            <SelectItem key={t} value={t}>
-              {TAILS[t]}
+        <Select aria-label={t(($) => $.logs.tail)} size="small" items={tails} value={tail} onValueChange={(v) => setTail(v as Tail)} className="w-auto">
+          {TAIL_ORDER.map((n) => (
+            <SelectItem key={n} value={n}>
+              {tails[n]}
             </SelectItem>
           ))}
         </Select>
-        <Select aria-label="Since" size="small" items={SINCES} value={since} onValueChange={(v) => setSince(v as Since)} className="w-auto">
-          {(Object.keys(SINCES) as Since[]).map((s) => (
+        <Select aria-label={t(($) => $.logs.since)} size="small" items={sinces} value={since} onValueChange={(v) => setSince(v as Since)} className="w-auto">
+          {SINCE_ORDER.map((s) => (
             <SelectItem key={s} value={s}>
-              {SINCES[s]}
+              {sinces[s]}
             </SelectItem>
           ))}
         </Select>
         <label className="flex items-center gap-inline-sm text-body-1 text-fg">
-          <Checkbox checked={timestamps} onCheckedChange={(c) => setTimestamps(c === true)} /> Timestamps
+          <Checkbox checked={timestamps} onCheckedChange={(c) => setTimestamps(c === true)} /> {t(($) => $.logs.timestamps)}
         </label>
         <label className="flex items-center gap-inline-sm text-body-1 text-fg">
-          <Checkbox checked={wrap} onCheckedChange={(c) => setWrap(c === true)} /> Wrap
+          <Checkbox checked={wrap} onCheckedChange={(c) => setWrap(c === true)} /> {t(($) => $.logs.wrap)}
         </label>
         <span className="flex-1" />
-        {live ? <LiveBadge live={live} unit="lines/s" /> : null}
+        {live ? <LiveBadge live={live} unit={t(($) => $.logs.unit)} /> : null}
         {running ? (
           streaming ? (
             <Button appearance="subtle" size="small" onClick={stop}>
-              <Icon icon={Stop} /> Stop
+              <Icon icon={Stop} /> {t(($) => $.action.stop, { ns: "common" })}
             </Button>
           ) : (
             <Button appearance="subtle" size="small" onClick={resume}>
-              <Icon icon={Play} /> Resume
+              <Icon icon={Play} /> {t(($) => $.action.resume, { ns: "common" })}
             </Button>
           )
         ) : null}
@@ -271,13 +276,13 @@ export function LogsPanel({ client, connId, note, onLive, useTabActions, contain
       ) : null}
       <LogViewer
         ref={viewer}
-        aria-label={`${container} logs`}
+        aria-label={t(($) => $.logs.label, { name: container })}
         maxLines={MAX_LOG_LINES}
         defaultFollow
         wrap={wrap}
         timestamps={timestamps}
         onDownload={download}
-        emptyText={streaming ? "Waiting for the first line…" : "No lines."}
+        emptyText={streaming ? t(($) => $.logs.waiting) : t(($) => $.logs.noLines)}
         className="min-h-0 flex-1 border-t border-border-subtle"
       />
     </div>

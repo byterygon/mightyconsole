@@ -7,7 +7,9 @@
 // its containers and asks once (§10.5), and its name opens the project's tab (batch 4b). Remove names what goes, says named volumes stay, and offers
 // the anonymous volumes and Force; failures stay selected with their reason.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useActiveClock } from "@/app/while-active";
+import { i18n } from "@/i18n/i18n";
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,7 +27,7 @@ import type { ContainerActionResult, ContainerRow } from "@/gen/api";
 import { ArrowClockwise, ChevronDown, ChevronRight, Delete, MoreHorizontal, Play, Stack, Stop } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
-import { type ContainerFilter, type StateFacts, agoText, changesRows, countWords, formatCreated, formatPorts, groupByProject, imageLabel, matchesFilter, matchesSearch, stateLabel, stateTone } from "./format";
+import { type ContainerFilter, type StateFacts, type ContainerVerb, agoText, changesRows, countWords, formatCreated, formatPorts, groupByProject, imageLabel, matchesFilter, matchesSearch, stateLabel, stateTone, verbDone, verbFailed } from "./format";
 import { useDockerEvents } from "./live";
 import { setTreeContainers } from "./tree-data";
 import { Gated, useGateFor } from "@/app/access-ui";
@@ -35,12 +37,7 @@ import { PlaceRowButton } from "@/app/place-link";
 /** How long after an event the list is loaded again (a project's restart sends a burst). */
 const RELOAD_DEBOUNCE_MS = 300;
 
-const FILTERS: readonly { id: ContainerFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "running", label: "Running" },
-  { id: "stopped", label: "Stopped" },
-  { id: "problems", label: "Problems" },
-];
+const FILTERS: readonly ContainerFilter[] = ["all", "running", "stopped", "problems"];
 
 type Verb = "start" | "stop" | "restart";
 
@@ -56,26 +53,28 @@ export function StateBadge({ row }: { row: StateFacts }) {
   );
 }
 
+// Docker's own words inside its status line, matched to colour them.
+const UNHEALTHY = "(unhealthy)";
+
 function StatusText({ status }: { status: string }) {
-  const at = status.indexOf("(unhealthy)");
+  const at = status.indexOf(UNHEALTHY);
   if (at < 0) return <>{status}</>;
   return (
     <>
       {status.slice(0, at)}
-      <span className="text-danger-fg">(unhealthy)</span>
-      {status.slice(at + "(unhealthy)".length)}
+      <span className="text-danger-fg">{UNHEALTHY}</span>
+      {status.slice(at + UNHEALTHY.length)}
     </>
   );
 }
 
 /** Sentences for a toast: `Started 2 containers`, `Could not stop shop-web-1: …`. */
-function outcome(verb: string, done: number, failed: readonly { name: string; error: string }[]): { title: string; description?: string } {
-  const past = { start: "Started", stop: "Stopped", restart: "Restarted", remove: "Removed" }[verb] ?? verb;
-  const what = (n: number) => `${n} ${n === 1 ? "container" : "containers"}`;
-  if (failed.length === 0) return { title: `${past} ${what(done)}` };
+function outcome(verb: ContainerVerb, done: number, failed: readonly { name: string; error: string }[]): { title: string; description?: string } {
+  const what = (count: number) => i18n.t(($) => $.count.container, { ns: "docker", count });
+  if (failed.length === 0) return { title: verbDone(verb, what(done)) };
   const first = failed[0]!;
   return {
-    title: done > 0 ? `${past} ${what(done)}; ${failed.length} failed` : `Could not ${verb} ${failed.length === 1 ? first.name : what(failed.length)}`,
+    title: done > 0 ? i18n.t(($) => $.toast.partly, { ns: "docker", done: verbDone(verb, what(done)), failed: failed.length }) : verbFailed(verb, failed.length === 1 ? first.name : what(failed.length)),
     description: failed.length === 1 ? first.error : failed.map((f) => `${f.name}: ${f.error}`).join("\n"),
   };
 }
@@ -86,7 +85,9 @@ export interface ContainersTabProps extends TabProps {
 }
 
 export function ContainersTab({ profile, connId, client, useTabActions, note, openTab, go: goProp, project, active }: ContainersTabProps) {
-  const removeGate = useGateFor("docker.containers.remove", "Removing a container", profile);
+  const { t } = useTranslation("docker");
+  const filterLabels: Record<ContainerFilter, string> = { all: t(($) => $.filter.all), running: t(($) => $.filter.running), stopped: t(($) => $.filter.stopped), problems: t(($) => $.filter.problems) };
+  const removeGate = useGateFor("docker.containers.remove", t(($) => $.refusal.removeContainer), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const notify = useContext(NoticeContext);
   const [rows, setRows] = useState<ContainerRow[] | null>(null);
@@ -145,7 +146,7 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
   const now = useActiveClock(active, true, 5000);
 
   const all = useMemo(() => (rows ?? []).filter((r) => project === undefined || r.project === project), [rows, project]);
-  const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.id, all.filter((r) => matchesFilter(r, f.id)).length])) as Record<ContainerFilter, number>, [all]);
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map((id) => [id, all.filter((r) => matchesFilter(r, id)).length])) as Record<ContainerFilter, number>, [all]);
   const shown = useMemo(() => all.filter((r) => matchesFilter(r, filter) && matchesSearch(r, search)), [all, filter, search]);
   const groups = useMemo(() => (grouped ? groupByProject(shown) : [{ project: null, rows: groupByProject(shown).flatMap((g) => g.rows) }]), [grouped, shown]);
   const selection = all.filter((r) => picked.has(r.id));
@@ -172,7 +173,7 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
       let results: ContainerActionResult[];
       if (verb === "remove") results = await client.docker.containers.remove({ connId, ids, force, volumes: removeVolumes });
       else results = await client.docker.containers[verb]({ connId, ids, timeoutSec: null });
-      const failed = results.filter((r) => r.error !== undefined).map((r) => ({ id: r.id, name: targets.find((t) => t.id === r.id)?.name ?? r.id, error: r.error! }));
+      const failed = results.filter((r) => r.error !== undefined).map((r) => ({ id: r.id, name: targets.find((x) => x.id === r.id)?.name ?? r.id, error: r.error! }));
       const said = outcome(verb, results.length - failed.length, failed);
       notify({ ...said, type: failed.length > 0 ? "warning" : "success" });
       setPicked(new Set(failed.map((f) => f.id)));
@@ -199,48 +200,48 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
     <Page>
       {project === undefined ? (
         <PageHeader
-          title="Containers"
+          title={t(($) => $.containers.title)}
           adornment={
             events.live ? (
               <Badge appearance="tint" variant="success">
-                Live
+                {t(($) => $.containers.live)}
               </Badge>
             ) : null
           }
-          subtitle={[profile.name, rows ? `${all.length} ${all.length === 1 ? "container" : "containers"}` : null, rows ? `${running} running` : null, restarting > 0 ? `${restarting} restarting` : null].filter(Boolean).join(" · ")}
+          subtitle={[profile.name, rows ? t(($) => $.count.container, { count: all.length }) : null, rows ? t(($) => $.count.running, { n: running }) : null, restarting > 0 ? t(($) => $.count.restarting, { n: restarting }) : null].filter(Boolean).join(" · ")}
           actions={
             <Button appearance="subtle" onClick={() => void load()} loading={loading && rows !== null}>
-              <Icon icon={ArrowClockwise} /> Refresh
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
             </Button>
           }
         />
       ) : null}
-      <PageBar aria-label="Filters and actions">
-        <SearchInput aria-label="Filter containers" value={search} onValueChange={setSearch} placeholder="Filter by name, image or label" className="w-panel-xs" />
+      <PageBar aria-label={t(($) => $.containers.bar)}>
+        <SearchInput aria-label={t(($) => $.containers.filterLabel)} value={search} onValueChange={setSearch} placeholder={t(($) => $.containers.filterPlaceholder)} className="w-panel-xs" />
         <span className="flex items-center gap-inline-xs">
-          {FILTERS.map((f) => (
-            <ToggleButton key={f.id} size="small" appearance="outline" pressed={filter === f.id} onPressedChange={(p) => p && setFilter(f.id)} className={chipClass}>
-              {f.label} <span className="tabular-nums">{counts[f.id]}</span>
+          {FILTERS.map((id) => (
+            <ToggleButton key={id} size="small" appearance="outline" pressed={filter === id} onPressedChange={(p) => p && setFilter(id)} className={chipClass}>
+              {filterLabels[id]} <span className="tabular-nums">{counts[id]}</span>
             </ToggleButton>
           ))}
         </span>
         {project === undefined ? (
           <label className="flex items-center gap-inline-sm whitespace-nowrap text-body-1 text-fg">
-            <Checkbox checked={grouped} onCheckedChange={(c) => setGrouped(c === true)} /> Group by project
+            <Checkbox checked={grouped} onCheckedChange={(c) => setGrouped(c === true)} /> {t(($) => $.containers.group)}
           </label>
         ) : null}
         <span className="flex-1" />
         {selection.length > 0 ? (
           <>
-            <span className="whitespace-nowrap text-body-1 text-fg-muted">{selection.length} selected</span>
+            <span className="whitespace-nowrap text-body-1 text-fg-muted">{t(($) => $.count.selected, { n: selection.length })}</span>
             <Button appearance="secondary" disabled={!canStart || busy !== null} loading={busy === "start"} onClick={() => void act("start", selection.filter((r) => r.state !== "running" && r.state !== "restarting"))}>
-              <Icon icon={Play} /> Start
+              <Icon icon={Play} /> {t(($) => $.action.start, { ns: "common" })}
             </Button>
             <Button appearance="secondary" disabled={!canStop || busy !== null} loading={busy === "stop"} onClick={() => void act("stop", selection.filter((r) => r.state === "running" || r.state === "restarting" || r.state === "paused"))}>
-              <Icon icon={Stop} /> Stop
+              <Icon icon={Stop} /> {t(($) => $.action.stop, { ns: "common" })}
             </Button>
             <Button appearance="secondary" disabled={busy !== null} loading={busy === "restart"} onClick={() => void act("restart", selection)}>
-              <Icon icon={ArrowClockwise} /> Restart
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.restart, { ns: "common" })}
             </Button>
             <Gated refusal={removeGate}>
               <Button
@@ -252,7 +253,7 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
                   setConfirm({ kind: "remove", rows: selection });
                 }}
               >
-                <Icon icon={Delete} /> Remove…
+                <Icon icon={Delete} /> {t(($) => $.action.remove)}
               </Button>
             </Gated>
           </>
@@ -264,22 +265,22 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
             <ErrorState error={error} onRetry={() => void load()} />
           </div>
         ) : null}
-        {rows === null && loading ? <LoadingRows label="Loading the containers" /> : null}
-        {rows !== null && shown.length === 0 && !error ? <EmptyLine>{all.length === 0 ? "No containers on this host." : "No container matches the filter."}</EmptyLine> : null}
+        {rows === null && loading ? <LoadingRows label={t(($) => $.containers.loading)} /> : null}
+        {rows !== null && shown.length === 0 && !error ? <EmptyLine>{all.length === 0 ? t(($) => $.containers.none) : t(($) => $.containers.noMatch)}</EmptyLine> : null}
         {shown.length > 0 ? (
-          <Table aria-label="Containers" size="small" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.containers.title)} size="small" className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-control-md">
-                  <Checkbox aria-label="Select every container shown" checked={allPicked} indeterminate={somePicked && !allPicked} onCheckedChange={(c) => toggle(visibleIds, c === true)} />
+                  <Checkbox aria-label={t(($) => $.containers.selectAll)} checked={allPicked} indeterminate={somePicked && !allPicked} onCheckedChange={(c) => toggle(visibleIds, c === true)} />
                 </TableHead>
-                <TableHead>Name</TableHead>
-                <TableHead>Image</TableHead>
-                <TableHead>State</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead>Ports</TableHead>
-                <TableHead>Service</TableHead>
+                <TableHead>{t(($) => $.column.name)}</TableHead>
+                <TableHead>{t(($) => $.column.image)}</TableHead>
+                <TableHead>{t(($) => $.column.state)}</TableHead>
+                <TableHead>{t(($) => $.column.status)}</TableHead>
+                <TableHead>{t(($) => $.column.created)}</TableHead>
+                <TableHead>{t(($) => $.column.ports)}</TableHead>
+                <TableHead>{t(($) => $.column.service)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -294,7 +295,7 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
                         <IconButton
                           size="small"
                           appearance="subtle"
-                          aria-label={closed ? `Show ${group.project ?? "containers without a project"}` : `Hide ${group.project ?? "containers without a project"}`}
+                          aria-label={closed ? t(($) => $.containers.showProject, { project: group.project ?? t(($) => $.containers.loose) }) : t(($) => $.containers.hideProject, { project: group.project ?? t(($) => $.containers.loose) })}
                           aria-expanded={!closed}
                           onClick={() =>
                             setCollapsed((c) => {
@@ -312,11 +313,11 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
                         <span className="flex min-w-0 items-center gap-inline-md">
                           {group.project !== null ? <Icon icon={Stack} /> : null}
                           {group.project !== null && project === undefined ? (
-                            <LinkButton className="text-body-1-strong" title={`Open ${group.project}'s merged logs`} place={projectPlace(group.project)} onOpen={(event) => go(projectPlace(group.project!), event)}>
+                            <LinkButton className="text-body-1-strong" title={t(($) => $.containers.openLogs, { project: group.project })} place={projectPlace(group.project)} onOpen={(event) => go(projectPlace(group.project!), event)}>
                               {group.project}
                             </LinkButton>
                           ) : (
-                            <span className="text-body-1-strong text-fg">{group.project ?? "No project"}</span>
+                            <span className="text-body-1-strong text-fg">{group.project ?? t(($) => $.containers.noProject)}</span>
                           )}
                           <span className="truncate text-body-1 text-fg-muted">
                             {countWords(group.rows)}
@@ -328,21 +329,21 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
                             ) : null}
                           </span>
                           <span className="flex-1" />
-                          <Checkbox aria-label={`Select the containers of ${group.project ?? "no project"}`} checked={groupIds.every((id) => picked.has(id))} indeterminate={groupIds.some((id) => picked.has(id)) && !groupIds.every((id) => picked.has(id))} onCheckedChange={(c) => toggle(groupIds, c === true)} />
+                          <Checkbox aria-label={group.project !== null ? t(($) => $.containers.selectProject, { project: group.project }) : t(($) => $.containers.selectLoose)} checked={groupIds.every((id) => picked.has(id))} indeterminate={groupIds.some((id) => picked.has(id)) && !groupIds.every((id) => picked.has(id))} onCheckedChange={(c) => toggle(groupIds, c === true)} />
                           {group.project !== null ? (
                             <DropdownMenu>
-                              <DropdownMenuTrigger render={<IconButton size="small" appearance="subtle" aria-label={`Actions for project ${group.project}`} />}>
+                              <DropdownMenuTrigger render={<IconButton size="small" appearance="subtle" aria-label={t(($) => $.containers.projectActions, { project: group.project })} />}>
                                 <Icon icon={MoreHorizontal} />
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
                                 <DropdownMenuItem disabled={!group.rows.some((r) => r.state !== "running")} onClick={() => void act("start", group.rows.filter((r) => r.state !== "running" && r.state !== "restarting"))}>
-                                  <Icon icon={Play} /> Start all
+                                  <Icon icon={Play} /> {t(($) => $.containers.startAll)}
                                 </DropdownMenuItem>
                                 <DropdownMenuItem disabled={!group.rows.some((r) => r.state === "running" || r.state === "restarting")} onClick={() => setConfirm({ kind: "project", verb: "stop", project: group.project!, rows: group.rows.filter((r) => r.state === "running" || r.state === "restarting" || r.state === "paused") })}>
-                                  <Icon icon={Stop} /> Stop all…
+                                  <Icon icon={Stop} /> {t(($) => $.containers.stopAll)}
                                 </DropdownMenuItem>
                                 <DropdownMenuItem onClick={() => setConfirm({ kind: "project", verb: "restart", project: group.project!, rows: group.rows })}>
-                                  <Icon icon={ArrowClockwise} /> Restart all…
+                                  <Icon icon={ArrowClockwise} /> {t(($) => $.containers.restartAll)}
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
@@ -356,7 +357,7 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
                     : group.rows.map((row) => (
                         <TableRow key={row.id} selected={picked.has(row.id)}>
                           <TableCell>
-                            <Checkbox aria-label={`Select ${row.name}`} checked={picked.has(row.id)} onCheckedChange={(c) => toggle([row.id], c === true)} />
+                            <Checkbox aria-label={t(($) => $.containers.select, { name: row.name })} checked={picked.has(row.id)} onCheckedChange={(c) => toggle([row.id], c === true)} />
                           </TableCell>
                           <TableCell>
                             <span className="flex items-center gap-inline-xs">
@@ -387,14 +388,14 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
           <span>
             {events.live
               ? last
-                ? `Updated from docker.events · last event ${agoText(last.timeMs, now)} (${last.name ?? last.id.slice(0, 12)} ${last.action.split(":")[0]})`
-                : "Updated from docker.events · no event yet"
+                ? t(($) => $.containers.updated, { ago: agoText(last.timeMs, now), name: last.name ?? last.id.slice(0, 12), action: last.action.split(":")[0]! })
+                : t(($) => $.containers.noEvent)
               : events.error
-                ? `Live updates stopped: ${events.error}. Trying again…`
-                : "Not live"}
+                ? t(($) => $.containers.stopped, { error: events.error })
+                : t(($) => $.containers.notLive)}
           </span>
           <span className="flex-1" />
-          <span>Start, Stop and Restart act on the selection; a project's menu acts on all its containers</span>
+          <span>{t(($) => $.containers.footer)}</span>
         </PageFooter>
       </PageRegion>
       <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && busy === null && setConfirm(null)}>
@@ -404,22 +405,22 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
           ) : confirm?.kind === "project" ? (
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {confirm.verb === "stop" ? "Stop" : "Restart"} the project {confirm.project}?
+                {confirm.verb === "stop" ? t(($) => $.containers.stopProject, { project: confirm.project }) : t(($) => $.containers.restartProject, { project: confirm.project })}
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {confirm.rows.length} {confirm.rows.length === 1 ? "container" : "containers"} on {profile.name}: {confirm.rows.map((r) => r.name).join(", ")}. Each gets 10 seconds to stop before Docker kills it.
+                {t(($) => $.containers.projectText, { containers: t(($) => $.count.container, { count: confirm.rows.length }), host: profile.name, names: confirm.rows.map((r) => r.name).join(", ") })}
               </AlertDialogDescription>
             </AlertDialogHeader>
           ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy !== null}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy !== null}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             {confirm?.kind === "remove" ? (
               <AlertDialogAction appearance="danger" loading={busy === "remove"} onClick={() => void act("remove", confirm.rows)}>
-                Remove {confirm.rows.length} {confirm.rows.length === 1 ? "container" : "containers"}
+                {t(($) => $.containers.removeButton, { count: confirm.rows.length })}
               </AlertDialogAction>
             ) : confirm?.kind === "project" ? (
               <AlertDialogAction appearance="primary" loading={busy === confirm.verb} onClick={() => void act(confirm.verb, confirm.rows)}>
-                {confirm.verb === "stop" ? "Stop" : "Restart"} {confirm.rows.length} {confirm.rows.length === 1 ? "container" : "containers"}
+                {confirm.verb === "stop" ? t(($) => $.containers.stopButton, { count: confirm.rows.length }) : t(($) => $.containers.restartButton, { count: confirm.rows.length })}
               </AlertDialogAction>
             ) : null}
           </AlertDialogFooter>
@@ -432,11 +433,12 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
 function RemoveBody({ rows, host, volumes, onVolumes, force, onForce }: { rows: readonly ContainerRow[]; host: string; volumes: boolean; onVolumes(v: boolean): void; force: boolean; onForce(v: boolean): void }) {
   const running = rows.filter((r) => r.state === "running" || r.state === "restarting" || r.state === "paused").length;
   const n = rows.length;
+  const { t } = useTranslation("docker");
   return (
     <>
       <AlertDialogHeader>
         <AlertDialogTitle>
-          Remove {n === 1 ? rows[0]!.name : `${n} containers`}?
+          {t(($) => $.containers.removeTitle, { what: n === 1 ? rows[0]!.name : t(($) => $.count.container, { count: n }) })}
         </AlertDialogTitle>
         <AlertDialogDescription>
           {rows.map((r, i) => (
@@ -445,18 +447,18 @@ function RemoveBody({ rows, host, volumes, onVolumes, force, onForce }: { rows: 
               <span className="font-mono text-code">{r.name}</span>
             </span>
           ))}{" "}
-          on {host}. {n === 1 ? "Its" : "Their"} logs and writable {n === 1 ? "layer go" : "layers go"} with {n === 1 ? "it" : "them"}; named volumes stay.
+          {t(($) => $.containers.removeText, { count: n, host })}
         </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogBody className="flex flex-col gap-stack-sm">
         <label className="flex items-center gap-inline-sm text-body-1 text-fg">
-          <Checkbox checked={volumes} onCheckedChange={(c) => onVolumes(c === true)} /> Remove {n === 1 ? "its" : "their"} anonymous volumes
+          <Checkbox checked={volumes} onCheckedChange={(c) => onVolumes(c === true)} /> {t(($) => $.containers.removeVolumes, { count: n })}
         </label>
         <label className={cn("flex items-center gap-inline-sm text-body-1", running === 0 ? "text-fg-disabled" : "text-fg")}>
-          <Checkbox checked={force} disabled={running === 0} onCheckedChange={(c) => onForce(c === true)} /> Force: stop running containers first
-          <span className="text-fg-muted">· {running === 0 ? "none are running" : `${running} running`}</span>
+          <Checkbox checked={force} disabled={running === 0} onCheckedChange={(c) => onForce(c === true)} /> {t(($) => $.containers.force)}
+          <span className="text-fg-muted">· {running === 0 ? t(($) => $.containers.noneRunning) : t(($) => $.count.running, { n: running })}</span>
         </label>
-        {running > 0 && !force ? <p className="text-caption-1 text-fg-muted">Without Force, Docker refuses to remove a running container; the others are removed.</p> : null}
+        {running > 0 && !force ? <p className="text-caption-1 text-fg-muted">{t(($) => $.containers.withoutForce)}</p> : null}
       </AlertDialogBody>
     </>
   );
