@@ -43,7 +43,7 @@
     "notSet": "Chưa đặt",
     "ok": "Đăng nhập được",
     "okDetail": "Đã đăng nhập {{address}} bằng {{user}} trong {{ms}} ms rồi đóng lại.",
-    "orPaste": "Hoặc dán văn bản OpenSSH hay PEM ở trên",
+    "orPaste": "Hoặc dán khoá OpenSSH/PEM ở trên",
     "passphrase": "Passphrase",
     "passphrasePlaceholder": "Chỉ dành cho khoá được mã hoá",
     "port": "Cổng",
