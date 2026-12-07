@@ -119,10 +119,8 @@ async function show([, screen, ready, prepare, then]: (typeof SCREENS)[number]) 
 
 /**
  * Regions that show records, not messages: a diff's lines, code, mono cells (values, ids, keys).
- * `payload-view` is Temporal's large-payload viewer, which the State tab uses: TSK-183 converts it
- * and deletes it from this list.
  */
-const DATA_REGIONS = '[data-slot="payload-view"], [data-kind], pre, td.font-mono';
+const DATA_REGIONS = '[data-kind], pre, td.font-mono';
 
 /** The fixtures' names and ids and LangGraph's own words. */
 const LANGGRAPH_DATA: string[] = [
@@ -132,6 +130,8 @@ const LANGGRAPH_DATA: string[] = [
   "values", "updates", "messages", "custom", "debug", "metadata", "start", "start__", "end", "loop",
   // A version's "v", a size's unit, a pseudo (en) date, and the HTTP words in examples.
   "v", "v1", "v2", "B", "Nov", "ago", "wk", "Authorization", "Bearer", "http",
+  // The State tab's payload viewer: its jq example, size unit, encoding and the server's value kinds.
+  "items", "map", "select", "qty", "length", "MiB", "plain", "array", "x",
 ];
 
 describe("LangGraph in Vietnamese", () => {
