@@ -342,7 +342,7 @@ export default {
     },
     {
       id: "map",
-      text: "(DOC-21 OQ 84, OQ 106) The namespace map: Ingresses → Services → workloads with their pods → Nodes, from the lists the tab watches (view map: projections, no values); a selection lights its path and the side pane traces it.",
+      text: "(DOC-21 OQ 84, OQ 106) The namespace map: Ingresses → Services → workloads with their pods → Nodes, from the lists the tab watches (view map: projections, no values); a selection lights its path and the side pane traces it; ConfigMaps, Secrets, PVCs, HPAs and NetworkPolicies are layers, and a selected policy draws who it lets through and whom it blocks.",
       lab: true,
       checks: [
         cargo("a_pod_keeps_its_links_and_never_an_env_value"),
@@ -350,6 +350,7 @@ export default {
         cargo("a_kind_the_map_does_not_draw_is_refused"),
         lab("the_maps_view_carries_the_links_and_no_values"),
         vitest("src/tools/k8s/map.test.ts"),
+        vitest("src/tools/k8s/policy.test.ts"),
         browser("the map of lab: the Ingress, Services, workloads and the node; Service web selected lights its path", async (ctx) => {
           const { page, origin, run, until, shot } = ctx;
           await page.navigate(`${origin}/`);
@@ -364,6 +365,26 @@ export default {
           const pane = `[...document.querySelectorAll('aside[aria-label="Selected on the map"]')].find((a) => a.checkVisibility())`;
           await until(`/Ingress/.test(${pane}?.innerText ?? "") && /Deployment/.test(${pane}?.innerText ?? "") && /Node/.test(${pane}?.innerText ?? "") && document.querySelectorAll("path[data-lit]").length >= 7`, "Service web's path lit and traced");
           await shot("map, Service web selected");
+        }),
+        browser("config, storage and policies on the map; NetworkPolicy db-from-web lets web in and blocks the rest; web-egress lets out to DNS", async (ctx) => {
+          const { page, origin, run, until, shot } = ctx;
+          await page.navigate(`${origin}/`);
+          await labTree(ctx);
+          await run(`__mc.open("Map")`);
+          await until(`[...document.querySelectorAll('[role=combobox][aria-label="Namespace"]')].some((c) => c.checkVisibility())`, "the map's namespace Select");
+          await pickNamespace("lab", { run, until });
+          const box = (id: string) => `[...document.querySelectorAll('[data-map-id="${id}"]')].find((b) => b.checkVisibility())`;
+          await until(`${box("cm/shop-config")} && ${box("secret/shop-db")} && ${box("pvc/db-backup")} && ${box("pol/db-from-web")} && ${box("pol/web-egress")}`, "config, storage and policies on the map", 30_000);
+          await until(`/HPA 3–5/.test(${box("wl/Deployment/web")}?.innerText ?? "") && document.querySelectorAll('path[data-kind="uses"]').length >= 4`, "web's HPA chip and the uses edges");
+          await run(`__mc.click(${box("pol/db-from-web")})`);
+          // Fit, so the arcs right of the workloads show beside the pane.
+          await run(`__mc.click([...document.querySelectorAll('button[aria-label="Fit"]')].find((b) => b.checkVisibility()))`);
+          const pane = `([...document.querySelectorAll('aside[aria-label="Selected on the map"]')].find((a) => a.checkVisibility())?.innerText ?? "")`;
+          await until(`/Applies to/.test(${pane}) && /Lets in/.test(${pane}) && /TCP pg/.test(${pane}) && /Blocked/.test(${pane}) && document.querySelector('g[data-kind="allow"]') && document.querySelector('g[data-kind="block"]')`, "db-from-web: web let in on pg, the others blocked");
+          await shot("map, NetworkPolicy db-from-web selected");
+          await run(`__mc.click(${box("pol/web-egress")})`);
+          await until(`/Lets out/.test(${pane}) && /kube-system/.test(${pane}) && document.querySelector('[data-map-id^="out/kube-system"]') && document.querySelectorAll('g[data-kind="allow"]').length >= 2`, "web-egress: db and DNS outside lab");
+          await shot("map, NetworkPolicy web-egress selected");
         }),
       ],
     },

@@ -73,9 +73,51 @@ spec:
         - name: db
           image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
           command: ["sh", "-c", "while true; do echo 'db: checkpoint complete'; sleep 10; done"]
+          ports: [{ name: pg, containerPort: 5432 }]
           env:
             - name: DB_PASSWORD
               valueFrom: { secretKeyRef: { name: shop-db, key: password } }
+---
+# The map's policy layer (DOC-21 OQ 84): db lets only web in, on its named port; web may only reach
+# db and DNS. Nothing in the lab talks over the pod network, so k3s enforcing them changes nothing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: db-from-web, namespace: lab }
+spec:
+  podSelector: { matchLabels: { app: db } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: web } } }]
+      ports: [{ port: pg }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: web-egress, namespace: lab }
+spec:
+  podSelector: { matchLabels: { app: web } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: db } } }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+---
+# Unmounted, so it stays Pending (local-path binds on first use): the map draws it without a pod.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: db-backup, namespace: lab }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }
+---
+# Its minimum is web's replica count, so it never scales the lab.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: web, namespace: lab }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: web }
+  minReplicas: 3
+  maxReplicas: 5
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: Utilization, averageUtilization: 80 } } }]
 ---
 apiVersion: apps/v1
 kind: DaemonSet

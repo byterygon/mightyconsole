@@ -4,6 +4,7 @@
 // pod rows → Nodes. Edges: an Ingress rule to its Service (labelled with the path), a Service to
 // the pods its EndpointSlices name (out to a bus, then into each pod), a pod to its node (dashed).
 import { type Kind, TREE_GROUPS } from "./model";
+import { type OutsidePeer, type Port, allowed, matches, peersOf, policyPod, portText, selects, typesOf } from "./policy";
 
 export type Obj = Record<string, unknown>;
 export type Tone = "ok" | "warn" | "bad" | "done";
@@ -21,7 +22,18 @@ export const MAP_KINDS = {
   daemonsets: kindNamed("DaemonSet"),
   jobs: kindNamed("Job"),
   cronjobs: kindNamed("CronJob"),
+  configmaps: kindNamed("ConfigMap"),
+  secrets: kindNamed("Secret"),
+  persistentvolumeclaims: kindNamed("PersistentVolumeClaim"),
+  horizontalpodautoscalers: { group: "autoscaling", version: "v2", resource: "horizontalpodautoscalers", kind: "HorizontalPodAutoscaler", namespaced: true },
+  networkpolicies: kindNamed("NetworkPolicy"),
 } as const;
+/** The kinds watched only while their layer is shown. */
+export const LAYER_KINDS: Record<"nodes" | "config" | "policies", readonly MapKind[]> = {
+  nodes: ["nodes"],
+  config: ["configmaps", "secrets", "persistentvolumeclaims", "horizontalpodautoscalers"],
+  policies: ["networkpolicies"],
+};
 export type MapKind = keyof typeof MAP_KINDS;
 export type MapLists = Partial<Record<MapKind, readonly Obj[]>>;
 
@@ -38,6 +50,10 @@ export interface MapOptions {
   replicaSets: boolean;
   /** Pods that ran to completion (phase Succeeded). */
   completed: boolean;
+  /** ConfigMaps, Secrets (metadata only), PVCs, HPAs (a chip on their workload) and CronJobs, with dotted uses edges. */
+  config: boolean;
+  /** NetworkPolicies, and a shield chip on each workload counting those that select it. */
+  policies: boolean;
 }
 
 /** Above this many objects the tab asks to narrow instead of drawing. */
@@ -53,7 +69,8 @@ export const COLUMNS = {
   ingress: { x: 16, w: 148 },
   service: { x: 196, w: 136 },
   workload: { x: 364, w: 250 },
-  node: { x: 628, w: 136 },
+  // The gap before the nodes holds a selected policy's arcs.
+  node: { x: 676, w: 136 },
 } as const;
 export const TOP = 48;
 const GAP = 12;
@@ -61,6 +78,8 @@ const CARD_H = 46;
 const GROUP_HEAD = 32;
 const ROW_STEP = 40;
 export const ROW_H = 34;
+const SMALL_H = 40;
+const LABEL_H = 24;
 const HOST_H = 22;
 const RULE_H = 24;
 const BUS = 16;
@@ -92,6 +111,8 @@ export interface FoldedRow {
 export interface MapBox {
   id: string;
   column: keyof typeof COLUMNS;
+  /** The service column's sections, and the Outside group of an Egress policy. */
+  section?: "config" | "policies" | "outside";
   kind: Kind;
   name: string;
   tone: Tone;
@@ -113,19 +134,31 @@ export interface MapBox {
   rows?: readonly (PodRow | FoldedRow)[];
   /** A Service's ClusterIP, selector and ports, for the side pane. */
   meta?: Obj;
+  /** Workloads: the HPA's range ("HPA 3–10"), and how many NetworkPolicies select its pods. */
+  hpa?: string;
+  shield?: number;
 }
 
 export interface MapEdge {
   id: string;
-  kind: "rule" | "endpoint" | "runs";
+  kind: "rule" | "endpoint" | "runs" | "uses" | "selects" | "allow" | "block";
   from: string;
   to: string;
   d: string;
   label?: string;
   warn?: boolean;
+  /** Policy arcs: where the arc turns, for its port label or its ✕. */
+  turn?: { x: number; y: number };
+}
+
+export interface MapLabel {
+  key: "config" | "policies" | "outside";
+  x: number;
+  y: number;
 }
 
 export interface MapModel {
+  labels: readonly MapLabel[];
   boxes: readonly MapBox[];
   edges: readonly MapEdge[];
   /** Pod id → the id of the box and the row it is drawn in (a folded row for a folded pod). */
@@ -227,7 +260,7 @@ export function buildMap(lists: MapLists, options: MapOptions): MapModel {
   };
   const groups = new Map<string, { kind: Kind; name: string; object: Obj | undefined; pods: Obj[] }>();
   const groupId = (kind: string, name: string) => `wl/${kind}/${name}`;
-  for (const k of ["Deployment", "StatefulSet", "DaemonSet"]) for (const o of sources[k]!.list) groups.set(groupId(k, nameOf(o)), { kind: sources[k]!.kind, name: nameOf(o), object: o, pods: [] });
+  for (const k of ["Deployment", "StatefulSet", "DaemonSet", ...(options.config ? ["CronJob"] : [])]) for (const o of sources[k]!.list) groups.set(groupId(k, nameOf(o)), { kind: sources[k]!.kind, name: nameOf(o), object: o, pods: [] });
   for (const pod of pods) {
     const w = workloadOf(pod);
     const id = groupId(w.kind, w.name);
@@ -274,7 +307,10 @@ export function buildMap(lists: MapLists, options: MapOptions): MapModel {
       rows.push(folded);
     }
     const h = GROUP_HEAD + Math.max(rows.length, 1) * ROW_STEP + 2;
-    workloads.push({ id, column: "workload", kind: g.kind, name: g.name, tone: workloadTone(g.kind.kind, g.object, facts.map((f) => f.tone)), x: COLUMNS.workload.x, y, w: COLUMNS.workload.w, h, detail: readyText(g.kind.kind, g.object, facts.map((f) => f.tone)), rows });
+    const hpa = options.config ? list("horizontalpodautoscalers").find((a) => str(obj(obj(a["spec"])["scaleTargetRef"])["kind"]) === g.kind.kind && str(obj(obj(a["spec"])["scaleTargetRef"])["name"]) === g.name) : undefined;
+    const shield = options.policies ? list("networkpolicies").filter((pol) => g.pods.some((p) => selects(pol, policyPod(p)))).length : 0;
+    const detail = g.kind.kind === "CronJob" ? (str(obj(g.object?.["spec"])["schedule"]) ?? "") : readyText(g.kind.kind, g.object, facts.map((f) => f.tone));
+    workloads.push({ id, column: "workload", kind: g.kind, name: g.name, tone: workloadTone(g.kind.kind, g.object, facts.map((f) => f.tone)), x: COLUMNS.workload.x, y, w: COLUMNS.workload.w, h, detail, rows, ...(hpa ? { hpa: `HPA ${num(obj(hpa["spec"])["minReplicas"]) || 1}–${num(obj(hpa["spec"])["maxReplicas"])}` } : {}), ...(shield ? { shield } : {}) });
     y += h + GAP;
   }
   const rowY = new Map<string, number>();
@@ -358,18 +394,104 @@ export function buildMap(lists: MapLists, options: MapOptions): MapModel {
     if (n && py !== undefined) edges.push({ id: `${id}>${n.id}`, kind: "runs", from: id, to: n.id, d: curve(COLUMNS.workload.x + COLUMNS.workload.w - 8, py, n.x, n.y + CARD_H / 2) });
   }
 
-  const boxes: MapBox[] = [...ingresses, ...services.map(({ targets: _, ...s }) => s), ...workloads, ...nodes];
+  // Under the Services: config and storage, then the network policies; small boxes, one after another.
+  const labels: MapLabel[] = [];
+  const small: MapBox[] = [];
+  let below = Math.max(TOP, ...services.map((b) => b.y + b.h)) + GAP;
+  const section = (key: "config" | "policies", items: { kind: Kind; name: string; detail: string; id: string }[]) => {
+    if (items.length === 0) return;
+    labels.push({ key, x: COLUMNS.service.x, y: below + 4 });
+    below += LABEL_H;
+    for (const it of items) {
+      small.push({ id: it.id, column: "service", section: key, kind: it.kind, name: it.name, tone: "ok", x: COLUMNS.service.x, y: below, w: COLUMNS.service.w, h: SMALL_H, detail: it.detail });
+      below += SMALL_H + GAP / 2;
+    }
+    below += GAP;
+  };
+  if (options.config) {
+    section("config", [
+      // Every namespace has kube-root-ca.crt and service-account tokens: not drawn.
+      ...list("configmaps").filter((c) => nameOf(c) !== "kube-root-ca.crt").map((c) => ({ kind: MAP_KINDS.configmaps, name: nameOf(c), detail: "ConfigMap", id: `cm/${nameOf(c)}` })),
+      ...list("secrets").filter((c) => str(c["type"]) !== "kubernetes.io/service-account-token").map((c) => ({ kind: MAP_KINDS.secrets, name: nameOf(c), detail: "Secret", id: `secret/${nameOf(c)}` })),
+      ...list("persistentvolumeclaims").map((c) => ({ kind: MAP_KINDS.persistentvolumeclaims, name: nameOf(c), detail: `PVC · ${str(obj(c["status"])["phase"]) ?? ""}`, id: `pvc/${nameOf(c)}` })),
+    ]);
+  }
+  if (options.policies) {
+    section(
+      "policies",
+      list("networkpolicies").map((pol) => {
+        const types = typesOf(pol);
+        const targets = workloads.filter((w) => groups.get(w.id)?.pods.some((p) => selects(pol, policyPod(p)))).map((w) => w.name);
+        const selector = obj(obj(pol["spec"])["podSelector"]);
+        const what = Object.keys(selector).length === 0 ? "*" : targets.join(", ");
+        return { kind: MAP_KINDS.networkpolicies, name: nameOf(pol), detail: `${[types.ingress && "Ingress", types.egress && "Egress"].filter(Boolean).join(" + ")} · ${what}`, id: `pol/${nameOf(pol)}` };
+      }),
+    );
+  }
+  const smallAt = new Map(small.map((b) => [b.id, b]));
+  // Dotted uses edges: a ConfigMap, Secret or PVC into each pod row that mounts or reads it.
+  const seen = new Set<string>();
+  for (const p of options.config ? pods : []) {
+    const at = podAt.get(`pod/${nameOf(p)}`);
+    const py = centreOfPod(`pod/${nameOf(p)}`);
+    if (!at || py === undefined) continue;
+    for (const ref of usesOf(p)) {
+      const b = smallAt.get(ref);
+      const id = `${ref}>${at.row}`;
+      if (!b || seen.has(id)) continue;
+      seen.add(id);
+      edges.push({ id, kind: "uses", from: ref, to: at.row, d: curve(b.x + b.w, b.y + SMALL_H / 2, into, py) });
+    }
+  }
+  // A policy to the pods it selects: drawn only while it is selected (the beam).
+  for (const pol of options.policies ? list("networkpolicies") : []) {
+    const b = smallAt.get(`pol/${nameOf(pol)}`)!;
+    for (const p of pods) {
+      const py = centreOfPod(`pod/${nameOf(p)}`);
+      if (py !== undefined && selects(pol, policyPod(p))) edges.push({ id: `${b.id}>pod/${nameOf(p)}`, kind: "selects", from: b.id, to: `pod/${nameOf(p)}`, d: curve(b.x + b.w, b.y + SMALL_H / 2, into, py) });
+    }
+  }
+
+  const boxes: MapBox[] = [...ingresses, ...services.map(({ targets: _, ...s }) => s), ...small, ...workloads, ...nodes];
   const bottom = Math.max(TOP, ...boxes.map((b) => b.y + b.h));
   return {
+    labels,
     boxes,
     edges,
     podAt,
-    objects: ingresses.length + services.length + workloads.length + pods.length + nodes.length,
+    objects: ingresses.length + services.length + small.length + workloads.length + pods.length + nodes.length,
     pods: pods.length,
     completedHidden,
     width: (options.nodes ? COLUMNS.node.x + COLUMNS.node.w : COLUMNS.workload.x + COLUMNS.workload.w) + 16,
     height: bottom + 80,
   };
+}
+
+/** The ConfigMaps, Secrets and PVCs a pod reads or mounts, as box ids. */
+function usesOf(pod: Obj): string[] {
+  const spec = obj(pod["spec"]);
+  const out: string[] = [];
+  for (const v of arr(spec["volumes"])) {
+    if (str(obj(v["configMap"])["name"])) out.push(`cm/${str(obj(v["configMap"])["name"])}`);
+    if (str(obj(v["secret"])["secretName"])) out.push(`secret/${str(obj(v["secret"])["secretName"])}`);
+    if (str(obj(v["persistentVolumeClaim"])["claimName"])) out.push(`pvc/${str(obj(v["persistentVolumeClaim"])["claimName"])}`);
+    for (const src of arr(obj(v["projected"])["sources"])) {
+      if (str(obj(src["configMap"])["name"])) out.push(`cm/${str(obj(src["configMap"])["name"])}`);
+      if (str(obj(src["secret"])["name"])) out.push(`secret/${str(obj(src["secret"])["name"])}`);
+    }
+  }
+  for (const c of arr(spec["containers"])) {
+    for (const f of arr(c["envFrom"])) {
+      if (str(obj(f["configMapRef"])["name"])) out.push(`cm/${str(obj(f["configMapRef"])["name"])}`);
+      if (str(obj(f["secretRef"])["name"])) out.push(`secret/${str(obj(f["secretRef"])["name"])}`);
+    }
+    for (const e of arr(c["env"])) {
+      const from = obj(e["valueFrom"]);
+      if (str(obj(from["configMapKeyRef"])["name"])) out.push(`cm/${str(obj(from["configMapKeyRef"])["name"])}`);
+      if (str(obj(from["secretKeyRef"])["name"])) out.push(`secret/${str(obj(from["secretKeyRef"])["name"])}`);
+    }
+  }
+  return out;
 }
 
 function desiredOf(kind: string, o: Obj | undefined): { ready: number; desired: number } | null {
@@ -434,4 +556,99 @@ export function shortAge(iso: string | undefined, now: number): string {
   if (!iso) return "";
   const s = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86_400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86_400)}d`;
+}
+
+/** What a selected NetworkPolicy draws over the map (frames m-map-policy, m-map-egress). */
+export interface PolicyView {
+  direction: "ingress" | "egress";
+  /** Where the Outside group's label goes (Egress with peers outside the namespace). */
+  outsideAt: { x: number; y: number } | null;
+  /** allow / block arcs between workloads (and, for Egress, into Services). */
+  edges: readonly MapEdge[];
+  /** Egress: the peers outside the namespace, as boxes in the node column. */
+  outside: readonly MapBox[];
+  /** The workloads whose pods the policy selects. */
+  targets: readonly string[];
+  /** For the side pane: who gets in (Ingress) or where they may go (Egress), and who is blocked. */
+  allows: readonly { workload: string; ports: string }[];
+  /** Ingress: the workloads kept out. Egress: the Services of the namespace these pods may not reach (as the mockup lists them), with their ports. */
+  blocked: readonly { id: string; name: string; ports: string }[];
+  peers: readonly OutsidePeer[];
+}
+
+/**
+ * The arcs of a selected policy, judged with every policy of the namespace (`allowed`): for an
+ * Ingress policy, from each other workload into those it selects; for Egress, from those it selects
+ * to each other workload. A pair is drawn once, from one pod of each workload (pods of a workload
+ * share labels, the usual case).
+ */
+export function policyView(model: MapModel, lists: MapLists, policyName: string): PolicyView | null {
+  const policies = lists.networkpolicies ?? [];
+  const policy = policies.find((p) => nameOf(p) === policyName);
+  if (!policy) return null;
+  const namespace = str(meta(policy)["namespace"]) ?? "";
+  const types = typesOf(policy);
+  const direction = types.ingress ? "ingress" : "egress";
+  const { inside, outside: peers } = peersOf(policy, direction, namespace);
+  // One pod per workload box.
+  const sample = new Map<string, Obj>();
+  for (const p of lists.pods ?? []) {
+    const at = model.podAt.get(`pod/${nameOf(p)}`);
+    if (at && !sample.has(at.box)) sample.set(at.box, p);
+  }
+  const box = new Map(model.boxes.map((b) => [b.id, b]));
+  const targets = [...sample].filter(([, p]) => selects(policy, policyPod(p))).map(([id]) => id);
+  const ports: Port[] = inside.flatMap((r) => (r.ports.length ? r.ports : [{}]));
+  if (ports.length === 0) ports.push({});
+  const right = COLUMNS.workload.x + COLUMNS.workload.w;
+  const arc = (a: MapBox, b: MapBox) => {
+    const y1 = a.y + GROUP_HEAD / 2;
+    const y2 = b.y + GROUP_HEAD / 2;
+    const bulge = Math.min(COLUMNS.node.x - right - 12, 16 + Math.abs(y2 - y1) / 5);
+    return { d: `M${right} ${y1} C${right + bulge} ${y1}, ${right + bulge} ${y2}, ${right + 8} ${y2}`, turn: { x: right + 0.75 * bulge, y: (y1 + y2) / 2 } };
+  };
+  const edges: MapEdge[] = [];
+  const allows: { workload: string; ports: string }[] = [];
+  const blocked: { id: string; name: string; ports: string }[] = [];
+  for (const t of targets) {
+    for (const [other, pod] of sample) {
+      if (other === t) continue;
+      const [from, to] = direction === "ingress" ? [other, t] : [t, other];
+      const a = policyPod(direction === "ingress" ? pod : sample.get(t)!);
+      const b = policyPod(direction === "ingress" ? sample.get(t)! : pod);
+      const open = ports.filter((port) => allowed(policies, namespace, a, b, port));
+      const peer = box.get(other)!;
+      if (open.length) {
+        const label = open.some((p) => p.port === undefined) ? "" : portText(open);
+        edges.push({ id: `allow/${from}>${to}`, kind: "allow", from, to, ...arc(box.get(from)!, box.get(to)!), ...(label ? { label } : {}) });
+        allows.push({ workload: peer.name, ports: label });
+      } else {
+        // Egress: drawn only to what a pod could name, the Services of the namespace (through their workload).
+        const services = model.boxes.filter((svc) => {
+          const selector = obj(svc.meta?.["selector"]);
+          return svc.column === "service" && !svc.section && Object.keys(selector).length > 0 && matches({ matchLabels: selector }, b.labels);
+        });
+        if (direction === "egress" && services.length === 0) continue;
+        edges.push({ id: `block/${from}>${to}`, kind: "block", from, to, ...arc(box.get(from)!, box.get(to)!) });
+        if (direction === "ingress") blocked.push({ id: other, name: peer.name, ports: "" });
+        else for (const svc of services) blocked.push({ id: svc.id, name: svc.name, ports: svc.detail });
+      }
+    }
+  }
+  // Egress: what the rules name outside the namespace, stacked in the node column.
+  const outside: MapBox[] = [];
+  if (direction === "egress") {
+    let y = Math.max(TOP, ...model.boxes.filter((b) => b.column === "node").map((b) => b.y + b.h + GAP)) + LABEL_H;
+    for (const peer of peers) {
+      const b: MapBox = { id: `out/${peer.name}`, column: "node", section: "outside", kind: MAP_KINDS.networkpolicies, name: peer.name, tone: "ok", x: COLUMNS.node.x, y, w: COLUMNS.node.w, h: SMALL_H, detail: portText(peer.ports) };
+      outside.push(b);
+      y += SMALL_H + GAP / 2;
+      for (const t of targets) {
+        const from = box.get(t)!;
+        edges.push({ id: `allow/${t}>${b.id}`, kind: "allow", from: t, to: b.id, d: curve(right, from.y + GROUP_HEAD / 2, b.x - 2, b.y + SMALL_H / 2) });
+      }
+    }
+  }
+  const first = outside[0];
+  return { direction, outsideAt: first ? { x: first.x, y: first.y - LABEL_H + 4 } : null, edges, outside, targets, allows, blocked: [...new Map(blocked.map((b) => [b.id, b])).values()], peers };
 }

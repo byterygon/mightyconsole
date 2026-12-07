@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type MapLists, type Obj, buildMap, litBy, podFacts, shortAge, traceOf } from "./map";
+import { type MapLists, type Obj, buildMap, litBy, podFacts, policyView, shortAge, traceOf } from "./map";
 
 const meta = (name: string, extra: Obj = {}) => ({ name, namespace: "lab", uid: name, ...extra });
 const owned = (kind: string, name: string) => ({ ownerReferences: [{ kind, name, controller: true }] });
@@ -48,7 +48,7 @@ function lab(): MapLists {
   };
 }
 
-const OPTIONS = { nodes: true, replicaSets: false, completed: false };
+const OPTIONS = { nodes: true, replicaSets: false, completed: false, config: false, policies: false };
 
 describe("buildMap", () => {
   test("four columns: a ReplicaSet folds into its Deployment, completed pods are left out", () => {
@@ -80,7 +80,7 @@ describe("buildMap", () => {
   });
 
   test("options: ReplicaSets as boxes, completed pods shown, no nodes", () => {
-    const m = buildMap(lab(), { nodes: false, replicaSets: true, completed: true });
+    const m = buildMap(lab(), { ...OPTIONS, nodes: false, replicaSets: true, completed: true });
     const ids = m.boxes.map((b) => b.id);
     expect(ids).toEqual(expect.arrayContaining(["wl/ReplicaSet/web-6d", "wl/Job/migrate", "wl/Deployment/web"]));
     expect(ids.some((id) => id.startsWith("node/"))).toBe(false);
@@ -97,6 +97,67 @@ describe("buildMap", () => {
     expect(rows.map((r) => (r.type === "pod" ? r.name : `+${r.pods.length}`))).toEqual(["web-z", "web-a", "+3"]);
     // An endpoint into a folded pod ends at the folded row.
     expect(m.podAt.get("pod/web-d")).toEqual({ box: "wl/Deployment/web", row: "wl/Deployment/web/more" });
+  });
+});
+
+/** The lab plus config, storage and policies: db only lets web in on 5432; web may only reach db and DNS. */
+function shop(): MapLists {
+  const lists = lab();
+  const labelled = (pod: Obj, labels: Obj, extra: Obj = {}) => ({ ...pod, metadata: { ...(pod["metadata"] as Obj), labels }, spec: { ...(pod["spec"] as Obj), ...extra } });
+  lists.pods = [
+    ...["web-a", "web-b"].map((n) => labelled(running(n, owned("ReplicaSet", "web-6d")), { app: "web" }, { containers: [{ name: "c", envFrom: [{ configMapRef: { name: "web-env" } }] }] })),
+    labelled(running("db-0", owned("StatefulSet", "db")), { app: "db" }, { volumes: [{ name: "data", persistentVolumeClaim: { claimName: "data-db-0" } }, { name: "pw", secret: { secretName: "db-auth" } }], containers: [{ name: "c", ports: [{ name: "pg", containerPort: 5432 }] }] }),
+    labelled(running("report-1", owned("ReplicaSet", "report-7f")), { app: "report" }),
+  ];
+  lists.replicasets = [...lists.replicasets!, { metadata: meta("report-7f", owned("Deployment", "report")) }];
+  lists.deployments = [...lists.deployments!, { metadata: meta("report"), spec: { replicas: 1 }, status: { readyReplicas: 1 } }];
+  lists.configmaps = [{ metadata: meta("web-env") }, { metadata: meta("kube-root-ca.crt") }];
+  lists.secrets = [{ metadata: meta("db-auth"), type: "Opaque" }, { metadata: meta("default-token"), type: "kubernetes.io/service-account-token" }];
+  lists.persistentvolumeclaims = [{ metadata: meta("data-db-0"), status: { phase: "Bound" } }];
+  lists.horizontalpodautoscalers = [{ metadata: meta("web"), spec: { scaleTargetRef: { kind: "Deployment", name: "web" }, minReplicas: 2, maxReplicas: 6 } }];
+  lists.networkpolicies = [
+    { metadata: meta("db-from-web"), spec: { podSelector: { matchLabels: { app: "db" } }, policyTypes: ["Ingress"], ingress: [{ from: [{ podSelector: { matchLabels: { app: "web" } } }], ports: [{ port: "pg" }] }] } },
+    { metadata: meta("web-egress"), spec: { podSelector: { matchLabels: { app: "web" } }, policyTypes: ["Egress"], egress: [{ to: [{ podSelector: { matchLabels: { app: "db" } } }] }, { to: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "kube-system" } } }], ports: [{ port: 53, protocol: "UDP" }] }] } },
+  ];
+  return lists;
+}
+
+describe("config and policies", () => {
+  test("hidden while their options are off; drawn under the Services when on", () => {
+    expect(buildMap(shop(), OPTIONS).boxes.some((b) => b.section)).toBe(false);
+    const m = buildMap(shop(), { ...OPTIONS, config: true, policies: true });
+    const small = m.boxes.filter((b) => b.section).map((b) => b.id);
+    expect(small).toEqual(["cm/web-env", "secret/db-auth", "pvc/data-db-0", "pol/db-from-web", "pol/web-egress"]);
+    expect(m.labels.map((l) => l.key)).toEqual(["config", "policies"]);
+    const services = m.boxes.filter((b) => b.column === "service").sort((a, b) => a.y - b.y);
+    for (let i = 1; i < services.length; i++) expect(services[i]!.y).toBeGreaterThanOrEqual(services[i - 1]!.y + services[i - 1]!.h);
+    const web = m.boxes.find((b) => b.id === "wl/Deployment/web")!;
+    expect([web.hpa, web.shield]).toEqual(["HPA 2–6", 1]);
+    expect(m.edges.filter((e) => e.kind === "uses").map((e) => `${e.from}>${e.to}`)).toEqual(["cm/web-env>pod/web-a", "cm/web-env>pod/web-b", "pvc/data-db-0>pod/db-0", "secret/db-auth>pod/db-0"]);
+    expect(m.edges.filter((e) => e.kind === "selects").map((e) => e.to)).toEqual(["pod/db-0", "pod/web-a", "pod/web-b"]);
+    // A policy lights the pods it selects, their workload and node; nothing upstream.
+    expect([...litBy(m, "pol/db-from-web").boxes].sort()).toEqual(["node/n1", "pod/db-0", "pol/db-from-web", "wl/StatefulSet/db"]);
+  });
+
+  test("an Ingress policy: web gets in on its named port, the others are blocked", () => {
+    const lists = shop();
+    const m = buildMap(lists, { ...OPTIONS, config: true, policies: true });
+    const v = policyView(m, lists, "db-from-web")!;
+    expect(v.targets).toEqual(["wl/StatefulSet/db"]);
+    expect(v.edges.map((e) => `${e.kind} ${e.from}>${e.to}${e.label ? ` ${e.label}` : ""}`).sort()).toEqual(["allow wl/Deployment/web>wl/StatefulSet/db TCP pg", "block wl/Deployment/report>wl/StatefulSet/db"]);
+    expect(v.outside).toEqual([]);
+    expect(v.blocked.map((b) => b.name)).toEqual(["report"]);
+  });
+
+  test("an Egress policy: web may reach db and DNS outside, nothing else", () => {
+    const lists = shop();
+    const m = buildMap(lists, { ...OPTIONS, config: true, policies: true });
+    const v = policyView(m, lists, "web-egress")!;
+    expect(v.edges.filter((e) => e.kind === "allow").map((e) => `${e.to}${e.label ? ` ${e.label}` : ""}`)).toEqual(["wl/StatefulSet/db", "out/kube-system"]);
+    // The Services these pods may not reach: report-api, backed by report.
+    expect(v.blocked.map((b) => b.name)).toEqual(["report-api"]);
+    expect(v.outside.map((b) => `${b.name} ${b.detail}`)).toEqual(["kube-system UDP 53"]);
+    expect(policyView(m, lists, "nope")).toBeNull();
   });
 });
 
