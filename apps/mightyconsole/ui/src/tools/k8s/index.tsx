@@ -1,11 +1,12 @@
 // `k8s`: Kubernetes (Mightyconsole spec §8, TSK-82). A profile is one kubeconfig; the tree shows
 // its contexts (Open question 71), each with the built-in kinds by group and the custom resources
 // its discovery found. Tabs: a kind's live list (`k8s.list`), one object (`k8s.object`) and the
-// Apply editor (`k8s.apply`, from a list's Apply YAML… or the palette). The
+// Apply editor (`k8s.apply`, from a list's Apply YAML… or the palette), and Top (`k8s.top`, from
+// the tree's Top under a context or the palette). The
 // browser talks only to mightyconsole-server, which holds the kubeconfig and calls the cluster.
 import { Icon } from "@/components/ui/icon";
 import { i18n } from "@/i18n/i18n";
-import { Braces, Cube, Folder, Server } from "@/lib/icons";
+import { Braces, Cube, Flash, Folder, Server } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import { KubernetesMark } from "../marks";
 import type { ResourceNode, ToolModule } from "../types";
@@ -15,6 +16,7 @@ import { connectDefault, contextsOf, defaultContextOf, discoveredOf, k8sTreeData
 import { kindOf, ListTab } from "./ListTab";
 import { type Kind, TREE_GROUPS, customKinds, kindKey } from "./model";
 import { ObjectTab } from "./ObjectTab";
+import { TopTab } from "./TopTab";
 import { groupName, profile } from "./profile";
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -24,6 +26,8 @@ const k = (key: (t: typeof i18n.t) => string) => key(i18n.t);
 export const contextNode = (p: ProfileRecord, context: string) => `${p.id}/ctx:${context}`;
 const groupNode = (p: ProfileRecord, context: string, group: string) => `${contextNode(p, context)}/${group}`;
 const kindNode = (p: ProfileRecord, context: string, group: string, kind: Kind) => `${groupNode(p, context, group)}/${kindKey(kind)}`;
+const topNode = (p: ProfileRecord, context: string) => `${contextNode(p, context)}/top`;
+const topTitle = (context: string) => k((t) => t(($) => $.top.tabTitle, { ns: "k8s", context }));
 
 /** The tree group a kind sits in: a built-in group's id, or `crd:<api group>`. */
 export function groupOf(kind: Pick<Kind, "group" | "resource">): string {
@@ -72,7 +76,7 @@ function contextTree(p: ProfileRecord, connId: string, context: string, isDefaul
     icon: <Icon icon={Server} />,
     expanded: isDefault,
     ...(isDefault ? { meta: k((t) => t(($) => $.tree.default, { ns: "k8s" })) } : {}),
-    children: [...builtIn, ...crds],
+    children: [{ id: topNode(p, context), label: k((t) => t(($) => $.top.title, { ns: "k8s" })), icon: <Icon icon={Flash} />, open: { kind: "k8s.top", params: { context }, title: topTitle(context) } }, ...builtIn, ...crds],
   };
 }
 
@@ -97,6 +101,7 @@ export const k8sTool: ToolModule = {
   // The tree that follows the tab (DOC-21 §3.2.1): a list or an object under its kind's node.
   nodeOfTab: ({ kind, params }, p) => {
     if (kind === "k8s.apply") return [contextNode(p, text(params["context"]))];
+    if (kind === "k8s.top") return [contextNode(p, text(params["context"])), topNode(p, text(params["context"]))];
     if (kind !== "k8s.list" && kind !== "k8s.object") return [];
     const context = text(params["context"]);
     const resource = kindOf(params);
@@ -107,6 +112,7 @@ export const k8sTool: ToolModule = {
     "k8s.list": { title: (params) => `${text(params["kind"]) || text(params["resource"])} · ${text(params["context"])}`, Component: ListTab },
     "k8s.object": { title: (params) => text(params["name"]), Component: ObjectTab },
     "k8s.apply": { title: (params) => k((t) => t(($) => $.apply.tabTitle, { ns: "k8s", context: text(params["context"]) })), Component: ApplyTab },
+    "k8s.top": { title: (params) => topTitle(text(params["context"])), Component: TopTab },
   },
   actions: [
     {
@@ -118,6 +124,17 @@ export const k8sTool: ToolModule = {
       run: ({ connId, openTab }) => {
         const context = defaultContextOf(connId)?.context ?? "";
         openTab({ kind: "k8s.apply", params: { context }, title: k((t) => t(($) => $.apply.tabTitle, { ns: "k8s", context })) });
+      },
+    },
+    {
+      id: "k8s.top",
+      get label() {
+        return k((t) => t(($) => $.top.paletteLabel, { ns: "k8s" }));
+      },
+      keywords: ["kubectl top", "cpu", "memory", "metrics"],
+      run: ({ connId, openTab }) => {
+        const context = defaultContextOf(connId)?.context ?? "";
+        openTab({ kind: "k8s.top", params: { context }, title: topTitle(context) });
       },
     },
   ],

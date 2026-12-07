@@ -3,7 +3,8 @@
 // foundation.mts); batch 1 (connect and browse) wires kubeconfig, discovery and secrets with
 // tests/k8s_lab.rs, the unit tests of tools/k8s and a browser walk against the lab's k3s; batch 2
 // wires logs-exec the same way; batch 3 wires yaml and actions, each walk in a namespace of its own
-// (created and deleted by the walk, so a run leaves the lab as it found it). Before the
+// (created and deleted by the walk, so a run leaves the lab as it found it); batch 4 wires top
+// (metrics-server, which the lab's k3s runs). Before the
 // task closes: `pnpm --filter @byterygon/mightyconsole acceptance k8s --lab-up --strict`.
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
@@ -304,6 +305,31 @@ export default {
           } finally {
             kubectl("delete", "namespace", ns, "--wait=false");
           }
+        }),
+      ],
+    },
+    {
+      id: "top",
+      text: "(DOC-21 OQ 88) Top: CPU and memory of nodes and pods from metrics.k8s.io, polled every 15 s, meters against allocatable and limits; one namespace leaves the nodes out.",
+      lab: true,
+      checks: [
+        cargo("tools::k8s::metrics"),
+        lab("top_has_the_nodes_and_the_pods_once_metrics_server_samples_them"),
+        vitest("src/tools/k8s/top.test.ts"),
+        browser("Top of the lab: nodes and pods with their usage, then the lab namespace without nodes", async (ctx) => {
+          const { page, origin, run, until, shot } = ctx;
+          await page.navigate(`${origin}/`);
+          await labTree(ctx);
+          await run(`__mc.open("Top")`);
+          const region = `[...document.querySelectorAll('section[aria-label="Pods"]')].find((s) => s.checkVisibility())`;
+          // metrics-server samples a minute or so after the lab starts.
+          await until(`__mc.has("Sampled at") && [...document.querySelectorAll('section[aria-label="Nodes"] [role=meter]')].some((m) => m.checkVisibility()) && /db-0\\s*lab\\s*\\d+m/.test(${region}?.innerText ?? "")`, "the nodes and db-0 with a sample", 150_000);
+          await shot("top");
+          await run(`__mc.click(${visible("Pause")})`);
+          await until(`${visible("Resume")} && __mc.has("Paused")`, "paused");
+          await pickNamespace("lab", { run, until });
+          await until(`__mc.has("Nodes need a grant on the whole context") && ![...document.querySelectorAll('section[aria-label="Nodes"]')].some((s) => s.checkVisibility()) && /crashloop/.test(${region}?.innerText ?? "")`, "the lab namespace's pods, no nodes", 30_000);
+          await shot("top, lab namespace");
         }),
       ],
     },
