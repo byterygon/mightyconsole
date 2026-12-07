@@ -83,7 +83,12 @@ async function labTree({ page, until, run, shot }: Pick<BrowserContext, "page" |
     const input = (await page.send("Runtime.evaluate", { expression: `document.querySelector('[role=dialog] input[type="file"]')` })) as { result: { objectId: string } };
     await page.send("DOM.setFileInputFiles", { objectId: input.result.objectId, files: [join(LAB, ".generated", "kubeconfig")] });
     await until(`__mc.has("Client certificate") && __mc.has("https://127.0.0.1:6443")`, "the kubeconfig's contexts, read on the server");
+    // OQ 95: the certificate and the key are drawn as "•••• <size>", their text taking no room, until Show credentials.
+    await until(`[...document.querySelectorAll("[role=dialog] .by-concealed-label")].length >= 2 && [...document.querySelectorAll("[role=dialog] .by-concealed")].every((e) => e.getBoundingClientRect().width < 1)`, "the credentials masked in the editor");
     await shot("profile sheet");
+    await run(`__mc.click(__mc.button("Show credentials"))`);
+    await until(`!document.querySelector("[role=dialog] .by-concealed-label")`, "the credentials shown");
+    await shot("profile sheet, credentials shown");
     await run(`__mc.click(__mc.button("Save"))`);
     await until(`__mc.item("lab")`, "the saved profile");
   }

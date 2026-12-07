@@ -9,6 +9,27 @@ import type { ProfileSchema } from "../types";
 /** The largest kubeconfig the server takes (`tools/k8s/kubeconfig.rs` `MAX_KUBECONFIG`). */
 export const MAX_KUBECONFIG = 1024 * 1024;
 
+// A credential's key in a kubeconfig: certificates and keys (`*-data`), tokens, passwords, secrets.
+const CREDENTIAL = /^[ \t]*(?:-[ \t]+)?(?:[\w.-]*-data|[\w-]*token|password|[\w-]*secret)[ \t]*:[ \t]*/gm;
+
+/**
+ * Where the credential values of a kubeconfig are, as the editor's concealed ranges (DOC-21 OQ 95):
+ * each one drawn as "•••• <size>" until Show credentials.
+ * shortcut: one-line values only; a block scalar (`token: |`) stays shown, rare in kubeconfigs.
+ */
+export function credentialRanges(text: string): { start: number; end: number; label: string }[] {
+  const out: { start: number; end: number; label: string }[] = [];
+  for (const m of text.matchAll(CREDENTIAL)) {
+    const start = m.index + m[0].length;
+    const lineEnd = text.indexOf("\n", start);
+    const end = (lineEnd < 0 ? text.length : lineEnd) - (text[lineEnd - 1] === "\r" ? 1 : 0);
+    const value = text.slice(start, end).trimEnd();
+    if (value === "" || value.startsWith("|") || value.startsWith(">")) continue;
+    out.push({ start, end: start + value.length, label: `•••• ${value.length < 1024 ? `${value.length} B` : `${(value.length / 1024).toFixed(1)} KiB`}` });
+  }
+  return out;
+}
+
 export const profile: ProfileSchema = {
   version: 1,
   defaults: () => ({ fields: { contexts: [], defaultContext: "", namespaces: {}, allowExecPlugins: false }, secrets: {}, extras: { pinnedResources: [] } }),

@@ -118,6 +118,27 @@ describe("CodeEditor", () => {
     expect(onDiagnosticsChange).toHaveBeenLastCalledWith([{ line: 2, column: 7, message: "Value expected", severity: "error" }]);
   });
 
+  test("concealed: ranges drawn as their label, the text unchanged", async () => {
+    function Harness() {
+      const [hidden, setHidden] = useState(true);
+      return (
+        <>
+          <CodeEditor language="yaml" rows={3} value={"a: 1\ntoken: abc\n"} concealed={hidden ? [{ start: 12, end: 15, label: "•••• 3 B" }] : undefined} />
+          <button onClick={() => setHidden(false)}>show</button>
+        </>
+      );
+    }
+    const { container } = render(<Harness />);
+    await settle();
+    expect(fake.decorations).toEqual([{ range: { startLineNumber: 2, startColumn: 8, endLineNumber: 2, endColumn: 11 }, options: expect.objectContaining({ inlineClassName: "by-concealed", before: expect.objectContaining({ content: "•••• 3 B" }) }) }]);
+    expect(fake.editors[0]!.model.getValue()).toBe("a: 1\ntoken: abc\n");
+    // A wrapped field does not wrap while a value is concealed (Monaco would wrap the hidden text).
+    expect(fake.editors[0]!.options.wordWrap).toBe("off");
+    await act(async () => container.querySelector("button")!.click());
+    expect(fake.decorations).toEqual([]);
+    expect(fake.editors[0]!.options.wordWrap).toBe("on");
+  });
+
   test("diff: an original on the left, the text editable on the right", async () => {
     render(<CodeEditor language="yaml" diff={{ original: "a: 1\n" }} defaultValue={"a: 2\n"} />);
     await settle();

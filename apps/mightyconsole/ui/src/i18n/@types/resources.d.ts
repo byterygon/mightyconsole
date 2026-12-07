@@ -950,6 +950,7 @@ export default interface Resources {
       "makeDefault": "Open {{name}} first",
       "namespaceIs": "namespace {{namespace}}",
       "showContext": "Show {{name}} in the tree",
+      "showCredentials": "Show credentials",
       "tooBig": "The kubeconfig is over {{kib}} KiB.",
       "upload": "Upload file…",
       "uploadEmpty": "Or paste the YAML above"

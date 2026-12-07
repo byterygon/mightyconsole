@@ -91,6 +91,7 @@
     "makeDefault": "Mở {{name}} đầu tiên",
     "namespaceIs": "namespace {{namespace}}",
     "showContext": "Hiện {{name}} trong cây",
+    "showCredentials": "Hiện thông tin đăng nhập",
     "tooBig": "Kubeconfig lớn hơn {{kib}} KiB.",
     "upload": "Tải file lên…",
     "uploadEmpty": "Hoặc dán YAML ở trên"
