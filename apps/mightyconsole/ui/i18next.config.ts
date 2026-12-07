@@ -95,6 +95,8 @@ export default defineConfig({
       "k8s:top.title",
       "k8s:top.tabTitle",
       "k8s:top.paletteLabel",
+      "k8s:map.headless",
+      "k8s:map.legend.traffic",
       "k8s:yaml.apply",
       "k8s:apply.tabTitle",
       "k8s:apply.open",

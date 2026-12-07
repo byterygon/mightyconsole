@@ -9,6 +9,7 @@
 
 pub mod client;
 pub mod kubeconfig;
+pub mod map;
 pub mod metrics;
 pub mod pods;
 pub mod resources;

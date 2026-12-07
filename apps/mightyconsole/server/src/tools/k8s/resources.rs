@@ -105,6 +105,18 @@ pub struct TableRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub created: Option<String>,
+    /// With `view: "map"`: the object as the map sees it ([`super::map`]); no cells then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "Record<string, unknown>")]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    pub object: Option<Value>,
+}
+
+/// What a list or a watch carries: the Table's cells (the default), or the map's projection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ListView {
+    Map,
 }
 
 /// The input of `k8s.resources.list`.
@@ -131,6 +143,10 @@ pub struct ListInput {
     #[serde(default, rename = "continue")]
     #[ts(optional = nullable, rename = "continue")]
     pub continue_token: Option<String>,
+    /// `map`: each row carries the map's projection of its object instead of cells (OQ 106).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub view: Option<ListView>,
 }
 
 /// What `k8s.resources.list` returns.
@@ -165,6 +181,10 @@ pub struct WatchInput {
     /// The list's `resourceVersion`.
     pub resource_version: String,
     pub stream_id: String,
+    /// As the list's.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub view: Option<ListView>,
 }
 
 /// One line of `k8s.resources.watch` (`jsonl`).
@@ -357,6 +377,7 @@ fn row_of(metadata_owner: &Value, cells: Vec<Value>) -> TableRow {
         namespace: opt_text(metadata_owner, "/metadata/namespace"),
         cells,
         created: opt_text(metadata_owner, "/metadata/creationTimestamp"),
+        object: None,
     }
 }
 
@@ -437,8 +458,14 @@ pub async fn list(client: &K8sClient, input: &ListInput) -> Result<ListOutput, T
             ("limit", Some(&limit)),
             ("continue", input.continue_token.as_deref()),
         ]);
-    let value = client.get_json(&path, ACCEPT_TABLE).await?;
-    let (columns, rows) = table(&value);
+    let map = map_view(input.view, &input.gvr)?;
+    let value = client
+        .get_json(&path, map.map_or(ACCEPT_TABLE, |_| ACCEPT_JSON))
+        .await?;
+    let (columns, rows) = match map {
+        None => table(&value),
+        Some(gvr) => (Vec::new(), projected(gvr, &value)),
+    };
     Ok(ListOutput {
         columns,
         rows,
@@ -447,11 +474,34 @@ pub async fn list(client: &K8sClient, input: &ListInput) -> Result<ListOutput, T
     })
 }
 
+const ACCEPT_JSON: &str = "application/json";
+
+/// The kind, when the map's view is asked for and the map draws it.
+fn map_view(view: Option<ListView>, gvr: &Gvr) -> Result<Option<&Gvr>, ToolError> {
+    match view {
+        None => Ok(None),
+        Some(ListView::Map) => super::map::check(gvr).map(|()| Some(gvr)),
+    }
+}
+
+/// A plain list's items as rows with the map's projection.
+fn projected(gvr: &Gvr, list: &Value) -> Vec<TableRow> {
+    let items = list.get("items").and_then(Value::as_array);
+    items
+        .into_iter()
+        .flatten()
+        .map(|item| TableRow {
+            object: Some(super::map::project(gvr, item)),
+            ..row_of(item, Vec::new())
+        })
+        .collect()
+}
+
 /// What one watch event means for the stream.
 #[derive(Debug, PartialEq)]
 pub enum Event {
     /// A row added, changed or deleted; the version it brings.
-    Row(WatchLine, String),
+    Row(Box<WatchLine>, String),
     /// A bookmark: only the version.
     Bookmark(String),
     /// 410 Gone: the version is too old; list again.
@@ -460,8 +510,8 @@ pub enum Event {
     Error(Box<ToolError>),
 }
 
-/// One line of a Table watch.
-pub fn event(line: &str) -> Option<Event> {
+/// One line of a Table watch, or of a plain one for the map's view (`map`: its kind).
+pub fn event(line: &str, map: Option<&Gvr>) -> Option<Event> {
     let value: Value = serde_json::from_str(line).ok()?;
     let kind = value.get("type").and_then(Value::as_str)?.to_owned();
     let object = value.get("object").unwrap_or(&Value::Null);
@@ -487,17 +537,21 @@ pub fn event(line: &str) -> Option<Event> {
                 "kind": "Table",
                 "rows": object.get("rows").cloned().unwrap_or_else(|| json!([{ "cells": [], "object": object }])),
             }));
-            let row = rows.into_iter().next()?;
+            let mut row = rows.into_iter().next()?;
+            if let Some(gvr) = map {
+                row.cells.clear();
+                row.object = Some(super::map::project(gvr, object));
+            }
             let version = opt_text(object, "/rows/0/object/metadata/resourceVersion")
                 .or_else(|| opt_text(object, "/metadata/resourceVersion"))
                 .unwrap_or_default();
             Some(Event::Row(
-                WatchLine {
+                Box::new(WatchLine {
                     kind,
                     row: Some(row),
                     rows: None,
                     columns: None,
-                },
+                }),
                 version,
             ))
         }
@@ -524,6 +578,7 @@ pub async fn watch(
     progress: &crate::core::Progress,
 ) -> Result<WatchSummary, ambidex::RpcError<ToolError>> {
     let base = collection_path(&input.gvr, input.namespace.as_deref())?;
+    let map = map_view(input.view, &input.gvr)?;
     let mut version = input.resource_version.clone();
     let cancelled =
         || ambidex::RpcError::new(ambidex::Code::Cancelled, "the connection was closed");
@@ -541,7 +596,7 @@ pub async fn watch(
             biased;
             () = released.cancelled() => return Err(cancelled()),
             () = ctx.cancelled() => return Err(cancelled()),
-            body = client.stream(&path, ACCEPT_TABLE) => body,
+            body = client.stream(&path, map.map_or(ACCEPT_TABLE, |_| ACCEPT_JSON)) => body,
         };
         let mut gone = false;
         match body {
@@ -584,7 +639,7 @@ pub async fn watch(
                                 format!("the watch of {} broke: {e}", client.server),
                             )
                         })?;
-                        match event(&line) {
+                        match event(&line, map) {
                             None => {}
                             Some(Event::Bookmark(v)) => version = v,
                             Some(Event::Gone) => {
@@ -621,6 +676,7 @@ pub async fn watch(
                 field_selector: input.field_selector.clone(),
                 limit: None,
                 continue_token: None,
+                view: input.view,
             };
             let mut all = list(&client, &page).await?;
             while let Some(next) = all.continue_token.take() {
@@ -1013,7 +1069,7 @@ mod tests {
     #[test]
     fn watch_events() {
         let added = r#"{"type":"ADDED","object":{"kind":"Table","rows":[{"cells":["web-1","Running"],"object":{"metadata":{"name":"web-1","uid":"u1","resourceVersion":"43"}}}]}}"#;
-        match event(added) {
+        match event(added, None) {
             Some(Event::Row(line, v)) => {
                 assert_eq!((line.kind.as_str(), v.as_str()), ("ADDED", "43"));
                 assert_eq!(
@@ -1025,14 +1081,37 @@ mod tests {
         }
         let bookmark =
             r#"{"type":"BOOKMARK","object":{"kind":"Pod","metadata":{"resourceVersion":"99"}}}"#;
-        assert_eq!(event(bookmark), Some(Event::Bookmark("99".into())));
+        assert_eq!(event(bookmark, None), Some(Event::Bookmark("99".into())));
         let gone = r#"{"type":"ERROR","object":{"kind":"Status","code":410,"reason":"Expired","message":"too old resource version"}}"#;
-        assert_eq!(event(gone), Some(Event::Gone));
+        assert_eq!(event(gone, None), Some(Event::Gone));
         let forbidden = r#"{"type":"ERROR","object":{"kind":"Status","code":403,"reason":"Forbidden","message":"no"}}"#;
         assert!(
-            matches!(event(forbidden), Some(Event::Error(e)) if e.kind == ToolErrorKind::Forbidden)
+            matches!(event(forbidden, None), Some(Event::Error(e)) if e.kind == ToolErrorKind::Forbidden)
         );
-        assert_eq!(event("not json"), None);
+        assert_eq!(event("not json", None), None);
+        // The map's view: a plain object, projected, with no cells.
+        let pod = r#"{"type":"MODIFIED","object":{"kind":"Pod","metadata":{"name":"web-1","uid":"u1","resourceVersion":"44","annotations":{"a":"b"}},"spec":{"nodeName":"n1","containers":[{"name":"c","env":[{"name":"P","value":"hunter2"}]}]}}}"#;
+        let gvr = Gvr {
+            group: String::new(),
+            version: "v1".into(),
+            resource: "pods".into(),
+        };
+        match event(pod, Some(&gvr)) {
+            Some(Event::Row(line, v)) => {
+                let row = line.row.unwrap();
+                assert_eq!(
+                    (v.as_str(), row.name.as_str(), row.cells.len()),
+                    ("44", "web-1", 0)
+                );
+                assert_eq!(
+                    row.object,
+                    Some(
+                        json!({ "metadata": { "name": "web-1", "uid": "u1" }, "spec": { "nodeName": "n1", "containers": [{ "name": "c", "env": [{ "name": "P" }] }] } })
+                    )
+                );
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

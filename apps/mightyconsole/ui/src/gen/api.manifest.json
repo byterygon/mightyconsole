@@ -6927,6 +6927,17 @@
             "string",
             "null"
           ]
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ListView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`map`: each row carries the map's projection of its object instead of cells (OQ 106)."
         }
       },
       "required": [
@@ -6968,6 +6979,13 @@
         "resourceVersion"
       ],
       "type": "object"
+    },
+    "ListView": {
+      "description": "What a list or a watch carries: the Table's cells (the default), or the map's projection.",
+      "enum": [
+        "map"
+      ],
+      "type": "string"
     },
     "LocalGroup": {
       "description": "A local group and its record (DOC-27 §3.1).",
@@ -16953,6 +16971,14 @@
             "null"
           ]
         },
+        "object": {
+          "additionalProperties": true,
+          "description": "With `view: \"map\"`: the object as the map sees it ([`super::map`]); no cells then.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "uid": {
           "type": "string"
         }
@@ -18534,6 +18560,17 @@
         },
         "streamId": {
           "type": "string"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ListView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "As the list's."
         }
       },
       "required": [
@@ -25788,5 +25825,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:9b470ef2e9d6af26f6191e8d7572ce1e0fa11acd657b53272f5d94e5deae05a7"
+  "schema_hash": "sha256:12394a6cb2176d4151abc161782d5bdc86137c306bd4354f17ee98e9af461d16"
 }

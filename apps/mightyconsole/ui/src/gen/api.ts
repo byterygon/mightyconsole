@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:9b470ef2e9d6af26f6191e8d7572ce1e0fa11acd657b53272f5d94e5deae05a7";
+export const SCHEMA_HASH = "sha256:12394a6cb2176d4151abc161782d5bdc86137c306bd4354f17ee98e9af461d16";
 
 // ---- Types
 
@@ -2133,7 +2133,11 @@ limit?: number | null,
 /**
  * The `continue` token of the previous page.
  */
-continue?: string | null, };
+continue?: string | null, 
+/**
+ * `map`: each row carries the map's projection of its object instead of cells (OQ 106).
+ */
+view?: ListView | null, };
 
 /**
  * What `k8s.resources.list` returns.
@@ -2147,6 +2151,11 @@ resourceVersion: string,
  * The token of the next page, when there is one.
  */
 continue?: string, };
+
+/**
+ * What a list or a watch carries: the Table's cells (the default), or the map's projection.
+ */
+export type ListView = "map";
 
 /**
  * A local group and its record (DOC-27 §3.1).
@@ -4991,7 +5000,11 @@ cells: unknown[],
 /**
  * `metadata.creationTimestamp` (RFC 3339).
  */
-created?: string, };
+created?: string, 
+/**
+ * With `view: "map"`: the object as the map sees it ([`super::map`]); no cells then.
+ */
+object?: Record<string, unknown>, };
 
 /**
  * The summary of a message stream (spec §5.5, `TailSummary`).
@@ -5526,7 +5539,11 @@ export type WatchInput = { connId: string, gvr: Gvr, namespace?: string | null, 
 /**
  * The list's `resourceVersion`.
  */
-resourceVersion: string, streamId: string, };
+resourceVersion: string, streamId: string, 
+/**
+ * As the list's.
+ */
+view?: ListView | null, };
 
 /**
  * How `k8s.resources.watch` ended. A watch runs until the tab closes it (the call is
