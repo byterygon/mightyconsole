@@ -5,11 +5,23 @@
 // mapping table. Pure: NATS and Kafka share it.
 import type { RegistryRef, SchemaVersion } from "@/gen/api";
 import { hasSecret, type ProfileRecord } from "@/profiles/record";
+import { i18n } from "@/i18n/i18n";
 
 /** How a registry signs in. */
 export type RegistryAuthKind = "none" | "basic" | "bearer";
 
-export const REGISTRY_AUTH_LABELS: Record<RegistryAuthKind, string> = { none: "None", basic: "Basic: user and password", bearer: "Bearer token" };
+export const REGISTRY_AUTHS: readonly RegistryAuthKind[] = ["none", "basic", "bearer"];
+
+export function registryAuthLabel(auth: RegistryAuthKind): string {
+  switch (auth) {
+    case "none":
+      return i18n.t(($) => $.auth.none, { ns: "schemas" });
+    case "basic":
+      return i18n.t(($) => $.auth.basic, { ns: "schemas" });
+    case "bearer":
+      return i18n.t(($) => $.auth.bearer, { ns: "schemas" });
+  }
+}
 
 /** The profile's registry as kept in `fields.schemaRegistry` (no secrets). */
 export interface RegistryFields {
@@ -66,7 +78,6 @@ export function registrySecretSet(record: ProfileRecord, auth: RegistryAuthKind)
   return false;
 }
 
-
 /** Comma- or line-separated subject patterns, trimmed. */
 export function splitPatterns(value: string): string[] {
   return value
@@ -79,15 +90,15 @@ export function splitPatterns(value: string): string[] {
 export function registryProblems(registry: RegistryFields, secretGiven: boolean): Record<string, string> {
   const out: Record<string, string> = {};
   const url = registry.url.trim();
-  if (url === "") out["url"] = "A registry URL is required.";
-  else if (!/^https?:\/\/[^\s/@]+(\/\S*)?$/.test(url)) out["url"] = "Use http://host:port or https://host:port.";
-  if (registry.auth === "basic" && (registry.username ?? "").trim() === "") out["username"] = "A user name is required.";
-  if (registry.auth !== "none" && !secretGiven) out["secret"] = registry.auth === "basic" ? "The password is required." : "The token is required.";
-  if (url.startsWith("https://") && (registry.tls.caPem ?? "").trim() === "") out["caPem"] = "An https registry needs its CA certificate: no system roots are trusted.";
+  if (url === "") out["url"] = i18n.t(($) => $.problem.urlRequired, { ns: "schemas" });
+  else if (!/^https?:\/\/[^\s/@]+(\/\S*)?$/.test(url)) out["url"] = i18n.t(($) => $.problem.urlForm, { ns: "schemas" });
+  if (registry.auth === "basic" && (registry.username ?? "").trim() === "") out["username"] = i18n.t(($) => $.problem.userRequired, { ns: "schemas" });
+  if (registry.auth !== "none" && !secretGiven) out["secret"] = registry.auth === "basic" ? i18n.t(($) => $.problem.passwordRequired, { ns: "schemas" }) : i18n.t(($) => $.problem.tokenRequired, { ns: "schemas" });
+  if (url.startsWith("https://") && (registry.tls.caPem ?? "").trim() === "") out["caPem"] = i18n.t(($) => $.problem.caRequired, { ns: "schemas" });
   for (const p of registry.wireFormatSubjects ?? []) {
     const tokens = p.split(".");
     if (tokens.some((t) => t === "") || tokens.slice(0, -1).includes(">")) {
-      out["wireFormatSubjects"] = `${p}: not a subject pattern.`;
+      out["wireFormatSubjects"] = i18n.t(($) => $.problem.notPattern, { ns: "schemas", pattern: p });
       break;
     }
   }
@@ -100,10 +111,10 @@ export function registryHost(url: string): string {
 }
 
 export function versionText(v: SchemaVersion): string {
-  return v === "latest" ? "latest" : `v${v}`;
+  return v === "latest" ? i18n.t(($) => $.ref.latest, { ns: "schemas" }) : `v${v}`;
 }
 
 /** A registry reference as the mapping table shows it. */
 export function registryRefText(r: RegistryRef): string {
-  return "id" in r ? `registry id ${r.id}` : `${r.subject} · ${versionText(r.version)}`;
+  return "id" in r ? i18n.t(($) => $.ref.registryId, { ns: "schemas", id: r.id }) : `${r.subject} · ${versionText(r.version)}`;
 }

@@ -7,6 +7,7 @@ import type { LocalSchema, SchemaIssue, SchemaMapping, SchemasStatusOutput } fro
 import type { ProfileRecord } from "@/profiles/record";
 import { type SchemaChoice, mappingsOf, schemasOf, withDecoding } from "./model";
 import { type RegistryFields, withRegistry } from "./registry";
+import { i18n } from "@/i18n/i18n";
 
 /** The menus' schemas: the profile's, with the message types the server compiled (or the ones the profile lists). */
 export function schemaChoices(schemas: readonly LocalSchema[], status: SchemasStatusOutput | null): SchemaChoice[] {
@@ -69,7 +70,7 @@ export async function saveDecoding(
   schemas: readonly LocalSchema[],
   mappings: readonly SchemaMapping[],
 ): Promise<SchemaIssue[]> {
-  if (!updateProfile) throw new Error("This tab cannot change its profile.");
+  if (!updateProfile) throw new Error(i18n.t(($) => $.problem.cannotChange, { ns: "schemas" }));
   await updateProfile((record) => withDecoding(record, schemas, mappings));
   if (connId === null) return [];
   const out = await client.messaging.schemas.update({ connId, schemas: [...schemas], mappings: [...mappings] });
@@ -89,7 +90,7 @@ export async function saveRegistry(
   secrets: { password?: string; token?: string },
   wireFormatSubjects: boolean,
 ): Promise<void> {
-  if (!updateProfile) throw new Error("This tab cannot change its profile.");
+  if (!updateProfile) throw new Error(i18n.t(($) => $.problem.cannotChange, { ns: "schemas" }));
   await updateProfile((record) => withRegistry(record, registry, secrets));
   if (connId === null) return;
   // The server rebuilds the connection's registry from the stored profile (its secrets stay there).

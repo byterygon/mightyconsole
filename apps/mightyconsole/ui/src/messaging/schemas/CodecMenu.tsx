@@ -20,7 +20,8 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import type { CodecChoice, CodecId } from "@/gen/api";
 import { ChevronDown, Settings } from "@/lib/icons";
-import { CODEC_LABELS, PLAIN_CODECS, SCHEMA_CODECS, type SchemaChoice, choiceKey, choiceText, codecOfType } from "./model";
+import { PLAIN_CODECS, SCHEMA_CODECS, type SchemaChoice, choiceKey, choiceText, codecLabel, codecOfType } from "./model";
+import { useTranslation } from "react-i18next";
 
 export interface CodecMenuProps {
   label: string;
@@ -33,6 +34,7 @@ export interface CodecMenuProps {
 }
 
 export function CodecMenu({ label, value, onChange, schemas, onManage }: CodecMenuProps) {
+  const { t } = useTranslation("schemas");
   const current = choiceKey(value);
   const item = (choice: CodecChoice, text: string, detail?: string) => (
     <DropdownMenuCheckboxItem key={choiceKey(choice)} closeOnClick checked={choiceKey(choice) === current} onCheckedChange={() => onChange(choice)}>
@@ -45,14 +47,14 @@ export function CodecMenu({ label, value, onChange, schemas, onManage }: CodecMe
     if (of.length === 0)
       return (
         <DropdownMenuItem key={codec} disabled>
-          <span className="min-w-0 flex-1">{CODEC_LABELS[codec]}</span>
-          <span className="text-caption-1 text-fg-muted">no schema</span>
+          <span className="min-w-0 flex-1">{codecLabel(codec)}</span>
+          <span className="text-caption-1 text-fg-muted">{t(($) => $.menu.noSchema)}</span>
         </DropdownMenuItem>
       );
     return (
       <DropdownMenuSub key={codec}>
         <DropdownMenuSubTrigger>
-          <span className="min-w-0 flex-1">{CODEC_LABELS[codec]}</span>
+          <span className="min-w-0 flex-1">{codecLabel(codec)}</span>
           <span className="truncate text-caption-1 text-fg-muted">{of.map((s) => s.name).join(", ")}</span>
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent>
@@ -60,7 +62,7 @@ export function CodecMenu({ label, value, onChange, schemas, onManage }: CodecMe
             s.type === "protobuf" && s.messageTypes.length > 1 ? (
               <DropdownMenuSub key={s.id}>
                 <DropdownMenuSubTrigger>{s.name}</DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>{s.messageTypes.map((t) => item({ codec, schema: { local: s.id }, messageType: t }, t))}</DropdownMenuSubContent>
+                <DropdownMenuSubContent>{s.messageTypes.map((x) => item({ codec, schema: { local: s.id }, messageType: x }, x))}</DropdownMenuSubContent>
               </DropdownMenuSub>
             ) : (
               item({ codec, schema: { local: s.id }, messageType: s.type === "protobuf" ? (s.messageTypes[0] ?? null) : null }, s.name, s.type === "protobuf" ? s.messageTypes[0] : undefined)
@@ -79,22 +81,22 @@ export function CodecMenu({ label, value, onChange, schemas, onManage }: CodecMe
           <Icon icon={ChevronDown} />
         </DropdownMenuTrigger>
         <DropdownMenuContent aria-label={label}>
-          {item({ codec: "auto" }, "Auto", "mappings, then detection")}
+          {item({ codec: "auto" }, t(($) => $.menu.auto), t(($) => $.menu.autoDetail))}
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuLabel>No schema</DropdownMenuLabel>
-            {PLAIN_CODECS.map((codec) => item({ codec }, CODEC_LABELS[codec]))}
+            <DropdownMenuLabel>{t(($) => $.menu.groupPlain)}</DropdownMenuLabel>
+            {PLAIN_CODECS.map((codec) => item({ codec }, codecLabel(codec)))}
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuLabel>With a schema</DropdownMenuLabel>
+            <DropdownMenuLabel>{t(($) => $.menu.groupSchema)}</DropdownMenuLabel>
             {SCHEMA_CODECS.map(withSchema)}
           </DropdownMenuGroup>
           {onManage ? (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={onManage}>
-                <Icon icon={Settings} /> Manage schemas and mappings…
+                <Icon icon={Settings} /> {t(($) => $.menu.manage)}
               </DropdownMenuItem>
             </>
           ) : null}

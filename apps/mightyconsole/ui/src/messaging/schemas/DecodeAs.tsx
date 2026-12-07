@@ -13,6 +13,7 @@ import { Save } from "@/lib/icons";
 import type { MessageRow } from "../arrow";
 import { type DecodeChoice, type SchemaChoice, decodeChoices } from "./model";
 import { HintLabel } from "@/app/form-parts";
+import { useTranslation } from "react-i18next";
 
 /** Where a message lives, for the mapping "Decode as…" keeps. */
 export interface DecodePlace {
@@ -44,7 +45,9 @@ export function toBase64(bytes: Uint8Array): string {
 const JSON_CODECS = new Set(["json", "cbor", "msgpack", "avro", "protobuf", "jsonschema"]);
 
 export function DecodeAsPanel({ message, decodeAs }: { message: MessageRow; decodeAs: DecodeAs }) {
-  const options = useMemo(() => decodeChoices(decodeAs.choices), [decodeAs.choices]);
+  const { t, i18n } = useTranslation("schemas");
+  // The labels are words: made again when the language changes.
+  const options = useMemo(() => decodeChoices(decodeAs.choices), [decodeAs.choices, i18n.language]);
   const [picked, setPicked] = useState<DecodeChoice | null>(null);
   const [result, setResult] = useState<DecodeOutput | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -80,7 +83,7 @@ export function DecodeAsPanel({ message, decodeAs }: { message: MessageRow; deco
     setSaving(true);
     try {
       await decodeAs.keep(message, place, picked.choice);
-      setSaved(`Kept as a mapping for ${place.label}. Messages read from now on decode with it.`);
+      setSaved(t(($) => $.decodeAs.kept, { place: place.label }));
     } catch (e) {
       setFailure(e instanceof Error ? e.message : String(e));
     } finally {
@@ -91,12 +94,12 @@ export function DecodeAsPanel({ message, decodeAs }: { message: MessageRow; deco
   const withSchema = options.filter((o) => o.choice.schema);
   const decoded = result && !result.error;
   return (
-    <section aria-label="Decode as" data-slot="decode-as" className="flex flex-col gap-stack-xs rounded-md border border-border-subtle p-inset-sm">
+    <section aria-label={t(($) => $.decodeAs.label)} data-slot="decode-as" className="flex flex-col gap-stack-xs rounded-md border border-border-subtle p-inset-sm">
       <Field>
-        <HintLabel hint="A mapping kept from here goes above the one that applies now, so it wins.">Decode as</HintLabel>
-        <Select<string> size="small" items={options.map((o) => ({ value: o.key, label: o.label }))} value={picked?.key ?? null} onValueChange={pick} placeholder="Choose a codec or a schema">
+        <HintLabel hint={t(($) => $.decodeAs.hint)}>{t(($) => $.decodeAs.label)}</HintLabel>
+        <Select<string> size="small" items={options.map((o) => ({ value: o.key, label: o.label }))} value={picked?.key ?? null} onValueChange={pick} placeholder={t(($) => $.decodeAs.choose)}>
           <SelectGroup>
-            <SelectGroupLabel>No schema</SelectGroupLabel>
+            <SelectGroupLabel>{t(($) => $.menu.groupPlain)}</SelectGroupLabel>
             {plain.map((o) => (
               <SelectItem key={o.key} value={o.key}>
                 {o.label}
@@ -107,7 +110,7 @@ export function DecodeAsPanel({ message, decodeAs }: { message: MessageRow; deco
             <>
               <SelectSeparator />
               <SelectGroup>
-                <SelectGroupLabel>With a schema</SelectGroupLabel>
+                <SelectGroupLabel>{t(($) => $.menu.groupSchema)}</SelectGroupLabel>
                 {withSchema.map((o) => (
                   <SelectItem key={o.key} value={o.key}>
                     {o.label}
@@ -118,7 +121,7 @@ export function DecodeAsPanel({ message, decodeAs }: { message: MessageRow; deco
           ) : null}
         </Select>
         <FieldDescription>
-          {place ? `Try it here, then keep it as a mapping for ${place.label}.` : "Try it on this message."}
+          {place ? t(($) => $.decodeAs.tryThenKeep, { place: place.label }) : t(($) => $.decodeAs.tryOnly)}
         </FieldDescription>
       </Field>
       {failure ? (
@@ -129,7 +132,7 @@ export function DecodeAsPanel({ message, decodeAs }: { message: MessageRow; deco
       {result?.error ? <p className="text-caption-1 text-danger-fg">{result.error}</p> : null}
       {decoded && result.text !== undefined ? (
         JSON_CODECS.has(result.codec) ? (
-          <JsonView modeKey="messaging.decode-as" aria-label="Decoded as chosen" text={result.text} defaultExpandDepth={1} className="max-h-panel-xs" />
+          <JsonView modeKey="messaging.decode-as" aria-label={t(($) => $.decodeAs.result)} text={result.text} defaultExpandDepth={1} className="max-h-panel-xs" />
         ) : (
           <pre className="max-h-panel-xs overflow-auto font-mono text-caption-1 text-fg">{result.text}</pre>
         )
@@ -137,7 +140,7 @@ export function DecodeAsPanel({ message, decodeAs }: { message: MessageRow; deco
       {saved ? <p className="text-caption-1 text-success-fg">{saved}</p> : null}
       {place ? (
         <Button appearance="primary" size="small" className="self-start" disabled={!decoded || saved !== null} loading={saving} onClick={() => void keep()}>
-          <Icon icon={Save} /> Keep as a mapping for {place.label}
+          <Icon icon={Save} /> {t(($) => $.decodeAs.keep, { place: place.label })}
         </Button>
       ) : null}
     </section>

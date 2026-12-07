@@ -21,12 +21,13 @@ import { useSheetGuard } from "@/app/leave-guard";
 import type { RegistryTestOutput } from "@/gen/api";
 import { Delete, PlugConnected, Save } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
-import { REGISTRY_AUTH_LABELS, REGISTRY_SECRETS, type RegistryAuthKind, type RegistryFields, registryOf, registryProblems, registrySecretSet, splitPatterns, withRegistry } from "./registry";
+import { REGISTRY_AUTHS, REGISTRY_SECRETS, registryAuthLabel, type RegistryAuthKind, type RegistryFields, registryOf, registryProblems, registrySecretSet, splitPatterns, withRegistry } from "./registry";
 import { testDraft } from "@/profiles/server";
 import { HintLabel } from "@/app/form-parts";
 import { InfoHint } from "@/components/ui/info-hint";
+import { useTranslation } from "react-i18next";
 
-const AUTHS = Object.keys(REGISTRY_AUTH_LABELS) as RegistryAuthKind[];
+const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
 
 export interface RegistrySheetProps {
   open: boolean;
@@ -40,6 +41,8 @@ export interface RegistrySheetProps {
 }
 
 export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatSubjects, onSave }: RegistrySheetProps) {
+  const { t } = useTranslation("schemas");
+  const { t: tc } = useTranslation("common");
   const saved = registryOf(profile);
   const [url, setUrl] = useState(saved?.url ?? "");
   const [auth, setAuth] = useState<RegistryAuthKind>(saved?.auth ?? "none");
@@ -133,13 +136,13 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
     <Sheet open={open} onOpenChange={onOpenChange} size="lg">
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>{saved ? "The schema registry" : "Add a schema registry"}</SheetTitle>
-          <SheetDescription>{profile.name} · called by mightyconsole-server only</SheetDescription>
+          <SheetTitle>{saved ? t(($) => $.registry.titleEdit) : t(($) => $.registry.titleAdd)}</SheetTitle>
+          <SheetDescription>{t(($) => $.registry.about, { profile: profile.name })}</SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
             id="registry-form"
-            aria-label="Schema registry"
+            aria-label={t(($) => $.registry.form)}
             className="grid grid-cols-2 gap-x-inline-md gap-y-stack-md"
             onSubmit={(e) => {
               e.preventDefault();
@@ -147,12 +150,12 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
             }}
           >
             <div className="col-span-2 flex flex-col gap-stack-xs">
-              <span className="text-body-1-strong text-fg">Kind</span>
-              <span className="text-body-1 text-fg">Confluent-compatible (Confluent, Apicurio, Redpanda)</span>
+              <span className="text-body-1-strong text-fg">{t(($) => $.registry.kind)}</span>
+              <span className="text-body-1 text-fg">{t(($) => $.registry.compatible)}</span>
             </div>
             <Field className="col-span-2" invalid={tried && problems["url"] !== undefined}>
               <FieldLabel>
-                URL
+                {t(($) => $.registry.url)}
                 <Required />
               </FieldLabel>
               <Input
@@ -169,9 +172,9 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
               {error("url")}
             </Field>
             <Field>
-              <FieldLabel>Authentication</FieldLabel>
+              <FieldLabel>{t(($) => $.registry.authentication)}</FieldLabel>
               <Select<RegistryAuthKind>
-                items={AUTHS.map((a) => ({ value: a, label: REGISTRY_AUTH_LABELS[a] }))}
+                items={REGISTRY_AUTHS.map((a) => ({ value: a, label: registryAuthLabel(a) }))}
                 value={auth}
                 onValueChange={(a) => {
                   if (!a) return;
@@ -180,9 +183,9 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
                   changed();
                 }}
               >
-                {AUTHS.map((a) => (
+                {REGISTRY_AUTHS.map((a) => (
                   <SelectItem key={a} value={a}>
-                    {REGISTRY_AUTH_LABELS[a]}
+                    {registryAuthLabel(a)}
                   </SelectItem>
                 ))}
               </Select>
@@ -190,7 +193,7 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
             {auth === "basic" ? (
               <Field invalid={tried && problems["username"] !== undefined}>
                 <FieldLabel>
-                  User
+                  {t(($) => $.registry.user)}
                   <Required />
                 </FieldLabel>
                 <Input
@@ -209,10 +212,10 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
             {auth !== "none" ? (
               <Field className="col-span-2" invalid={tried && problems["secret"] !== undefined}>
                 <FieldLabel>
-                  {auth === "basic" ? "Password" : "Token"}
+                  {auth === "basic" ? t(($) => $.registry.password) : t(($) => $.registry.token)}
                   {stored ? (
                     <Badge appearance="tint" variant="success">
-                      Set
+                      {t(($) => $.registry.set)}
                     </Badge>
                   ) : null}
                 </FieldLabel>
@@ -222,15 +225,15 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
                     setSecret(v);
                     changed();
                   }}
-                  placeholder={stored ? "Set (type to replace)" : "Not set"}
+                  placeholder={stored ? t(($) => $.registry.setReplace) : t(($) => $.registry.notSet)}
                   autoComplete="off"
                 />
-                <FieldDescription>A secret of this profile.</FieldDescription>
+                <FieldDescription>{t(($) => $.registry.profileSecret)}</FieldDescription>
                 {error("secret")}
               </Field>
             ) : null}
             <Field className="col-span-2" invalid={tried && problems["caPem"] !== undefined}>
-              <HintLabel hint="No system roots are trusted: only this CA.">CA certificate (PEM)</HintLabel>
+              <HintLabel hint={t(($) => $.registry.caHint)}>{t(($) => $.registry.ca)}</HintLabel>
               <Textarea
                 value={caPem}
                 onValueChange={(v) => {
@@ -239,23 +242,23 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
                 }}
                 rows={4}
                 spellCheck={false}
-                placeholder="-----BEGIN CERTIFICATE-----"
+                placeholder={PEM_CERTIFICATE}
                 className="font-mono"
               />
-              <FieldDescription>Needed for https.</FieldDescription>
+              <FieldDescription>{t(($) => $.registry.neededForHttps)}</FieldDescription>
               {error("caPem")}
             </Field>
             <div className="col-span-2">
-              <Fold title="More TLS" value={serverName.trim() !== "" ? `server name ${serverName.trim()}` : "the server name is the URL's host"}>
+              <Fold title={t(($) => $.registry.moreTls)} value={serverName.trim() !== "" ? t(($) => $.registry.serverNameIs, { name: serverName.trim() }) : t(($) => $.registry.serverNameDefault)}>
                 <Field>
-                  <FieldLabel>Server name</FieldLabel>
+                  <FieldLabel>{t(($) => $.registry.serverName)}</FieldLabel>
                   <Input
                     value={serverName}
                     onValueChange={(v) => {
                       setServerName(v);
                       changed();
                     }}
-                    placeholder="When the certificate names another host"
+                    placeholder={t(($) => $.registry.serverNamePlaceholder)}
                     className="font-mono"
                     autoComplete="off"
                   />
@@ -263,14 +266,14 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
               </Fold>
             </div>
             {wireFormatSubjects ? (
-              <section aria-label="For NATS messages" className="col-span-2 flex flex-col gap-stack-sm border-t border-border-subtle pt-stack-md">
-                <h3 className="text-body-1-strong text-fg">For NATS messages</h3>
+              <section aria-label={t(($) => $.registry.forNats)} className="col-span-2 flex flex-col gap-stack-sm border-t border-border-subtle pt-stack-md">
+                <h3 className="text-body-1-strong text-fg">{t(($) => $.registry.forNats)}</h3>
                 <p className="text-caption-1 text-fg-muted">
-                  NATS messages carry a schema id only in the Confluent wire format.{" "}
-                  <InfoHint label="About NATS and the registry">Kafka finds the schema from the id in each record. A NATS producer that does not write the Confluent wire format needs a mapping from its subject to a registry subject and version.</InfoHint>
+                  {t(($) => $.registry.natsLead)}{" "}
+                  <InfoHint label={t(($) => $.registry.natsAbout)}>{t(($) => $.registry.natsMore)}</InfoHint>
                 </p>
                 <Field invalid={tried && problems["wireFormatSubjects"] !== undefined}>
-                  <HintLabel hint="Elsewhere a leading zero byte is not taken for a schema id.">Detect the wire format on</HintLabel>
+                  <HintLabel hint={t(($) => $.registry.detectHint)}>{t(($) => $.registry.detectOn)}</HintLabel>
                   <Input
                     value={subjects}
                     onValueChange={(v) => {
@@ -282,7 +285,7 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <FieldDescription>Subject patterns, separated by commas.</FieldDescription>
+                  <FieldDescription>{t(($) => $.registry.detectPatterns)}</FieldDescription>
                   {error("wireFormatSubjects")}
                 </Field>
               </section>
@@ -291,9 +294,15 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
           {answer ? (
             <Alert intent="success" className="mt-stack-md">
               <AlertDescription>
-                <b>Registry answered.</b> {answer.subjects.toLocaleString()} {answer.subjects === 1 ? "subject" : "subjects"}
-                {answer.mode ? ` · mode ${answer.mode}` : ""}
-                {answer.compatibility ? ` · compatibility ${answer.compatibility}` : ""}.
+                <b>{t(($) => $.registry.answered)}</b>{" "}
+                {[
+                  t(($) => $.registry.subjects, { count: answer.subjects }),
+                  answer.mode ? t(($) => $.registry.mode, { mode: answer.mode }) : null,
+                  answer.compatibility ? t(($) => $.registry.compatibility, { compatibility: answer.compatibility }) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                .
               </AlertDescription>
             </Alert>
           ) : null}
@@ -311,16 +320,16 @@ export function RegistrySheet({ open, onOpenChange, profile, client, wireFormatS
         <SheetFooter>
           {saved ? (
             <Button appearance="subtle" onClick={() => void save(null)} disabled={saving}>
-              <Icon icon={Delete} /> Remove registry
+              <Icon icon={Delete} /> {t(($) => $.registry.remove)}
             </Button>
           ) : null}
           <span className="min-w-0 flex-1" />
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>{tc(($) => $.action.cancel)}</Button>
           <Button appearance="secondary" onClick={() => void runTest()} loading={testing}>
-            <Icon icon={PlugConnected} /> Test
+            <Icon icon={PlugConnected} /> {t(($) => $.registry.test)}
           </Button>
           <Button appearance="primary" type="submit" form="registry-form" loading={saving}>
-            <Icon icon={Save} /> Save registry
+            <Icon icon={Save} /> {t(($) => $.registry.save)}
           </Button>
         </SheetFooter>
       </SheetContent>
