@@ -1,8 +1,10 @@
 // TSK-86, Kafka and Schema Registry (Mightyconsole spec section 18, against the lab). Each batch wires
 // the checks of its items (cargo tests with the lab-tests feature, UI tests, a browser walk with
-// screenshots: see foundation.mts); the server half of batch 1 wires connect with tests/kafka_lab.rs.
+// screenshots: see foundation.mts); the server half of batch 1 wires spike and connect with tests/kafka_lab.rs.
 // Before the task closes: `pnpm --filter @byterygon/mightyconsole acceptance kafka --lab-up --strict`.
 import { cargo, type Checklist } from "../checklist.mts";
+
+const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
 
 export default {
   id: "kafka",
@@ -14,13 +16,20 @@ export default {
     {
       id: "spike",
       text: "The spike's result and the chosen client are recorded in 7.6 and Open question 2 is closed.",
-      checks: [],
+      lab: true,
+      checks: [lab("kafka_lab::every_compression_codec_fetches"), lab("kafka_lab::the_groups_are_described_by_their_coordinator")],
     },
     {
       id: "connect",
       text: "Connect over PLAINTEXT, SASL SCRAM-SHA-512 and SSL; wrong credentials give Auth.",
       lab: true,
-      checks: [cargo("kafka_lab::", { features: ["lab-tests"] }), cargo("tools::kafka::sasl::")],
+      checks: [
+        lab("kafka_lab::every_listener_connects_and_wrong_credentials_are_auth"),
+        lab("kafka_lab::an_advertised_address_can_be_dialled_elsewhere"),
+        lab("kafka_lab::a_stored_profile_browses_the_cluster_and_manages_topics"),
+        cargo("tools::kafka::sasl::tests::scram_sha_256_follows_the_rfc"),
+        cargo("tools::kafka::sasl::tests::a_server_cannot_weaken_or_stall_the_proof"),
+      ],
     },
     {
       id: "topics",
