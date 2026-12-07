@@ -8,6 +8,7 @@ import echo from "./echo.json";
 import errors from "./errors.json";
 import k8s from "./k8s.json";
 import kafka from "./kafka.json";
+import langgraph from "./langgraph.json";
 import messaging from "./messaging.json";
 import nats from "./nats.json";
 import network from "./network.json";
@@ -20,4 +21,4 @@ import temporal from "./temporal.json";
 import ui from "./ui.json";
 import workspaces from "./workspaces.json";
 
-export const VI = { admin, audit, common, dialogs, docker, echo, errors, kafka, k8s, messaging, nats, network, schemas, settings, shell, signIn, sshHosts, temporal, ui, workspaces };
+export const VI = { admin, audit, common, dialogs, docker, echo, errors, kafka, k8s, langgraph, messaging, nats, network, schemas, settings, shell, signIn, sshHosts, temporal, ui, workspaces };

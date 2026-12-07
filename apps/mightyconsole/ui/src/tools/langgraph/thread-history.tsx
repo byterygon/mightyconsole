@@ -3,6 +3,7 @@
 // from here; the selected checkpoint against its parent ("What changed since step N"), its full
 // state, or the graph lit at that step.
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GraphView } from "@/components/ui/graph-view";
@@ -20,15 +21,16 @@ import { Edit, History } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { sizeText } from "./cut-value";
 import { DiffView } from "./diff-view";
-import { branchCount, sourceOf, stepNodes, stepOf, wroteLabel } from "./state-diff";
+import { branchCount, fmt, sourceOf, stepNodes, stepOf, wroteLabel } from "./state-diff";
 import { StateDetails } from "./thread-state";
 import { type toGraphView, useLoad } from "./shared";
 
 /** Checkpoints per page of History; the header's count says "50+" past one page. */
 export const HISTORY_PAGE = 50;
 
-const SOURCES = { any: "Source: Any", input: "Source: input", loop: "Source: loop", update: "Source: update", fork: "Source: fork" } as const;
-type SourceFilter = keyof typeof SOURCES;
+/** The sources are the server's own words (checkpoint metadata). */
+const SOURCES = ["input", "loop", "update", "fork"] as const;
+type SourceFilter = "any" | (typeof SOURCES)[number];
 
 type Pane = "diff" | "state" | "graph";
 
@@ -52,6 +54,8 @@ export interface HistoryPanelProps extends TabProps {
 }
 
 export function HistoryPanel({ threadId, connId, client, note, history, graph, onFork, onRunFrom }: HistoryPanelProps) {
+  const { t } = useTranslation("langgraph");
+  const sources: Record<string, string> = { any: t(($) => $.history.sourceAny), ...Object.fromEntries(SOURCES.map((s) => [s, t(($) => $.history.sourceIs, { source: s })])) };
   const [older, setOlder] = useState<api.ThreadState[]>([]);
   // Where the next page starts: the first page's, then each older page's (TSK-108: pages are cut by bytes).
   const [olderNext, setOlderNext] = useState<{ token: string | null } | null>(null);
@@ -86,41 +90,41 @@ export function HistoryPanel({ threadId, connId, client, note, history, graph, o
   const branches = branchCount(all);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageBar aria-label="History filters" className="pb-stack-sm">
-        <Select aria-label="Source" value={source} onValueChange={(v) => setSource(v as SourceFilter)} items={SOURCES}>
-          {Object.entries(SOURCES).map(([id, label]) => (
+      <PageBar aria-label={t(($) => $.history.filters)} className="pb-stack-sm">
+        <Select aria-label={t(($) => $.column.source)} value={source} onValueChange={(v) => setSource(v as SourceFilter)} items={sources}>
+          {Object.entries(sources).map(([id, label]) => (
             <SelectItem key={id} value={id}>
               {label}
             </SelectItem>
           ))}
         </Select>
         <span className="text-body-1 text-fg-muted">
-          {count} checkpoint{count === "1" ? "" : "s"} · {branches} branch{branches === 1 ? "" : "es"}
+          {t(($) => $.count.checkpoint, { count: count === "1" ? 1 : 2, n: count })} · {t(($) => $.count.branch, { count: branches })}
         </span>
         <span className="flex-1" />
         <Button appearance="secondary" disabled={!current?.checkpointId} onClick={() => current?.checkpointId && onFork(current.checkpointId)}>
-          <Icon icon={Edit} /> Fork from here
+          <Icon icon={Edit} /> {t(($) => $.history.fork)}
         </Button>
         <Button appearance="primary" disabled={!current?.checkpointId} onClick={() => current?.checkpointId && onRunFrom(current.checkpointId)}>
-          <Icon icon={History} /> Run from here
+          <Icon icon={History} /> {t(($) => $.history.runFrom)}
         </Button>
       </PageBar>
       {error ? <ErrorState error={error} onRetry={() => setError(null)} /> : null}
       {history.error ? <ErrorState error={history.error} onRetry={() => void history.reload()} onRefresh={() => void history.reload()} /> : null}
-      {history.loading && !history.data ? <LoadingRows label="Loading the history" /> : null}
-      {history.data && all.length === 0 ? <EmptyLine>No checkpoints yet: run the thread.</EmptyLine> : null}
+      {history.loading && !history.data ? <LoadingRows label={t(($) => $.history.loading)} /> : null}
+      {history.data && all.length === 0 ? <EmptyLine>{t(($) => $.history.empty)}</EmptyLine> : null}
       {all.length > 0 ? (
         <Resizable orientation="horizontal" className="min-h-0 flex-1 border-t border-border-subtle">
           <ResizablePanel defaultSize={64} minSize={35}>
             <div className="flex h-full min-h-0 flex-col overflow-auto">
-              <Table aria-label="Checkpoints" className={gutterTable}>
+              <Table aria-label={t(($) => $.history.checkpoints)} className={gutterTable}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="text-end">Step</TableHead>
-                    <TableHead>Source</TableHead>
-                    <TableHead>Wrote</TableHead>
-                    <TableHead>Next</TableHead>
-                    <TableHead>Created</TableHead>
+                    <TableHead className="text-end">{t(($) => $.column.step)}</TableHead>
+                    <TableHead>{t(($) => $.column.source)}</TableHead>
+                    <TableHead>{t(($) => $.column.wrote)}</TableHead>
+                    <TableHead>{t(($) => $.column.next)}</TableHead>
+                    <TableHead>{t(($) => $.column.created)}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -137,18 +141,18 @@ export function HistoryPanel({ threadId, connId, client, note, history, graph, o
                             {wroteLabel(s, parent, byId)}
                           </button>
                         </TableCell>
-                        <TableCell className="font-mono text-code text-fg-muted">{s.next.length > 0 ? s.next.join(", ") : s.interrupts.length > 0 ? "interrupt" : "—"}</TableCell>
-                        <TableCell title={formatTime(s.createdAt ?? undefined)}>{formatShortTime(s.createdAt ?? undefined)}</TableCell>
+                        <TableCell className="font-mono text-code text-fg-muted">{s.next.length > 0 ? s.next.join(", ") : s.interrupts.length > 0 ? t(($) => $.history.interrupt) : "—"}</TableCell>
+                        <TableCell title={formatTime(s.createdAt ?? undefined, fmt().locale)}>{formatShortTime(s.createdAt ?? undefined, new Date(), fmt().locale)}</TableCell>
                       </TableRow>
                     );
                   })}
                 </TableBody>
               </Table>
-              {shown.length === 0 ? <EmptyLine>No {source} checkpoints among those loaded.</EmptyLine> : null}
+              {shown.length === 0 ? <EmptyLine>{t(($) => $.history.noneOfSource, { source })}</EmptyLine> : null}
               {next ? (
                 <div className="px-inset-lg py-stack-sm">
                   <Button appearance="secondary" size="small" loading={loadingOlder} onClick={() => void loadOlder()}>
-                    Load older checkpoints
+                    {t(($) => $.history.loadOlder)}
                   </Button>
                 </div>
               ) : null}
@@ -168,41 +172,42 @@ export function HistoryPanel({ threadId, connId, client, note, history, graph, o
 
 /** "Step 13 · draft_reply": what the selected checkpoint changed, its state, or its step on the graph. */
 function CheckpointPane({ state, parent, pane, onPane, graph, connId, threadId, client, note }: { state: api.ThreadState; parent: api.ThreadState | undefined; pane: Pane; onPane: (p: Pane) => void; graph: ReturnType<typeof toGraphView> | null; threadId: string } & Pick<TabProps, "connId" | "client" | "note">) {
+  const { t } = useTranslation("langgraph");
   // The parent may be older than the pages loaded: read it.
   const parentId = state.parentCheckpointId ?? null;
   const fetched = useLoad(connId && parentId && !parent && pane === "diff" ? () => client.langgraph.threads.state({ connId, threadId, checkpointId: parentId, subgraphs: null }) : null, [connId, threadId, parentId, Boolean(parent), pane], note);
   const before = parent ?? fetched.data ?? null;
   const step = stepOf(state);
   const nodes = stepNodes(state, before ?? undefined);
-  const title = `Step ${step ?? "?"}${nodes.length > 0 ? ` · ${nodes.join(", ")}` : ""}`;
+  const title = nodes.length > 0 ? t(($) => $.history.stepNodes, { step: step ?? "?", nodes: nodes.join(", ") }) : t(($) => $.history.step, { step: step ?? "?" });
   const beforeStep = before ? stepOf(before) : null;
   return (
     <section aria-label={title} className="flex flex-col gap-stack-md">
       <div className="flex flex-col gap-stack-xs">
         <h3 className="flex items-center gap-inline-sm text-subtitle-2 text-fg">
           {title}
-          {state.checkpointId ? <CopyButton value={state.checkpointId} what="checkpoint ID" /> : null}
+          {state.checkpointId ? <CopyButton value={state.checkpointId} what={t(($) => $.copy.checkpointId)} /> : null}
         </h3>
-        <p className="text-body-1 text-fg-muted">{parentId ? `What changed since step ${beforeStep ?? "?"}` : "The thread's first checkpoint"}</p>
+        <p className="text-body-1 text-fg-muted">{parentId ? t(($) => $.history.since, { step: beforeStep ?? "?" }) : t(($) => $.history.first)}</p>
       </div>
-      <ToggleGroup aria-label="Show" size="small" value={[pane]} onValueChange={(v) => v[0] && onPane(v[0] as Pane)}>
-        <ToggleGroupItem value="diff">Diff</ToggleGroupItem>
-        <ToggleGroupItem value="state">Full state</ToggleGroupItem>
-        <ToggleGroupItem value="graph">Graph</ToggleGroupItem>
+      <ToggleGroup aria-label={t(($) => $.history.show)} size="small" value={[pane]} onValueChange={(v) => v[0] && onPane(v[0] as Pane)}>
+        <ToggleGroupItem value="diff">{t(($) => $.history.diff)}</ToggleGroupItem>
+        <ToggleGroupItem value="state">{t(($) => $.history.fullState)}</ToggleGroupItem>
+        <ToggleGroupItem value="graph">{t(($) => $.history.graph)}</ToggleGroupItem>
       </ToggleGroup>
       {pane === "diff" ? <CheckpointDiff state={state} parent={before} loading={fetched.loading} error={fetched.error} /> : null}
       {pane === "state" ? <StateDetails state={state} connId={connId} threadId={threadId} client={client} note={note} /> : null}
-      {pane === "graph" ? graph && graph.nodes.length > 0 ? <GraphView aria-label={`The graph at step ${step ?? "?"}`} nodes={graph.nodes} edges={graph.edges} groups={graph.groups} activeIds={nodes} visitedIds={[]} className="h-panel-sm" /> : <EmptyLine>The assistant's graph is not loaded.</EmptyLine> : null}
+      {pane === "graph" ? graph && graph.nodes.length > 0 ? <GraphView aria-label={t(($) => $.history.graphAt, { step: step ?? "?" })} nodes={graph.nodes} edges={graph.edges} groups={graph.groups} activeIds={nodes} visitedIds={[]} className="h-panel-sm" /> : <EmptyLine>{t(($) => $.history.noGraph)}</EmptyLine> : null}
       <p className="flex flex-wrap items-center gap-inline-xs text-caption-1 text-fg-muted">
-        Next:{" "}
+        {t(($) => $.history.next)}{" "}
         {state.next.length > 0
           ? state.next.map((n) => (
               <Badge key={n} appearance="tint" variant={state.interrupts.length > 0 ? "warning" : "neutral"}>
                 {n}
               </Badge>
             ))
-          : "nothing (the graph ended here)"}
-        {beforeStep !== null ? <span>· parent step {beforeStep}</span> : null}
+          : t(($) => $.history.endedHere)}
+        {beforeStep !== null ? <span>{t(($) => $.history.parentStep, { step: beforeStep })}</span> : null}
       </p>
     </section>
   );
@@ -210,17 +215,18 @@ function CheckpointPane({ state, parent, pane, onPane, graph, connId, threadId, 
 
 /** The values against the parent's; a value left out for its size is compared by size only. */
 function CheckpointDiff({ state, parent, loading, error }: { state: api.ThreadState; parent: api.ThreadState | null; loading: boolean; error: DescribedError | null }) {
+  const { t } = useTranslation("langgraph");
   const lines = useMemo(() => (parent && state.values !== null && parent.values !== null ? diffLines(stableJson(parent.values ?? {}), stableJson(state.values ?? {})) : null), [state, parent]);
-  if (!state.parentCheckpointId) return <DiffView label="Values" lines={diffLines("{}", stableJson(state.values ?? {}))} />;
-  if (error) return <p className="text-body-1 text-danger-fg">The parent checkpoint could not be read: {error.title}</p>;
-  if (!parent) return loading ? <LoadingRows label="Loading the parent checkpoint" /> : null;
+  if (!state.parentCheckpointId) return <DiffView label={t(($) => $.term.values)} lines={diffLines("{}", stableJson(state.values ?? {}))} />;
+  if (error) return <p className="text-body-1 text-danger-fg">{t(($) => $.history.parentError, { error: error.title })}</p>;
+  if (!parent) return loading ? <LoadingRows label={t(($) => $.history.loadingParent)} /> : null;
   if (lines === null) {
     const size = (s: api.ThreadState) => {
       const cut = s.cuts.find((c) => c.field === "values");
-      return cut ? sizeText(cut.bytes) : "small";
+      return cut ? sizeText(cut.bytes) : t(($) => $.history.small);
     };
-    return <p className="text-body-1 text-fg-muted">The values were left out for their size ({size(parent)} → {size(state)}): open Full state to load them.</p>;
+    return <p className="text-body-1 text-fg-muted">{t(($) => $.history.cut, { before: size(parent), after: size(state) })}</p>;
   }
-  if (lines.every((l) => l.kind === "same")) return <p className="text-body-1 text-fg-muted">The values did not change in this step.</p>;
-  return <DiffView label="What changed" lines={lines} />;
+  if (lines.every((l) => l.kind === "same")) return <p className="text-body-1 text-fg-muted">{t(($) => $.history.unchanged)}</p>;
+  return <DiffView label={t(($) => $.history.changed)} lines={lines} />;
 }

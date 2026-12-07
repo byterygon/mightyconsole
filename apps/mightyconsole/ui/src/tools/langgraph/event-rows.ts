@@ -2,7 +2,9 @@
 // langgraph-run-events, TSK-96): one row per event with its time since the run started, its
 // stream mode, its node and a summary; message tokens folded into one row per message (with the
 // assembled text, the model and the token counts); the interrupt marked. Pure, so tested alone.
+import { i18n } from "@/i18n/i18n";
 import { type RunEvent, contentText, eventName } from "./run-events";
+import { fixed } from "./state-diff";
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -31,7 +33,7 @@ export interface EventRow {
 function keysSummary(value: unknown, prefix = ""): string {
   if (!isObject(value)) return value === undefined ? "" : JSON.stringify(value).slice(0, 80);
   const keys = Object.keys(value);
-  if (keys.length > 3) return `${keys.length} keys`;
+  if (keys.length > 3) return i18n.t(($) => $.count.key, { ns: "langgraph", count: keys.length });
   return keys
     .map((k) => {
       const v = value[k];
@@ -81,13 +83,13 @@ export function eventRows(events: readonly RunEvent[], fold = true): EventRow[] 
         if (typeof usage["input_tokens"] === "number") known.message!.tokensIn = usage["input_tokens"];
         if (typeof usage["output_tokens"] === "number") known.message!.tokensOut = usage["output_tokens"];
         if (at !== undefined) known.message!.lastAt = at;
-        known.summary = `${known.events.length} tokens · ${words(known.message!.text)}`;
+        known.summary = `${i18n.t(($) => $.count.token, { ns: "langgraph", count: known.events.length })} · ${words(known.message!.text)}`;
         return;
       }
       const row: EventRow = {
         ...base,
         node,
-        summary: `1 token · ${words(text)}`,
+        summary: `${i18n.t(($) => $.count.token, { ns: "langgraph", count: 1 })} · ${words(text)}`,
         message: { text, ...(model ? { model } : {}), ...(typeof usage["input_tokens"] === "number" ? { tokensIn: usage["input_tokens"] } : {}), ...(typeof usage["output_tokens"] === "number" ? { tokensOut: usage["output_tokens"] } : {}), ...(at !== undefined ? { lastAt: at } : {}) },
       };
       if (fold) messageRow.set(id, row);
@@ -104,7 +106,7 @@ export function eventRows(events: readonly RunEvent[], fold = true): EventRow[] 
       return;
     }
     if (mode === "metadata" && isObject(data)) {
-      rows.push({ ...base, node: "", summary: typeof data["run_id"] === "string" ? `run ${data["run_id"].slice(0, 8)}` : keysSummary(data) });
+      rows.push({ ...base, node: "", summary: typeof data["run_id"] === "string" ? i18n.t(($) => $.events.runStarted, { ns: "langgraph", id: data["run_id"].slice(0, 8) }) : keysSummary(data) });
       return;
     }
     if (mode === "values") {
@@ -117,7 +119,7 @@ export function eventRows(events: readonly RunEvent[], fold = true): EventRow[] 
     }
     if (mode === "tasks" && isObject(data)) {
       const ended = "result" in data || "error" in data || "interrupts" in data;
-      rows.push({ ...base, node: String(data["name"] ?? ""), summary: ended ? (data["error"] ? `failed: ${String(data["error"])}` : "done") : "started" });
+      rows.push({ ...base, node: String(data["name"] ?? ""), summary: ended ? (data["error"] ? i18n.t(($) => $.events.failed, { ns: "langgraph", error: String(data["error"]) }) : i18n.t(($) => $.events.done, { ns: "langgraph" })) : i18n.t(($) => $.events.started, { ns: "langgraph" }) });
       return;
     }
     const node = isObject(data) && typeof data["langgraph_node"] === "string" ? data["langgraph_node"] : "";
@@ -143,8 +145,8 @@ export const rowInMode = (row: EventRow, mode: ChipMode | "all") => mode === "al
 /** "+0 ms", "+840 ms", "+1.1 s", "+2 min 4 s". */
 export function sinceStart(ms: number | undefined): string {
   if (ms === undefined) return "";
-  if (ms < 1000) return `+${Math.round(ms)} ms`;
-  if (ms < 60_000) return `+${(ms / 1000).toFixed(1)} s`;
+  if (ms < 1000) return `+${i18n.t(($) => $.duration.ms, { ns: "langgraph", n: Math.round(ms) })}`;
+  if (ms < 60_000) return `+${i18n.t(($) => $.duration.s, { ns: "langgraph", n: fixed(ms / 1000, 1) })}`;
   const m = Math.floor(ms / 60_000);
-  return `+${m} min ${Math.round((ms - m * 60_000) / 1000)} s`;
+  return `+${i18n.t(($) => $.duration.minS, { ns: "langgraph", min: m, s: Math.round((ms - m * 60_000) / 1000) })}`;
 }

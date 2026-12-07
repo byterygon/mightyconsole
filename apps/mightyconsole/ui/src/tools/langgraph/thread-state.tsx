@@ -3,6 +3,7 @@
 // values in Monaco with the state schema, "What changes" before it is sent; Update state, or
 // Update and continue the run.
 import { useEffect, useMemo, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
@@ -35,6 +36,7 @@ interface PanelProps extends TabProps {
 
 /** Where a state's values were left out for their size (TSK-108): a note with Load, in place of the value. */
 export function StateDetails({ state, connId, threadId, client, note }: { state: api.ThreadState; threadId: string } & Pick<TabProps, "connId" | "client" | "note">) {
+  const { t } = useTranslation("langgraph");
   const meta = (state.metadata ?? {}) as Record<string, unknown>;
   const source = { connId: connId ?? "", threadId, checkpointId: state.checkpointId ?? null };
   const cutValue = (label: string, cut: api.ValueCut, className?: string) => <CutValue key={cut.field} label={label} cut={cut} note={note} className={className} load={() => loadCut(client, source, cut)} />;
@@ -45,26 +47,26 @@ export function StateDetails({ state, connId, threadId, client, note }: { state:
     <div className="flex flex-col gap-stack-md">
       <DescriptionList>
         <DescriptionListItem>
-          <DescriptionListTerm>Checkpoint</DescriptionListTerm>
+          <DescriptionListTerm>{t(($) => $.term.checkpoint)}</DescriptionListTerm>
           <DescriptionListDetails className="font-mono text-code">{state.checkpointId ?? "—"}</DescriptionListDetails>
         </DescriptionListItem>
         <DescriptionListItem>
-          <DescriptionListTerm>Parent</DescriptionListTerm>
+          <DescriptionListTerm>{t(($) => $.term.parent)}</DescriptionListTerm>
           <DescriptionListDetails className="font-mono text-code">{state.parentCheckpointId ?? "—"}</DescriptionListDetails>
         </DescriptionListItem>
         <DescriptionListItem>
-          <DescriptionListTerm>Next</DescriptionListTerm>
-          <DescriptionListDetails>{state.next.length > 0 ? state.next.join(", ") : "nothing (the graph ended)"}</DescriptionListDetails>
+          <DescriptionListTerm>{t(($) => $.column.next)}</DescriptionListTerm>
+          <DescriptionListDetails>{state.next.length > 0 ? state.next.join(", ") : t(($) => $.state.nothingEnded)}</DescriptionListDetails>
         </DescriptionListItem>
         <DescriptionListItem>
-          <DescriptionListTerm>Step, source</DescriptionListTerm>
+          <DescriptionListTerm>{t(($) => $.state.stepSource)}</DescriptionListTerm>
           <DescriptionListDetails>
             {String(meta["step"] ?? "—")}, {String(meta["source"] ?? "—")}
           </DescriptionListDetails>
         </DescriptionListItem>
         {state.createdAt ? (
           <DescriptionListItem>
-            <DescriptionListTerm>Created</DescriptionListTerm>
+            <DescriptionListTerm>{t(($) => $.column.created)}</DescriptionListTerm>
             <DescriptionListDetails>
               <RelativeTime date={state.createdAt} />
             </DescriptionListDetails>
@@ -73,17 +75,17 @@ export function StateDetails({ state, connId, threadId, client, note }: { state:
       </DescriptionList>
       {state.tasks.length > 0 ? (
         <section className="flex flex-col gap-stack-xs">
-          <h3 className="text-subtitle-2 text-fg">Tasks</h3>
+          <h3 className="text-subtitle-2 text-fg">{t(($) => $.term.tasks)}</h3>
           <ul className="flex flex-col gap-stack-xs">
-            {state.tasks.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center gap-inline-sm text-body-1 text-fg">
+            {state.tasks.map((task) => (
+              <li key={task.id} className="flex flex-wrap items-center gap-inline-sm text-body-1 text-fg">
                 <Badge appearance="tint" variant="neutral">
-                  {t.name}
+                  {task.name}
                 </Badge>
-                {t.error ? <span className="text-danger-fg">{t.error}</span> : null}
-                {t.interrupts.map((i, n) => (
+                {task.error ? <span className="text-danger-fg">{task.error}</span> : null}
+                {task.interrupts.map((i, n) => (
                   <span key={i.id ?? n} className="font-mono text-code text-warning-fg">
-                    interrupt {preview(i.value)}
+                    {t(($) => $.state.interrupt, { value: preview(i.value) })}
                   </span>
                 ))}
               </li>
@@ -91,13 +93,13 @@ export function StateDetails({ state, connId, threadId, client, note }: { state:
           </ul>
         </section>
       ) : null}
-      <h3 className="text-subtitle-2 text-fg">Values</h3>
-      {valuesCut ? cutValue("Values", valuesCut, "h-panel-sm") : <JsonView modeKey="langgraph.thread.values" value={state.values} aria-label="Values" defaultExpandDepth={2} className="h-panel-sm" />}
-      <h3 className="text-subtitle-2 text-fg">Metadata</h3>
-      {metadataCut ? cutValue("Metadata", metadataCut, "h-panel-xs") : <JsonView modeKey="langgraph.thread.metadata" value={state.metadata} aria-label="Metadata" className="h-panel-xs" />}
+      <h3 className="text-subtitle-2 text-fg">{t(($) => $.term.values)}</h3>
+      {valuesCut ? cutValue(t(($) => $.term.values), valuesCut, "h-panel-sm") : <JsonView modeKey="langgraph.thread.values" value={state.values} aria-label={t(($) => $.term.values)} defaultExpandDepth={2} className="h-panel-sm" />}
+      <h3 className="text-subtitle-2 text-fg">{t(($) => $.term.metadata)}</h3>
+      {metadataCut ? cutValue(t(($) => $.term.metadata), metadataCut, "h-panel-xs") : <JsonView modeKey="langgraph.thread.metadata" value={state.metadata} aria-label={t(($) => $.term.metadata)} className="h-panel-xs" />}
       {otherCuts.length > 0 ? (
         <section className="flex flex-col gap-stack-xs">
-          <h3 className="text-subtitle-2 text-fg">Also left out</h3>
+          <h3 className="text-subtitle-2 text-fg">{t(($) => $.state.leftOut)}</h3>
           {otherCuts.map((c) => cutValue(c.field, c, "h-panel-xs"))}
         </section>
       ) : null}
@@ -107,48 +109,49 @@ export function StateDetails({ state, connId, threadId, client, note }: { state:
 
 /** The current state (DOC-21 §11.2.1, the mockup's langgraph-thread-state): its values as the large-state tree or JSON, its tasks and checkpoint beside. */
 export function StatePanel({ threadId, connId, client, note, version, onEdit, onResume }: PanelProps & { version: number; onEdit: () => void; onResume: () => void }) {
+  const { t } = useTranslation("langgraph");
   const state = useLoad(connId ? () => client.langgraph.threads.state({ connId, threadId, checkpointId: null, subgraphs: true }) : null, [connId, threadId, version], note);
   const [as, setAs] = useState<"tree" | "json">("tree");
   const s = state.data;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageBar aria-label="State" className="pb-stack-sm">
+      <PageBar aria-label={t(($) => $.view.state)} className="pb-stack-sm">
         {s?.checkpointId ? (
           <span className="flex items-center gap-inline-xs text-body-1 text-fg-muted">
-            At checkpoint <span className="font-mono text-fg">{shortId(s.checkpointId)}</span> <CopyButton value={s.checkpointId} what="checkpoint ID" />
+            <Trans t={t} i18nKey={($) => $.state.atCheckpoint} values={{ id: shortId(s.checkpointId) }} components={{ code: <span className="font-mono text-fg" /> }} /> <CopyButton value={s.checkpointId} what={t(($) => $.copy.checkpointId)} />
           </span>
         ) : null}
         {s ? (
           <span className="flex flex-wrap items-center gap-inline-xs text-body-1 text-fg-muted">
-            Next
+            {t(($) => $.column.next)}
             {s.next.length > 0
               ? s.next.map((n) => (
                   <Badge key={n} appearance="tint" variant={s.interrupts.length > 0 ? "warning" : "neutral"}>
                     {n}
                   </Badge>
                 ))
-              : " nothing (the graph ended)"}
+              : ` ${t(($) => $.state.nothingEnded)}`}
           </span>
         ) : null}
         <span className="flex-1" />
-        <ToggleGroup aria-label="Show the values as" size="small" value={[as]} onValueChange={(v) => v[0] && setAs(v[0] as typeof as)}>
-          <ToggleGroupItem value="tree">Tree</ToggleGroupItem>
+        <ToggleGroup aria-label={t(($) => $.state.showAs)} size="small" value={[as]} onValueChange={(v) => v[0] && setAs(v[0] as typeof as)}>
+          <ToggleGroupItem value="tree">{t(($) => $.schemas.tree)}</ToggleGroupItem>
           <ToggleGroupItem value="json">JSON</ToggleGroupItem>
         </ToggleGroup>
         <Button appearance="subtle" loading={state.loading} onClick={() => void state.reload()}>
-          <Icon icon={ArrowClockwise} /> Refresh
+          <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
         </Button>
         <Button appearance="secondary" disabled={!s} onClick={onEdit}>
-          <Icon icon={Edit} /> Edit state
+          <Icon icon={Edit} /> {t(($) => $.state.edit)}
         </Button>
       </PageBar>
       {state.error ? <ErrorState error={state.error} onRetry={() => void state.reload()} onRefresh={() => void state.reload()} /> : null}
-      {state.loading && !s ? <LoadingRows label="Loading the state" /> : null}
+      {state.loading && !s ? <LoadingRows label={t(($) => $.state.loading)} /> : null}
       {s ? (
         <Resizable orientation="horizontal" className="min-h-0 flex-1 border-t border-border-subtle">
           <ResizablePanel defaultSize={68} minSize={40}>
             <div className="flex h-full min-h-0 flex-col overflow-auto px-inset-lg py-inset-md">
-              {as === "tree" ? <ValuesTree state={s} threadId={threadId} connId={connId} client={client} note={note} /> : cutOf(s.cuts, "values") ? <CutValue label="Values" cut={cutOf(s.cuts, "values")!} note={note} load={() => loadCut(client, { connId: connId ?? "", threadId, checkpointId: s.checkpointId ?? null }, cutOf(s.cuts, "values")!)} className="h-panel-md" /> : <JsonView modeKey="langgraph.thread.state.values" value={s.values} aria-label="Values" defaultExpandDepth={2} className="min-h-0 flex-1" />}
+              {as === "tree" ? <ValuesTree state={s} threadId={threadId} connId={connId} client={client} note={note} /> : cutOf(s.cuts, "values") ? <CutValue label={t(($) => $.term.values)} cut={cutOf(s.cuts, "values")!} note={note} load={() => loadCut(client, { connId: connId ?? "", threadId, checkpointId: s.checkpointId ?? null }, cutOf(s.cuts, "values")!)} className="h-panel-md" /> : <JsonView modeKey="langgraph.thread.state.values" value={s.values} aria-label={t(($) => $.term.values)} defaultExpandDepth={2} className="min-h-0 flex-1" />}
             </div>
           </ResizablePanel>
           <ResizableHandle />
@@ -165,98 +168,100 @@ export function StatePanel({ threadId, connId, client, note, version, onEdit, on
 
 /** The values as Temporal's large-payload tree, read node by node from the server (`langgraph.values`). */
 function ValuesTree({ state, threadId, connId, client, note }: { state: api.ThreadState; threadId: string } & Pick<TabProps, "connId" | "client" | "note">) {
+  const { t } = useTranslation("langgraph");
   const checkpointId = state.checkpointId ?? null;
   const stub = useLoad(connId ? () => client.langgraph.values.open({ connId, threadId, checkpointId, runId: null, field: "values" }) : null, [connId, threadId, checkpointId], note);
   if (stub.error) return <ErrorState error={stub.error} onRetry={() => void stub.reload()} />;
-  if (!stub.data || !connId) return <LoadingRows label="Reading the values" />;
-  return <PayloadView client={client} connId={connId} stub={stub.data} label="Values" fileName={`thread-${shortId(threadId)}-values`} note={note} onReload={() => void stub.reload()} calls={client.langgraph.values} />;
+  if (!stub.data || !connId) return <LoadingRows label={t(($) => $.state.reading)} />;
+  return <PayloadView client={client} connId={connId} stub={stub.data} label={t(($) => $.term.values)} fileName={`thread-${shortId(threadId)}-values`} note={note} onReload={() => void stub.reload()} calls={client.langgraph.values} />;
 }
 
 /** Beside the values: what runs next with its interrupts and errors, and the checkpoint. */
 function StateSide({ state, onResume }: { state: api.ThreadState; onResume: () => void }) {
   const meta = (state.metadata ?? {}) as Record<string, unknown>;
+  const { t } = useTranslation("langgraph");
   const writes = meta["writes"] && typeof meta["writes"] === "object" ? Object.keys(meta["writes"] as object) : [];
   return (
     <div className="flex flex-col gap-stack-lg">
-      <section aria-label="Tasks" className="flex flex-col gap-stack-sm">
+      <section aria-label={t(($) => $.term.tasks)} className="flex flex-col gap-stack-sm">
         <div>
-          <h3 className="text-body-1-strong text-fg">Tasks</h3>
-          <p className="text-body-1 text-fg-muted">What runs next</p>
+          <h3 className="text-body-1-strong text-fg">{t(($) => $.term.tasks)}</h3>
+          <p className="text-body-1 text-fg-muted">{t(($) => $.state.whatRuns)}</p>
         </div>
-        {state.tasks.length === 0 && state.interrupts.length === 0 ? <p className="text-body-1 text-fg-muted">{state.next.length > 0 ? `${state.next.join(", ")} next.` : "Nothing: the graph ended here."}</p> : null}
+        {state.tasks.length === 0 && state.interrupts.length === 0 ? <p className="text-body-1 text-fg-muted">{state.next.length > 0 ? t(($) => $.state.nextIs, { nodes: state.next.join(", ") }) : t(($) => $.state.ended)}</p> : null}
         {/* Interrupts the server gives on the state rather than on a task. */}
-        {state.interrupts.length > 0 && !state.tasks.some((t) => t.interrupts.length > 0) ? (
+        {state.interrupts.length > 0 && !state.tasks.some((task) => task.interrupts.length > 0) ? (
           <Alert intent="warning">
-            <AlertTitle>{state.next.length > 0 ? `${state.next.join(", ")} is interrupted` : "Interrupted"}</AlertTitle>
+            <AlertTitle>{state.next.length > 0 ? t(($) => $.state.isInterrupted, { nodes: state.next.join(", ") }) : t(($) => $.state.interrupted)}</AlertTitle>
             <AlertDescription>
               <pre className="font-mono text-code whitespace-pre-wrap text-fg">{state.interrupts.map((i) => JSON.stringify(i.value)).join("\n")}</pre>
             </AlertDescription>
             <AlertActions>
               <Button appearance="secondary" size="small" onClick={onResume}>
-                Resume…
+                {t(($) => $.action.resume)}
               </Button>
             </AlertActions>
           </Alert>
         ) : null}
-        {state.tasks.map((t) =>
-          t.interrupts.length > 0 ? (
-            <Alert key={t.id} intent="warning">
+        {state.tasks.map((task) =>
+          task.interrupts.length > 0 ? (
+            <Alert key={task.id} intent="warning">
               <AlertTitle>
-                {t.name} is interrupted
+                {t(($) => $.state.isInterrupted, { nodes: task.name })}
               </AlertTitle>
               <AlertDescription>
-                <pre className="font-mono text-code whitespace-pre-wrap text-fg">{t.interrupts.map((i) => JSON.stringify(i.value)).join("\n")}</pre>
+                <pre className="font-mono text-code whitespace-pre-wrap text-fg">{task.interrupts.map((i) => JSON.stringify(i.value)).join("\n")}</pre>
               </AlertDescription>
               <AlertActions>
                 <Button appearance="secondary" size="small" onClick={onResume}>
-                  Resume…
+                  {t(($) => $.action.resume)}
                 </Button>
               </AlertActions>
             </Alert>
-          ) : t.error ? (
-            <Alert key={t.id} intent="danger">
-              <AlertTitle>{t.name} failed</AlertTitle>
-              <AlertDescription>{t.error}</AlertDescription>
+          ) : task.error ? (
+            <Alert key={task.id} intent="danger">
+              <AlertTitle>{t(($) => $.state.failed, { name: task.name })}</AlertTitle>
+              <AlertDescription>{task.error}</AlertDescription>
             </Alert>
           ) : (
-            <p key={t.id} className="flex items-center gap-inline-sm text-body-1 text-fg">
+            <p key={task.id} className="flex items-center gap-inline-sm text-body-1 text-fg">
               <Badge appearance="tint" variant="neutral">
-                {t.name}
+                {task.name}
               </Badge>
-              waits to run
+              {t(($) => $.state.waitsToRun)}
             </p>
           ),
         )}
       </section>
-      <section aria-label="Checkpoint" className="flex flex-col gap-stack-sm">
-        <h3 className="text-body-1-strong text-fg">Checkpoint</h3>
+      <section aria-label={t(($) => $.term.checkpoint)} className="flex flex-col gap-stack-sm">
+        <h3 className="text-body-1-strong text-fg">{t(($) => $.term.checkpoint)}</h3>
         <DescriptionList>
           <DescriptionListItem>
-            <DescriptionListTerm>ID</DescriptionListTerm>
+            <DescriptionListTerm>{t(($) => $.term.id)}</DescriptionListTerm>
             <DescriptionListDetails className="flex items-center gap-inline-xs font-mono text-code">
               {state.checkpointId ? shortId(state.checkpointId) : "—"}
-              {state.checkpointId ? <CopyButton value={state.checkpointId} what="checkpoint ID" /> : null}
+              {state.checkpointId ? <CopyButton value={state.checkpointId} what={t(($) => $.copy.checkpointId)} /> : null}
             </DescriptionListDetails>
           </DescriptionListItem>
           <DescriptionListItem>
-            <DescriptionListTerm>Parent</DescriptionListTerm>
+            <DescriptionListTerm>{t(($) => $.term.parent)}</DescriptionListTerm>
             <DescriptionListDetails className="font-mono text-code">{state.parentCheckpointId ? shortId(state.parentCheckpointId) : "—"}</DescriptionListDetails>
           </DescriptionListItem>
           <DescriptionListItem>
-            <DescriptionListTerm>Step</DescriptionListTerm>
+            <DescriptionListTerm>{t(($) => $.column.step)}</DescriptionListTerm>
             <DescriptionListDetails>
-              {String(meta["step"] ?? "—")} · source {String(meta["source"] ?? "—")}
+              {t(($) => $.state.stepFrom, { step: String(meta["step"] ?? "—"), source: String(meta["source"] ?? "—") })}
             </DescriptionListDetails>
           </DescriptionListItem>
           {writes.length > 0 ? (
             <DescriptionListItem>
-              <DescriptionListTerm>Writes</DescriptionListTerm>
+              <DescriptionListTerm>{t(($) => $.state.writes)}</DescriptionListTerm>
               <DescriptionListDetails className="font-mono text-code">{writes.join(", ")}</DescriptionListDetails>
             </DescriptionListItem>
           ) : null}
           {state.createdAt ? (
             <DescriptionListItem>
-              <DescriptionListTerm>Created</DescriptionListTerm>
+              <DescriptionListTerm>{t(($) => $.column.created)}</DescriptionListTerm>
               <DescriptionListDetails>
                 <RelativeTime date={state.createdAt} />
               </DescriptionListDetails>
@@ -287,6 +292,7 @@ export interface EditStateSheetProps extends Pick<TabProps, "connId" | "client" 
 const LATEST = "latest";
 
 export function EditStateSheet({ at, onClose, threadId, connId, client, note, checkpoints, nodes, stateSchema, onSaved }: EditStateSheetProps) {
+  const { t } = useTranslation("langgraph");
   const toast = useToast();
   const open = at !== null;
   const latestId = checkpoints[0]?.checkpointId ?? null;
@@ -325,7 +331,7 @@ export function EditStateSheet({ at, onClose, threadId, connId, client, note, ch
     setError(null);
     try {
       const out = await client.langgraph.threads.updateState({ connId, threadId, values: parsed.value as api.JsonValue, asNode, checkpointId: forks ? checkpoint : null });
-      toast.add({ title: forks ? "Forked" : "State updated", description: out.checkpointId ? `New checkpoint ${shortId(out.checkpointId)}` : undefined, type: "success" });
+      toast.add({ title: forks ? t(($) => $.edit.forked) : t(($) => $.edit.updated), description: out.checkpointId ? t(($) => $.edit.newCheckpoint, { id: shortId(out.checkpointId) }) : undefined, type: "success" });
       onSaved(out.checkpointId ?? null, continueRun);
       onClose();
     } catch (e) {
@@ -334,9 +340,9 @@ export function EditStateSheet({ at, onClose, threadId, connId, client, note, ch
       setBusy(null);
     }
   };
-  const checkpointItems: Record<string, string> = { [LATEST]: latestId ? `${shortId(latestId)} (latest)` : "The latest" };
+  const checkpointItems: Record<string, string> = { [LATEST]: latestId ? t(($) => $.edit.latestIs, { id: shortId(latestId) }) : t(($) => $.edit.theLatest) };
   for (const s of checkpoints.slice(1)) {
-    if (s.checkpointId) checkpointItems[s.checkpointId] = `${shortId(s.checkpointId)} · step ${stepOf(s) ?? "?"}`;
+    if (s.checkpointId) checkpointItems[s.checkpointId] = t(($) => $.edit.checkpointStep, { id: shortId(s.checkpointId), step: stepOf(s) ?? "?" });
   }
   if (at?.checkpointId && !(at.checkpointId in checkpointItems) && at.checkpointId !== latestId) checkpointItems[at.checkpointId] = shortId(at.checkpointId);
   const nodeItems = Object.fromEntries(nodes.map((n) => [n, n]));
@@ -344,64 +350,64 @@ export function EditStateSheet({ at, onClose, threadId, connId, client, note, ch
     <Sheet open={open} onOpenChange={(o) => !o && onClose()} size="lg">
       <SheetContent className="max-w-panel-sheet">
         <SheetHeader>
-          <SheetTitle>{forks ? "Fork from a checkpoint" : "Edit state"}</SheetTitle>
+          <SheetTitle>{forks ? t(($) => $.edit.fork) : t(($) => $.state.edit)}</SheetTitle>
           <SheetDescription>
-            Thread {shortId(threadId)} · {forks ? `writes a new branch after ${shortId(checkpoint)}` : `makes a new checkpoint after ${latestId ? shortId(latestId) : "the latest"}`}
+            {forks ? t(($) => $.edit.forksAfter, { thread: shortId(threadId), checkpoint: shortId(checkpoint) }) : latestId ? t(($) => $.edit.after, { thread: shortId(threadId), checkpoint: shortId(latestId) }) : t(($) => $.edit.afterLatest, { thread: shortId(threadId) })}
           </SheetDescription>
         </SheetHeader>
         <SheetBody className="flex flex-col gap-stack-lg">
           {error ? <ErrorState error={error} onRetry={() => setError(null)} /> : null}
           <div className="grid grid-cols-2 gap-inline-lg">
             <Field>
-              <HintLabel hint="The graph continues from what follows that node.">As node</HintLabel>
-              <Select aria-label="As node" value={asNode} onValueChange={(v) => setAsNode((v as string | null) ?? null)} items={nodeItems} placeholder="The graph decides">
+              <HintLabel hint={t(($) => $.edit.asNodeHint)}>{t(($) => $.edit.asNode)}</HintLabel>
+              <Select aria-label={t(($) => $.edit.asNode)} value={asNode} onValueChange={(v) => setAsNode((v as string | null) ?? null)} items={nodeItems} placeholder={t(($) => $.edit.graphDecides)}>
                 {nodes.map((n) => (
                   <SelectItem key={n} value={n}>
                     {n}
                   </SelectItem>
                 ))}
               </Select>
-              <FieldDescription>The update counts as written by this node.</FieldDescription>
+              <FieldDescription>{t(($) => $.edit.asNodeDescription)}</FieldDescription>
             </Field>
             <Field>
-              <FieldLabel>Checkpoint</FieldLabel>
-              <Select aria-label="Checkpoint" value={checkpoint} onValueChange={(v) => setCheckpoint((v as string) ?? LATEST)} items={checkpointItems}>
+              <FieldLabel>{t(($) => $.term.checkpoint)}</FieldLabel>
+              <Select aria-label={t(($) => $.term.checkpoint)} value={checkpoint} onValueChange={(v) => setCheckpoint((v as string) ?? LATEST)} items={checkpointItems}>
                 {Object.entries(checkpointItems).map(([id, label]) => (
                   <SelectItem key={id} value={id}>
                     {label}
                   </SelectItem>
                 ))}
               </Select>
-              <FieldDescription>An older one forks a new branch.</FieldDescription>
+              <FieldDescription>{t(($) => $.edit.checkpointDescription)}</FieldDescription>
             </Field>
           </div>
-          <JsonField label="Values to write" value={text} onChange={setText} rows={7} schema={partialSchema(stateSchema)} schemaLabel="the state schema" onSubmit={() => void submit(false)} description="Checked against the state schema; messages are appended." />
-          {parsed.ok && parsed.value !== undefined && !valid ? <p className="text-body-1 text-danger-fg">The values to write are a JSON object: {"{ \"key\": value }"}.</p> : null}
-          <section aria-label="What changes" className="flex flex-col gap-stack-sm border-t border-border-subtle pt-stack-md">
+          <JsonField label={t(($) => $.edit.values)} value={text} onChange={setText} rows={7} schema={partialSchema(stateSchema)} schemaLabel={t(($) => $.run.schema.state)} onSubmit={() => void submit(false)} description={t(($) => $.edit.valuesDescription)} />
+          {parsed.ok && parsed.value !== undefined && !valid ? <p className="text-body-1 text-danger-fg">{t(($) => $.edit.notObject, { example: '{ "key": value }' })}</p> : null}
+          <section aria-label={t(($) => $.edit.whatChanges)} className="flex flex-col gap-stack-sm border-t border-border-subtle pt-stack-md">
             <button type="button" aria-expanded={showChanges} onClick={() => setShowChanges((s) => !s)} className="flex items-center gap-inline-sm text-start text-body-1-strong text-fg">
               <Icon icon={showChanges ? ChevronDown : ChevronRight} />
-              What changes
+              {t(($) => $.edit.whatChanges)}
               {changes ? (
                 <span className="text-body-1 text-fg-muted">
-                  {changes.keys.length} key{changes.keys.length === 1 ? "" : "s"}
+                  {t(($) => $.count.key, { count: changes.keys.length })}
                 </span>
               ) : null}
             </button>
             {showChanges ? (
               read.loading && !base ? (
-                <LoadingRows label="Loading the checkpoint" />
+                <LoadingRows label={t(($) => $.edit.loadingCheckpoint)} />
               ) : valuesCut ? (
-                <p className="text-body-1 text-fg-muted">The checkpoint's values were left out for their size, so the change cannot be shown here; what you write is sent as it is.</p>
+                <p className="text-body-1 text-fg-muted">{t(($) => $.edit.cut)}</p>
               ) : !changes ? (
-                <p className="text-body-1 text-fg-muted">Type the values to write to see what they change.</p>
+                <p className="text-body-1 text-fg-muted">{t(($) => $.edit.typeValues)}</p>
               ) : changes.keys.length === 0 ? (
-                <p className="text-body-1 text-fg-muted">Nothing changes: the values are already these.</p>
+                <p className="text-body-1 text-fg-muted">{t(($) => $.edit.noChange)}</p>
               ) : (
                 <>
-                  <DiffView label="The change" lines={changes.lines} />
+                  <DiffView label={t(($) => $.edit.change)} lines={changes.lines} />
                   <p className="text-caption-1 text-fg-muted">
-                    The preview appends to {[...appended].join(", ")} and replaces the other keys.{" "}
-                    <InfoHint label="About the preview">A graph with other reducers may write differently.</InfoHint>
+                    {t(($) => $.edit.preview, { keys: [...appended].join(", ") })}{" "}
+                    <InfoHint label={t(($) => $.edit.aboutPreview)}>{t(($) => $.edit.reducers)}</InfoHint>
                   </p>
                 </>
               )
@@ -410,12 +416,12 @@ export function EditStateSheet({ at, onClose, threadId, connId, client, note, ch
         </SheetBody>
         <SheetFooter className="flex-nowrap">
           <Button appearance="subtle" loading={busy === "continue"} disabled={!valid || busy !== null} onClick={() => void submit(true)}>
-            Update and continue the run
+            {t(($) => $.edit.andContinue)}
           </Button>
           <span className="flex-1" />
-          <Button appearance="secondary" onClick={onClose}>Cancel</Button>
+          <Button appearance="secondary" onClick={onClose}>{t(($) => $.action.cancel)}</Button>
           <Button appearance="primary" loading={busy === "save"} disabled={!valid || busy !== null} onClick={() => void submit(false)}>
-            <Icon icon={Save} /> Update state
+            <Icon icon={Save} /> {t(($) => $.edit.update)}
           </Button>
         </SheetFooter>
       </SheetContent>

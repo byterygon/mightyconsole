@@ -3,6 +3,7 @@
 // value preview, updated, size) with a semantic query and a filter, the item in a side pane (Edit,
 // Delete; Copy is the JSON view's toolbar), Put item in a sheet. "Store not available on this server" when it has none.
 import { useEffect, useMemo, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { JsonView } from "@/app/json-view";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -67,7 +68,8 @@ export function namespaceTree(namespaces: readonly (readonly string[])[], counts
 const itemSize = (item: api.StoreItem) => new TextEncoder().encode(JSON.stringify(item.value) ?? "").length;
 
 export function StoreTab({ profile, connId, client, useTabActions, note }: TabProps) {
-  const deleteGate = useGateFor("langgraph.store.delete", "Deleting a store item", profile);
+  const { t, i18n } = useTranslation("langgraph");
+  const deleteGate = useGateFor("langgraph.store.delete", t(($) => $.refusal.deleteItem), profile);
   const toast = useToast();
   const namespaces = useLoad(connId ? () => client.langgraph.store.namespaces({ connId, prefix: null, maxDepth: null }) : null, [connId], note);
   // One page of every item, for the tree's counts.
@@ -87,9 +89,9 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
   const tree = useMemo(() => {
     const counts = new Map<string, number>();
     for (const i of counting.data ?? []) counts.set(joinNamespace(i.namespace), (counts.get(joinNamespace(i.namespace)) ?? 0) + 1);
-    const all: TreeNode = { id: ALL, label: "All namespaces", icon: <Icon icon={Folder} /> };
+    const all: TreeNode = { id: ALL, label: t(($) => $.store.all), icon: <Icon icon={Folder} /> };
     return [all, ...namespaceTree(namespaces.data ?? [], counts, (counting.data?.length ?? 0) >= COUNT_PAGE)];
-  }, [namespaces.data, counting.data]);
+  }, [namespaces.data, counting.data, i18n.language]);
 
   // Top-level namespaces open as they load; what the user folds stays folded.
   const [expanded, setExpanded] = useState<string[]>([]);
@@ -114,7 +116,7 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
     if (!value.ok) return;
     try {
       await client.langgraph.store.put({ connId, namespace: splitNamespace(putting.namespace), key: putting.key, value: (value.value ?? {}) as api.JsonValue });
-      toast.add({ title: `Saved ${putting.key}`, type: "success" });
+      toast.add({ title: t(($) => $.store.saved, { key: putting.key }), type: "success" });
       setPutting(null);
       reload();
     } catch (e) {
@@ -126,7 +128,7 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
     if (!connId) return;
     try {
       await client.langgraph.store.delete({ connId, namespace: item.namespace, key: item.key });
-      toast.add({ title: `Deleted ${item.key}`, type: "success" });
+      toast.add({ title: t(($) => $.store.deleted, { key: item.key }), type: "success" });
       if (selected?.key === item.key && joinNamespace(selected.namespace) === joinNamespace(item.namespace)) setSelected(null);
       reload();
     } catch (e) {
@@ -138,41 +140,37 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
   const unavailable = namespaces.error && (namespaces.error.kind === "NotFound" || namespaces.error.remoteCode === "404" || namespaces.error.remoteCode === "501");
   const putValue = putting ? parseJson(putting.value) : null;
   const putReady = putting !== null && splitNamespace(putting.namespace).length > 0 && putting.key.trim() !== "" && putValue?.ok === true && typeof putValue.value === "object" && putValue.value !== null && !Array.isArray(putValue.value);
-  const count = items.data ? `${items.data.length}${items.data.length >= 100 ? "+" : ""} item${items.data.length === 1 ? "" : "s"}` : null;
+  const count = items.data ? t(($) => $.count.item, { count: items.data.length, n: `${items.data.length}${items.data.length >= 100 ? "+" : ""}` }) : null;
   const putNew = () => setPutting({ namespace: joinNamespace(prefix), key: "", value: "{}" });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
-        title="Store"
+        title={t(($) => $.nav.store)}
         subtitle={
           <>
-            {profile.name} · {prefix.length === 0 ? "all namespaces" : (
-              <>
-                namespace <span className="text-body-1-strong text-fg">{showNamespace(prefix)}</span>
-              </>
-            )}
+            {prefix.length === 0 ? t(($) => $.store.allLower, { profile: profile.name }) : <Trans t={t} i18nKey={($) => $.store.namespace} values={{ profile: profile.name, namespace: showNamespace(prefix) }} components={{ b: <span className="text-body-1-strong text-fg" /> }} />}
             {count ? ` · ${count}` : null}
           </>
         }
         actions={
           <>
             <Button appearance="subtle" loading={items.loading} onClick={reload}>
-              <Icon icon={ArrowClockwise} /> Refresh
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
             </Button>
             <Button appearance="primary" onClick={putNew}>
-              <Icon icon={Add} /> Put item
+              <Icon icon={Add} /> {t(($) => $.store.put)}
             </Button>
           </>
         }
       />
       {error ? <ErrorState error={error} onRetry={() => setError(null)} /> : null}
-      {unavailable ? <EmptyLine>The store is not available on this server.</EmptyLine> : namespaces.error ? <ErrorState error={namespaces.error} onRetry={reload} onRefresh={reload} /> : null}
+      {unavailable ? <EmptyLine>{t(($) => $.store.unavailable)}</EmptyLine> : namespaces.error ? <ErrorState error={namespaces.error} onRetry={reload} onRefresh={reload} /> : null}
       <Resizable orientation="horizontal" className="mt-stack-md min-h-0 flex-1 border-t border-border-subtle">
         <ResizablePanel defaultSize={18} minSize={12}>
           <div className="flex h-full min-h-0 flex-col py-inset-sm ps-inset-sm pe-inset-xs">
-            {namespaces.loading && !namespaces.data ? <LoadingRows label="Loading namespaces" /> : null}
-            <Tree aria-label="Namespaces" nodes={tree} selected={prefix.length === 0 ? ALL : joinNamespace(prefix)} onSelectedChange={(id) => setPrefix(id === ALL ? [] : splitNamespace(id))} expanded={expanded} onExpandedChange={setExpanded} emptyText="No namespaces yet." className="h-full" />
+            {namespaces.loading && !namespaces.data ? <LoadingRows label={t(($) => $.store.loadingNamespaces)} /> : null}
+            <Tree aria-label={t(($) => $.store.namespaces)} nodes={tree} selected={prefix.length === 0 ? ALL : joinNamespace(prefix)} onSelectedChange={(id) => setPrefix(id === ALL ? [] : splitNamespace(id))} expanded={expanded} onExpandedChange={setExpanded} emptyText={t(($) => $.store.noNamespaces)} className="h-full" />
           </div>
         </ResizablePanel>
         <ResizableHandle />
@@ -185,13 +183,13 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
                 search();
               }}
             >
-              <SearchInput aria-label="Semantic query" placeholder='Semantic query, e.g. "refund preferences"' value={query} onValueChange={setQuery} className="min-w-panel-xs flex-1" />
+              <SearchInput aria-label={t(($) => $.store.query)} placeholder={t(($) => $.store.queryPlaceholder)} value={query} onValueChange={setQuery} className="min-w-panel-xs flex-1" />
               <CodeEditor
                 singleLine
                 language="json"
-                aria-label="Filter (JSON)"
+                aria-label={t(($) => $.store.filterLabel)}
                 invalid={!filter.ok}
-                placeholder='Filter {"tier": "gold"}'
+                placeholder={t(($) => $.store.filterPlaceholder, { example: '{"tier": "gold"}' })}
                 value={filterText}
                 onValueChange={(text) => {
                   setFilterText(text);
@@ -201,32 +199,32 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
                 jsonSchema={filterSchema}
                 className="min-w-panel-xs flex-1"
               />
-              <Button appearance="secondary" type="submit">Search</Button>
+              <Button appearance="secondary" type="submit">{t(($) => $.action.search)}</Button>
             </form>
-            {tried && !filter.ok ? <p className="-mt-stack-sm px-inset-lg pb-stack-sm text-caption-1 text-danger-fg">Filter is not valid JSON: {filter.message}</p> : null}
+            {tried && !filter.ok ? <p className="-mt-stack-sm px-inset-lg pb-stack-sm text-caption-1 text-danger-fg">{t(($) => $.store.filterInvalid, { message: filter.message })}</p> : null}
             {items.error && !unavailable ? <ErrorState error={items.error} onRetry={() => void items.reload()} /> : null}
-            {items.loading && !items.data ? <LoadingRows label="Loading items" /> : null}
+            {items.loading && !items.data ? <LoadingRows label={t(($) => $.store.loadingItems)} /> : null}
             {items.data?.length === 0 ? (
               <EmptyLine
                 action={
                   <Button appearance="secondary" size="small" onClick={putNew}>
-                    Put item
+                    {t(($) => $.store.put)}
                   </Button>
                 }
               >
-                No items{prefix.length > 0 ? ` in ${showNamespace(prefix)}` : ""}.
+                {prefix.length > 0 ? t(($) => $.store.noItemsIn, { namespace: showNamespace(prefix) }) : t(($) => $.store.noItems)}
               </EmptyLine>
             ) : null}
             {items.data && items.data.length > 0 ? (
               <div className="min-h-0 flex-1 overflow-auto border-t border-border-subtle">
-                <Table aria-label="Items" className={gutterTable}>
+                <Table aria-label={t(($) => $.store.items)} className={gutterTable}>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Key</TableHead>
-                      {prefix.length === 0 ? <TableHead>Namespace</TableHead> : null}
-                      <TableHead>Value</TableHead>
-                      <TableHead>Updated</TableHead>
-                      <TableHead className="text-end">Size</TableHead>
+                      <TableHead>{t(($) => $.column.key)}</TableHead>
+                      {prefix.length === 0 ? <TableHead>{t(($) => $.column.namespace)}</TableHead> : null}
+                      <TableHead>{t(($) => $.column.value)}</TableHead>
+                      <TableHead>{t(($) => $.column.updated)}</TableHead>
+                      <TableHead className="text-end">{t(($) => $.column.size)}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -237,7 +235,7 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
                             <button type="button" onClick={() => setSelected(item)}>
                               {item.key}
                             </button>
-                            <CopyButton value={item.key} what="key" />
+                            <CopyButton value={item.key} what={t(($) => $.copy.key)} />
                           </span>
                         </TableCell>
                         {prefix.length === 0 ? <TableCell className="font-mono text-code text-fg-muted">{showNamespace(item.namespace)}</TableCell> : null}
@@ -256,39 +254,39 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
         <ResizablePanel defaultSize={26} minSize={18}>
           <div className="flex h-full min-h-0 flex-col gap-stack-sm overflow-auto px-inset-lg py-inset-md">
             {selected ? (
-              <section aria-label={`Item ${selected.key}`} className="flex flex-col gap-stack-sm">
+              <section aria-label={t(($) => $.store.item, { key: selected.key })} className="flex flex-col gap-stack-sm">
                 <h3 className="flex items-center gap-inline-sm text-body-1-strong text-fg">
-                  <span className="font-mono">{selected.key}</span> <CopyButton value={selected.key} what="key" />
+                  <span className="font-mono">{selected.key}</span> <CopyButton value={selected.key} what={t(($) => $.copy.key)} />
                 </h3>
                 <p className="text-caption-1 text-fg-muted">
                   {showNamespace(selected.namespace)}
                   {selected.createdAt ? (
                     <>
                       {" "}
-                      · created <RelativeTime date={selected.createdAt} />
+                      <Trans t={t} i18nKey={($) => $.store.created} components={{ when: <RelativeTime date={selected.createdAt} /> }} />
                     </>
                   ) : null}
                   {selected.updatedAt ? (
                     <>
                       {" "}
-                      · updated <RelativeTime date={selected.updatedAt} />
+                      <Trans t={t} i18nKey={($) => $.store.updated} components={{ when: <RelativeTime date={selected.updatedAt} /> }} />
                     </>
                   ) : null}
                 </p>
-                <JsonView modeKey="langgraph.store.item" value={selected.value} defaultExpandDepth={2} aria-label={`Value of ${selected.key}`} className="max-h-panel-md" />
+                <JsonView modeKey="langgraph.store.item" value={selected.value} defaultExpandDepth={2} aria-label={t(($) => $.store.valueOf, { key: selected.key })} className="max-h-panel-md" />
                 <div className="flex flex-wrap gap-inline-sm">
                   <Button appearance="secondary" size="small" onClick={() => setPutting({ namespace: joinNamespace(selected.namespace), key: selected.key, value: JSON.stringify(selected.value, null, 2) })}>
-                    <Icon icon={Code} /> Edit
+                    <Icon icon={Code} /> {t(($) => $.action.edit)}
                   </Button>
                   <Gated refusal={deleteGate}>
                     <Button size="small" appearance="subtle" className="text-danger-fg" onClick={() => setDeleting(selected)}>
-                      <Icon icon={Delete} /> Delete…
+                      <Icon icon={Delete} /> {t(($) => $.action.delete)}
                     </Button>
                   </Gated>
                 </div>
               </section>
             ) : (
-              <p className="text-body-1 text-fg-muted">Choose an item to see its value.</p>
+              <p className="text-body-1 text-fg-muted">{t(($) => $.store.choose)}</p>
             )}
           </div>
         </ResizablePanel>
@@ -296,29 +294,29 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
       <Sheet open={putting !== null} onOpenChange={(o) => !o && setPutting(null)}>
         <SheetContent>
           <SheetHeader>
-            <SheetTitle>Put an item</SheetTitle>
-            <SheetDescription>Writes the item on {profile.name}, replacing the one with the same key.</SheetDescription>
+            <SheetTitle>{t(($) => $.store.putTitle)}</SheetTitle>
+            <SheetDescription>{t(($) => $.store.putText, { profile: profile.name })}</SheetDescription>
           </SheetHeader>
           {putting ? (
             <SheetBody className="flex flex-col gap-stack-md">
               <Field invalid={splitNamespace(putting.namespace).length === 0}>
-                <FieldLabel>Namespace</FieldLabel>
+                <FieldLabel>{t(($) => $.column.namespace)}</FieldLabel>
                 <Input value={putting.namespace} onValueChange={(v) => setPutting({ ...putting, namespace: v })} placeholder="users.ana.memories" className="font-mono" />
-                <FieldDescription>Labels separated by dots.</FieldDescription>
-                {splitNamespace(putting.namespace).length === 0 ? <FieldError match>At least one label.</FieldError> : null}
+                <FieldDescription>{t(($) => $.store.namespaceDescription)}</FieldDescription>
+                {splitNamespace(putting.namespace).length === 0 ? <FieldError match>{t(($) => $.store.namespaceRequired)}</FieldError> : null}
               </Field>
               <Field>
-                <FieldLabel>Key</FieldLabel>
+                <FieldLabel>{t(($) => $.column.key)}</FieldLabel>
                 <Input value={putting.key} onValueChange={(v) => setPutting({ ...putting, key: v })} />
               </Field>
-              <JsonField label="Value (a JSON object)" value={putting.value} onChange={(v) => setPutting({ ...putting, value: v })} rows={8} />
+              <JsonField label={t(($) => $.store.valueLabel)} value={putting.value} onChange={(v) => setPutting({ ...putting, value: v })} rows={8} />
             </SheetBody>
           ) : null}
           <SheetFooter>
             <span className="flex-1" />
-            <Button appearance="secondary" onClick={() => setPutting(null)}>Cancel</Button>
+            <Button appearance="secondary" onClick={() => setPutting(null)}>{t(($) => $.action.cancel)}</Button>
             <Button appearance="primary" disabled={!putReady} onClick={() => void put()}>
-              Save
+              {t(($) => $.action.save)}
             </Button>
           </SheetFooter>
         </SheetContent>
@@ -327,14 +325,14 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete {deleting?.key} from {deleting ? showNamespace(deleting.namespace) : ""} on {profile.name}?
+              {t(($) => $.store.deleteTitle, { key: deleting?.key ?? "", namespace: deleting ? showNamespace(deleting.namespace) : "", profile: profile.name })}
             </AlertDialogTitle>
-            <AlertDialogDescription>The item is deleted from the server's store.</AlertDialogDescription>
+            <AlertDialogDescription>{t(($) => $.store.deleteText)}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t(($) => $.action.cancel)}</AlertDialogCancel>
             <AlertDialogAction appearance="danger" onClick={() => deleting && void remove(deleting)}>
-              Delete item
+              {t(($) => $.store.deleteItem)}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

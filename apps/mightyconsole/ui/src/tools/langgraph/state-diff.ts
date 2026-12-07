@@ -3,6 +3,13 @@
 // History step ran, how many branches the loaded history has, and a run's note and duration.
 import { type DiffLine, diffLines, stableJson } from "@/lib/diff";
 import type * as api from "@/gen/api";
+import { formatFor } from "@/i18n/format";
+import { formatLocaleOf, i18n } from "@/i18n/i18n";
+
+/** The formatters of the UI's language now: these helpers run at render, so a language change shows. */
+export const fmt = () => formatFor(formatLocaleOf(i18n.language));
+/** Exactly `digits` decimals, never grouped: "3.6", "3,6". */
+export const fixed = (n: number, digits: number) => fmt().number(n, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
 
 type Values = Record<string, unknown>;
 
@@ -80,11 +87,11 @@ export function stepNodes(s: api.ThreadState, parent: api.ThreadState | undefine
 export function wroteLabel(s: api.ThreadState, parent: api.ThreadState | undefined, byId: ReadonlyMap<string, api.ThreadState>): string {
   const source = sourceOf(s);
   const nodes = stepNodes(s, parent);
-  if (source === "update") return nodes.length > 0 ? `(by a person) as ${nodes.join(", ")}` : "(by a person)";
+  if (source === "update") return nodes.length > 0 ? i18n.t(($) => $.wrote.personAs, { ns: "langgraph", nodes: nodes.join(", ") }) : i18n.t(($) => $.wrote.person, { ns: "langgraph" });
   if (source === "fork") {
     const from = s.parentCheckpointId ? byId.get(s.parentCheckpointId) : undefined;
     const step = from ? stepOf(from) : null;
-    return step !== null ? `from step ${step}` : "a new branch";
+    return step !== null ? i18n.t(($) => $.wrote.fromStep, { ns: "langgraph", step }) : i18n.t(($) => $.wrote.newBranch, { ns: "langgraph" });
   }
   if (source === "input") return "—";
   return nodes.length > 0 ? nodes.join(", ") : "—";
@@ -111,12 +118,12 @@ export function runDuration(run: api.Run, now = Date.now()): number | null {
 /** "3.6 s", "14.8 s", "2 min 4 s", "1 h 3 min". */
 export function formatDuration(ms: number | null): string {
   if (ms === null) return "—";
-  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 1000) return i18n.t(($) => $.duration.ms, { ns: "langgraph", n: Math.round(ms) });
   const s = ms / 1000;
-  if (s < 60) return `${s.toFixed(1)} s`;
+  if (s < 60) return i18n.t(($) => $.duration.s, { ns: "langgraph", n: fixed(s, 1) });
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m} min ${Math.round(s - m * 60)} s`;
-  return `${Math.floor(m / 60)} h ${m % 60} min`;
+  if (m < 60) return i18n.t(($) => $.duration.minS, { ns: "langgraph", min: m, s: Math.round(s - m * 60) });
+  return i18n.t(($) => $.duration.hMin, { ns: "langgraph", h: Math.floor(m / 60), min: m % 60 });
 }
 
 /** The first task error of a checkpoint, with its node. */
@@ -142,6 +149,6 @@ export function runNote(run: api.Run, last: api.ThreadState | null | undefined):
     const e = taskError(last);
     return e ? e.error.split("\n")[0]! : "";
   }
-  if (waitsAtInterrupt(run, last)) return `waiting at ${last.next.join(", ")}`;
+  if (waitsAtInterrupt(run, last)) return i18n.t(($) => $.runs.noteWaiting, { ns: "langgraph", nodes: last.next.join(", ") });
   return "";
 }

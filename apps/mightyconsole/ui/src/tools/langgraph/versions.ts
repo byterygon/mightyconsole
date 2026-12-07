@@ -3,6 +3,7 @@
 // diff of config, context and metadata, and the same diff side by side.
 import { type DiffLine, diffLines, stableJson } from "@/lib/diff";
 import type * as api from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
 
 type Values = Record<string, unknown>;
 const isObject = (v: unknown): v is Values => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -31,8 +32,8 @@ function short(v: unknown): string {
 
 /** What a version changed from the one before, in a line; "created" for the first. */
 export function versionChange(previous: api.Assistant | undefined, current: api.Assistant): string {
-  if (!previous) return "created";
-  if (current.cuts.length > 0 || previous.cuts.length > 0) return "settings too big to compare here";
+  if (!previous) return i18n.t(($) => $.change.created, { ns: "langgraph" });
+  if (current.cuts.length > 0 || previous.cuts.length > 0) return i18n.t(($) => $.change.tooBig, { ns: "langgraph" });
   const before = settingsOf(previous);
   const after = settingsOf(current);
   const parts: string[] = [];
@@ -41,12 +42,12 @@ export function versionChange(previous: api.Assistant | undefined, current: api.
     const b = after.get(key);
     if (stableJson(a) === stableJson(b)) continue;
     if (!before.has(key)) parts.push(`${key} ${short(b)}`);
-    else if (!after.has(key)) parts.push(`${key} removed`);
+    else if (!after.has(key)) parts.push(i18n.t(($) => $.change.removed, { ns: "langgraph", key }));
     else parts.push(`${key} ${short(a)} → ${short(b)}`);
   }
-  if (current.name !== previous.name) parts.unshift(`renamed to ${current.name}`);
-  if (parts.length === 0) return "no change to the settings";
-  return parts.length > 4 ? `${parts.slice(0, 4).join(", ")} and ${parts.length - 4} more` : parts.join(", ");
+  if (current.name !== previous.name) parts.unshift(i18n.t(($) => $.change.renamed, { ns: "langgraph", name: current.name }));
+  if (parts.length === 0) return i18n.t(($) => $.change.none, { ns: "langgraph" });
+  return parts.length > 4 ? i18n.t(($) => $.change.more, { ns: "langgraph", changes: parts.slice(0, 4).join(", "), more: parts.length - 4 }) : parts.join(", ");
 }
 
 /** The diff of config, context and metadata between two versions. */

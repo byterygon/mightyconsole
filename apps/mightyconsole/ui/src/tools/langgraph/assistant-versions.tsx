@@ -3,6 +3,7 @@
 // context and metadata against the version before (side by side or unified). Read only:
 // "Make current" and editing are Later (DOC-20).
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -31,6 +32,7 @@ export interface VersionsPanelProps extends Pick<TabProps, "connId" | "client" |
 const tag = (v: api.Assistant) => (v.version !== undefined ? `v${v.version}` : "—");
 
 export function VersionsPanel({ assistantId, connId, client, note, first, current }: VersionsPanelProps) {
+  const { t } = useTranslation("langgraph");
   const [more, setMore] = useState<api.Assistant[]>([]);
   const [moreNext, setMoreNext] = useState<{ offset: number | null } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -67,16 +69,16 @@ export function VersionsPanel({ assistantId, connId, client, note, first, curren
         <div className="flex h-full min-h-0 flex-col overflow-auto">
           {error ? <ErrorState error={error} onRetry={() => setError(null)} /> : null}
           {first.error ? <ErrorState error={first.error} onRetry={() => void first.reload()} /> : null}
-          {first.loading && !first.data ? <LoadingRows label="Loading the versions" /> : null}
+          {first.loading && !first.data ? <LoadingRows label={t(($) => $.versions.loading)} /> : null}
           {versions.length > 0 ? (
-            <Table aria-label="Versions" className={gutterTable}>
+            <Table aria-label={t(($) => $.view.versions)} className={gutterTable}>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="text-end">Version</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead>Change</TableHead>
+                  <TableHead className="text-end">{t(($) => $.column.version)}</TableHead>
+                  <TableHead>{t(($) => $.column.created)}</TableHead>
+                  <TableHead>{t(($) => $.column.change)}</TableHead>
                   <TableHead>
-                    <span className="sr-only">Current</span>
+                    <span className="sr-only">{t(($) => $.column.current)}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -93,7 +95,7 @@ export function VersionsPanel({ assistantId, connId, client, note, first, curren
                     <TableCell className="text-end">
                       {v.version !== undefined && v.version === current ? (
                         <Badge appearance="tint" variant="success">
-                          current
+                          {t(($) => $.versions.currentBadge)}
                         </Badge>
                       ) : null}
                     </TableCell>
@@ -105,32 +107,29 @@ export function VersionsPanel({ assistantId, connId, client, note, first, curren
           {next !== null ? (
             <div className="px-inset-lg py-stack-sm">
               <Button appearance="secondary" size="small" loading={loadingMore} onClick={() => void loadMore()}>
-                Load older versions
+                {t(($) => $.versions.loadOlder)}
               </Button>
             </div>
           ) : null}
-          {chosen && !before && !next ? <EmptyLine>{versions.length === 1 ? "Only one version: nothing to compare." : "The first version: nothing before it to compare."}</EmptyLine> : null}
+          {chosen && !before && !next ? <EmptyLine>{versions.length === 1 ? t(($) => $.versions.onlyOne) : t(($) => $.versions.first)}</EmptyLine> : null}
           {chosen && before ? (
-            <section aria-label={`${tag(before)} to ${tag(chosen)}`} className="flex flex-col border-t border-border-subtle">
+            <section aria-label={t(($) => $.versions.range, { before: tag(before), after: tag(chosen) })} className="flex flex-col border-t border-border-subtle">
               <div className="flex items-center gap-inline-md px-inset-lg py-stack-sm">
                 <h3 className="flex-1 text-body-1 text-fg">
-                  <span className="text-body-1-strong">
-                    {tag(before)} → {tag(chosen)}
-                  </span>{" "}
-                  config, context and metadata
+                  <Trans t={t} i18nKey={($) => $.versions.compared} values={{ before: tag(before), after: tag(chosen) }} components={{ b: <span className="text-body-1-strong" /> }} />
                 </h3>
-                <ToggleGroup aria-label="Diff layout" size="small" value={[layout]} onValueChange={(v) => v[0] && setLayout(v[0] as typeof layout)}>
-                  <ToggleGroupItem value="side">Side by side</ToggleGroupItem>
-                  <ToggleGroupItem value="unified">Unified</ToggleGroupItem>
+                <ToggleGroup aria-label={t(($) => $.versions.layout)} size="small" value={[layout]} onValueChange={(v) => v[0] && setLayout(v[0] as typeof layout)}>
+                  <ToggleGroupItem value="side">{t(($) => $.versions.side)}</ToggleGroupItem>
+                  <ToggleGroupItem value="unified">{t(($) => $.versions.unified)}</ToggleGroupItem>
                 </ToggleGroup>
               </div>
               <div className="px-inset-lg pb-stack-md">
                 {lines === null ? (
-                  <p className="text-body-1 text-fg-muted">These versions' settings were left out for their size, so they are not compared here.</p>
+                  <p className="text-body-1 text-fg-muted">{t(($) => $.versions.tooBig)}</p>
                 ) : lines.every((l) => l.kind === "same") ? (
-                  <p className="text-body-1 text-fg-muted">No change to config, context or metadata.</p>
+                  <p className="text-body-1 text-fg-muted">{t(($) => $.versions.same)}</p>
                 ) : layout === "unified" ? (
-                  <DiffView label="Version diff" lines={lines} />
+                  <DiffView label={t(($) => $.versions.diff)} lines={lines} />
                 ) : (
                   <SideBySide lines={lines} />
                 )}
@@ -142,11 +141,11 @@ export function VersionsPanel({ assistantId, connId, client, note, first, curren
       <ResizableHandle />
       <ResizablePanel minSize={20}>
         <div className="flex h-full flex-col gap-stack-sm overflow-auto px-inset-lg py-inset-md">
-          <h3 className="text-body-1-strong text-fg">Read only for now</h3>
-          <p className="text-body-1 text-fg-muted">Editing an assistant, and making another version current, are Later in DOC-20. The list and the diff come from the server's versions endpoint.</p>
+          <h3 className="text-body-1-strong text-fg">{t(($) => $.versions.readOnly)}</h3>
+          <p className="text-body-1 text-fg-muted">{t(($) => $.versions.readOnlyText)}</p>
           <div>
-            <Button appearance="secondary" size="small" disabled title="Later (DOC-20)">
-              <Icon icon={ArrowUndo} /> Make {older ? tag(older) : "a version"} current
+            <Button appearance="secondary" size="small" disabled title={t(($) => $.versions.later)}>
+              <Icon icon={ArrowUndo} /> {older ? t(($) => $.versions.make, { version: tag(older) }) : t(($) => $.versions.makeAny)}
             </Button>
           </div>
         </div>
@@ -157,6 +156,7 @@ export function VersionsPanel({ assistantId, connId, client, note, first, curren
 
 /** The diff in two columns: before on the left, after on the right. */
 function SideBySide({ lines }: { lines: Parameters<typeof sideBySide>[0] }) {
+  const { t } = useTranslation("langgraph");
   const rows = sideBySide(lines);
   const cell = (l: (typeof rows)[number]["left"], side: "left" | "right") => (
     <div data-kind={l?.kind ?? "empty"} className={cn("min-w-0 px-inset-xs whitespace-pre-wrap break-all", l?.kind === "removed" && "bg-danger-subtle text-danger-fg", l?.kind === "added" && "bg-success-subtle text-success-fg", side === "right" && "border-s border-border-subtle")}>
@@ -164,7 +164,7 @@ function SideBySide({ lines }: { lines: Parameters<typeof sideBySide>[0] }) {
     </div>
   );
   return (
-    <div role="group" aria-label="Version diff, side by side" data-slot="diff" className="grid grid-cols-2 overflow-auto rounded-md bg-layer-alt py-inset-xs font-mono text-code text-fg">
+    <div role="group" aria-label={t(($) => $.versions.diffSide)} data-slot="diff" className="grid grid-cols-2 overflow-auto rounded-md bg-layer-alt py-inset-xs font-mono text-code text-fg">
       {rows.flatMap((r, i) => [<Fragment key={`l${i}`}>{cell(r.left, "left")}</Fragment>, <Fragment key={`r${i}`}>{cell(r.right, "right")}</Fragment>])}
     </div>
   );
