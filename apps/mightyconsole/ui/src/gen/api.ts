@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:828cc9ea771898c6472039dcbbf16e3bc42408b5e512bf0c789ffa6fe26e5727";
+export const SCHEMA_HASH = "sha256:b84e9a416b06ff24e2777fb85831e7a7e691e95275aa25838fc3bea34b2c003c";
 
 // ---- Types
 
@@ -2006,15 +2006,82 @@ export type KafkaConnIdInput = { connId: string, };
 
 export type KafkaConnectInput = { profileId: string, };
 
-export type KafkaConnectOutput = { connId: string, clusterId: string, controllerId: number, brokers: Array<KafkaBroker>, };
+export type KafkaConnectOutput = { connId: string, clusterId: string, controllerId: number, brokers: Array<KafkaBroker>, 
+/**
+ * What is wrong with the profile's local schemas and mappings (they are left out).
+ */
+schemaIssues: Array<SchemaIssue>, };
+
+/**
+ * Where a consume stops: the last message read is the one at or before it.
+ */
+export type KafkaConsumeEnd = { offset?: number | null, timeUs?: number | null, };
+
+export type KafkaConsumeFrom = "latestN" | "earliest" | "latest" | "offset" | "offsets" | "time";
+
+export type KafkaConsumeInput = { connId: string, streamId: string, topic: string, 
+/**
+ * The partitions read; every one when absent (`offsets` names its own).
+ */
+partitions?: Array<number> | null, start: KafkaConsumeStart, end?: KafkaConsumeEnd | null, 
+/**
+ * Keep reading new messages after the end there was at the start.
+ */
+follow: boolean, isolation?: KafkaIsolation | null, decode?: DecodeOptions | null, filter?: Filter | null, 
+/**
+ * The filter's jq time limit per message, in milliseconds (0.5 to 30 s; 1 s when absent).
+ */
+jqTimeoutMs?: number | null, maxScan?: number | null, limit?: number | null, };
+
+export type KafkaConsumeStart = { from: KafkaConsumeFrom, 
+/**
+ * `latestN`: how many messages (500 when absent).
+ */
+n?: number | null, 
+/**
+ * `offset`: the first offset read on each partition.
+ */
+offset?: number | null, 
+/**
+ * `offsets`: the first offset of each partition read.
+ */
+offsets?: Array<KafkaPartitionOffset> | null, 
+/**
+ * `time`: microseconds since the epoch.
+ */
+timeUs?: number | null, };
 
 export type KafkaCreateTopicInput = { connId: string, name: string, partitions: number, replicationFactor: number, configs?: { [key in string]: string } | null, };
+
+export type KafkaGetMessageInput = { connId: string, topic: string, partition: number, offset: number, decode?: DecodeOptions | null, };
+
+export type KafkaIsolation = "readUncommitted" | "readCommitted";
+
+export type KafkaOffsetAt = { partition: number, 
+/**
+ * Absent for a time with no message at or after it, or a partition without a leader.
+ */
+offset?: number, 
+/**
+ * The found message's time, microseconds since the epoch (for a time only).
+ */
+timestampUs?: number, };
+
+export type KafkaOffsetsAt = "earliest" | "latest" | "time";
+
+export type KafkaOffsetsInput = { connId: string, topic: string, at: KafkaOffsetsAt, 
+/**
+ * `time`: microseconds since the epoch.
+ */
+timeUs?: number | null, };
 
 export type KafkaPartition = { partition: number, 
 /**
  * -1 without a leader.
  */
 leader: number, replicas: Array<number>, isr: Array<number>, offline: Array<number>, low?: number, high?: number, };
+
+export type KafkaPartitionOffset = { partition: number, offset: number, };
 
 export type KafkaTestOutput = { clusterId: string, brokers: Array<KafkaBroker>, };
 
@@ -6049,12 +6116,15 @@ export interface Procedures {
   readonly "kafka.brokers.configs": ProcedureDef<"query", KafkaBrokerInput, Array<KafkaConfigEntry>, ToolError>;
   readonly "kafka.cluster.describe": ProcedureDef<"query", KafkaConnIdInput, KafkaClusterInfo, ToolError>;
   readonly "kafka.connect": ProcedureDef<"mutation", KafkaConnectInput, KafkaConnectOutput, ToolError>;
+  readonly "kafka.consume": ProcedureDef<"stream", KafkaConsumeInput, TailSummary, ToolError>;
   readonly "kafka.disconnect": ProcedureDef<"mutation", KafkaConnIdInput, Empty, ToolError>;
+  readonly "kafka.messages.get": ProcedureDef<"query", KafkaGetMessageInput, MessageRecord, ToolError>;
   readonly "kafka.test": ProcedureDef<"mutation", ToolTestInput, KafkaTestOutput, ToolError>;
   readonly "kafka.topics.create": ProcedureDef<"mutation", KafkaCreateTopicInput, KafkaTopicSummary, ToolError>;
   readonly "kafka.topics.delete": ProcedureDef<"mutation", KafkaTopicInput, Empty, ToolError>;
   readonly "kafka.topics.describe": ProcedureDef<"query", KafkaTopicInput, KafkaTopicDetail, ToolError>;
   readonly "kafka.topics.list": ProcedureDef<"query", KafkaTopicsListInput, Array<KafkaTopicSummary>, ToolError>;
+  readonly "kafka.topics.offsets": ProcedureDef<"query", KafkaOffsetsInput, Array<KafkaOffsetAt>, ToolError>;
   readonly "langgraph.assistants.get": ProcedureDef<"query", AssistantIdInput, Assistant, ToolError>;
   readonly "langgraph.assistants.graph": ProcedureDef<"query", AssistantGraphInput, AssistantGraph, ToolError>;
   readonly "langgraph.assistants.nodeStats": ProcedureDef<"query", NodeStatsInput, NodeStats, ToolError>;
@@ -6414,13 +6484,18 @@ export interface Api {
       readonly describe: Procedures["kafka.cluster.describe"];
     };
     readonly connect: Procedures["kafka.connect"];
+    readonly consume: Procedures["kafka.consume"];
     readonly disconnect: Procedures["kafka.disconnect"];
+    readonly messages: {
+      readonly get: Procedures["kafka.messages.get"];
+    };
     readonly test: Procedures["kafka.test"];
     readonly topics: {
       readonly create: Procedures["kafka.topics.create"];
       readonly delete: Procedures["kafka.topics.delete"];
       readonly describe: Procedures["kafka.topics.describe"];
       readonly list: Procedures["kafka.topics.list"];
+      readonly offsets: Procedures["kafka.topics.offsets"];
     };
   };
   readonly langgraph: {
@@ -7809,6 +7884,16 @@ export const procedures: Api = {
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
     },
+    consume: {
+      name: "kafka.consume",
+      kind: "stream",
+      perm: "kafka.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 43200000,
+    },
     disconnect: {
       name: "kafka.disconnect",
       kind: "mutation",
@@ -7818,6 +7903,18 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    messages: {
+      get: {
+        name: "kafka.messages.get",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     test: {
       name: "kafka.test",
@@ -7862,6 +7959,16 @@ export const procedures: Api = {
       },
       list: {
         name: "kafka.topics.list",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      offsets: {
+        name: "kafka.topics.offsets",
         kind: "query",
         perm: "kafka.read",
         risk: "Read",

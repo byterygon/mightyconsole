@@ -21,8 +21,8 @@ use super::client::{Cluster, check};
 use crate::core::{ToolError, ToolErrorKind};
 
 /// ListOffsets' timestamps for the ends of a partition.
-const EARLIEST: i64 = -2;
-const LATEST: i64 = -1;
+pub(super) const EARLIEST: i64 = -2;
+pub(super) const LATEST: i64 = -1;
 /// DescribeConfigs' resource types.
 const TOPIC: i8 = 2;
 const BROKER: i8 = 4;
@@ -126,7 +126,7 @@ fn str_bytes(s: &str) -> StrBytes {
     StrBytes::from_string(s.to_owned())
 }
 
-fn topic_name(s: &str) -> TopicName {
+pub(super) fn topic_name(s: &str) -> TopicName {
     TopicName(str_bytes(s))
 }
 
@@ -256,6 +256,22 @@ async fn offsets(
     topics: &[MetadataResponseTopic],
     timestamp: i64,
 ) -> Result<HashMap<(String, i32), i64>, ToolError> {
+    Ok(offsets_at(cluster, topics, timestamp, false)
+        .await?
+        .into_iter()
+        .map(|(k, (offset, _))| (k, offset))
+        .collect())
+}
+
+/// [`offsets`] with the timestamp of the record found, and `committed` for the last stable
+/// offset rather than the high watermark (`read_committed`). For a time, the offset is -1 when no
+/// record is at or after it.
+pub(super) async fn offsets_at(
+    cluster: &Cluster,
+    topics: &[MetadataResponseTopic],
+    timestamp: i64,
+    committed: bool,
+) -> Result<HashMap<(String, i32), (i64, i64)>, ToolError> {
     let mut by_leader: BTreeMap<i32, BTreeMap<String, Vec<ListOffsetsPartition>>> = BTreeMap::new();
     for topic in topics {
         let name = topic
@@ -283,6 +299,7 @@ async fn offsets(
     for (leader, topics) in by_leader {
         let request = ListOffsetsRequest::default()
             .with_replica_id(BrokerId(-1))
+            .with_isolation_level(i8::from(committed))
             .with_topics(
                 topics
                     .into_iter()
@@ -301,7 +318,10 @@ async fn offsets(
         for topic in answer.topics {
             for p in topic.partitions {
                 if p.error_code == 0 {
-                    found.insert((topic.name.0.to_string(), p.partition_index), p.offset);
+                    found.insert(
+                        (topic.name.0.to_string(), p.partition_index),
+                        (p.offset, p.timestamp),
+                    );
                 }
             }
         }
@@ -354,7 +374,10 @@ pub async fn list_topics(
 }
 
 /// One topic's metadata; `NotFound` when there is none.
-async fn one_topic(cluster: &Cluster, name: &str) -> Result<MetadataResponseTopic, ToolError> {
+pub(super) async fn one_topic(
+    cluster: &Cluster,
+    name: &str,
+) -> Result<MetadataResponseTopic, ToolError> {
     let topic = cluster
         .metadata(Some(vec![name.to_owned()]))
         .await?

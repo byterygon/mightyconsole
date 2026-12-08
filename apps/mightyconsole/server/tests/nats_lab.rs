@@ -74,13 +74,13 @@ pub(crate) async fn call(tab: &mut Tab, id: u32, procedure: &str, input: Value) 
     tab.result(id).await
 }
 
-fn decode(ipc: &[u8]) -> Vec<RecordBatch> {
+pub(crate) fn decode(ipc: &[u8]) -> Vec<RecordBatch> {
     let reader =
         arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(ipc.to_vec()), None).unwrap();
     reader.map(Result::unwrap).collect()
 }
 
-fn column(batches: &[RecordBatch], name: &str) -> Vec<Option<String>> {
+pub(crate) fn column(batches: &[RecordBatch], name: &str) -> Vec<Option<String>> {
     batches
         .iter()
         .flat_map(|b| {
@@ -429,7 +429,7 @@ async fn a_paused_subscription_drops_the_oldest_and_counts_them() {
 
 // ---- JetStream (batch 2) -----------------------------------------------------------------------
 
-fn u64s(batches: &[RecordBatch], name: &str) -> Vec<u64> {
+pub(crate) fn u64s(batches: &[RecordBatch], name: &str) -> Vec<u64> {
     batches
         .iter()
         .flat_map(|b| {
@@ -444,7 +444,7 @@ fn u64s(batches: &[RecordBatch], name: &str) -> Vec<u64> {
         .collect()
 }
 
-fn i64s(batches: &[RecordBatch], name: &str) -> Vec<i64> {
+pub(crate) fn i64s(batches: &[RecordBatch], name: &str) -> Vec<i64> {
     batches
         .iter()
         .flat_map(|b| {
@@ -460,7 +460,7 @@ fn i64s(batches: &[RecordBatch], name: &str) -> Vec<i64> {
 }
 
 /// Reads a finite message stream to its end: the batches and the summary.
-async fn read_stream(tab: &mut Tab, id: u32) -> (Vec<RecordBatch>, Value) {
+pub(crate) async fn read_stream(tab: &mut Tab, id: u32) -> (Vec<RecordBatch>, Value) {
     let mut ipc = tab.chunk(id).await;
     tab.credit(id, 1).await;
     loop {

@@ -460,6 +460,14 @@ fn kafka(v: &View<'_>) -> Value {
         "tls": tls,
         "addressMap": if map.is_object() { map.clone() } else { json!({}) },
         "requestTimeoutMs": v.field("requestTimeoutMs").as_u64(),
+        "schemas": array_or(v.extra("schemas"), json!([])),
+        "mappings": array_or(v.extra("mappings"), json!([])),
+        // Every Kafka record may carry the wire format: auto-detect looks everywhere.
+        "schemaRegistry": registry(v, false),
+        "namingStrategy": match v.field("namingStrategy") {
+            n if n.is_object() => n.clone(),
+            _ => Value::Null,
+        },
     })
 }
 

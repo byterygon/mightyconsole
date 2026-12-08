@@ -97,7 +97,13 @@ export default {
       id: "consume",
       text: "Consume from latest n, earliest, latest, an offset, offsets per partition and a time, to the end at start or following, on every compression codec, with filter and codecs; pausing stops fetching.",
       lab: true,
-      checks: [],
+      // The server half (TSK-86 batch 2); the browser walk comes with the Messages view.
+      checks: [
+        lab("kafka_lab::a_topic_is_read_from_the_last_n_offsets_and_a_time_and_decoded_with_the_registry"),
+        lab("kafka_lab::a_consume_that_follows_reads_what_arrives_after_its_start"),
+        cargo("tools::kafka::records::tests"),
+        cargo("tools::kafka::consume::tests::latest_n_is_spread_by_message_count"),
+      ],
     },
     {
       id: "registry-codecs",

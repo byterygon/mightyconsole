@@ -5,6 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use message_codecs::{Codecs, CodecsConfig, LocalSchema, NamingConfig, SchemaIssue, SchemaMapping};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use ts_rs::TS;
@@ -12,6 +13,7 @@ use ts_rs::TS;
 use super::TOOL;
 use super::client::{Mechanism, Options, Sasl, Tls};
 use crate::core::ToolError;
+use crate::core::messaging::registry::RegistryProfile;
 use crate::core::route::Via;
 use crate::core::tls::{TlsOptions, client_config};
 
@@ -82,6 +84,42 @@ pub struct ConnectKafkaProfile {
     #[serde(default)]
     #[ts(optional = nullable, type = "number | null")]
     pub request_timeout_ms: Option<u64>,
+    /// The profile's `extras.schemas`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub schemas: Option<Vec<LocalSchema>>,
+    /// The profile's `extras.mappings` (topics).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub mappings: Option<Vec<SchemaMapping>>,
+    /// The profile's Schema Registry (`fields.schemaRegistry` and its secrets).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub schema_registry: Option<RegistryProfile>,
+    /// Which registry subject a topic's key or value uses (`fields.namingStrategy`, spec §5.3).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub naming_strategy: Option<NamingConfig>,
+}
+
+/// The connection's message codecs: the profile's schemas, mappings, naming and registry. The
+/// Confluent wire format is looked for on every topic. A registry the profile cannot use fails
+/// the connect (`Invalid` naming its field).
+pub fn codecs(profile: &ConnectKafkaProfile) -> Result<(Codecs, Vec<SchemaIssue>), ToolError> {
+    let registry = match &profile.schema_registry {
+        Some(r) => Some(r.client()?),
+        None => None,
+    };
+    let codecs = Codecs::new(CodecsConfig {
+        registry,
+        wire_format_on: None,
+        local_schemas: profile.schemas.clone().unwrap_or_default(),
+        mappings: profile.mappings.clone().unwrap_or_default(),
+        naming: profile.naming_strategy.clone().unwrap_or_default(),
+        ..CodecsConfig::default()
+    });
+    let issues = codecs.issues().to_vec();
+    Ok((codecs, issues))
 }
 
 impl fmt::Debug for ConnectKafkaProfile {
@@ -91,6 +129,7 @@ impl fmt::Debug for ConnectKafkaProfile {
             .field("bootstrap_servers", &self.bootstrap_servers)
             .field("security", &self.security)
             .field("tls", &self.tls)
+            .field("schema_registry", &self.schema_registry)
             .finish_non_exhaustive()
     }
 }

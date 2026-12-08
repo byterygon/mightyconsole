@@ -60,7 +60,7 @@ test("the tree follows a topic tab under Topics, or under Internal for an intern
   const p = record({});
   expect(kafkaTool.nodeOfTab({ kind: "kafka.cluster", params: {} }, p)).toEqual(["p1/brokers"]);
   expect(kafkaTool.nodeOfTab({ kind: "kafka.topic", params: { topic: "orders" } }, p)).toEqual(["p1/topics", "p1/topics/orders"]);
-  connected("p1", { connId: "c1", clusterId: "x", controllerId: 1, brokers: [] });
+  connected("p1", { connId: "c1", clusterId: "x", controllerId: 1, brokers: [], schemaIssues: [] });
   // tree-data fills the topics on load; an internal one moves under Internal.
   kafkaTool.sidebarData!.load({ profile: p, connId: "c1", client: { kafka: { topics: { list: async () => [{ name: "__consumer_offsets", partitions: 50, replicationFactor: 1, internal: true }] } } } as never });
   return new Promise<void>((done) =>

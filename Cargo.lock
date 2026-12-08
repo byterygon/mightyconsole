@@ -4084,6 +4084,7 @@ dependencies = [
  "ambidex",
  "ambidex-axum",
  "ambidex-conformance",
+ "anyhow",
  "argon2",
  "arrow-array",
  "arrow-ipc",
@@ -4096,6 +4097,7 @@ dependencies = [
  "bytes",
  "dirs",
  "eventsource-stream",
+ "flate2",
  "futures-util",
  "getrandom 0.4.3",
  "hkdf",
@@ -4107,6 +4109,7 @@ dependencies = [
  "k8s-openapi",
  "kafka-protocol",
  "kube",
+ "lz4",
  "message-codecs",
  "net-route",
  "pbkdf2",
@@ -4127,6 +4130,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "snap",
  "tempfile",
  "time",
  "tokio",
@@ -4142,6 +4146,7 @@ dependencies = [
  "ts-rs",
  "url",
  "zeroize",
+ "zstd",
 ]
 
 [[package]]

@@ -20,7 +20,10 @@ export const TARGET_GROUPS: Readonly<Record<string, readonly TargetGroup[]>> = {
     { targets: ["servers", "tls.caPem", "tls.serverName"], secrets: ["password", "token", "nkeySeed", "creds", "tls.clientKeyPem"] },
     { targets: ["schemaRegistry.url", "schemaRegistry.tls.caPem", "schemaRegistry.tls.serverName"], secrets: ["schemaRegistry.password", "schemaRegistry.token", "schemaRegistry.tls.clientKeyPem"] },
   ],
-  kafka: [{ targets: ["bootstrapServers", "addressMap", "security", "tls.caPem", "tls.serverName"], secrets: ["saslPassword", "tls.clientKeyPem"] }],
+  kafka: [
+    { targets: ["bootstrapServers", "addressMap", "security", "tls.caPem", "tls.serverName"], secrets: ["saslPassword", "tls.clientKeyPem"] },
+    { targets: ["schemaRegistry.url", "schemaRegistry.tls.caPem", "schemaRegistry.tls.serverName"], secrets: ["schemaRegistry.password", "schemaRegistry.token", "schemaRegistry.tls.clientKeyPem"] },
+  ],
   temporal: [
     { targets: ["address", "tls.caPem", "tls.serverName"], secrets: ["clientKeyPem", "apiKey"] },
     { targets: ["codec.endpoint", "codec.namespaces", "codec.caPem"], secrets: ["codecAuthorization"] },

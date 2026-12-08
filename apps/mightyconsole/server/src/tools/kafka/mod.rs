@@ -1,15 +1,18 @@
-//! Kafka (Mightyconsole spec §7, TSK-86): connect, the cluster and its brokers, topics. The
-//! client is ours, on `kafka-protocol` ([`client`], §7.6).
+//! Kafka (Mightyconsole spec §7, TSK-86): connect, the cluster and its brokers, topics, and
+//! reading them ([`consume`]). The client is ours, on `kafka-protocol` ([`client`], §7.6).
 
 pub mod admin;
 pub mod client;
+pub mod consume;
 pub mod profile;
+pub mod records;
 pub mod sasl;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ambidex::{Ctx, RegistryError, Router, rpc};
+use ambidex::{BinarySink, Ctx, RegistryError, Router, rpc};
+use message_codecs::{Message, SchemaIssue, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -18,7 +21,13 @@ use self::admin::{
     KafkaBroker, KafkaClusterInfo, KafkaConfigEntry, KafkaTopicDetail, KafkaTopicSummary,
 };
 use self::client::Cluster;
+use self::consume::{
+    Consume, KafkaConsumeInput, KafkaGetMessageInput, KafkaOffsetAt, KafkaOffsetsInput,
+};
 use self::profile::ConnectKafkaProfile;
+use crate::core::messaging::record::MessageRecord;
+use crate::core::messaging::tail::{self, Feed, TailRequest, TailSummary};
+use crate::core::messaging::{decode_row, jq_filter};
 use crate::core::stored::ToolTestInput;
 use crate::core::{Empty, Handle, Hub, ToolError, ToolResult};
 
@@ -39,6 +48,8 @@ pub struct KafkaConnectOutput {
     pub cluster_id: String,
     pub controller_id: i32,
     pub brokers: Vec<KafkaBroker>,
+    /// What is wrong with the profile's local schemas and mappings (they are left out).
+    pub schema_issues: Vec<SchemaIssue>,
 }
 
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
@@ -105,15 +116,18 @@ impl KafkaApi {
             .0
             .connect_profile_via::<ConnectKafkaProfile>(&ctx, TOOL, input.profile_id)
             .await?;
+        // Checked before connecting: a registry the profile cannot use fails the connect.
+        let (codecs, schema_issues) = profile::codecs(&profile)?;
         let (cluster, metadata) = Cluster::connect(profile::options(&profile, via)?).await?;
-        let handle = self
-            .0
-            .insert_for(&ctx.session().id, TOOL, Arc::new(cluster), target);
+        let session = ctx.session().id.clone();
+        let handle = self.0.insert_for(&session, TOOL, Arc::new(cluster), target);
+        self.0.set_codecs(&session, &handle.conn_id, codecs)?;
         Ok(KafkaConnectOutput {
             conn_id: handle.conn_id,
             cluster_id: admin::cluster_id_of(&metadata),
             controller_id: metadata.controller_id.0,
             brokers: admin::brokers_of(&metadata),
+            schema_issues,
         })
     }
 
@@ -129,6 +143,7 @@ impl KafkaApi {
             .0
             .test_profile_via::<ConnectKafkaProfile>(&ctx, TOOL, input)
             .await?;
+        profile::codecs(&profile)?;
         let (_, metadata) = Cluster::connect(profile::options(&profile, via)?).await?;
         Ok(KafkaTestOutput {
             cluster_id: admin::cluster_id_of(&metadata),
@@ -141,6 +156,77 @@ impl KafkaApi {
     async fn disconnect(&self, ctx: Ctx, input: KafkaConnIdInput) -> ToolResult<Empty> {
         self.0.remove(&ctx.session().id, TOOL, &input.conn_id);
         Ok(Empty {})
+    }
+
+    /// Reads a topic from the last n messages, the earliest, the latest, offsets or a time, up
+    /// to the end there was at the start unless it follows (spec §7.5). Partitions are assigned
+    /// by hand: no group, nothing committed.
+    #[rpc::stream(perm = "kafka.read", risk = Risk::Read, timeout_max = "12h")]
+    async fn consume(
+        &self,
+        ctx: Ctx,
+        input: KafkaConsumeInput,
+        sink: BinarySink,
+    ) -> ToolResult<TailSummary> {
+        let session = ctx.session().id.clone();
+        let claim = self.0.claim_stream(&session, TOOL, &input.stream_id)?;
+        let (h, _busy) = self.0.busy::<Cluster>(&session, TOOL, &input.conn_id)?;
+        let codecs = self.0.codecs(&session, &input.conn_id)?;
+        let progress = self.0.progress(&session, claim.stream_id());
+        let source = Consume::plan(&h.value, &input).await?;
+        let decode = input.decode.clone().unwrap_or_default();
+        let target = |m: &Message| {
+            Some(Target::Topic {
+                name: m.source.clone(),
+            })
+        };
+        let req = TailRequest {
+            codecs: &codecs,
+            decode: &decode,
+            filter: input.filter.as_ref(),
+            max_scan: input.max_scan,
+            jq_budget: jq_filter::budget(input.jq_timeout_ms),
+            limit: input.limit,
+            target: &target,
+            system: TOOL,
+        };
+        let feed = Feed::pull(source, h.token.child_token());
+        tail::run(sink, feed, req, &progress, &h.token).await
+    }
+}
+
+/// `kafka.messages.*`.
+pub struct KafkaMessagesApi(pub Arc<Hub>);
+
+#[rpc::router(namespace = "kafka.messages")]
+impl KafkaMessagesApi {
+    /// One whole record, for "Load full payload".
+    #[rpc::query(perm = "kafka.read", risk = Risk::Read)]
+    async fn get(&self, ctx: Ctx, input: KafkaGetMessageInput) -> ToolResult<MessageRecord> {
+        let session = ctx.session().id.clone();
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let message = consume::get(&h.value, &input).await?.ok_or_else(|| {
+            ToolError::not_found(
+                TOOL,
+                "message",
+                format!(
+                    "no message at offset {} of {} partition {}",
+                    input.offset, input.topic, input.partition
+                ),
+            )
+        })?;
+        let codecs = self.0.codecs(&session, &input.conn_id)?;
+        let mut decode = input.decode.unwrap_or_default();
+        decode.max_payload_bytes = Some(
+            u32::try_from(message.payload.len())
+                .unwrap_or(u32::MAX)
+                .max(1),
+        );
+        let target = Target::Topic {
+            name: input.topic.clone(),
+        };
+        let row = decode_row(&codecs, message, &decode, Some(&target), 0).await;
+        Ok(MessageRecord::from_row(&row))
     }
 }
 
@@ -197,6 +283,13 @@ impl KafkaTopicsApi {
         Ok(admin::describe_topic(&h.value, &input.topic).await?)
     }
 
+    /// Each partition's offset at the earliest, the latest or a time (ListOffsets).
+    #[rpc::query(perm = "kafka.read", risk = Risk::Read)]
+    async fn offsets(&self, ctx: Ctx, input: KafkaOffsetsInput) -> ToolResult<Vec<KafkaOffsetAt>> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        Ok(consume::topic_offsets(&h.value, &input).await?)
+    }
+
     /// Creates a topic; `Conflict` when it exists.
     #[rpc::mutation(perm = "kafka.write", risk = Risk::Write)]
     async fn create(
@@ -230,5 +323,6 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(KafkaClusterApi(Arc::clone(hub)))?;
     router.mount(KafkaBrokersApi(Arc::clone(hub)))?;
     router.mount(KafkaTopicsApi(Arc::clone(hub)))?;
+    router.mount(KafkaMessagesApi(Arc::clone(hub)))?;
     Ok(())
 }
