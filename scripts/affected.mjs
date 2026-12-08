@@ -13,7 +13,9 @@
 //     graph in Cargo.lock, dev and build dependencies included); Cargo.lock is diffed per crate
 //     (the crate's whole resolved dependency closure), the root Cargo.toml affects every crate;
 //   - the JS-Rust edges and the run-everything rules of scripts/affected-rules.mjs, followed to a
-//     fixed point (a UI package affects the crate that embeds it, and so on).
+//     fixed point (a UI package affects the crate that embeds it, and so on);
+//   - test files (TEST_ONLY, TSK-235) only to their own package or crate (`tests_only` lists those
+//     reached through tests alone): no dependents, no embedding crate, no lab.
 // A file that no rule, package or crate claims runs everything. Pushes, tags, manual and
 // scheduled runs run everything (--event).
 //
@@ -26,7 +28,7 @@ import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { ALL_RUST, EDGES, LAB_NEUTRAL_FILES, LAB_TOOL_EXTRA, LAB_TOOL_FILES, NO_TARGETS, RUN_ALL } from "./affected-rules.mjs";
+import { ALL_RUST, EDGES, LAB_ALL_FILES, LAB_NEUTRAL_FILES, LAB_TOOL_EXTRA, LAB_TOOL_FILES, LAB_WORKFLOWS, NO_TARGETS, RUN_ALL, TEST_ONLY } from "./affected-rules.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -362,9 +364,9 @@ function owner(file, projects) {
  * @param {Map} input.crateDeps crate -> workspace crates it depends on (cargoWorkspaceEdges)
  * @param {{old: string, new: string}} [input.cargoLock] Cargo.lock at the base and now
  * @param {{old: string, new: string}} [input.pnpmLock] pnpm-lock.yaml at the base and now
- * @param {object} [input.rules] { RUN_ALL, ALL_RUST, EDGES, NO_TARGETS }
+ * @param {object} [input.rules] { RUN_ALL, ALL_RUST, EDGES, NO_TARGETS, TEST_ONLY, LAB_WORKFLOWS }
  */
-export function computeAffected({ files, event = "pull_request", packages, crates, crateDeps, cargoLock, pnpmLock, rules = { RUN_ALL, ALL_RUST, EDGES, NO_TARGETS } }) {
+export function computeAffected({ files, event = "pull_request", packages, crates, crateDeps, cargoLock, pnpmLock, rules = { RUN_ALL, ALL_RUST, EDGES, NO_TARGETS, TEST_ONLY, LAB_WORKFLOWS } }) {
   const reasons = [];
   let all = false;
   const runAll = (why) => {
@@ -375,6 +377,9 @@ export function computeAffected({ files, event = "pull_request", packages, crate
 
   const pkgs = new Set();
   const crs = new Set();
+  // Reached through test files only (TEST_ONLY, `tests: true` edges): their own jobs, nothing more.
+  const testPkgs = new Set();
+  const testCrs = new Set();
   const allRust = { on: false };
   const projects = [
     ...[...packages.values()].map((p) => ({ kind: "package", name: p.name, dir: p.dir })),
@@ -382,6 +387,10 @@ export function computeAffected({ files, event = "pull_request", packages, crate
   ];
 
   for (const file of files) {
+    if (matches(file, rules.LAB_WORKFLOWS ?? [])) {
+      reasons.push(`${file} needs the lab only (no ci.yml job)`);
+      continue;
+    }
     if (matches(file, rules.RUN_ALL)) {
       runAll(`${file} runs everything`);
       continue;
@@ -411,18 +420,20 @@ export function computeAffected({ files, event = "pull_request", packages, crate
       reasons.push(`${file} affects every crate`);
       continue;
     }
+    const test = matches(file, rules.TEST_ONLY ?? []);
     let claimed = false;
     for (const edge of rules.EDGES) {
       if (edge.files && matches(file, edge.files)) {
         claimed = true;
-        for (const c of edge.affects.crates ?? []) crs.add(c);
-        for (const p of edge.affects.packages ?? []) pkgs.add(p);
+        const only = test || edge.tests;
+        for (const c of edge.affects.crates ?? []) (only ? testCrs : crs).add(c);
+        for (const p of edge.affects.packages ?? []) (only ? testPkgs : pkgs).add(p);
       }
     }
     if (matches(file, rules.NO_TARGETS)) continue;
     const o = owner(file, projects);
-    if (o?.kind === "package") pkgs.add(o.name);
-    else if (o?.kind === "crate") crs.add(o.name);
+    if (o?.kind === "package") (test ? testPkgs : pkgs).add(o.name);
+    else if (o?.kind === "crate") (test ? testCrs : crs).add(o.name);
     else if (!claimed) runAll(`${file} belongs to no package, crate or rule`);
   }
 
@@ -443,6 +454,9 @@ export function computeAffected({ files, event = "pull_request", packages, crate
     if (pkgs.size + crs.size === sizes) break;
   }
 
+  const testsOnly = [...[...testCrs].filter((c) => !crs.has(c)), ...[...testPkgs].filter((p) => !pkgs.has(p))].sort();
+  for (const c of testCrs) crs.add(c);
+  for (const p of testPkgs) pkgs.add(p);
   for (const name of crs) if (!crates.has(name)) throw new Error(`affected-rules: unknown crate ${name}`);
   for (const name of pkgs) if (!packages.has(name)) throw new Error(`affected-rules: unknown package ${name}`);
   // The names end up as shell words in ci.yml (`cargo test -p a`, `pnpm --filter a`).
@@ -463,6 +477,7 @@ export function computeAffected({ files, event = "pull_request", packages, crate
     files: files.length,
     crates: crateList,
     packages: packageList,
+    tests_only: all ? [] : testsOnly,
     jobs: {
       rust: crateList.length > 0,
       typescript: packageList.length > 0,
@@ -491,30 +506,32 @@ export function readLabTools(root = ROOT) {
 
 /**
  * The lab profiles a change needs: "all", "none", or the tools whose own files alone changed
- * (LAB_TOOL_FILES, LAB_TOOL_EXTRA). LAB_NEUTRAL_FILES follow the tools they come with (alone,
- * they need every tool). Any other file that affects Mightyconsole needs every tool.
- * Takes computeAffected's input.
+ * (LAB_TOOL_EXTRA, then LAB_TOOL_FILES). LAB_ALL_FILES need every tool; LAB_NEUTRAL_FILES follow
+ * the tools they come with (alone, they need every tool). Any other file that affects Mightyconsole
+ * needs every tool, unless it reaches it through tests only (TEST_ONLY). Takes computeAffected's
+ * input.
  */
-export function labTools(input, tools, rules = { LAB_TOOL_FILES, LAB_TOOL_EXTRA, LAB_NEUTRAL_FILES }) {
-  const whole = computeAffected(input);
-  if (whole.all) return "all";
-  if (!whole.jobs.mightyconsole) return "none";
+export function labTools(input, tools, rules = { LAB_TOOL_FILES, LAB_TOOL_EXTRA, LAB_NEUTRAL_FILES, LAB_ALL_FILES }) {
+  if (computeAffected(input).all) return "all";
   const out = new Set();
   let neutral = false;
   for (const file of input.files) {
     const tool =
-      tools.find((t) => matches(file, rules.LAB_TOOL_FILES.map((g) => g.replaceAll("<tool>", t)))) ??
-      rules.LAB_TOOL_EXTRA.find((e) => matches(file, e.files))?.tool;
+      rules.LAB_TOOL_EXTRA.find((e) => matches(file, e.files))?.tool ??
+      tools.find((t) => matches(file, rules.LAB_TOOL_FILES.map((g) => g.replaceAll("<tool>", t))));
+    if (tool === "all") return "all";
     if (tool) {
       out.add(tool);
       continue;
     }
+    if (matches(file, rules.LAB_ALL_FILES ?? [])) return "all";
     if (matches(file, rules.LAB_NEUTRAL_FILES ?? [])) {
       neutral = true;
       continue;
     }
     const one = computeAffected({ ...input, files: [file] });
-    if (one.all || one.jobs.mightyconsole) return "all";
+    const product = (name, list) => list.includes(name) && !one.tests_only.includes(name);
+    if (one.all || product("mightyconsole-server", one.crates) || product("@byterygon/mightyconsole", one.packages)) return "all";
   }
   if (out.size) return [...out].sort();
   return neutral ? "all" : "none";

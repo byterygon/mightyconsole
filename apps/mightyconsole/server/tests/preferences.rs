@@ -102,7 +102,7 @@ async fn a_built_in_account_keeps_its_language_and_only_en_vi_or_null_are_taken(
 
     // Audited as an ordinary Write of app.self, with no target and without the value: the
     // entries hold the input's digest only.
-    events_flushed().await;
+    crate::support::completions_written(|| Some(log.entries())).await;
     let entries: Vec<_> = log
         .entries()
         .into_iter()
@@ -286,7 +286,7 @@ async fn folders_are_each_persons_own_and_checked_at_the_boundary() {
     );
     m.disconnect().await;
     b.disconnect().await;
-    events_flushed().await;
+    crate::support::completions_written(|| Some(log.entries())).await;
     for e in log
         .entries()
         .into_iter()
@@ -319,9 +319,4 @@ async fn refused_while_the_password_must_change() {
     tab.call(2, "app.preferences.set", json!({ "locale": "vi" }))
         .await;
     tab.error(2, Code::PermissionDenied).await;
-}
-
-/// Gives the event writer a moment to hand its queue to the sink.
-async fn events_flushed() {
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 }

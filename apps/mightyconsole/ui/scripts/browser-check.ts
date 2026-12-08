@@ -196,11 +196,16 @@ async function firstKeystroke(page: Page, url: string) {
     if (!(await until(page, `${editor} && !${editor}.hasAttribute("data-loading") && ${editor}.querySelector(".monaco-editor .view-lines")`, "Monaco in the jq editor", 30_000))) return null;
     const ready = await page.evaluate<number>("performance.now()");
     await page.evaluate(
-      `(() => { const root = ${editor}; (root.querySelector(".monaco-editor [role=textbox]") ?? root.querySelector(".monaco-editor textarea")).focus(); window.__key = null; new MutationObserver((_, o) => { window.__key = performance.now(); o.disconnect(); }).observe(root.querySelector(".view-lines"), { subtree: true, childList: true, characterData: true }); window.__before = performance.now(); return true; })()`,
+      `(() => { const root = ${editor}; (root.querySelector(".monaco-editor [role=textbox]") ?? root.querySelector(".monaco-editor textarea")).focus(); window.__key = null; window.__lines = root.querySelector(".view-lines"); new MutationObserver((_, o) => { window.__key = performance.now(); o.disconnect(); }).observe(window.__lines, { subtree: true, childList: true, characterData: true }); window.__before = performance.now(); return true; })()`,
     );
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "x", code: "KeyX", windowsVirtualKeyCode: 88, nativeVirtualKeyCode: 88, text: "x", unmodifiedText: "x" });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "x", code: "KeyX", windowsVirtualKeyCode: 88, nativeVirtualKeyCode: 88 });
-    if (!(await until(page, "window.__key !== null", "the key in the jq editor", 5_000))) return null;
+    if (!(await waitUntil(page, "window.__key !== null", 5_000))) {
+      // Not reproduced locally, even with Chrome throttled 8x (TSK-235 item 3): say where the key went.
+      const why = await run(page, `JSON.stringify({ load: ${i + 1}, focus: document.activeElement?.tagName + "." + document.activeElement?.className, inEditor: !!${editor}?.contains(document.activeElement), pageFocused: document.hasFocus(), observedAttached: window.__lines.isConnected, sameEditor: window.__lines === ${editor}?.querySelector(".view-lines"), lines: ${editor}?.querySelector(".view-lines")?.textContent })`);
+      await until(page, "window.__key !== null", `the key in the jq editor: ${why}`, 0);
+      return null;
+    }
     runs.push({ fallback, ready, latency: await page.evaluate<number>("window.__key - window.__before") });
   }
   const round = (n: number) => Math.round(n);
