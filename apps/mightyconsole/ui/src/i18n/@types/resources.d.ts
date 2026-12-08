@@ -1776,6 +1776,156 @@ export default interface Resources {
       "what": "the YAML of {{name}}"
     }
   },
+  "kafka": {
+    "action": {
+      "palette": {
+        "cluster": "Kafka: Cluster and brokers",
+        "createTopic": "Kafka: Create topic…",
+        "topics": "Kafka: Topics"
+      }
+    },
+    "cluster": {
+      "api": "API",
+      "apiKey": "Key",
+      "apiVersions": "{{count, number}} API version range" | "{{count, number}} API version ranges",
+      "broker": "Broker",
+      "brokerConfigs": "Broker {{id}} configs",
+      "brokers": "Brokers",
+      "clusterId": "cluster id",
+      "controller": "Controller",
+      "controllerIs": "controller {{id}}",
+      "host": "Host",
+      "loading": "Loading the cluster…",
+      "loadingConfigs": "Loading the broker's configs…",
+      "port": "Port",
+      "rack": "Rack",
+      "reachable": "Reachable",
+      "state": "State",
+      "title": "Cluster",
+      "versions": "Versions"
+    },
+    "configs": {
+      "find": "Find a config",
+      "findPlaceholder": "Find by name",
+      "hidden": "Hidden (sensitive)",
+      "name": "Name",
+      "none": "No config matches.",
+      "readOnly": "Read-only",
+      "source": "Source",
+      "value": "Value"
+    },
+    "connection": {
+      "addMapping": "Add mapping",
+      "addressMap": "Address map",
+      "addressMapHint": "Brokers tell clients their advertised address. When the server cannot reach it, map it here to a host:port it can dial.",
+      "advertised": "Advertised",
+      "bootstrap": "Bootstrap servers",
+      "bootstrapHint": "Brokers to ask for the cluster's metadata, as host:port. The client then talks to every broker the cluster advertises.",
+      "ca": "CA certificate",
+      "caDescription": "PEM. Empty: the system's trusted CAs.",
+      "clientCert": "Client certificate",
+      "clientCertDescription": "PEM, for mutual TLS. Needs the client key.",
+      "clientId": "Client id",
+      "clientKey": "Client key",
+      "clientKeyNoun": "client key",
+      "dialled": "Dial instead",
+      "mechanism": "SASL mechanism",
+      "notSet": "Not set",
+      "onePerLine": "One per line.",
+      "password": "Password",
+      "passwordNoun": "SASL password",
+      "requestTimeout": "Request timeout (ms)",
+      "security": "Security protocol",
+      "serverName": "Server name",
+      "serverNameDescription": "The name the brokers' certificates must carry. Empty: each broker's advertised host.",
+      "serverNamePlaceholder": "Each broker's host",
+      "user": "User name"
+    },
+    "invalid": {
+      "certNeedsKey": "A client certificate needs its client key.",
+      "configKey": "Every config needs a name.",
+      "hostPort": "“{{value}}” is not host:port.",
+      "keyNeedsCert": "A client key needs its client certificate.",
+      "milliseconds": "A whole number of milliseconds, 1 to {{max}}.",
+      "partitions": "At least 1 partition.",
+      "passwordRequired": "Set the SASL password.",
+      "replicationFactor": "At least 1, and no more than the brokers.",
+      "topicName": "Letters, digits, “.”, “_” and “-”, at most 249, not “.” or “..”.",
+      "topicRequired": "Name the topic.",
+      "userRequired": "Enter the SASL user name."
+    },
+    "partitions": {
+      "high": "High watermark",
+      "isr": "In sync",
+      "leader": "Leader",
+      "low": "Low watermark",
+      "noLeader": "No leader",
+      "offline": "Offline",
+      "partition": "Partition",
+      "replicas": "Replicas"
+    },
+    "routes": {
+      "allTopics": "All topics",
+      "notConnected": "Connect to list the topics.",
+      "topicsOf": "Topics of {{profile}}"
+    },
+    "source": {
+      "default": "Default",
+      "dynamicBroker": "Broker (dynamic)",
+      "dynamicDefaultBroker": "All brokers (dynamic)",
+      "dynamicLogger": "Logger (dynamic)",
+      "dynamicTopic": "Topic",
+      "staticBroker": "Broker file",
+      "unknown": "Unknown"
+    },
+    "tool": {
+      "description": "Brokers and topics of a Kafka cluster."
+    },
+    "topic": {
+      "configs": "Configs",
+      "delete": "Delete topic",
+      "deleted": "Deleted the topic {{name}}",
+      "loading": "Loading the topic…",
+      "underReplicated": "{{count, number}} partition under-replicated" | "{{count, number}} partitions under-replicated",
+      "views": "Topic views",
+      "wasDeleted": "The topic {{name}} was deleted."
+    },
+    "topicForm": {
+      "addConfig": "Add config",
+      "configs": "Configs",
+      "configsDescription": "Anything left out takes the broker's default.",
+      "create": "Create",
+      "name": "Name",
+      "title": "Create topic"
+    },
+    "topics": {
+      "count": "{{count, number}} topic" | "{{count, number}} topics",
+      "created": "Created the topic {{name}}",
+      "find": "Find a topic",
+      "findPlaceholder": "Find by name",
+      "internal": "Internal",
+      "loading": "Loading the topics…",
+      "messageCount": "{{count, number}} message" | "{{count, number}} messages",
+      "messages": "Messages",
+      "name": "Name",
+      "none": "No topics yet.",
+      "noneMatching": "No topic has “{{text}}” in its name.",
+      "open": "Open",
+      "partitionCount": "{{count, number}} partition" | "{{count, number}} partitions",
+      "partitions": "Partitions",
+      "replicationFactor": "Replication factor",
+      "showInternal": "Show the {{count, number}} internal topic" | "Show the {{count, number}} internal topics",
+      "title": "Topics"
+    },
+    "tree": {
+      "brokers": "Brokers",
+      "internal": "Internal"
+    },
+    "value": {
+      "none": "None",
+      "unknown": "Unknown"
+    }
+  },
   "messaging": {
     "codec": {
       "auto": "Auto",

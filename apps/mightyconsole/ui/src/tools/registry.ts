@@ -6,13 +6,14 @@
 import type { IconDefinition } from "@/lib/icons";
 import { dockerTool } from "./docker";
 import { echoTool } from "./echo";
+import { kafkaTool } from "./kafka";
 import { k8sTool } from "./k8s";
 import { langgraphTool } from "./langgraph";
 import { natsTool } from "./nats";
 import { temporalTool } from "./temporal";
 import type { ToolCategory, ToolModule } from "./types";
 
-export const TOOLS: readonly ToolModule[] = [echoTool, natsTool, dockerTool, k8sTool, langgraphTool, temporalTool];
+export const TOOLS: readonly ToolModule[] = [echoTool, natsTool, kafkaTool, dockerTool, k8sTool, langgraphTool, temporalTool];
 
 /** The navigation's groups in display order. */
 export const TOOL_CATEGORIES: readonly ToolCategory[] = ["Messaging", "Infrastructure", "Workflows and agents", "Other"];

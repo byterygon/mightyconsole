@@ -1,0 +1,150 @@
+{
+  "action": {
+    "palette": {
+      "cluster": "Kafka: Cluster và broker",
+      "createTopic": "Kafka: Tạo topic…",
+      "topics": "Kafka: Danh sách topic"
+    }
+  },
+  "cluster": {
+    "api": "API",
+    "apiKey": "Mã",
+    "apiVersions_other": "{{count, number}} khoảng phiên bản API",
+    "broker": "Broker",
+    "brokerConfigs": "Cấu hình của broker {{id}}",
+    "brokers": "Danh sách broker",
+    "clusterId": "id của cluster",
+    "controller": "Controller",
+    "controllerIs": "controller {{id}}",
+    "host": "Host",
+    "loading": "Đang tải cluster…",
+    "loadingConfigs": "Đang tải cấu hình của broker…",
+    "port": "Cổng",
+    "rack": "Rack",
+    "reachable": "Truy cập được",
+    "state": "Trạng thái",
+    "title": "Cluster",
+    "versions": "Phiên bản"
+  },
+  "configs": {
+    "find": "Tìm cấu hình",
+    "findPlaceholder": "Tìm theo tên",
+    "hidden": "Đã ẩn (nhạy cảm)",
+    "name": "Tên",
+    "none": "Không có cấu hình nào khớp.",
+    "readOnly": "Chỉ đọc",
+    "source": "Nguồn",
+    "value": "Giá trị"
+  },
+  "connection": {
+    "addMapping": "Thêm ánh xạ",
+    "addressMap": "Ánh xạ địa chỉ",
+    "addressMapHint": "Broker báo cho client địa chỉ quảng bá của mình. Khi máy chủ không tới được địa chỉ đó, ánh xạ nó ở đây sang một host:port máy chủ kết nối được.",
+    "advertised": "Địa chỉ quảng bá",
+    "bootstrap": "Bootstrap server",
+    "bootstrapHint": "Các broker dùng để hỏi siêu dữ liệu của cluster, dạng host:port. Sau đó client làm việc với mọi broker mà cluster quảng bá.",
+    "ca": "Chứng chỉ CA",
+    "caDescription": "PEM. Để trống: dùng các CA hệ thống tin cậy.",
+    "clientCert": "Chứng chỉ client",
+    "clientCertDescription": "PEM, cho TLS hai chiều. Cần khoá client.",
+    "clientId": "Mã client",
+    "clientKey": "Khoá client",
+    "clientKeyNoun": "khoá client",
+    "dialled": "Kết nối tới",
+    "mechanism": "Cơ chế SASL",
+    "notSet": "Chưa đặt",
+    "onePerLine": "Mỗi dòng một broker.",
+    "password": "Mật khẩu",
+    "passwordNoun": "mật khẩu SASL",
+    "requestTimeout": "Thời hạn request (ms)",
+    "security": "Giao thức bảo mật",
+    "serverName": "Tên máy chủ",
+    "serverNameDescription": "Tên mà chứng chỉ của các broker phải mang. Để trống: host quảng bá của từng broker.",
+    "serverNamePlaceholder": "Host của từng broker",
+    "user": "Tên đăng nhập"
+  },
+  "invalid": {
+    "certNeedsKey": "Chứng chỉ client cần khoá client đi kèm.",
+    "configKey": "Mỗi cấu hình cần có tên.",
+    "hostPort": "“{{value}}” không phải dạng host:port.",
+    "keyNeedsCert": "Khoá client cần chứng chỉ client đi kèm.",
+    "milliseconds": "Số mili giây nguyên, từ 1 đến {{max}}.",
+    "partitions": "Ít nhất 1 partition.",
+    "passwordRequired": "Đặt mật khẩu SASL.",
+    "replicationFactor": "Ít nhất 1 và không quá số broker.",
+    "topicName": "Chữ cái, chữ số, “.”, “_” và “-”, tối đa 249 ký tự, không phải “.” hay “..”.",
+    "topicRequired": "Đặt tên cho topic.",
+    "userRequired": "Nhập tên đăng nhập SASL."
+  },
+  "partitions": {
+    "high": "Mốc cao",
+    "isr": "Đồng bộ",
+    "leader": "Leader",
+    "low": "Mốc thấp",
+    "noLeader": "Không có leader",
+    "offline": "Ngoại tuyến",
+    "partition": "Partition",
+    "replicas": "Bản sao"
+  },
+  "routes": {
+    "allTopics": "Mọi topic",
+    "notConnected": "Kết nối để liệt kê topic.",
+    "topicsOf": "Topic của {{profile}}"
+  },
+  "source": {
+    "default": "Mặc định",
+    "dynamicBroker": "Broker (động)",
+    "dynamicDefaultBroker": "Mọi broker (động)",
+    "dynamicLogger": "Logger (động)",
+    "dynamicTopic": "Theo topic",
+    "staticBroker": "Tệp cấu hình broker",
+    "unknown": "Không rõ"
+  },
+  "tool": {
+    "description": "Broker và topic của một cluster Kafka."
+  },
+  "topic": {
+    "configs": "Cấu hình",
+    "delete": "Xoá topic",
+    "deleted": "Đã xoá topic {{name}}",
+    "loading": "Đang tải topic…",
+    "underReplicated_other": "{{count, number}} partition thiếu bản sao đồng bộ",
+    "views": "Các góc nhìn của topic",
+    "wasDeleted": "Topic {{name}} đã bị xoá."
+  },
+  "topicForm": {
+    "addConfig": "Thêm cấu hình",
+    "configs": "Cấu hình",
+    "configsDescription": "Cấu hình không đặt sẽ lấy mặc định của broker.",
+    "create": "Tạo",
+    "name": "Tên",
+    "title": "Tạo topic"
+  },
+  "topics": {
+    "count_other": "{{count, number}} topic",
+    "created": "Đã tạo topic {{name}}",
+    "find": "Tìm topic",
+    "findPlaceholder": "Tìm theo tên",
+    "internal": "Nội bộ",
+    "loading": "Đang tải danh sách topic…",
+    "messageCount_other": "{{count, number}} message",
+    "messages": "Số message",
+    "name": "Tên",
+    "none": "Chưa có topic nào.",
+    "noneMatching": "Không topic nào có “{{text}}” trong tên.",
+    "open": "Mở",
+    "partitionCount_other": "{{count, number}} partition",
+    "partitions": "Partition",
+    "replicationFactor": "Hệ số nhân bản",
+    "showInternal_other": "Hiện {{count, number}} topic nội bộ",
+    "title": "Topic"
+  },
+  "tree": {
+    "brokers": "Danh sách broker",
+    "internal": "Nội bộ"
+  },
+  "value": {
+    "none": "Không có",
+    "unknown": "Không rõ"
+  }
+}

@@ -108,6 +108,16 @@ export default defineConfig({
       "k8s:actions.background",
       "k8s:actions.foreground",
       "k8s:actions.orphan",
+      // Kafka's own nouns, as its docs and CLI write them (glossary).
+      "kafka:cluster.api",
+      "kafka:cluster.broker",
+      "kafka:cluster.controller",
+      "kafka:cluster.controllerIs",
+      "kafka:cluster.host",
+      "kafka:cluster.rack",
+      "kafka:cluster.title",
+      "kafka:partitions.leader",
+      "kafka:partitions.partition",
             // NATS's own nouns and settings, as its CLI and docs write them (glossary).
       "nats:term.*",
       // Only a placeholder, punctuation and terms that stay English.
