@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:b4fe93f95b5a5d60885ccf7b33bfc583f56ba3e9af4b1071258940030a5aefaf";
+export const SCHEMA_HASH = "sha256:2094c808a4d2b3b2346e55cb0a50a182d91a3d5bcd0bd924a4f0856c5472fada";
 
 // ---- Types
 
@@ -1979,6 +1979,8 @@ sampledAt: string | null, };
 
 export type KafkaApiVersion = { key: number, name: string, min: number, max: number, };
 
+export type KafkaAssigned = { topic: string, partitions: Array<number>, };
+
 export type KafkaBroker = { id: number, host: string, port: number, rack?: string, };
 
 export type KafkaBrokerDetail = { apiVersions: Array<KafkaApiVersion>, 
@@ -2057,6 +2059,67 @@ export type KafkaCreateTopicInput = { connId: string, name: string, partitions: 
 
 export type KafkaGetMessageInput = { connId: string, topic: string, partition: number, offset: number, decode?: DecodeOptions | null, };
 
+export type KafkaGroupDetail = { groupId: string, state: string, groupType: string, protocolType: string, 
+/**
+ * The assignor (`range`, `cooperative-sticky`, `uniform`, ...).
+ */
+protocol: string, coordinator: number, members: Array<KafkaGroupMember>, offsets: Array<KafkaGroupOffset>, };
+
+export type KafkaGroupInput = { connId: string, groupId: string, };
+
+export type KafkaGroupMember = { memberId: string, instanceId?: string, clientId: string, host: string, assignment: Array<KafkaAssigned>, };
+
+export type KafkaGroupOffset = { topic: string, partition: number, 
+/**
+ * Decimal; absent when the group committed nothing on this partition.
+ */
+committed?: string, 
+/**
+ * The high watermark; decimal.
+ */
+high?: string, lag?: string, metadata?: string, };
+
+export type KafkaGroupSummary = { groupId: string, 
+/**
+ * Stable, Empty, PreparingRebalance, CompletingRebalance, Dead; Assigning or Reconciling for
+ * a `consumer` group.
+ */
+state: string, 
+/**
+ * `classic`, `consumer` (KIP-848), `share` or `streams`.
+ */
+groupType: string, 
+/**
+ * The classic protocol type: `consumer`, `connect`, or empty.
+ */
+protocolType: string, coordinator: number, members?: number, 
+/**
+ * Topics with a committed offset.
+ */
+topics: Array<string>, 
+/**
+ * The lag summed over the partitions with a committed offset; decimal. Absent when no
+ * offset is committed.
+ */
+lag?: string, 
+/**
+ * Why the group could not be described (a share or streams group, an ACL).
+ */
+error?: string, };
+
+export type KafkaGroupsList = { groups: Array<KafkaGroupSummary>, 
+/**
+ * Brokers that did not answer: the groups they coordinate are missing.
+ */
+unreachableBrokers: Array<number>, };
+
+export type KafkaGroupsListInput = { connId: string, 
+/**
+ * Only the groups with an offset committed on this topic, their lag on it alone (the
+ * topic's Consumers tab).
+ */
+topic?: string | null, };
+
 export type KafkaIsolation = "readUncommitted" | "readCommitted";
 
 export type KafkaOffsetAt = { partition: number, 
@@ -2112,6 +2175,40 @@ timestampUs: number,
  * Value bytes sent (0 for a tombstone).
  */
 size: number, schemaRef?: string, };
+
+export type KafkaResetOffsetsInput = { connId: string, groupId: string, topic: string, 
+/**
+ * Every partition of the topic when absent.
+ */
+partitions?: Array<number> | null, to: KafkaResetTo, 
+/**
+ * `offset`: the offset (kept within the partition's log).
+ */
+offset?: number | null, 
+/**
+ * `time`: the first record at or after it, in microseconds since the epoch.
+ */
+timeUs?: number | null, 
+/**
+ * `shiftBy`: added to the committed offset (negative goes back).
+ */
+shiftBy?: number | null, };
+
+export type KafkaResetRow = { partition: number, 
+/**
+ * Decimal; absent when nothing is committed.
+ */
+current?: string, 
+/**
+ * Decimal; absent when the partition is left as it is (`shiftBy` with nothing committed).
+ */
+next?: string, 
+/**
+ * The broker refused this partition's commit.
+ */
+error?: string, };
+
+export type KafkaResetTo = "earliest" | "latest" | "offset" | "time" | "shiftBy";
 
 export type KafkaTestOutput = { clusterId: string, brokers: Array<KafkaBroker>, };
 
@@ -6148,6 +6245,10 @@ export interface Procedures {
   readonly "kafka.connect": ProcedureDef<"mutation", KafkaConnectInput, KafkaConnectOutput, ToolError>;
   readonly "kafka.consume": ProcedureDef<"stream", KafkaConsumeInput, TailSummary, ToolError>;
   readonly "kafka.disconnect": ProcedureDef<"mutation", KafkaConnIdInput, Empty, ToolError>;
+  readonly "kafka.groups.describe": ProcedureDef<"query", KafkaGroupInput, KafkaGroupDetail, ToolError>;
+  readonly "kafka.groups.list": ProcedureDef<"query", KafkaGroupsListInput, KafkaGroupsList, ToolError>;
+  readonly "kafka.groups.previewReset": ProcedureDef<"query", KafkaResetOffsetsInput, Array<KafkaResetRow>, ToolError>;
+  readonly "kafka.groups.resetOffsets": ProcedureDef<"mutation", KafkaResetOffsetsInput, Array<KafkaResetRow>, ToolError>;
   readonly "kafka.messages.get": ProcedureDef<"query", KafkaGetMessageInput, MessageRecord, ToolError>;
   readonly "kafka.produce": ProcedureDef<"mutation", KafkaProduceInput, KafkaProduceOutput, ToolError>;
   readonly "kafka.test": ProcedureDef<"mutation", ToolTestInput, KafkaTestOutput, ToolError>;
@@ -6517,6 +6618,12 @@ export interface Api {
     readonly connect: Procedures["kafka.connect"];
     readonly consume: Procedures["kafka.consume"];
     readonly disconnect: Procedures["kafka.disconnect"];
+    readonly groups: {
+      readonly describe: Procedures["kafka.groups.describe"];
+      readonly list: Procedures["kafka.groups.list"];
+      readonly previewReset: Procedures["kafka.groups.previewReset"];
+      readonly resetOffsets: Procedures["kafka.groups.resetOffsets"];
+    };
     readonly messages: {
       readonly get: Procedures["kafka.messages.get"];
     };
@@ -7935,6 +8042,48 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    groups: {
+      describe: {
+        name: "kafka.groups.describe",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "kafka.groups.list",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      previewReset: {
+        name: "kafka.groups.previewReset",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      resetOffsets: {
+        name: "kafka.groups.resetOffsets",
+        kind: "mutation",
+        perm: "kafka.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     messages: {
       get: {

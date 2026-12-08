@@ -49,7 +49,7 @@ pub const SHORT_PHRASE: usize = 12;
 /// field that names it. A list (Docker removes several at once) is confirmed by its one name, or
 /// by its count (`3 containers`). The completeness test fails for a Destructive procedure
 /// missing here.
-pub const SUBJECTS: [(&str, &str, &str); 29] = [
+pub const SUBJECTS: [(&str, &str, &str); 30] = [
     ("admin.groups.delete", "group", "name"),
     ("admin.roles.delete", "role", "roleId"),
     ("admin.users.delete", "user", "username"),
@@ -59,6 +59,7 @@ pub const SUBJECTS: [(&str, &str, &str); 29] = [
     ("docker.networks.remove", "network", "ids"),
     ("docker.volumes.remove", "volume", "names"),
     ("k8s.resources.delete", "object", "names"),
+    ("kafka.groups.resetOffsets", "consumer group", "groupId"),
     ("kafka.topics.delete", "topic", "topic"),
     ("langgraph.runs.rollback", "run", "runId"),
     ("langgraph.store.delete", "item", "key"),

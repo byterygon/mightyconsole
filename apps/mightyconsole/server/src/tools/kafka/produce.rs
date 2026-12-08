@@ -27,7 +27,10 @@ use super::client::{Cluster, check};
 use crate::core::{ToolError, ToolErrorKind};
 
 /// Sends of one record after such an answer, each to the leader looked up again.
-const RETRIES: u32 = 3;
+const RETRIES: u32 = 5;
+/// The first pause before sending again, doubled each time (about 3 s in all): a new topic's
+/// leader takes a moment to be elected (the Java client waits `retry.backoff.ms`, 100 ms).
+const RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -251,6 +254,7 @@ pub async fn send(
             let what = format!("{topic} partition {partition}");
             return Err(check(error.code(), &what, None).expect_err("an error code"));
         }
+        tokio::time::sleep(RETRY_PAUSE * 2u32.pow(attempt - 1)).await;
         meta = one_topic(cluster, topic).await?;
     }
 }

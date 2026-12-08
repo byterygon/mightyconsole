@@ -112,6 +112,8 @@ function verbOf(action: string): string {
       return i18n.t(($) => $.confirm.verb.terminate, { ns: "shell" });
     case "reset":
       return i18n.t(($) => $.confirm.verb.reset, { ns: "shell" });
+    case "resetOffsets":
+      return i18n.t(($) => $.confirm.verb.resetOffsets, { ns: "shell" });
     case "rollback":
       return i18n.t(($) => $.confirm.verb.rollback, { ns: "shell" });
     case "deleteOriginals":

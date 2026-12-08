@@ -756,3 +756,376 @@ async fn a_record_produced_with_the_registry_reads_back_identical_and_a_null_val
     )
     .await;
 }
+
+/// Joins `group` on the Kafka 4 `consumer` protocol (KIP-848) with one heartbeat, subscribed to
+/// `topic`; the member id it holds.
+async fn join_kip848(group: &str, topic: &str) -> String {
+    use kafka_protocol::messages::ConsumerGroupHeartbeatRequest;
+    let (cluster, _) = Cluster::connect(options("plaintext")).await.unwrap();
+    let found = cluster
+        .any(
+            &FindCoordinatorRequest::default()
+                .with_coordinator_keys(vec![StrBytes::from_string(group.to_owned())]),
+        )
+        .await
+        .unwrap();
+    let coordinator = found.coordinators[0].node_id.0;
+    // From v1 (KIP-1082) the member chooses its id.
+    let member = format!("tsk86-member-{}", std::process::id());
+    let answer = cluster
+        .at_version(coordinator, |v| {
+            ConsumerGroupHeartbeatRequest::default()
+                .with_group_id(GroupId(StrBytes::from_string(group.to_owned())))
+                .with_member_id(StrBytes::from_string(if v >= 1 {
+                    member.clone()
+                } else {
+                    String::new()
+                }))
+                .with_member_epoch(0)
+                .with_rebalance_timeout_ms(30_000)
+                .with_subscribed_topic_names(Some(vec![name(topic)]))
+                .with_topic_partitions(Some(Vec::new()))
+        })
+        .await
+        .unwrap();
+    assert_eq!(answer.error_code, 0, "{:?}", answer.error_message);
+    answer.member_id.map_or(member, |m| m.to_string())
+}
+
+/// The seeded groups listed and described (members, assignments, lag); a group of its own reset
+/// to the latest, then shifted back after a preview that changed nothing; the held group and a
+/// KIP-848 group refuse it.
+#[tokio::test]
+async fn consumer_groups_are_listed_with_lag_and_reset_only_while_nobody_holds_them() {
+    let server = start().await;
+    let browser = server.browser().await;
+    let mut tab = server.tab(&browser).await;
+    let mut id = 10;
+    let profile = json!({ "name": "lab", "bootstrapServers": [creds()["plaintext"]] });
+    let connected = call(
+        &mut tab,
+        &mut id,
+        "kafka.connect",
+        json!({ "profile": profile }),
+    )
+    .await;
+    let conn = connected["connId"].clone();
+
+    // The seed: orders-batch read 500 messages and left; orders-live holds its partitions.
+    let listed = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.list",
+        json!({ "connId": conn }),
+    )
+    .await;
+    assert_eq!(listed["unreachableBrokers"], json!([]), "{listed}");
+    let group = |name: &str| {
+        listed["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["groupId"] == name)
+            .unwrap_or_else(|| panic!("{name} in {listed}"))
+            .clone()
+    };
+    let batch = group("orders-batch");
+    assert_eq!(
+        (batch["state"].as_str(), batch["groupType"].as_str()),
+        (Some("Empty"), Some("classic")),
+        "{batch}"
+    );
+    assert_eq!(batch["members"], 0);
+    assert_eq!(batch["topics"], json!(["orders"]));
+    assert!(
+        batch["lag"].as_str().unwrap().parse::<i64>().unwrap() > 0,
+        "{batch}"
+    );
+    let live = group("orders-live");
+    assert_eq!(live["state"], "Stable", "{live}");
+    assert!(live["members"].as_u64().unwrap() >= 1, "{live}");
+    let on_topic = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.list",
+        json!({ "connId": conn, "topic": "payments" }),
+    )
+    .await;
+    assert!(
+        on_topic["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|g| g["topics"] == json!(["payments"])),
+        "{on_topic}"
+    );
+
+    let described = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.describe",
+        json!({ "connId": conn, "groupId": "orders-live" }),
+    )
+    .await;
+    assert_eq!(described["protocolType"], "consumer", "{described}");
+    let assigned: usize = described["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|m| m["assignment"].as_array().unwrap().iter())
+        .filter(|a| a["topic"] == "orders")
+        .map(|a| a["partitions"].as_array().unwrap().len())
+        .sum();
+    assert_eq!(
+        assigned, 6,
+        "every partition of orders is assigned: {described}"
+    );
+    // orders-live commits only after reading 100 messages, maybe after this runs: its
+    // partitions show with their high watermark, committed or not.
+    let offsets = described["offsets"].as_array().unwrap();
+    assert_eq!(offsets.len(), 6, "{described}");
+    assert!(offsets.iter().all(|o| o["high"].is_string()), "{described}");
+    // orders-batch committed in the seed: lag per partition, summing to the list's.
+    let batch_detail = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.describe",
+        json!({ "connId": conn, "groupId": "orders-batch" }),
+    )
+    .await;
+    assert_eq!(batch_detail["members"], json!([]), "{batch_detail}");
+    let total: i64 = batch_detail["offsets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|o| o["lag"].as_str()?.parse::<i64>().ok())
+        .sum();
+    assert_eq!(
+        total.to_string(),
+        batch["lag"].as_str().unwrap(),
+        "{batch_detail}"
+    );
+
+    // Held: the preview and the reset are refused before anything is typed or committed.
+    let reset = |group: &str, topic: &str, extra: Value| {
+        let mut input = json!({ "connId": conn, "groupId": group, "topic": topic });
+        for (k, v) in extra.as_object().unwrap() {
+            input[k] = v.clone();
+        }
+        input
+    };
+    let held = reset("orders-live", "orders", json!({ "to": "earliest" }));
+    refused(
+        &mut tab,
+        &mut id,
+        "kafka.groups.previewReset",
+        held.clone(),
+        Code::FailedPrecondition,
+    )
+    .await;
+    // The reset itself: the name typed, then refused all the same.
+    id += 1;
+    let n = tab.confirmed(id, "kafka.groups.resetOffsets", held).await;
+    tab.error(n, Code::FailedPrecondition).await;
+
+    // A group of its own on a topic of its own: 10 records in each of 2 partitions.
+    let pid = std::process::id();
+    let topic = format!("tsk86-groups-{pid}");
+    let mine = format!("tsk86-reset-{pid}");
+    let create = json!({ "connId": conn, "name": topic, "partitions": 2, "replicationFactor": 1 });
+    call(&mut tab, &mut id, "kafka.topics.create", create).await;
+    let (probe, _) = Cluster::connect(options("plaintext")).await.unwrap();
+    for _ in 0..50 {
+        if admin::describe_topic(&probe, &topic).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    for partition in 0..2 {
+        for i in 0..10 {
+            let value = json!({ "codec": "utf8", "text": format!("r{i}") });
+            let input =
+                json!({ "connId": conn, "topic": topic, "partition": partition, "value": value });
+            call(&mut tab, &mut id, "kafka.produce", input).await;
+        }
+    }
+    let offsets_of = |d: &Value| -> Vec<(i64, Option<String>, Option<String>)> {
+        d["offsets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| {
+                (
+                    o["partition"].as_i64().unwrap(),
+                    o["committed"].as_str().map(str::to_owned),
+                    o["lag"].as_str().map(str::to_owned),
+                )
+            })
+            .collect()
+    };
+    let describe = json!({ "connId": conn, "groupId": mine });
+    let before = call(&mut tab, &mut id, "kafka.groups.describe", describe.clone()).await;
+    assert_eq!(before["state"], "Dead", "a group nobody made yet: {before}");
+
+    let rows = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.previewReset",
+        reset(&mine, &topic, json!({ "to": "earliest" })),
+    )
+    .await;
+    assert_eq!(
+        rows,
+        json!([{ "partition": 0, "next": "0" }, { "partition": 1, "next": "0" }])
+    );
+    let after = call(&mut tab, &mut id, "kafka.groups.describe", describe.clone()).await;
+    assert_eq!(
+        offsets_of(&after),
+        [],
+        "the preview committed nothing: {after}"
+    );
+
+    let rows = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.resetOffsets",
+        reset(&mine, &topic, json!({ "to": "latest" })),
+    )
+    .await;
+    assert_eq!(
+        rows,
+        json!([{ "partition": 0, "next": "10" }, { "partition": 1, "next": "10" }])
+    );
+    let after = call(&mut tab, &mut id, "kafka.groups.describe", describe.clone()).await;
+    assert_eq!(
+        after["state"], "Empty",
+        "the commit made the group: {after}"
+    );
+    let ten = || Some("10".to_owned());
+    let zero = || Some("0".to_owned());
+    assert_eq!(offsets_of(&after), [(0, ten(), zero()), (1, ten(), zero())]);
+
+    let back = json!({ "to": "shiftBy", "shiftBy": -3, "partitions": [1] });
+    let rows = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.previewReset",
+        reset(&mine, &topic, back.clone()),
+    )
+    .await;
+    assert_eq!(
+        rows,
+        json!([{ "partition": 1, "current": "10", "next": "7" }])
+    );
+    let unchanged = call(&mut tab, &mut id, "kafka.groups.describe", describe.clone()).await;
+    assert_eq!(offsets_of(&unchanged), offsets_of(&after));
+    call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.resetOffsets",
+        reset(&mine, &topic, back),
+    )
+    .await;
+    let after = call(&mut tab, &mut id, "kafka.groups.describe", describe.clone()).await;
+    let seven = Some("7".to_owned());
+    assert_eq!(
+        offsets_of(&after),
+        [(0, ten(), zero()), (1, seven, Some("3".to_owned()))]
+    );
+
+    // Kept within the log; a time after the newest record is the end; a partition not there.
+    let rows = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.previewReset",
+        reset(
+            &mine,
+            &topic,
+            json!({ "to": "offset", "offset": 1000, "partitions": [0] }),
+        ),
+    )
+    .await;
+    assert_eq!(rows[0]["next"], "10", "{rows}");
+    let later = (std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_micros() as i64)
+        + 60_000_000;
+    let rows = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.previewReset",
+        reset(
+            &mine,
+            &topic,
+            json!({ "to": "time", "timeUs": later, "partitions": [1] }),
+        ),
+    )
+    .await;
+    assert_eq!(rows[0]["next"], "10", "{rows}");
+    let details = refused(
+        &mut tab,
+        &mut id,
+        "kafka.groups.previewReset",
+        reset(
+            &mine,
+            &topic,
+            json!({ "to": "earliest", "partitions": [5] }),
+        ),
+        Code::InvalidArgument,
+    )
+    .await;
+    assert_eq!(details["field"], "partitions", "{details}");
+
+    // A group on the consumer protocol (KIP-848), held by one member.
+    let modern = format!("tsk86-kip848-{pid}");
+    join_kip848(&modern, &topic).await;
+    let d = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.describe",
+        json!({ "connId": conn, "groupId": modern }),
+    )
+    .await;
+    assert_eq!(d["groupType"], "consumer", "{d}");
+    assert_eq!(d["members"].as_array().unwrap().len(), 1, "{d}");
+    let listed = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.list",
+        json!({ "connId": conn }),
+    )
+    .await;
+    let found = listed["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["groupId"] == modern.as_str())
+        .cloned();
+    assert_eq!(
+        found.as_ref().map(|g| g["groupType"].clone()),
+        Some(json!("consumer")),
+        "{listed}"
+    );
+    assert_eq!(
+        found.as_ref().map(|g| g["members"].clone()),
+        Some(json!(1)),
+        "{listed}"
+    );
+    refused(
+        &mut tab,
+        &mut id,
+        "kafka.groups.previewReset",
+        reset(&modern, &topic, json!({ "to": "earliest" })),
+        Code::FailedPrecondition,
+    )
+    .await;
+
+    call(
+        &mut tab,
+        &mut id,
+        "kafka.topics.delete",
+        json!({ "connId": conn, "topic": topic }),
+    )
+    .await;
+}

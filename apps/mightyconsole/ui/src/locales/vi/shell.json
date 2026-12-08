@@ -148,6 +148,7 @@
       "purge": "Xoá sạch",
       "remove": "Gỡ",
       "reset": "Đặt lại",
+      "resetOffsets": "Đặt lại offset của",
       "rollback": "Quay về bản trước",
       "terminate": "Chấm dứt"
     }
