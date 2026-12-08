@@ -332,6 +332,82 @@ impl KafkaGroupsApi {
     }
 }
 
+/// How long a mapping test reads records.
+const TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// `kafka.schemas.test`.
+pub struct KafkaSchemasApi(pub Arc<Hub>);
+
+#[rpc::router(namespace = "kafka.schemas")]
+impl KafkaSchemasApi {
+    /// A mapping, maybe not saved, tried on the topic's last records (20 by default, spread
+    /// over its partitions): what each key or value decodes to, or why it fails.
+    #[rpc::query(perm = "kafka.read", risk = Risk::Read)]
+    async fn test(
+        &self,
+        ctx: Ctx,
+        input: crate::core::messaging::MappingTestInput,
+    ) -> ToolResult<crate::core::messaging::MappingTestOutput> {
+        use crate::core::messaging::tail::PullSource;
+        use crate::core::messaging::{MappingSample, test_mapping};
+        let message_codecs::MappingTarget::Topic { name } = &input.mapping.target else {
+            return Err(ToolError::invalid(
+                TOOL,
+                "mapping.target",
+                "a Kafka mapping applies to a topic",
+            )
+            .into());
+        };
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let codecs = self.0.codecs(&ctx.session().id, &input.conn_id)?;
+        let want = input.limit();
+        let read: KafkaConsumeInput = serde_json::from_value(serde_json::json!({
+            "connId": input.conn_id, "streamId": "", "topic": name,
+            "start": { "from": "latestN", "n": want }, "follow": false,
+        }))
+        .map_err(|e| ToolError::invalid(TOOL, "mapping.target", e.to_string()))?;
+        let key = input.mapping.part == message_codecs::Part::Key;
+        let sampled = async {
+            let mut source = Consume::plan(&h.value, &read).await?;
+            let mut samples = Vec::new();
+            while samples.len() < want {
+                let Some(batch) = source.next().await? else {
+                    break;
+                };
+                for m in batch {
+                    let payload = if key {
+                        m.key.unwrap_or_default()
+                    } else {
+                        m.payload
+                    };
+                    samples.push(MappingSample {
+                        subject: format!("{name} [{}]", m.partition.unwrap_or_default()),
+                        sequence: m.offset.and_then(|o| u64::try_from(o).ok()),
+                        payload,
+                    });
+                }
+            }
+            samples.truncate(want);
+            Ok::<_, ToolError>(samples)
+        };
+        let samples = tokio::time::timeout(TEST_TIMEOUT, sampled)
+            .await
+            .map_err(|_| {
+                ToolError::new(
+                    crate::core::ToolErrorKind::Remote,
+                    TOOL,
+                    format!(
+                        "the test read records for {} s without finishing",
+                        TEST_TIMEOUT.as_secs()
+                    ),
+                )
+                .retryable(true)
+            })??;
+        let note = samples.is_empty().then(|| format!("{name} has no records"));
+        Ok(test_mapping(&codecs, &input, format!("topic {name}"), samples, note).await)
+    }
+}
+
 /// `kafka.cluster.*`.
 pub struct KafkaClusterApi(pub Arc<Hub>);
 
@@ -427,5 +503,6 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(KafkaTopicsApi(Arc::clone(hub)))?;
     router.mount(KafkaMessagesApi(Arc::clone(hub)))?;
     router.mount(KafkaGroupsApi(Arc::clone(hub)))?;
+    router.mount(KafkaSchemasApi(Arc::clone(hub)))?;
     Ok(())
 }

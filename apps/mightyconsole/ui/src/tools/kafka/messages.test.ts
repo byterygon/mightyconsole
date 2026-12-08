@@ -1,0 +1,40 @@
+import { describe, expect, test } from "vitest";
+import { browserKey, serverSecrets } from "@/profiles/server";
+import { type ConsumeDraft, consumeRequest, defaultDraft } from "./TopicMessages";
+import { topicPlace } from "./SchemasTab";
+import type { MessageRow } from "@/messaging/arrow";
+
+const draft = (patch: Partial<ConsumeDraft> = {}): ConsumeDraft => ({ ...defaultDraft({ fields: {} }), ...patch });
+
+describe("a topic's consume bar", () => {
+  test("starts from the profile's defaults: the last 500, to the end at the start", () => {
+    expect(consumeRequest(draft())).toEqual({ start: { from: "latestN", n: 500 }, end: null, follow: false, partitions: null, limit: null });
+    expect(defaultDraft({ fields: { consume: { limit: 50, start: "earliest" } } })).toMatchObject({ from: "earliest", n: "50" });
+  });
+
+  test("every start, partitions and an end become the request", () => {
+    expect(consumeRequest(draft({ from: "earliest", partitions: "2, 0 2", end: "follow" }))).toMatchObject({ start: { from: "earliest" }, partitions: [0, 2], follow: true });
+    expect(consumeRequest(draft({ from: "offset", offset: "1,200", end: "offset", endOffset: "1300", limit: "50" }))).toMatchObject({ start: { from: "offset", offset: 1200 }, end: { offset: 1300 }, limit: 50 });
+    // The offsets name the partitions read: the partitions field is left out.
+    expect(consumeRequest(draft({ from: "offsets", offsets: "0:120, 2:57", partitions: "1" }))).toMatchObject({ start: { from: "offsets", offsets: [{ partition: 0, offset: 120 }, { partition: 2, offset: 57 }] }, partitions: null });
+    const at = Date.parse("2026-12-08T10:00:00");
+    expect(consumeRequest(draft({ from: "time", time: "2026-12-08T10:00:00" }))).toMatchObject({ start: { from: "time", timeUs: at * 1000 } });
+  });
+
+  test("what cannot be read says why", () => {
+    for (const bad of [draft({ n: "0" }), draft({ from: "offset", offset: "-1" }), draft({ from: "offsets", offsets: "0=5" }), draft({ from: "time" }), draft({ partitions: "a" }), draft({ end: "time" }), draft({ limit: "0" })]) {
+      expect(consumeRequest(bad), JSON.stringify(bad)).toHaveProperty("error");
+    }
+  });
+});
+
+describe("Kafka decoding", () => {
+  test("a record's place for Decode as is its topic", () => {
+    expect(topicPlace({ source: "orders" } as MessageRow)).toMatchObject({ target: { kind: "topic", name: "orders" }, where: { kind: "topic", name: "orders" } });
+  });
+
+  test("the registry's secrets go to the server under the profile's field paths", () => {
+    expect(serverSecrets("kafka", { registryPassword: "pw", registryToken: "tk", clientKeyPem: "key", saslPassword: "sp" })).toEqual({ "schemaRegistry.password": "pw", "schemaRegistry.token": "tk", "tls.clientKeyPem": "key", saslPassword: "sp" });
+    expect(browserKey("kafka", "schemaRegistry.password")).toBe("registryPassword");
+  });
+});

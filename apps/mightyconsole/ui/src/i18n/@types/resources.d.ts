@@ -1781,6 +1781,8 @@ export default interface Resources {
       "palette": {
         "cluster": "Kafka: Cluster and brokers",
         "createTopic": "Kafka: Create topic…",
+        "registry": "Kafka: Add a schema registry…",
+        "schemas": "Kafka: Schemas and mappings",
         "topics": "Kafka: Topics"
       }
     },
@@ -1841,6 +1843,44 @@ export default interface Resources {
       "serverNamePlaceholder": "Each broker's host",
       "user": "User name"
     },
+    "consume": {
+      "allPartitions": "All",
+      "earliest": "Earliest",
+      "endAtStart": "The end at the start",
+      "endOffset": "Offset",
+      "endTime": "Time",
+      "follow": "Follow",
+      "footerEnds": "Reads up to the end there was at the start; nothing is committed.",
+      "footerFollows": "Follows new records until stopped; nothing is committed.",
+      "from": "Start",
+      "fromLabel": "Where to start",
+      "invalid": {
+        "endOffset": "Give the offset to stop at, a whole number.",
+        "endTime": "Give the time to stop at.",
+        "howMany": "Give how many records, a whole number from 1.",
+        "limit": "Give the most records to show, a whole number from 1.",
+        "offset": "Give an offset, a whole number.",
+        "offsets": "Give partition:offset pairs, such as 0:120, 2:57.",
+        "partitions": "Give partition numbers separated by commas, or leave it empty for all.",
+        "time": "Give the time to start at."
+      },
+      "keyCodec": "Key codec",
+      "latest": "Latest",
+      "latestN": "Last n",
+      "limit": "Limit",
+      "n": "n",
+      "noLimit": "None",
+      "noOffset": "This record has no offset to load it by.",
+      "offset": "Offset",
+      "offsets": "Offsets per partition",
+      "partitions": "Partitions",
+      "readCommitted": "Read committed",
+      "storedAfter": "Written at or after",
+      "time": "Time",
+      "title": "Consume",
+      "until": "Until",
+      "valueCodec": "Value codec"
+    },
     "invalid": {
       "certNeedsKey": "A client certificate needs its client key.",
       "configKey": "Every config needs a name.",
@@ -1869,6 +1909,9 @@ export default interface Resources {
       "notConnected": "Connect to list the topics.",
       "topicsOf": "Topics of {{profile}}"
     },
+    "schemas": {
+      "title": "Schemas"
+    },
     "source": {
       "default": "Default",
       "dynamicBroker": "Broker (dynamic)",
@@ -1886,6 +1929,7 @@ export default interface Resources {
       "delete": "Delete topic",
       "deleted": "Deleted the topic {{name}}",
       "loading": "Loading the topic…",
+      "messages": "Messages",
       "underReplicated": "{{count, number}} partition under-replicated" | "{{count, number}} partitions under-replicated",
       "views": "Topic views",
       "wasDeleted": "The topic {{name}} was deleted."
@@ -3534,9 +3578,6 @@ export default interface Resources {
     },
     "schemas": {
       "bucketPlace": "bucket {{bucket}}",
-      "doNotCompile": "{{n}} schema(s) do not compile.",
-      "fromNowOn": "Messages read from now on decode with it; restart to read these again.",
-      "mappingSaved": "Mapping saved for {{place}}",
       "subjectPlace": "subject {{subject}}"
     },
     "server": {
@@ -4036,11 +4077,15 @@ export default interface Resources {
     },
     "decodeAs": {
       "choose": "Choose a codec or a schema",
+      "doNotCompile": "{{n}} schema(s) do not compile.",
+      "fromNowOn": "Messages read from now on decode with it; restart to read these again.",
       "hint": "A mapping kept from here goes above the one that applies now, so it wins.",
       "keep": "Keep as a mapping for {{place}}",
       "kept": "Kept as a mapping for {{place}}. Messages read from now on decode with it.",
       "label": "Decode as",
+      "mappingSaved": "Mapping saved for {{place}}",
       "result": "Decoded as chosen",
+      "topicPlace": "topic {{topic}}",
       "tryOnly": "Try it on this message.",
       "tryThenKeep": "Try it here, then keep it as a mapping for {{place}}."
     },

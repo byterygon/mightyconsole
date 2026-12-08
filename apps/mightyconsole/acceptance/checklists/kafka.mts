@@ -9,6 +9,33 @@ const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
 /** The visible button whose text is `label` (a hidden tool's pane may have one of the same name). */
 const visible = (label: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && (b.textContent || "").trim() === ${JSON.stringify(label)})`;
 
+type Step = Parameters<Parameters<typeof browser>[1]>[0];
+
+/** The Kafka rail, the `lab` profile on the PLAINTEXT listener (saved the first time), connected. */
+async function labTree({ until, run, shot }: Pick<Step, "until" | "run" | "shot">): Promise<void> {
+  await until(`__mc.button("Kafka")`, "the tool rail");
+  await run(`__mc.click(__mc.button("Kafka"))`);
+  await until(`__mc.has("No Kafka connections yet") || __mc.item("lab")`, "the Kafka connection list");
+  if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
+    await run(`__mc.click(${visible("Add connection")})`);
+    await until(`__mc.field("Name") && __mc.has("Bootstrap servers")`, "the profile sheet");
+    // The defaults are the lab's PLAINTEXT listener, 127.0.0.1:9092.
+    await run(`__mc.type(__mc.field("Name"), "lab")`);
+    await shot("profile sheet");
+    await run(`__mc.click(__mc.button("Save"))`);
+    await until(`__mc.item("lab")`, "the saved profile");
+  }
+  if (!(await run<boolean>(`Boolean(__mc.item("Brokers"))`))) await run(`__mc.dblclick(__mc.item("lab"))`);
+  await until(`__mc.item("Brokers") && __mc.item("orders") && __mc.item("Internal")`, "the tree: brokers, the topics, the internal ones apart", 30_000);
+  await shot("tree");
+}
+
+/** A pointer press on an element, as the grid reads a click (NATS's walks do the same). */
+const press = (el: string) => `((el) => { for (const [T, type] of [[PointerEvent, "pointerdown"], [MouseEvent, "mousedown"], [PointerEvent, "pointerup"], [MouseEvent, "mouseup"], [MouseEvent, "click"]]) el.dispatchEvent(new T(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true })); return true; })(${el})`;
+
+/** "N records shown" in the visible view, or -1. */
+const shown = `(() => { const m = /([\\d,]+) records? shown/.exec(document.body.innerText); return m ? Number(m[1].replace(/,/g, "")) : -1; })()`;
+
 export default {
   id: "kafka",
   task: "TSK-86",
@@ -42,21 +69,7 @@ export default {
         vitest("src/tools/kafka/profile.test.ts"),
         browser("a profile on the lab's PLAINTEXT listener, its tree, the cluster, the topics; a topic created, described and deleted with its typed name", async ({ page, origin, until, run, shot }) => {
           await page.navigate(`${origin}/`);
-          await until(`__mc.button("Kafka")`, "the tool rail");
-          await run(`__mc.click(__mc.button("Kafka"))`);
-          await until(`__mc.has("No Kafka connections yet") || __mc.item("lab")`, "the Kafka connection list");
-          if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
-            await run(`__mc.click(${visible("Add connection")})`);
-            await until(`__mc.field("Name") && __mc.has("Bootstrap servers")`, "the profile sheet");
-            // The defaults are the lab's PLAINTEXT listener, 127.0.0.1:9092.
-            await run(`__mc.type(__mc.field("Name"), "lab")`);
-            await shot("profile sheet");
-            await run(`__mc.click(__mc.button("Save"))`);
-            await until(`__mc.item("lab")`, "the saved profile");
-          }
-          if (!(await run<boolean>(`Boolean(__mc.item("Brokers"))`))) await run(`__mc.dblclick(__mc.item("lab"))`);
-          await until(`__mc.item("Brokers") && __mc.item("orders") && __mc.item("Internal")`, "the tree: brokers, the topics, the internal ones apart", 30_000);
-          await shot("tree");
+          await labTree({ until, run, shot });
 
           await run(`__mc.open("Brokers")`);
           await until(`__mc.has("Controller") && __mc.has("Reachable") && __mc.has("log.dirs")`, "the brokers and the first one's configs", 30_000);
@@ -97,8 +110,29 @@ export default {
       id: "consume",
       text: "Consume from latest n, earliest, latest, an offset, offsets per partition and a time, to the end at start or following, on every compression codec, with filter and codecs; pausing stops fetching.",
       lab: true,
-      // The server half (TSK-86 batch 2); the browser walk comes with the Messages view.
       checks: [
+        vitest("src/tools/kafka/messages.test.ts", "a topic's consume bar"),
+        browser("orders' Messages: the last 500, then only the shipped ones through the filter bar; a record's key and headers", async ({ page, origin, until, run, shot }) => {
+          await page.navigate(`${origin}/`);
+          await labTree({ until, run, shot });
+          await run(`__mc.dblclick(__mc.item("orders"))`);
+          await until(`__mc.has("Low watermark")`, "the topic's partitions", 30_000);
+          await run(`__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.checkVisibility() && (t.textContent || "").trim() === "Messages"))`);
+          await until(visible("Consume"), "the Messages view and its consume bar");
+          await shot("the consume bar");
+          await run(`__mc.click(${visible("Consume")})`);
+          await until(`${shown} === 500`, "the last 500 records", 60_000);
+          await until(`[...document.querySelectorAll("[role=row][aria-rowindex]")].some((r) => r.checkVisibility() && /customer-\\d+/.test(r.textContent || ""))`, "the records' keys in the grid");
+          await shot("the last 500 records");
+          await run(`__mc.type([...document.querySelectorAll('input[aria-label="Text in value"]')].find((e) => e.checkVisibility()), "shipped")`);
+          await run(`__mc.click(${visible("Apply")})`);
+          await run(`__mc.click(${visible("Consume")})`);
+          await until(`${shown} > 100 && ${shown} < 250`, "only the shipped ones, about a third", 60_000);
+          await shot("filtered: the shipped ones");
+          await run(press(`[...document.querySelectorAll(".bdg-body > [role=row]:not([hidden]) [role=gridcell]")].find((c) => c.getClientRects().length > 0)`));
+          await until(`__mc.has("shipped") && [...document.querySelectorAll("[role=tab]")].some((t) => t.checkVisibility() && /Headers/.test(t.textContent || ""))`, "the record's detail");
+          await shot("a record's detail");
+        }),
         lab("kafka_lab::a_topic_is_read_from_the_last_n_offsets_and_a_time_and_decoded_with_the_registry"),
         lab("kafka_lab::a_consume_that_follows_reads_what_arrives_after_its_start"),
         cargo("tools::kafka::records::tests::every_codec_decodes_and_a_cut_batch_waits_for_the_next_fetch"),

@@ -2,7 +2,8 @@
 //
 //   cluster                          the cluster and its brokers
 //   topics                           the topics
-//   topics/<topic>/<view>            a topic at a view: partitions, configs
+//   topics/<topic>/<view>            a topic at a view: partitions, messages, configs
+//   schemas                          local schemas, mappings and the Schema Registry
 //
 // Every place ends with a view word, so a topic like `orders.created` never ends a URL and never
 // looks like a file name. No payload goes into a URL.
@@ -27,14 +28,25 @@ export async function topicSiblings({ profile, client, connId }: SiblingContext)
 export const kafkaHrefs: Record<string, (params: Record<string, unknown>) => PlaceHref | null> = {
   "kafka.cluster": () => ({ path: "cluster" }),
   "kafka.topics": () => ({ path: "topics" }),
+  "kafka.schemas": () => ({ path: "schemas" }),
   "kafka.topic": (p) => (str(p["topic"]) ? { path: path("topics", str(p["topic"]), viewOf(p, TOPIC_VIEWS, "partitions")) } : null),
 };
 
-const viewLabel = (view: (typeof TOPIC_VIEWS)[number]) => (view === "partitions" ? i18n.t(($) => $.topics.partitions, { ns: "kafka" }) : i18n.t(($) => $.topic.configs, { ns: "kafka" }));
+const viewLabel = (view: (typeof TOPIC_VIEWS)[number]) => {
+  switch (view) {
+    case "partitions":
+      return i18n.t(($) => $.topics.partitions, { ns: "kafka" });
+    case "messages":
+      return i18n.t(($) => $.topic.messages, { ns: "kafka" });
+    case "configs":
+      return i18n.t(($) => $.topic.configs, { ns: "kafka" });
+  }
+};
 
 export function kafkaRoutes(parent: AnyRoute): AnyRoute[] {
   const topic = (p: Record<string, string>) => p["topic"] ?? "";
   return [
+    placeRoute(parent, "schemas", () => i18n.t(($) => $.schemas.title, { ns: "kafka" }), () => ({ kind: "kafka.schemas", params: {} })),
     placeRoute(parent, "cluster", () => i18n.t(($) => $.cluster.title, { ns: "kafka" }), () => ({ kind: "kafka.cluster", params: {} })),
     placeRoute(parent, "topics", () => i18n.t(($) => $.topics.title, { ns: "kafka" }), () => ({ kind: "kafka.topics", params: {} }), {
       children: (topics) => [levelRoute(topics, "$topic", topic, (level) => TOPIC_VIEWS.map((view) => placeRoute(level, view, () => viewLabel(view), (p) => ({ kind: "kafka.topic", params: { topic: topic(p), view } }))), topicSiblings)],

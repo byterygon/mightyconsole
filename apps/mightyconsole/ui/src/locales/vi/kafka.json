@@ -3,6 +3,8 @@
     "palette": {
       "cluster": "Kafka: Cluster và broker",
       "createTopic": "Kafka: Tạo topic…",
+      "registry": "Kafka: Thêm schema registry…",
+      "schemas": "Kafka: Schema và mapping",
       "topics": "Kafka: Danh sách topic"
     }
   },
@@ -63,6 +65,44 @@
     "serverNamePlaceholder": "Host của từng broker",
     "user": "Tên đăng nhập"
   },
+  "consume": {
+    "allPartitions": "Tất cả",
+    "earliest": "Sớm nhất",
+    "endAtStart": "Cuối log lúc bắt đầu",
+    "endOffset": "Offset",
+    "endTime": "Thời điểm",
+    "follow": "Theo dõi",
+    "footerEnds": "Đọc đến cuối log tại thời điểm bắt đầu; không commit gì.",
+    "footerFollows": "Theo dõi record mới cho đến khi dừng; không commit gì.",
+    "from": "Bắt đầu",
+    "fromLabel": "Bắt đầu từ đâu",
+    "invalid": {
+      "endOffset": "Nhập offset để dừng, một số nguyên.",
+      "endTime": "Nhập thời điểm để dừng.",
+      "howMany": "Nhập số record, một số nguyên từ 1.",
+      "limit": "Nhập số record tối đa được hiện, một số nguyên từ 1.",
+      "offset": "Nhập một offset, là số nguyên.",
+      "offsets": "Nhập các cặp partition:offset, ví dụ 0:120, 2:57.",
+      "partitions": "Nhập số partition, cách nhau bằng dấu phẩy, hoặc để trống để đọc tất cả.",
+      "time": "Nhập thời điểm bắt đầu."
+    },
+    "keyCodec": "Codec của key",
+    "latest": "Mới nhất",
+    "latestN": "n record cuối",
+    "limit": "Giới hạn",
+    "n": "n",
+    "noLimit": "Không",
+    "noOffset": "Record này không có offset để tải.",
+    "offset": "Offset",
+    "offsets": "Offset theo partition",
+    "partitions": "Partition",
+    "readCommitted": "Chỉ đọc đã commit",
+    "storedAfter": "Ghi từ thời điểm",
+    "time": "Thời điểm",
+    "title": "Consume",
+    "until": "Đến",
+    "valueCodec": "Codec của value"
+  },
   "invalid": {
     "certNeedsKey": "Chứng chỉ client cần khoá client đi kèm.",
     "configKey": "Mỗi cấu hình cần có tên.",
@@ -91,6 +131,9 @@
     "notConnected": "Kết nối để liệt kê topic.",
     "topicsOf": "Topic của {{profile}}"
   },
+  "schemas": {
+    "title": "Schemas"
+  },
   "source": {
     "default": "Mặc định",
     "dynamicBroker": "Broker (động)",
@@ -108,6 +151,7 @@
     "delete": "Xoá topic",
     "deleted": "Đã xoá topic {{name}}",
     "loading": "Đang tải topic…",
+    "messages": "Message",
     "underReplicated_other": "{{count, number}} partition thiếu bản sao đồng bộ",
     "views": "Các góc nhìn của topic",
     "wasDeleted": "Topic {{name}} đã bị xoá."

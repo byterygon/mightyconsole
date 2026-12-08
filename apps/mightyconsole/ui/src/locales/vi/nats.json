@@ -736,9 +736,6 @@
   },
   "schemas": {
     "bucketPlace": "bucket {{bucket}}",
-    "doNotCompile": "{{n}} schema không biên dịch được.",
-    "fromNowOn": "Message đọc từ bây giờ được giải mã bằng nó; khởi động lại để đọc lại các message này.",
-    "mappingSaved": "Đã lưu mapping cho {{place}}",
     "subjectPlace": "subject {{subject}}"
   },
   "server": {

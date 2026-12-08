@@ -27,11 +27,15 @@
   },
   "decodeAs": {
     "choose": "Chọn một codec hoặc schema",
+    "doNotCompile": "{{n}} schema không biên dịch được.",
+    "fromNowOn": "Message đọc từ bây giờ được giải mã bằng nó; khởi động lại để đọc lại các message này.",
     "hint": "Mapping giữ từ đây được đặt phía trên mapping đang áp dụng, nên nó được dùng.",
     "keep": "Giữ làm mapping cho {{place}}",
     "kept": "Đã giữ làm mapping cho {{place}}. Message đọc từ giờ sẽ được giải mã bằng nó.",
     "label": "Giải mã theo",
+    "mappingSaved": "Đã lưu mapping cho {{place}}",
     "result": "Kết quả giải mã đã chọn",
+    "topicPlace": "topic {{topic}}",
     "tryOnly": "Thử trên message này.",
     "tryThenKeep": "Thử tại đây, rồi giữ làm mapping cho {{place}}."
   },

@@ -1129,3 +1129,78 @@ async fn consumer_groups_are_listed_with_lag_and_reset_only_while_nobody_holds_t
     )
     .await;
 }
+
+/// A mapping tried before it is saved: the registry's Avro on the values of orders-avro, UTF-8 on
+/// its keys; a target that is not a topic is refused.
+#[tokio::test]
+async fn a_mapping_is_tested_on_the_topics_last_records() {
+    let server = start().await;
+    let browser = server.browser().await;
+    let mut tab = server.tab(&browser).await;
+    let mut id = 10;
+    let profile = json!({
+        "name": "lab",
+        "bootstrapServers": [creds()["plaintext"]],
+        "schemaRegistry": { "url": registry_url() },
+    });
+    let connected = call(
+        &mut tab,
+        &mut id,
+        "kafka.connect",
+        json!({ "profile": profile }),
+    )
+    .await;
+    let conn = connected["connId"].clone();
+    let mapping = |part: &str, codec: &str, registry: Value| json!({ "id": "m1", "target": { "kind": "topic", "name": "orders-avro" }, "part": part, "codec": codec, "registry": registry });
+    let mut value = mapping(
+        "value",
+        "avro",
+        json!({ "subject": "orders-avro-value", "version": "latest" }),
+    );
+    value["wireFormat"] = json!("confluent");
+    let out = call(
+        &mut tab,
+        &mut id,
+        "kafka.schemas.test",
+        json!({ "connId": conn, "mapping": value, "limit": 5 }),
+    )
+    .await;
+    assert_eq!(
+        (out["decoded"].as_u64(), out["failed"].as_u64()),
+        (Some(5), Some(0)),
+        "{out}"
+    );
+    assert!(
+        out["rows"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("\"customer\""),
+        "{out}"
+    );
+    let key = mapping("key", "utf8", Value::Null);
+    let out = call(
+        &mut tab,
+        &mut id,
+        "kafka.schemas.test",
+        json!({ "connId": conn, "mapping": key, "limit": 3 }),
+    )
+    .await;
+    assert_eq!(out["decoded"], 3, "{out}");
+    assert!(
+        out["rows"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("customer-"),
+        "{out}"
+    );
+    let subject = json!({ "id": "m2", "target": { "kind": "subject", "pattern": "orders.>" }, "part": "value", "codec": "json" });
+    let details = refused(
+        &mut tab,
+        &mut id,
+        "kafka.schemas.test",
+        json!({ "connId": conn, "mapping": subject }),
+        Code::InvalidArgument,
+    )
+    .await;
+    assert_eq!(details["field"], "mapping.target", "{details}");
+}

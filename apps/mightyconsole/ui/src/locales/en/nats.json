@@ -757,9 +757,6 @@
   },
   "schemas": {
     "bucketPlace": "bucket {{bucket}}",
-    "doNotCompile": "{{n}} schema(s) do not compile.",
-    "fromNowOn": "Messages read from now on decode with it; restart to read these again.",
-    "mappingSaved": "Mapping saved for {{place}}",
     "subjectPlace": "subject {{subject}}"
   },
   "server": {

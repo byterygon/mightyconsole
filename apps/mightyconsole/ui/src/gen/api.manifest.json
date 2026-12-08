@@ -23489,6 +23489,27 @@
     },
     {
       "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/MappingTestInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.schemas.test",
+      "output": {
+        "$ref": "#/$defs/MappingTestOutput"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "audit": "always",
       "deprecated": false,
       "error": {
@@ -27462,5 +27483,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:2094c808a4d2b3b2346e55cb0a50a182d91a3d5bcd0bd924a4f0856c5472fada"
+  "schema_hash": "sha256:0bf9e887958a1a1af1b9d2c59823d5a276abacf0e2f1c7150be62bf691e611de"
 }

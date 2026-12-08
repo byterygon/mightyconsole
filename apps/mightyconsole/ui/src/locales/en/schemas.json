@@ -27,11 +27,15 @@
   },
   "decodeAs": {
     "choose": "Choose a codec or a schema",
+    "doNotCompile": "{{n}} schema(s) do not compile.",
+    "fromNowOn": "Messages read from now on decode with it; restart to read these again.",
     "hint": "A mapping kept from here goes above the one that applies now, so it wins.",
     "keep": "Keep as a mapping for {{place}}",
     "kept": "Kept as a mapping for {{place}}. Messages read from now on decode with it.",
     "label": "Decode as",
+    "mappingSaved": "Mapping saved for {{place}}",
     "result": "Decoded as chosen",
+    "topicPlace": "topic {{topic}}",
     "tryOnly": "Try it on this message.",
     "tryThenKeep": "Try it here, then keep it as a mapping for {{place}}."
   },
