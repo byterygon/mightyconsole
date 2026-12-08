@@ -109,6 +109,13 @@ export default defineConfig({
       "k8s:actions.orphan",
       // Kafka's own nouns, as its docs and CLI write them (glossary).
       "kafka:consume.endOffset",
+      "kafka:registry.findPlaceholder",
+      "kafka:registry.level",
+      "kafka:registry.mode",
+      "kafka:registry.references",
+      "kafka:registry.schema",
+      "kafka:registry.subject",
+      "kafka:registry.title",
       "kafka:group.clientId",
       "kafka:group.host",
       "kafka:group.memberId",

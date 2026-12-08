@@ -3,6 +3,7 @@
 // screenshots: see foundation.mts); the server half of batch 1 wires spike and connect with tests/kafka_lab.rs, its UI half topics.
 // Before the task closes: `pnpm --filter @byterygon/mightyconsole acceptance kafka --lab-up --strict`.
 import { browser, cargo, type Checklist, confirmDestroy, vitest } from "../checklist.mts";
+import { pasteInEditor } from "../editors.mts";
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
 
@@ -28,6 +29,25 @@ async function labTree({ until, run, shot }: Pick<Step, "until" | "run" | "shot"
   if (!(await run<boolean>(`Boolean(__mc.item("Brokers"))`))) await run(`__mc.dblclick(__mc.item("lab"))`);
   await until(`__mc.item("Brokers") && __mc.item("orders") && __mc.item("Internal")`, "the tree: brokers, the topics, the internal ones apart", 30_000);
   await shot("tree");
+}
+
+/** The lab's Schema Registry on the `lab` profile, through Kafka's Schemas tab (once). */
+async function addRegistry({ until, run, shot }: Pick<Step, "until" | "run" | "shot">, creds: Step["lab"]): Promise<void> {
+  const registryUrl = String((creds?.["schemaRegistry"] as { url?: string } | undefined)?.url ?? "");
+  if (registryUrl === "") throw new Error("the lab's credentials name no Schema Registry");
+  await run(`__mc.dblclick(__mc.item("Schemas"))`);
+  await until(`${visible("Add registry…")} || ${visible("Registry…")}`, "the Schemas tab", 30_000);
+  if (await run<boolean>(`Boolean(${visible("Add registry…")})`)) {
+    await run(`__mc.click(${visible("Add registry…")})`);
+    const url = `(() => { const l = [...document.querySelectorAll("label")].find((x) => (x.textContent || "").replace(/\\s+/g, " ").trim() === "URL*" && x.getClientRects().length > 0); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
+    await until(url, "the registry sheet");
+    await run(`__mc.type(${url}, ${JSON.stringify(registryUrl)})`);
+    await run(`__mc.click(${visible("Test")})`);
+    await until(`__mc.has("Registry answered.")`, "the registry's answer", 30_000);
+    await shot("the lab's registry, tested");
+    await run(`__mc.click(${visible("Save registry")})`);
+    await until(visible("Registry…"), "the saved registry", 30_000);
+  }
 }
 
 /** A pointer press on an element, as the grid reads a click (NATS's walks do the same). */
@@ -155,23 +175,9 @@ export default {
       checks: [
         vitest("src/tools/kafka/messages.test.ts", "the Produce form"),
         browser("the lab's registry added in Kafka's Schemas tab; Produce through the Composer: an Avro value with the registry's latest orders-avro-value, then a tombstone, read back in Messages", async ({ page, origin, until, run, shot, lab: creds }) => {
-          const registryUrl = String((creds?.["schemaRegistry"] as { url?: string } | undefined)?.url ?? "");
-          if (registryUrl === "") throw new Error("the lab's credentials name no Schema Registry");
           await page.navigate(`${origin}/`);
           await labTree({ until, run, shot });
-          await run(`__mc.dblclick(__mc.item("Schemas"))`);
-          await until(`${visible("Add registry…")} || ${visible("Registry…")}`, "the Schemas tab", 30_000);
-          if (await run<boolean>(`Boolean(${visible("Add registry…")})`)) {
-            await run(`__mc.click(${visible("Add registry…")})`);
-            const url = `(() => { const l = [...document.querySelectorAll("label")].find((x) => (x.textContent || "").replace(/\\s+/g, " ").trim() === "URL*" && x.getClientRects().length > 0); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
-            await until(url, "the registry sheet");
-            await run(`__mc.type(${url}, ${JSON.stringify(registryUrl)})`);
-            await run(`__mc.click(${visible("Test")})`);
-            await until(`__mc.has("Registry answered.")`, "the registry's answer", 30_000);
-            await shot("the lab's registry, tested");
-            await run(`__mc.click(${visible("Save registry")})`);
-            await until(visible("Registry…"), "the saved registry", 30_000);
-          }
+          await addRegistry({ until, run, shot }, creds);
           const name = `walk-produce-${Date.now().toString(36)}`;
           await run(`__mc.open("Topics")`);
           await until(visible("Create topic"), "the topics", 30_000);
@@ -296,7 +302,58 @@ export default {
       id: "registry",
       text: "Registry: subjects, versions, schema with references, compatibility check (incompatible change rejected with messages), register a new version, set the level; topics for a subject; CI green.",
       lab: true,
-      checks: [],
+      // The walk leaves the seeded registry as it was: the lab tests count its versions and levels.
+      checks: [
+        lab("kafka_lab::the_registry_lists_subjects_checks_registers_and_sets_levels"),
+        cargo("tools::kafka::registry::tests::a_subject_points_to_the_topics_its_strategy_names"),
+        vitest("src/tools/kafka/messages.test.ts", "the Register new version form"),
+        browser("Schema Registry: the subjects; orders-proto-value's reference and topic; orders-avro-value's versions, an incompatible change refused with the registry's reasons, its latest text registered again, its level set and set back", async (ctx) => {
+          const { page, origin, until, run, shot, lab: creds } = ctx;
+          await page.navigate(`${origin}/`);
+          await labTree({ until, run, shot });
+          await addRegistry({ until, run, shot }, creds);
+          await until(`__mc.item("Schema Registry")`, "the Schema Registry node, now the profile has one", 30_000);
+          await run(`__mc.open("Schema Registry")`);
+          const link = (text: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && (b.textContent || "").trim() === ${JSON.stringify(text)})`;
+          await until(`${link("orders-avro-value")} && ${link("orders-proto-value")} && __mc.has("BACKWARD")`, "the subjects with their levels", 30_000);
+          await shot("the registry's subjects");
+
+          await run(`__mc.click(${link("orders-proto-value")})`);
+          await until(`${link("lab/common/money.proto")} && ${link("orders-proto (value)")}`, "its reference and its topic", 30_000);
+          await shot("orders-proto-value: a reference and a topic");
+
+          await run(`__mc.open("Schema Registry")`);
+          await until(link("orders-avro-value"), "the subjects");
+          await run(`__mc.click(${link("orders-avro-value")})`);
+          await until(`__mc.has("version 2 · id")`, "the latest version", 30_000);
+          await run(`__mc.click(${visible("Register new version")})`);
+          await until(visible("Check compatibility"), "the Register new version form");
+          // The latest text again: compatible, and registering it finds the same version.
+          await run(`__mc.click(${visible("Check compatibility")})`);
+          await until(`__mc.has("Compatible with the latest version.") && ${visible("Register")}?.disabled === false`, "compatible, Register on", 30_000);
+          await run(`__mc.click(${visible("Register")})`);
+          await until(`__mc.has("Registered orders-avro-value version 2")`, "the same version found", 30_000);
+          // An incompatible change: customer as an int.
+          await run(`__mc.click(${visible("Register new version")})`);
+          await until(visible("Check compatibility"), "the form again");
+          const breaking = JSON.stringify({ type: "record", name: "Order", namespace: "lab.orders", fields: [{ name: "id", type: "string" }, { name: "customer", type: "int" }] });
+          await pasteInEditor(ctx, "New schema", breaking);
+          await run(`__mc.click(${visible("Check compatibility")})`);
+          await until(`__mc.has("Not compatible with the latest version:") && ${visible("Register")}?.disabled === true`, "refused with the registry's reasons, Register off", 30_000);
+          await shot("an incompatible change refused");
+          await run(`__mc.click(${visible("Cancel")})`);
+          // The level, set and set back.
+          const levelSelect = `[...document.querySelectorAll("[role=combobox]")].find((c) => c.checkVisibility() && c.getAttribute("aria-label") === "Compatibility")`;
+          for (const [from, to] of [["BACKWARD", "FULL"], ["FULL", "BACKWARD"]] as const) {
+            await until(`(${levelSelect}?.textContent || "").includes(${JSON.stringify(from)})`, `the level ${from}`, 30_000);
+            await run(`__mc.click(${levelSelect})`);
+            await until(option(to), "the levels");
+            await run(`__mc.click(${option(to)})`);
+            await until(`__mc.has(${JSON.stringify(`orders-avro-value's compatibility is now ${to}.`)})`, `the level set to ${to}`, 30_000);
+          }
+          await shot("the level set back");
+        }),
+      ],
     },
   ],
 } satisfies Checklist;

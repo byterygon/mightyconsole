@@ -7,12 +7,15 @@
 // Schemas tab (local schemas, mappings by topic, the profile's Schema Registry).
 import { Icon } from "@/components/ui/icon";
 import { i18n } from "@/i18n/i18n";
-import { ArrowUp, Code, Folder, Person, Server, Stream } from "@/lib/icons";
+import { ArrowUp, BookOpen, Code, Folder, Person, Server, Stream } from "@/lib/icons";
+import { registryOf } from "@/messaging/schemas/registry";
 import { mappingsOf, schemasOf } from "@/messaging/schemas/model";
 import type { ResourceNode, ToolModule } from "../types";
 import { ClusterTab } from "./ClusterTab";
 import { ConnectionForm } from "./ConnectionForm";
 import { profile } from "./profile";
+import { RegistryTab, registryTitle } from "./RegistryTab";
+import { SubjectTab, subjectTitle } from "./SubjectTab";
 import { GroupTab, groupTitle } from "./GroupTab";
 import { GroupsTab, groupsTitle } from "./GroupsTab";
 import { ProduceTab, produceTitle } from "./ProduceTab";
@@ -73,6 +76,8 @@ export const kafkaTool: ToolModule = {
       { id: `${p.id}/brokers`, label: i18n.t(($) => $.tree.brokers, { ns: "kafka" }), icon: <Icon icon={Server} />, ...(brokers !== undefined ? { meta: count(brokers) } : {}), open: { kind: "kafka.cluster", params: {}, title: clusterTitle() } },
       topicsNode(p.id, connId),
       { id: `${p.id}/groups`, label: groupsTitle(), icon: <Icon icon={Person} />, open: { kind: "kafka.groups", params: {}, title: groupsTitle() } },
+      // §7.2: absent when the profile has no registry.
+      ...(registryOf(p) ? [{ id: `${p.id}/registry`, label: registryTitle(), icon: <Icon icon={BookOpen} />, open: { kind: "kafka.registry", params: {}, title: registryTitle() } }] : []),
       {
         id: `${p.id}/schemas`,
         label: schemasTitle(),
@@ -97,6 +102,9 @@ export const kafkaTool: ToolModule = {
         return [`${p.id}/schemas`];
       case "kafka.produce":
         return [`${p.id}/produce`];
+      case "kafka.registry":
+      case "kafka.subject":
+        return [`${p.id}/registry`];
       case "kafka.groups":
       case "kafka.group":
         return [`${p.id}/groups`];
@@ -112,6 +120,8 @@ export const kafkaTool: ToolModule = {
     "kafka.cluster": { title: clusterTitle, renderTitle: clusterTitle, Component: ClusterTab, href: kafkaHrefs["kafka.cluster"]! },
     "kafka.topics": { title: topicsTitle, renderTitle: topicsTitle, Component: TopicsTab, href: kafkaHrefs["kafka.topics"]! },
     "kafka.topic": { title: topicTitle, Component: TopicTab, href: kafkaHrefs["kafka.topic"]! },
+    "kafka.registry": { title: registryTitle, renderTitle: registryTitle, Component: RegistryTab, href: kafkaHrefs["kafka.registry"]! },
+    "kafka.subject": { title: subjectTitle, Component: SubjectTab, href: kafkaHrefs["kafka.subject"]! },
     "kafka.groups": { title: groupsTitle, renderTitle: groupsTitle, Component: GroupsTab, href: kafkaHrefs["kafka.groups"]! },
     "kafka.group": { title: groupTitle, Component: GroupTab, href: kafkaHrefs["kafka.group"]! },
     "kafka.produce": { title: produceTitle, renderTitle: produceTitle, Component: ProduceTab, href: kafkaHrefs["kafka.produce"]! },
@@ -146,6 +156,16 @@ export const kafkaTool: ToolModule = {
       keywords: ["kafka", "new topic"],
       run({ openTab }) {
         openTab({ kind: "kafka.topics", params: { create: true }, title: topicsTitle() });
+      },
+    },
+    {
+      id: "registry-subjects",
+      get label() {
+        return i18n.t(($) => $.action.palette.registrySubjects, { ns: "kafka" });
+      },
+      keywords: ["kafka", "schema registry", "subjects", "compatibility", "register"],
+      run({ openTab }) {
+        openTab({ kind: "kafka.registry", params: {}, title: registryTitle() });
       },
     },
     {

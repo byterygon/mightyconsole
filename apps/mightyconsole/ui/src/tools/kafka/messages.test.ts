@@ -4,6 +4,7 @@ import { type ConsumeDraft, consumeRequest, defaultDraft } from "./TopicMessages
 import { topicPlace } from "./SchemasTab";
 import { type ProduceTarget, produceTarget } from "./ProduceTab";
 import { type ResetDraft, resetInput } from "./ResetDialog";
+import { parseReferences } from "./SubjectTab";
 import type { MessageRow } from "@/messaging/arrow";
 
 const draft = (patch: Partial<ConsumeDraft> = {}): ConsumeDraft => ({ ...defaultDraft({ fields: {} }), ...patch });
@@ -65,5 +66,13 @@ describe("the Reset offsets dialog", () => {
     expect(resetInput("g", d({ partitions: "x" }))).toMatchObject({ field: "partitions" });
     expect(resetInput("g", d({ to: "shiftBy", shiftBy: "0" }))).toMatchObject({ field: "shiftBy" });
     expect(resetInput("g", d({ to: "time" }))).toMatchObject({ field: "time" });
+  });
+});
+
+describe("the Register new version form", () => {
+  test("references are a JSON list of name, subject and version, or nothing", () => {
+    expect(parseReferences("")).toEqual([]);
+    expect(parseReferences('[{ "name": "a.proto", "subject": "a.proto", "version": 1 }]')).toEqual([{ name: "a.proto", subject: "a.proto", version: 1 }]);
+    for (const bad of ["{}", "[1]", '[{ "name": "a" }]', "not json"]) expect(parseReferences(bad), bad).toHaveProperty("error");
   });
 });
