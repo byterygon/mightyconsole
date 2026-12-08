@@ -2,10 +2,13 @@
 // and the frame limit"): a row that says what it is and how big, with a Load button. The whole
 // value comes from the procedure that carries it up to 12 MiB, and from a stream over that.
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { JsonView } from "@/app/json-view";
 import type { MightyClient } from "@/app/client";
 import type * as api from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
+import { fixed } from "./state-diff";
 import type { DescribedError } from "../types";
 import { ErrorState } from "@/app/states";
 
@@ -20,12 +23,19 @@ export interface CutSource {
 /** The size as a person reads it: `3.0 MiB`. */
 export function sizeText(bytes: number): string {
   if (bytes < 1024) return `${Math.round(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GiB`;
+  if (bytes < 1024 * 1024) return `${fixed(bytes / 1024, 1)} KiB`;
+  if (bytes < 1024 * 1024 * 1024) return `${fixed(bytes / 1024 / 1024, 1)} MiB`;
+  return `${fixed(bytes / 1024 / 1024 / 1024, 2)} GiB`;
 }
 
-const KIND_TEXT: Record<string, string> = { object: "an object", array: "an array", string: "a string", number: "a number", boolean: "a boolean", null: "null" };
+const KIND_TEXT: Record<string, () => string> = {
+  object: () => i18n.t(($) => $.cut.kind.object, { ns: "langgraph" }),
+  array: () => i18n.t(($) => $.cut.kind.array, { ns: "langgraph" }),
+  string: () => i18n.t(($) => $.cut.kind.string, { ns: "langgraph" }),
+  number: () => i18n.t(($) => $.cut.kind.number, { ns: "langgraph" }),
+  boolean: () => i18n.t(($) => $.cut.kind.boolean, { ns: "langgraph" }),
+  null: () => i18n.t(($) => $.cut.kind.null, { ns: "langgraph" }),
+};
 
 /** The cut of a field, if the reply left it out. */
 export function cutOf(cuts: readonly api.ValueCut[], field: string): api.ValueCut | undefined {
@@ -74,10 +84,11 @@ interface CutValueProps {
 
 /** The note in the value's place, and the value itself once it is loaded. */
 export function CutValue({ label, cut, load, note, className }: CutValueProps) {
+  const { t } = useTranslation("langgraph");
   const [value, setValue] = useState<{ v: api.JsonValue } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
-  if (value) return <JsonView modeKey={`langgraph.cut.${label}`} value={value.v} aria-label={label} defaultExpandDepth={2} {...(className ? { className } : {})} />;
+  if (value) return <JsonView modeKey={`langgraph.cut.${cut.field}`} value={value.v} aria-label={label} defaultExpandDepth={2} {...(className ? { className } : {})} />;
   const run = async () => {
     setLoading(true);
     setError(null);
@@ -91,9 +102,9 @@ export function CutValue({ label, cut, load, note, className }: CutValueProps) {
   };
   const size = sizeText(cut.bytes);
   return (
-    <div role="group" aria-label={`${label}, left out`} className="flex flex-col gap-stack-xs rounded-md bg-layer-alt p-inset-sm">
+    <div role="group" aria-label={t(($) => $.cut.label, { label })} className="flex flex-col gap-stack-xs rounded-md bg-layer-alt p-inset-sm">
       <p className="text-body-1 text-fg">
-        {label} is {KIND_TEXT[cut.kind] ?? cut.kind} of {size}: too big to send with the rest.
+        {t(($) => $.cut.text, { label, kind: KIND_TEXT[cut.kind]?.() ?? cut.kind, size })}
       </p>
       <code className="line-clamp-3 font-mono text-code break-all text-fg-muted" title={cut.preview}>
         {cut.preview}
@@ -101,7 +112,7 @@ export function CutValue({ label, cut, load, note, className }: CutValueProps) {
       </code>
       <div>
         <Button appearance="secondary" size="small" loading={loading} onClick={() => void run()}>
-          Load {size}
+          {t(($) => $.cut.load, { size })}
         </Button>
       </div>
       {error ? <ErrorState error={error} onRetry={() => void run()} /> : null}

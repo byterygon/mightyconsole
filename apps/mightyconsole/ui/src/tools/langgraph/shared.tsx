@@ -2,11 +2,13 @@
 // with the assistant's JSON Schema where there is one: completion, hovers, validation; TSK-93),
 // the status badge, the graph in GraphView's shape.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { CodeEditor, type CodeDiagnostic } from "@/components/ui/code-editor";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import type { GraphViewEdge, GraphViewGroup, GraphViewNode } from "@/components/ui/graph-view";
 import type * as api from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
 import type { DescribedError } from "../types";
 
 /** A query run when its inputs change, with its loading and error states and a reload. */
@@ -113,10 +115,11 @@ export function schemaProblems(diagnostics: readonly CodeDiagnostic[], schemaLab
   const words = (d: CodeDiagnostic) => {
     const text = d.message.trim().replace(/\.$/, "");
     const lower = text.charAt(0).toLowerCase() + text.slice(1);
-    return /^missing property/i.test(text) && schemaLabel ? `${lower} (required by ${schemaLabel})` : lower;
+    return /^missing property/i.test(text) && schemaLabel ? i18n.t(($) => $.json.requiredBy, { ns: "langgraph", problem: lower, schema: schemaLabel }) : lower;
   };
-  if (found.length === 1) return { summary: `1 problem: ${words(found[0]!)}`, items: [] };
-  return { summary: `${found.length} problems${schemaLabel ? ` with ${schemaLabel}` : ""}:`, items: found.map((d) => `line ${d.line}: ${words(d)}`) };
+  if (found.length === 1) return { summary: i18n.t(($) => $.json.one, { ns: "langgraph", problem: words(found[0]!) }), items: [] };
+  const summary = schemaLabel ? i18n.t(($) => $.json.manyWith, { ns: "langgraph", count: found.length, schema: schemaLabel }) : i18n.t(($) => $.json.many, { ns: "langgraph", count: found.length });
+  return { summary, items: found.map((d) => i18n.t(($) => $.json.line, { ns: "langgraph", line: d.line, problem: words(d) })) };
 }
 
 /**
@@ -150,6 +153,7 @@ export function JsonField({
   schemaLabel?: string | undefined;
   onSubmit?: (() => void) | undefined;
 }) {
+  const { t } = useTranslation("langgraph");
   const parsed = parseJson(value);
   const labelId = useId();
   const [diagnostics, setDiagnostics] = useState<CodeDiagnostic[]>([]);
@@ -174,7 +178,7 @@ export function JsonField({
         maxRows={maxRows}
       />
       {description ? <FieldDescription>{description}</FieldDescription> : null}
-      {!parsed.ok ? <FieldError match>Not valid JSON: {parsed.message}</FieldError> : null}
+      {!parsed.ok ? <FieldError match>{t(($) => $.json.invalid, { message: parsed.message })}</FieldError> : null}
       {problems ? (
         <FieldError match data-schema-problems="">
           {problems.summary}
@@ -191,10 +195,35 @@ export function JsonField({
   );
 }
 
+/** A thread's or run's status in words; one the server adds later is shown as it came. */
+export function statusLabel(status: string): string {
+  switch (status) {
+    case "idle":
+      return i18n.t(($) => $.status.idle, { ns: "langgraph" });
+    case "busy":
+      return i18n.t(($) => $.status.busy, { ns: "langgraph" });
+    case "interrupted":
+      return i18n.t(($) => $.status.interrupted, { ns: "langgraph" });
+    case "error":
+      return i18n.t(($) => $.status.error, { ns: "langgraph" });
+    case "success":
+      return i18n.t(($) => $.status.success, { ns: "langgraph" });
+    case "timeout":
+      return i18n.t(($) => $.status.timeout, { ns: "langgraph" });
+    case "pending":
+      return i18n.t(($) => $.status.pending, { ns: "langgraph" });
+    case "running":
+      return i18n.t(($) => $.status.running, { ns: "langgraph" });
+    default:
+      return status;
+  }
+}
+
 /** A thread's or run's status as a badge. */
 export function StatusBadge({ status }: { status: string }) {
+  useTranslation("langgraph"); // re-renders on a language change
   const variant = status === "busy" || status === "running" || status === "pending" ? "info" : status === "interrupted" ? "warning" : status === "error" || status === "timeout" ? "danger" : status === "success" ? "success" : "neutral";
-  return <Badge appearance="tint" variant={variant}>{status}</Badge>;
+  return <Badge appearance="tint" variant={variant}>{statusLabel(status)}</Badge>;
 }
 
 /** The server's graph in GraphView's shape: xray nodes `<subgraph>:<node>` drawn in their group. */

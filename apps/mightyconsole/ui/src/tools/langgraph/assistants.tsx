@@ -3,6 +3,7 @@
 import type { LinkEvent } from "../types";
 import { linkTo } from "@/app/tab-view";
 import { useEffect, useMemo, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** Every assistant, grouped by graph id, with a graph and a text filter; a row opens the assistant. */
 export function AssistantsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+  const { t } = useTranslation("langgraph");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const { data, error, loading, reload } = useLoad(connId ? () => client.langgraph.assistants.search({ connId, graphId: null, metadata: null, limit: 1000, offset: null }) : null, [connId], note);
   useTabActions({ refresh: () => void reload() });
@@ -47,51 +49,51 @@ export function AssistantsTab({ tab, profile, connId, client, useTabActions, not
     }
     return [...byGraph.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [data, graphFilter, query]);
-  const assistantPlace = (a: api.Assistant) => ({ kind: "langgraph.assistant", params: { assistantId: a.assistantId, name: a.name }, title: `Assistant ${a.name} · ${profile.name}` });
+  const assistantPlace = (a: api.Assistant) => ({ kind: "langgraph.assistant", params: { assistantId: a.assistantId, name: a.name }, title: t(($) => $.nav.assistantOn, { name: a.name, profile: profile.name }) });
   const open = (a: api.Assistant, event?: LinkEvent) => go(assistantPlace(a), event);
-  const graphItems = { [ANY_GRAPH]: "Graph: Any", ...Object.fromEntries(graphs.map((g) => [g, `Graph: ${g}`])) };
+  const graphItems = { [ANY_GRAPH]: t(($) => $.assistants.anyGraph), ...Object.fromEntries(graphs.map((g) => [g, t(($) => $.assistants.graphIs, { graph: g })])) };
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-label={tab.title}>
       <PageHeader
-        title="Assistants"
-        subtitle={`${profile.name}${data ? ` · ${data.length} assistant${data.length === 1 ? "" : "s"} on ${graphs.length} graph${graphs.length === 1 ? "" : "s"}` : ""}`}
+        title={t(($) => $.nav.assistants)}
+        subtitle={[profile.name, data ? t(($) => $.assistants.summary, { assistants: t(($) => $.count.assistant, { count: data.length }), graphs: t(($) => $.count.graph, { count: graphs.length }) }) : null].filter(Boolean).join(" · ")}
         actions={
           <Button appearance="subtle" loading={loading} onClick={() => void reload()}>
-            <Icon icon={ArrowClockwise} /> Refresh
+            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
           </Button>
         }
       />
-      <PageBar aria-label="Assistant filters">
-        <Select aria-label="Graph" value={graphFilter} onValueChange={(v) => setGraphFilter((v as string) ?? ANY_GRAPH)} items={graphItems}>
+      <PageBar aria-label={t(($) => $.assistants.filters)}>
+        <Select aria-label={t(($) => $.assistants.graph)} value={graphFilter} onValueChange={(v) => setGraphFilter((v as string) ?? ANY_GRAPH)} items={graphItems}>
           {Object.entries(graphItems).map(([id, label]) => (
             <SelectItem key={id} value={id}>
               {label}
             </SelectItem>
           ))}
         </Select>
-        <SearchInput aria-label="Filter by name or description" placeholder="Filter by name or description" value={query} onValueChange={setQuery} className="min-w-0 flex-1" />
+        <SearchInput aria-label={t(($) => $.assistants.filterByName)} placeholder={t(($) => $.assistants.filterByName)} value={query} onValueChange={setQuery} className="min-w-0 flex-1" />
       </PageBar>
       <div className="mt-stack-md flex min-h-0 flex-1 flex-col overflow-auto border-t border-border-subtle">
         {error ? <ErrorState error={error} onRetry={() => void reload()} onRefresh={() => void reload()} /> : null}
-        {loading && data === null ? <LoadingRows label="Loading assistants" /> : null}
-        {data !== null && data.length === 0 ? <EmptyLine>No assistants on this server.</EmptyLine> : null}
-        {data !== null && data.length > 0 && groups.length === 0 ? <EmptyLine>No assistant matches the filter.</EmptyLine> : null}
+        {loading && data === null ? <LoadingRows label={t(($) => $.assistants.loading)} /> : null}
+        {data !== null && data.length === 0 ? <EmptyLine>{t(($) => $.assistants.none)}</EmptyLine> : null}
+        {data !== null && data.length > 0 && groups.length === 0 ? <EmptyLine>{t(($) => $.assistants.noMatch)}</EmptyLine> : null}
         {groups.length > 0 ? (
-          <Table aria-label="Assistants" className={gutterTable}>
+          <Table aria-label={t(($) => $.nav.assistants)} className={gutterTable}>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Assistant ID</TableHead>
-                <TableHead className="text-end">Version</TableHead>
-                <TableHead>Updated</TableHead>
-                <TableHead>Description</TableHead>
+                <TableHead>{t(($) => $.column.name)}</TableHead>
+                <TableHead>{t(($) => $.column.assistantId)}</TableHead>
+                <TableHead className="text-end">{t(($) => $.column.version)}</TableHead>
+                <TableHead>{t(($) => $.column.updated)}</TableHead>
+                <TableHead>{t(($) => $.column.description)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {groups.flatMap(([graph, list]) => [
                 <TableRow key={`graph:${graph}`} data-group="">
                   <TableCell colSpan={5} className="text-caption-1 text-fg-muted">
-                    graph <span className="text-caption-1-strong text-fg">{graph}</span>
+                    <Trans t={t} i18nKey={($) => $.assistants.groupGraph} values={{ graph }} components={{ b: <span className="text-caption-1-strong text-fg" /> }} />
                   </TableCell>
                 </TableRow>,
                 ...list.map((a) => (
@@ -100,7 +102,7 @@ export function AssistantsTab({ tab, profile, connId, client, useTabActions, not
                       <span className="flex items-center gap-inline-xs">
                         <LinkButton place={assistantPlace(a)} onOpen={(e) => open(a, e)}>{a.name}</LinkButton>
                         <PlaceRowButton place={assistantPlace(a)} />
-                        <CopyButton value={a.assistantId} what="assistant ID" />
+                        <CopyButton value={a.assistantId} what={t(($) => $.copy.assistantId)} />
                       </span>
                     </TableCell>
                     <TableCell className="font-mono text-code" title={a.assistantId}>
@@ -129,6 +131,7 @@ export const ASSISTANT_VIEWS = ["graph", "schemas", "config", "versions"] as con
 
 /** One assistant (DOC-21 §11.2.1): its graph with the node pane, schemas, config and versions. */
 export function AssistantTab({ tab, profile, connId, client, useTabActions, note, openTab, navigate, go: goProp }: TabProps) {
+  const { t } = useTranslation("langgraph");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const toast = useToast();
   const [section, setSection] = useTabView({ tab, navigate }, ASSISTANT_VIEWS, "graph");
@@ -156,19 +159,19 @@ export function AssistantTab({ tab, profile, connId, client, useTabActions, note
   useTabActions({ refresh: reload });
   const a = assistant.data;
   const links = usePlaceLinks();
-  const threadsPlace = { kind: "langgraph.threads", params: {}, title: "Threads" };
-  const threadPlace = (threadId: string, input?: string) => ({ kind: "langgraph.thread", params: { threadId, ...(input ? { input } : {}) }, title: `Thread ${shortId(threadId)} · ${profile.name}` });
+  const threadsPlace = { kind: "langgraph.threads", params: {}, title: t(($) => $.nav.threads) };
+  const threadPlace = (threadId: string, input?: string) => ({ kind: "langgraph.thread", params: { threadId, ...(input ? { input } : {}) }, title: t(($) => $.nav.threadOn, { id: shortId(threadId), profile: profile.name }) });
   const openThread = (threadId: string, event?: LinkEvent, input?: string) => go(threadPlace(threadId, input), event);
   /** A new thread that names this assistant, so its Run form starts with it. */
   const newThread = async (input?: string) => {
     if (!connId || !a) return;
     setCreating(true);
     try {
-      const t = await client.langgraph.threads.create({ connId, metadata: { assistant_id: a.assistantId, graph_id: a.graphId } });
+      const thread = await client.langgraph.threads.create({ connId, metadata: { assistant_id: a.assistantId, graph_id: a.graphId } });
       // "Start a thread with it": the example input goes into the new thread's Run form.
-      openThread(t.threadId, undefined, input);
+      openThread(thread.threadId, undefined, input);
     } catch (e) {
-      toast.add({ title: "The thread was not created", description: note(e).title, type: "error" });
+      toast.add({ title: t(($) => $.assistant.notCreated), description: note(e).title, type: "error" });
     } finally {
       setCreating(false);
     }
@@ -177,11 +180,11 @@ export function AssistantTab({ tab, profile, connId, client, useTabActions, note
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
-        title={a?.name ?? (typeof tab.params["name"] === "string" ? tab.params["name"] : "Assistant")}
+        title={a?.name ?? (typeof tab.params["name"] === "string" ? tab.params["name"] : t(($) => $.assistant.title))}
         adornment={
           a ? (
             <>
-              <CopyButton value={a.assistantId} what="assistant ID" />
+              <CopyButton value={a.assistantId} what={t(($) => $.copy.assistantId)} />
               {a.version !== undefined ? (
                 <Badge appearance="tint" variant="neutral">
                   v{a.version}
@@ -193,11 +196,11 @@ export function AssistantTab({ tab, profile, connId, client, useTabActions, note
         subtitle={
           a ? (
             <>
-              Graph <span className="text-body-1-strong text-fg">{a.graphId}</span> · assistant <span className="font-mono">{shortId(a.assistantId)}</span>
+              <Trans t={t} i18nKey={($) => $.assistant.subtitle} values={{ graph: a.graphId, id: shortId(a.assistantId) }} components={{ b: <span className="text-body-1-strong text-fg" />, code: <span className="font-mono" /> }} />
               {a.updatedAt ? (
                 <>
                   {" "}
-                  · updated <RelativeTime date={a.updatedAt} />
+                  <Trans t={t} i18nKey={($) => $.assistant.updated} components={{ when: <RelativeTime date={a.updatedAt} /> }} />
                 </>
               ) : null}{" "}
               · {profile.name}
@@ -209,27 +212,27 @@ export function AssistantTab({ tab, profile, connId, client, useTabActions, note
         actions={
           <>
             <Button appearance="subtle" onClick={reload}>
-              <Icon icon={ArrowClockwise} /> Refresh
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
             </Button>
             <Button appearance="secondary" {...placeButton(links, threadsPlace, (e) => go(threadsPlace, e))}>
-              <Icon icon={History} /> Threads
+              <Icon icon={History} /> {t(($) => $.nav.threads)}
             </Button>
             <Button appearance="primary" loading={creating} disabled={!a} onClick={() => void newThread()}>
-              <Icon icon={Add} /> New thread
+              <Icon icon={Add} /> {t(($) => $.action.newThread)}
             </Button>
           </>
         }
       />
       {assistant.error ? <ErrorState error={assistant.error} onRetry={reload} onRefresh={reload} /> : null}
       <Tabs value={section} onValueChange={(v) => setSection(v as typeof section)} className="mt-stack-md flex min-h-0 flex-1 flex-col">
-        <TabsList aria-label="Assistant views" className="px-inset-lg">
-          <TabsTrigger value="graph">Graph</TabsTrigger>
-          <TabsTrigger value="schemas" count={schemaCount} countLabel={["schema", "schemas"]}>
-            Schemas
+        <TabsList aria-label={t(($) => $.assistant.views)} className="px-inset-lg">
+          <TabsTrigger value="graph">{t(($) => $.view.graph)}</TabsTrigger>
+          <TabsTrigger value="schemas" count={schemaCount} countLabel={[t(($) => $.noun.schema, { count: 1 }), t(($) => $.noun.schema, { count: 2 })]}>
+            {t(($) => $.view.schemas)}
           </TabsTrigger>
-          <TabsTrigger value="config">Config</TabsTrigger>
-          <TabsTrigger value="versions" count={versions.data?.items.length} countMore={versions.data?.next !== undefined && versions.data.next !== null} countLabel={["version", "versions"]}>
-            Versions
+          <TabsTrigger value="config">{t(($) => $.view.config)}</TabsTrigger>
+          <TabsTrigger value="versions" count={versions.data?.items.length} countMore={versions.data?.next !== undefined && versions.data.next !== null} countLabel={[t(($) => $.noun.version, { count: 1 }), t(($) => $.noun.version, { count: 2 })]}>
+            {t(($) => $.view.versions)}
           </TabsTrigger>
         </TabsList>
         <TabsContent value="graph" className="flex min-h-0 flex-1 flex-col p-0">
@@ -243,43 +246,43 @@ export function AssistantTab({ tab, profile, connId, client, useTabActions, note
             <>
               <DescriptionList>
                 <DescriptionListItem>
-                  <DescriptionListTerm>Name</DescriptionListTerm>
+                  <DescriptionListTerm>{t(($) => $.column.name)}</DescriptionListTerm>
                   <DescriptionListDetails>{a.name}</DescriptionListDetails>
                 </DescriptionListItem>
                 <DescriptionListItem>
-                  <DescriptionListTerm>Assistant id</DescriptionListTerm>
+                  <DescriptionListTerm>{t(($) => $.assistant.idTerm)}</DescriptionListTerm>
                   <DescriptionListDetails className="font-mono text-code">{a.assistantId}</DescriptionListDetails>
                 </DescriptionListItem>
                 <DescriptionListItem>
-                  <DescriptionListTerm>Graph</DescriptionListTerm>
+                  <DescriptionListTerm>{t(($) => $.view.graph)}</DescriptionListTerm>
                   <DescriptionListDetails>{a.graphId}</DescriptionListDetails>
                 </DescriptionListItem>
                 <DescriptionListItem>
-                  <DescriptionListTerm>Version</DescriptionListTerm>
+                  <DescriptionListTerm>{t(($) => $.column.version)}</DescriptionListTerm>
                   <DescriptionListDetails>{a.version ?? "—"}</DescriptionListDetails>
                 </DescriptionListItem>
                 {a.description ? (
                   <DescriptionListItem>
-                    <DescriptionListTerm>Description</DescriptionListTerm>
+                    <DescriptionListTerm>{t(($) => $.column.description)}</DescriptionListTerm>
                     <DescriptionListDetails>{a.description}</DescriptionListDetails>
                   </DescriptionListItem>
                 ) : null}
               </DescriptionList>
               <h3 className="flex items-center gap-inline-sm text-subtitle-2 text-fg">
-                Config
+                {t(($) => $.term.config)}
               </h3>
-              <JsonView modeKey="langgraph.assistant.config" value={a.config} aria-label="Config" className="h-panel-xs" />
+              <JsonView modeKey="langgraph.assistant.config" value={a.config} aria-label={t(($) => $.term.config)} className="h-panel-xs" />
               <h3 className="flex items-center gap-inline-sm text-subtitle-2 text-fg">
-                Context
+                {t(($) => $.term.context)}
               </h3>
-              <JsonView modeKey="langgraph.assistant.context" value={a.context} aria-label="Context" className="h-panel-xs" />
+              <JsonView modeKey="langgraph.assistant.context" value={a.context} aria-label={t(($) => $.term.context)} className="h-panel-xs" />
               <h3 className="flex items-center gap-inline-sm text-subtitle-2 text-fg">
-                Metadata
+                {t(($) => $.term.metadata)}
               </h3>
-              <JsonView modeKey="langgraph.assistant.metadata" value={a.metadata} aria-label="Metadata" className="h-panel-xs" />
+              <JsonView modeKey="langgraph.assistant.metadata" value={a.metadata} aria-label={t(($) => $.term.metadata)} className="h-panel-xs" />
             </>
           ) : assistant.loading ? (
-            <LoadingRows label="Loading the assistant" />
+            <LoadingRows label={t(($) => $.assistant.loading)} />
           ) : null}
         </TabsContent>
         <TabsContent value="versions" className="flex min-h-0 flex-1 flex-col p-0">

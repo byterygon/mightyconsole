@@ -5,6 +5,7 @@
 import type { LinkEvent } from "../types";
 import { linkTo } from "@/app/tab-view";
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -21,6 +22,7 @@ import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { cn } from "@/lib/cn";
 import type * as api from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
 import { Add, ArrowClockwise, Braces, ChevronDown, Delete, Options, Search } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { StatusBadge, parseJson, preview, seenKeysSchema, shortId, useLoad } from "./shared";
@@ -30,17 +32,24 @@ import { Gated, useGateFor } from "@/app/access-ui";
 const PAGE = 50;
 export const PAGE_SIZES = [25, 50, 100, 200] as const;
 
-const STATUSES = { any: "Any status", idle: "Idle", busy: "Busy", interrupted: "Interrupted", error: "Error" } as const;
+const statuses = () => ({
+  any: i18n.t(($) => $.threads.any, { ns: "langgraph" }),
+  idle: i18n.t(($) => $.threads.status.idle, { ns: "langgraph" }),
+  busy: i18n.t(($) => $.threads.status.busy, { ns: "langgraph" }),
+  interrupted: i18n.t(($) => $.threads.status.interrupted, { ns: "langgraph" }),
+  error: i18n.t(($) => $.threads.status.error, { ns: "langgraph" }),
+});
+type Status = keyof ReturnType<typeof statuses>;
 /** The Status Select's value, as the mockup's "Status: Any". */
-const STATUS_VALUES = Object.fromEntries(Object.entries(STATUSES).map(([k, v]) => [k, `Status: ${k === "any" ? "Any" : v}`]));
+const statusValues = () => Object.fromEntries(Object.entries(statuses()).map(([k, v]) => [k, k === "any" ? i18n.t(($) => $.threads.anyValue, { ns: "langgraph" }) : i18n.t(($) => $.threads.statusValue, { ns: "langgraph", status: v })]));
 
 /** What the threads search sorts by (the server's `sortBy`). */
-export const SORTS = { updated_at: "Updated", created_at: "Created", thread_id: "Thread ID", status: "Status" } as const;
-const BY_TIME = { desc: "Newest first", asc: "Oldest first" } as const;
-const BY_VALUE = { desc: "Descending", asc: "Ascending" } as const;
+export const sorts = () => ({ updated_at: i18n.t(($) => $.column.updated, { ns: "langgraph" }), created_at: i18n.t(($) => $.column.created, { ns: "langgraph" }), thread_id: i18n.t(($) => $.column.threadId, { ns: "langgraph" }), status: i18n.t(($) => $.column.status, { ns: "langgraph" }) });
+const byTime = () => ({ desc: i18n.t(($) => $.threads.newest, { ns: "langgraph" }), asc: i18n.t(($) => $.threads.oldest, { ns: "langgraph" }) });
+const byValue = () => ({ desc: i18n.t(($) => $.threads.descending, { ns: "langgraph" }), asc: i18n.t(($) => $.threads.ascending, { ns: "langgraph" }) });
 
 export interface ThreadsOrder {
-  sortBy: keyof typeof SORTS;
+  sortBy: keyof ReturnType<typeof sorts>;
   sortOrder: "asc" | "desc";
   limit: number;
 }
@@ -49,26 +58,29 @@ export const DEFAULT_ORDER: ThreadsOrder = { sortBy: "updated_at", sortOrder: "d
 /** The Advanced button's label: "Advanced" while the default holds, else what differs. */
 export function orderSummary(o: ThreadsOrder): string {
   const timed = o.sortBy === "updated_at" || o.sortBy === "created_at";
-  const sorted = o.sortBy !== DEFAULT_ORDER.sortBy || o.sortOrder !== DEFAULT_ORDER.sortOrder ? `${SORTS[o.sortBy]}, ${(timed ? BY_TIME : BY_VALUE)[o.sortOrder].toLowerCase()}` : null;
-  const parts = [sorted, o.limit !== PAGE ? `${o.limit} rows` : null].filter(Boolean);
-  return parts.length > 0 ? `Advanced: ${parts.join(" · ")}` : "Advanced";
+  const sorted = o.sortBy !== DEFAULT_ORDER.sortBy || o.sortOrder !== DEFAULT_ORDER.sortOrder ? `${sorts()[o.sortBy]}, ${(timed ? byTime : byValue)()[o.sortOrder].toLowerCase()}` : null;
+  const parts = [sorted, o.limit !== PAGE ? i18n.t(($) => $.count.row, { ns: "langgraph", count: o.limit }) : null].filter(Boolean);
+  return parts.length > 0 ? i18n.t(($) => $.threads.advancedWith, { ns: "langgraph", changes: parts.join(" · ") }) : i18n.t(($) => $.threads.advanced, { ns: "langgraph" });
 }
 
 /** Sort, order and rows per page, behind the Advanced button. */
 function AdvancedButton({ order, onChange }: { order: ThreadsOrder; onChange(next: ThreadsOrder): void }) {
-  const orders = order.sortBy === "updated_at" || order.sortBy === "created_at" ? BY_TIME : BY_VALUE;
+  const { t } = useTranslation("langgraph");
+  const sortLabels = sorts();
+  const orders = order.sortBy === "updated_at" || order.sortBy === "created_at" ? byTime() : byValue();
+  const isDefault = order.sortBy === DEFAULT_ORDER.sortBy && order.sortOrder === DEFAULT_ORDER.sortOrder && order.limit === DEFAULT_ORDER.limit;
   return (
     <Popover>
       <PopoverTrigger render={<Button appearance="subtle" />}>
         <Icon icon={Options} /> {orderSummary(order)} <Icon icon={ChevronDown} className="size-icon-md" />
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Advanced">
-        <PopoverTitle>Sort and rows</PopoverTitle>
+      <PopoverContent align="end" aria-label={t(($) => $.threads.advanced)}>
+        <PopoverTitle>{t(($) => $.threads.sortAndRows)}</PopoverTitle>
         <div className="flex flex-col gap-stack-sm">
           <Field>
-            <FieldLabel>Sort by</FieldLabel>
-            <Select value={order.sortBy} onValueChange={(v) => onChange({ ...order, sortBy: v as ThreadsOrder["sortBy"] })} items={SORTS}>
-              {Object.entries(SORTS).map(([value, label]) => (
+            <FieldLabel>{t(($) => $.threads.sortBy)}</FieldLabel>
+            <Select value={order.sortBy} onValueChange={(v) => onChange({ ...order, sortBy: v as ThreadsOrder["sortBy"] })} items={sortLabels}>
+              {Object.entries(sortLabels).map(([value, label]) => (
                 <SelectItem key={value} value={value}>
                   {label}
                 </SelectItem>
@@ -76,7 +88,7 @@ function AdvancedButton({ order, onChange }: { order: ThreadsOrder; onChange(nex
             </Select>
           </Field>
           <Field>
-            <FieldLabel>Order</FieldLabel>
+            <FieldLabel>{t(($) => $.threads.order)}</FieldLabel>
             <Select value={order.sortOrder} onValueChange={(v) => onChange({ ...order, sortOrder: v as ThreadsOrder["sortOrder"] })} items={orders}>
               {Object.entries(orders).map(([value, label]) => (
                 <SelectItem key={value} value={value}>
@@ -86,7 +98,7 @@ function AdvancedButton({ order, onChange }: { order: ThreadsOrder; onChange(nex
             </Select>
           </Field>
           <Field>
-            <FieldLabel>Rows per page</FieldLabel>
+            <FieldLabel>{t(($) => $.threads.rowsPerPage)}</FieldLabel>
             <Select value={String(order.limit)} onValueChange={(v) => onChange({ ...order, limit: Number(v) })} items={Object.fromEntries(PAGE_SIZES.map((n) => [String(n), String(n)]))}>
               {PAGE_SIZES.map((n) => (
                 <SelectItem key={n} value={String(n)}>
@@ -95,8 +107,8 @@ function AdvancedButton({ order, onChange }: { order: ThreadsOrder; onChange(nex
               ))}
             </Select>
           </Field>
-          <Button size="small" appearance="subtle" className="self-start" disabled={orderSummary(order) === "Advanced"} onClick={() => onChange(DEFAULT_ORDER)}>
-            Reset to default
+          <Button size="small" appearance="subtle" className="self-start" disabled={isDefault} onClick={() => onChange(DEFAULT_ORDER)}>
+            {t(($) => $.threads.reset)}
           </Button>
         </div>
       </PopoverContent>
@@ -105,10 +117,12 @@ function AdvancedButton({ order, onChange }: { order: ThreadsOrder; onChange(nex
 }
 
 export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
-  const deleteGate = useGateFor("langgraph.threads.delete", "Deleting a thread", profile);
+  const { t } = useTranslation("langgraph");
+  const statusNames = statuses();
+  const deleteGate = useGateFor("langgraph.threads.delete", t(($) => $.refusal.deleteThread), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
-  const [status, setStatus] = useState<keyof typeof STATUSES>("any");
+  const [status, setStatus] = useState<Status>("any");
   const [metadataText, setMetadataText] = useState("");
   const [applied, setApplied] = useState<{ status: string | null; metadata: api.JsonValue | null }>({ status: null, metadata: null });
   const [deleting, setDeleting] = useState<api.Thread | null>(null);
@@ -122,7 +136,7 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
   const [tried, setTried] = useState(false);
   const { data, error, loading, reload } = useLoad(connId ? () => client.langgraph.threads.search({ connId, metadata: applied.metadata, status: applied.status, limit: order.limit, offset: page === 1 ? null : (page - 1) * order.limit, sortBy: order.sortBy, sortOrder: order.sortOrder }) : null, [connId, applied, page, order], note);
   // The metadata keys and values of the threads listed, as suggestions for the filter (TSK-93).
-  const metadataSchema = useMemo(() => seenKeysSchema((data ?? []).map((t) => t.metadata)), [data]);
+  const metadataSchema = useMemo(() => seenKeysSchema((data ?? []).map((th) => th.metadata)), [data]);
 
   const search = () => {
     setTried(!metadata.ok);
@@ -131,26 +145,26 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
     setPage(1);
   };
   const links = usePlaceLinks();
-  const threadPlace = (t: api.Thread) => ({ kind: "langgraph.thread", params: { threadId: t.threadId }, title: `Thread ${shortId(t.threadId)} · ${profile.name}` });
-  const open = (t: api.Thread, event?: LinkEvent) => go(threadPlace(t), event);
+  const threadPlace = (th: api.Thread) => ({ kind: "langgraph.thread", params: { threadId: th.threadId }, title: t(($) => $.nav.threadOn, { id: shortId(th.threadId), profile: profile.name }) });
+  const open = (th: api.Thread, event?: LinkEvent) => go(threadPlace(th), event);
   const create = async () => {
     if (!connId) return;
     setActionError(null);
     try {
-      const t = await client.langgraph.threads.create({ connId, metadata: null });
-      toast.add({ title: `Thread ${shortId(t.threadId)} created`, type: "success" });
+      const th = await client.langgraph.threads.create({ connId, metadata: null });
+      toast.add({ title: t(($) => $.threads.created, { id: shortId(th.threadId) }), type: "success" });
       void reload();
-      open(t);
+      open(th);
     } catch (e) {
       setActionError(note(e));
     }
   };
-  const remove = async (t: api.Thread) => {
+  const remove = async (th: api.Thread) => {
     if (!connId) return;
     setDeleting(null);
     try {
-      await client.langgraph.threads.delete({ connId, threadId: t.threadId });
-      toast.add({ title: `Thread ${shortId(t.threadId)} deleted`, type: "success" });
+      await client.langgraph.threads.delete({ connId, threadId: th.threadId });
+      toast.add({ title: t(($) => $.threads.deleted, { id: shortId(th.threadId) }), type: "success" });
       void reload();
     } catch (e) {
       setActionError(note(e));
@@ -159,25 +173,25 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
   useTabActions({ refresh: () => void reload(), primary: search });
 
   const first = (page - 1) * order.limit + 1;
-  const subtitle = [profile.name, data ? (page > 1 || data.length === order.limit ? `page ${page}` : `${data.length} thread${data.length === 1 ? "" : "s"}`) : null, applied.status ? STATUSES[applied.status as keyof typeof STATUSES] : null].filter(Boolean).join(" · ");
+  const subtitle = [profile.name, data ? (page > 1 || data.length === order.limit ? t(($) => $.threads.page, { page }) : t(($) => $.count.thread, { count: data.length })) : null, applied.status ? statusNames[applied.status as Status] : null].filter(Boolean).join(" · ");
   return (
     <Page>
       <PageHeader
-        title="Threads"
+        title={t(($) => $.nav.threads)}
         subtitle={subtitle}
         actions={
           <>
             <Button appearance="subtle" loading={loading} onClick={() => void reload()}>
-              <Icon icon={ArrowClockwise} /> Refresh
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
             </Button>
             <Button appearance="primary" onClick={() => void create()}>
-              <Icon icon={Add} /> New thread
+              <Icon icon={Add} /> {t(($) => $.action.newThread)}
             </Button>
           </>
         }
       />
       <form
-        aria-label={`${tab.title} search`}
+        aria-label={t(($) => $.threads.search, { title: tab.title })}
         className="flex shrink-0 flex-col gap-stack-xs px-inset-lg pt-stack-md"
         onSubmit={(e) => {
           e.preventDefault();
@@ -185,8 +199,8 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
         }}
       >
         <div className="flex items-center gap-inline-md">
-          <Select aria-label="Status" value={status} onValueChange={(v) => setStatus(v as keyof typeof STATUSES)} items={STATUS_VALUES} className="w-auto max-w-panel-xs shrink-0">
-            {Object.entries(STATUSES).map(([value, label]) => (
+          <Select aria-label={t(($) => $.column.status)} value={status} onValueChange={(v) => setStatus(v as Status)} items={statusValues()} className="w-auto max-w-panel-xs shrink-0">
+            {Object.entries(statusNames).map(([value, label]) => (
               <SelectItem key={value} value={value}>
                 {label}
               </SelectItem>
@@ -199,9 +213,9 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
             <CodeEditor
               singleLine
               language="json"
-              aria-label="Metadata (JSON)"
+              aria-label={t(($) => $.threads.metadataLabel)}
               invalid={!metadata.ok}
-              placeholder='Metadata, e.g. {"user": "ana"} · keys suggested from loaded threads'
+              placeholder={t(($) => $.threads.metadataPlaceholder, { example: '{"user": "ana"}' })}
               value={metadataText}
               onValueChange={(text) => {
                 setMetadataText(text);
@@ -213,7 +227,7 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
             />
           </div>
           <Button type="submit" appearance="secondary">
-            <Icon icon={Search} /> Search
+            <Icon icon={Search} /> {t(($) => $.action.search)}
           </Button>
           <AdvancedButton
             order={order}
@@ -223,60 +237,60 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
             }}
           />
         </div>
-        {tried && !metadata.ok ? <p className="text-caption-1 text-danger-fg">Metadata is not valid JSON: {metadata.message}</p> : null}
+        {tried && !metadata.ok ? <p className="text-caption-1 text-danger-fg">{t(($) => $.threads.metadataInvalid, { message: metadata.message })}</p> : null}
       </form>
       <PageRegion>
         {actionError ? <ErrorState error={actionError} onRetry={() => setActionError(null)} /> : null}
         {error ? <ErrorState error={error} onRetry={() => void reload()} onRefresh={() => void reload()} /> : null}
-        {loading && data === null ? <LoadingRows label="Loading threads" /> : null}
+        {loading && data === null ? <LoadingRows label={t(($) => $.threads.loading)} /> : null}
         {data !== null && data.length === 0 ? (
           <EmptyLine
             action={
               <Button appearance="secondary" size="small" onClick={() => void create()}>
-                New thread
+                {t(($) => $.action.newThread)}
               </Button>
             }
           >
-            {page > 1 ? "No more threads." : "No threads."}
+            {page > 1 ? t(($) => $.threads.noMore) : t(($) => $.threads.none)}
           </EmptyLine>
         ) : null}
         {data && data.length > 0 ? (
-          <Table aria-label="Threads" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.nav.threads)} className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Thread</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead>Updated</TableHead>
-                <TableHead>Metadata</TableHead>
+                <TableHead>{t(($) => $.column.thread)}</TableHead>
+                <TableHead>{t(($) => $.column.status)}</TableHead>
+                <TableHead>{t(($) => $.column.created)}</TableHead>
+                <TableHead>{t(($) => $.column.updated)}</TableHead>
+                <TableHead>{t(($) => $.term.metadata)}</TableHead>
                 <TableHead>
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t(($) => $.column.actions)}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.map((t) => (
-                <TableRow key={t.threadId} onDoubleClick={(e) => open(t, e)} className="group">
+              {data.map((th) => (
+                <TableRow key={th.threadId} onDoubleClick={(e) => open(th, e)} className="group">
                   <TableCell>
                     <span className="flex items-center gap-inline-xs">
-                      <Button appearance="transparent" size="small" className="font-mono text-fg-link" {...placeButton(links, threadPlace(t), (e) => open(t, e))} title={t.threadId}>
-                        {shortId(t.threadId)}
+                      <Button appearance="transparent" size="small" className="font-mono text-fg-link" {...placeButton(links, threadPlace(th), (e) => open(th, e))} title={th.threadId}>
+                        {shortId(th.threadId)}
                       </Button>
-                      <PlaceRowButton place={threadPlace(t)} />
-                      <CopyButton value={t.threadId} what="thread ID" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+                      <PlaceRowButton place={threadPlace(th)} />
+                      <CopyButton value={th.threadId} what={t(($) => $.copy.threadId)} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
                     </span>
                   </TableCell>
                   <TableCell>
-                    <StatusBadge status={t.status} />
+                    <StatusBadge status={th.status} />
                   </TableCell>
-                  <TableCell>{t.createdAt ? <RelativeTime date={t.createdAt} /> : null}</TableCell>
-                  <TableCell>{t.updatedAt ? <RelativeTime date={t.updatedAt} /> : null}</TableCell>
-                  <TableCell className="max-w-panel-sm truncate font-mono text-code text-fg-muted" title={preview(t.metadata, 2000)}>
-                    {preview(t.metadata)}
+                  <TableCell>{th.createdAt ? <RelativeTime date={th.createdAt} /> : null}</TableCell>
+                  <TableCell>{th.updatedAt ? <RelativeTime date={th.updatedAt} /> : null}</TableCell>
+                  <TableCell className="max-w-panel-sm truncate font-mono text-code text-fg-muted" title={preview(th.metadata, 2000)}>
+                    {preview(th.metadata)}
                   </TableCell>
                   <TableCell align="end">
                     <Gated refusal={deleteGate}>
-                      <IconButton aria-label={`Delete thread ${shortId(t.threadId)}`} size="small" onClick={() => setDeleting(t)}>
+                      <IconButton aria-label={t(($) => $.threads.delete, { id: shortId(th.threadId) })} size="small" onClick={() => setDeleting(th)}>
                         <Icon icon={Delete} />
                       </IconButton>
                     </Gated>
@@ -296,14 +310,14 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete thread {deleting ? shortId(deleting.threadId) : ""} on {profile.name}?
+              {t(($) => $.threads.deleteTitle, { id: deleting ? shortId(deleting.threadId) : "", profile: profile.name })}
             </AlertDialogTitle>
-            <AlertDialogDescription>The thread, its checkpoints and its runs are deleted on the server.</AlertDialogDescription>
+            <AlertDialogDescription>{t(($) => $.threads.deleteText)}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t(($) => $.action.cancel)}</AlertDialogCancel>
             <AlertDialogAction appearance="danger" onClick={() => deleting && void remove(deleting)}>
-              Delete thread
+              {t(($) => $.action.deleteThread)}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

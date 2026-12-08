@@ -20,7 +20,8 @@ These are the targets' own nouns, as their docs and CLIs use them.
 - Kubernetes: context, namespace
 - Temporal: workflow, activity, schedule, namespace, task queue, worker, history, event, run, signal, timer, marker, update,
   memo, search attribute, workflow task, codec server, External Storage, Parent close policy, backoff, replay, stack trace
-- LangGraph: assistant, thread, run, checkpoint, state
+- LangGraph: assistant, thread, run, checkpoint, state, interrupt, subgraph, Store, namespace, key,
+  stream mode, multitask, xray, JSON Schema draft, API key
 - Schemas: schema registry, wire format, descriptor set, magic byte, message index, compatibility, mode
 - Data: payload, codec, schema, JSON, Avro, Protobuf, MessagePack, CBOR, Hex, Base64, jq
 - Connections: token, secret, fingerprint, host key, route, hop, TLS, SSH, proxy, SSH host, host, passphrase, keepalive, ssh-agent
@@ -165,3 +166,8 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | fold / unfold (rows) | gập / mở nhóm |
 | completed / failed / canceled / timed out | hoàn thành / thất bại / đã huỷ / hết thời gian |
 | continue as new | tiếp tục thành run mới |
+| resume (a run, LangGraph) | tiếp tục |
+| fork / branch (of a thread's history) | rẽ nhánh / nhánh |
+| config / context (of an assistant or run) | cấu hình / ngữ cảnh |
+| input / output | đầu vào / đầu ra |
+| model (of a language model) | mô hình |

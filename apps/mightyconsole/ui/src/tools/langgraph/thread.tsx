@@ -6,6 +6,7 @@
 // (thread-state.tsx), History (thread-history.tsx) and Runs (thread-runs.tsx). The assistant, its
 // graph and schemas are loaded here for all of them and for the Edit state sheet.
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -30,14 +31,16 @@ import { ariaBindingOf, bindingOf } from "@/app/shortcuts";
 import { EmptyLine, ErrorState, LiveBadge } from "@/app/states";
 import { useTabView } from "@/app/tab-view";
 import * as api from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { ArrowUndo, ChevronDown, ChevronRight, Delete, MoreHorizontal, Play, Stop } from "@/lib/icons";
 import type { DescribedError, LiveState, TabProps } from "../types";
 import { EMPTY_RUN, type RunEvent, type RunView, eventName, interruptsOf, parseChunk, reduceRun } from "./run-events";
 import { useActiveGate } from "@/app/while-active";
-import { JsonField, StatusBadge, configSchema, parseJson, preview, schemaObject, shortId, toGraphView, useLoad } from "./shared";
+import { JsonField, StatusBadge, configSchema, parseJson, preview, schemaObject, shortId, statusLabel, toGraphView, useLoad } from "./shared";
 import { HISTORY_PAGE, HistoryPanel } from "./thread-history";
+import { fmt } from "./state-diff";
 import { RUNS_PAGE, RunsPanel } from "./thread-runs";
 import { EditStateSheet, StatePanel } from "./thread-state";
 import { ResumeSheet } from "./resume-sheet";
@@ -93,11 +96,11 @@ export interface AdvancedOptions {
 export function advancedSummary(o: AdvancedOptions): { text: string; problem: string | null } {
   const before = nodeList(o.before);
   const after = nodeList(o.after);
-  const interrupts = [before ? `interrupt before ${before.join(", ")}` : null, after ? `after ${after.join(", ")}` : null].filter(Boolean).join(", ");
-  const json = [o.config.trim() !== "" ? "config" : null, o.context.trim() !== "" ? "context" : null].filter(Boolean);
-  const parts = [o.modes.length > 0 ? MODES.filter((m) => o.modes.includes(m.id)).map((m) => m.label).join(", ") : "no stream modes", `subgraphs ${o.subgraphs ? "on" : "off"}`, interrupts || "no interrupts", ...(json.length > 0 ? [`${json.join(" and ")} set`] : [])];
-  const bad = [!parseJson(o.config).ok ? "Config" : null, !parseJson(o.context).ok ? "Context" : null].filter(Boolean);
-  return { text: parts.join(" · "), problem: bad.length > 0 ? `${bad.join(" and ")} ${bad.length > 1 ? "are" : "is"} not valid JSON` : null };
+  const interrupts = [before ? i18n.t(($) => $.run.interruptBefore, { ns: "langgraph", nodes: before.join(", ") }) : null, after ? i18n.t(($) => $.run.interruptAfter, { ns: "langgraph", nodes: after.join(", ") }) : null].filter(Boolean).join(", ");
+  const json = [o.config.trim() !== "" ? i18n.t(($) => $.run.configWord, { ns: "langgraph" }) : null, o.context.trim() !== "" ? i18n.t(($) => $.run.contextWord, { ns: "langgraph" }) : null].filter((x) => x !== null);
+  const parts = [o.modes.length > 0 ? MODES.filter((m) => o.modes.includes(m.id)).map((m) => m.label).join(", ") : i18n.t(($) => $.run.noModes, { ns: "langgraph" }), o.subgraphs ? i18n.t(($) => $.run.subgraphsOn, { ns: "langgraph" }) : i18n.t(($) => $.run.subgraphsOff, { ns: "langgraph" }), interrupts || i18n.t(($) => $.run.noInterrupts, { ns: "langgraph" }), ...(json.length > 0 ? [i18n.t(($) => $.run.set, { ns: "langgraph", names: fmt().list(json) })] : [])];
+  const bad = [!parseJson(o.config).ok ? i18n.t(($) => $.term.config, { ns: "langgraph" }) : null, !parseJson(o.context).ok ? i18n.t(($) => $.term.context, { ns: "langgraph" }) : null].filter((x) => x !== null);
+  return { text: parts.join(" · "), problem: bad.length > 0 ? i18n.t(($) => $.run.invalid, { ns: "langgraph", count: bad.length, names: fmt().list(bad) }) : null };
 }
 
 /** What the Run screen tells the header. */
@@ -128,10 +131,11 @@ export function ThreadTab(props: TabProps) {
 }
 
 function Thread(props: TabProps) {
+  const { t } = useTranslation("langgraph");
   const { tab, connId, client, note, useTabActions, profile } = props;
   const toast = useToast();
-  const deleteGate = useGateFor("langgraph.threads.delete", "Deleting a thread", profile);
-  const rollbackGate = useGateFor("langgraph.runs.rollback", "Rolling back a run", profile);
+  const deleteGate = useGateFor("langgraph.threads.delete", t(($) => $.refusal.deleteThread), profile);
+  const rollbackGate = useGateFor("langgraph.runs.rollback", t(($) => $.refusal.rollback), profile);
   const threadId = text(tab.params["threadId"]);
   const [view, setView] = useTabView(props, THREAD_VIEWS, "run");
   const [fromCheckpoint, setFromCheckpoint] = useState<string | null>(null);
@@ -175,9 +179,9 @@ function Thread(props: TabProps) {
     try {
       await client.langgraph.threads.delete({ connId, threadId });
       setDeleting(false);
-      toast.add({ title: `Thread ${shortId(threadId)} deleted`, type: "success" });
+      toast.add({ title: t(($) => $.threads.deleted, { id: shortId(threadId) }), type: "success" });
       // The thread is gone: this tab goes back to the list of threads.
-      const place = { kind: "langgraph.threads", params: {}, title: `Threads · ${profile.name}` };
+      const place = { kind: "langgraph.threads", params: {}, title: t(($) => $.nav.threadsOn, { profile: profile.name }) };
       if (props.navigate) props.navigate(place, { replace: true });
       else props.openTab(place);
     } catch (e) {
@@ -195,10 +199,10 @@ function Thread(props: TabProps) {
         title={<span className="font-mono">{shortId(threadId)}</span>}
         adornment={
           <>
-            <CopyButton value={threadId} what="thread ID" />
+            <CopyButton value={threadId} what={t(($) => $.copy.threadId)} />
             {thread.data ? <StatusBadge status={thread.data.status} /> : null}
             {/* While a run streams (an ended run's reason is in the status bar). */}
-            {status.live && status.live.status !== "ended" ? <LiveBadge live={status.live} unit="events/s" /> : null}
+            {status.live && status.live.status !== "ended" ? <LiveBadge live={status.live} unit={t(($) => $.thread.liveUnit)} /> : null}
           </>
         }
         subtitle={
@@ -207,21 +211,21 @@ function Thread(props: TabProps) {
             {assistantName ? (
               <>
                 {" "}
-                · assistant <span className="text-body-1-strong text-fg">{assistantName}</span>
+                <Trans t={t} i18nKey={($) => $.thread.assistant} values={{ name: assistantName }} components={{ b: <span className="text-body-1-strong text-fg" /> }} />
               </>
             ) : null}
             {checkpoint ? (
               <>
                 {" "}
-                · checkpoint <span className="font-mono">{shortId(checkpoint)}</span> <CopyButton value={checkpoint} what="checkpoint ID" />
+                <Trans t={t} i18nKey={($) => $.thread.checkpoint} values={{ id: shortId(checkpoint) }} components={{ code: <span className="font-mono" /> }} /> <CopyButton value={checkpoint} what={t(($) => $.copy.checkpointId)} />
               </>
             ) : null}
-            {count !== null ? ` · ${count} checkpoint${count === "1" ? "" : "s"}` : null}
-            {runCount !== null ? ` · ${runCount} run${runCount === "1" ? "" : "s"}` : null}
+            {count !== null ? ` · ${t(($) => $.count.checkpoint, { count: count === "1" ? 1 : 2, n: count })}` : null}
+            {runCount !== null ? ` · ${t(($) => $.count.run, { count: runCount === "1" ? 1 : 2, n: runCount })}` : null}
             {thread.data?.updatedAt ? (
               <>
                 {" "}
-                · updated <RelativeTime date={thread.data.updatedAt} />
+                <Trans t={t} i18nKey={($) => $.thread.updated} components={{ when: <RelativeTime date={thread.data.updatedAt} /> }} />
               </>
             ) : null}
           </>
@@ -229,29 +233,29 @@ function Thread(props: TabProps) {
         actions={
           <>
             <Button appearance="secondary" disabled={!status.running} onClick={() => runActions.current.stop?.()}>
-              <Icon icon={Stop} /> Stop
+              <Icon icon={Stop} /> {t(($) => $.thread.stop)}
             </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label="More actions" />}>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.thread.more)} />}>
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={() => runActions.current.rollback?.()} {...(rollbackGate ? deniedItem(rollbackGate) : { disabled: status.runId === null })}>
-                  <Icon icon={ArrowUndo} /> Roll back the run…
+                  <Icon icon={ArrowUndo} /> {t(($) => $.thread.rollbackItem)}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem danger onClick={() => setDeleting(true)} {...(deleteGate ? deniedItem(deleteGate) : { disabled: !connId })}>
-                  <Icon icon={Delete} /> Delete thread…
+                  <Icon icon={Delete} /> {t(($) => $.thread.deleteItem)}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
             {/* No key hint drawn by the button (DOC-21 §3.4): the binding is in its tooltip and the palette. */}
             <Tooltip>
               <TooltipTrigger render={<Button appearance="primary" disabled={status.running || !status.canRun} aria-keyshortcuts={ariaBindingOf("primary")} onClick={() => runActions.current.primary?.()} />}>
-                <Icon icon={Play} /> Run
+                <Icon icon={Play} /> {t(($) => $.thread.run)}
               </TooltipTrigger>
               <TooltipContent>
-                Run the graph <TooltipShortcut>{bindingOf("primary")}</TooltipShortcut>
+                {t(($) => $.thread.runGraph)} <TooltipShortcut>{bindingOf("primary")}</TooltipShortcut>
               </TooltipContent>
             </Tooltip>
           </>
@@ -260,14 +264,14 @@ function Thread(props: TabProps) {
       {thread.error ? <ErrorState error={thread.error} onRetry={changed} onRefresh={changed} /> : null}
       {deleteError ? <ErrorState error={deleteError} onRetry={() => setDeleteError(null)} /> : null}
       <Tabs value={view} onValueChange={(v) => setView(v as typeof view)} className="mt-stack-md flex min-h-0 flex-1 flex-col">
-        <TabsList aria-label="Thread views" className="px-inset-lg">
-          <TabsTrigger value="run">Run</TabsTrigger>
-          <TabsTrigger value="state">State</TabsTrigger>
-          <TabsTrigger value="history" count={history.data?.items.length} countMore={Boolean(history.data?.next)} countLabel={["checkpoint", "checkpoints"]}>
-            History
+        <TabsList aria-label={t(($) => $.thread.views)} className="px-inset-lg">
+          <TabsTrigger value="run">{t(($) => $.view.run)}</TabsTrigger>
+          <TabsTrigger value="state">{t(($) => $.view.state)}</TabsTrigger>
+          <TabsTrigger value="history" count={history.data?.items.length} countMore={Boolean(history.data?.next)} countLabel={[t(($) => $.noun.checkpoint, { count: 1 }), t(($) => $.noun.checkpoint, { count: 2 })]}>
+            {t(($) => $.view.history)}
           </TabsTrigger>
-          <TabsTrigger value="runs" count={runs.data?.items.length} countMore={runs.data?.next !== undefined && runs.data.next !== null} countLabel={["run", "runs"]}>
-            Runs
+          <TabsTrigger value="runs" count={runs.data?.items.length} countMore={runs.data?.next !== undefined && runs.data.next !== null} countLabel={[t(($) => $.noun.run, { count: 1 }), t(($) => $.noun.run, { count: 2 })]}>
+            {t(($) => $.view.runs)}
           </TabsTrigger>
         </TabsList>
         <TabsContent value="run" keepMounted className="flex min-h-0 flex-1 flex-col p-0">
@@ -352,14 +356,14 @@ function Thread(props: TabProps) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete thread {shortId(threadId)} on {profile.name}?
+              {t(($) => $.threads.deleteTitle, { id: shortId(threadId), profile: profile.name })}
             </AlertDialogTitle>
-            <AlertDialogDescription>The thread, its checkpoints and its runs are deleted on the server.</AlertDialogDescription>
+            <AlertDialogDescription>{t(($) => $.threads.deleteText)}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t(($) => $.action.cancel)}</AlertDialogCancel>
             <AlertDialogAction appearance="danger" onClick={() => void remove()}>
-              Delete thread
+              {t(($) => $.action.deleteThread)}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -370,18 +374,19 @@ function Thread(props: TabProps) {
 
 /** The Advanced row of the Run form: one line that says what is set, the options under it. */
 function AdvancedFold({ summary, problem, open, onOpenChange, children }: { summary: string; problem: string | null; open: boolean; onOpenChange(open: boolean): void; children: ReactNode }) {
+  const { t } = useTranslation("langgraph");
   const id = useId();
   return (
     <div className="flex flex-col gap-stack-md">
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => onOpenChange(!open)} className={cn("flex items-start gap-inline-sm rounded-sm text-start text-body-1 text-fg-muted", focusRing)}>
         <Icon icon={open ? ChevronDown : ChevronRight} className="mt-stack-xs shrink-0" />
         <span>
-          <span className="text-body-1-strong text-fg">Advanced</span> · {summary}
+          <span className="text-body-1-strong text-fg">{t(($) => $.run.advanced)}</span> · {summary}
           {problem ? <span className="block text-danger-fg">{problem}</span> : null}
         </span>
       </button>
       {open ? (
-        <div id={id} role="group" aria-label="Advanced run options" className="flex flex-col gap-stack-md">
+        <div id={id} role="group" aria-label={t(($) => $.run.advancedGroup)} className="flex flex-col gap-stack-md">
           {children}
         </div>
       ) : null}
@@ -434,6 +439,7 @@ interface Running {
 }
 
 function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStatus, fromCheckpoint, clearCheckpoint, onRunEnded, active, assistants, assistantId, onAssistant: setAssistantId, graph, graphView, schemas, runs }: RunPanelProps) {
+  const { t } = useTranslation("langgraph");
   const gate = useActiveGate(active);
   const toast = useToast();
 
@@ -523,11 +529,11 @@ function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStat
         }
         const summary = await call.result;
         lost.current = null;
-        report({ status: "ended", reason: summary.status });
+        report({ status: "ended", reason: statusLabel(summary.status) });
         await afterRun();
       } catch (e) {
         const d = note(e);
-        if (d.code === "Cancelled") report({ status: "ended", reason: "stopped" });
+        if (d.code === "Cancelled") report({ status: "ended", reason: i18n.t(($) => $.run.stopped, { ns: "langgraph" }) });
         else {
           const v = viewRef.current;
           // The server or the connection went away mid-run: join it again when connected.
@@ -636,7 +642,7 @@ function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStat
     try {
       await client.langgraph.runs.rollback({ connId, threadId, runId });
       running.current?.cancel();
-      toast.add({ title: "Run rolled back", description: "The run and its checkpoints were deleted.", type: "success" });
+      toast.add({ title: t(($) => $.run.rolledBack), description: t(($) => $.run.rolledBackText), type: "success" });
       onRunEnded();
     } catch (e) {
       setError(note(e));
@@ -663,7 +669,7 @@ function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStat
       setConfigText(configurable && Object.keys(configurable).length > 0 ? pretty({ configurable }) : "");
       setContextText(request.context ? pretty(request.context) : "");
       if (request.streamMode.length > 0) setModes(MODES.filter((m) => request.streamMode.includes(m.server)).map((m) => m.id));
-      toast.add({ title: `The form has run ${shortId(r.runId)}'s input`, description: "Check it, then Run.", type: "info" });
+      toast.add({ title: t(($) => $.run.prefilled, { id: shortId(r.runId) }), description: t(($) => $.run.prefilledText), type: "info" });
     },
   };
 
@@ -677,7 +683,7 @@ function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStat
   const contextSchema = schemaObject(schemas.data?.contextSchema);
   const assistantName = assistants.data?.find((a) => a.assistantId === assistantId)?.name;
   const shownEvents = run.events.filter((e) => eventName(e.event).mode !== "tasks" || modes.includes("debug"));
-  const items = Object.fromEntries((assistants.data ?? []).map((a) => [a.assistantId, `${a.name} · graph ${a.graphId}`]));
+  const items = Object.fromEntries((assistants.data ?? []).map((a) => [a.assistantId, t(($) => $.run.assistantGraph, { name: a.name, graph: a.graphId })]));
   const advanced = advancedSummary({ modes, subgraphs, before, after, config: configText, context: contextText });
   const runnable = Boolean(assistantId) && canRun;
   const runId = run.runId ?? null;
@@ -689,20 +695,20 @@ function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStat
 
   const nodes = (graphView?.nodes ?? []).filter((n) => !n.kind || n.kind === "node").map((n) => n.id);
   const multitask = runs.find((r) => r.runId === runId)?.multitaskStrategy ?? runs[0]?.multitaskStrategy;
-  const resumeOptions = [assistantName ? `assistant ${assistantName}` : "the form's assistant", modes.length > 0 ? `stream ${MODES.filter((m) => modes.includes(m.id)).map((m) => m.label).join(", ")}` : "no stream modes", ...(multitask ? [`multitask ${multitask}`] : [])].join(" · ");
+  const resumeOptions = [assistantName ? t(($) => $.run.resumeAssistant, { name: assistantName }) : t(($) => $.run.formAssistant), modes.length > 0 ? t(($) => $.run.stream, { modes: MODES.filter((m) => modes.includes(m.id)).map((m) => m.label).join(", ") }) : t(($) => $.run.noModes), ...(multitask ? [t(($) => $.run.multitask, { strategy: multitask })] : [])].join(" · ");
   const sheets = (
     <>
       <ResumeSheet open={resuming && waiting} onClose={() => setResuming(false)} threadId={threadId} interrupts={run.interrupts} waitingAt={waitingAt} nodes={nodes} stateSchema={schemas.data?.stateSchema} options={resumeOptions} onResume={(command) => start(command)} />
       <AlertDialog open={rollingBack} onOpenChange={(o) => !o && setRollingBack(false)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Roll back run {run.runId ? shortId(run.runId) : ""}?</AlertDialogTitle>
-            <AlertDialogDescription>The run is stopped and deleted with the checkpoints it wrote. Stop keeps them.</AlertDialogDescription>
+            <AlertDialogTitle>{t(($) => $.run.rollbackTitle, { id: run.runId ? shortId(run.runId) : "" })}</AlertDialogTitle>
+            <AlertDialogDescription>{t(($) => $.run.rollbackText)}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t(($) => $.action.cancel)}</AlertDialogCancel>
             <AlertDialogAction appearance="danger" onClick={() => void rollback()}>
-              Roll back
+              {t(($) => $.run.rollback)}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -725,42 +731,42 @@ function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStat
           <div className="flex flex-col gap-stack-md px-inset-lg py-inset-md">
             {assistants.error ? <ErrorState error={assistants.error} onRetry={() => void assistants.reload()} /> : null}
             <Field>
-              <FieldLabel>Assistant</FieldLabel>
-              <Select value={assistantId} onValueChange={(v) => setAssistantId(v as string)} items={items} placeholder="Choose an assistant">
+              <FieldLabel>{t(($) => $.column.assistant)}</FieldLabel>
+              <Select value={assistantId} onValueChange={(v) => setAssistantId(v as string)} items={items} placeholder={t(($) => $.run.chooseAssistant)}>
                 {(assistants.data ?? []).map((a) => (
                   <SelectItem key={a.assistantId} value={a.assistantId}>
-                    {a.name} · graph {a.graphId}
+                    {t(($) => $.run.assistantGraph, { name: a.name, graph: a.graphId })}
                   </SelectItem>
                 ))}
               </Select>
             </Field>
             {fromCheckpoint ? (
               <Alert intent="info">
-                <AlertTitle>Run from checkpoint {shortId(fromCheckpoint)}</AlertTitle>
-                <AlertDescription>The next run starts from this checkpoint (time travel) and writes a new branch of the history.</AlertDescription>
+                <AlertTitle>{t(($) => $.run.fromCheckpoint, { id: shortId(fromCheckpoint) })}</AlertTitle>
+                <AlertDescription>{t(($) => $.run.fromCheckpointText)}</AlertDescription>
                 <AlertActions>
                   <Button appearance="secondary" size="small" onClick={clearCheckpoint}>
-                    Run from the latest instead
+                    {t(($) => $.run.fromLatest)}
                   </Button>
                 </AlertActions>
               </Alert>
             ) : null}
             <JsonField
-              label="Input"
+              label={t(($) => $.term.input)}
               value={input ?? ""}
               onChange={setInput}
               rows={7}
               schema={schemaObject(schemas.data?.inputSchema)}
-              schemaLabel={assistantName ? `${assistantName}'s input schema` : "the input schema"}
+              schemaLabel={assistantName ? t(($) => $.run.schemaOf.input, { name: assistantName }) : t(($) => $.run.schema.input)}
               onSubmit={() => start(null)}
-              description={fromCheckpoint ? "Leave it empty to continue from the checkpoint as it is." : inputMissing ? "A new run needs an input." : "The graph's input as JSON, checked against its input schema (Ctrl+Space suggests). Ctrl+Enter runs."}
+              description={fromCheckpoint ? t(($) => $.run.inputEmptyOk) : inputMissing ? t(($) => $.run.inputRequired) : t(($) => $.run.inputDescription)}
             />
             {/* Config and Context sit in the fold (DOC-21 Open question 45: the mockup has no place for them). */}
             <AdvancedFold summary={advanced.text} problem={advanced.problem} open={advancedOpen} onOpenChange={setAdvancedOpen}>
-              <JsonField label="Config" value={configText} onChange={setConfigText} rows={3} schema={configSchema(schemas.data?.configSchema)} schemaLabel={assistantName ? `${assistantName}'s config schema` : "the config schema"} onSubmit={() => start(null)} description={`Optional, e.g. {"configurable": {"model": "small"}}; checked against the assistant’s config schema.`} />
-              {contextSchema ? <JsonField label="Context" value={contextText} onChange={setContextText} rows={3} schema={contextSchema} schemaLabel={assistantName ? `${assistantName}'s context schema` : "the context schema"} onSubmit={() => start(null)} description="Optional: the graph's runtime context, checked against its context schema." /> : null}
+              <JsonField label={t(($) => $.term.config)} value={configText} onChange={setConfigText} rows={3} schema={configSchema(schemas.data?.configSchema)} schemaLabel={assistantName ? t(($) => $.run.schemaOf.config, { name: assistantName }) : t(($) => $.run.schema.config)} onSubmit={() => start(null)} description={t(($) => $.run.configDescription, { example: '{"configurable": {"model": "small"}}' })} />
+              {contextSchema ? <JsonField label={t(($) => $.term.context)} value={contextText} onChange={setContextText} rows={3} schema={contextSchema} schemaLabel={assistantName ? t(($) => $.run.schemaOf.context, { name: assistantName }) : t(($) => $.run.schema.context)} onSubmit={() => start(null)} description={t(($) => $.run.contextDescription)} /> : null}
               <fieldset className="flex flex-col gap-stack-xs">
-                <legend className="text-body-1-strong text-fg">Stream modes</legend>
+                <legend className="text-body-1-strong text-fg">{t(($) => $.run.streamModes)}</legend>
                 <div className="flex flex-wrap gap-inline-md">
                   {MODES.map((m) => (
                     <label key={m.id} className="flex items-center gap-inline-xs text-body-1 text-fg">
@@ -772,16 +778,16 @@ function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStat
               </fieldset>
               <label className="flex items-center gap-inline-sm text-body-1 text-fg">
                 <Switch checked={subgraphs} onCheckedChange={setSubgraphs} />
-                Stream subgraphs
+                {t(($) => $.run.streamSubgraphs)}
               </label>
               <Field>
-                <FieldLabel>Interrupt before</FieldLabel>
-                <Input value={before} onValueChange={setBefore} placeholder="Node names, comma-separated, or *" />
+                <FieldLabel>{t(($) => $.run.before)}</FieldLabel>
+                <Input value={before} onValueChange={setBefore} placeholder={t(($) => $.run.nodesPlaceholder)} />
               </Field>
               <Field>
-                <FieldLabel>Interrupt after</FieldLabel>
-                <Input value={after} onValueChange={setAfter} placeholder="Node names, comma-separated, or *" />
-                <FieldDescription>{graphView ? `Nodes: ${graphView.nodes.filter((n) => !n.kind || n.kind === "node").map((n) => n.id).join(", ")}` : null}</FieldDescription>
+                <FieldLabel>{t(($) => $.run.after)}</FieldLabel>
+                <Input value={after} onValueChange={setAfter} placeholder={t(($) => $.run.nodesPlaceholder)} />
+                <FieldDescription>{graphView ? t(($) => $.run.nodes, { nodes: graphView.nodes.filter((n) => !n.kind || n.kind === "node").map((n) => n.id).join(", ") }) : null}</FieldDescription>
               </Field>
             </AdvancedFold>
           </div>
@@ -793,13 +799,13 @@ function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStat
           {waiting ? (
             <Alert intent="warning">
               <AlertTitle>
-                {waitingAt.length > 0 ? `Waiting at ${waitingAt.join(", ")}.` : "Waiting at an interrupt."} <span className="text-body-1 text-fg">The graph asks: {interruptQuestion(run.interrupts[0]!.value)}</span>
-                {run.interrupts.length > 1 ? <span className="text-body-1 text-fg"> (and {run.interrupts.length - 1} more)</span> : null}
+                {waitingAt.length > 0 ? t(($) => $.run.waitingAt, { nodes: waitingAt.join(", ") }) : t(($) => $.run.waiting)} <span className="text-body-1 text-fg">{t(($) => $.run.asks, { question: interruptQuestion(run.interrupts[0]!.value) })}</span>
+                {run.interrupts.length > 1 ? <span className="text-body-1 text-fg"> {t(($) => $.run.andMore, { n: run.interrupts.length - 1 })}</span> : null}
               </AlertTitle>
-              <AlertDescription>Resume with a value, update the state and continue, or go to another node.</AlertDescription>
+              <AlertDescription>{t(($) => $.run.waitingText)}</AlertDescription>
               <AlertActions>
                 <Button appearance="secondary" onClick={() => setResuming(true)}>
-                  Resume…
+                  {t(($) => $.action.resume)}
                 </Button>
               </AlertActions>
             </Alert>
@@ -807,27 +813,27 @@ function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStat
           {error ? <ErrorState error={error} onRetry={() => (lost.current ? join(lost.current.runId, lost.current.lastEventId) : start(null))} /> : null}
           {run.error ? (
             <Alert intent="danger">
-              <AlertTitle>The run failed</AlertTitle>
+              <AlertTitle>{t(($) => $.run.failed)}</AlertTitle>
               <AlertDescription>{run.error}</AlertDescription>
             </Alert>
           ) : null}
           {graph.error ? <ErrorState error={graph.error} onRetry={() => void graph.reload()} /> : null}
-          {graphView && graphView.nodes.length > 0 ? <GraphView aria-label="Run graph" nodes={graphView.nodes} edges={graphView.edges} groups={graphView.groups} activeIds={run.active} visitedIds={run.visited} className="h-panel-sm shrink-0" /> : null}
+          {graphView && graphView.nodes.length > 0 ? <GraphView aria-label={t(($) => $.run.graph)} nodes={graphView.nodes} edges={graphView.edges} groups={graphView.groups} activeIds={run.active} visitedIds={run.visited} className="h-panel-sm shrink-0" /> : null}
           {/* Events opens the full-width events view (TSK-96, the mockup's langgraph-run-events). */}
           <Tabs value="messages" onValueChange={(v) => v === "events" && setEventsView("events")} size="small" className="flex min-h-0 flex-1 flex-col">
-            <TabsList aria-label="Run output">
-              <TabsTrigger value="messages" count={run.messages.length} countLabel={["message", "messages"]}>
-                Messages
+            <TabsList aria-label={t(($) => $.run.output)}>
+              <TabsTrigger value="messages" count={run.messages.length} countLabel={[t(($) => $.noun.message, { count: 1 }), t(($) => $.noun.message, { count: 2 })]}>
+                {t(($) => $.run.messages)}
               </TabsTrigger>
-              <TabsTrigger value="events" count={run.count} countLabel={["event", "events"]}>
-                Events
+              <TabsTrigger value="events" count={run.count} countLabel={[t(($) => $.noun.event, { count: 1 }), t(($) => $.noun.event, { count: 2 })]}>
+                {t(($) => $.run.events)}
               </TabsTrigger>
             </TabsList>
             <TabsContent value="messages" className="min-h-0 flex-1 overflow-auto">
               {run.messages.length === 0 ? (
-                <EmptyLine>{isRunning ? "Waiting for messages…" : "No messages yet. Run the graph (Ctrl+Enter)."}</EmptyLine>
+                <EmptyLine>{isRunning ? t(($) => $.run.waitingMessages) : t(($) => $.run.noMessages)}</EmptyLine>
               ) : (
-                <ol aria-label="Messages" className="flex flex-col gap-stack-sm p-inset-xs">
+                <ol aria-label={t(($) => $.run.messages)} className="flex flex-col gap-stack-sm p-inset-xs">
                   {run.messages.map((m) => (
                     <li key={m.id} className={m.role === "human" ? "self-end rounded-lg bg-accent-subtle p-inset-xs text-body-1 text-fg" : "rounded-lg bg-layer-alt p-inset-xs text-body-1 text-fg"}>
                       <div className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">

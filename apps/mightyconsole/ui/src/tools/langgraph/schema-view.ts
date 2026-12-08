@@ -4,6 +4,8 @@
 // example input made from the schema (required properties, defaults, the first enum value, an
 // empty human message for `messages`). `$ref`s to `$defs` (pydantic's) are followed.
 
+import { i18n } from "@/i18n/i18n";
+
 type Schema = Record<string, unknown>;
 const isObject = (v: unknown): v is Schema => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -30,7 +32,7 @@ export function typeText(node: unknown, root: unknown): string {
     if (Array.isArray(s[key])) return s[key].map((x: unknown) => typeText(x, root)).join(" | ");
   }
   const type = s["type"];
-  if (type === "array") return `array of ${s["items"] ? typeText(s["items"], root) : "any"}`;
+  if (type === "array") return i18n.t(($) => $.schemas.arrayOf, { ns: "langgraph", type: s["items"] ? typeText(s["items"], root) : "any" });
   if (Array.isArray(type)) return type.join(" | ");
   if (typeof type === "string") return type === "object" && named ? named : type;
   return named ?? (typeof s["title"] === "string" ? s["title"] : "any");
@@ -51,7 +53,7 @@ export function schemaProperties(schema: unknown): SchemaProperty[] {
   return Object.entries(props).map(([name, node]) => {
     const p = resolve(node, schema);
     const parts = [typeof p["description"] === "string" ? p["description"] : ""];
-    if ("default" in p) parts.push(`Default ${JSON.stringify(p["default"])}`);
+    if ("default" in p) parts.push(i18n.t(($) => $.schemas.default, { ns: "langgraph", value: JSON.stringify(p["default"]) }));
     return { name, type: typeText(node, schema), required: required.has(name), description: parts.filter(Boolean).join(". ") };
   });
 }
@@ -60,7 +62,7 @@ export function schemaProperties(schema: unknown): SchemaProperty[] {
 export function schemaSummary(schema: unknown): string {
   const names = schemaProperties(schema).map((p) => p.name);
   if (names.length === 0) return "—";
-  return names.length > 3 ? `${names.length} keys` : names.join(", ");
+  return names.length > 3 ? i18n.t(($) => $.count.key, { ns: "langgraph", count: names.length }) : names.join(", ");
 }
 
 /** "JSON Schema draft 2020-12 · 3 properties, 2 required". */
@@ -69,7 +71,8 @@ export function schemaFacts(schema: unknown): string {
   const props = schemaProperties(schema);
   const draft = typeof s["$schema"] === "string" ? (/draft[/-]?(\d{4}-\d{2}|\d+)/.exec(s["$schema"])?.[1] ?? null) : null;
   const required = props.filter((p) => p.required).length;
-  return [draft ? `JSON Schema draft ${draft}` : "JSON Schema", `${props.length} propert${props.length === 1 ? "y" : "ies"}${required > 0 ? `, ${required} required` : ""}`].join(" · ");
+  const count = i18n.t(($) => $.count.property, { ns: "langgraph", count: props.length });
+  return [draft ? i18n.t(($) => $.schemas.draft, { ns: "langgraph", draft }) : "JSON Schema", required > 0 ? i18n.t(($) => $.schemas.requiredCount, { ns: "langgraph", properties: count, required }) : count].join(" · ");
 }
 
 /** A value that fits a schema: its default, its first enum value, or an empty one of its type. */
