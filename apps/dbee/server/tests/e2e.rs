@@ -281,6 +281,21 @@ async fn audit_verify(path: &Path) -> (Option<i32>, String) {
     )
 }
 
+/// `audit verify` once every admitted call's completion is in the log. Ambidex writes a completion
+/// in the background after the transport took the answer frame, within its write timeout (5 s), so
+/// the client can hold the answer first; `Server::shutdown` does not wait for open connections
+/// (TSK-235: reading at once failed on CI with "unfinished calls: 1").
+async fn audit_verify_settled(path: &Path) -> (Option<i32>, String) {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let (code, out) = audit_verify(path).await;
+        if out.contains("unfinished calls: 0") || tokio::time::Instant::now() >= deadline {
+            return (code, out);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_upgrade_needs_the_host_the_origin_and_a_server_issued_session() {
     let server = start(None).await;
@@ -533,7 +548,7 @@ async fn audit_verify_checks_the_chain() {
     let log = server.audit_log();
     server.server.shutdown().await.unwrap();
 
-    let (code, out) = audit_verify(&log).await;
+    let (code, out) = audit_verify_settled(&log).await;
     assert_eq!(code, Some(0), "{out}");
     assert!(out.contains("chain OK"), "{out}");
     // Three admissions and three completions, at least (restore writes nothing for an empty
@@ -694,7 +709,7 @@ async fn a_server_issued_session_adds_approves_and_queries_over_the_websocket() 
     // password anywhere in the workspace (there was none to store).
     let log = server.audit_log();
     server.server.shutdown().await.unwrap();
-    let (code, out) = audit_verify(&log).await;
+    let (code, out) = audit_verify_settled(&log).await;
     assert_eq!(code, Some(0), "{out}");
     let text = std::fs::read_to_string(&log).unwrap();
     assert!(!text.contains("generate_series"));

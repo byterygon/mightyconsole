@@ -891,6 +891,7 @@ async fn workspace_changes_are_audited() {
     b.result(7).await;
     b.disconnect().await;
     a.disconnect().await;
+    crate::support::log_settled(&path).await;
     t.server.shutdown().await.unwrap();
 
     let records = read_records(&path).unwrap();

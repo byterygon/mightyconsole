@@ -473,6 +473,7 @@ async fn a_refusal_by_role_and_a_role_change_are_in_the_audit_log() {
     a.result(1).await;
     a.disconnect().await;
     m.disconnect().await;
+    crate::support::log_settled(&path).await;
     t.server.shutdown().await.unwrap();
 
     let records = read_records(&path).unwrap();

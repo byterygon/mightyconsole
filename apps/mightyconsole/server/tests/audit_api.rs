@@ -31,6 +31,7 @@ async fn an_administrator_pages_the_log_newest_first_and_reading_it_is_recorded(
         .await;
         a.result(i as u32 + 1).await;
     }
+    log_settled(&mightyconsole_server::audit::log_path(t._dir.path())).await;
     a.call(10, "audit.list", json!({ "limit": 2 })).await;
     let page = a.result(10).await;
     let rows = page["records"].as_array().unwrap();
@@ -72,6 +73,7 @@ async fn an_administrator_pages_the_log_newest_first_and_reading_it_is_recorded(
     .await;
     let roles = a.result(12).await;
     assert_eq!(roles["records"].as_array().unwrap().len(), 3);
+    log_settled(&mightyconsole_server::audit::log_path(t._dir.path())).await;
     a.call(
         13,
         "audit.list",
@@ -117,6 +119,7 @@ async fn verify_checks_the_chain_and_status_says_how_big_it_is() {
     )
     .await;
     a.result(1).await;
+    log_settled(&mightyconsole_server::audit::log_path(t._dir.path())).await;
     a.call(2, "audit.verify", json!({})).await;
     let v = a.result(2).await;
     assert_eq!(v["ok"], true, "{v}");

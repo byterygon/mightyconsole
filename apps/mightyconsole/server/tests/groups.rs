@@ -548,6 +548,7 @@ async fn group_changes_are_audited_with_the_group_people_and_mappings_never_a_de
     .await;
     a.error(13, Code::NotFound).await;
     a.disconnect().await;
+    crate::support::log_settled(&path).await;
     t.server.shutdown().await.unwrap();
 
     let records = read_records(&path).unwrap();

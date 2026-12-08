@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use crate::support::{config, start_durable_configured, start_with_durable_audit};
+use crate::support::{config, log_settled, start_durable_configured, start_with_durable_audit};
 use ambidex::Code;
 use audit_jsonl::{UnavailableAuditSink, read_records, verify};
 use mightyconsole_server::audit::{audit_dir, log_path};
@@ -53,6 +53,7 @@ async fn a_session_leaves_the_calls_the_spec_lists_and_never_a_value() {
         .await;
     tab.result(4).await;
     tab.disconnect().await;
+    log_settled(&path).await;
     t.server.shutdown().await.unwrap();
 
     let report = verify(&path).expect("the log verifies");
@@ -160,6 +161,7 @@ async fn the_digest_does_not_depend_on_the_secret() {
         tab.result(id).await;
     }
     tab.disconnect().await;
+    log_settled(&path).await;
     t.server.shutdown().await.unwrap();
     let digests: Vec<String> = read_records(&path)
         .unwrap()

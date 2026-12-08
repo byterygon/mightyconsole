@@ -160,6 +160,12 @@ impl Manager {
         self.events.subscribe()
     }
 
+    /// How many receivers the events have; each `app.events` subscription holds one once its
+    /// handler runs. A test waits on it before it makes an event the subscription must carry.
+    pub fn event_receivers(&self) -> usize {
+        self.events.receiver_count()
+    }
+
     fn emit(&self, event: AppEvent) {
         let _ = self.events.send(event);
     }

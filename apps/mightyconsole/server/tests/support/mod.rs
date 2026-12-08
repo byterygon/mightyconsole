@@ -962,3 +962,46 @@ fn strip_nulls(value: &mut Value) {
         }
     }
 }
+
+/// Waits until every call admitted in `entries()` has its completion. Ambidex writes a completion
+/// in the background once the transport took the answer frame, within its write timeout (Ambidex
+/// §8, Open question 26 item 11), so a tab holds an answer before the log holds its completion,
+/// and `Server::shutdown` does not wait for open connections (TSK-235: read at once, tests found a
+/// completion missing or after `server.stop`). `entries` gives `None` while the log does not read
+/// whole (a line being written).
+pub async fn completions_written(entries: impl Fn() -> Option<Vec<security_types::AuditEntry>>) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(entries) = entries() {
+            let started = entries
+                .iter()
+                .filter(|e| e.outcome == security_types::Outcome::Started);
+            let ended: std::collections::HashSet<&str> = entries
+                .iter()
+                .filter(|e| e.outcome != security_types::Outcome::Started)
+                .map(|e| e.correlation_id.as_str())
+                .collect();
+            if started
+                .into_iter()
+                .all(|e| ended.contains(e.correlation_id.as_str()))
+            {
+                return;
+            }
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "an admitted call has no completion after 10 s"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// [`completions_written`] for the durable log at `path`.
+pub async fn log_settled(path: &Path) {
+    completions_written(|| {
+        audit_jsonl::read_records(path)
+            .ok()
+            .map(|records| records.into_iter().map(|r| r.entry).collect())
+    })
+    .await;
+}

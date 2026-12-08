@@ -1005,7 +1005,19 @@ async fn a_clock_that_jumps_past_both_times_announces_both_at_once() {
 async fn app_events_subscription_carries_status_changes() {
     let t = TestCore::start().await;
     let mut client = t.connect().await;
+    let manager = &t.core.state().manager;
+    let listening = manager.event_receivers();
     client.subscribe(1, "app.events", json!({})).await;
+    // The subscription carries the events made once its handler listens; the Subscribe frame is
+    // not answered (TSK-235: approving at once lost the first event on CI, a 10 s timeout).
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while manager.event_receivers() <= listening {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "app.events never listened"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     let id = t.approve("Local").await["id"].as_str().unwrap().to_owned();
     let event = client.expect_event(1).await;
     assert_eq!(
