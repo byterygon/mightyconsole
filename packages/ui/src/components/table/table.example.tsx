@@ -1,5 +1,19 @@
 import { useMemo, useState } from "react";
-import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableNull, TableRow, TableVirtualBody } from "@/components/table/table";
+import {
+  sortRows,
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableNull,
+  TableRow,
+  tableSortProps,
+  TableVirtualBody,
+  type TableSort,
+} from "@/components/table/table";
 
 /** The smallest useful Table: a header and two rows. */
 export function TableMinimal() {
@@ -42,31 +56,31 @@ const columns: Column[] = [
   { name: "created_at", type: "timestamptz", nullable: false, default: "now()", position: 6 },
 ];
 
-/** A table's columns (sortable, striped, a NULL, a selected row, a long name, a footer), then 100,000 query rows virtualized. */
+/**
+ * A table's columns (sortable with NULLs last, resizable with the widths kept, striped, a selected
+ * row, a long name, a footer), then 100,000 query rows virtualized and resizable.
+ */
 export function TableRealistic() {
-  const [sort, setSort] = useState<{ key: keyof Column; dir: "ascending" | "descending" }>({ key: "position", dir: "ascending" });
-  const sorted = useMemo(() => {
-    const rows = [...columns].sort((a, b) => String(a[sort.key] ?? "").localeCompare(String(b[sort.key] ?? ""), "en", { numeric: true }));
-    return sort.dir === "ascending" ? rows : rows.reverse();
-  }, [sort]);
-  const by = (key: keyof Column) => () => setSort((s) => ({ key, dir: s.key === key && s.dir === "ascending" ? "descending" : "ascending" }));
-  const sortOf = (key: keyof Column) => (sort.key === key ? sort.dir : "none");
+  const [sort, setSort] = useState<TableSort<"position" | "name" | "default">>();
+  const sorted = useMemo(() => (sort ? sortRows(columns, (column) => column[sort.column], sort.direction, "en") : columns), [sort]);
+  // An app keeps these (in localStorage, say) and passes them back as columnWidths next time.
+  const [widths, setWidths] = useState<number[]>();
 
   return (
     <div className="flex w-full min-w-0 max-w-panel-xl flex-col gap-stack-lg">
-      <Table variant="striped" aria-labelledby="orders-columns-caption">
+      <Table variant="striped" aria-labelledby="orders-columns-caption" resizable columnWidths={widths} onColumnWidthsChange={setWidths}>
         <TableCaption id="orders-columns-caption">6 columns of public.orders</TableCaption>
         <TableHeader>
           <TableRow>
-            <TableHead align="end" sort={sortOf("position")} onSort={by("position")}>
+            <TableHead align="end" {...tableSortProps(sort, "position", setSort)}>
               #
             </TableHead>
-            <TableHead sort={sortOf("name")} onSort={by("name")}>
-              Column
-            </TableHead>
+            <TableHead {...tableSortProps(sort, "name", setSort)}>Column</TableHead>
             <TableHead>Type</TableHead>
-            <TableHead align="center">Nullable</TableHead>
-            <TableHead>Default</TableHead>
+            <TableHead align="center" resizable={false}>
+              Nullable
+            </TableHead>
+            <TableHead {...tableSortProps(sort, "default", setSort)}>Default</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -86,7 +100,7 @@ export function TableRealistic() {
           </TableRow>
         </TableFooter>
       </Table>
-      <Table variant="bordered" aria-label="Query result, 100,000 rows" className="h-panel-md">
+      <Table variant="bordered" aria-label="Query result, 100,000 rows" className="h-panel-md" resizable>
         <TableHeader>
           <TableRow>
             <TableHead align="end">id</TableHead>
