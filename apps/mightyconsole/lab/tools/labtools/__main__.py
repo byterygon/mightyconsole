@@ -1,6 +1,7 @@
 """python -m labtools <generate|seed|check|nats-echo|kafka-member|temporal-worker|temporal-codec> [args]"""
 
 import asyncio
+import os
 import sys
 
 from . import check, generate, seed
@@ -34,4 +35,9 @@ def main():
     return 2
 
 
-sys.exit(main())
+code = main()
+# No interpreter teardown: after temporalio it segfaulted (exit 139) with every check already
+# passed (TSK-121, TSK-241). The verdict is known here; an exception or sys.exit() above is not this path.
+sys.stdout.flush()
+sys.stderr.flush()
+os._exit(code or 0)

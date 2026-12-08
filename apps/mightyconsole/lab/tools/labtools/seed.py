@@ -95,7 +95,9 @@ async def seed_nats():
     try:
         # Past the ack wait, the next fetch is when the server gives up on the other four.
         await charger.fetch(5, timeout=1)
-    except nats.errors.TimeoutError:
+    except TimeoutError:
+        # Not nats.errors.TimeoutError: nats-py raises the plain asyncio one (its base) when the
+        # server's answer to the probe lands at the deadline (TSK-241).
         pass
     await js.delete_msg("PAYMENTS", 2)
 
