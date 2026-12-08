@@ -9,7 +9,7 @@
   add("stats", "s-host", "Stats of build-host · grouped by Compose project, each group with its sums, the total at the bottom",
     () => frame({ page: hostStats({ group: true }), paneOpts: { sel: "stats" } }),
     [["Where", "<p>A new tree node <b>Stats</b> under the host opens a <code>docker.stats</code> tab (proposal 1). It is the host's counterpart of a container's Stats view, which keeps its charts.</p>"],
-     ["Numbers now", "<p>No charts and no history (proposal 1, OQ 113): one sample of every running container every 2 s, from one merged stream (<code>docker.stats.watch</code>). CPU is read as <code>docker stats</code> reads it, 100 % per CPU, so the sums add up; the total row also gives the share of the host's 8 CPUs and 31.3 GiB.</p>"],
+     ["Numbers now", "<p>No charts and no history (proposal 1, OQ 114): one sample of every running container every 2 s, from one merged stream (<code>docker.stats.watch</code>). CPU is read as <code>docker stats</code> reads it, 100 % per CPU, so the sums add up; the total row also gives the share of the host's 8 CPUs and 31.3 GiB.</p>"],
      ["Groups", "<p><i>Group by project</i> is on when the host has Compose projects: a group row per project carries its sums, as the Containers list groups (approved TSK-81 frame). Containers without a project come last.</p>"],
      ["Memory", "<p><i>Of its limit</i> is a meter only for a container with a memory limit (shop's api: 512 MiB); the others say no limit. A restarting container has no sample yet.</p>"]]);
   add("stats", "s-flat", "Stats of build-host · Group by project off, sorted by memory, the Project column",
@@ -24,12 +24,12 @@
   add("compose", "c-menu", "The Compose menu of a project · the containers' actions, then Up, Down and Clean up",
     () => frame({ tab: "shop", page: projectContainers({ menu: menuOn({}) }), paneOpts: { sel: "shop" } }),
     [["Shown only for Compose", "<p>The menu exists only on a Compose project's tab and on a project's node in the tree and the Containers list: a project is a <code>com.docker.compose.project</code> label (§10.4). A host without that label shows no Compose anywhere (section 3, u-none).</p>"],
-     ["Three actions", "<p><b>Down</b> stops and removes the project's containers and its networks, and keeps its data. <b>Clean up</b> removes what the project leaves that nothing running uses: volumes, images, stopped containers. <b>Up</b> runs <code>docker compose up</code> on the host. They differ by what they remove, so they do not overlap (OQ 114).</p>"],
-     ["Who", "<p>Down and Clean up are Destructive (<code>docker.destroy</code>, admin). Up is a new permission, <code>docker.compose.up</code>, admin only (OQ 115). The containers' actions stay <code>docker.write</code>.</p>"]]);
+     ["Three actions", "<p><b>Down</b> stops and removes the project's containers and its networks, and keeps its data. <b>Clean up</b> removes what the project leaves that nothing running uses: volumes, images, stopped containers. <b>Up</b> runs <code>docker compose up</code> on the host. They differ by what they remove, so they do not overlap (OQ 115).</p>"],
+     ["Who", "<p>Down and Clean up are Destructive (<code>docker.destroy</code>, admin). Up is a new permission, <code>docker.compose.up</code>, admin only (OQ 116). The containers' actions stay <code>docker.write</code>.</p>"]]);
   add("compose", "c-down", "Down · the destroy confirmation lists what goes and what stays, typed name",
     () => frame({ tab: "shop", page: projectContainers(), paneOpts: { sel: "shop" }, overlay: downDlg() }),
     [["Through the API", "<p>Down uses the Docker API by labels, as <code>docker compose down</code> does, on any connection kind (SSH, socket, TCP): stop and remove every container labelled <code>shop</code>, then the networks labelled <code>shop</code>. No command runs on the host.</p>"],
-     ["Remembered first", "<p>Once its containers are gone, nothing on the host names the project any more. So before removing anything, Mightyconsole saves the project's name, working dir and files from the labels (proposal 4, OQ 117).</p>"],
+     ["Remembered first", "<p>Once its containers are gone, nothing on the host names the project any more. So before removing anything, Mightyconsole saves the project's name, working dir and files from the labels (proposal 4, OQ 118).</p>"],
      ["Confirmation", "<p>DOC-25's destroy confirmation with the typed name, checked by the server too (as Kubernetes deletes, OQ 98).</p>"]]);
   add("compose", "c-down-done", "After Down · the project stays in the tree as Down, with what happened and Up…",
     () => frame({ tab: "shop", page: downPage({ toast: toast(t("Down shop: removed 5 containers; 1 network kept")) }), paneOpts: { sel: "shop", down: true } }),
@@ -49,7 +49,7 @@
     () => frame({ tab: "shop", page: downPage(), paneOpts: { sel: "shop", down: true }, overlay: upDlg() }),
     [["Checks first", "<p>In order, stopping at the first that fails: the label values are acceptable (no command needed); the SSH login may run a command; <code>docker compose version</code> answers; the files exist on the host. Only then is Up offered.</p>"],
      ["Untrusted values", "<p>The project name, working dir and files come from labels that anyone who can start a container on the host can set. They are never typed; each is checked and passed single-quoted, and the command is shown as it will run, with those values marked.</p>"],
-     ["Options", "<p>Two, off by default: <i>Pull images first</i> (<code>--pull always</code>) and <i>Remove containers of services no longer in the files</i> (<code>--remove-orphans</code>). Build, profiles and env files are not offered (OQ 116).</p>"],
+     ["Options", "<p>Two, off by default: <i>Pull images first</i> (<code>--pull always</code>) and <i>Remove containers of services no longer in the files</i> (<code>--remove-orphans</code>). Env files named by the labels are passed as they are; build and profiles are not offered (OQ 117).</p>"],
      ["Audit", "<p>Start and end of the command, with host, login, project and the command line, as Kubernetes exec (OQ 80).</p>"]]);
   add("compose", "c-up-run", "Up running · Compose's own output, streamed",
     () => frame({ tab: "shop", page: upPage(), paneOpts: { sel: "shop", down: true } }),
@@ -65,7 +65,7 @@
     [["Login without a shell", "<p>A login kept to the Docker socket (<code>ForceCommand</code>, or <code>restrict</code> in <code>authorized_keys</code>) gets streamlocal but no exec. The check says so and Up stays off; nothing else is tried.</p>"]]);
   add("noup", "u-nocli", "Up · Docker Compose is not on the host",
     () => frame({ host: "legacy-01", tab: "billing", tabs: ["containers", "billing"], page: otherProject("billing", [["billing-app-1", "registry.corp/billing:7.2", "Up 2 days", "app"], ["billing-cron-1", "registry.corp/billing:7.2", "Up 2 days", "cron"], ["billing-redis-1", "redis:7.4", "Up 2 days", "redis"]]), paneOpts: { host: "legacy-01", sel: "billing" }, overlay: upDlg({ p: "billing", fail: "nocli" }) }),
-    [["Compose v2 only", "<p>Mightyconsole runs <code>docker compose</code> (the v2 plugin). The old standalone <code>docker-compose</code> 1.x is not tried (OQ 116).</p>"]]);
+    [["Compose v2 only", "<p>Mightyconsole runs <code>docker compose</code> (the v2 plugin). The old standalone <code>docker-compose</code> 1.x is not tried (OQ 117).</p>"]]);
   add("noup", "u-nofile", "Up · the labels name files that are not on this host",
     () => frame({ tab: "reports", tabs: ["containers", "stats", "reports"], page: otherProject("reports", [["reports-render-1", "ghcr.io/acme/reports:1.9", "Up 5 hours", "render"], ["reports-queue-1", "redis:7.4", "Up 5 hours", "queue"]]), paneOpts: { sel: "reports", also: ["reports"] }, overlay: upDlg({ p: "reports", fail: "nofile" }) }),
     [["Started elsewhere", "<p>The labels hold paths on the machine that ran Compose. A project started from a laptop or a CI runner through <code>DOCKER_HOST</code> names a folder that is not on the host, so Up cannot run there.</p>"]]);
@@ -75,7 +75,7 @@
   add("noup", "u-none", "A host without Compose · no Project column, no groups, no Compose menu; over the container cap",
     () => frame({ host: "ci-runner", tab: "cistats", tabs: ["containers", "cistats"], page: ciStats(), paneOpts: { host: "ci-runner", sel: "stats" } }),
     [["Not detected", "<p>No container on ci-runner carries a Compose label, so Compose does not show: no project groups in the tree or the Containers list, no Project column or Group by project in Stats, no Compose menu.</p>"],
-     ["The cap", "<p>Stats sample at most 50 containers at a time (proposal 1, OQ 113), the busiest at the last full listing; a banner says how many are left out and the name filter picks others.</p>"]]);
+     ["The cap", "<p>Stats sample at most 50 containers at a time (proposal 1, OQ 114), the busiest at the last full listing; a banner says how many are left out and the name filter picks others.</p>"]]);
 
   // 4 Roles
   add("roles", "r-operator", "An operator · Stats and the containers' actions, but not Up, Down or Clean up",

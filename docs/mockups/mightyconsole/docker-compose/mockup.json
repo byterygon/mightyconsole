@@ -15,7 +15,7 @@
   "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact&lang=en|vi",
   "fonts": "none",
   "source": "parts written in git; the shell, page.css, monitor.css, icons, dark tokens, helpers and tail are the NATS monitor mockup's parts, k8s.css the Kubernetes mockup's, used in place; tokens are today's generated ones until approval",
-  "sha256": "47ad81ec5315d787dbe87d4b9245b6c714b7b6456c33dd537d320b08121fd8e4",
+  "sha256": "fcf0e73cac461163c1c137ac8594873b0478e0f4116b879f1cdff31fff9df9f1",
   "parts": [
     "head.html",
     "../../../../packages/design-tokens/generated/default/tokens.css",

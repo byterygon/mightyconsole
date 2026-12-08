@@ -50,7 +50,7 @@
     "Down at {a} · by {u}": "Down lúc {a} · bởi {u}", "4.1 s": "4,1 giây", "Result": "Kết quả", "Stopped and removed 5 containers": "Đã dừng và xoá 5 container",
     "Kept network {n}: {c} is attached to it": "Giữ lại network {n}: {c} đang gắn vào", "Docker refused: network has active endpoints": "Docker từ chối: network còn endpoint đang hoạt động",
     "Kept volumes {v} and the project's images": "Giữ lại volume {v} và các image của project", "Clean up… removes them": "Dọn dẹp… sẽ xoá chúng",
-    "Saved where shop came from, before removing anything": "Đã lưu nguồn gốc của shop trước khi xoá bất cứ gì",
+    "Saved where shop came from and the images it used, before removing anything": "Đã lưu nguồn gốc của shop và các image nó dùng trước khi xoá bất cứ gì",
     "Working dir": "Thư mục làm việc", "Files": "Tệp", "Last seen": "Thấy lần cuối", "{a} with 5 containers, 4 services": "{a} với 5 container, 4 service", "Saved by": "Lưu bởi",
     "Mightyconsole, from the labels com.docker.compose.project.working_dir and config_files": "Mightyconsole, từ các label com.docker.compose.project.working_dir và config_files",
     // Clean up

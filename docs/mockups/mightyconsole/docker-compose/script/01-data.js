@@ -10,7 +10,7 @@
   const CATS = ["Messaging", "Infrastructure", "Workflows and agents"];
   const byId = (id) => TOOLS.find((x) => x.id === id);
   // Roles from the catalogue (authz/catalogue.rs): viewer docker.read; operator + docker.write, docker.exec; admin + docker.destroy.
-  // docker.compose.up is proposed here (Open question 115), held by admin only.
+  // docker.compose.up is proposed here (Open question 116), held by admin only.
   const P = {
     alice: { n: "Alice Martin", i: "AM", e: "alice.martin@example.org" },
     bob: { n: "Bob Nguyen", i: "BN", e: "bob.nguyen@example.org" },
