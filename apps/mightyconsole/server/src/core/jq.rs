@@ -690,9 +690,7 @@ mod tests {
             assert!(out.bytes > MAX_OUTPUT_BYTES - 32, "{code}: {}", out.bytes);
         }
         // One result over the cap: nothing is kept, and the run says why.
-        let out = on(&engine, "[range(1e6)] | tostring", LONG)
-            .await
-            .unwrap();
+        let out = on(&engine, "[range(1e6)] | tostring", LONG).await.unwrap();
         assert!(out.results.is_empty());
         assert_eq!(out.stopped, Some(Stopped::Output));
     }
@@ -701,9 +699,7 @@ mod tests {
     async fn a_stack_overflow_ends_only_the_worker() {
         let engine = JqEngine::new(1);
         for code in ["def f: 1 + f; f", "def f: [f]; f"] {
-            let e = on(&engine, code, LONG)
-                .await
-                .unwrap_err();
+            let e = on(&engine, code, LONG).await.unwrap_err();
             assert_eq!(e.field.as_deref(), Some("jq"), "{code}: {e:?}");
             assert!(
                 e.message.contains("recursed too deeply"),
@@ -764,7 +760,10 @@ mod tests {
         // machine, and the third run then took a free slot and answered).
         let waited = std::time::Instant::now();
         while engine.slots.available_permits() > 0 {
-            assert!(waited.elapsed() < Duration::from_secs(4), "the two runs never took their slots");
+            assert!(
+                waited.elapsed() < Duration::from_secs(4),
+                "the two runs never took their slots"
+            );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         let e = on(&engine, "1", MIN_TIMEOUT).await.unwrap_err();
