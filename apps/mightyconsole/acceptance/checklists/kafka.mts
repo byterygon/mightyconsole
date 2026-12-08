@@ -127,7 +127,13 @@ export default {
       id: "groups",
       text: "Consumer groups list and describe with lag per partition; reset offsets previews and applies on the Empty group and refuses the active one.",
       lab: true,
-      checks: [],
+      // The server half (TSK-86 batch 2); the browser walk comes with the Group tab.
+      checks: [
+        lab("kafka_lab::consumer_groups_are_listed_with_lag_and_reset_only_while_nobody_holds_them"),
+        lab("kafka_lab::the_groups_are_described_by_their_coordinator"),
+        cargo("tools::kafka::groups::tests::a_member_assignment_is_decoded_and_an_empty_one_is_nothing"),
+        cargo("tools::kafka::groups::tests::lag_needs_a_commit_and_never_goes_below_zero"),
+      ],
     },
     {
       id: "registry",

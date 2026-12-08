@@ -6501,6 +6501,25 @@
       ],
       "type": "object"
     },
+    "KafkaAssigned": {
+      "properties": {
+        "partitions": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic",
+        "partitions"
+      ],
+      "type": "object"
+    },
     "KafkaBroker": {
       "properties": {
         "host": {
@@ -6996,6 +7015,245 @@
       ],
       "type": "object"
     },
+    "KafkaGroupDetail": {
+      "properties": {
+        "coordinator": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "groupId": {
+          "type": "string"
+        },
+        "groupType": {
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "$ref": "#/$defs/KafkaGroupMember"
+          },
+          "type": "array"
+        },
+        "offsets": {
+          "items": {
+            "$ref": "#/$defs/KafkaGroupOffset"
+          },
+          "type": "array"
+        },
+        "protocol": {
+          "description": "The assignor (`range`, `cooperative-sticky`, `uniform`, ...).",
+          "type": "string"
+        },
+        "protocolType": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "groupId",
+        "state",
+        "groupType",
+        "protocolType",
+        "protocol",
+        "coordinator",
+        "members",
+        "offsets"
+      ],
+      "type": "object"
+    },
+    "KafkaGroupInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "groupId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "groupId"
+      ],
+      "type": "object"
+    },
+    "KafkaGroupMember": {
+      "properties": {
+        "assignment": {
+          "items": {
+            "$ref": "#/$defs/KafkaAssigned"
+          },
+          "type": "array"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "instanceId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "memberId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "memberId",
+        "clientId",
+        "host",
+        "assignment"
+      ],
+      "type": "object"
+    },
+    "KafkaGroupOffset": {
+      "properties": {
+        "committed": {
+          "description": "Decimal; absent when the group committed nothing on this partition.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "high": {
+          "description": "The high watermark; decimal.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "metadata": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "partition": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic",
+        "partition"
+      ],
+      "type": "object"
+    },
+    "KafkaGroupSummary": {
+      "properties": {
+        "coordinator": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "error": {
+          "description": "Why the group could not be described (a share or streams group, an ACL).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "groupId": {
+          "type": "string"
+        },
+        "groupType": {
+          "description": "`classic`, `consumer` (KIP-848), `share` or `streams`.",
+          "type": "string"
+        },
+        "lag": {
+          "description": "The lag summed over the partitions with a committed offset; decimal. Absent when no\noffset is committed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "members": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "protocolType": {
+          "description": "The classic protocol type: `consumer`, `connect`, or empty.",
+          "type": "string"
+        },
+        "state": {
+          "description": "Stable, Empty, PreparingRebalance, CompletingRebalance, Dead; Assigning or Reconciling for\na `consumer` group.",
+          "type": "string"
+        },
+        "topics": {
+          "description": "Topics with a committed offset.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "groupId",
+        "state",
+        "groupType",
+        "protocolType",
+        "coordinator",
+        "topics"
+      ],
+      "type": "object"
+    },
+    "KafkaGroupsList": {
+      "properties": {
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/KafkaGroupSummary"
+          },
+          "type": "array"
+        },
+        "unreachableBrokers": {
+          "description": "Brokers that did not answer: the groups they coordinate are missing.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups",
+        "unreachableBrokers"
+      ],
+      "type": "object"
+    },
+    "KafkaGroupsListInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "topic": {
+          "default": null,
+          "description": "Only the groups with an offset committed on this topic, their lag on it alone (the\ntopic's Consumers tab).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
     "KafkaIsolation": {
       "oneOf": [
         {
@@ -7258,6 +7516,111 @@
         "size"
       ],
       "type": "object"
+    },
+    "KafkaResetOffsetsInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "groupId": {
+          "type": "string"
+        },
+        "offset": {
+          "default": null,
+          "description": "`offset`: the offset (kept within the partition's log).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "partitions": {
+          "default": null,
+          "description": "Every partition of the topic when absent.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "shiftBy": {
+          "default": null,
+          "description": "`shiftBy`: added to the committed offset (negative goes back).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "timeUs": {
+          "default": null,
+          "description": "`time`: the first record at or after it, in microseconds since the epoch.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "to": {
+          "$ref": "#/$defs/KafkaResetTo"
+        },
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "groupId",
+        "topic",
+        "to"
+      ],
+      "type": "object"
+    },
+    "KafkaResetRow": {
+      "properties": {
+        "current": {
+          "description": "Decimal; absent when nothing is committed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "The broker refused this partition's commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next": {
+          "description": "Decimal; absent when the partition is left as it is (`shiftBy` with nothing committed).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "partition": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "partition"
+      ],
+      "type": "object"
+    },
+    "KafkaResetTo": {
+      "enum": [
+        "earliest",
+        "latest",
+        "offset",
+        "time",
+        "shiftBy"
+      ],
+      "type": "string"
     },
     "KafkaTestOutput": {
       "properties": {
@@ -22999,6 +23362,96 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/KafkaGroupInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.groups.describe",
+      "output": {
+        "$ref": "#/$defs/KafkaGroupDetail"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaGroupsListInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.groups.list",
+      "output": {
+        "$ref": "#/$defs/KafkaGroupsList"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaResetOffsetsInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.groups.previewReset",
+      "output": {
+        "items": {
+          "$ref": "#/$defs/KafkaResetRow"
+        },
+        "type": "array"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaResetOffsetsInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "kafka.groups.resetOffsets",
+      "output": {
+        "items": {
+          "$ref": "#/$defs/KafkaResetRow"
+        },
+        "type": "array"
+      },
+      "perm": "kafka.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/KafkaGetMessageInput"
       },
       "kind": "query",
@@ -27009,5 +27462,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:b4fe93f95b5a5d60885ccf7b33bfc583f56ba3e9af4b1071258940030a5aefaf"
+  "schema_hash": "sha256:2094c808a4d2b3b2346e55cb0a50a182d91a3d5bcd0bd924a4f0856c5472fada"
 }

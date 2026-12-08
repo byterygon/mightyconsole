@@ -4530,6 +4530,7 @@ export default interface Resources {
         "purge": "Purge",
         "remove": "Remove",
         "reset": "Reset",
+        "resetOffsets": "Reset the offsets of",
         "rollback": "Roll back",
         "terminate": "Terminate"
       }

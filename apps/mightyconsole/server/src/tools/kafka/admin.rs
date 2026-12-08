@@ -251,7 +251,7 @@ pub async fn broker_configs(
 
 /// `(topic, partition)` to the offset at `timestamp`, asked of each partition's leader. A
 /// partition without a leader, or whose leader does not answer for it, is left out.
-async fn offsets(
+pub(super) async fn offsets(
     cluster: &Cluster,
     topics: &[MetadataResponseTopic],
     timestamp: i64,

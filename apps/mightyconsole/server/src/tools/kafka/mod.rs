@@ -4,6 +4,7 @@
 pub mod admin;
 pub mod client;
 pub mod consume;
+pub mod groups;
 pub mod produce;
 pub mod profile;
 pub mod records;
@@ -24,6 +25,10 @@ use self::admin::{
 use self::client::Cluster;
 use self::consume::{
     Consume, KafkaConsumeInput, KafkaGetMessageInput, KafkaOffsetAt, KafkaOffsetsInput,
+};
+use self::groups::{
+    KafkaGroupDetail, KafkaGroupInput, KafkaGroupsList, KafkaGroupsListInput,
+    KafkaResetOffsetsInput, KafkaResetRow,
 };
 use self::produce::{Draft, KafkaProduceInput, KafkaProduceOutput};
 use self::profile::ConnectKafkaProfile;
@@ -282,6 +287,51 @@ impl KafkaMessagesApi {
     }
 }
 
+/// `kafka.groups.*`: consumer groups, their lag, and resetting their offsets.
+pub struct KafkaGroupsApi(pub Arc<Hub>);
+
+#[rpc::router(namespace = "kafka.groups")]
+impl KafkaGroupsApi {
+    /// Every group the brokers coordinate, with its members, topics and lag; with `topic`, the
+    /// groups that committed on it and their lag there.
+    #[rpc::query(perm = "kafka.read", risk = Risk::Read)]
+    async fn list(&self, ctx: Ctx, input: KafkaGroupsListInput) -> ToolResult<KafkaGroupsList> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        Ok(groups::list(&h.value, input.topic.as_deref()).await?)
+    }
+
+    /// A group's members (with their assignments) and its offsets per partition with lag.
+    #[rpc::query(perm = "kafka.read", risk = Risk::Read)]
+    async fn describe(&self, ctx: Ctx, input: KafkaGroupInput) -> ToolResult<KafkaGroupDetail> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        Ok(groups::describe(&h.value, &input.group_id).await?)
+    }
+
+    /// What `resetOffsets` would commit, committing nothing (the dialog's Preview). `Conflict`
+    /// unless the group is Empty or Dead.
+    #[rpc::query(name = "previewReset", perm = "kafka.read", risk = Risk::Read)]
+    async fn preview_reset(
+        &self,
+        ctx: Ctx,
+        input: KafkaResetOffsetsInput,
+    ) -> ToolResult<Vec<KafkaResetRow>> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        Ok(groups::plan(&h.value, &input).await?.1)
+    }
+
+    /// Commits a topic's offsets for an Empty or Dead group (generation -1): the earliest, the
+    /// latest, an offset, a time, or shifted by n; each kept within the log.
+    #[rpc::mutation(name = "resetOffsets", perm = "kafka.destroy", risk = Risk::Destructive)]
+    async fn reset_offsets(
+        &self,
+        ctx: Ctx,
+        input: KafkaResetOffsetsInput,
+    ) -> ToolResult<Vec<KafkaResetRow>> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        Ok(groups::reset(&h.value, &input).await?)
+    }
+}
+
 /// `kafka.cluster.*`.
 pub struct KafkaClusterApi(pub Arc<Hub>);
 
@@ -376,5 +426,6 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(KafkaBrokersApi(Arc::clone(hub)))?;
     router.mount(KafkaTopicsApi(Arc::clone(hub)))?;
     router.mount(KafkaMessagesApi(Arc::clone(hub)))?;
+    router.mount(KafkaGroupsApi(Arc::clone(hub)))?;
     Ok(())
 }
