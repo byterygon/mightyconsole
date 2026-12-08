@@ -3,14 +3,17 @@
 // topic's Partitions and Configs, with delete. Consume, produce, consumer groups and the Schema
 // Registry come in the next batches. Each tab kind has a URL under /kafka/<profile name>/
 // (routes.ts). No Apache mark: the ASF trademark policy needs written approval, so the module
-// uses Fluent's Stream (DOC-21 Open question 45 (e)).
+// uses Fluent's Stream (DOC-21 Open question 45 (e)). Batch 2 adds a topic's Messages and the
+// Schemas tab (local schemas, mappings by topic, the profile's Schema Registry).
 import { Icon } from "@/components/ui/icon";
 import { i18n } from "@/i18n/i18n";
-import { Folder, Server, Stream } from "@/lib/icons";
+import { Code, Folder, Server, Stream } from "@/lib/icons";
+import { mappingsOf, schemasOf } from "@/messaging/schemas/model";
 import type { ResourceNode, ToolModule } from "../types";
 import { ClusterTab } from "./ClusterTab";
 import { ConnectionForm } from "./ConnectionForm";
 import { profile } from "./profile";
+import { SchemasTab, schemasTitle } from "./SchemasTab";
 import { kafkaHrefs, kafkaRoutes } from "./routes";
 import { TopicTab, topicTitle } from "./TopicTab";
 import { TopicsTab, topicPlace } from "./TopicsTab";
@@ -66,6 +69,13 @@ export const kafkaTool: ToolModule = {
     return [
       { id: `${p.id}/brokers`, label: i18n.t(($) => $.tree.brokers, { ns: "kafka" }), icon: <Icon icon={Server} />, ...(brokers !== undefined ? { meta: count(brokers) } : {}), open: { kind: "kafka.cluster", params: {}, title: clusterTitle() } },
       topicsNode(p.id, connId),
+      {
+        id: `${p.id}/schemas`,
+        label: schemasTitle(),
+        icon: <Icon icon={Code} />,
+        meta: <span className="text-caption-1 text-fg-muted">{schemasOf(p).length + mappingsOf(p).length > 0 ? `${schemasOf(p).length} · ${mappingsOf(p).length}` : ""}</span>,
+        open: { kind: "kafka.schemas", params: {}, title: schemasTitle() },
+      },
     ];
   },
   sidebarData: kafkaTreeData,
@@ -78,6 +88,8 @@ export const kafkaTool: ToolModule = {
         return [`${p.id}/brokers`];
       case "kafka.topics":
         return [`${p.id}/topics`];
+      case "kafka.schemas":
+        return [`${p.id}/schemas`];
       case "kafka.topic": {
         const name = topicTitle(params);
         return isInternal(p.id, name) ? [`${p.id}/topics`, `${p.id}/internal`, `${p.id}/topics/${name}`] : [`${p.id}/topics`, `${p.id}/topics/${name}`];
@@ -90,6 +102,7 @@ export const kafkaTool: ToolModule = {
     "kafka.cluster": { title: clusterTitle, renderTitle: clusterTitle, Component: ClusterTab, href: kafkaHrefs["kafka.cluster"]! },
     "kafka.topics": { title: topicsTitle, renderTitle: topicsTitle, Component: TopicsTab, href: kafkaHrefs["kafka.topics"]! },
     "kafka.topic": { title: topicTitle, Component: TopicTab, href: kafkaHrefs["kafka.topic"]! },
+    "kafka.schemas": { title: schemasTitle, renderTitle: schemasTitle, Component: SchemasTab, href: kafkaHrefs["kafka.schemas"]! },
   },
   actions: [
     {
@@ -120,6 +133,26 @@ export const kafkaTool: ToolModule = {
       keywords: ["kafka", "new topic"],
       run({ openTab }) {
         openTab({ kind: "kafka.topics", params: { create: true }, title: topicsTitle() });
+      },
+    },
+    {
+      id: "schemas",
+      get label() {
+        return i18n.t(($) => $.action.palette.schemas, { ns: "kafka" });
+      },
+      keywords: ["kafka", "schema", "mapping", "codec", "decode", "avro", "protobuf"],
+      run({ openTab }) {
+        openTab({ kind: "kafka.schemas", params: {}, title: schemasTitle() });
+      },
+    },
+    {
+      id: "registry",
+      get label() {
+        return i18n.t(($) => $.action.palette.registry, { ns: "kafka" });
+      },
+      keywords: ["kafka", "schema registry", "confluent"],
+      run({ openTab }) {
+        openTab({ kind: "kafka.schemas", params: { create: "registry" }, title: schemasTitle() });
       },
     },
   ],

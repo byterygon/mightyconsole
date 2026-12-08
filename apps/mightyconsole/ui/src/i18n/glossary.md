@@ -10,7 +10,7 @@ Sentence case, as in English. Keyboard keys are written as printed (Ctrl, Shift,
 
 These are the targets' own nouns, as their docs and CLIs use them.
 
-- Kafka: record, topic, partition, offset, key, header, consumer, group, broker, controller, bootstrap server, leader, rack, cluster, host, API, SASL
+- Kafka: record, topic, partition, offset, key, header, consumer, group, broker, controller, bootstrap server, leader, rack, cluster, host, API, SASL, consume, commit
 - NATS: message, subject, stream, consumer, bucket, entry, revision, sequence, core NATS, JetStream, KV, Key-Value,
   Object Store, object, chunk, digest, mirror, source, publish, request, reply, queue group, service, endpoint,
   ack, purge, put, watch, replay, pull, push, durable, dead letter, retention, discard, rollup, direct get, deny delete,

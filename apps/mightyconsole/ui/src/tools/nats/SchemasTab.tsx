@@ -4,17 +4,12 @@
 // format is looked for on the subjects the profile lists (`create: "registry"` opens its sheet). Also the "Decode as…" of the NATS
 // message tabs, which keeps a choice as a mapping for the message's subject or bucket.
 import { useCreateRequest } from "@/app/tab-view";
-import { type ValueQuery, useValueQuery } from "@/messaging/query";
-import { useCallback, useContext, useMemo } from "react";
-import type { MightyClient } from "@/app/client";
-import { NoticeContext } from "@/app/page";
-import type { CodecChoice, LocalSchema, MappingTarget, SchemaMapping } from "@/gen/api";
+import { type ViewDecoding, useViewDecoding as useSharedViewDecoding } from "@/messaging/schemas/view-decoding";
+import { useCallback } from "react";
+import type { LocalSchema, MappingTarget, SchemaMapping } from "@/gen/api";
 import type { MessageRow } from "@/messaging/arrow";
 import { SchemasLibrary } from "@/messaging/schemas/SchemasLibrary";
-import { type DecodeAs, type DecodePlace, toBase64 } from "@/messaging/schemas/DecodeAs";
-import { type SchemaChoice, insertAbove, mappingFromChoice, newId } from "@/messaging/schemas/model";
-import { saveDecoding, useDecoding } from "@/messaging/schemas/use-decoding";
-import type { ProfileRecord } from "@/profiles/record";
+import type { DecodePlace } from "@/messaging/schemas/DecodeAs";
 import type { TabProps } from "../types";
 import { i18n } from "@/i18n/i18n";
 
@@ -37,38 +32,6 @@ export function SchemasTab({ tab, profile, connId, client, useTabActions, update
   return <SchemasLibrary profile={profile} connId={connId} client={client} updateProfile={updateProfile} useTabActions={useTabActions} targets={NATS_TARGETS} parts={false} test={test} wireFormatSubjects start={start} />;
 }
 
-/**
- * "Decode as…" and the codec menu's schemas for a NATS message tab: `placeOf` says where a mapping
- * for a message goes (its subject, or its KV bucket), `keep` saves it above the mapping that
- * failed and gives the connection the new codecs.
- */
-export function useNatsDecoding(
-  client: MightyClient,
-  connId: string | null,
-  profile: ProfileRecord,
-  updateProfile: TabProps["updateProfile"],
-  placeOf: (message: MessageRow) => DecodePlace | null,
-): { decodeAs: DecodeAs | undefined; decoding: ReturnType<typeof useDecoding> } {
-  const notify = useContext(NoticeContext);
-  const decoding = useDecoding(client, connId, profile);
-  const { schemas, mappings, choices, reload } = decoding;
-  const decodeAs = useMemo<DecodeAs | undefined>(() => {
-    if (connId === null) return undefined;
-    return {
-      choices,
-      placeOf,
-      preview: (bytes: Uint8Array, choice: CodecChoice) => client.messaging.decode({ connId, bytes: toBase64(bytes), part: "value", target: null, choice }),
-      keep: async (_message: MessageRow, place: DecodePlace, choice: CodecChoice) => {
-        const mapping = mappingFromChoice(newId("m", mappings.map((m) => m.id)), place.target, "value", choice);
-        const issues = await saveDecoding(updateProfile, client, connId, schemas, insertAbove(mappings, mapping, place.where));
-        reload();
-        notify({ title: i18n.t(($) => $.schemas.mappingSaved, { ns: "nats", place: place.label }), description: issues.length > 0 ? i18n.t(($) => $.schemas.doNotCompile, { ns: "nats", n: issues.length }) : i18n.t(($) => $.schemas.fromNowOn, { ns: "nats" }), type: "success" });
-      },
-    };
-  }, [client, connId, choices, placeOf, mappings, schemas, updateProfile, reload, notify]);
-  return { decodeAs, decoding };
-}
-
 /** A core NATS message's place, or a JetStream one's (`stream`): its subject. */
 export function subjectPlace(message: MessageRow, stream: string | null = null): DecodePlace | null {
   const subject = message.subject;
@@ -81,16 +44,9 @@ export function bucketPlace(bucket: string): DecodePlace {
 }
 
 /** What a message view needs for decoding: "Decode as…", the codec menu's schemas, the way to the Schemas tab. */
-export interface ViewDecoding {
-  decodeAs: DecodeAs | undefined;
-  choices: readonly SchemaChoice[];
-  onManage(): void;
-  /** jq on a message's value, on the server (TSK-113). */
-  query: ValueQuery;
-}
+export type { ViewDecoding } from "@/messaging/schemas/view-decoding";
 
-export function useViewDecoding({ client, connId, profile, updateProfile, openTab }: Pick<TabProps, "client" | "connId" | "profile" | "openTab"> & { updateProfile: TabProps["updateProfile"] | undefined }, placeOf: (message: MessageRow) => DecodePlace | null): ViewDecoding {
-  const { decodeAs, decoding } = useNatsDecoding(client, connId, profile, updateProfile, placeOf);
-  const query = useValueQuery({ client, profile, updateProfile });
-  return { decodeAs, choices: decoding.choices, onManage: () => openTab({ kind: "nats.schemas", params: {}, title: i18n.t(($) => $.term.schemas, { ns: "nats" }) }), query };
+/** A NATS message view's decoding: Manage opens the profile's Schemas tab. */
+export function useViewDecoding(props: Parameters<typeof useSharedViewDecoding>[0], placeOf: (message: MessageRow) => DecodePlace | null): ViewDecoding {
+  return useSharedViewDecoding(props, placeOf, () => ({ kind: "nats.schemas", params: {}, title: i18n.t(($) => $.term.schemas, { ns: "nats" }) }));
 }

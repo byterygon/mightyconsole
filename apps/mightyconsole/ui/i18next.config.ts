@@ -106,6 +106,11 @@ export default defineConfig({
       "k8s:actions.foreground",
       "k8s:actions.orphan",
       // Kafka's own nouns, as its docs and CLI write them (glossary).
+      "kafka:consume.endOffset",
+      "kafka:consume.n",
+      "kafka:consume.offset",
+      "kafka:consume.title",
+      "kafka:schemas.title",
       "kafka:cluster.api",
       "kafka:cluster.broker",
       "kafka:cluster.controller",
@@ -182,6 +187,7 @@ export default defineConfig({
       "sshHosts:auth.agent",
       // The schema library: formats, nouns the glossary keeps English, and placeholders only.
       "schemas:auth.bearer",
+      "schemas:decodeAs.topicPlace",
       "schemas:column.codec",
       "schemas:column.wireFormat",
       "schemas:kind.avro",

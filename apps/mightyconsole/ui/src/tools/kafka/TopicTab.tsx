@@ -1,6 +1,7 @@
 // `kafka.topic { topic, view }` (DOC-21 §7.3): Partitions (leader, replicas, ISR with the
 // under-replicated ones in the danger tone, offline replicas, low and high watermarks, messages)
-// and Configs. Messages and Consumers come with the consume batch. Delete topic is Destructive: the
+// Messages (the consume bar on the MessageViewer, TopicMessages) and Configs. Consumers come with
+// the groups. Delete topic is Destructive: the
 // server asks for the topic's name (the shell's typed confirmation), then the tab says it is gone.
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,9 +19,11 @@ import { ArrowClockwise, Delete } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
 import { ConfigsTable } from "./ConfigsTable";
+import { useViewDecoding } from "./SchemasTab";
+import { TopicMessages } from "./TopicMessages";
 import { reloadTopics } from "./tree-data";
 
-export const TOPIC_VIEWS = ["partitions", "configs"] as const;
+export const TOPIC_VIEWS = ["partitions", "messages", "configs"] as const;
 type View = (typeof TOPIC_VIEWS)[number];
 
 export const topicTitle = (params: Record<string, unknown>) => (typeof params["topic"] === "string" ? params["topic"] : "");
@@ -28,7 +31,7 @@ export const topicTitle = (params: Record<string, unknown>) => (typeof params["t
 /** A partition whose in-sync replicas are fewer than its replicas. */
 export const underReplicated = (p: Pick<KafkaPartition, "isr" | "replicas">) => p.isr.length < p.replicas.length;
 
-export function TopicTab({ tab, profile, connId, client, useTabActions, note, openTab, navigate }: TabProps) {
+export function TopicTab({ tab, profile, connId, client, useTabActions, note, openTab, navigate, onLive, updateProfile, active }: TabProps) {
   const { t } = useTranslation("kafka");
   const notify = useContext(NoticeContext);
   const topic = topicTitle(tab.params);
@@ -38,6 +41,8 @@ export function TopicTab({ tab, profile, connId, client, useTabActions, note, op
   const [error, setError] = useState<DescribedError | null>(null);
   const [deleting, setDeleting] = useState(false);
   const generation = useRef(0);
+  const live = useRef<{ primary?: () => void; stop?: () => void; pause?: () => void }>({});
+  const decoding = useViewDecoding({ client, connId, profile, updateProfile, openTab });
 
   const load = useCallback(async () => {
     if (connId === null || topic === "") return;
@@ -59,7 +64,12 @@ export function TopicTab({ tab, profile, connId, client, useTabActions, note, op
   useEffect(() => {
     void load();
   }, [load]);
-  useTabActions({ refresh: () => void load() });
+  useTabActions({
+    refresh: () => void load(),
+    primary: () => live.current.primary?.(),
+    stop: () => live.current.stop?.(),
+    pause: () => live.current.pause?.(),
+  });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
@@ -117,12 +127,28 @@ export function TopicTab({ tab, profile, connId, client, useTabActions, note, op
         <Tabs value={view} onValueChange={(v) => setView(v as View)} className="mt-stack-md flex min-h-0 flex-1 flex-col">
           <TabsList aria-label={t(($) => $.topic.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
             <TabsTrigger value="partitions">{t(($) => $.topics.partitions)}</TabsTrigger>
+            <TabsTrigger value="messages">{t(($) => $.topic.messages)}</TabsTrigger>
             <TabsTrigger value="configs">{t(($) => $.topic.configs)}</TabsTrigger>
           </TabsList>
           <TabsContent value="partitions" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <div className="flex min-h-0 flex-1 flex-col overflow-auto">
               <PartitionsTable partitions={partitions} label={t(($) => $.topics.partitions)} />
             </div>
+          </TabsContent>
+          <TabsContent value="messages" keepMounted className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+            <TopicMessages
+              topic={topic}
+              profile={profile}
+              connId={connId}
+              client={client}
+              note={note}
+              onLive={onLive}
+              active={active && view === "messages"}
+              decoding={decoding}
+              registerActions={(a) => {
+                live.current = a;
+              }}
+            />
           </TabsContent>
           <TabsContent value="configs" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle pt-stack-sm">
             <div className="flex min-h-0 flex-1 flex-col overflow-auto">

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:2094c808a4d2b3b2346e55cb0a50a182d91a3d5bcd0bd924a4f0856c5472fada";
+export const SCHEMA_HASH = "sha256:0bf9e887958a1a1af1b9d2c59823d5a276abacf0e2f1c7150be62bf691e611de";
 
 // ---- Types
 
@@ -6251,6 +6251,7 @@ export interface Procedures {
   readonly "kafka.groups.resetOffsets": ProcedureDef<"mutation", KafkaResetOffsetsInput, Array<KafkaResetRow>, ToolError>;
   readonly "kafka.messages.get": ProcedureDef<"query", KafkaGetMessageInput, MessageRecord, ToolError>;
   readonly "kafka.produce": ProcedureDef<"mutation", KafkaProduceInput, KafkaProduceOutput, ToolError>;
+  readonly "kafka.schemas.test": ProcedureDef<"query", MappingTestInput, MappingTestOutput, ToolError>;
   readonly "kafka.test": ProcedureDef<"mutation", ToolTestInput, KafkaTestOutput, ToolError>;
   readonly "kafka.topics.create": ProcedureDef<"mutation", KafkaCreateTopicInput, KafkaTopicSummary, ToolError>;
   readonly "kafka.topics.delete": ProcedureDef<"mutation", KafkaTopicInput, Empty, ToolError>;
@@ -6628,6 +6629,9 @@ export interface Api {
       readonly get: Procedures["kafka.messages.get"];
     };
     readonly produce: Procedures["kafka.produce"];
+    readonly schemas: {
+      readonly test: Procedures["kafka.schemas.test"];
+    };
     readonly test: Procedures["kafka.test"];
     readonly topics: {
       readonly create: Procedures["kafka.topics.create"];
@@ -8106,6 +8110,18 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    schemas: {
+      test: {
+        name: "kafka.schemas.test",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     test: {
       name: "kafka.test",

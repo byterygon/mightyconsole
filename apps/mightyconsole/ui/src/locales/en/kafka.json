@@ -3,6 +3,8 @@
     "palette": {
       "cluster": "Kafka: Cluster and brokers",
       "createTopic": "Kafka: Create topic…",
+      "registry": "Kafka: Add a schema registry…",
+      "schemas": "Kafka: Schemas and mappings",
       "topics": "Kafka: Topics"
     }
   },
@@ -64,6 +66,44 @@
     "serverNamePlaceholder": "Each broker's host",
     "user": "User name"
   },
+  "consume": {
+    "allPartitions": "All",
+    "earliest": "Earliest",
+    "endAtStart": "The end at the start",
+    "endOffset": "Offset",
+    "endTime": "Time",
+    "follow": "Follow",
+    "footerEnds": "Reads up to the end there was at the start; nothing is committed.",
+    "footerFollows": "Follows new records until stopped; nothing is committed.",
+    "from": "Start",
+    "fromLabel": "Where to start",
+    "invalid": {
+      "endOffset": "Give the offset to stop at, a whole number.",
+      "endTime": "Give the time to stop at.",
+      "howMany": "Give how many records, a whole number from 1.",
+      "limit": "Give the most records to show, a whole number from 1.",
+      "offset": "Give an offset, a whole number.",
+      "offsets": "Give partition:offset pairs, such as 0:120, 2:57.",
+      "partitions": "Give partition numbers separated by commas, or leave it empty for all.",
+      "time": "Give the time to start at."
+    },
+    "keyCodec": "Key codec",
+    "latest": "Latest",
+    "latestN": "Last n",
+    "limit": "Limit",
+    "n": "n",
+    "noLimit": "None",
+    "noOffset": "This record has no offset to load it by.",
+    "offset": "Offset",
+    "offsets": "Offsets per partition",
+    "partitions": "Partitions",
+    "readCommitted": "Read committed",
+    "storedAfter": "Written at or after",
+    "time": "Time",
+    "title": "Consume",
+    "until": "Until",
+    "valueCodec": "Value codec"
+  },
   "invalid": {
     "certNeedsKey": "A client certificate needs its client key.",
     "configKey": "Every config needs a name.",
@@ -92,6 +132,9 @@
     "notConnected": "Connect to list the topics.",
     "topicsOf": "Topics of {{profile}}"
   },
+  "schemas": {
+    "title": "Schemas"
+  },
   "source": {
     "default": "Default",
     "dynamicBroker": "Broker (dynamic)",
@@ -109,6 +152,7 @@
     "delete": "Delete topic",
     "deleted": "Deleted the topic {{name}}",
     "loading": "Loading the topic…",
+    "messages": "Messages",
     "underReplicated_one": "{{count, number}} partition under-replicated",
     "underReplicated_other": "{{count, number}} partitions under-replicated",
     "views": "Topic views",
