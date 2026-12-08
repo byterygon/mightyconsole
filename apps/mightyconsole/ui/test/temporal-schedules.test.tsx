@@ -13,6 +13,7 @@ import { TaskQueueTab } from "@/tools/temporal/TaskQueueTab";
 import { profile as schema } from "@/tools/temporal/profile";
 import type { TabProps, TabView } from "@/tools/types";
 import { axeViolations, byRole, byText, cleanup, click, dialogWith, render, settle, type, waitFor } from "./support/render";
+import { tabbed } from "./support/tabbed";
 
 afterEach(cleanup);
 
@@ -92,7 +93,7 @@ describe("Schedule (DOC-21 §9.3, TSK-104)", () => {
     ],
     nextPageToken: "1794000000:dG9r",
   };
-  function setup(initial: Partial<ScheduleSummary> = {}, fail?: unknown, runsImpl?: (input: { nextPageToken?: string | null }) => Promise<ScheduleRunsOutput>) {
+  function setup(initial: Partial<ScheduleSummary> = {}, fail?: unknown, runsImpl?: (input: { nextPageToken?: string | null }) => Promise<ScheduleRunsOutput>, inTab = false) {
     let current = detail(initial);
     const write = (apply: (d: ScheduleDetail) => ScheduleDetail) =>
       vi.fn(async (_input: unknown) => {
@@ -111,8 +112,9 @@ describe("Schedule (DOC-21 §9.3, TSK-104)", () => {
       matchingTimes: vi.fn(async (input: { endTime?: string | null }) => (input.endTime ? { times: ["2026-11-18T00:10:00Z", "2026-11-18T00:20:00Z", "2026-11-18T00:30:00Z"], truncated: false } : { times: ["2026-11-18T01:03:00Z", "2026-11-18T01:04:00Z", "2026-11-18T01:05:00Z", "2026-11-18T01:06:00Z", "2026-11-18T01:07:00Z", "2026-11-18T01:08:00Z"], truncated: true })),
     };
     const p = props({ temporal: { schedules } }, { kind: "temporal.schedule", params: { namespace: "lab", scheduleId: "every-minute" } });
-    const view = render(<ScheduleTab {...p} />);
-    return { schedules, openTab: p.openTab, ...view };
+    const shell = inTab ? tabbed(ScheduleTab, p) : null;
+    const view = render(shell?.element ?? <ScheduleTab {...p} />);
+    return { schedules, openTab: p.openTab, shell, ...view };
   }
   const field = (dialogText: string, label: string): HTMLInputElement => {
     const d = dialogWith(dialogText)!;
@@ -154,6 +156,21 @@ describe("Schedule (DOC-21 §9.3, TSK-104)", () => {
     expect(openTab).toHaveBeenCalledWith({ kind: "temporal.workflow", params: { namespace: "lab", workflowId: "scheduled-2026-11-18T01:00:00Z", runId: "run-1" }, title: "scheduled-2026-11-18T01:00:00Z" });
     await click(byRole("button", "Previous page"));
     await waitFor(() => byText("Page 1") !== null, "back to page 1");
+  });
+
+  test("Back from a run's workflow shows the same page of runs (TSK-220)", async () => {
+    const { schedules, shell } = setup({}, undefined, undefined, true);
+    await ready();
+    await click(byRole("button", "Next page"));
+    await waitFor(() => byText("Page 2") !== null, "page 2");
+    await click(byRole("button", "scheduled-2026-11-18T01:00:00Z"));
+    expect(byText("temporal.workflow")).not.toBeNull();
+    schedules.runs.mockClear();
+    await shell!.back();
+    await waitFor(() => byText("Page 2") !== null, "page 2 again");
+    expect(schedules.runs.mock.calls.map(([i]) => i.nextPageToken)).toEqual(["1794000000:dG9r"]);
+    await click(byRole("button", "Previous page"));
+    await waitFor(() => byText("Page 1") !== null, "page 1");
   });
 
   test("Pause… asks, sends the note, and then offers Unpause…", async () => {

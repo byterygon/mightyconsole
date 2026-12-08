@@ -4,7 +4,8 @@
 // order and rows per page behind Advanced, as the mockup's langgraph-threads frame.
 import type { LinkEvent } from "../types";
 import { linkTo } from "@/app/tab-view";
-import { useMemo, useState } from "react";
+import { recall, remember, useStepScroll } from "@/app/step-memory";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,9 @@ const statusValues = () => Object.fromEntries(Object.entries(statuses()).map(([k
 export const sorts = () => ({ updated_at: i18n.t(($) => $.column.updated, { ns: "langgraph" }), created_at: i18n.t(($) => $.column.created, { ns: "langgraph" }), thread_id: i18n.t(($) => $.column.threadId, { ns: "langgraph" }), status: i18n.t(($) => $.column.status, { ns: "langgraph" }) });
 const byTime = () => ({ desc: i18n.t(($) => $.threads.newest, { ns: "langgraph" }), asc: i18n.t(($) => $.threads.oldest, { ns: "langgraph" }) });
 const byValue = () => ({ desc: i18n.t(($) => $.threads.descending, { ns: "langgraph" }), asc: i18n.t(($) => $.threads.ascending, { ns: "langgraph" }) });
+
+/** The filters the last search sent. */
+type Applied = { status: string | null; metadata: api.JsonValue | null };
 
 export interface ThreadsOrder {
   sortBy: keyof ReturnType<typeof sorts>;
@@ -122,13 +126,16 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
   const deleteGate = useGateFor("langgraph.threads.delete", t(($) => $.refusal.deleteThread), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
-  const [status, setStatus] = useState<Status>("any");
-  const [metadataText, setMetadataText] = useState("");
-  const [applied, setApplied] = useState<{ status: string | null; metadata: api.JsonValue | null }>({ status: null, metadata: null });
+  // What the list showed when this step was left (TSK-220): a thread opened here, then Back.
+  const [kept] = useState(() => recall<{ status: Status; metadataText: string; applied: Applied; page: number; order: ThreadsOrder }>(tab));
+  const [status, setStatus] = useState<Status>(kept.status ?? "any");
+  const [metadataText, setMetadataText] = useState(kept.metadataText ?? "");
+  const [applied, setApplied] = useState<Applied>(kept.applied ?? { status: null, metadata: null });
   const [deleting, setDeleting] = useState<api.Thread | null>(null);
   const [actionError, setActionError] = useState<DescribedError | null>(null);
-  const [page, setPage] = useState(1);
-  const [order, setOrder] = useState<ThreadsOrder>(DEFAULT_ORDER);
+  const [page, setPage] = useState(kept.page ?? 1);
+  const [order, setOrder] = useState<ThreadsOrder>(kept.order ?? DEFAULT_ORDER);
+  useEffect(() => remember(tab, { status, metadataText, applied, page, order }));
   const toast = useToast();
   const metadata = parseJson(metadataText);
   // The parse error shows only once Search is asked for with text that does not parse, so the
@@ -138,11 +145,18 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
   // The metadata keys and values of the threads listed, as suggestions for the filter (TSK-93).
   const metadataSchema = useMemo(() => seenKeysSchema((data ?? []).map((th) => th.metadata)), [data]);
 
+  const table = useStepScroll(tab, data);
+  /** Another page, search or order starts at the top. */
+  const turn = (to: number) => {
+    remember(tab, { scrollTop: 0 });
+    setPage(to);
+  };
+
   const search = () => {
     setTried(!metadata.ok);
     if (!metadata.ok) return;
     setApplied({ status: status === "any" ? null : status, metadata: (metadata.value ?? null) as api.JsonValue | null });
-    setPage(1);
+    turn(1);
   };
   const links = usePlaceLinks();
   const threadPlace = (th: api.Thread) => ({ kind: "langgraph.thread", params: { threadId: th.threadId }, title: t(($) => $.nav.threadOn, { id: shortId(th.threadId), profile: profile.name }) });
@@ -233,7 +247,7 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
             order={order}
             onChange={(next) => {
               setOrder(next);
-              setPage(1);
+              turn(1);
             }}
           />
         </div>
@@ -255,7 +269,7 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
           </EmptyLine>
         ) : null}
         {data && data.length > 0 ? (
-          <Table aria-label={t(($) => $.nav.threads)} className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table ref={table} aria-label={t(($) => $.nav.threads)} className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
                 <TableHead>{t(($) => $.column.thread)}</TableHead>
@@ -302,7 +316,7 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
         ) : null}
         {data && (page > 1 || data.length === order.limit) ? (
           <PageFooter>
-            <Pager range={`${first}–${first + Math.max(data.length, 1) - 1}`} page={page} hasPrev={page > 1} hasNext={data.length === order.limit} busy={loading} onPrev={() => setPage((p) => p - 1)} onNext={() => setPage((p) => p + 1)} />
+            <Pager range={`${first}–${first + Math.max(data.length, 1) - 1}`} page={page} hasPrev={page > 1} hasNext={data.length === order.limit} busy={loading} onPrev={() => turn(page - 1)} onNext={() => turn(page + 1)} />
           </PageFooter>
         ) : null}
       </PageRegion>

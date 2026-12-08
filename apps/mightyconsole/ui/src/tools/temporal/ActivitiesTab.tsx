@@ -4,7 +4,7 @@
 // visibility query, the table paged by token as Workflows. A server without standalone activities
 // (Temporal Server 1.31 or newer, enabled on the namespace) shows its reason in place of the table,
 // and "Run activity" stays, disabled, saying why.
-import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useContext, useEffect, useState, type KeyboardEvent } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ import { namespaceOf, pageSizeOf } from "./profile";
 import { statusOf, withStatus } from "./query";
 import { RunActivitySheet } from "./RunActivitySheet";
 import { useSheetRequest } from "./sheet-parts";
+import { useTokenPages } from "./token-pages";
 import { useListPlace } from "./list-parts";
 import { VISIBILITY_LANGUAGE, registerVisibilityLanguage } from "./visibility";
 import { taskQueuePlace } from "./places";
@@ -56,16 +57,16 @@ export function ActivitiesTab(props: TabProps) {
   const { t } = useTranslation("temporal");
   const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns) => i18n.t(($) => $.nav.inNamespace, { ns: "temporal", what: i18n.t(($) => $.nav.activities, { ns: "temporal" }), namespace: ns }));
   const [namespaces, setNamespaces] = useState<NamespaceSummary[]>([]);
-  const [rows, setRows] = useState<ActivityRow[]>([]);
-  const [count, setCount] = useState<number | null>(null);
-  const [next, setNext] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [page, setPage] = useState(1);
-  const tokens = useRef<(string | null)[]>([null]);
-  const [error, setError] = useState<DescribedError | null>(null);
-  const [invalid, setInvalid] = useState<string | null>(null);
-  const generation = useRef(0);
-  const [pageSize, setPageSize] = useState(() => pageSizeOf(profile));
+  const { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, goPage, table } = useTokenPages<ActivityRow>({
+    tab: props.tab,
+    connId,
+    namespace,
+    query,
+    defaultPageSize: pageSizeOf(profile),
+    note,
+    list: (input) => client.temporal.activities.list(input),
+    count: (input) => client.temporal.activities.count(input).then((c) => Number(c.count)),
+  });
   const [running, setRunning] = useState(false);
   // "Run activity" from the palette opens this tab and asks it for the sheet.
   const request = useSheetRequest(profile.id, "runActivity");
@@ -76,62 +77,6 @@ export function ActivitiesTab(props: TabProps) {
       setRunning(true);
     }
   }, [request, active, connId, unsupported]);
-
-  const load = useCallback(
-    async (ns: string, q: string) => {
-      if (connId === null) return;
-      const mine = ++generation.current;
-      setLoading(true);
-      setError(null);
-      setInvalid(null);
-      try {
-        const [list, total] = await Promise.all([
-          client.temporal.activities.list({ connId, namespace: ns, query: q, pageSize, nextPageToken: null }),
-          client.temporal.activities.count({ connId, namespace: ns, query: q }).then((c) => c.count, () => null),
-        ]);
-        if (mine !== generation.current) return;
-        setRows(list.executions);
-        setNext(list.nextPageToken ?? null);
-        tokens.current = list.nextPageToken ? [null, list.nextPageToken] : [null];
-        setPage(1);
-        setCount(total === null ? null : Number(total));
-      } catch (e) {
-        if (mine !== generation.current) return;
-        const described = note(e);
-        setRows([]);
-        setNext(null);
-        setCount(null);
-        if (described.kind === "Invalid") setInvalid(described.title);
-        else setError(described);
-      } finally {
-        if (mine === generation.current) setLoading(false);
-      }
-    },
-    [client, connId, note, pageSize],
-  );
-
-  const goPage = async (target: number) => {
-    const token = tokens.current[target - 1];
-    if (connId === null || target < 1 || token === undefined) return;
-    const mine = generation.current;
-    setLoading(true);
-    try {
-      const result = await client.temporal.activities.list({ connId, namespace, query, pageSize, nextPageToken: token });
-      if (mine !== generation.current) return;
-      setRows(result.executions);
-      setNext(result.nextPageToken ?? null);
-      if (result.nextPageToken) tokens.current[target] = result.nextPageToken;
-      setPage(target);
-    } catch (e) {
-      if (mine === generation.current) setError(note(e));
-    } finally {
-      if (mine === generation.current) setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void load(namespace, query);
-  }, [load, namespace, query]);
 
   useEffect(() => {
     if (connId === null) return;
@@ -300,7 +245,7 @@ export function ActivitiesTab(props: TabProps) {
           <EmptyLine>{query === "" ? t(($) => $.activities.empty, { namespace }) : t(($) => $.activities.noMatch)}</EmptyLine>
         ) : rows.length > 0 ? (
           <>
-            <Table aria-label={t(($) => $.activities.table)} className={cn("min-h-0 flex-1", gutterTable)}>
+            <Table ref={table} aria-label={t(($) => $.activities.table)} className={cn("min-h-0 flex-1", gutterTable)}>
               <TableHeader>
                 <TableRow>
                   <TableHead>{t(($) => $.activities.id)}</TableHead>
