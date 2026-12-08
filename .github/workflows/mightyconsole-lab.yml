@@ -294,12 +294,15 @@ jobs:
         run: node apps/mightyconsole/lab/lab.mts down
 
   # TSK-234: the lab's result, one check whatever the number of jobs: it fails when the plan or any
-  # lab job failed or was cancelled. Skipped with the plan (no lab label), so a label event that is
-  # not a lab label posts no "Mightyconsole lab" check over a run in progress.
+  # lab job failed. Skipped with the plan (no lab label), so a label event that is not a lab label
+  # posts no "Mightyconsole lab" check over a run in progress; skipped too when the lab jobs were
+  # cancelled (a newer run took their concurrency groups: opening a pull request with a label
+  # starts two runs), so the older run posts no failure over the newer one. A lab job cancelled
+  # for another reason shows it on its own check.
   result:
     name: Mightyconsole lab
     needs: [plan, lab]
-    if: ${{ always() && needs.plan.result != 'skipped' }}
+    if: ${{ always() && needs.plan.result != 'skipped' && needs.lab.result != 'cancelled' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
