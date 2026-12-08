@@ -508,6 +508,7 @@ export default {
         vitest("test/nats-jetstream.test.tsx", "Consumers: the table opens a consumer"),
         vitest("test/nats-jetstream.test.tsx", "pending, ack pending, redelivered and waiting"),
         vitest("test/nats-jetstream.test.tsx", "the position: acknowledged"),
+        vitest("test/nats-jetstream.test.tsx", "an unfiltered consumer's position is a bar"),
         vitest("test/nats-jetstream.test.tsx", "the consumer form"),
         browser("the billing consumer, then create and delete one", async ({ page, origin, until, run, shot }) => {
           const name = `walk-${Date.now().toString(36)}`;

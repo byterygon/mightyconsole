@@ -90,7 +90,7 @@
     "deleted": "Đã xoá consumer {{name}} của {{stream}}",
     "everySubject": "mọi subject",
     "filter": "lọc {{subjects}}",
-    "filterNote": "Không vẽ thanh: stream còn chứa các message mà bộ lọc của consumer này không nhận.",
+    "filterNote": "Không vẽ thanh: máy chủ không cho biết bộ lọc này nhận bao nhiêu message của stream.",
     "first": "đầu {{sequence}}",
     "floorAndDelivered": "ack floor {{floor}} · đã phát {{delivered}}",
     "fromSequence": "từ sequence {{sequence}}",

@@ -2894,7 +2894,7 @@ export default interface Resources {
       "deleted": "Deleted consumer {{name}} of {{stream}}",
       "everySubject": "every subject",
       "filter": "filter {{subjects}}",
-      "filterNote": "No bar: the stream also holds messages this consumer's filter does not take.",
+      "filterNote": "No bar: the server does not say how many of the stream's messages this filter takes.",
       "first": "first {{sequence}}",
       "floorAndDelivered": "ack floor {{floor}} · delivered {{delivered}}",
       "fromSequence": "from sequence {{sequence}}",
