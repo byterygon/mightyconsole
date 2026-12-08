@@ -8,6 +8,7 @@ pub mod groups;
 pub mod produce;
 pub mod profile;
 pub mod records;
+pub mod registry;
 pub mod sasl;
 
 use std::collections::BTreeMap;
@@ -504,5 +505,6 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(KafkaMessagesApi(Arc::clone(hub)))?;
     router.mount(KafkaGroupsApi(Arc::clone(hub)))?;
     router.mount(KafkaSchemasApi(Arc::clone(hub)))?;
+    router.mount(registry::KafkaRegistryApi(Arc::clone(hub)))?;
     Ok(())
 }
