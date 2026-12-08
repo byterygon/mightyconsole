@@ -5,6 +5,7 @@
 // not run, paged by token), Upcoming (the next 20 times from the server), Spec and action, JSON. The
 // side: the next five times, the action and the note.
 import { linkTo } from "@/app/tab-view";
+import { recall, remember } from "@/app/step-memory";
 import type { LinkEvent } from "../types";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -100,15 +101,20 @@ function Item({ term, children }: { term: string; children: React.ReactNode }) {
 }
 
 /** The Runs tab's pages: tokens kept as they come, Previous goes back through them. */
-function useRuns(client: TabProps["client"], connId: string | null, namespace: string, scheduleId: string, note: TabProps["note"]) {
-  const [tokens, setTokens] = useState<(string | null)[]>([null]);
-  const [page, setPage] = useState(0);
+type KeptRuns = { runPage: number; runTokens: (string | null)[] };
+
+function useRuns(client: TabProps["client"], connId: string | null, namespace: string, scheduleId: string, tab: TabProps["tab"], note: TabProps["note"]) {
+  // The page of runs the tab's step was left on (TSK-220): a run's workflow opened, then Back.
+  const step = useRef(tab);
+  step.current = tab;
+  const [tokens, setTokens] = useState<(string | null)[]>(() => recall<KeptRuns>(tab).runTokens ?? [null]);
+  const [page, setPage] = useState(() => recall<KeptRuns>(tab).runPage ?? 0);
   const [out, setOut] = useState<ScheduleRunsOutput | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
   const generation = useRef(0);
   const load = useCallback(
-    async (at: number, token: string | null) => {
+    async (at: number, token: string | null, restoring = false): Promise<void> => {
       if (connId === null) return;
       const mine = ++generation.current;
       setLoading(true);
@@ -125,7 +131,10 @@ function useRuns(client: TabProps["client"], connId: string | null, namespace: s
           return next;
         });
       } catch (e) {
-        if (mine === generation.current) setError(note(e));
+        if (mine !== generation.current) return;
+        // A remembered token the server no longer takes.
+        if (restoring && at > 0) return load(0, null);
+        setError(note(e));
       } finally {
         if (mine === generation.current) setLoading(false);
       }
@@ -133,7 +142,12 @@ function useRuns(client: TabProps["client"], connId: string | null, namespace: s
     [client, connId, namespace, scheduleId, note],
   );
   useEffect(() => {
-    void load(0, null);
+    if (out) remember(step.current, { runPage: page, runTokens: tokens });
+  }, [out, page, tokens]);
+  useEffect(() => {
+    const kept = recall<KeptRuns>(step.current);
+    const at = kept.runPage ?? 0;
+    void load(at, kept.runTokens?.[at] ?? null, true);
   }, [load]);
   return {
     out,
@@ -177,7 +191,7 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
   const [following, setFollowing] = useState<{ taken: (d: ScheduleDetail) => boolean } | null>(null);
   const action = useAction(note);
   const generation = useRef(0);
-  const runs = useRuns(client, connId, namespace, scheduleId, note);
+  const runs = useRuns(client, connId, namespace, scheduleId, tab, note);
 
   const load = useCallback(async () => {
     if (connId === null) return;

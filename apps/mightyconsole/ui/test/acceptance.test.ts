@@ -39,8 +39,8 @@ describe("acceptance checklists", () => {
       ["kafka", "TSK-86", 7],
       // TSK-82 batch 4 added top, batch 5 map.
       ["k8s", "TSK-82", 9],
-      // TSK-109 added long-histories.
-      ["temporal", "TSK-83", 8],
+      // TSK-109 added long-histories, TSK-220 paging.
+      ["temporal", "TSK-83", 9],
       ["temporal-more", "TSK-92", 8],
       ["temporal-detail", "TSK-104", 2],
       // Section 18's five, then the additions Uy Son approved (DOC-21 Open question 45 q); TSK-116

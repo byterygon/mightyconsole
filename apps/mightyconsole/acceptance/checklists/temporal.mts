@@ -3,8 +3,9 @@
 // UI tests against a stub client, and a walk through the tool in a browser with screenshots. The
 // destructive actions are proved by the cargo tests on workflows they start themselves; the browser
 // opens their confirmations but never confirms one, so the lab's seeded workflows stay as they are.
-import { browser, cargo, type Checklist, command, manual, vitest } from "../checklist.mts";
+import { browser, cargo, type Checklist, command, confirmDestroy, manual, vitest } from "../checklist.mts";
 import { APPEARANCES, appearance, openSuggestions, suggestionRows, suggestionsOnTop, typeInEditor } from "../editors.mts";
+import { shownButton } from "./temporal-more.mts";
 
 /** One cargo check per test function (the filter names the function), against the lab. */
 const lab = (...names: string[]) => names.map((name) => cargo(name, { features: ["lab-tests"] }));
@@ -286,6 +287,80 @@ export default {
             await until(confirm, "the confirmation");
             await run(`__mc.click(${confirm})`);
             await until(`!__mc.item(${JSON.stringify(name)})`, "the saved query gone");
+          }
+        }),
+      ],
+    },
+    {
+      id: "paging",
+      text: "(TSK-220) Back from a workflow returns to the page, the rows and the scroll the list was left on, by the tab's Back and the browser's; Next after a full last page does not show an empty list.",
+      lab: true,
+      checks: [
+        vitest("test/temporal-workflows.test.tsx"),
+        vitest("test/temporal-activities.test.tsx"),
+        // TSK-220: a profile with 3 rows per page gives the seeded workflows three pages and more. A
+        // style makes the table short enough to scroll with so few rows.
+        browser("Back from a workflow returns to the same page and scroll; a full last page has no empty next (TSK-220)", async (ctx) => {
+          const { page, origin, run, until, shot } = ctx;
+          const profile = "lab-temporal-paged";
+          const shown = `[...document.querySelectorAll("[role=tabpanel]:not([hidden])")].find((p) => p.offsetParent !== null)`;
+          const table = `${shown}.querySelector("[data-slot=table]")`;
+          const keys = `[...${table}.querySelectorAll("tbody tr[data-key]")].map((r) => r.dataset.key).join()`;
+          const onPage = (n: number) => `${shown} && ${shown}.textContent.includes("Page ${n}") && ${table} && ${keys} !== ""`;
+          await connectLab(ctx);
+          if (!(await run<boolean>(`Boolean(__mc.item(${JSON.stringify(profile)}))`))) {
+            await run(`__mc.click(__mc.button("Add connection"))`);
+            await until(`__mc.field("Name")`, "the profile sheet");
+            await run(`__mc.type(__mc.field("Name"), ${JSON.stringify(profile)})`);
+            await run(`__mc.type(__mc.field("Namespace"), "lab")`);
+            await run(`__mc.type(__mc.field("Workflows per page"), "3")`);
+            await run(`__mc.click(__mc.button("Save"))`);
+            await until(`__mc.item(${JSON.stringify(profile)})`, "the saved profile");
+            await run(`__mc.dblclick(__mc.item(${JSON.stringify(profile)}))`);
+          }
+          try {
+            const list = (query: string) => page.navigate(`${origin}/temporal/${profile}/lab/workflows${query ? `?q=${encodeURIComponent(query)}` : ""}`);
+            // Seeded runs only: the schedule adds one a minute, which would move the pages under the walk.
+            const seeded = ["fulfilment-long-running", "completed-1", "failed-1", "retrying-1", "parent-1", "proto-1", "big-payload-1", "encrypted-1"];
+            await list(seeded.map((id) => `WorkflowId = "${id}"`).join(" OR "));
+            await until(onPage(1), "page 1", 30_000);
+            await run(`(() => { const s = document.createElement("style"); s.textContent = "[data-slot=table] { max-height: 100px !important; }"; document.head.append(s); return true; })()`);
+            for (const n of [2, 3]) {
+              const before = await run<string>(keys);
+              await run(`__mc.click(${shownButton("Next page")})`);
+              await until(`${onPage(n)} && ${keys} !== ${JSON.stringify(before)}`, `page ${n}`);
+            }
+            const rows = await run<string>(keys);
+            await run(`(() => { ${table}.scrollTop = 20; return true; })()`);
+            await until(`${table}.scrollTop === 20`, "the table scrolled");
+            await shot("page 3 before opening a workflow");
+            for (const [how, back] of [["the tab's Back", `__mc.click(${shownButton("Back")})`], ["the browser's Back", `(() => { history.back(); return true; })()`]] as const) {
+              await run(`__mc.click(${table}.querySelector("tbody tr[data-key] a, tbody tr[data-key] button"))`);
+              await until(`location.pathname.includes("/workflows/")`, "the workflow");
+              await run(back);
+              await until(`${onPage(3)} && ${keys} === ${JSON.stringify(rows)} && ${table}.scrollTop === 20`, `page 3, its rows and its scroll after ${how}`);
+            }
+            await shot("page 3 again after Back");
+            // Exactly one full page: Temporal still gives a token, and the page behind it is empty.
+            await list('WorkflowId = "failed-1" OR WorkflowId = "retrying-1" OR WorkflowId = "parent-1"');
+            await until(`${onPage(1)} && ${keys}.split(",").length === 3`, "three workflows");
+            const next = shownButton("Next page");
+            if (await run<boolean>(`!(${next}).disabled && (${next}).getAttribute("aria-disabled") !== "true"`)) {
+              await run(`__mc.click(${next})`);
+              await until(`(${next}).disabled || (${next}).getAttribute("aria-disabled") === "true"`, "Next off after the empty page");
+              await until(`${onPage(1)} && ${keys}.split(",").length === 3`, "still the three workflows");
+              await shot("a full last page, after Next");
+            }
+          } finally {
+            // Later walks share this browser and server: the profile goes, and its tabs with it.
+            await run(`__mc.item(${JSON.stringify(profile)}).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 120, clientY: 200 }))`);
+            await until(menuItem("Delete"), "Delete in the connection's menu");
+            await run(press(menuItem("Delete")));
+            const confirm = `[...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent.trim().startsWith("Delete"))`;
+            await until(confirm, "the confirmation");
+            await run(`__mc.click(${confirm})`);
+            await confirmDestroy({ run, until }, "the paged profile's deletion");
+            await until(`!__mc.item(${JSON.stringify(profile)})`, "the paged profile gone");
           }
         }),
       ],

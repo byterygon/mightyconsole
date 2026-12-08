@@ -57,7 +57,9 @@ export function pushPlace(tab: TabRecord, place: TabEntry): TabRecord {
 /** The current step changed in place (a section shown, a title). */
 export function replacePlace(tab: TabRecord, place: TabEntry): TabRecord {
   const entries = tab.history.entries.slice();
-  entries[tab.history.index] = entryOf(tab, place);
+  // The same params stay the same object: what a screen keeps for the step is found by it (step-memory).
+  const params = sameSite(tab, place) && sameValue(tab.params, place.params) ? tab.params : place.params;
+  entries[tab.history.index] = entryOf(tab, { ...place, params });
   return at(tab, { entries, index: tab.history.index });
 }
 

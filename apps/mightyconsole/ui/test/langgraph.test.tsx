@@ -24,9 +24,10 @@ import { foldSame, diffLines } from "@/lib/diff";
 import { sideBySide, versionChange } from "@/tools/langgraph/versions";
 import { example, schemaFacts, schemaProperties, schemaSummary } from "@/tools/langgraph/schema-view";
 import type { LiveState } from "@/tools/types";
-import { axeViolations, cleanup, editorArea, render, settle, tabCount, tabName } from "./support/render";
+import { axeViolations, byRole, byText, cleanup, editorArea, render, settle, tabCount, tabName, type } from "./support/render";
 import { ASSISTANT, STATE, THREAD, fakeClient, record, tabProps } from "./support/fake-langgraph";
 import { stepped } from "./support/stepped";
+import { tabbed } from "./support/tabbed";
 
 afterEach(cleanup);
 
@@ -148,6 +149,35 @@ describe("screens", () => {
     await click(buttonNamed("Delete thread"));
     expect(fake.last("threads.delete")).toMatchObject({ threadId: THREAD });
     expect(await axeViolations()).toEqual([]);
+  });
+
+  test("Back from a thread shows the same page, filters and scroll (TSK-220)", async () => {
+    const fake = fakeClient();
+    const one = fake.state.threads[0]!;
+    fake.state.threads = Array.from({ length: 50 }, (_, i) => ({ ...one, threadId: `${String(i).padStart(8, "0")}-thread` }));
+    const shell = tabbed(ThreadsTab, tabProps(fake.client, "langgraph.threads", {}));
+    render(<Toast>{shell.element}</Toast>);
+    await settle();
+    const metadata = () => editorArea("Metadata (JSON)")!;
+    await type(metadata(), '{"lab": "x"}');
+    await click(buttonNamed("Search")!);
+    await settle();
+    await click(byRole("button", "Next page"));
+    await settle();
+    const table = () => document.querySelector<HTMLElement>('[data-slot="table"]')!;
+    await act(async () => {
+      table().scrollTop = 40;
+      table().dispatchEvent(new Event("scroll"));
+    });
+    await click(buttonNamed(/^00000000/)!);
+    expect(byText("langgraph.thread")).not.toBeNull();
+    fake.calls.length = 0;
+    await shell.back();
+    await settle();
+    expect(fake.calls.filter((c) => c.procedure === "threads.search").map((c) => c.input)).toEqual([expect.objectContaining({ offset: 50, limit: 50, metadata: { lab: "x" } })]);
+    expect(byText("Page 2")).not.toBeNull();
+    expect(metadata().value).toBe('{"lab": "x"}');
+    expect(table().scrollTop).toBe(40);
   });
 
   test("a run streams to the interrupt, lights the running node, and resumes with a value", async () => {

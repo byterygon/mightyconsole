@@ -14,6 +14,7 @@ import { activityDraft, activityInputOf } from "@/tools/temporal/RunActivityShee
 import { activityStartCommand, goDuration } from "@/tools/temporal/cli";
 import { profile as schema } from "@/tools/temporal/profile";
 import type { TabProps, TabView } from "@/tools/types";
+import { tabbed } from "./support/tabbed";
 import { act, axeViolations, byRole, byText, cleanup, click, dialogWith, render, settle, type, waitFor } from "./support/render";
 
 afterEach(cleanup);
@@ -68,6 +69,23 @@ describe("Activities list", () => {
     await act(async () => step({ namespace: "other", query: 'ActivityType = "hold"' }));
     await settle();
     expect(list.mock.lastCall![0]).toMatchObject({ namespace: "other", query: 'ActivityType = "hold"' });
+  });
+
+  test("Back from an activity shows the same page (TSK-220)", async () => {
+    const list = vi.fn(async (input: { nextPageToken?: string | null }) => (input.nextPageToken ? { executions: [row({ activityId: "sa-2" })] } : { executions: [row()], nextPageToken: "t2" }));
+    const p = props({ temporal: { activities: { list, count: async () => ({ count: 2 }) }, namespaces } }, { kind: "temporal.activities", params: { namespace: "lab", query: "" } });
+    const shell = tabbed(ActivitiesTab, p);
+    render(shell.element);
+    await waitFor(() => byText("sa-charge-1") !== null, "page 1");
+    await click(byRole("button", "Next page"));
+    await waitFor(() => byText("sa-2") !== null, "page 2");
+    await click(byRole("button", "sa-2"));
+    expect(byText("temporal.activity")).not.toBeNull();
+    list.mockClear();
+    await shell.back();
+    await waitFor(() => byText("sa-2") !== null, "page 2 again");
+    expect(list.mock.calls.map(([i]) => i.nextPageToken)).toEqual(["t2"]);
+    expect(byText("Page 2")).not.toBeNull();
   });
 
   test("lists standalone activities with their count; a row opens its tab", async () => {

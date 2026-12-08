@@ -8,7 +8,7 @@
 // 45 (m)): highlighting, suggestions from the namespace's search attributes, the operators of
 // their types, values seen in the rows and recent and saved queries (Ctrl+Space), Enter or
 // Mod+Enter runs, and the server's error marked on the part it names.
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +32,7 @@ import { STATUS_CHIPS, statusOf, withStatus } from "./query";
 import { useSheetRequest } from "./sheet-parts";
 import { ColumnsButton, SaveQueryButton, WORKFLOW_COLUMNS, shownColumns, useColumnChoice, useListPlace, withSaved, type WorkflowColumn } from "./list-parts";
 import { StartWorkflowSheet } from "./StartWorkflowSheet";
+import { useTokenPages } from "./token-pages";
 import { VISIBILITY_LANGUAGE, collectValues, queryErrorMarker, recentQueries, registerVisibilityLanguage, rememberQuery, visibilityCompletion } from "./visibility";
 import { taskQueuePlace } from "./places";
 import { PlaceRowButton, PlaceMenuItems, usePlaceLinks } from "@/app/place-link";
@@ -78,21 +79,23 @@ export function WorkflowsTab(props: TabProps) {
   const links = usePlaceLinks();
   const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns, q) => `${(ns === namespaceOf(profile) ? savedQueriesOf(profile.extras).find((s) => s.query === q)?.name : undefined) ?? i18n.t(($) => $.list.title, { ns: "temporal" })} · ${ns}`);
   const [namespaces, setNamespaces] = useState<NamespaceSummary[]>([]);
-  const [rows, setRows] = useState<WorkflowRow[]>([]);
-  const [count, setCount] = useState<number | null>(null);
-  const [next, setNext] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [page, setPage] = useState(1);
-  const tokens = useRef<(string | null)[]>([null]);
-  const [error, setError] = useState<DescribedError | null>(null);
-  const [invalid, setInvalid] = useState<string | null>(null);
   const [attributes, setAttributes] = useState<readonly SearchAttribute[]>([]);
   // Values of the rows loaded so far in this tab, per attribute, for the query's suggestions.
   const seen = useRef(new Map<string, Set<string>>());
-  // A response that arrives after a newer request started is dropped.
-  const generation = useRef(0);
-  // Rows per page: the profile's setting, changed for this tab from the footer.
-  const [pageSize, setPageSize] = useState(() => pageSizeOf(profile));
+  const { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, goPage, table } = useTokenPages<WorkflowRow>({
+    tab,
+    connId,
+    namespace,
+    query,
+    defaultPageSize: pageSizeOf(profile),
+    note,
+    list: (input) => client.temporal.workflows.list(input),
+    count: (input) => client.temporal.workflows.count(input).then((c) => c.count),
+    onRows: (shown, ns, q) => {
+      collectValues(shown, seen.current);
+      rememberQuery(profile.id, ns, q);
+    },
+  });
   const [starting, setStarting] = useState(false);
   // "Start workflow" from the palette opens this tab and asks it for the sheet.
   const request = useSheetRequest(profile.id, "startWorkflow");
@@ -102,68 +105,6 @@ export function WorkflowsTab(props: TabProps) {
       setStarting(true);
     }
   }, [request, active, connId]);
-
-  const load = useCallback(
-    async (ns: string, q: string) => {
-      if (connId === null) return;
-      const mine = ++generation.current;
-      setLoading(true);
-      setError(null);
-      setInvalid(null);
-      try {
-        const [page, total] = await Promise.all([
-          client.temporal.workflows.list({ connId, namespace: ns, query: q, pageSize, nextPageToken: null }),
-          client.temporal.workflows.count({ connId, namespace: ns, query: q }).then((c) => c.count, () => null),
-        ]);
-        if (mine !== generation.current) return;
-        setRows(page.executions);
-        collectValues(page.executions, seen.current);
-        rememberQuery(profile.id, ns, q);
-        setNext(page.nextPageToken ?? null);
-        tokens.current = page.nextPageToken ? [null, page.nextPageToken] : [null];
-        setPage(1);
-        setCount(total);
-      } catch (e) {
-        if (mine !== generation.current) return;
-        const described = note(e);
-        setRows([]);
-        setNext(null);
-        setCount(null);
-        if (described.kind === "Invalid") setInvalid(described.title);
-        else setError(described);
-      } finally {
-        if (mine === generation.current) setLoading(false);
-      }
-    },
-    [client, connId, note, pageSize, profile.id],
-  );
-
-  // Paging by token (Open question 45 (i)): tokens[i] fetches page i + 1; Previous reuses the
-  // tokens already seen, and there is no jump to page n, which the visibility API cannot do.
-  const goPage = async (target: number) => {
-    const token = tokens.current[target - 1];
-    if (connId === null || target < 1 || token === undefined) return;
-    const mine = generation.current;
-    setLoading(true);
-    try {
-      const result = await client.temporal.workflows.list({ connId, namespace, query, pageSize, nextPageToken: token });
-      if (mine !== generation.current) return;
-      setRows(result.executions);
-      collectValues(result.executions, seen.current);
-      setNext(result.nextPageToken ?? null);
-      if (result.nextPageToken) tokens.current[target] = result.nextPageToken;
-      setPage(target);
-    } catch (e) {
-      if (mine === generation.current) setError(note(e));
-    } finally {
-      if (mine === generation.current) setLoading(false);
-    }
-  };
-
-  // Load when the connection, the namespace or the shown query changes.
-  useEffect(() => {
-    void load(namespace, query);
-  }, [load, namespace, query]);
 
   // The namespaces of the cluster, for the picker.
   useEffect(() => {
@@ -445,7 +386,7 @@ export function WorkflowsTab(props: TabProps) {
                   setMenuRow(rows.find((w) => `${w.workflowId}/${w.runId}` === key) ?? null);
                 }}
               >
-                <Table aria-label={t(($) => $.list.title)} className={cn("min-h-0 flex-1", gutterTable)}>
+                <Table ref={table} aria-label={t(($) => $.list.title)} className={cn("min-h-0 flex-1", gutterTable)}>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t(($) => $.column.workflowId)}</TableHead>

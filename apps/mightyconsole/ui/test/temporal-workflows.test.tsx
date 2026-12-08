@@ -5,6 +5,7 @@ import { RpcError } from "@byterygon/ambidex";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { describeError } from "@/app/messages";
+import { recall, remember } from "@/app/step-memory";
 import type { MightyClient } from "@/app/client";
 import type { WorkflowRow, WorkflowsListInput } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
@@ -12,6 +13,7 @@ import { WorkflowsTab } from "@/tools/temporal/WorkflowsTab";
 import { profile as schema } from "@/tools/temporal/profile";
 import type { TabPlace, TabProps, TabView } from "@/tools/types";
 import { fake, suggest } from "../../../../packages/ui/test/fakes/monaco.ts";
+import { tabbed } from "./support/tabbed";
 import { act, axeViolations, byRole, byText, cleanup, click, editorArea, key, render, settle, type, waitFor } from "./support/render";
 
 afterEach(cleanup);
@@ -286,5 +288,132 @@ describe("Workflows (spec §9.3)", () => {
     expect(byText("Connect to lab")).not.toBeNull();
     expect(list).not.toHaveBeenCalled();
     expect(namespaces).not.toHaveBeenCalled();
+  });
+});
+
+// TSK-220: opening a row takes the list off the screen; Back must find the page it was on.
+describe("Workflows keeps its place (TSK-220)", () => {
+  // Page n holds row n; there are `pages` pages, and the token of page n is "tn".
+  const paged = (pages: number) => async (input: WorkflowsListInput) => {
+    const n = input.nextPageToken ? Number(input.nextPageToken.slice(1)) : 1;
+    return { executions: n > pages ? [] : [row(n)], ...(n < pages || input.query === "full" ? { nextPageToken: `t${n + 1}` } : {}) };
+  };
+  const table = () => document.querySelector<HTMLElement>('[data-slot="table"]')!;
+  const scrollTo = async (top: number) => {
+    await act(async () => {
+      table().scrollTop = top;
+      table().dispatchEvent(new Event("scroll"));
+    });
+  };
+  const detail = { kind: "temporal.workflow", params: { workflowId: "order-3" }, title: "order-3" };
+
+  function open(list: (input: WorkflowsListInput) => Promise<{ executions: WorkflowRow[]; nextPageToken?: string }>, query = "") {
+    const calls = vi.fn(list);
+    const count = vi.fn(async () => ({ count: 3 }));
+    const client = { temporal: { workflows: { list: calls, count }, namespaces: { list: async () => [], searchAttributes: async () => ({ attributes: [] }) } } } as unknown as MightyClient;
+    const profile: ProfileRecord = { id: "01T", tool: "temporal", version: 1, name: "lab", createdAt: "x", updatedAt: "x", ...schema.defaults() };
+    const tab: TabView = { id: "t1", tool: "temporal", profileId: "01T", kind: "temporal.workflows", params: { namespace: "default", query }, title: "Workflows", pinned: false };
+    const shell = tabbed(WorkflowsTab, { tab, profile, connId: "conn-1", client, active: true, useTabActions: () => {}, onLive: () => {}, note: describeError, openTab: opened });
+    render(shell.element);
+    const shown = (n: number) => waitFor(() => byText(`order-${n}`) !== null, `page ${n}`);
+    const next = async (to: number) => {
+      await click(byRole("button", "Next page"));
+      await shown(to);
+    };
+    return { list: calls, count, shown, next, ...shell };
+  }
+
+  test("Back from a workflow shows the same page, rows per page and scroll, loaded again", async () => {
+    const t = open(paged(3));
+    await t.shown(1);
+    await click(byRole("combobox", "Rows per page"));
+    await click(byRole("option", "100"));
+    await settle();
+    await t.next(2);
+    await t.next(3);
+    await scrollTo(40);
+    await click(byRole("button", "order-3"));
+    expect(byText("temporal.workflow")).not.toBeNull();
+    t.list.mockClear();
+    t.count.mockClear();
+    await t.back();
+    await t.shown(3);
+    await settle();
+    expect(t.list.mock.calls.map(([i]) => [i.nextPageToken, i.pageSize])).toEqual([["t3", 100]]);
+    expect(t.count).toHaveBeenCalledTimes(1);
+    expect(byText("Page 3")).not.toBeNull();
+    expect(table().scrollTop).toBe(40);
+    // The pages before it are still reachable.
+    await click(byRole("button", "Previous page"));
+    await t.shown(2);
+  });
+
+  test("a duplicated tab keeps its own page", async () => {
+    // As the shell's duplicate: another tab id over the same history, so the same params object.
+    const params = {};
+    const original = { id: "a", params, profileId: "01T" };
+    remember(original, { page: 3 });
+    remember({ ...original, id: "b" }, { page: 1 });
+    expect(recall(original)).toEqual({ page: 3 });
+  });
+
+  test("another page starts at the top", async () => {
+    const t = open(paged(2));
+    await t.shown(1);
+    await scrollTo(40);
+    await t.next(2);
+    await settle();
+    expect(table().scrollTop).toBe(0);
+  });
+
+  test("another query starts at page 1; Back to the earlier query, still mounted, shows its page", async () => {
+    const t = open(paged(2), "A");
+    await t.shown(1);
+    await t.next(2);
+    await t.step({ kind: "temporal.workflows", params: { namespace: "default", query: "B" }, title: "B" });
+    await t.shown(1);
+    await settle();
+    expect(t.list.mock.lastCall![0]).toMatchObject({ query: "B", nextPageToken: null });
+    await t.back();
+    await t.shown(2);
+    expect(t.list.mock.lastCall![0]).toMatchObject({ query: "A", nextPageToken: "t2" });
+  });
+
+  test("the same node clicked again does not forget the page", async () => {
+    const t = open(paged(3));
+    await t.shown(1);
+    await t.next(2);
+    await t.next(3);
+    await t.step({ kind: "temporal.workflows", params: { namespace: "default", query: "" }, title: "Workflows" });
+    await t.step(detail);
+    await t.back();
+    await t.shown(3);
+  });
+
+  test("a remembered token the server no longer takes gives page 1, not an error", async () => {
+    let expired = false;
+    const t = open(async (input) => {
+      if (expired && input.nextPageToken) throw new RpcError("Internal", "stale token");
+      return paged(2)(input);
+    });
+    await t.shown(1);
+    await t.next(2);
+    await t.step(detail);
+    expired = true;
+    await t.back();
+    await t.shown(1);
+    expect(byText("Page 1")).not.toBeNull();
+    expect(byText("stale token")).toBeNull();
+  });
+
+  test("Next onto an empty page stays on the last page with rows", async () => {
+    // A server that gives a token with a full last page: the page after it is empty.
+    const t = open(paged(1), "full");
+    await t.shown(1);
+    await click(byRole("button", "Next page"));
+    await settle();
+    expect(byText("order-1")).not.toBeNull();
+    expect(byText("Page 1")).not.toBeNull();
+    expect(byRole("button", "Next page")!.getAttribute("aria-disabled") ?? String(byRole("button", "Next page")!.hasAttribute("disabled"))).toBe("true");
   });
 });
