@@ -521,7 +521,9 @@ export default {
           await shot("consumers of ORDERS");
           await run(`__mc.click(${vbutton("billing")})`);
           await until(`__mc.has("Where it is in the stream") && __mc.has("Ack pending")`, "the consumer");
-          await shot("consumer billing with its position");
+          // Filtered (orders.eu.>, TSK-225): the server's counts, and no bar by sequence.
+          await until(`__mc.has("not delivered yet · 3 delivered, not acknowledged") && !document.querySelector("[role=tabpanel]:not([hidden]) [data-part=acked]")`, "billing's counts without a bar");
+          await shot("consumer billing, filtered: counts");
           // The consumer opened in the same tab (TSK-105): Back returns to the stream.
           await run(`__mc.click([...document.querySelectorAll("[role=tabpanel]:not([hidden]) [role=toolbar][aria-label=Location] button")].find((b) => b.getAttribute("aria-label") === "Back"))`);
           await until(`__mc.has("1,051")`, "back to the stream");
@@ -537,7 +539,9 @@ export default {
           await until(`__mc.has(${JSON.stringify(`Created consumer ${name}`)})`, "the created consumer");
           await run(`__mc.click(${vbutton("Open consumer")})`);
           await until(`__mc.has("Where it is in the stream") && ${vbutton("Delete…")}`, "the new consumer");
-          await until(`__mc.has("334") || __mc.has("333")`, "its pending messages");
+          // The second filtered consumer of ORDERS takes its own third, nothing of billing's.
+          await until(`__mc.has("334 not delivered yet · 0 delivered") || __mc.has("333 not delivered yet · 0 delivered")`, "its pending messages");
+          await shot("a second filtered consumer of ORDERS");
           await run(`__mc.click(${vbutton("Delete…")})`);
           await until(`__mc.has(${JSON.stringify(`Delete consumer ${name} of ORDERS`)})`, "the confirmation");
           await shot("delete consumer");
@@ -931,7 +935,7 @@ export default {
             await until(vbutton("billing"), "the consumers table");
             await shot("stream ORDERS, consumers, vi");
             await run(`__mc.click(${vbutton("billing")})`);
-            await until(`__mc.has("Vị trí trong stream") && __mc.has("Lượt pull đang chờ")`, "the consumer");
+            await until(`__mc.has("Vị trí trong stream") && __mc.has("Lượt pull đang chờ") && __mc.has("chưa phát · 3 đã phát, chưa ack")`, "the consumer");
             await shot("consumer billing, vi");
             await run(`__mc.dblclick(__mc.item("config"))`);
             await until(vbutton("feature.checkout") + ` && __mc.has("Lịch sử")`, "the bucket's keys");

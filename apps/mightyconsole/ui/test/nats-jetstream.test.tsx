@@ -337,9 +337,8 @@ describe("Consumer (spec §6.3)", () => {
     await waitFor(() => byText("4,812") !== null, "the state");
     expect(byText("37")).not.toBeNull();
     expect(byText(/Consumer of ORDERS · filter orders.paid · ack explicit · ack wait 30 s · max deliver 5/)).not.toBeNull();
-    const bar = byRole("img", /Acknowledged up to stream sequence 2281770/)!;
-    const acked = bar.querySelector<HTMLElement>("[data-part=acked]")!.style.width;
-    expect(Number.parseFloat(acked)).toBeGreaterThan(99);
+    expect(byText("4,812 not delivered yet · 37 delivered, not acknowledged")).not.toBeNull();
+    expect(byRole("img", /Acknowledged up to stream sequence/)).toBeNull();
     expect(byText("Refreshing every 2 s")).not.toBeNull();
     await click(byRole("button", "Pause refresh"));
     expect(byText("Refreshing every 2 s")).toBeNull();
@@ -352,10 +351,29 @@ describe("Consumer (spec §6.3)", () => {
     await waitFor(() => byText("billing was deleted.") !== null, "the deleted state");
   });
 
-  test("the position: acknowledged, delivered and not acknowledged, the rest", () => {
-    const p = positionOf({ firstSequence: 1, lastSequence: 100, messages: 100 }, { ackFloor: { consumer: 0, stream: 50 }, delivered: { consumer: 0, stream: 60 } });
-    expect(p).toEqual({ first: 1, last: 100, acked: 50, delivered: 10, rest: 40 });
-    expect(positionOf({ firstSequence: 0, lastSequence: 0, messages: 0 }, { ackFloor: { consumer: 0, stream: 0 }, delivered: { consumer: 0, stream: 0 } }).rest).toBe(100);
+  test("an unfiltered consumer's position is a bar", async () => {
+    const all = consumer({ config: { ...consumer().config, filterSubjects: [] } });
+    const c = { nats: { js: { consumers: { info: vi.fn(async () => all) }, streams: { info: vi.fn(async () => info()) } } } };
+    render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
+    await waitFor(() => byRole("img", /Acknowledged up to stream sequence 2281770/) !== null, "the bar");
+    const acked = byRole("img", /Acknowledged up to/)!.querySelector<HTMLElement>("[data-part=acked]")!.style.width;
+    expect(Number.parseFloat(acked)).toBeGreaterThan(99);
+  });
+
+  test("the position: acknowledged, delivered and not acknowledged, the rest, counted in messages", () => {
+    const at = (messages: number, numPending: number, numAckPending: number, filterSubjects: string[] = []) => positionOf({ messages }, { config: { ...consumer().config, filterSubjects }, numPending, numAckPending });
+    expect(at(100, 40, 10)).toEqual({ acked: 50, delivered: 10, rest: 40 });
+    // A filtered consumer has no total of the messages it takes, so there is no bar to draw.
+    expect(at(100, 0, 0, ["orders.paid"])).toBeNull();
+    expect(at(100, 4, 0, ["orders.paid", "orders.created"])).toBeNull();
+    // Nothing pending is nothing left.
+    expect(at(100, 0, 0)).toEqual({ acked: 100, delivered: 0, rest: 0 });
+    expect(at(0, 0, 0)).toEqual({ acked: 100, delivered: 0, rest: 0 });
+    // Deleted or purged sequences are not messages: 30 held, 6 of them left, whatever the sequences say.
+    expect(at(30, 6, 0)).toEqual({ acked: 80, delivered: 0, rest: 20 });
+    // The consumer and the stream are read by two calls, so the counts can disagree for a moment.
+    expect(at(10, 12, 3)).toEqual({ acked: 0, delivered: 0, rest: 100 });
+    expect(at(10, 8, 5)).toEqual({ acked: 0, delivered: 20, rest: 80 });
   });
 
   test("the consumer form: checks and the configuration it makes", () => {

@@ -1,7 +1,7 @@
 // `nats.consumer { stream, consumer }` (§6.3 "Consumer", mockup frame nats-consumer): pending, ack
-// pending, redelivered and waiting pulls large; where the consumer is in the stream as one bar from
-// the first to the last sequence (acknowledged, delivered and not acknowledged, not yet delivered:
-// DOC-21 Open question 45 (o)); the configuration and the last delivered and ack floor sequences
+// pending, redelivered and waiting pulls large; where the consumer is in the stream, as one bar of its
+// messages (acknowledged, delivered and not acknowledged, not yet delivered: DOC-21 Open question
+// 45 (o)) or, with a filter, as the server's counts; the configuration and the last delivered and ack floor sequences
 // (stream and consumer) below. Refreshes every 2 s while the tab is shown; Pause refresh holds it.
 // A second view, Dead letters (DOC-28 §3.7, TSK-192), lists the messages it gave up on.
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -36,58 +36,66 @@ export function consumerTitle(params: Record<string, unknown>): string {
   return text(params["consumer"]) || i18n.t(($) => $.term.consumerTitle, { ns: "nats" });
 }
 
+/** Shares of the messages the stream holds, in percent. */
 export interface Position {
-  first: number;
-  last: number;
-  /** Shares of the range from first to last, in percent. */
   acked: number;
   delivered: number;
   rest: number;
 }
 
-/** Where a consumer is in its stream, by stream sequence (an empty stream is all "rest"). */
-export function positionOf(state: Pick<NatsStreamState, "firstSequence" | "lastSequence" | "messages">, c: Pick<NatsConsumerInfo, "ackFloor" | "delivered">): Position {
-  const first = state.firstSequence;
-  const last = state.lastSequence;
-  const total = state.messages > 0 && last >= first ? last - first + 1 : 0;
-  if (total === 0) return { first, last, acked: 0, delivered: 0, rest: 100 };
-  const clamp = (n: number) => Math.min(total, Math.max(0, n));
-  const acked = clamp(c.ackFloor.stream - first + 1);
-  const delivered = Math.max(0, clamp(c.delivered.stream - first + 1) - acked);
+/**
+ * Where a consumer is in its stream, counted in messages: sequences have gaps after a delete or a
+ * purge, so only the server's counts say what is left. null for a filtered consumer: nothing says
+ * how many of the stream's messages its filter takes (DOC-21 Open question 45 (o)).
+ */
+export function positionOf(state: Pick<NatsStreamState, "messages">, c: Pick<NatsConsumerInfo, "config" | "numPending" | "numAckPending">): Position | null {
+  if (c.config.filterSubjects.length > 0) return null;
+  const total = state.messages;
+  if (total === 0) return { acked: 100, delivered: 0, rest: 0 };
+  // The consumer and the stream are two reads, so the counts can pass the total for a moment.
+  const rest = Math.min(total, c.numPending);
+  const delivered = Math.min(total - rest, c.numAckPending);
   const pct = (n: number) => (n / total) * 100;
-  return { first, last, acked: pct(acked), delivered: pct(delivered), rest: Math.max(0, 100 - pct(acked) - pct(delivered)) };
+  return { acked: pct(total - rest - delivered), delivered: pct(delivered), rest: pct(rest) };
 }
 
 function PositionBar({ state, info }: { state: NatsStreamState; info: NatsConsumerInfo }) {
   const { t } = useTranslation("nats");
   const p = positionOf(state, info);
-  const label = t(($) => $.consumer.positionLabel, { acked: String(info.ackFloor.stream), delivered: String(info.delivered.stream), first: String(p.first), last: String(p.last) });
+  const label = t(($) => $.consumer.positionLabel, { acked: String(info.ackFloor.stream), delivered: String(info.delivered.stream), first: String(state.firstSequence), last: String(state.lastSequence) });
   return (
     <section aria-label={t(($) => $.consumer.position)} className="flex max-w-panel-xl flex-col gap-stack-sm">
       <h3 className="text-body-1-strong text-fg">{t(($) => $.consumer.position)}</h3>
-      <div role="img" aria-label={label} className="flex h-inline-sm w-full overflow-hidden rounded-full bg-inset">
-        <span data-part="acked" className="h-full bg-accent-compound" style={{ width: `${p.acked}%` }} />
-        <span data-part="delivered" className="h-full bg-warning" style={{ width: `${p.delivered}%` }} />
-      </div>
+      {p ? (
+        <div role="img" aria-label={label} className="flex h-inline-sm w-full overflow-hidden rounded-full bg-inset">
+          <span data-part="acked" className="h-full bg-accent-compound" style={{ width: `${p.acked}%` }} />
+          <span data-part="delivered" className="h-full bg-warning" style={{ width: `${p.delivered}%` }} />
+        </div>
+      ) : (
+        <p className="text-body-1 text-fg tabular-nums">{t(($) => $.consumer.counts, { pending: formatCount(info.numPending), ackPending: formatCount(info.numAckPending) })}</p>
+      )}
       <div className="flex flex-wrap justify-between gap-inline-md text-caption-1 text-fg-muted tabular-nums">
-        <span>{t(($) => $.consumer.first, { sequence: String(p.first) })}</span>
+        <span>{t(($) => $.consumer.first, { sequence: String(state.firstSequence) })}</span>
         <span>
           {t(($) => $.consumer.floorAndDelivered, { floor: String(info.ackFloor.stream), delivered: String(info.delivered.stream) })}
         </span>
-        <span>{t(($) => $.consumer.last, { sequence: String(p.last) })}</span>
+        <span>{t(($) => $.consumer.last, { sequence: String(state.lastSequence) })}</span>
       </div>
-      <div className="flex flex-wrap gap-inline-lg text-caption-1 text-fg-muted">
-        <span className="flex items-center gap-inline-xs">
-          <span aria-hidden="true" className="size-icon-xs rounded-full bg-accent-compound" /> {t(($) => $.consumer.legendAcked)}
-        </span>
-        <span className="flex items-center gap-inline-xs">
-          <span aria-hidden="true" className="size-icon-xs rounded-full bg-warning" /> {t(($) => $.consumer.legendDelivered)}
-        </span>
-        <span className="flex items-center gap-inline-xs">
-          <span aria-hidden="true" className="size-icon-xs rounded-full bg-inset" /> {t(($) => $.consumer.legendRest)}
-        </span>
-      </div>
-      {info.config.filterSubjects.length > 0 ? <p className="text-caption-1 text-fg-muted">{t(($) => $.consumer.filterNote)}</p> : null}
+      {p ? (
+        <div className="flex flex-wrap gap-inline-lg text-caption-1 text-fg-muted">
+          <span className="flex items-center gap-inline-xs">
+            <span aria-hidden="true" className="size-icon-xs rounded-full bg-accent-compound" /> {t(($) => $.consumer.legendAcked)}
+          </span>
+          <span className="flex items-center gap-inline-xs">
+            <span aria-hidden="true" className="size-icon-xs rounded-full bg-warning" /> {t(($) => $.consumer.legendDelivered)}
+          </span>
+          <span className="flex items-center gap-inline-xs">
+            <span aria-hidden="true" className="size-icon-xs rounded-full bg-inset" /> {t(($) => $.consumer.legendRest)}
+          </span>
+        </div>
+      ) : (
+        <p className="text-caption-1 text-fg-muted">{t(($) => $.consumer.filterNote)}</p>
+      )}
     </section>
   );
 }
