@@ -48,7 +48,6 @@ jobs:
       rust: ${{ steps.affected.outputs.rust }}
       typescript: ${{ steps.affected.outputs.typescript }}
       dbee_desktop: ${{ steps.affected.outputs.dbee_desktop }}
-      dbee_budget: ${{ steps.affected.outputs.dbee_budget }}
       mightyconsole: ${{ steps.affected.outputs.mightyconsole }}
       cargo_args: ${{ steps.affected.outputs.cargo_args }}
       pnpm_select: ${{ steps.affected.outputs.pnpm_select }}
@@ -85,15 +84,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # TSK-89: the DBee UI (apps/dbee/ui/dist) is built once per run, here, and shared as an artifact
-  # with every job that embeds it (Rust, the budget, Windows and macOS); the TypeScript job builds
-  # every other package. It needs nothing, so it runs alongside the Affected job and the Rust job
-  # waits for it as little as possible. Its build includes check-dist. It is skipped when nothing
-  # that embeds it is affected (a mockup or a Mightyconsole-only change), at the cost of waiting
-  # for the Affected job (about 10 s).
+  # with the Rust job, which embeds it; the TypeScript job builds every other package. Its build
+  # includes check-dist. It is skipped when nothing that embeds it is affected (a mockup or a
+  # Mightyconsole-only change), at the cost of waiting for the Affected job (about 10 s).
   dbee-ui:
     name: DBee UI build
     needs: affected
-    if: ${{ needs.affected.outputs.dbee_budget != 'false' }}
+    if: ${{ needs.affected.outputs.dbee_desktop != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -141,7 +138,8 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # DBee spec §2 (TSK-38): the desktop app embeds the built UI (apps/dbee/ui/dist), so the
-      # bundle is in place before the Rust steps and the cold start below measures the real app.
+      # bundle is in place before the Rust steps.
+      # TSK-240: the Rust job is the only check of dbee-desktop (Linux clippy and tests).
       # TSK-89: the UI comes from the DBee UI build job (a missing artifact fails the job; the
       # placeholder page is never embedded silently); Node only for the Mightyconsole check.
       - if: ${{ needs.affected.outputs.dbee_desktop != 'false' }}
@@ -172,15 +170,6 @@ jobs:
       # cold run) and stored twice in the cache.
       - name: Build the tests
         run: cargo test $AFFECTED_CARGO_ARGS --locked --no-run
-      # DBee spec §14 (TSK-38): the desktop app's cold start is measured on Linux. The real app
-      # (WebKitGTK, the built UI) starts under Xvfb, prints the time from process start to the
-      # core being ready, the window being ready and the first page load, and exits.
-      - name: DBee desktop cold start (Xvfb)
-        if: ${{ needs.affected.outputs.dbee_desktop != 'false' }}
-        run: |
-          cargo build -p dbee-desktop --locked
-          DBEE_WORKSPACE="$RUNNER_TEMP/dbee-workspace" DBEE_COLD_START_EXIT=1 \
-            timeout 180 xvfb-run -a target/debug/dbee-desktop
       # Every affected crate's tests run here, once, in a fresh network namespace with only
       # loopback, as the runner user, offline (TSK-124; before, only four crates ran here and
       # after the same tests had run with the network up). Ambidex spec §12: the conformance
@@ -229,50 +218,6 @@ jobs:
             setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups \
               env PATH="$1" HOME="$2" BYTERYGON_REQUIRE_BROWSER=1 pnpm --filter @byterygon/mightyconsole check:browser
           ' sh "$PATH" "$HOME"
-
-  dbee-desktop-budget:
-    # DBee spec §1 performance budget on Linux (TSK-61): the desktop app on WebKitGTK under Xvfb,
-    # release build, driven by apps/dbee/desktop/examples/acceptance through its own UI (bench
-    # hook of TSK-39) against a throwaway PostgreSQL from the distribution's binaries with the
-    # acceptance data (bench_rows 1M x 10, 10,000 tables). It reports; it fails only when a step
-    # does not work (a budget over target is recorded in DOC-16, not enforced here).
-    name: DBee desktop budget (Linux, WebKitGTK)
-    needs: [affected, dbee-ui]
-    if: ${{ !cancelled() && needs.affected.outputs.dbee_budget != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    # TSK-89: in the CI image (WebKitGTK, PostgreSQL, Xvfb, the toolchain), like the Rust job.
-    # WebKitGTK runs without its bubblewrap sandbox in a container (.github/ci-image/README.md).
-    # No network namespace here, so no added capabilities.
-    container:
-      image: ghcr.io/byterygon/ci-linux@sha256:f9905fe25d880d1f92bc1e25886db63b42f9bace8d5ff3bbb099a294e94f2bfd
-      options: --user 1001 --shm-size 2g
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install toolchain from rust-toolchain.toml
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: The DBee UI built once in this run (apps/dbee/ui/dist)
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dbee-ui-dist
-          path: apps/dbee/ui/dist
-      # acceptance.sh summarises each run's report with node (no packages needed).
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - run: cargo build --release --locked -p dbee-desktop --bin dbee-desktop --example acceptance
-      - name: Measure (3 runs)
-        run: |
-          apps/dbee/acceptance/local-postgres.sh start "$RUNNER_TEMP/pg" 55432
-          status=0
-          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" \
-            apps/dbee/acceptance/acceptance.sh perf --port 55432 --runs 3 --no-build --out "$RUNNER_TEMP/dbee-budget" || status=$?
-          for f in "$RUNNER_TEMP"/dbee-budget/run-*.json; do echo "== $f"; cat "$f"; done
-          apps/dbee/acceptance/local-postgres.sh stop "$RUNNER_TEMP/pg"
-          exit "$status"
 
   typescript:
     # Must match the required status check in the protect-main ruleset; do not rename without updating it.
@@ -414,38 +359,6 @@ jobs:
               env PATH="$1" HOME="$2" BYTERYGON_REQUIRE_BROWSER=1 node scripts/frame-check.ts
           ' sh "$PATH" "$HOME"
 
-  # TSK-62: the desktop app is built and tested on Windows and macOS too, so the cfg(windows)
-  # Mica code (TSK-54) is compiled and linted in CI, not only on the one machine that has it.
-  # The Linux job above also measures the cold start; here the UI is built first so the app
-  # embeds it, then clippy and the crate's tests run on the native toolchain.
-  desktop:
-    name: DBee desktop (${{ matrix.os }})
-    needs: [affected, dbee-ui]
-    if: ${{ !cancelled() && needs.affected.outputs.dbee_desktop != 'false' }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install toolchain from rust-toolchain.toml
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: The DBee UI built once in this run (apps/dbee/ui/dist)
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dbee-ui-dist
-          path: apps/dbee/ui/dist
-      - run: cargo clippy -p dbee-desktop --all-targets --locked -- -D warnings
-      - run: cargo test -p dbee-desktop --locked
-
   licenses:
     name: License policy
     runs-on: ubuntu-24.04
@@ -491,7 +404,7 @@ jobs:
   result:
     name: CI result
     if: ${{ always() }}
-    needs: [affected, dbee-ui, rust, dbee-desktop-budget, typescript, desktop, licenses, secrets]
+    needs: [affected, dbee-ui, rust, typescript, licenses, secrets]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

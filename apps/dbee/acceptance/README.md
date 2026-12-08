@@ -82,6 +82,5 @@ WebContent services it started (`ps` RSS, and `footprint`'s physical footprint, 
 Activity Monitor shows; RSS also counts the system frameworks every process maps); on Linux the
 app and its WebKitGTK child processes (RSS).
 
-CI runs the same measurement on Linux (job "DBee desktop budget", WebKitGTK under Xvfb) against
-`local-postgres.sh`, a throwaway server from the distribution's `initdb`/`postgres` with the same
-data files; it reports and fails only when a step does not work.
+CI no longer runs this measurement (TSK-240). Without Docker, `local-postgres.sh` starts a
+throwaway server from the distribution's `initdb`/`postgres` with the same data files.

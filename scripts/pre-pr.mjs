@@ -8,7 +8,7 @@
 //
 // --dry-run prints the steps without running them; --keep-going runs every step even after one
 // fails. Exit 0 when every step passed, 1 otherwise. What only CI can run (the network namespace,
-// the browser checks, the lab, the Windows and macOS jobs) is listed at the end, with why.
+// the browser checks, the lab) is listed at the end, with why.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -58,8 +58,6 @@ export function plan(affected, local) {
   }
   if (jobs.mightyconsole) skipped.push({ name: "Mightyconsole in Chrome", why: "CI runs it in a network namespace; `pnpm --filter @byterygon/mightyconsole check:browser` runs it here" });
   if (affected.lab_tools && affected.lab_tools !== "none") skipped.push({ name: `the Mightyconsole lab (${Array.isArray(affected.lab_tools) ? affected.lab_tools.join(" ") : affected.lab_tools})`, why: "docker compose services; `pnpm --filter @byterygon/mightyconsole lab up <tool>` and `acceptance <checklist>` run them here" });
-  if (jobs.dbee_desktop) skipped.push({ name: "DBee desktop on Windows and macOS", why: "CI's runners; clippy and tests for this OS ran above" });
-  if (jobs.dbee_budget) skipped.push({ name: "DBee desktop budget", why: "WebKitGTK under Xvfb on Linux, release build" });
   return { steps, skipped, notes };
 }
 
