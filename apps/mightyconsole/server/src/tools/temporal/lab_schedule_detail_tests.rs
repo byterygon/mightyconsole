@@ -161,6 +161,9 @@ async fn the_next_times_are_the_servers_and_a_range_counts_its_runs() {
 async fn trigger_and_backfill_runs_are_listed_with_their_scheduled_times() {
     let client = lab().await;
     let id = create(&client, 600).await;
+    // TSK-234: Allow all, as the backfill below. With the schedule's default (Skip), a scheduler
+    // that takes both requests in one go (a busy lab) starts the backfilled runs first and then
+    // skips the trigger, because they are running: three runs, never four (run 46579023536).
     schedule_patch(
         &client,
         SchedulePatchInput {
@@ -168,7 +171,7 @@ async fn trigger_and_backfill_runs_are_listed_with_their_scheduled_times() {
             namespace: None,
             schedule_id: id.clone(),
             note: None,
-            overlap: None,
+            overlap: Some(super::actions_types::ScheduleOverlap::AllowAll),
         },
         Patch::Trigger,
     )

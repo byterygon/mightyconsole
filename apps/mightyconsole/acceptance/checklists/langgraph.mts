@@ -74,7 +74,9 @@ export default {
       text: "(TSK-139, DOC-25 §3.4.7) A profile stored on the server connects by reference: the server opens its secrets, which the browser never holds; Test connection uses the draft's secrets for that call only, and the stored ones only while the draft keeps its target.",
       lab: true,
       checks: [
-        lab("a_stored_profile_connects_with_its_secrets"),
+        // The module too: nats_lab has a test whose name starts the same (TSK-234: NATS is not up
+        // in the lab job that runs this checklist).
+        lab("langgraph_lab::a_stored_profile_connects_with_its_secrets"),
       ],
     },
     {

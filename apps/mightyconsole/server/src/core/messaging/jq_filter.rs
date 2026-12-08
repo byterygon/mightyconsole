@@ -521,9 +521,11 @@ mod tests {
         f.send((0..5).map(|i| line(i.into())).collect());
         let started = std::time::Instant::now();
         let got = answers(&mut f, 5).await;
-        // The budget, a restart and four quick answers (other tests' runaways share the cores).
+        // The budget, a restart and four quick answers: far less than a worker left running. A
+        // restart starts a new process of this test binary, which takes seconds on a busy machine
+        // (8.7 s once under pre-pr, TSK-234; other tests' runaways share the cores too).
         assert!(
-            started.elapsed() < Duration::from_secs(5),
+            started.elapsed() < Duration::from_secs(20),
             "{:?}",
             started.elapsed()
         );
