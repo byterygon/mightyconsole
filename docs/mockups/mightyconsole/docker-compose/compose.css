@@ -1,0 +1,42 @@
+<style>
+/* Docker stats and Compose's own parts, on the same --by-* roles as page.css, monitor.css and k8s.css (used in place). */
+/* A remembered project that is down: dimmed in the tree. */
+.mc .m-row.dim > span:not(.meta) { color: var(--by-color-fg-muted); }
+.mc .m-row.dim .ri { opacity: 0.6; }
+/* Stats: numbers right of the name, group rows carry the project's sums, the total row closes the table. */
+.mc table.stats .nv { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mc table.stats .meter { min-width: 112px; }
+.mc .pg-region.top > .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mc table.stats tr.grp td { background: var(--by-color-bg-layer-alt); font-weight: var(--by-font-weight-semibold); }
+.mc table.stats .gname { display: inline-flex; align-items: center; gap: var(--by-space-inline-sm); }
+.mc table.stats .gname .muted { font-weight: var(--by-font-weight-regular); }
+.mc table.stats .ind { display: inline-block; width: 22px; }
+.mc table.stats tfoot td { border-top: 2px solid var(--by-color-border-default); font-weight: var(--by-font-weight-semibold); background: var(--by-color-bg-canvas); }
+.mc table.stats tfoot .muted { font-weight: var(--by-font-weight-regular); }
+.mc table.stats tr.stale td { opacity: 0.55; }
+.mc .pg-region.top > .tbl-wrap { flex: 1; min-height: 0; }
+/* Menu items a role or a connection does not allow: off, with a lock. */
+.mc .menu .mi.dis { color: var(--by-color-fg-disabled); }
+.mc .menu .mi.dis .i { color: var(--by-color-fg-disabled); }
+.mc .b.on { background: var(--by-color-interactive-selected); }
+/* Clean up's preview: a section per kind, one row per item. */
+.mc .cl { display: flex; flex-direction: column; gap: var(--by-space-stack-md); }
+.mc .cs { display: flex; flex-direction: column; border: 1px solid var(--by-color-border-subtle); border-radius: var(--by-radius-md); }
+.mc .cs .ch { display: flex; align-items: center; gap: var(--by-space-inline-sm); padding: var(--by-space-stack-xs) var(--by-space-inline-md); background: var(--by-color-bg-canvas); border-bottom: 1px solid var(--by-color-border-subtle); border-radius: var(--by-radius-md) var(--by-radius-md) 0 0; }
+.mc .cs .ci { display: flex; align-items: center; gap: var(--by-space-inline-md); min-height: var(--by-size-control-md); padding: 0 var(--by-space-inline-md); }
+.mc .cs .ci + .ci { border-top: 1px solid var(--by-color-border-subtle); }
+.mc .cs .ci > .mono { white-space: nowrap; }
+.mc .cs .ci > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc .sub-bar .trunc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc .sub-bar .ph-ok, .mc .sub-bar .ph-bad { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.mc .cs .ci.dis > .mono:first-of-type { color: var(--by-color-fg-muted); text-decoration: line-through; }
+/* Up: the checks before it runs, and the exact command with the values that came from labels. */
+.mc .resl.chk { border: 1px solid var(--by-color-border-subtle); border-radius: var(--by-radius-md); }
+.mc .resl.chk > div { padding-inline: var(--by-space-inline-md); }
+.mc .resl.chk > div:last-child { border-bottom: 0; }
+.mc .cmdbox { padding: var(--by-space-stack-sm) var(--by-space-inline-md); border: 1px solid var(--by-color-border-subtle); border-radius: var(--by-radius-md); background: var(--by-color-bg-inset); font-size: var(--by-text-caption-1-size); line-height: 1.6; white-space: normal; word-break: break-all; }
+.mc .cmdbox .lv { padding: 0 2px; border-radius: 3px; background: var(--by-color-status-warning-bg); color: var(--by-color-status-warning-fg); }
+.mc .dlg .dd { margin: 0; color: var(--by-color-fg-muted); }
+.mc .ph-ok .dot { display: inline-block; width: 8px; height: 8px; margin-inline-end: 6px; border-radius: 50%; background: var(--by-color-status-success-fg); }
+@media (forced-colors: active) { .mc .cmdbox .lv { outline: 1px solid CanvasText; } }
+</style>
