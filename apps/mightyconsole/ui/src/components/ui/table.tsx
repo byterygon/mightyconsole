@@ -6,10 +6,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ComponentProps,
+  type KeyboardEvent,
+  type PointerEvent,
   type ReactElement,
   type ReactNode,
   type Ref,
@@ -28,12 +31,16 @@ import { tokenPx } from "@/lib/theme-scope";
 // every row, the interactive washes for hover, press and selection, and the double ring inside a
 // focused row. The header sticks while the table scrolls and takes a surface fill only then.
 // `appearance="surface"` brings back the earlier card (border, layer, shadow, a filled header).
-// NULL in grid.null-fg (TableNull), as DBee's DataGrid shows it. It is presentational: sorting is the app's (TableHead `sort` + `onSort`), and so are selection
-// and data. Cells keep one line and truncate (`wrap` lets a cell wrap). For more than ~1,000 rows
+// NULL in grid.null-fg (TableNull), as DBee's DataGrid shows it. It is presentational: sorting is
+// the app's (TableHead `sort` + `onSort`; `tableSortProps` and `sortRows` do the usual), and so are
+// selection and data. `resizable` lets a person resize columns as in the DataGrid (TSK-217): drag a
+// head's edge or Alt+Shift+Left/Right on a focused head. The table keeps its content-sized layout
+// until the first resize, then pins every column (table-layout: fixed, as wide as its columns) and
+// reports the widths for the app to keep. Cells keep one line and truncate (`wrap` lets a cell wrap). For more than ~1,000 rows
 // use TableVirtualBody, which renders only the rows in view between two spacer rows, keeps the
 // semantic table, and sets aria-rowcount and aria-rowindex. Spacers are real heights, and browsers
 // cap an element near 33.5 million px: about 760,000 rows at 44 px (1.4 million at 24 px). The
-// Arrow-backed, cell-selectable, resizable DataGrid is a separate package; this is not it.
+// Arrow-backed, cell-selectable DataGrid is a separate package; this is not it.
 
 /** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */
 export const tableVariants = {
@@ -69,8 +76,19 @@ const ROW_HEIGHT_VAR: Record<TableSize, `--by-${string}`> = {
 
 const base = ["relative w-full min-w-0 overflow-auto overscroll-contain font-sans", focusRing];
 
+// The DataGrid's limits (packages/data-grid widths.ts; packages/ui cannot import it) and a step of
+// about its two characters.
+const MIN_COLUMN_WIDTH = 48;
+const MAX_COLUMN_WIDTH = 4000;
+const RESIZE_STEP = 16;
+const clampWidth = (width: number) => Math.round(Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, width)));
+const sameWidths = (a: readonly number[] | undefined, b: readonly number[] | undefined) => a === b || (a !== undefined && b !== undefined && a.length === b.length && a.every((width, index) => width === b[index]));
+// Rounded up: offsetWidth rounds down, and a column pinned half a pixel narrower truncates its label.
+const widthOf = (cell: HTMLTableCellElement) => Math.ceil(cell.getBoundingClientRect().width);
+
 const classes = {
-  table: "w-full caption-bottom border-separate border-spacing-[var(--by-border-width-0)] text-body-1 text-fg",
+  // Pinned (data-pinned): the columns' widths alone, so a drag follows the pointer and blank space stays after the last column.
+  table: "w-full caption-bottom border-separate border-spacing-[var(--by-border-width-0)] text-body-1 text-fg data-pinned:table-fixed data-pinned:w-[var(--by-border-width-0)]",
   // A header row never takes the body rows' hover and press washes.
   header: "[&>tr]:hover:bg-transparent [&>tr]:active:bg-transparent",
   body: "",
@@ -84,7 +102,11 @@ const classes = {
     // Rows scroll under the sticky header: it takes a fill only while the table is scrolled.
     "in-data-scrolled:bg-surface",
     "data-[align=center]:text-center data-[align=end]:text-end",
+    // A pinned column narrower than its label truncates it; a resizable head without a sort button takes focus for the keys.
+    "in-data-pinned:truncate",
+    focusRingInset,
   ],
+  resize: "absolute inset-y-[var(--by-border-width-0)] end-[var(--by-border-width-0)] w-inline-sm cursor-col-resize touch-none hover:bg-grid-selection-border active:bg-grid-selection-border",
   sortButton: [
     "-mx-inline-xs inline-flex max-w-full cursor-default items-center gap-inline-xs rounded-md px-inline-xs text-fg hover:bg-hover active:bg-pressed",
     "in-data-[align=end]:flex-row-reverse",
@@ -106,6 +128,9 @@ interface TableContextValue {
   setRowCount: (count: number | undefined) => void;
   /** The CSS variable holding the row height of the table's size. */
   rowHeightVar: `--by-${string}`;
+  resizable: boolean;
+  /** Sets column `column` of the header row `row` to `width(current)` px, pinning every column first; `commit` reports the widths. */
+  resizeColumn: (row: HTMLTableRowElement, column: number, width: (current: number) => number, commit: boolean) => void;
 }
 
 const TableContext = createContext<TableContextValue | null>(null);
@@ -123,15 +148,64 @@ export interface TableProps extends Omit<ComponentProps<"table">, "className" | 
   tableClassName?: string;
   /** Reaches the scroll container. */
   ref?: Ref<HTMLDivElement>;
+  /** Columns can be resized: drag a head's end edge, or Alt+Shift+Left/Right on a focused head (TableHead `resizable={false}` opts a column out). */
+  resizable?: boolean | undefined;
+  /**
+   * Column widths in px by column index, as onColumnWidthsChange gave them: the table starts pinned
+   * to them. Keep them under a key of the column set; other widths replace the ones resized here,
+   * and a Table whose columns change without them takes a `key` per column set.
+   */
+  columnWidths?: readonly number[] | undefined;
+  /** A column was resized (drag ended, or a key): every column's width in px, to keep for next time. */
+  onColumnWidthsChange?: ((widths: number[]) => void) | undefined;
 }
 
 /**
  * The table in a scroll container. A label (aria-label or aria-labelledby) names the table and
  * makes the container a focusable region, so keyboard users can scroll a tall or wide table.
  */
-export function Table({ variant = "plain", appearance = "transparent", size = "medium", className, tableClassName, children, ref, "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy, ...props }: TableProps) {
+export function Table({
+  variant = "plain",
+  appearance = "transparent",
+  size = "medium",
+  className,
+  tableClassName,
+  children,
+  ref,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
+  resizable = false,
+  columnWidths,
+  onColumnWidthsChange,
+  ...props
+}: TableProps) {
   const container = useRef<HTMLDivElement | null>(null);
+  const table = useRef<HTMLTableElement | null>(null);
   const [rowCount, setRowCount] = useState<number | undefined>(undefined);
+  const [userWidths, setUserWidths] = useState<number[] | undefined>(undefined);
+  // Other widths from the app (another column set, say) replace the ones resized here.
+  const [given, setGiven] = useState(columnWidths);
+  if (!sameWidths(given, columnWidths)) {
+    setGiven(columnWidths);
+    setUserWidths(undefined);
+  }
+  const widths = userWidths ?? columnWidths;
+  const latest = useRef({ widths, onColumnWidthsChange });
+  latest.current = { widths, onColumnWidthsChange };
+  const resizeColumn = useCallback((row: HTMLTableRowElement, column: number, width: (current: number) => number, commit: boolean) => {
+    const next = latest.current.widths?.slice() ?? Array.from(row.cells, widthOf);
+    next[column] = clampWidth(width(next[column] ?? widthOf(row.cells[column]!)));
+    // Held at once, so a key repeat before the next render adds up.
+    latest.current.widths = next;
+    setUserWidths(next);
+    if (commit) latest.current.onColumnWidthsChange?.(next);
+  }, []);
+  // Pinned widths fit the header row: a column with no width would get 0 px, one too many would add an empty column.
+  useLayoutEffect(() => {
+    const cells = table.current?.tHead?.rows[0]?.cells;
+    if (!widths || !cells || cells.length === widths.length) return;
+    setUserWidths(Array.from(cells, (cell, index) => widths[index] ?? clampWidth(cell.scrollWidth)));
+  });
   const labelled = ariaLabel !== undefined || ariaLabelledBy !== undefined;
   const setRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -142,7 +216,7 @@ export function Table({ variant = "plain", appearance = "transparent", size = "m
     [ref],
   );
   const rowHeightVar = ROW_HEIGHT_VAR[size];
-  const context = useMemo(() => ({ container, setRowCount, rowHeightVar }), [rowHeightVar]);
+  const context = useMemo(() => ({ container, setRowCount, rowHeightVar, resizable, resizeColumn }), [rowHeightVar, resizable, resizeColumn]);
   // data-scrolled while the table is scrolled down: the sticky header takes its fill. Written on
   // the element directly, so scrolling renders nothing.
   useEffect(() => {
@@ -167,7 +241,23 @@ export function Table({ variant = "plain", appearance = "transparent", size = "m
         aria-labelledby={ariaLabelledBy}
         className={cn(base, tableVariants.variant[variant], tableVariants.appearance[appearance], tableVariants.size[size], className)}
       >
-        <table data-slot="table-element" aria-label={ariaLabel} aria-labelledby={ariaLabelledBy} aria-rowcount={rowCount} className={cn(classes.table, tableClassName)} {...props}>
+        <table
+          ref={table}
+          data-slot="table-element"
+          data-pinned={widths ? "" : undefined}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          aria-rowcount={rowCount}
+          className={cn(classes.table, tableClassName)}
+          {...props}
+        >
+          {widths && (
+            <colgroup>
+              {widths.map((width, index) => (
+                <col key={index} style={{ width }} />
+              ))}
+            </colgroup>
+          )}
           {children}
         </table>
       </div>
@@ -227,16 +317,64 @@ export interface TableHeadProps extends Omit<ComponentProps<"th">, "className" |
   sort?: "ascending" | "descending" | "none";
   /** Makes the header a button that asks the app to sort by this column. */
   onSort?: (() => void) | undefined;
+  /** In a `resizable` Table, `false` keeps this column's width (an icon or actions column). */
+  resizable?: boolean | undefined;
   className?: string;
 }
 
-/** A column header, `<th scope="col">`; with `onSort` its label is a button. */
-export function TableHead({ align = "start", sort, onSort, scope = "col", className, children, ...props }: TableHeadProps) {
+const RESIZE_SHORTCUTS = "Alt+Shift+ArrowLeft Alt+Shift+ArrowRight";
+
+/** A column header, `<th scope="col">`; with `onSort` its label is a button; in a `resizable` Table its end edge is a resize handle. */
+export function TableHead({ align = "start", sort, onSort, resizable: own = true, scope = "col", className, children, onKeyDown, ...props }: TableHeadProps) {
+  const context = useContext(TableContext);
+  const resizable = own && context?.resizable === true;
   const ariaSort = sort === "ascending" || sort === "descending" ? sort : undefined;
+  const keyDown = (event: KeyboardEvent<HTMLTableCellElement>) => {
+    onKeyDown?.(event);
+    if (!resizable || !context || event.defaultPrevented || !event.altKey || !event.shiftKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+    event.preventDefault();
+    const th = event.currentTarget;
+    context.resizeColumn(th.parentElement as HTMLTableRowElement, th.cellIndex, (width) => width + (event.key === "ArrowRight" ? RESIZE_STEP : -RESIZE_STEP), true);
+  };
+  const startResize = (event: PointerEvent<HTMLSpanElement>) => {
+    if (event.button !== 0 || !context) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const handle = event.currentTarget;
+    const th = handle.parentElement as HTMLTableCellElement;
+    const row = th.parentElement as HTMLTableRowElement;
+    const from = event.clientX;
+    const start = widthOf(th);
+    let last = start;
+    handle.setPointerCapture?.(event.pointerId);
+    const move = (e: globalThis.PointerEvent) => {
+      last = start + e.clientX - from;
+      context.resizeColumn(row, th.cellIndex, () => last, false);
+    };
+    const end = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      context.resizeColumn(row, th.cellIndex, () => last, true);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  };
   return (
-    <th data-slot="table-head" data-align={align} scope={scope} aria-sort={ariaSort} className={cn(classes.head, className)} {...props}>
+    <th
+      data-slot="table-head"
+      data-align={align}
+      scope={scope}
+      aria-sort={ariaSort}
+      tabIndex={resizable && !onSort ? 0 : undefined}
+      aria-keyshortcuts={resizable && !onSort ? RESIZE_SHORTCUTS : undefined}
+      onKeyDown={keyDown}
+      className={cn(classes.head, className)}
+      {...props}
+    >
       {onSort ? (
-        <button type="button" data-slot="table-sort" onClick={onSort} className={cn(classes.sortButton)}>
+        <button type="button" data-slot="table-sort" onClick={onSort} aria-keyshortcuts={resizable ? RESIZE_SHORTCUTS : undefined} className={cn(classes.sortButton)}>
           <span className="truncate">{children}</span>
           <span className={classes.sortIcon}>
             <SortIcon sort={sort} />
@@ -245,8 +383,63 @@ export function TableHead({ align = "start", sort, onSort, scope = "col", classN
       ) : (
         children
       )}
+      {/* The pointer's handle; keyboard users resize from the head itself, as in the DataGrid. */}
+      {resizable && <span aria-hidden="true" data-slot="table-resize" onPointerDown={startResize} onClick={(event) => event.stopPropagation()} className={classes.resize} />}
     </th>
   );
+}
+
+export type TableSortDirection = "ascending" | "descending";
+
+/** The column a table is sorted by; `undefined` is the rows' own order. */
+export interface TableSort<K extends string = string> {
+  column: K;
+  direction: TableSortDirection;
+}
+
+/**
+ * TableHead's `sort` and `onSort` for `column`: a click sorts ascending, then descending, then back
+ * to the rows' own order. The app keeps `sort` (per tab, say) and sorts with `sortRows`, or asks
+ * its server to.
+ */
+export function tableSortProps<K extends string>(sort: TableSort<K> | undefined, column: K, onSortChange: (next: TableSort<K> | undefined) => void): Pick<TableHeadProps, "sort" | "onSort"> {
+  const direction = sort?.column === column ? sort.direction : undefined;
+  return {
+    sort: direction ?? "none",
+    onSort: () => onSortChange(direction === undefined ? { column, direction: "ascending" } : direction === "ascending" ? { column, direction: "descending" } : undefined),
+  };
+}
+
+/** What a row sorts by: text, a number, a date or a flag. null, undefined, "", NaN and an invalid date are empty. */
+export type TableSortValue = string | number | bigint | boolean | Date | null | undefined;
+
+const collators = new Map<string, Intl.Collator>();
+const collator = (locale: string | undefined) => {
+  const key = locale ?? "";
+  let found = collators.get(key);
+  if (!found) collators.set(key, (found = new Intl.Collator(locale, { numeric: true })));
+  return found;
+};
+
+const plain = (value: TableSortValue) => (value instanceof Date ? value.getTime() : typeof value === "boolean" ? Number(value) : value);
+const isEmpty = (value: string | number | bigint | null | undefined): value is null | undefined | "" => value === null || value === undefined || value === "" || (typeof value === "number" && Number.isNaN(value));
+
+/**
+ * A sorted copy of `rows` by `value`: text by `locale`'s collation with numbers in it read as
+ * numbers ("node-9" before "node-10"), numbers and dates by value, numbers before text, empty values
+ * last in both directions, equal rows in their given order. Sort a group's or a tree level's
+ * children with it one level at a time.
+ */
+export function sortRows<T>(rows: readonly T[], value: (row: T) => TableSortValue, direction: TableSortDirection, locale?: string): T[] {
+  const compareText = collator(locale).compare;
+  const sign = direction === "ascending" ? 1 : -1;
+  const keyed = rows.map((row) => ({ row, key: plain(value(row)) }));
+  keyed.sort(({ key: a }, { key: b }) => {
+    if (isEmpty(a) || isEmpty(b)) return Number(isEmpty(a)) - Number(isEmpty(b));
+    if (typeof a === "string" || typeof b === "string") return typeof a === "string" && typeof b === "string" ? sign * compareText(a, b) : typeof a === "string" ? 1 : -1;
+    return sign * (a < b ? -1 : a > b ? 1 : 0);
+  });
+  return keyed.map(({ row }) => row);
 }
 
 export interface TableCellProps extends Omit<ComponentProps<"td">, "className" | "align"> {

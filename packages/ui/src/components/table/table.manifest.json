@@ -3,8 +3,8 @@
   "schemaVersion": 1,
   "name": "table",
   "title": "Table",
-  "description": "Fluent 2's Table on semantic table elements: no shell of its own (it sits on its layer), rows of 44, 34 or 24 px by size under a 32 px header in strong text (the TSK-91 mockup), a subtle divider under each row, hover, press and selection washes, a focus ring inside a focused row; a sticky header that fills only while scrolled, sortable headers, NULL marker, a virtualized body for large row counts, and an opt-in surface appearance (the earlier card).",
-  "usage": "Use Table for records with the same columns: a table's columns, indexes, grants, the audit log, a small query result. Compose Table (aria-label, or TableCaption with aria-labelledby) > TableHeader > TableRow > TableHead, then TableBody > TableRow > TableCell, and an optional TableFooter. It is presentational: the app sorts (TableHead sort + onSort), selects (TableRow selected) and pages. Cells keep one line and truncate (wrap lets one wrap); align=\"end\" for numbers; TableNull for SQL NULL. For more than about 1,000 rows, give the Table a height and use TableVirtualBody with count and renderRow; browsers cap an element's height near 33.5 million px, so it serves up to about 760,000 rows at the medium row height (1.4 million at extra-small). Put the Table in a parent that lets it shrink (min-w-0) so wide tables scroll inside it. For streamed Arrow results with cell selection and column resizing use the DataGrid package (TSK-39); for term/value pairs use DescriptionList. The default appearance has no shell: put the Table on a layer, card or dialog; appearance=\"surface\" gives it the earlier card of its own. size=\"small\" or \"extra-small\" for dense lists.",
+  "description": "Fluent 2's Table on semantic table elements: no shell of its own (it sits on its layer), rows of 44, 34 or 24 px by size under a 32 px header in strong text (the TSK-91 mockup), a subtle divider under each row, hover, press and selection washes, a focus ring inside a focused row; a sticky header that fills only while scrolled, sortable headers with shared sort helpers, resizable columns, NULL marker, a virtualized body for large row counts, and an opt-in surface appearance (the earlier card).",
+  "usage": "Use Table for records with the same columns: a table's columns, indexes, grants, the audit log, a small query result. Compose Table (aria-label, or TableCaption with aria-labelledby) > TableHeader > TableRow > TableHead, then TableBody > TableRow > TableCell, and an optional TableFooter. It is presentational: the app sorts (TableHead sort + onSort: spread tableSortProps(sort, column, setSort) on a head and show sortRows(rows, row => value, direction, locale), which puts empty values last and keeps equal rows in order; sort a group's or a tree level's rows one level at a time), selects (TableRow selected) and pages. resizable lets a person resize columns as in the DataGrid (drag a head's end edge, or Alt+Shift+Left/Right on a focused head; TableHead resizable={false} for an icon or actions column): the table keeps its content-sized layout until the first resize, then pins every column and calls onColumnWidthsChange with all the widths, by column index; keep them in the browser under a key of the column set and pass them back as columnWidths. Other columnWidths replace the widths resized in the table; a table whose columns change (a list per resource kind) without new columnWidths takes a key per column set. Cells keep one line and truncate (wrap lets one wrap); align=\"end\" for numbers; TableNull for SQL NULL. For more than about 1,000 rows, give the Table a height and use TableVirtualBody with count and renderRow; browsers cap an element's height near 33.5 million px, so it serves up to about 760,000 rows at the medium row height (1.4 million at extra-small). Put the Table in a parent that lets it shrink (min-w-0) so wide tables scroll inside it. For streamed Arrow results with cell selection use the DataGrid package (TSK-39); for term/value pairs use DescriptionList. The default appearance has no shell: put the Table on a layer, card or dialog; appearance=\"surface\" gives it the earlier card of its own. size=\"small\" or \"extra-small\" for dense lists.",
   "status": "experimental",
   "base": null,
   "dependencies": [],
@@ -36,6 +36,22 @@
       "name": "aria-labelledby",
       "type": "string",
       "description": "Names the table by another element (its TableCaption's id)."
+    },
+    {
+      "name": "resizable",
+      "type": "boolean",
+      "default": "false",
+      "description": "Columns can be resized: drag a head's end edge, or Alt+Shift+Left/Right (16 px) on a focused head or its sort button; 48 px at least, as the DataGrid. A head without a sort button becomes focusable for the keys. TableHead resizable={false} opts a column out."
+    },
+    {
+      "name": "columnWidths",
+      "type": "readonly number[]",
+      "description": "Every column's width in px by column index, as onColumnWidthsChange gave them before: the table starts pinned (table-layout fixed, as wide as its columns). A missing width is filled from the head's label, an extra one dropped. Other widths replace the ones resized in the table."
+    },
+    {
+      "name": "onColumnWidthsChange",
+      "type": "(widths: number[]) => void",
+      "description": "A column was resized (at the end of a drag, or on each key): every column's width in px, for the app to keep."
     },
     {
       "name": "children",
@@ -83,7 +99,7 @@
     {
       "name": "element",
       "element": "table",
-      "description": "The <table>; data-slot=\"table-element\"; aria-rowcount with a virtual body."
+      "description": "The <table>; data-slot=\"table-element\"; aria-rowcount with a virtual body; data-pinned and a <colgroup> of widths once columns were resized."
     },
     {
       "name": "header",
@@ -119,6 +135,11 @@
       "name": "sort",
       "element": "button",
       "description": "The sort button inside a sortable head; data-slot=\"table-sort\"."
+    },
+    {
+      "name": "resize",
+      "element": "span",
+      "description": "The pointer's resize handle on a resizable head's end edge, aria-hidden (the keys work on the head); data-slot=\"table-resize\"."
     },
     {
       "name": "cell",
@@ -165,7 +186,7 @@
     {
       "name": "TableHead",
       "slot": "table-head",
-      "description": "A column header: align, sort, onSort."
+      "description": "A column header: align, sort, onSort, resizable (false opts out of a resizable Table)."
     },
     {
       "name": "TableCell",
@@ -208,6 +229,11 @@
       "name": "wrap",
       "variant": "data-wrap",
       "description": "A cell that wraps instead of truncating."
+    },
+    {
+      "name": "pinned",
+      "variant": "data-pinned",
+      "description": "Columns resized or given columnWidths: fixed layout as wide as the columns, heads truncate their labels."
     }
   ],
   "tokens": [
@@ -231,6 +257,7 @@
     "grid.header-bg",
     "grid.null-fg",
     "grid.row-bg-alt",
+    "grid.selection-border",
     "radius.lg",
     "radius.md",
     "ring.inner-width",
@@ -238,6 +265,7 @@
     "size.icon.xs",
     "size.panel.md",
     "size.panel.sm",
+    "space.inline.sm",
     "space.inline.xs",
     "space.inset.xs",
     "table.cell-padding-x",
@@ -270,8 +298,10 @@
     "A real <table> with <thead>, <th scope=\"col\"> and <td>, so screen readers announce headers with each cell; name it with aria-label or a TableCaption referenced by aria-labelledby.",
     "A labelled table's scroll container is a focusable region, so keyboard users can scroll a tall or wide table with the arrow keys.",
     "A sortable column's label is a button; the current order is aria-sort on the <th> and an icon (aria-hidden).",
+    "Resizable columns work by keyboard as in the DataGrid: Alt+Shift+Left/Right on a focused head (aria-keyshortcuts on the head or its sort button); the pointer handle is aria-hidden, so a head's name stays its label. A drag never sorts.",
     "TableVirtualBody keeps the semantic table: the <table> has aria-rowcount (all rows plus the header) and each rendered row its aria-rowindex; the spacer rows are aria-hidden.",
     "Selected rows set aria-selected; NULL is the word NULL, not a colour; truncated cells should carry the full value in title.",
-    "Not an interactive grid: no cell focus or arrow-key movement between cells. For that, use the DataGrid (ARIA grid pattern)."
+    "Not an interactive grid: no cell focus or arrow-key movement between cells. For that, use the DataGrid (ARIA grid pattern).",
+    "sortRows collates text in the given locale (Vietnamese orders đ after d) and puts empty values last in both directions, so a sorted column reads the same way up and down."
   ]
 }
