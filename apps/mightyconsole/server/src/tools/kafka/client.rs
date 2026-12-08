@@ -416,6 +416,21 @@ impl Cluster {
         Err(last)
     }
 
+    /// The same cluster with connections of its own, opened as needed: a consume's long Fetches
+    /// then never hold a connection the other screens wait for.
+    pub fn fork(&self) -> Cluster {
+        Cluster {
+            options: self.options.clone(),
+            brokers: Mutex::new(lock(&self.brokers).clone()),
+            slots: Mutex::default(),
+        }
+    }
+
+    /// The request timeout: a Fetch must be told to answer well within it.
+    pub fn timeout(&self) -> Duration {
+        self.options.timeout
+    }
+
     fn slot(&self, id: i32) -> Slot {
         Arc::clone(lock(&self.slots).entry(id).or_default())
     }

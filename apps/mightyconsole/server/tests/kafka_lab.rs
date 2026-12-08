@@ -307,3 +307,343 @@ async fn a_stored_profile_browses_the_cluster_and_manages_topics() {
     )
     .await;
 }
+
+// ---- Reading topics (batch 2) ---------------------------------------------------------------
+
+use crate::nats_lab::{column, i64s, read_stream};
+use arrow_array::{Array, Int32Array, RecordBatch};
+
+fn i32s(batches: &[RecordBatch], name: &str) -> Vec<i32> {
+    batches
+        .iter()
+        .flat_map(|b| {
+            let a: &Int32Array = b
+                .column_by_name(name)
+                .unwrap()
+                .as_any()
+                .downcast_ref()
+                .unwrap();
+            (0..a.len()).map(|i| a.value(i)).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn times(batches: &[RecordBatch]) -> Vec<i64> {
+    batches
+        .iter()
+        .flat_map(|b| {
+            let a: &arrow_array::TimestampMicrosecondArray = b
+                .column_by_name("timestamp")
+                .unwrap()
+                .as_any()
+                .downcast_ref()
+                .unwrap();
+            a.values().to_vec()
+        })
+        .collect()
+}
+
+fn registry_url() -> Value {
+    let text = std::fs::read_to_string(generated().join("credentials.json")).unwrap();
+    serde_json::from_str::<Value>(&text).unwrap()["schemaRegistry"]["url"].clone()
+}
+
+#[tokio::test]
+async fn a_topic_is_read_from_the_last_n_offsets_and_a_time_and_decoded_with_the_registry() {
+    let server = start().await;
+    let browser = server.browser().await;
+    let mut tab = server.tab(&browser).await;
+    let mut id = 10;
+    let profile = json!({
+        "name": "lab",
+        "bootstrapServers": [creds()["plaintext"]],
+        "schemaRegistry": { "url": registry_url() },
+    });
+    let connected = call(
+        &mut tab,
+        &mut id,
+        "kafka.connect",
+        json!({ "profile": profile }),
+    )
+    .await;
+    let conn = connected["connId"].clone();
+    assert_eq!(connected["schemaIssues"], json!([]));
+    let consume = |stream: &str, topic: &str, start: Value, extra: Value| {
+        let mut input = json!({ "connId": conn, "streamId": stream, "topic": topic,
+            "start": start, "follow": false });
+        for (k, v) in extra.as_object().unwrap() {
+            input[k] = v.clone();
+        }
+        input
+    };
+
+    // The last 60 of 2,000 over 6 partitions: some from each, then the end.
+    let input = consume(
+        "k-1",
+        "orders",
+        json!({ "from": "latestN", "n": 60 }),
+        json!({}),
+    );
+    id += 1;
+    let n = id;
+    tab.call(n, "kafka.consume", input).await;
+    let (batches, summary) = read_stream(&mut tab, n).await;
+    assert_eq!(summary["endReason"], "end", "{summary}");
+    assert_eq!(summary["matched"], 60, "{summary}");
+    let mut partitions = i32s(&batches, "partition");
+    partitions.dedup();
+    partitions.sort_unstable();
+    partitions.dedup();
+    assert_eq!(partitions, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(
+        column(&batches, "timestampKind")[0].as_deref(),
+        Some("create")
+    );
+    // Every partition's newest message is among the last 60.
+    let newest = *times(&batches).iter().max().unwrap();
+
+    // Partition 2 from offset 5 to 9, with its keys and headers.
+    let input = consume(
+        "k-2",
+        "orders",
+        json!({ "from": "offsets", "offsets": [{ "partition": 2, "offset": 5 }] }),
+        json!({ "end": { "offset": 9 } }),
+    );
+    id += 1;
+    let n = id;
+    tab.call(n, "kafka.consume", input).await;
+    let (batches, _) = read_stream(&mut tab, n).await;
+    assert_eq!(i64s(&batches, "offset"), [5, 6, 7, 8, 9]);
+    assert!(i32s(&batches, "partition").iter().all(|p| *p == 2));
+    let key = column(&batches, "keyText")[0].clone().unwrap();
+    assert!(key.starts_with("customer-"), "{key}");
+    let headers = column(&batches, "headers")[0].clone().unwrap();
+    assert!(headers.contains("lab-seq"), "{headers}");
+    let fifth = column(&batches, "payloadText")[0].clone().unwrap();
+
+    // From a time: the first message at or after the newest one's time, on each partition.
+    id += 1;
+    let latest = call(
+        &mut tab,
+        &mut id,
+        "kafka.topics.offsets",
+        json!({ "connId": conn, "topic": "orders", "at": "latest" }),
+    )
+    .await;
+    let total: i64 = latest
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["offset"].as_i64().unwrap())
+        .sum();
+    assert_eq!(total, 2000);
+    let input = consume(
+        "k-3",
+        "orders",
+        json!({ "from": "time", "timeUs": newest }),
+        json!({}),
+    );
+    id += 1;
+    let n = id;
+    tab.call(n, "kafka.consume", input).await;
+    let (batches, summary) = read_stream(&mut tab, n).await;
+    assert!(times(&batches).iter().all(|t| *t >= newest), "{summary}");
+    assert!(summary["matched"].as_u64().unwrap() > 0, "{summary}");
+    // A millisecond after the newest message: nothing yet.
+    let input = consume(
+        "k-4",
+        "orders",
+        json!({ "from": "time", "timeUs": newest + 1000 }),
+        json!({}),
+    );
+    id += 1;
+    let n = id;
+    tab.call(n, "kafka.consume", input).await;
+    let (_, summary) = read_stream(&mut tab, n).await;
+    assert_eq!(summary["matched"], 0, "{summary}");
+
+    // Avro and Protobuf values through the registry; a zstd topic whole.
+    for (topic, codec) in [("orders-avro", "avro"), ("orders-proto", "protobuf")] {
+        let input = consume(
+            topic,
+            topic,
+            json!({ "from": "earliest" }),
+            json!({ "limit": 5 }),
+        );
+        id += 1;
+        let n = id;
+        tab.call(n, "kafka.consume", input).await;
+        let (batches, summary) = read_stream(&mut tab, n).await;
+        assert_eq!(summary["endReason"], "limit", "{summary}");
+        assert_eq!(
+            column(&batches, "payloadCodec")[0].as_deref(),
+            Some(codec),
+            "{topic}"
+        );
+        let text = column(&batches, "payloadText")[0].clone().unwrap();
+        assert!(text.contains("\"customer\""), "{topic}: {text}");
+        assert!(column(&batches, "schemaRef")[0].is_some(), "{topic}");
+    }
+    let input = consume(
+        "k-z",
+        "compressed-zstd",
+        json!({ "from": "earliest" }),
+        json!({}),
+    );
+    id += 1;
+    let n = id;
+    tab.call(n, "kafka.consume", input).await;
+    let (_, summary) = read_stream(&mut tab, n).await;
+    assert_eq!(summary["matched"], 200, "{summary}");
+
+    // read_committed: the lab writes no transactions, so the same messages.
+    let input = consume(
+        "k-rc",
+        "orders",
+        json!({ "from": "offsets", "offsets": [{ "partition": 2, "offset": 5 }] }),
+        json!({ "end": { "offset": 9 }, "isolation": "readCommitted" }),
+    );
+    id += 1;
+    let n = id;
+    tab.call(n, "kafka.consume", input).await;
+    let (batches, _) = read_stream(&mut tab, n).await;
+    assert_eq!(i64s(&batches, "offset"), [5, 6, 7, 8, 9]);
+
+    // One record whole; one that is not there.
+    let get = |offset: i64| json!({ "connId": conn, "topic": "orders", "partition": 2, "offset": offset });
+    let record = call(&mut tab, &mut id, "kafka.messages.get", get(5)).await;
+    assert_eq!(record["payloadText"].as_str(), Some(fifth.as_str()));
+    assert_eq!(record["offset"], "5");
+    refused(
+        &mut tab,
+        &mut id,
+        "kafka.messages.get",
+        get(1 << 40),
+        Code::NotFound,
+    )
+    .await;
+
+    // The compacted topic keeps its tombstones: empty values.
+    let input = consume("k-t", "payments", json!({ "from": "earliest" }), json!({}));
+    id += 1;
+    let n = id;
+    tab.call(n, "kafka.consume", input).await;
+    let (batches, summary) = read_stream(&mut tab, n).await;
+    assert_eq!(summary["endReason"], "end", "{summary}");
+    let empty = i64s(&batches, "payloadSize")
+        .iter()
+        .filter(|s| **s == 0)
+        .count();
+    assert_eq!(empty, 5, "{summary}");
+}
+
+/// One record into partition 0, through the protocol (the produce procedure is batch 2's next PR).
+async fn produce_one(topic: &str, value: &str) {
+    use kafka_protocol::messages::ProduceRequest;
+    use kafka_protocol::messages::produce_request::{PartitionProduceData, TopicProduceData};
+    use kafka_protocol::records::{
+        Compression, Record, RecordBatchEncoder, RecordEncodeOptions, TimestampType,
+    };
+    let (cluster, _) = Cluster::connect(options("plaintext")).await.unwrap();
+    let metadata = cluster
+        .metadata(Some(vec![topic.to_owned()]))
+        .await
+        .unwrap();
+    let leader = metadata.topics[0].partitions[0].leader_id.0;
+    let record = Record {
+        transactional: false,
+        control: false,
+        delete_horizon: false,
+        partition_leader_epoch: -1,
+        producer_id: -1,
+        producer_epoch: -1,
+        timestamp_type: TimestampType::Creation,
+        offset: 0,
+        sequence: -1,
+        // Kafka refuses a time more than an hour ahead.
+        timestamp: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64,
+        key: None,
+        value: Some(bytes::Bytes::from(value.to_owned())),
+        headers: Default::default(),
+    };
+    let mut batch = bytes::BytesMut::new();
+    RecordBatchEncoder::encode(
+        &mut batch,
+        [&record],
+        &RecordEncodeOptions {
+            version: 2,
+            compression: Compression::None,
+        },
+    )
+    .unwrap();
+    let request = ProduceRequest::default()
+        .with_acks(-1)
+        .with_timeout_ms(5000)
+        .with_topic_data(vec![
+            TopicProduceData::default()
+                .with_name(name(topic))
+                .with_topic_id(metadata.topics[0].topic_id)
+                .with_partition_data(vec![
+                    PartitionProduceData::default()
+                        .with_index(0)
+                        .with_records(Some(batch.freeze())),
+                ]),
+        ]);
+    let answer = cluster.at(leader, &request).await.unwrap();
+    let code = answer.responses[0].partition_responses[0].error_code;
+    assert_eq!(code, 0);
+}
+
+/// The topic is new and empty: whatever the stream reads arrived after its start, however long
+/// planning takes.
+#[tokio::test]
+async fn a_consume_that_follows_reads_what_arrives_after_its_start() {
+    let server = start().await;
+    let browser = server.browser().await;
+    let mut tab = server.tab(&browser).await;
+    let mut id = 10;
+    let profile = json!({ "name": "lab", "bootstrapServers": [creds()["plaintext"]] });
+    let connected = call(
+        &mut tab,
+        &mut id,
+        "kafka.connect",
+        json!({ "profile": profile }),
+    )
+    .await;
+    let conn = connected["connId"].clone();
+    let topic = format!("tsk86-follow-{}", std::process::id());
+    let create = json!({ "connId": conn, "name": topic, "partitions": 1, "replicationFactor": 1 });
+    call(&mut tab, &mut id, "kafka.topics.create", create).await;
+    // The new topic reaches the metadata a moment later.
+    let (probe, _) = Cluster::connect(options("plaintext")).await.unwrap();
+    for _ in 0..50 {
+        if admin::describe_topic(&probe, &topic).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let input = json!({ "connId": conn, "streamId": "f-1", "topic": topic,
+        "start": { "from": "earliest" }, "follow": true, "limit": 1 });
+    id += 1;
+    tab.call(id, "kafka.consume", input).await;
+    let writer = {
+        let topic = topic.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            produce_one(&topic, "arrived later").await;
+        })
+    };
+    let (batches, summary) = read_stream(&mut tab, id).await;
+    writer.await.unwrap();
+    assert_eq!(summary["endReason"], "limit", "{summary}");
+    assert_eq!(
+        column(&batches, "payloadText")[0].as_deref(),
+        Some("arrived later")
+    );
+    let topic = json!({ "connId": conn, "topic": topic });
+    call(&mut tab, &mut id, "kafka.topics.delete", topic).await;
+}

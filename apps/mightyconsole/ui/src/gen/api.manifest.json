@@ -6678,13 +6678,238 @@
         "controllerId": {
           "format": "int32",
           "type": "integer"
+        },
+        "schemaIssues": {
+          "description": "What is wrong with the profile's local schemas and mappings (they are left out).",
+          "items": {
+            "$ref": "#/$defs/SchemaIssue"
+          },
+          "type": "array"
         }
       },
       "required": [
         "connId",
         "clusterId",
         "controllerId",
-        "brokers"
+        "brokers",
+        "schemaIssues"
+      ],
+      "type": "object"
+    },
+    "KafkaConsumeEnd": {
+      "description": "Where a consume stops: the last message read is the one at or before it.",
+      "properties": {
+        "offset": {
+          "default": null,
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "timeUs": {
+          "default": null,
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "KafkaConsumeFrom": {
+      "oneOf": [
+        {
+          "enum": [
+            "earliest"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "latestN",
+          "description": "The last n messages, spread over the partitions.",
+          "type": "string"
+        },
+        {
+          "const": "latest",
+          "description": "Only what arrives after the start (with Follow).",
+          "type": "string"
+        },
+        {
+          "const": "offset",
+          "description": "The same offset on every partition read.",
+          "type": "string"
+        },
+        {
+          "const": "offsets",
+          "description": "An offset per partition; the partitions read are these.",
+          "type": "string"
+        },
+        {
+          "const": "time",
+          "description": "The first message at or after a time, on each partition.",
+          "type": "string"
+        }
+      ]
+    },
+    "KafkaConsumeInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "decode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecodeOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "end": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KafkaConsumeEnd"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Filter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "follow": {
+          "description": "Keep reading new messages after the end there was at the start.",
+          "type": "boolean"
+        },
+        "isolation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KafkaIsolation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "jqTimeoutMs": {
+          "default": null,
+          "description": "The filter's jq time limit per message, in milliseconds (0.5 to 30 s; 1 s when absent).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "limit": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxScan": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "partitions": {
+          "default": null,
+          "description": "The partitions read; every one when absent (`offsets` names its own).",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "start": {
+          "$ref": "#/$defs/KafkaConsumeStart"
+        },
+        "streamId": {
+          "type": "string"
+        },
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "streamId",
+        "topic",
+        "start",
+        "follow"
+      ],
+      "type": "object"
+    },
+    "KafkaConsumeStart": {
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/KafkaConsumeFrom"
+        },
+        "n": {
+          "default": null,
+          "description": "`latestN`: how many messages (500 when absent).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "offset": {
+          "default": null,
+          "description": "`offset`: the first offset read on each partition.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "offsets": {
+          "default": null,
+          "description": "`offsets`: the first offset of each partition read.",
+          "items": {
+            "$ref": "#/$defs/KafkaPartitionOffset"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "timeUs": {
+          "default": null,
+          "description": "`time`: microseconds since the epoch.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "from"
       ],
       "type": "object"
     },
@@ -6722,6 +6947,121 @@
         "name",
         "partitions",
         "replicationFactor"
+      ],
+      "type": "object"
+    },
+    "KafkaGetMessageInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "decode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecodeOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "offset": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "partition": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "topic",
+        "partition",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "KafkaIsolation": {
+      "oneOf": [
+        {
+          "enum": [
+            "readUncommitted"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "readCommitted",
+          "description": "Committed transactions only, up to the last stable offset.",
+          "type": "string"
+        }
+      ]
+    },
+    "KafkaOffsetAt": {
+      "properties": {
+        "offset": {
+          "description": "Absent for a time with no message at or after it, or a partition without a leader.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "partition": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "timestampUs": {
+          "description": "The found message's time, microseconds since the epoch (for a time only).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "partition"
+      ],
+      "type": "object"
+    },
+    "KafkaOffsetsAt": {
+      "enum": [
+        "earliest",
+        "latest",
+        "time"
+      ],
+      "type": "string"
+    },
+    "KafkaOffsetsInput": {
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/KafkaOffsetsAt"
+        },
+        "connId": {
+          "type": "string"
+        },
+        "timeUs": {
+          "default": null,
+          "description": "`time`: microseconds since the epoch.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "topic",
+        "at"
       ],
       "type": "object"
     },
@@ -6778,6 +7118,23 @@
         "replicas",
         "isr",
         "offline"
+      ],
+      "type": "object"
+    },
+    "KafkaPartitionOffset": {
+      "properties": {
+        "offset": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "partition": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "partition",
+        "offset"
       ],
       "type": "object"
     },
@@ -22479,6 +22836,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/KafkaConsumeInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "kafka.consume",
+      "output": {
+        "$ref": "#/$defs/TailSummary"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 43200000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/KafkaConnIdInput"
       },
       "kind": "mutation",
@@ -22486,6 +22864,27 @@
       "name": "kafka.disconnect",
       "output": {
         "$ref": "#/$defs/Empty"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaGetMessageInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.messages.get",
+      "output": {
+        "$ref": "#/$defs/MessageRecord"
       },
       "perm": "kafka.read",
       "redact": [],
@@ -22596,6 +22995,30 @@
       "output": {
         "items": {
           "$ref": "#/$defs/KafkaTopicSummary"
+        },
+        "type": "array"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaOffsetsInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.topics.offsets",
+      "output": {
+        "items": {
+          "$ref": "#/$defs/KafkaOffsetAt"
         },
         "type": "array"
       },
@@ -26444,5 +26867,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:828cc9ea771898c6472039dcbbf16e3bc42408b5e512bf0c789ffa6fe26e5727"
+  "schema_hash": "sha256:b84e9a416b06ff24e2777fb85831e7a7e691e95275aa25838fc3bea34b2c003c"
 }

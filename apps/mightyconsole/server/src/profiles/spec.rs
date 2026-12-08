@@ -87,20 +87,42 @@ pub const SPECS: [ToolSpec; 7] = [
     },
     // The address map is a target field: it decides where the password is sent. So is
     // `security`: a change to a plaintext listener would send the password in the clear.
+    // The Schema Registry is a target of its own, as for NATS (TSK-86 batch 2). A version 1
+    // record without it has no registry, so the version stays.
     ToolSpec {
         tool: "kafka",
         version: 1,
-        secrets: &["saslPassword", "tls.clientKeyPem"],
-        groups: &[TargetGroup {
-            targets: &[
-                "bootstrapServers",
-                "addressMap",
-                "security",
-                "tls.caPem",
-                "tls.serverName",
-            ],
-            secrets: &["saslPassword", "tls.clientKeyPem"],
-        }],
+        secrets: &[
+            "saslPassword",
+            "tls.clientKeyPem",
+            "schemaRegistry.password",
+            "schemaRegistry.token",
+            "schemaRegistry.tls.clientKeyPem",
+        ],
+        groups: &[
+            TargetGroup {
+                targets: &[
+                    "bootstrapServers",
+                    "addressMap",
+                    "security",
+                    "tls.caPem",
+                    "tls.serverName",
+                ],
+                secrets: &["saslPassword", "tls.clientKeyPem"],
+            },
+            TargetGroup {
+                targets: &[
+                    "schemaRegistry.url",
+                    "schemaRegistry.tls.caPem",
+                    "schemaRegistry.tls.serverName",
+                ],
+                secrets: &[
+                    "schemaRegistry.password",
+                    "schemaRegistry.token",
+                    "schemaRegistry.tls.clientKeyPem",
+                ],
+            },
+        ],
         host_access: &[],
     },
     ToolSpec {
@@ -394,13 +416,24 @@ mod tests {
                 "addressMap": { "a:9092": "evil:9092" } }),
         ] {
             assert_eq!(
-                kafka.secrets_to_unbind(&before, &after).len(),
-                kafka.secrets.len(),
+                kafka.secrets_to_unbind(&before, &after),
+                ["saslPassword", "tls.clientKeyPem"],
                 "{after}"
             );
         }
         let mut same = before.clone();
         same["clientId"] = json!("x");
         assert!(kafka.secrets_to_unbind(&before, &same).is_empty());
+        // The registry's secrets follow its URL, not the brokers.
+        let mut registry = before.clone();
+        registry["schemaRegistry"] = json!({ "url": "https://evil" });
+        assert_eq!(
+            kafka.secrets_to_unbind(&before, &registry),
+            [
+                "schemaRegistry.password",
+                "schemaRegistry.tls.clientKeyPem",
+                "schemaRegistry.token"
+            ]
+        );
     }
 }
