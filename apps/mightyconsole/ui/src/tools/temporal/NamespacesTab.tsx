@@ -14,21 +14,21 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { CopyButton, Page, PageHeader, PageRegion, gutterTable, LinkButton } from "@/app/page";
 import { placeButton, usePlaceLinks } from "@/app/place-link";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
-import { formatCount } from "@/app/messages";
 import { cn } from "@/lib/cn";
 import type { NamespaceDetail, NamespaceSummary, SearchAttributesOutput } from "@/gen/api";
 import { ArrowClockwise, CalendarClock, Flash, Server } from "@/lib/icons";
 import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
 import { formatBytes } from "./format";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { namespaceOf } from "./profile";
 
 /** "30 days", "36 hours", "" when unknown. */
 export function formatRetention(seconds: number | undefined): string {
   if (seconds === undefined || seconds <= 0) return "";
   const days = seconds / 86_400;
-  if (Number.isInteger(days)) return `${days} ${days === 1 ? "day" : "days"}`;
-  const hours = Math.round(seconds / 3_600);
-  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  if (Number.isInteger(days)) return i18n.t(($) => $.namespaces.days, { ns: "temporal", count: days });
+  return i18n.t(($) => $.namespaces.hours, { ns: "temporal", count: Math.round(seconds / 3_600) });
 }
 
 export { formatBytes };
@@ -39,6 +39,7 @@ export function NamespacesTab({ profile, connId, client, useTabActions, note, op
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const [rows, setRows] = useState<NamespaceSummary[]>([]);
+  const { t } = useTranslation("temporal");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
   const [selected, setSelected] = useState(namespaceOf(profile));
@@ -85,31 +86,31 @@ export function NamespacesTab({ profile, connId, client, useTabActions, note, op
   return (
     <Page>
       <PageHeader
-        title="Namespaces"
-        subtitle={`${profile.name} · ${formatCount(rows.length)} ${rows.length === 1 ? "namespace" : "namespaces"}${server ? ` · server ${server}` : ""}`}
+        title={t(($) => $.namespaces.title)}
+        subtitle={[t(($) => $.namespaces.subtitle, { profile: profile.name, count: rows.length }), server ? t(($) => $.namespaces.server, { version: server }) : ""].filter(Boolean).join(" · ")}
         actions={
           <Button appearance="subtle" onClick={() => void load()} loading={loading && rows.length > 0}>
-            <Icon icon={ArrowClockwise} /> Refresh
+            <Icon icon={ArrowClockwise} /> {t(($) => $.namespaces.refresh)}
           </Button>
         }
       />
       <PageRegion>
         {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
         {loading && rows.length === 0 ? (
-          <LoadingRows label="Loading namespaces" />
+          <LoadingRows label={t(($) => $.namespaces.loading)} />
         ) : rows.length === 0 && !error ? (
-          <EmptyLine>The cluster lists no namespaces.</EmptyLine>
+          <EmptyLine>{t(($) => $.namespaces.empty)}</EmptyLine>
         ) : rows.length > 0 ? (
-          <Resizable orientation="horizontal" className="min-h-0 flex-1" aria-label="Namespaces and the selected one">
+          <Resizable orientation="horizontal" className="min-h-0 flex-1" aria-label={t(($) => $.namespaces.region)}>
             <ResizablePanel defaultSize={52.7} minSize={30} className="flex min-h-0 flex-col">
-              <Table aria-label="Namespaces" className={cn("min-h-0 flex-1", gutterTable)}>
+              <Table aria-label={t(($) => $.namespaces.title)} className={cn("min-h-0 flex-1", gutterTable)}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>State</TableHead>
-                    <TableHead>Retention</TableHead>
-                    <TableHead>Description</TableHead>
-                    <TableHead>Global</TableHead>
+                    <TableHead>{t(($) => $.namespaces.name)}</TableHead>
+                    <TableHead>{t(($) => $.namespaces.state)}</TableHead>
+                    <TableHead>{t(($) => $.namespaces.retention)}</TableHead>
+                    <TableHead>{t(($) => $.namespaces.description)}</TableHead>
+                    <TableHead>{t(($) => $.namespaces.global)}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -120,8 +121,8 @@ export function NamespacesTab({ profile, connId, client, useTabActions, note, op
                           <LinkButton aria-pressed={n.name === selected} onClick={() => setSelected(n.name)}>
                             {n.name}
                           </LinkButton>
-                          {n.isDefault ? <Badge appearance="tint" variant="neutral">profile</Badge> : null}
-                          <CopyButton value={n.name} what="namespace" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+                          {n.isDefault ? <Badge appearance="tint" variant="neutral">{t(($) => $.namespaces.profileBadge)}</Badge> : null}
+                          <CopyButton value={n.name} what={t(($) => $.noun.namespace)} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
                         </span>
                       </TableCell>
                       <TableCell>
@@ -129,7 +130,7 @@ export function NamespacesTab({ profile, connId, client, useTabActions, note, op
                       </TableCell>
                       <TableCell>{formatRetention(n.retentionSecs)}</TableCell>
                       <TableCell>{n.description ? n.description : <span className="text-fg-muted">—</span>}</TableCell>
-                      <TableCell>{n.isGlobal ? "Yes" : "No"}</TableCell>
+                      <TableCell>{n.isGlobal ? t(($) => $.namespaces.yes) : t(($) => $.namespaces.no)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -167,56 +168,57 @@ function NamespacePane({ namespace, connId, client, note, go }: { namespace: str
   }, [load]);
 
   const links = usePlaceLinks();
-  const open = (kind: string, title: string, params: Record<string, unknown> = {}) => {
-    const place = { kind, params: { namespace, ...params }, title: `${title} · ${namespace}` };
+  const { t } = useTranslation("temporal");
+  const open = (kind: string, what: string, params: Record<string, unknown> = {}) => {
+    const place = { kind, params: { namespace, ...params }, title: t(($) => $.nav.inNamespace, { what, namespace }) };
     return placeButton(links, place, (event?: LinkEvent) => go(place, event));
   };
 
   return (
-    <aside aria-label={`Namespace ${namespace}`} className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-lg py-inset-md">
+    <aside aria-label={t(($) => $.namespaces.pane, { name: namespace })} className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-lg py-inset-md">
       <div className="flex flex-col gap-stack-xs">
         <h3 className="flex items-center gap-inline-md text-body-1-strong text-fg">
           {namespace}
-          <CopyButton value={namespace} what="namespace" />
+          <CopyButton value={namespace} what={t(($) => $.noun.namespace)} />
         </h3>
         {detail ? (
           <p className="flex items-center gap-inline-xs text-body-1 text-fg-muted">
-            ID{" "}
+            {t(($) => $.namespaces.id)}{" "}
             <span className="font-mono text-code" title={detail.id}>
               {shortId(detail.id)}
             </span>
-            <CopyButton value={detail.id} what="namespace ID" />
+            <CopyButton value={detail.id} what={t(($) => $.noun.namespaceId)} />
           </p>
         ) : null}
       </div>
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
-      {!detail && !error ? <LoadingRows label={`Loading ${namespace}`} /> : null}
+      {!detail && !error ? <LoadingRows label={t(($) => $.namespaces.loadingOne, { name: namespace })} /> : null}
       {detail ? (
-        <DescriptionList layout="aligned" aria-label="Settings">
-          <Item term="State">{detail.state}</Item>
-          <Item term="Retention">{formatRetention(detail.retentionSecs) || "—"}</Item>
-          <Item term="History archival">{detail.historyArchival.enabled ? detail.historyArchival.uri || "Enabled" : "Disabled"}</Item>
-          <Item term="Visibility archival">{detail.visibilityArchival.enabled ? detail.visibilityArchival.uri || "Enabled" : "Disabled"}</Item>
-          <Item term="Owner">{detail.ownerEmail || "—"}</Item>
-          <Item term="Global">{detail.isGlobal ? `Yes · active ${detail.activeCluster}` : `No${detail.activeCluster ? ` · ${detail.activeCluster}` : ""}`}</Item>
-          {detail.clusters.length > 1 ? <Item term="Clusters">{detail.clusters.join(", ")}</Item> : null}
-          {detail.limits.blobSizeLimitError !== undefined ? <Item term="Payload limit">{formatBytes(detail.limits.blobSizeLimitError)}</Item> : null}
-          {detail.capabilities.length > 0 ? <Item term="Features">{detail.capabilities.map(capabilityLabel).join(", ")}</Item> : null}
-          {detail.description ? <Item term="Description">{detail.description}</Item> : null}
+        <DescriptionList layout="aligned" aria-label={t(($) => $.namespaces.settings)}>
+          <Item term={t(($) => $.namespaces.state)}>{detail.state}</Item>
+          <Item term={t(($) => $.namespaces.retention)}>{formatRetention(detail.retentionSecs) || "—"}</Item>
+          <Item term={t(($) => $.namespaces.historyArchival)}>{detail.historyArchival.enabled ? detail.historyArchival.uri || t(($) => $.namespaces.enabled) : t(($) => $.namespaces.disabled)}</Item>
+          <Item term={t(($) => $.namespaces.visibilityArchival)}>{detail.visibilityArchival.enabled ? detail.visibilityArchival.uri || t(($) => $.namespaces.enabled) : t(($) => $.namespaces.disabled)}</Item>
+          <Item term={t(($) => $.namespaces.owner)}>{detail.ownerEmail || "—"}</Item>
+          <Item term={t(($) => $.namespaces.global)}>{detail.isGlobal ? t(($) => $.namespaces.activeIn, { cluster: detail.activeCluster }) : detail.activeCluster ? t(($) => $.namespaces.notGlobalIn, { cluster: detail.activeCluster }) : t(($) => $.namespaces.no)}</Item>
+          {detail.clusters.length > 1 ? <Item term={t(($) => $.namespaces.clusters)}>{detail.clusters.join(", ")}</Item> : null}
+          {detail.limits.blobSizeLimitError !== undefined ? <Item term={t(($) => $.namespaces.payloadLimit)}>{formatBytes(detail.limits.blobSizeLimitError)}</Item> : null}
+          {detail.capabilities.length > 0 ? <Item term={t(($) => $.namespaces.features)}>{detail.capabilities.map(capabilityLabel).join(", ")}</Item> : null}
+          {detail.description ? <Item term={t(($) => $.namespaces.description)}>{detail.description}</Item> : null}
         </DescriptionList>
       ) : null}
       {attributes ? (
-        <section className="flex flex-col gap-stack-md" aria-label="Search attributes">
+        <section className="flex flex-col gap-stack-md" aria-label={t(($) => $.namespaces.searchAttributes)}>
           <div className="flex flex-col gap-stack-xs">
-            <h3 className="text-body-1-strong text-fg">Search attributes</h3>
-            <p className="text-body-1 text-fg-muted">What the query bar suggests in this namespace{attributes.fallback ? `. The server did not list them (${attributes.fallback}); these are the built-in ones.` : ""}</p>
+            <h3 className="text-body-1-strong text-fg">{t(($) => $.namespaces.searchAttributes)}</h3>
+            <p className="text-body-1 text-fg-muted">{attributes.fallback ? t(($) => $.namespaces.suggestsFallback, { reason: attributes.fallback }) : t(($) => $.namespaces.suggests)}</p>
           </div>
-          <Table aria-label="Search attributes" className={cn("-mx-inset-lg w-auto", gutterTable)}>
+          <Table aria-label={t(($) => $.namespaces.searchAttributes)} className={cn("-mx-inset-lg w-auto", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Kind</TableHead>
+                <TableHead>{t(($) => $.namespaces.name)}</TableHead>
+                <TableHead>{t(($) => $.namespaces.type)}</TableHead>
+                <TableHead>{t(($) => $.namespaces.kind)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -226,7 +228,7 @@ function NamespacePane({ namespace, connId, client, note, go }: { namespace: str
                     <span className="font-mono text-code">{a.name}</span>
                   </TableCell>
                   <TableCell>{a.valueType}</TableCell>
-                  <TableCell>{a.custom ? "custom" : <span className="text-fg-muted">built-in</span>}</TableCell>
+                  <TableCell>{a.custom ? t(($) => $.namespaces.custom) : <span className="text-fg-muted">{t(($) => $.namespaces.builtIn)}</span>}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -235,14 +237,14 @@ function NamespacePane({ namespace, connId, client, note, go }: { namespace: str
       ) : null}
       {detail ? (
         <div className="flex flex-wrap gap-inline-md">
-          <Button appearance="secondary" {...open("temporal.workflows", "Workflows", { query: "" })}>
-            <Icon icon={Flash} /> Workflows
+          <Button appearance="secondary" {...open("temporal.workflows", t(($) => $.namespaces.workflows), { query: "" })}>
+            <Icon icon={Flash} /> {t(($) => $.namespaces.workflows)}
           </Button>
-          <Button appearance="secondary" {...open("temporal.workers", "Workers")}>
-            <Icon icon={Server} /> Workers
+          <Button appearance="secondary" {...open("temporal.workers", t(($) => $.namespaces.workers))}>
+            <Icon icon={Server} /> {t(($) => $.namespaces.workers)}
           </Button>
-          <Button appearance="secondary" {...open("temporal.schedules", "Schedules")}>
-            <Icon icon={CalendarClock} /> Schedules
+          <Button appearance="secondary" {...open("temporal.schedules", t(($) => $.namespaces.schedules))}>
+            <Icon icon={CalendarClock} /> {t(($) => $.namespaces.schedules)}
           </Button>
         </div>
       ) : null}

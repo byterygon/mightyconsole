@@ -16,13 +16,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CopyButton, LinkButton, NoticeContext, Page, PageFooter, PageHeader, PageRegion, Pager, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
-import { formatCount } from "@/app/messages";
 import { linkTo } from "@/app/tab-view";
 import { cn } from "@/lib/cn";
 import type { ActivityRow, ActivityStatus, NamespaceSummary } from "@/gen/api";
 import { ArrowClockwise, Flash, Play } from "@/lib/icons";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
-import { STATUS_TONE, formatDuration, formatShortTime, formatTime } from "./format";
+import { STATUS_TONE, formatCount, formatDuration, formatShortTime, formatTime, statusLabel } from "./format";
+import { Trans, useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { namespaceOf, pageSizeOf } from "./profile";
 import { statusOf, withStatus } from "./query";
 import { RunActivitySheet } from "./RunActivitySheet";
@@ -42,7 +43,8 @@ export const ACTIVITY_STATUSES: readonly Exclude<ActivityStatus, "Unspecified">[
 const ANY = "any";
 const PAGE_SIZES = [25, 50, 100, 200] as const;
 
-export const activityStatusLabel = (s: ActivityStatus): string => s.replace(/([a-z])([A-Z])/g, "$1 $2");
+/** An activity's statuses are among a workflow's, and read the same. */
+export const activityStatusLabel = (s: ActivityStatus): string => statusLabel(s);
 
 /** Whether an error is the server saying it has no standalone activities. */
 export const isUnsupported = (e: DescribedError | null): boolean => e?.remoteName === UNSUPPORTED;
@@ -51,7 +53,8 @@ export function ActivitiesTab(props: TabProps) {
   const { tab, profile, connId, client, active, useTabActions, note } = props;
   const go = linkTo(props);
   const notify = useContext(NoticeContext);
-  const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns) => `Activities · ${ns}`);
+  const { t } = useTranslation("temporal");
+  const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns) => i18n.t(($) => $.nav.inNamespace, { ns: "temporal", what: i18n.t(($) => $.nav.activities, { ns: "temporal" }), namespace: ns }));
   const [namespaces, setNamespaces] = useState<NamespaceSummary[]>([]);
   const [rows, setRows] = useState<ActivityRow[]>([]);
   const [count, setCount] = useState<number | null>(null);
@@ -168,8 +171,8 @@ export function ActivitiesTab(props: TabProps) {
     if (e.target !== e.currentTarget) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
       void navigator.clipboard.writeText(a.activityId).then(
-        () => notify({ title: "Copied activity ID", description: a.activityId, type: "success" }),
-        () => notify({ title: "Could not copy activity ID", description: "The browser refused the clipboard. Select the text instead.", type: "warning" }),
+        () => notify({ title: t(($) => $.activities.copiedId), description: a.activityId, type: "success" }),
+        () => notify({ title: t(($) => $.activities.copyIdFailed), description: t(($) => $.activities.clipboardSelect), type: "warning" }),
       );
       e.preventDefault();
     } else if (e.key === "Enter") {
@@ -180,29 +183,29 @@ export function ActivitiesTab(props: TabProps) {
 
   const runButton = (
     <Button appearance="primary" onClick={() => setRunning(true)} disabled={unsupported}>
-      <Icon icon={Flash} /> Run activity
+      <Icon icon={Flash} /> {t(($) => $.activities.run)}
     </Button>
   );
 
   return (
     <Page>
       <PageHeader
-        title="Activities"
+        title={t(($) => $.activities.title)}
         subtitle={
           <>
-            {profile.name} · namespace <span className="text-body-1-strong text-fg">{namespace}</span> · standalone activities, run without a workflow
+            <Trans t={t} i18nKey={($) => $.activities.subtitle} values={{ profile: profile.name, namespace }} components={{ ns: <span className="text-body-1-strong text-fg" /> }} />
             {count !== null ? (
               <span role="status">
                 {" "}
-                · {formatCount(count)} {count === 1 ? "activity" : "activities"}
+                · {t(($) => $.activities.count, { count })}
               </span>
             ) : null}
           </>
         }
         actions={
           <>
-            <Button appearance="subtle" onClick={refresh} aria-label="Refresh" loading={loading && rows.length > 0}>
-              <Icon icon={ArrowClockwise} /> Refresh
+            <Button appearance="subtle" onClick={refresh} aria-label={t(($) => $.activities.refresh)} loading={loading && rows.length > 0}>
+              <Icon icon={ArrowClockwise} /> {t(($) => $.activities.refresh)}
             </Button>
             {unsupported ? (
               <Tooltip>
@@ -229,7 +232,7 @@ export function ActivitiesTab(props: TabProps) {
       />
       <form
         className="flex shrink-0 flex-col gap-stack-xs px-inset-lg pt-stack-md"
-        aria-label="Activity query"
+        aria-label={t(($) => $.activities.query)}
         onSubmit={(e) => {
           e.preventDefault();
           run();
@@ -237,7 +240,7 @@ export function ActivitiesTab(props: TabProps) {
       >
         <Field>
           <div className="flex items-center gap-inline-md">
-            <Select aria-label="Namespace" value={namespace} onValueChange={(v) => show(String(v), query)} className="w-panel-xs shrink-0">
+            <Select aria-label={t(($) => $.activities.namespace)} value={namespace} onValueChange={(v) => show(String(v), query)} className="w-panel-xs shrink-0">
               {names.map((n) => (
                 <SelectItem key={n} value={n}>
                   {n}
@@ -245,13 +248,13 @@ export function ActivitiesTab(props: TabProps) {
               ))}
             </Select>
             <Select
-              aria-label="Status"
+              aria-label={t(($) => $.activities.status)}
               value={chip ?? ANY}
               onValueChange={(v) => pickStatus(v === ANY ? null : (v as ActivityStatus))}
-              items={{ [ANY]: "Any status", ...Object.fromEntries(ACTIVITY_STATUSES.map((s) => [s, activityStatusLabel(s)])) }}
+              items={{ [ANY]: t(($) => $.activities.anyStatus), ...Object.fromEntries(ACTIVITY_STATUSES.map((s) => [s, activityStatusLabel(s)])) }}
               className="w-panel-xs shrink-0"
             >
-              <SelectItem value={ANY}>Any status</SelectItem>
+              <SelectItem value={ANY}>{t(($) => $.activities.anyStatus)}</SelectItem>
               {ACTIVITY_STATUSES.map((s) => (
                 <SelectItem key={s} value={s}>
                   {activityStatusLabel(s)}
@@ -261,7 +264,7 @@ export function ActivitiesTab(props: TabProps) {
             <CodeEditor
               singleLine
               language={VISIBILITY_LANGUAGE}
-              aria-label="Visibility query"
+              aria-label={t(($) => $.activities.visibility)}
               value={draft}
               onValueChange={setDraft}
               onSubmit={run}
@@ -270,12 +273,12 @@ export function ActivitiesTab(props: TabProps) {
               className="min-w-0 flex-1"
             />
             <Button type="submit" appearance="primary" loading={loading}>
-              <Icon icon={Play} /> Run
+              <Icon icon={Play} /> {t(($) => $.activities.runQuery)}
             </Button>
           </div>
           {invalid ? (
             <FieldError match>
-              <Badge appearance="tint" variant="danger">Invalid</Badge> {invalid}
+              <Badge appearance="tint" variant="danger">{t(($) => $.activities.invalid)}</Badge> {invalid}
             </FieldError>
           ) : null}
         </Field>
@@ -284,7 +287,7 @@ export function ActivitiesTab(props: TabProps) {
         {unsupported && error ? (
           <div className="px-inset-lg pt-stack-md">
             <Alert intent="warning">
-              <AlertTitle>Standalone activities are not available here</AlertTitle>
+              <AlertTitle>{t(($) => $.activities.unsupported)}</AlertTitle>
               <AlertDescription>{error.title}</AlertDescription>
             </Alert>
           </div>
@@ -292,21 +295,21 @@ export function ActivitiesTab(props: TabProps) {
           <ErrorState error={error} onRetry={refresh} />
         ) : null}
         {loading && rows.length === 0 ? (
-          <LoadingRows label="Loading activities" />
+          <LoadingRows label={t(($) => $.activities.loading)} />
         ) : rows.length === 0 && !error && !invalid ? (
-          <EmptyLine>{query === "" ? `No standalone activities in ${namespace}.` : "No activity matches this query."}</EmptyLine>
+          <EmptyLine>{query === "" ? t(($) => $.activities.empty, { namespace }) : t(($) => $.activities.noMatch)}</EmptyLine>
         ) : rows.length > 0 ? (
           <>
-            <Table aria-label="Standalone activities" className={cn("min-h-0 flex-1", gutterTable)}>
+            <Table aria-label={t(($) => $.activities.table)} className={cn("min-h-0 flex-1", gutterTable)}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Activity ID</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Started</TableHead>
-                  <TableHead>Closed</TableHead>
-                  <TableHead align="end">Duration</TableHead>
-                  <TableHead>Task queue</TableHead>
+                  <TableHead>{t(($) => $.activities.id)}</TableHead>
+                  <TableHead>{t(($) => $.activities.type)}</TableHead>
+                  <TableHead>{t(($) => $.activities.status)}</TableHead>
+                  <TableHead>{t(($) => $.activities.started)}</TableHead>
+                  <TableHead>{t(($) => $.activities.closed)}</TableHead>
+                  <TableHead align="end">{t(($) => $.activities.duration)}</TableHead>
+                  <TableHead>{t(($) => $.activities.taskQueue)}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -316,7 +319,7 @@ export function ActivitiesTab(props: TabProps) {
                       <span className="flex items-center gap-inline-xs">
                         <LinkButton place={activityPlace(a)} onOpen={(e) => openActivity(a, e)}>{a.activityId}</LinkButton>
                         <PlaceRowButton place={activityPlace(a)} />
-                        <CopyButton value={a.activityId} what="activity ID" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+                        <CopyButton value={a.activityId} what={t(($) => $.noun.activityId)} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
                       </span>
                     </TableCell>
                     <TableCell>{a.activityType}</TableCell>
@@ -340,8 +343,8 @@ export function ActivitiesTab(props: TabProps) {
               </TableBody>
             </Table>
             <PageFooter>
-              <span className="whitespace-nowrap">Rows per page</span>
-              <Select aria-label="Rows per page" size="small" className="w-auto shrink-0" value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))} items={Object.fromEntries(PAGE_SIZES.map((n) => [String(n), String(n)]))}>
+              <span className="whitespace-nowrap">{t(($) => $.activities.rowsPerPage)}</span>
+              <Select aria-label={t(($) => $.activities.rowsPerPage)} size="small" className="w-auto shrink-0" value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))} items={Object.fromEntries(PAGE_SIZES.map((n) => [String(n), String(n)]))}>
                 {PAGE_SIZES.map((n) => (
                   <SelectItem key={n} value={String(n)}>
                     {n}
@@ -349,7 +352,11 @@ export function ActivitiesTab(props: TabProps) {
                 ))}
               </Select>
               <Pager
-                range={`${formatCount(first)}–${formatCount(first + rows.length - 1)}${count !== null ? ` of ${formatCount(count)}` : ""}`}
+                range={
+                  count !== null
+                    ? t(($) => $.list.rangeOf, { from: formatCount(first), to: formatCount(first + rows.length - 1), total: formatCount(count) })
+                    : t(($) => $.list.range, { from: formatCount(first), to: formatCount(first + rows.length - 1) })
+                }
                 page={page}
                 hasPrev={page > 1}
                 hasNext={next !== null}

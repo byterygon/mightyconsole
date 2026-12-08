@@ -3,6 +3,7 @@
 //
 // The sheet edits one "When" entry (a calendar, an interval or a cron string). A stored schedule
 // with more entries keeps the others as they are (`rest`); the sheet lists them.
+import { i18n } from "@/i18n/i18n";
 import type { CalendarForm, IntervalForm, ScheduleForm, ScheduleOverlap, ScheduleSpecForm } from "@/gen/api";
 import { parseArgs } from "./ActionDialogs";
 import { durationError, parseObject, retryErrors, retryPolicyOf, retryText, type RetryText } from "./sheet-parts";
@@ -161,7 +162,7 @@ export function specOf(d: ScheduleDraft): ScheduleSpecForm {
 /** Field errors of the draft, by field name (`calendar.hour`, `every`, `workflowType`, …). */
 export function draftErrors(d: ScheduleDraft, editing: boolean): Record<string, string> {
   const e: Record<string, string> = {};
-  if (!editing && d.scheduleId.trim() === "") e["scheduleId"] = "Give the schedule an ID.";
+  if (!editing && d.scheduleId.trim() === "") e["scheduleId"] = i18n.t(($) => $.schedule.error.id, { ns: "temporal" });
   if (d.when === "calendar") {
     for (const f of CALENDAR_FIELDS) {
       const r = parseCalendarField(f as CalendarField, d.calendar[f]);
@@ -169,23 +170,23 @@ export function draftErrors(d: ScheduleDraft, editing: boolean): Record<string, 
     }
   } else if (d.when === "interval") {
     const every = d.every.trim();
-    if (every === "" || durationError(every) !== null) e["every"] = "A duration such as 30s, 5m, 1h30m or 2d.";
+    if (every === "" || durationError(every) !== null) e["every"] = i18n.t(($) => $.duration.invalid, { ns: "common" });
     const offset = durationError(d.offset);
     if (offset) e["offset"] = offset;
   } else {
     const cron = parseCron(d.cron);
     if ("error" in cron) e["cron"] = cron.error;
-    else if (cron.timezone && d.timezone.trim()) e["cron"] = "Name the time zone in one place: CRON_TZ= or the Time zone field.";
+    else if (cron.timezone && d.timezone.trim()) e["cron"] = i18n.t(($) => $.schedule.error.zoneTwice, { ns: "temporal" });
   }
-  if (d.timezone.trim() && !isTimeZone(d.timezone.trim())) e["timezone"] = "Not a time zone this browser knows, such as Europe/Berlin.";
-  for (const k of ["startTime", "endTime"] as const) if (d[k].trim() && Number.isNaN(Date.parse(d[k].trim()))) e[k] = "A date and time such as 2026-12-01T09:00:00Z.";
+  if (d.timezone.trim() && !isTimeZone(d.timezone.trim())) e["timezone"] = i18n.t(($) => $.schedule.error.zone, { ns: "temporal" });
+  for (const k of ["startTime", "endTime"] as const) if (d[k].trim() && Number.isNaN(Date.parse(d[k].trim()))) e[k] = i18n.t(($) => $.schedule.error.dateTime, { ns: "temporal" });
   for (const k of ["jitter", "catchupWindow", "executionTimeout", "runTimeout", "taskTimeout"] as const) {
     const m = durationError(d[k]);
     if (m) e[k] = m;
   }
-  if (d.workflowType.trim() === "") e["workflowType"] = "Name the workflow type.";
-  if (d.taskQueue.trim() === "") e["taskQueue"] = "Name the task queue.";
-  if (d.workflowId.trim() === "") e["workflowId"] = "Give a workflow ID; Temporal appends the scheduled time.";
+  if (d.workflowType.trim() === "") e["workflowType"] = i18n.t(($) => $.sheet.nameWorkflowType, { ns: "temporal" });
+  if (d.taskQueue.trim() === "") e["taskQueue"] = i18n.t(($) => $.sheet.nameTaskQueue, { ns: "temporal" });
+  if (d.workflowId.trim() === "") e["workflowId"] = i18n.t(($) => $.schedule.error.workflowId, { ns: "temporal" });
   const args = parseArgs(d.input);
   if ("error" in args) e["input"] = args.error;
   for (const k of ["memo", "searchAttributes"] as const) {
@@ -193,7 +194,7 @@ export function draftErrors(d: ScheduleDraft, editing: boolean): Record<string, 
     if ("error" in p) e[k] = p.error;
   }
   for (const [k, m] of Object.entries(retryErrors(d.retry))) e[`retry.${k}`] = m;
-  if (d.remainingActions.trim() && !/^\d+$/.test(d.remainingActions.trim())) e["remainingActions"] = "A whole number, or empty for unlimited.";
+  if (d.remainingActions.trim() && !/^\d+$/.test(d.remainingActions.trim())) e["remainingActions"] = i18n.t(($) => $.schedule.error.remaining, { ns: "temporal" });
   return e;
 }
 
@@ -228,34 +229,48 @@ export function formOf(d: ScheduleDraft): ScheduleForm {
 
 // --- What an edit changes ---------------------------------------------------------------------
 
-const WORDS: Record<string, string> = {
-  spec: "When",
-  action: "Workflow",
-  policies: "Policies",
-  state: "State",
-  calendars: "calendar",
-  intervals: "interval",
-  cronStrings: "cron",
-  dayOfMonth: "day of month",
-  dayOfWeek: "day of week",
-  timezone: "time zone",
-  startTime: "start time",
-  endTime: "end time",
-  workflowType: "type",
-  taskQueue: "task queue",
-  workflowId: "workflow ID",
-  args: "input",
-  executionTimeout: "execution timeout",
-  runTimeout: "run timeout",
-  taskTimeout: "task timeout",
-  retryPolicy: "retry policy",
-  searchAttributes: "search attributes",
-  catchupWindow: "catch-up window",
-  pauseOnFailure: "pause on failure",
-  remainingActions: "remaining actions",
+const WORDS: Record<string, () => string> = {
+  spec: () => i18n.t(($) => $.schedule.change.spec, { ns: "temporal" }),
+  action: () => i18n.t(($) => $.schedule.change.action, { ns: "temporal" }),
+  policies: () => i18n.t(($) => $.schedule.change.policies, { ns: "temporal" }),
+  state: () => i18n.t(($) => $.schedule.change.state, { ns: "temporal" }),
+  calendars: () => i18n.t(($) => $.schedule.change.calendars, { ns: "temporal" }),
+  intervals: () => i18n.t(($) => $.schedule.change.intervals, { ns: "temporal" }),
+  cronStrings: () => i18n.t(($) => $.schedule.change.cronStrings, { ns: "temporal" }),
+  second: () => i18n.t(($) => $.schedule.change.second, { ns: "temporal" }),
+  minute: () => i18n.t(($) => $.schedule.change.minute, { ns: "temporal" }),
+  hour: () => i18n.t(($) => $.schedule.change.hour, { ns: "temporal" }),
+  dayOfMonth: () => i18n.t(($) => $.schedule.change.dayOfMonth, { ns: "temporal" }),
+  month: () => i18n.t(($) => $.schedule.change.month, { ns: "temporal" }),
+  year: () => i18n.t(($) => $.schedule.change.year, { ns: "temporal" }),
+  dayOfWeek: () => i18n.t(($) => $.schedule.change.dayOfWeek, { ns: "temporal" }),
+  comment: () => i18n.t(($) => $.schedule.change.comment, { ns: "temporal" }),
+  every: () => i18n.t(($) => $.schedule.change.every, { ns: "temporal" }),
+  offset: () => i18n.t(($) => $.schedule.change.offset, { ns: "temporal" }),
+  jitter: () => i18n.t(($) => $.schedule.change.jitter, { ns: "temporal" }),
+  timezone: () => i18n.t(($) => $.schedule.change.timezone, { ns: "temporal" }),
+  startTime: () => i18n.t(($) => $.schedule.change.startTime, { ns: "temporal" }),
+  endTime: () => i18n.t(($) => $.schedule.change.endTime, { ns: "temporal" }),
+  workflowType: () => i18n.t(($) => $.schedule.change.workflowType, { ns: "temporal" }),
+  taskQueue: () => i18n.t(($) => $.schedule.change.taskQueue, { ns: "temporal" }),
+  workflowId: () => i18n.t(($) => $.schedule.change.workflowId, { ns: "temporal" }),
+  args: () => i18n.t(($) => $.schedule.change.args, { ns: "temporal" }),
+  executionTimeout: () => i18n.t(($) => $.schedule.change.executionTimeout, { ns: "temporal" }),
+  runTimeout: () => i18n.t(($) => $.schedule.change.runTimeout, { ns: "temporal" }),
+  taskTimeout: () => i18n.t(($) => $.schedule.change.taskTimeout, { ns: "temporal" }),
+  retryPolicy: () => i18n.t(($) => $.schedule.change.retryPolicy, { ns: "temporal" }),
+  memo: () => i18n.t(($) => $.schedule.change.memo, { ns: "temporal" }),
+  searchAttributes: () => i18n.t(($) => $.schedule.change.searchAttributes, { ns: "temporal" }),
+  overlap: () => i18n.t(($) => $.schedule.change.overlap, { ns: "temporal" }),
+  catchupWindow: () => i18n.t(($) => $.schedule.change.catchupWindow, { ns: "temporal" }),
+  pauseOnFailure: () => i18n.t(($) => $.schedule.change.pauseOnFailure, { ns: "temporal" }),
+  paused: () => i18n.t(($) => $.schedule.change.paused, { ns: "temporal" }),
+  notes: () => i18n.t(($) => $.schedule.change.notes, { ns: "temporal" }),
+  remainingActions: () => i18n.t(($) => $.schedule.change.remainingActions, { ns: "temporal" }),
 };
 
-const word = (key: string) => WORDS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+/** A form key in words; one this UI does not know shows as the form names it. */
+const word = (key: string) => WORDS[key]?.() ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 
 /** Leaves of a value by path; absent, null, empty strings, arrays and objects count as nothing. */
 function leaves(value: unknown, path: string[], out: Map<string, { label: string; value: string }>) {
@@ -305,8 +320,11 @@ export function changesOf(before: ScheduleForm, after: ScheduleForm): Change[] {
 /** The other spec entries in words, for "Also kept". */
 export function restSummary(rest: ScheduleDraft["rest"]): string[] {
   return [
-    ...rest.calendars.map((c) => `Calendar ${CALENDAR_FIELDS.map((f) => c[f]).map((v, i) => `${word(CALENDAR_FIELDS[i]!)} ${v ?? "default"}`).join(", ")}`),
-    ...rest.intervals.map((i) => `Every ${i.every}${i.offset ? ` (offset ${i.offset})` : ""}`),
-    ...rest.cronStrings.map((c) => `Cron ${c}`),
+    ...rest.calendars.map((c) => {
+      const fields = CALENDAR_FIELDS.map((f) => (c[f] ? i18n.t(($) => $.schedule.rest.value, { ns: "temporal", field: word(f), value: c[f] }) : i18n.t(($) => $.schedule.rest.default, { ns: "temporal", field: word(f) })));
+      return i18n.t(($) => $.schedule.rest.calendar, { ns: "temporal", fields: fields.join(", ") });
+    }),
+    ...rest.intervals.map((i) => (i.offset ? i18n.t(($) => $.schedule.rest.everyOffset, { ns: "temporal", every: i.every, offset: i.offset }) : i18n.t(($) => $.schedule.rest.every, { ns: "temporal", every: i.every }))),
+    ...rest.cronStrings.map((c) => i18n.t(($) => $.schedule.rest.cron, { ns: "temporal", cron: c })),
   ];
 }

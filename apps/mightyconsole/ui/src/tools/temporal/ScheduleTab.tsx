@@ -20,19 +20,19 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, LinkButton, NoticeContext, Page, PageFooter, PageHeader, Pager, gutterTable } from "@/app/page";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
-import { formatCount } from "@/app/messages";
 import { cn } from "@/lib/cn";
 import type { ScheduleDetail, ScheduleOverlap, ScheduleRun, ScheduleRunsOutput } from "@/gen/api";
 import { ArrowClockwise, Clock, Code, Copy, Delete, Edit, History, MoreHorizontal, Pause, Play } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { BackfillDialog, DeleteScheduleDialog, PauseDialog, TriggerDialog, useAction } from "./ActionDialogs";
 import { scheduleCommand } from "./cli";
-import { STATUS_TONE, formatDuration, formatShortTime, formatTime } from "./format";
+import { STATUS_TONE, formatCount, formatDuration, formatShortTime, formatTime, statusLabel } from "./format";
+import { Trans, useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { spanText } from "./history";
 import { addressOf, tlsOf } from "./profile";
 import { formatRun } from "./schedule-preview";
 import { ScheduleSheet } from "./ScheduleSheet";
-import { statusLabel } from "./WorkflowsTab";
 import { workflowPlace } from "./places";
 import { deniedItem, useGateFor } from "@/app/access-ui";
 
@@ -65,15 +65,20 @@ async function whenBusy<T>(call: () => Promise<T>, note: TabProps["note"], stale
 export const RUNS_PAGE = 20;
 const UPCOMING = 20;
 
-const OVERLAP_WORDS: Record<ScheduleOverlap, string> = { skip: "Skip", bufferOne: "Buffer one", bufferAll: "Buffer all", cancelOther: "Cancel the running one", terminateOther: "Terminate the running one", allowAll: "Allow all" };
-
 type View = "runs" | "upcoming" | "spec" | "json";
 type Dialog = "pause" | "unpause" | "trigger" | "delete" | "edit" | "backfill" | null;
 
 /** "48 · 1 skipped · 0 missed", from the schedule's info. */
 export function actionsWords(info: Record<string, unknown>): string {
   const dropped = num(info["bufferDropped"]);
-  return [formatCount(num(info["actionCount"])), `${formatCount(num(info["overlapSkipped"]))} skipped`, `${formatCount(num(info["missedCatchupWindow"]))} missed`, dropped > 0 ? `${formatCount(dropped)} dropped` : ""].filter(Boolean).join(" · ");
+  return [
+    formatCount(num(info["actionCount"])),
+    i18n.t(($) => $.scheduleTab.skipped, { ns: "temporal", n: formatCount(num(info["overlapSkipped"])) }),
+    i18n.t(($) => $.scheduleTab.missed, { ns: "temporal", n: formatCount(num(info["missedCatchupWindow"])) }),
+    dropped > 0 ? i18n.t(($) => $.scheduleTab.dropped, { ns: "temporal", n: formatCount(dropped) }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -148,7 +153,16 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const namespace = text(tab.params["namespace"]) || "default";
-  const deleteGate = useGateFor("temporal.schedules.delete", "Deleting a schedule", profile, { namespace });
+  const { t } = useTranslation("temporal");
+  const overlapWords: Record<ScheduleOverlap, string> = {
+    skip: t(($) => $.overlap.skipShort),
+    bufferOne: t(($) => $.overlap.bufferOne),
+    bufferAll: t(($) => $.overlap.bufferAll),
+    cancelOther: t(($) => $.overlap.cancelOther),
+    terminateOther: t(($) => $.overlap.terminateOther),
+    allowAll: t(($) => $.overlap.allowAll),
+  };
+  const deleteGate = useGateFor("temporal.schedules.delete", t(($) => $.scheduleTab.deleting), profile, { namespace });
   const scheduleId = text(tab.params["scheduleId"]);
   const notify = useContext(NoticeContext);
   const [detail, setDetail] = useState<ScheduleDetail | null>(null);
@@ -228,17 +242,17 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
     refresh();
   };
   const ref = { connId: connId ?? "", namespace, scheduleId };
-  const copy = async (value: string, what: string) => {
+  const copy = async (value: string, done: string, failed: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      notify({ title: `Copied ${what}`, description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
+      notify({ title: done, description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
     } catch {
-      notify({ title: `Could not copy ${what}`, description: "The browser refused the clipboard.", type: "warning" });
+      notify({ title: failed, description: t(($) => $.sheet.clipboardRefused), type: "warning" });
     }
   };
   const openWorkflow = (workflowId: string, runId?: string, event?: LinkEvent) => go(workflowPlace(namespace, workflowId, runId), event);
 
-  if (deleted) return <EmptyLine>{scheduleId} was deleted. Close this tab.</EmptyLine>;
+  if (deleted) return <EmptyLine>{t(($) => $.scheduleTab.deleted, { id: scheduleId })}</EmptyLine>;
   const s = detail?.summary;
   const form = detail?.form;
   const tz = form?.spec.timezone || "UTC";
@@ -256,16 +270,21 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
         title={scheduleId}
         adornment={
           <>
-            <CopyButton value={scheduleId} what="schedule ID" />
-            {s ? <Badge appearance="tint" variant={s.paused ? "warning" : "success"}>{s.paused ? "Paused" : "Active"}</Badge> : null}
+            <CopyButton value={scheduleId} what={t(($) => $.noun.scheduleId)} />
+            {s ? <Badge appearance="tint" variant={s.paused ? "warning" : "success"}>{s.paused ? t(($) => $.scheduleTab.paused) : t(($) => $.scheduleTab.active)}</Badge> : null}
           </>
         }
         subtitle={
           s && form ? (
             <>
-              Schedule · namespace <span className="text-body-1-strong text-fg">{namespace}</span> · starts <span className="text-body-1-strong text-fg">{s.workflowType || "—"}</span> on task queue <span className="text-body-1-strong text-fg">{form.action.taskQueue || "—"}</span>
-              {created ? ` · created ${formatShortTime(created)}` : ""}
-              {updated ? `, updated ${formatShortTime(updated)}` : ""}
+              <Trans
+                t={t}
+                i18nKey={($) => $.scheduleTab.subtitle}
+                values={{ namespace, type: s.workflowType || "—", queue: form.action.taskQueue || "—" }}
+                components={{ ns: <span className="text-body-1-strong text-fg" />, type: <span className="text-body-1-strong text-fg" />, queue: <span className="text-body-1-strong text-fg" /> }}
+              />
+              {created ? ` · ${t(($) => $.scheduleTab.createdAt, { time: formatShortTime(created) })}` : ""}
+              {updated ? `, ${t(($) => $.scheduleTab.updatedAt, { time: formatShortTime(updated) })}` : ""}
             </>
           ) : (
             `${namespace} · ${profile.name}`
@@ -274,41 +293,41 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
         actions={
           <>
             <Button appearance="secondary" disabled={s === undefined} onClick={() => setDialog("trigger")}>
-              <Icon icon={Play} /> Trigger now
+              <Icon icon={Play} /> {t(($) => $.scheduleTab.triggerNow)}
             </Button>
             {s?.paused ? (
               <Button appearance="secondary" onClick={() => setDialog("unpause")}>
-                <Icon icon={Play} /> Unpause…
+                <Icon icon={Play} /> {t(($) => $.scheduleTab.unpause)}
               </Button>
             ) : (
               <Button appearance="secondary" disabled={s === undefined} onClick={() => setDialog("pause")}>
-                <Icon icon={Pause} /> Pause…
+                <Icon icon={Pause} /> {t(($) => $.scheduleTab.pause)}
               </Button>
             )}
             <Button appearance="secondary" disabled={detail === null} onClick={() => setDialog("edit")}>
-              <Icon icon={Edit} /> Edit
+              <Icon icon={Edit} /> {t(($) => $.scheduleTab.edit)}
             </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label="More actions" disabled={detail === null} />}>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.scheduleTab.more)} disabled={detail === null} />}>
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={refresh}>
-                  <Icon icon={ArrowClockwise} /> Refresh
+                  <Icon icon={ArrowClockwise} /> {t(($) => $.scheduleTab.refresh)}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setDialog("backfill")}>
-                  <Icon icon={History} /> Backfill…
+                  <Icon icon={History} /> {t(($) => $.scheduleTab.backfill)}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => void copy(JSON.stringify(definition, null, 2), "the schedule as JSON")}>
-                  <Icon icon={Copy} /> Copy as JSON
+                <DropdownMenuItem onClick={() => void copy(JSON.stringify(definition, null, 2), t(($) => $.scheduleTab.copiedJson), t(($) => $.scheduleTab.copyJsonFailed))}>
+                  <Icon icon={Copy} /> {t(($) => $.scheduleTab.copyJson)}
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled={!form} onClick={() => form && void copy(scheduleCommand("create", scheduleId, form, target), "the CLI command")}>
-                  <Icon icon={Code} /> Copy as CLI command
+                <DropdownMenuItem disabled={!form} onClick={() => form && void copy(scheduleCommand("create", scheduleId, form, target), t(($) => $.sheet.copiedCli), t(($) => $.sheet.copyCliFailed))}>
+                  <Icon icon={Code} /> {t(($) => $.sheet.copyCli)}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setDialog("delete")} {...deniedItem(deleteGate)}>
-                  <Icon icon={Delete} /> Delete…
+                  <Icon icon={Delete} /> {t(($) => $.scheduleTab.delete)}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -317,44 +336,44 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
       >
         {s && form && detail ? (
           <dl className="m-0 flex flex-wrap gap-x-inset-xl gap-y-stack-sm">
-            <Fact label="Runs">
+            <Fact label={t(($) => $.scheduleTab.runs)}>
               {s.spec} · {tz}
             </Fact>
-            <Fact label="Next run">{nextAt !== null ? `${formatShortTime(next[0])} · in ${spanText(Math.max(0, nextAt - now))}` : s.paused ? "None while paused" : "None"}</Fact>
-            <Fact label="Overlap">{OVERLAP_WORDS[form.policies.overlap ?? "skip"]}</Fact>
-            <Fact label="Catch-up window">{form.policies.catchupWindow || "1 year (default)"}</Fact>
-            <Fact label="Pause on failure">{form.policies.pauseOnFailure ? "Yes" : "No"}</Fact>
-            <Fact label="Actions taken">{actionsWords(detail.info)}</Fact>
+            <Fact label={t(($) => $.scheduleTab.nextRun)}>{nextAt !== null ? t(($) => $.scheduleTab.nextIn, { time: formatShortTime(next[0]), span: spanText(Math.max(0, nextAt - now)) }) : s.paused ? t(($) => $.scheduleTab.nonePaused) : t(($) => $.scheduleTab.none)}</Fact>
+            <Fact label={t(($) => $.scheduleTab.overlap)}>{overlapWords[form.policies.overlap ?? "skip"]}</Fact>
+            <Fact label={t(($) => $.scheduleTab.catchup)}>{form.policies.catchupWindow || t(($) => $.scheduleTab.catchupDefault)}</Fact>
+            <Fact label={t(($) => $.scheduleTab.pauseOnFailure)}>{form.policies.pauseOnFailure ? t(($) => $.scheduleTab.yes) : t(($) => $.scheduleTab.no)}</Fact>
+            <Fact label={t(($) => $.scheduleTab.actionsTaken)}>{actionsWords(detail.info)}</Fact>
           </dl>
         ) : null}
       </PageHeader>
       {error ? <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} /> : null}
-      {loading && detail === null ? <LoadingRows label="Loading the schedule" /> : null}
+      {loading && detail === null ? <LoadingRows label={t(($) => $.scheduleTab.loading)} /> : null}
       {detail && s && form ? (
         <Tabs value={view} onValueChange={(v) => setView(v as View)} className="mt-stack-md flex min-h-0 flex-1 flex-col gap-0">
-          <TabsList aria-label="Schedule views" className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
-            <TabsTrigger value="runs" count={num(detail.info["actionCount"])} countLabel={["run", "runs"]}>
-              Runs
+          <TabsList aria-label={t(($) => $.scheduleTab.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
+            <TabsTrigger value="runs" count={num(detail.info["actionCount"])} countLabel={[t(($) => $.tabCount.run, { count: 1 }), t(($) => $.tabCount.run, { count: 2 })]}>
+              {t(($) => $.scheduleTab.runs)}
             </TabsTrigger>
-            <TabsTrigger value="upcoming">Upcoming</TabsTrigger>
-            <TabsTrigger value="spec">Spec and action</TabsTrigger>
-            <TabsTrigger value="json">JSON</TabsTrigger>
+            <TabsTrigger value="upcoming">{t(($) => $.scheduleTab.upcoming)}</TabsTrigger>
+            <TabsTrigger value="spec">{t(($) => $.scheduleTab.specAndAction)}</TabsTrigger>
+            <TabsTrigger value="json">{t(($) => $.scheduleTab.json)}</TabsTrigger>
           </TabsList>
-          <Resizable orientation="horizontal" className="min-h-0 flex-1 border-t border-border-subtle" aria-label="The schedule's views and its spec and action">
+          <Resizable orientation="horizontal" className="min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.scheduleTab.region)}>
             <ResizablePanel defaultSize={66} minSize={40} className="flex min-h-0 min-w-0 flex-col">
               <TabsContent value="runs" className="flex min-h-0 flex-1 flex-col">
                 <RunsTable runs={runs} nextAt={runs.page === 0 && !s.paused ? nextAt : null} now={now} namespace={namespace} onOpenWorkflow={openWorkflow} />
               </TabsContent>
               <TabsContent value="upcoming" className="min-h-0 flex-1 overflow-auto">
                 {next.length === 0 ? (
-                  <EmptyLine>{s.paused ? "Paused: no run is planned." : "No run is planned."}</EmptyLine>
+                  <EmptyLine>{s.paused ? t(($) => $.scheduleTab.pausedNoRun) : t(($) => $.scheduleTab.noRun)}</EmptyLine>
                 ) : (
-                  <Table aria-label="Upcoming times" className={gutterTable}>
+                  <Table aria-label={t(($) => $.scheduleTab.upcomingTable)} className={gutterTable}>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Time ({tz})</TableHead>
-                        <TableHead>Your time</TableHead>
-                        <TableHead className="text-end">In</TableHead>
+                        <TableHead>{t(($) => $.scheduleTab.time, { zone: tz })}</TableHead>
+                        <TableHead>{t(($) => $.scheduleTab.yourTime)}</TableHead>
+                        <TableHead className="text-end">{t(($) => $.scheduleTab.in)}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -370,24 +389,24 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
                 )}
               </TabsContent>
               <TabsContent value="spec" className="min-h-0 flex-1 overflow-auto px-inset-lg py-inset-md">
-                <JsonView modeKey="temporal.schedule.definition" value={definition} defaultExpandDepth={2} aria-label="Schedule definition" />
+                <JsonView modeKey="temporal.schedule.definition" value={definition} defaultExpandDepth={2} aria-label={t(($) => $.scheduleTab.definition)} />
               </TabsContent>
               <TabsContent value="json" className="min-h-0 flex-1 overflow-auto px-inset-lg py-inset-md">
-                <JsonView modeKey="temporal.schedule.json" value={{ scheduleId, ...definition, info: detail.info }} defaultExpandDepth={1} aria-label="Schedule as JSON" />
+                <JsonView modeKey="temporal.schedule.json" value={{ scheduleId, ...definition, info: detail.info }} defaultExpandDepth={1} aria-label={t(($) => $.scheduleTab.asJson)} />
               </TabsContent>
             </ResizablePanel>
             <ResizableHandle />
             <ResizablePanel defaultSize={34} minSize={22} className="flex min-h-0 min-w-0 flex-col">
-            <aside aria-label="Spec and action" className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-md overflow-y-auto px-inset-lg py-inset-md">
+            <aside aria-label={t(($) => $.scheduleTab.specAndAction)} className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-md overflow-y-auto px-inset-lg py-inset-md">
               <section className="flex flex-col gap-stack-sm">
                 <div className="flex flex-col gap-stack-xs">
-                  <h3 className="text-body-1-strong text-fg">Upcoming</h3>
-                  <p className="text-caption-1 text-fg-muted">Computed by the server (ListScheduleMatchingTimes)</p>
+                  <h3 className="text-body-1-strong text-fg">{t(($) => $.scheduleTab.upcoming)}</h3>
+                  <p className="text-caption-1 text-fg-muted">{t(($) => $.scheduleTab.computedByServer)}</p>
                 </div>
                 {next.length === 0 ? (
-                  <p className="text-body-1 text-fg-muted">{s.paused ? "Paused: no run is planned." : "No run is planned."}</p>
+                  <p className="text-body-1 text-fg-muted">{s.paused ? t(($) => $.scheduleTab.pausedNoRun) : t(($) => $.scheduleTab.noRun)}</p>
                 ) : (
-                  <ul aria-label="Upcoming runs" className="flex flex-col gap-stack-xs text-body-1 text-fg">
+                  <ul aria-label={t(($) => $.scheduleTab.upcomingRuns)} className="flex flex-col gap-stack-xs text-body-1 text-fg">
                     {next.slice(0, 5).map((t) => (
                       <li key={t} data-at={t} className="font-mono text-code">
                         {formatRun(new Date(t), tz)}
@@ -397,21 +416,21 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
                 )}
               </section>
               <section className="flex flex-col gap-stack-sm">
-                <h3 className="text-body-1-strong text-fg">Action</h3>
+                <h3 className="text-body-1-strong text-fg">{t(($) => $.scheduleTab.action)}</h3>
                 <DescriptionList layout="aligned">
-                  <Item term="Workflow">{form.action.workflowType || "—"}</Item>
-                  <Item term="Task queue">{form.action.taskQueue || "—"}</Item>
-                  <Item term="Workflow ID">
-                    <span className="font-mono text-code">{form.action.workflowId}-&lt;time&gt;</span>
+                  <Item term={t(($) => $.scheduleTab.workflow)}>{form.action.workflowType || "—"}</Item>
+                  <Item term={t(($) => $.sheet.taskQueue)}>{form.action.taskQueue || "—"}</Item>
+                  <Item term={t(($) => $.sheet.workflowId)}>
+                    <span className="font-mono text-code">{t(($) => $.scheduleTab.timedId, { id: form.action.workflowId })}</span>
                   </Item>
-                  {form.action.executionTimeout ? <Item term="Execution timeout">{form.action.executionTimeout}</Item> : null}
-                  {form.action.runTimeout ? <Item term="Run timeout">{form.action.runTimeout}</Item> : null}
+                  {form.action.executionTimeout ? <Item term={t(($) => $.start.executionTimeout)}>{form.action.executionTimeout}</Item> : null}
+                  {form.action.runTimeout ? <Item term={t(($) => $.start.runTimeout)}>{form.action.runTimeout}</Item> : null}
                 </DescriptionList>
-                {args.length > 0 ? <JsonView modeKey="temporal.schedule.input" defaultMode="text" value={(args.length === 1 ? args[0] : args) as unknown} aria-label="Input" className="max-h-panel-md" /> : <p className="text-body-1 text-fg-muted">No input</p>}
+                {args.length > 0 ? <JsonView modeKey="temporal.schedule.input" defaultMode="text" value={(args.length === 1 ? args[0] : args) as unknown} aria-label={t(($) => $.scheduleTab.input)} className="max-h-panel-md" /> : <p className="text-body-1 text-fg-muted">{t(($) => $.scheduleTab.noInput)}</p>}
               </section>
               <section className="flex flex-col gap-stack-xs">
-                <h3 className="text-body-1-strong text-fg">Note</h3>
-                <p className={cn("text-body-1", s.notes ? "text-fg" : "text-fg-muted")}>{s.notes || "None"}</p>
+                <h3 className="text-body-1-strong text-fg">{t(($) => $.scheduleTab.note)}</h3>
+                <p className={cn("text-body-1", s.notes ? "text-fg" : "text-fg-muted")}>{s.notes || t(($) => $.scheduleTab.none)}</p>
               </section>
             </aside>
             </ResizablePanel>
@@ -489,7 +508,7 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
             () => client.temporal.schedules.backfill({ ...ref, startTime, endTime, overlap }).then(() => undefined),
             () => {
               done();
-              notify({ title: `Backfill of ${scheduleId} sent`, description: "Its runs appear in Runs as they start.", type: "success" });
+              notify({ title: t(($) => $.scheduleTab.backfillSent, { id: scheduleId }), description: t(($) => $.scheduleTab.backfillDetail), type: "success" });
             },
           )
         }
@@ -516,23 +535,24 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
 
 function RunsTable({ runs, nextAt, now, namespace, onOpenWorkflow }: { runs: ReturnType<typeof useRuns>; namespace: string; nextAt: number | null; now: number; onOpenWorkflow(workflowId: string, runId?: string, event?: LinkEvent): void }) {
   const out = runs.out;
+  const { t } = useTranslation("temporal");
   if (runs.error && !out) return <ErrorState error={runs.error} onRetry={runs.reload} />;
-  if (!out) return <LoadingRows label="Loading the runs" />;
+  if (!out) return <LoadingRows label={t(($) => $.scheduleTab.loadingRuns)} />;
   const rows: ScheduleRun[] = out.runs;
   return (
     <>
       <div className="min-h-0 flex-1 overflow-auto">
         {rows.length === 0 && nextAt === null ? (
-          <EmptyLine>It has not run yet.</EmptyLine>
+          <EmptyLine>{t(($) => $.scheduleTab.notRun)}</EmptyLine>
         ) : (
-          <Table aria-label="Runs of the schedule" className={cn(gutterTable, "[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap")}>
+          <Table aria-label={t(($) => $.scheduleTab.runsTable)} className={cn(gutterTable, "[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap")}>
             <TableHeader>
               <TableRow>
-                <TableHead>Scheduled for</TableHead>
-                <TableHead>Started</TableHead>
-                <TableHead>Workflow ID</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-end">Duration</TableHead>
+                <TableHead>{t(($) => $.scheduleTab.scheduledFor)}</TableHead>
+                <TableHead>{t(($) => $.scheduleTab.started)}</TableHead>
+                <TableHead>{t(($) => $.sheet.workflowId)}</TableHead>
+                <TableHead>{t(($) => $.scheduleTab.status)}</TableHead>
+                <TableHead className="text-end">{t(($) => $.scheduleTab.duration)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -541,7 +561,7 @@ function RunsTable({ runs, nextAt, now, namespace, onOpenWorkflow }: { runs: Ret
                   <TableCell>{formatShortTime(new Date(nextAt).toISOString())}</TableCell>
                   <TableCell colSpan={4} className="text-fg-muted">
                     <span className="flex items-center gap-inline-xs">
-                      <Icon icon={Clock} /> Next run, in {spanText(Math.max(0, nextAt - now))}
+                      <Icon icon={Clock} /> {t(($) => $.scheduleTab.nextRunIn, { span: spanText(Math.max(0, nextAt - now)) })}
                     </span>
                   </TableCell>
                 </TableRow>
@@ -570,7 +590,7 @@ function RunsTable({ runs, nextAt, now, namespace, onOpenWorkflow }: { runs: Ret
                       </Badge>
                     ) : (
                       <Badge appearance="tint" variant="neutral">
-                        {r.skipped?.startsWith("Skipped") ? "Skipped" : "No run"}
+                        {r.skipped?.startsWith("Skipped") ? t(($) => $.scheduleTab.wasSkipped) : t(($) => $.scheduleTab.didNotRun)}
                       </Badge>
                     )}
                   </TableCell>
@@ -582,11 +602,11 @@ function RunsTable({ runs, nextAt, now, namespace, onOpenWorkflow }: { runs: Ret
         )}
       </div>
       <PageFooter>
-        <span className="min-w-0 flex-1 truncate" title={`From the schedule's recent actions and a Workflows query on ${out.query}`}>
-          From the schedule&apos;s recent actions and a Workflows query on <span className="font-mono text-code">{out.query}</span>
+        <span className="min-w-0 flex-1 truncate" title={t(($) => $.scheduleTab.from, { query: out.query }).replace(/<\/?query>/g, "")}>
+          <Trans t={t} i18nKey={($) => $.scheduleTab.from} values={{ query: out.query }} components={{ query: <span className="font-mono text-code" /> }} />
         </span>
         <div className="flex shrink-0 items-center gap-inline-md whitespace-nowrap">
-          <Pager range={`${formatCount(rows.length)} ${rows.length === 1 ? "row" : "rows"}`} page={runs.page + 1} hasPrev={runs.hasPrev} hasNext={runs.hasNext} onPrev={runs.prev} onNext={runs.next} busy={runs.loading} />
+          <Pager range={t(($) => $.scheduleTab.rows, { count: rows.length })} page={runs.page + 1} hasPrev={runs.hasPrev} hasNext={runs.hasNext} onPrev={runs.prev} onNext={runs.next} busy={runs.loading} />
         </div>
       </PageFooter>
     </>

@@ -12,6 +12,8 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import type { RetryPolicyForm } from "@/gen/api";
+import { Trans, useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { Checkmark, ChevronRight, Circle, Copy } from "@/lib/icons";
 import { DurationField, Fold, Required, durationError } from "@/app/form-parts";
 
@@ -41,22 +43,23 @@ export function useQueueWorkers(client: MightyClient, connId: string | null, nam
 
 /** "2 workers polling" with a green dot, or the warning that nothing polls the queue. */
 export function QueueWorkers({ count, activities = false }: { count: number | null; activities?: boolean }) {
+  const { t } = useTranslation("temporal");
   if (count === null) return null;
-  const what = activities ? " for activities" : "";
   return (
     <span className="flex items-center gap-inline-xs">
       <Icon icon={Circle} filled size="xs" tone={count === 0 ? "warning" : "success"} />
-      {count === 0 ? `No worker is polling this task queue${what}.` : activities ? `${count} ${count === 1 ? "worker polls" : "workers poll"} for activities` : `${count} ${count === 1 ? "worker" : "workers"} polling`}
+      {count === 0 ? (activities ? t(($) => $.queue.noneActivities) : t(($) => $.queue.none)) : activities ? t(($) => $.queue.pollingActivities, { count }) : t(($) => $.queue.polling, { count })}
     </span>
   );
 }
 
 /** The Write notice of a sheet (spec §9.4): where it writes and what follows. */
 export function WritesTo({ profile, children }: { profile: string; children: ReactNode }) {
+  const { t } = useTranslation("temporal");
   return (
     <Alert intent="info">
       <AlertDescription>
-        This writes to <strong>{profile}</strong>. {children}
+        <Trans t={t} i18nKey={($) => $.sheet.writesTo} values={{ profile }} components={{ name: <strong /> }} /> {children}
       </AlertDescription>
     </Alert>
   );
@@ -68,10 +71,10 @@ export function parseObject(text: string): { value: Record<string, unknown> } | 
   if (t === "") return { value: {} };
   try {
     const v: unknown = JSON.parse(t);
-    if (typeof v !== "object" || v === null || Array.isArray(v)) return { error: 'A JSON object, such as {"customer": "c-1"}.' };
+    if (typeof v !== "object" || v === null || Array.isArray(v)) return { error: i18n.t(($) => $.sheet.notObject, { ns: "temporal" }) };
     return { value: v as Record<string, unknown> };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Not valid JSON." };
+    return { error: e instanceof Error ? e.message : i18n.t(($) => $.args.notJson, { ns: "temporal" }) };
   }
 }
 
@@ -119,8 +122,8 @@ export function retryErrors(r: RetryText): Partial<Record<keyof RetryText, strin
     const e = durationError(r[k]);
     if (e) out[k] = e;
   }
-  if (r.backoffCoefficient.trim() !== "" && !(Number(r.backoffCoefficient) >= 1)) out.backoffCoefficient = "A number of at least 1, such as 2.";
-  if (r.maximumAttempts.trim() !== "" && !/^\d+$/.test(r.maximumAttempts.trim())) out.maximumAttempts = "A whole number; 0 is unlimited.";
+  if (r.backoffCoefficient.trim() !== "" && !(Number(r.backoffCoefficient) >= 1)) out.backoffCoefficient = i18n.t(($) => $.retry.coefficientError, { ns: "temporal" });
+  if (r.maximumAttempts.trim() !== "" && !/^\d+$/.test(r.maximumAttempts.trim())) out.maximumAttempts = i18n.t(($) => $.retry.attemptsError, { ns: "temporal" });
   return out;
 }
 
@@ -136,19 +139,23 @@ export function retryPolicyOf(r: RetryText): RetryPolicyForm | null {
   return Object.keys(out).length === 0 ? null : out;
 }
 
-/** "initial 1s, ×2, max 10 attempts" or "Server default". */
+/** Whether every field of the retry policy is empty: the server's default. */
+export const isDefaultRetry = (r: RetryText): boolean => Object.values(r).every((v) => v.trim() === "");
+
+/** "initial 1s, ×2, up to 1m, 10 attempts" or "Server default". */
 export function retrySummary(r: RetryText): string {
   const parts = [
-    r.initialInterval.trim() && `initial ${r.initialInterval.trim()}`,
+    r.initialInterval.trim() && i18n.t(($) => $.retry.initial, { ns: "temporal", span: r.initialInterval.trim() }),
     r.backoffCoefficient.trim() && `×${r.backoffCoefficient.trim()}`,
-    r.maximumInterval.trim() && `up to ${r.maximumInterval.trim()}`,
-    r.maximumAttempts.trim() && (r.maximumAttempts.trim() === "0" ? "unlimited attempts" : `${r.maximumAttempts.trim()} attempts`),
-    r.nonRetryableErrorTypes.trim() && `not retried: ${r.nonRetryableErrorTypes.trim()}`,
+    r.maximumInterval.trim() && i18n.t(($) => $.retry.upTo, { ns: "temporal", span: r.maximumInterval.trim() }),
+    r.maximumAttempts.trim() && (r.maximumAttempts.trim() === "0" ? i18n.t(($) => $.retry.unlimited, { ns: "temporal" }) : i18n.t(($) => $.retry.attempts, { ns: "temporal", count: Number(r.maximumAttempts.trim()) })),
+    r.nonRetryableErrorTypes.trim() && i18n.t(($) => $.retry.notRetried, { ns: "temporal", types: r.nonRetryableErrorTypes.trim() }),
   ].filter(Boolean);
-  return parts.length > 0 ? parts.join(", ") : "Server default";
+  return parts.length > 0 ? parts.join(", ") : i18n.t(($) => $.retry.serverDefault, { ns: "temporal" });
 }
 
 export function RetryFields({ value, onChange }: { value: RetryText; onChange(value: RetryText): void }) {
+  const { t } = useTranslation("temporal");
   const errors = retryErrors(value);
   const set = (patch: Partial<RetryText>) => onChange({ ...value, ...patch });
   const text = (key: keyof RetryText, label: string, placeholder: string, description?: string) => (
@@ -162,12 +169,12 @@ export function RetryFields({ value, onChange }: { value: RetryText; onChange(va
   return (
     <>
       <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-        {text("initialInterval", "Initial interval", "1s")}
-        {text("backoffCoefficient", "Backoff coefficient", "2")}
-        {text("maximumInterval", "Maximum interval", "100 × initial")}
-        {text("maximumAttempts", "Maximum attempts", "0 (unlimited)")}
+        {text("initialInterval", t(($) => $.retry.initialInterval), "1s")}
+        {text("backoffCoefficient", t(($) => $.retry.backoffCoefficient), "2")}
+        {text("maximumInterval", t(($) => $.retry.maximumInterval), t(($) => $.retry.maximumIntervalPlaceholder))}
+        {text("maximumAttempts", t(($) => $.retry.maximumAttempts), t(($) => $.retry.maximumAttemptsPlaceholder))}
       </div>
-      {text("nonRetryableErrorTypes", "Error types not retried", "ValidationError, NotFound", "Comma-separated application error types.")}
+      {text("nonRetryableErrorTypes", t(($) => $.retry.nonRetryable), "ValidationError, NotFound", t(($) => $.retry.nonRetryableHelp))}
     </>
   );
 }
@@ -175,15 +182,16 @@ export function RetryFields({ value, onChange }: { value: RetryText; onChange(va
 /** The run ID in a toast, with its own copy button (the toast sits outside the tab). */
 export function RunIdLine({ runId }: { runId: string }) {
   const [copied, setCopied] = useState(false);
+  const { t } = useTranslation("temporal");
   return (
     <span className="flex items-center gap-inline-xs">
       <span>
-        Run ID <span className="font-mono text-code">{runId}</span>
+        <Trans t={t} i18nKey={($) => $.sheet.runId} values={{ runId }} components={{ id: <span className="font-mono text-code" /> }} />
       </span>
       <IconButton
         size="small"
         appearance="subtle"
-        aria-label="Copy run ID"
+        aria-label={t(($) => $.sheet.copyRunId)}
         onClick={() =>
           void navigator.clipboard.writeText(runId).then(
             () => setCopied(true),
@@ -242,14 +250,15 @@ export function useSheetRequest(profileId: string, kind: SheetRequest): { waitin
  * A text field with suggestions, as the mockup draws the type and queue fields: a chevron opens
  * the list, typing filters it, and any text is accepted (the value is the input's text).
  */
-export function SuggestInput({ value, onValueChange, items, placeholder, mono = false, emptyMessage = "No suggestion; any name is accepted." }: { value: string; onValueChange(value: string): void; items: readonly string[]; placeholder?: string; mono?: boolean; emptyMessage?: string }) {
+export function SuggestInput({ value, onValueChange, items, placeholder, mono = false, emptyMessage }: { value: string; onValueChange(value: string): void; items: readonly string[]; placeholder?: string; mono?: boolean; emptyMessage?: string }) {
+  const { t } = useTranslation("temporal");
   return (
     <Combobox<string>
       items={items as string[]}
       inputValue={value}
       onInputValueChange={(v) => onValueChange(v)}
       {...(placeholder ? { placeholder } : {})}
-      emptyMessage={emptyMessage}
+      emptyMessage={emptyMessage ?? t(($) => $.sheet.noSuggestion)}
       {...(mono ? { className: "font-mono text-code" } : {})}
     >
       {(item: string) => (

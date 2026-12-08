@@ -20,11 +20,13 @@ import type { MightyClient } from "@/app/client";
 import type { IdConflictPolicy, IdReusePolicy, WorkflowStartInput } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { ArrowCounterclockwise, Code, Play } from "@/lib/icons";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import type { DescribedError, LinkEvent } from "../types";
 import { ArgsField, parseArgs } from "./ActionDialogs";
 import { workflowStartCommand } from "./cli";
 import { addressOf, tlsOf } from "./profile";
-import { DurationField, Fold, ObjectField, QueueWorkers, Required, RetryFields, RunIdLine, SuggestInput, WritesTo, durationError, parseObject, randomSuffix, retryErrors, retryPolicyOf, retrySummary, retryText, useQueueWorkers, type RetryText } from "./sheet-parts";
+import { DurationField, Fold, ObjectField, QueueWorkers, Required, RetryFields, RunIdLine, SuggestInput, WritesTo, durationError, parseObject, randomSuffix, isDefaultRetry, retryErrors, retryPolicyOf, retrySummary, retryText, useQueueWorkers, type RetryText } from "./sheet-parts";
 
 /** What "Start another like this" fills in. */
 export interface StartPrefill {
@@ -53,19 +55,6 @@ export interface StartWorkflowSheetProps {
   /** Called after a start, e.g. to refresh the list. */
   onStarted?: (() => void) | undefined;
 }
-
-const REUSE: Record<IdReusePolicy | "default", string> = {
-  default: "Server default (allow duplicate)",
-  allowDuplicate: "Allow duplicate",
-  allowDuplicateFailedOnly: "Allow duplicate if the last run failed",
-  rejectDuplicate: "Reject duplicate",
-};
-const CONFLICT: Record<IdConflictPolicy | "default", string> = {
-  default: "Server default (fail)",
-  fail: "Fail",
-  useExisting: "Use the running workflow",
-  terminateExisting: "Terminate the running workflow",
-};
 
 interface Draft {
   workflowType: string;
@@ -107,19 +96,26 @@ function draftOf(prefill: StartPrefill | undefined): Draft {
 
 /** The request the draft makes, or the first reason it cannot be sent. */
 export function startInputOf(d: Draft): { input: Omit<WorkflowStartInput, "connId" | "namespace"> } | { error: string } {
-  if (d.workflowType.trim() === "") return { error: "Name the workflow type." };
-  if (d.taskQueue.trim() === "") return { error: "Name the task queue." };
-  if (d.workflowId.trim() === "") return { error: "Give a workflow ID." };
+  const fieldError = (field: string, reason: string) => ({ error: i18n.t(($) => $.sheet.fieldError, { ns: "temporal", field, reason }) });
+  if (d.workflowType.trim() === "") return { error: i18n.t(($) => $.sheet.nameWorkflowType, { ns: "temporal" }) };
+  if (d.taskQueue.trim() === "") return { error: i18n.t(($) => $.sheet.nameTaskQueue, { ns: "temporal" }) };
+  if (d.workflowId.trim() === "") return { error: i18n.t(($) => $.sheet.giveWorkflowId, { ns: "temporal" }) };
   const args = parseArgs(d.input);
-  if ("error" in args) return { error: `Input: ${args.error}` };
-  for (const [label, v] of [["Execution timeout", d.executionTimeout], ["Run timeout", d.runTimeout], ["Task timeout", d.taskTimeout], ["Start delay", d.startDelay]] as const) {
-    if (durationError(v)) return { error: `${label}: a duration such as 30s, 5m, 1h30m or 2d.` };
+  if ("error" in args) return fieldError(i18n.t(($) => $.sheet.input, { ns: "temporal" }), args.error);
+  const durations = [
+    [i18n.t(($) => $.start.executionTimeout, { ns: "temporal" }), d.executionTimeout],
+    [i18n.t(($) => $.start.runTimeout, { ns: "temporal" }), d.runTimeout],
+    [i18n.t(($) => $.start.taskTimeout, { ns: "temporal" }), d.taskTimeout],
+    [i18n.t(($) => $.start.startDelay, { ns: "temporal" }), d.startDelay],
+  ] as const;
+  for (const [field, v] of durations) {
+    if (durationError(v)) return { error: i18n.t(($) => $.start.durationError, { ns: "temporal", field }) };
   }
-  if (Object.keys(retryErrors(d.retry)).length > 0) return { error: "Retry policy: correct the marked fields." };
+  if (Object.keys(retryErrors(d.retry)).length > 0) return { error: i18n.t(($) => $.sheet.retryInvalid, { ns: "temporal" }) };
   const memo = parseObject(d.memo);
-  if ("error" in memo) return { error: `Memo: ${memo.error}` };
+  if ("error" in memo) return fieldError(i18n.t(($) => $.sheet.memo, { ns: "temporal" }), memo.error);
   const sa = parseObject(d.searchAttributes);
-  if ("error" in sa) return { error: `Search attributes: ${sa.error}` };
+  if ("error" in sa) return fieldError(i18n.t(($) => $.sheet.searchAttributes, { ns: "temporal" }), sa.error);
   const input: Omit<WorkflowStartInput, "connId" | "namespace"> = {
     workflowType: d.workflowType.trim(),
     taskQueue: d.taskQueue.trim(),
@@ -139,15 +135,21 @@ export function startInputOf(d: Draft): { input: Omit<WorkflowStartInput, "connI
   return { input };
 }
 
-/** Short words for the folded sections' summaries, as the mockup writes them. */
-const REUSE_SHORT: Record<IdReusePolicy, string> = { allowDuplicate: "allow duplicate", allowDuplicateFailedOnly: "allow if failed", rejectDuplicate: "reject duplicate" };
-const CONFLICT_SHORT: Record<IdConflictPolicy, string> = { fail: "fail", useExisting: "use existing", terminateExisting: "terminate existing" };
-
-/** "If a run with this ID is open: Fail. Reuse after close: allowed." under the workflow ID. */
+/** "If a run with this ID is open: Fail (ID conflict policy). Reuse after close: allowed." under the workflow ID. */
 function idPolicyLine(d: Draft): string {
-  const conflict = d.idConflictPolicy === "default" ? "fail" : CONFLICT_SHORT[d.idConflictPolicy];
-  const reuse = d.idReusePolicy === "rejectDuplicate" ? "rejected" : d.idReusePolicy === "allowDuplicateFailedOnly" ? "only if the last run failed" : "allowed";
-  return `If a run with this ID is open: ${conflict.charAt(0).toUpperCase()}${conflict.slice(1)} (ID conflict policy). Reuse after close: ${reuse}.`;
+  const open =
+    d.idConflictPolicy === "useExisting"
+      ? i18n.t(($) => $.start.openUse, { ns: "temporal" })
+      : d.idConflictPolicy === "terminateExisting"
+        ? i18n.t(($) => $.start.openTerminate, { ns: "temporal" })
+        : i18n.t(($) => $.start.openFail, { ns: "temporal" });
+  const closed =
+    d.idReusePolicy === "rejectDuplicate"
+      ? i18n.t(($) => $.start.closedRejected, { ns: "temporal" })
+      : d.idReusePolicy === "allowDuplicateFailedOnly"
+        ? i18n.t(($) => $.start.closedFailed, { ns: "temporal" })
+        : i18n.t(($) => $.start.closedAllowed, { ns: "temporal" });
+  return `${open} ${closed}`;
 }
 
 /** The keys of a JSON object's text, for a summary: "CustomerTier, Region". */
@@ -158,6 +160,9 @@ function keysOf(text: string): string[] {
 
 export function StartWorkflowSheet({ open, onOpenChange, client, connId, profile, namespace, prefill, suggestions, note, onOpenWorkflow, onStarted }: StartWorkflowSheetProps) {
   const notify = useContext(NoticeContext);
+  const { t } = useTranslation("temporal");
+  const reuseItems: Record<IdReusePolicy | "default", string> = { default: t(($) => $.reuse.default), allowDuplicate: t(($) => $.reuse.allowDuplicate), allowDuplicateFailedOnly: t(($) => $.reuse.failedOnly), rejectDuplicate: t(($) => $.reuse.reject) };
+  const conflictItems: Record<IdConflictPolicy | "default", string> = { default: t(($) => $.conflict.default), fail: t(($) => $.conflict.fail), useExisting: t(($) => $.conflict.useExistingWorkflow), terminateExisting: t(($) => $.conflict.terminate) };
   const [d, setD] = useState<Draft>(() => draftOf(prefill));
   const releaseGuard = useSheetGuard(open, d);
   const [busy, setBusy] = useState(false);
@@ -187,10 +192,10 @@ export function StartWorkflowSheet({ open, onOpenChange, client, connId, profile
       onOpenChange(false);
       onStarted?.();
       notify({
-        title: out.started ? `Started ${workflowId}` : `${workflowId} was already running`,
+        title: out.started ? t(($) => $.sheet.started, { id: workflowId }) : t(($) => $.sheet.alreadyRunning, { id: workflowId }),
         description: <RunIdLine runId={out.runId} />,
         type: out.started ? "success" : "warning",
-        action: { label: "Open workflow", onClick: () => onOpenWorkflow(workflowId, out.runId) },
+        action: { label: t(($) => $.start.openWorkflow), onClick: () => onOpenWorkflow(workflowId, out.runId) },
       });
     } catch (e) {
       setError(note(e));
@@ -204,9 +209,9 @@ export function StartWorkflowSheet({ open, onOpenChange, client, connId, profile
     const line = workflowStartCommand(built.input, target);
     try {
       await navigator.clipboard.writeText(line);
-      notify({ title: "Copied the CLI command", description: line.length > 120 ? `${line.slice(0, 117)}…` : line, type: "success" });
+      notify({ title: t(($) => $.sheet.copiedCli), description: line.length > 120 ? `${line.slice(0, 117)}…` : line, type: "success" });
     } catch {
-      notify({ title: "Could not copy the CLI command", description: "The browser refused the clipboard.", type: "warning" });
+      notify({ title: t(($) => $.sheet.copyCliFailed), description: t(($) => $.sheet.clipboardRefused), type: "warning" });
     }
   };
 
@@ -218,30 +223,33 @@ export function StartWorkflowSheet({ open, onOpenChange, client, connId, profile
   };
 
   const retry = retrySummary(d.retry);
+  const none = t(($) => $.sheet.noneShort);
   const timeouts = [
-    `execution ${d.executionTimeout.trim() || "none"}`,
-    `run ${d.runTimeout.trim() || "none"}`,
-    `task ${d.taskTimeout.trim() || "10s"}`,
-    retry === "Server default" ? "no retry" : `retry ${retry}`,
+    t(($) => $.start.executionSummary, { value: d.executionTimeout.trim() || none }),
+    t(($) => $.start.runSummary, { value: d.runTimeout.trim() || none }),
+    t(($) => $.start.taskSummary, { value: d.taskTimeout.trim() || "10s" }),
+    isDefaultRetry(d.retry) ? t(($) => $.start.noRetry) : t(($) => $.start.retrySummary, { value: retry }),
   ].join(" · ");
-  const policies = `reuse: ${d.idReusePolicy === "default" ? "allow duplicate" : REUSE_SHORT[d.idReusePolicy]} · conflict: ${d.idConflictPolicy === "default" ? "fail" : CONFLICT_SHORT[d.idConflictPolicy]}`;
+  const reuseShort = d.idReusePolicy === "rejectDuplicate" ? t(($) => $.reuse.rejectShort) : d.idReusePolicy === "allowDuplicateFailedOnly" ? t(($) => $.reuse.failedShort) : t(($) => $.reuse.allowShort);
+  const conflictShort = d.idConflictPolicy === "useExisting" ? t(($) => $.conflict.useShort) : d.idConflictPolicy === "terminateExisting" ? t(($) => $.conflict.terminateShort) : t(($) => $.conflict.failShort);
+  const policies = `${reuseShort} · ${conflictShort}`;
   const extras = [...keysOf(d.memo), ...keysOf(d.searchAttributes)];
-  const extrasText = extras.length === 0 ? "none" : extras.length > 3 ? `${extras.slice(0, 3).join(", ")}…` : extras.join(", ");
+  const extrasText = extras.length === 0 ? none : extras.length > 3 ? `${extras.slice(0, 3).join(", ")}…` : extras.join(", ");
   const missing = (v: string) => tried && v.trim() === "";
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} size="lg">
       <SheetContent onKeyDown={onKeyDown} className="max-w-panel-sheet">
         <SheetHeader>
-          <SheetTitle>Start workflow</SheetTitle>
+          <SheetTitle>{t(($) => $.start.title)}</SheetTitle>
           <SheetDescription>
-            Namespace {namespace} · {profile.name}
+            {t(($) => $.start.subtitle, { namespace, profile: profile.name })}
           </SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
             id="start-workflow"
-            aria-label="Start workflow"
+            aria-label={t(($) => $.start.title)}
             className="flex flex-col gap-stack-lg"
             onSubmit={(e) => {
               e.preventDefault();
@@ -251,16 +259,16 @@ export function StartWorkflowSheet({ open, onOpenChange, client, connId, profile
             <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
               <Field invalid={missing(d.workflowType)}>
                 <FieldLabel>
-                  Workflow type
+                  {t(($) => $.sheet.workflowType)}
                   <Required />
                 </FieldLabel>
                 <SuggestInput value={d.workflowType} onValueChange={(workflowType) => set({ workflowType })} items={suggestions?.types ?? []} />
-                <FieldDescription>Suggested from this namespace; any name works.</FieldDescription>
-                {missing(d.workflowType) ? <FieldError match>Name the workflow type.</FieldError> : null}
+                <FieldDescription>{t(($) => $.start.typeHelp)}</FieldDescription>
+                {missing(d.workflowType) ? <FieldError match>{t(($) => $.sheet.nameWorkflowType)}</FieldError> : null}
               </Field>
               <Field invalid={missing(d.taskQueue)}>
                 <FieldLabel>
-                  Task queue
+                  {t(($) => $.sheet.taskQueue)}
                   <Required />
                 </FieldLabel>
                 <SuggestInput value={d.taskQueue} onValueChange={(taskQueue) => set({ taskQueue })} items={suggestions?.queues ?? []} />
@@ -269,65 +277,65 @@ export function StartWorkflowSheet({ open, onOpenChange, client, connId, profile
                     <QueueWorkers count={workers} />
                   </FieldDescription>
                 ) : null}
-                {missing(d.taskQueue) ? <FieldError match>Name the task queue.</FieldError> : null}
+                {missing(d.taskQueue) ? <FieldError match>{t(($) => $.sheet.nameTaskQueue)}</FieldError> : null}
               </Field>
               <Field invalid={missing(d.workflowId)} className="col-span-2">
                 <FieldLabel>
-                  Workflow ID
+                  {t(($) => $.sheet.workflowId)}
                   <Required />
                 </FieldLabel>
                 <InputGroup>
                   <InputGroupInput value={d.workflowId} onValueChange={(workflowId) => set({ workflowId })} autoComplete="off" spellCheck={false} required className="font-mono text-code" />
-                  <InputGroupButton aria-label="New random ID" title="New random ID" onClick={() => set({ workflowId: generatedId(d.workflowType) })}>
+                  <InputGroupButton aria-label={t(($) => $.sheet.newId)} title={t(($) => $.sheet.newId)} onClick={() => set({ workflowId: generatedId(d.workflowType) })}>
                     <Icon icon={ArrowCounterclockwise} />
                   </InputGroupButton>
                 </InputGroup>
                 <FieldDescription>{idPolicyLine(d)}</FieldDescription>
-                {missing(d.workflowId) ? <FieldError match>Give a workflow ID.</FieldError> : null}
+                {missing(d.workflowId) ? <FieldError match>{t(($) => $.sheet.giveWorkflowId)}</FieldError> : null}
               </Field>
             </div>
-            <Fold title="Input" value="JSON, one payload per argument" open>
-              <ArgsField label="Input" hideLabel compact description={null} value={d.input} onChange={(input) => set({ input })} onSubmit={() => void start()} />
+            <Fold title={t(($) => $.sheet.input)} value={t(($) => $.sheet.inputValue)} open>
+              <ArgsField label={t(($) => $.sheet.input)} hideLabel compact description={null} value={d.input} onChange={(input) => set({ input })} onSubmit={() => void start()} />
             </Fold>
-            <Fold title="Timeouts and retries" value={timeouts}>
+            <Fold title={t(($) => $.start.timeouts)} value={timeouts}>
               <div className="grid grid-cols-3 gap-x-inline-xl gap-y-stack-md">
-                <DurationField label="Execution" value={d.executionTimeout} onChange={(executionTimeout) => set({ executionTimeout })} placeholder="None" />
-                <DurationField label="Run" value={d.runTimeout} onChange={(runTimeout) => set({ runTimeout })} placeholder="None" />
-                <DurationField label="Task" value={d.taskTimeout} onChange={(taskTimeout) => set({ taskTimeout })} placeholder="10s" />
+                <DurationField label={t(($) => $.start.execution)} value={d.executionTimeout} onChange={(executionTimeout) => set({ executionTimeout })} placeholder={t(($) => $.sheet.none)} />
+                <DurationField label={t(($) => $.start.run)} value={d.runTimeout} onChange={(runTimeout) => set({ runTimeout })} placeholder={t(($) => $.sheet.none)} />
+                <DurationField label={t(($) => $.start.task)} value={d.taskTimeout} onChange={(taskTimeout) => set({ taskTimeout })} placeholder="10s" />
               </div>
-              <p className="text-body-1 text-fg-muted">A workflow is not retried unless it has a retry policy.</p>
+              <p className="text-body-1 text-fg-muted">{t(($) => $.start.notRetried)}</p>
               <RetryFields value={d.retry} onChange={(retry) => set({ retry })} />
             </Fold>
-            <Fold title="ID policies" value={policies}>
+            <Fold title={t(($) => $.start.idPolicies)} value={policies}>
               <Field>
-                <FieldLabel>If a closed workflow has this ID</FieldLabel>
-                <Select aria-label="ID reuse policy" items={REUSE} value={d.idReusePolicy} onValueChange={(v) => set({ idReusePolicy: v as Draft["idReusePolicy"] })}>
-                  {(Object.keys(REUSE) as Draft["idReusePolicy"][]).map((k) => (
+                <FieldLabel>{t(($) => $.start.ifClosed)}</FieldLabel>
+                <Select aria-label={t(($) => $.sheet.idReuse)} items={reuseItems} value={d.idReusePolicy} onValueChange={(v) => set({ idReusePolicy: v as Draft["idReusePolicy"] })}>
+                  {(Object.keys(reuseItems) as Draft["idReusePolicy"][]).map((k) => (
                     <SelectItem key={k} value={k}>
-                      {REUSE[k]}
+                      {reuseItems[k]}
                     </SelectItem>
                   ))}
                 </Select>
               </Field>
               <Field>
-                <FieldLabel>If a running workflow has this ID</FieldLabel>
-                <Select aria-label="ID conflict policy" items={CONFLICT} value={d.idConflictPolicy} onValueChange={(v) => set({ idConflictPolicy: v as Draft["idConflictPolicy"] })}>
-                  {(Object.keys(CONFLICT) as Draft["idConflictPolicy"][]).map((k) => (
+                <FieldLabel>{t(($) => $.start.ifRunning)}</FieldLabel>
+                <Select aria-label={t(($) => $.sheet.idConflict)} items={conflictItems} value={d.idConflictPolicy} onValueChange={(v) => set({ idConflictPolicy: v as Draft["idConflictPolicy"] })}>
+                  {(Object.keys(conflictItems) as Draft["idConflictPolicy"][]).map((k) => (
                     <SelectItem key={k} value={k}>
-                      {CONFLICT[k]}
+                      {conflictItems[k]}
                     </SelectItem>
                   ))}
                 </Select>
               </Field>
             </Fold>
-            <Fold title="Memo and search attributes" value={extrasText}>
-              <ObjectField label="Memo" value={d.memo} onChange={(memo) => set({ memo })} description="A JSON object; each field is stored as json/plain." onSubmit={() => void start()} />
-              <ObjectField label="Search attributes" value={d.searchAttributes} onChange={(searchAttributes) => set({ searchAttributes })} description="A JSON object of custom search attributes registered on the namespace." onSubmit={() => void start()} />
+            <Fold title={t(($) => $.start.extras)} value={extrasText}>
+              <ObjectField label={t(($) => $.sheet.memo)} value={d.memo} onChange={(memo) => set({ memo })} description={t(($) => $.sheet.memoHelp)} onSubmit={() => void start()} />
+              <ObjectField label={t(($) => $.sheet.searchAttributes)} value={d.searchAttributes} onChange={(searchAttributes) => set({ searchAttributes })} description={t(($) => $.start.searchHelp)} onSubmit={() => void start()} />
             </Fold>
-            <Fold title="Start delay" value={d.startDelay.trim() ? `start after ${d.startDelay.trim()}` : "start now"}>
-              <DurationField label="Start delay" value={d.startDelay} onChange={(startDelay) => set({ startDelay })} placeholder="None" description="The first workflow task is scheduled after this delay." />
+            <Fold title={t(($) => $.start.startDelay)} value={d.startDelay.trim() ? t(($) => $.start.startAfter, { delay: d.startDelay.trim() }) : t(($) => $.start.startNow)}>
+              <DurationField label={t(($) => $.start.startDelay)} value={d.startDelay} onChange={(startDelay) => set({ startDelay })} placeholder={t(($) => $.sheet.none)} description={t(($) => $.start.startDelayHelp)} />
             </Fold>
-            <WritesTo profile={profile.name}>After the start: a toast with the new run ID (copy) and “Open workflow”.</WritesTo>
+            <WritesTo profile={profile.name}>{t(($) => $.start.after)}</WritesTo>
             {tried && "error" in built ? (
               <p role="alert" className="text-body-1 text-danger-fg">
                 {built.error}
@@ -338,17 +346,17 @@ export function StartWorkflowSheet({ open, onOpenChange, client, connId, profile
         </SheetBody>
         <SheetFooter className="flex-nowrap">
           <Button appearance="subtle" disabled={"error" in built} onClick={() => void copyCli()}>
-            <Icon icon={Code} /> Copy as CLI command
+            <Icon icon={Code} /> {t(($) => $.sheet.copyCli)}
           </Button>
           <span className="flex-1" />
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.sheet.cancel)}</Button>
           {/* No key hint on the button (DOC-21 §3.4): Ctrl+Enter is in its tooltip. */}
           <Tooltip>
             <TooltipTrigger render={<Button type="submit" form="start-workflow" appearance="primary" loading={busy} disabled={connId === null} aria-keyshortcuts="Control+Enter" />}>
-              <Icon icon={Play} /> Start workflow
+              <Icon icon={Play} /> {t(($) => $.start.title)}
             </TooltipTrigger>
             <TooltipContent>
-              Start the workflow <TooltipShortcut>Ctrl+Enter</TooltipShortcut>
+              {t(($) => $.start.tooltip)} <TooltipShortcut>Ctrl+Enter</TooltipShortcut>
             </TooltipContent>
           </Tooltip>
         </SheetFooter>

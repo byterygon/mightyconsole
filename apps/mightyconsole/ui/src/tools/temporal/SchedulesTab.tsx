@@ -10,14 +10,13 @@ import { Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { cn } from "@/lib/cn";
-import { formatCount } from "@/app/messages";
 import type { ScheduleSummary } from "@/gen/api";
 import { Add, ArrowClockwise } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
-import { formatTime } from "./format";
+import { formatTime, statusLabel } from "./format";
+import { useTranslation } from "react-i18next";
 import { ScheduleSheet } from "./ScheduleSheet";
 import { useSheetRequest } from "./sheet-parts";
-import { statusLabel } from "./WorkflowsTab";
 
 const text = (value: unknown): string => (typeof value === "string" ? value : typeof value === "number" ? String(value) : "");
 
@@ -26,6 +25,7 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
 
   const namespace = text(tab.params["namespace"]) || "default";
   const links = usePlaceLinks();
+  const { t } = useTranslation("temporal");
   const schedulePlace = (scheduleId: string) => ({ kind: "temporal.schedule", params: { namespace, scheduleId }, title: scheduleId });
   const [creating, setCreating] = useState(false);
   // "Create schedule" from the palette opens this tab and asks it for the sheet.
@@ -67,15 +67,15 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
   return (
     <Page>
       <PageHeader
-        title="Schedules"
-        subtitle={`${profile.name} · namespace ${namespace} · ${formatCount(rows.length)} ${rows.length === 1 ? "schedule" : "schedules"}`}
+        title={t(($) => $.schedules.title)}
+        subtitle={t(($) => $.schedules.subtitle, { profile: profile.name, namespace, count: rows.length })}
         actions={
           <>
             <Button appearance="subtle" onClick={() => void load()}>
-              <Icon icon={ArrowClockwise} /> Refresh
+              <Icon icon={ArrowClockwise} /> {t(($) => $.schedules.refresh)}
             </Button>
             <Button appearance="primary" onClick={() => setCreating(true)}>
-              <Icon icon={Add} /> Create schedule
+              <Icon icon={Add} /> {t(($) => $.schedule.create)}
             </Button>
           </>
         }
@@ -98,20 +98,20 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
       <PageRegion>
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
       {loading && rows.length === 0 ? (
-        <LoadingRows label="Loading schedules" />
+        <LoadingRows label={t(($) => $.schedules.loading)} />
       ) : rows.length === 0 && !error ? (
-        <EmptyLine>No schedules in {namespace}.</EmptyLine>
+        <EmptyLine>{t(($) => $.schedules.empty, { namespace })}</EmptyLine>
       ) : rows.length > 0 ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <Table aria-label="Schedules" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.schedules.title)} className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Schedule ID</TableHead>
-                <TableHead>Workflow type</TableHead>
-                <TableHead>Spec</TableHead>
-                <TableHead>State</TableHead>
-                <TableHead>Next run</TableHead>
-                <TableHead>Last action</TableHead>
+                <TableHead>{t(($) => $.schedules.id)}</TableHead>
+                <TableHead>{t(($) => $.schedules.type)}</TableHead>
+                <TableHead>{t(($) => $.schedules.spec)}</TableHead>
+                <TableHead>{t(($) => $.schedules.state)}</TableHead>
+                <TableHead>{t(($) => $.schedules.next)}</TableHead>
+                <TableHead>{t(($) => $.schedules.last)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -130,7 +130,7 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
                     <TableCell>{s.workflowType}</TableCell>
                     <TableCell>{s.spec}</TableCell>
                     <TableCell>
-                      <Badge appearance="tint" variant={s.paused ? "warning" : "success"}>{s.paused ? "Paused" : "Active"}</Badge>
+                      <Badge appearance="tint" variant={s.paused ? "warning" : "success"}>{s.paused ? t(($) => $.scheduleTab.paused) : t(($) => $.scheduleTab.active)}</Badge>
                     </TableCell>
                     <TableCell>{formatTime(s.nextRuns[0])}</TableCell>
                     <TableCell>{last ? `${formatTime(last.actualTime ?? last.scheduledTime)} ${last.status ? statusLabel(last.status as never) : ""}`.trim() : ""}</TableCell>

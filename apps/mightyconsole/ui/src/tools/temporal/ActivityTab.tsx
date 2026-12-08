@@ -21,6 +21,8 @@ import type { DescribedError, TabProps } from "../types";
 import { CancelDialog, TerminateDialog, useAction } from "./ActionDialogs";
 import { activityStatusLabel } from "./ActivitiesTab";
 import { STATUS_TONE, formatDuration, formatTime } from "./format";
+import { Trans, useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import { failureChain } from "./history";
 import { PayloadValues } from "./LargePayload";
 import { namespaceOf } from "./profile";
@@ -44,15 +46,15 @@ export function protoDuration(v: unknown): string {
 /** "initial 1s, ×2, up to 1m40s, 3 attempts" for a retry policy as protobuf JSON. */
 export function retryPolicyText(v: unknown): string {
   const p = obj(v);
-  if (Object.keys(p).length === 0) return "Server default";
+  if (Object.keys(p).length === 0) return i18n.t(($) => $.retry.serverDefault, { ns: "temporal" });
   const attempts = typeof p["maximumAttempts"] === "number" ? p["maximumAttempts"] : 0;
   const types = Array.isArray(p["nonRetryableErrorTypes"]) ? p["nonRetryableErrorTypes"].map(String) : [];
   return [
-    protoDuration(p["initialInterval"]) && `initial ${protoDuration(p["initialInterval"])}`,
+    protoDuration(p["initialInterval"]) && i18n.t(($) => $.retry.initial, { ns: "temporal", span: protoDuration(p["initialInterval"]) }),
     typeof p["backoffCoefficient"] === "number" && `×${p["backoffCoefficient"]}`,
-    protoDuration(p["maximumInterval"]) && `up to ${protoDuration(p["maximumInterval"])}`,
-    attempts > 0 ? `${attempts} ${attempts === 1 ? "attempt" : "attempts"}` : "unlimited attempts",
-    types.length > 0 && `not retried: ${types.join(", ")}`,
+    protoDuration(p["maximumInterval"]) && i18n.t(($) => $.retry.upTo, { ns: "temporal", span: protoDuration(p["maximumInterval"]) }),
+    attempts > 0 ? i18n.t(($) => $.retry.attempts, { ns: "temporal", count: attempts }) : i18n.t(($) => $.retry.unlimited, { ns: "temporal" }),
+    types.length > 0 && i18n.t(($) => $.retry.notRetried, { ns: "temporal", types: types.join(", ") }),
   ]
     .filter(Boolean)
     .join(", ");
@@ -80,15 +82,16 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
 
 function Failure({ failure }: { failure: Record<string, unknown> | undefined }) {
   const chain = failureChain(failure);
+  const { t } = useTranslation("temporal");
   return (
     <ol className="flex flex-col gap-stack-sm">
       {chain.map((f, i) => (
         <li key={i} className="flex flex-col gap-stack-xs">
           <p className="text-body-1 text-fg">
-            {i > 0 ? <span className="text-fg-muted">Caused by: </span> : null}
+            {i > 0 ? <span className="text-fg-muted">{t(($) => $.io.causedBy)} </span> : null}
             {f.type ? <Badge appearance="tint" variant="danger">{f.type}</Badge> : null} {f.message}
           </p>
-          {f.stackTrace ? <CodeBlock code={f.stackTrace} language="text" copyable aria-label={`Stack of failure ${i + 1}`} className="max-h-panel-sm" /> : null}
+          {f.stackTrace ? <CodeBlock code={f.stackTrace} language="text" copyable aria-label={t(($) => $.io.stackOf, { n: i + 1 })} className="max-h-panel-sm" /> : null}
         </li>
       ))}
     </ol>
@@ -99,7 +102,8 @@ export function ActivityTab(props: TabProps) {
   const { tab, profile, connId, client, active, useTabActions, note } = props;
   const go = linkTo(props);
   const namespace = typeof tab.params["namespace"] === "string" ? tab.params["namespace"] : namespaceOf(profile);
-  const terminateGate = useGateFor("temporal.activities.terminate", "Terminating an activity", profile, { namespace });
+  const { t } = useTranslation("temporal");
+  const terminateGate = useGateFor("temporal.activities.terminate", t(($) => $.activityTab.terminating), profile, { namespace });
   const activityId = typeof tab.params["activityId"] === "string" ? tab.params["activityId"] : "";
   const runId = typeof tab.params["runId"] === "string" && tab.params["runId"] !== "" ? tab.params["runId"] : null;
   const [detail, setDetail] = useState<ActivityDetail | null>(null);
@@ -146,28 +150,29 @@ export function ActivityTab(props: TabProps) {
         title={activityId}
         adornment={
           <>
-            <CopyButton value={activityId} what="activity ID" />
+            <CopyButton value={activityId} what={t(($) => $.noun.activityId)} />
             {a ? <Badge appearance="tint" variant={STATUS_TONE[a.status]}>{activityStatusLabel(a.status)}</Badge> : null}
           </>
         }
         subtitle={
           <>
-            {a ? `${a.activityType} · ` : ""}standalone activity · namespace <span className="text-body-1-strong text-fg">{namespace}</span> · {profile.name}
+            {a ? `${a.activityType} · ` : ""}
+            <Trans t={t} i18nKey={($) => $.activityTab.subtitle} values={{ namespace, profile: profile.name }} components={{ ns: <span className="text-body-1-strong text-fg" /> }} />
           </>
         }
         actions={
           <>
             <Button appearance="subtle" onClick={() => void load()} loading={loading && detail !== null}>
-              <Icon icon={ArrowClockwise} /> Refresh
+              <Icon icon={ArrowClockwise} /> {t(($) => $.activityTab.refresh)}
             </Button>
             {runningNow ? (
               <>
                 <Button appearance="secondary" onClick={() => setDialog("cancel")}>
-                  <Icon icon={Dismiss} /> Request cancellation
+                  <Icon icon={Dismiss} /> {t(($) => $.activityTab.requestCancel)}
                 </Button>
                 <Gated refusal={terminateGate}>
                   <Button appearance="secondary" onClick={() => setDialog("terminate")}>
-                    <Icon icon={Stop} /> Terminate…
+                    <Icon icon={Stop} /> {t(($) => $.activityTab.terminate)}
                   </Button>
                 </Gated>
               </>
@@ -179,7 +184,7 @@ export function ActivityTab(props: TabProps) {
         open={dialog === "cancel"}
         onOpenChange={(open) => !open && setDialog(null)}
         workflowId={activityId}
-        description="The activity is asked to cancel at its next heartbeat and may still finish. To end it at once, terminate it."
+        description={t(($) => $.activityTab.cancelDetail)}
         busy={action.busy}
         error={action.error}
         onCancelWorkflow={(reason) => void action.run(() => client.temporal.activities.cancel({ ...ref, reason: reason || null }).then(() => undefined), done)}
@@ -188,88 +193,88 @@ export function ActivityTab(props: TabProps) {
         open={dialog === "terminate"}
         onOpenChange={(open) => !open && setDialog(null)}
         workflowId={activityId}
-        description="The activity ends at once; its worker is not told and a late result is dropped. This cannot be undone."
-        reasonNote="It is kept with the activity."
+        description={t(($) => $.activityTab.terminateDetail)}
+        reasonNote={t(($) => $.activityTab.reasonNote)}
         busy={action.busy}
         error={action.error}
         onTerminate={(reason) => void action.run(() => client.temporal.activities.terminate({ ...ref, reason }).then(() => undefined), done)}
       />
       <PageRegion className="overflow-auto px-inset-lg py-inset-md">
         {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
-        {!detail && !error ? <LoadingRows label="Loading the activity" /> : null}
+        {!detail && !error ? <LoadingRows label={t(($) => $.activityTab.loading)} /> : null}
         {detail && a ? (
           // Keyed by the activity shown: another one in this tab starts its views afresh (TSK-207).
           <div key={`${a.activityId}\n${a.runId}`} className="flex flex-col gap-stack-md">
-            <Section title="Overview">
+            <Section title={t(($) => $.activityTab.overview)}>
               <DescriptionList layout="aligned">
-                <Row term="Activity type">{a.activityType}</Row>
-                <Row term="Task queue">
+                <Row term={t(($) => $.activityTab.type)}>{a.activityType}</Row>
+                <Row term={t(($) => $.activityTab.taskQueue)}>
                   <LinkButton place={taskQueuePlace(namespace, a.taskQueue)} onOpen={(e) => go(taskQueuePlace(namespace, a.taskQueue), e)}>{a.taskQueue}</LinkButton>
                 </Row>
-                <Row term="Run ID">
+                <Row term={t(($) => $.activityTab.runId)}>
                   <span className="flex items-center gap-inline-xs">
                     <span className="font-mono text-code">{a.runId}</span>
-                    <CopyButton value={a.runId} what="run ID" />
+                    <CopyButton value={a.runId} what={t(($) => $.noun.runId)} />
                   </span>
                 </Row>
-                <Row term="Status">
+                <Row term={t(($) => $.activityTab.status)}>
                   {activityStatusLabel(a.status)}
                   {detail.runState ? ` · ${words(detail.runState).toLowerCase()}` : ""}
                   {detail.retryState && detail.retryState !== "InProgress" ? ` · ${words(detail.retryState).toLowerCase()}` : ""}
                 </Row>
-                <Row term="Attempt">{detail.attempt > 0 ? String(detail.attempt) : ""}</Row>
-                <Row term="Scheduled">{formatTime(a.startTime)}</Row>
-                <Row term="Closed">{a.closeTime ? formatTime(a.closeTime) : ""}</Row>
-                <Row term="Duration">{a.durationMs === undefined ? "" : formatDuration(a.durationMs)}</Row>
-                <Row term="Timeouts">
+                <Row term={t(($) => $.activityTab.attempt)}>{detail.attempt > 0 ? String(detail.attempt) : ""}</Row>
+                <Row term={t(($) => $.activityTab.scheduled)}>{formatTime(a.startTime)}</Row>
+                <Row term={t(($) => $.activityTab.closed)}>{a.closeTime ? formatTime(a.closeTime) : ""}</Row>
+                <Row term={t(($) => $.activityTab.duration)}>{a.durationMs === undefined ? "" : formatDuration(a.durationMs)}</Row>
+                <Row term={t(($) => $.activityTab.timeouts)}>
                   {[
-                    protoDuration(info["startToCloseTimeout"]) && `start to close ${protoDuration(info["startToCloseTimeout"])}`,
-                    protoDuration(info["scheduleToCloseTimeout"]) && `schedule to close ${protoDuration(info["scheduleToCloseTimeout"])}`,
-                    protoDuration(info["scheduleToStartTimeout"]) && `schedule to start ${protoDuration(info["scheduleToStartTimeout"])}`,
-                    protoDuration(info["heartbeatTimeout"]) && `heartbeat ${protoDuration(info["heartbeatTimeout"])}`,
+                    protoDuration(info["startToCloseTimeout"]) && t(($) => $.activityTab.startToClose, { span: protoDuration(info["startToCloseTimeout"]) }),
+                    protoDuration(info["scheduleToCloseTimeout"]) && t(($) => $.activityTab.scheduleToClose, { span: protoDuration(info["scheduleToCloseTimeout"]) }),
+                    protoDuration(info["scheduleToStartTimeout"]) && t(($) => $.activityTab.scheduleToStart, { span: protoDuration(info["scheduleToStartTimeout"]) }),
+                    protoDuration(info["heartbeatTimeout"]) && t(($) => $.activityTab.heartbeat, { span: protoDuration(info["heartbeatTimeout"]) }),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
                 </Row>
-                <Row term="Retry policy">{retryPolicyText(info["retryPolicy"])}</Row>
-                <Row term="Last heartbeat">{info["lastHeartbeatTime"] ? formatTime(text(info["lastHeartbeatTime"])) : ""}</Row>
-                <Row term="Last worker">{text(info["lastWorkerIdentity"])}</Row>
-                {text(info["canceledReason"]) ? <Row term="Cancel reason">{text(info["canceledReason"])}</Row> : null}
-                {info["nextAttemptScheduleTime"] ? <Row term="Next attempt">{formatTime(text(info["nextAttemptScheduleTime"]))}</Row> : null}
+                <Row term={t(($) => $.activityTab.retryPolicy)}>{retryPolicyText(info["retryPolicy"])}</Row>
+                <Row term={t(($) => $.activityTab.lastHeartbeat)}>{info["lastHeartbeatTime"] ? formatTime(text(info["lastHeartbeatTime"])) : ""}</Row>
+                <Row term={t(($) => $.activityTab.lastWorker)}>{text(info["lastWorkerIdentity"])}</Row>
+                {text(info["canceledReason"]) ? <Row term={t(($) => $.activityTab.cancelReason)}>{text(info["canceledReason"])}</Row> : null}
+                {info["nextAttemptScheduleTime"] ? <Row term={t(($) => $.activityTab.nextAttempt)}>{formatTime(text(info["nextAttemptScheduleTime"]))}</Row> : null}
               </DescriptionList>
             </Section>
-            <Section title="Input">
-              <PayloadValues resizable modeKey="temporal.activity.input" values={detail.input} what="Input" aria-label="Activity input" client={client} connId={connId} note={note} fileName={activityId} onReload={() => void load()} />
+            <Section title={t(($) => $.activityTab.input)}>
+              <PayloadValues resizable modeKey="temporal.activity.input" values={detail.input} what="Input" aria-label={t(($) => $.activityTab.inputLabel)} client={client} connId={connId} note={note} fileName={activityId} onReload={() => void load()} />
             </Section>
             {detail.failure ? (
-              <Section title="Failure">
+              <Section title={t(($) => $.activityTab.failure)}>
                 <Failure failure={detail.failure} />
               </Section>
             ) : detail.result ? (
-              <Section title="Result">
-                <PayloadValues resizable modeKey="temporal.activity.result" values={detail.result} what="Result" aria-label="Activity result" client={client} connId={connId} note={note} fileName={activityId} onReload={() => void load()} />
+              <Section title={t(($) => $.activityTab.result)}>
+                <PayloadValues resizable modeKey="temporal.activity.result" values={detail.result} what="Result" aria-label={t(($) => $.activityTab.resultLabel)} client={client} connId={connId} note={note} fileName={activityId} onReload={() => void load()} />
               </Section>
             ) : (
-              <Section title="Result">
-                <EmptyLine>{runningNow ? "The activity is still running." : "No result."}</EmptyLine>
+              <Section title={t(($) => $.activityTab.result)}>
+                <EmptyLine>{runningNow ? t(($) => $.activityTab.stillRunning) : t(($) => $.activityTab.noResult)}</EmptyLine>
               </Section>
             )}
             {runningNow && Object.keys(lastFailure).length > 0 ? (
-              <Section title="Last failure">
+              <Section title={t(($) => $.activityTab.lastFailure)}>
                 <Failure failure={lastFailure} />
               </Section>
             ) : null}
             {heartbeat !== undefined ? (
-              <Section title="Heartbeat details">
-                <PayloadValues resizable modeKey="temporal.activity.heartbeat" values={heartbeat} what="Heartbeat" aria-label="Heartbeat details" defaultExpandDepth={2} client={client} connId={connId} note={note} fileName={activityId} onReload={() => void load()} />
+              <Section title={t(($) => $.activityTab.heartbeatDetails)}>
+                <PayloadValues resizable modeKey="temporal.activity.heartbeat" values={heartbeat} what="Heartbeat" aria-label={t(($) => $.activityTab.heartbeatDetails)} defaultExpandDepth={2} client={client} connId={connId} note={note} fileName={activityId} onReload={() => void load()} />
               </Section>
             ) : null}
-            <Section title="All fields">
-              <JsonView modeKey="temporal.activity.fields" value={info} defaultExpandDepth={1} aria-label="Activity fields" className="max-h-panel-md" />
+            <Section title={t(($) => $.activityTab.allFields)}>
+              <JsonView modeKey="temporal.activity.fields" value={info} defaultExpandDepth={1} aria-label={t(($) => $.activityTab.fields)} className="max-h-panel-md" />
             </Section>
           </div>
         ) : null}
-        {detail === null && error === null && activityId === "" ? <EmptyLine>No activity named.</EmptyLine> : null}
+        {detail === null && error === null && activityId === "" ? <EmptyLine>{t(($) => $.activityTab.unnamed)}</EmptyLine> : null}
       </PageRegion>
     </Page>
   );
