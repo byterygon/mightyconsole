@@ -7,12 +7,14 @@
 // Schemas tab (local schemas, mappings by topic, the profile's Schema Registry).
 import { Icon } from "@/components/ui/icon";
 import { i18n } from "@/i18n/i18n";
-import { ArrowUp, Code, Folder, Server, Stream } from "@/lib/icons";
+import { ArrowUp, Code, Folder, Person, Server, Stream } from "@/lib/icons";
 import { mappingsOf, schemasOf } from "@/messaging/schemas/model";
 import type { ResourceNode, ToolModule } from "../types";
 import { ClusterTab } from "./ClusterTab";
 import { ConnectionForm } from "./ConnectionForm";
 import { profile } from "./profile";
+import { GroupTab, groupTitle } from "./GroupTab";
+import { GroupsTab, groupsTitle } from "./GroupsTab";
 import { ProduceTab, produceTitle } from "./ProduceTab";
 import { SchemasTab, schemasTitle } from "./SchemasTab";
 import { kafkaHrefs, kafkaRoutes } from "./routes";
@@ -70,6 +72,7 @@ export const kafkaTool: ToolModule = {
     return [
       { id: `${p.id}/brokers`, label: i18n.t(($) => $.tree.brokers, { ns: "kafka" }), icon: <Icon icon={Server} />, ...(brokers !== undefined ? { meta: count(brokers) } : {}), open: { kind: "kafka.cluster", params: {}, title: clusterTitle() } },
       topicsNode(p.id, connId),
+      { id: `${p.id}/groups`, label: groupsTitle(), icon: <Icon icon={Person} />, open: { kind: "kafka.groups", params: {}, title: groupsTitle() } },
       {
         id: `${p.id}/schemas`,
         label: schemasTitle(),
@@ -94,6 +97,9 @@ export const kafkaTool: ToolModule = {
         return [`${p.id}/schemas`];
       case "kafka.produce":
         return [`${p.id}/produce`];
+      case "kafka.groups":
+      case "kafka.group":
+        return [`${p.id}/groups`];
       case "kafka.topic": {
         const name = topicTitle(params);
         return isInternal(p.id, name) ? [`${p.id}/topics`, `${p.id}/internal`, `${p.id}/topics/${name}`] : [`${p.id}/topics`, `${p.id}/topics/${name}`];
@@ -106,6 +112,8 @@ export const kafkaTool: ToolModule = {
     "kafka.cluster": { title: clusterTitle, renderTitle: clusterTitle, Component: ClusterTab, href: kafkaHrefs["kafka.cluster"]! },
     "kafka.topics": { title: topicsTitle, renderTitle: topicsTitle, Component: TopicsTab, href: kafkaHrefs["kafka.topics"]! },
     "kafka.topic": { title: topicTitle, Component: TopicTab, href: kafkaHrefs["kafka.topic"]! },
+    "kafka.groups": { title: groupsTitle, renderTitle: groupsTitle, Component: GroupsTab, href: kafkaHrefs["kafka.groups"]! },
+    "kafka.group": { title: groupTitle, Component: GroupTab, href: kafkaHrefs["kafka.group"]! },
     "kafka.produce": { title: produceTitle, renderTitle: produceTitle, Component: ProduceTab, href: kafkaHrefs["kafka.produce"]! },
     "kafka.schemas": { title: schemasTitle, renderTitle: schemasTitle, Component: SchemasTab, href: kafkaHrefs["kafka.schemas"]! },
   },
@@ -138,6 +146,16 @@ export const kafkaTool: ToolModule = {
       keywords: ["kafka", "new topic"],
       run({ openTab }) {
         openTab({ kind: "kafka.topics", params: { create: true }, title: topicsTitle() });
+      },
+    },
+    {
+      id: "groups",
+      get label() {
+        return i18n.t(($) => $.action.palette.groups, { ns: "kafka" });
+      },
+      keywords: ["kafka", "consumer groups", "lag", "offsets", "reset"],
+      run({ openTab }) {
+        openTab({ kind: "kafka.groups", params: {}, title: groupsTitle() });
       },
     },
     {

@@ -5,6 +5,8 @@
 //   topics/<topic>/<view>            a topic at a view: partitions, messages, configs
 //   schemas                          local schemas, mappings and the Schema Registry
 //   produce                          the Composer (its topic stays in the tab, as NATS publish's subject)
+//   groups                           the consumer groups
+//   groups/<group>/offsets           a group: its members, offsets and lag
 //
 // Every place ends with a view word, so a topic like `orders.created` never ends a URL and never
 // looks like a file name. No payload goes into a URL.
@@ -26,11 +28,24 @@ export async function topicSiblings({ profile, client, connId }: SiblingContext)
   };
 }
 
+/** The group segment's siblings: the profile's consumer groups. */
+export async function groupSiblings({ profile, client, connId }: SiblingContext): Promise<SiblingList> {
+  if (!connId) throw new Error(i18n.t(($) => $.routes.notConnected, { ns: "kafka" }));
+  const list = await client.kafka.groups.list({ connId, topic: null });
+  return {
+    heading: i18n.t(($) => $.routes.groupsOf, { ns: "kafka", profile: profile.name }),
+    items: list.groups.map((g) => ({ label: g.groupId, params: { group: g.groupId } })),
+    all: { label: i18n.t(($) => $.routes.allGroups, { ns: "kafka" }), place: { kind: "kafka.groups", params: {} } },
+  };
+}
+
 export const kafkaHrefs: Record<string, (params: Record<string, unknown>) => PlaceHref | null> = {
   "kafka.cluster": () => ({ path: "cluster" }),
   "kafka.topics": () => ({ path: "topics" }),
   "kafka.schemas": () => ({ path: "schemas" }),
   "kafka.produce": () => ({ path: "produce" }),
+  "kafka.groups": () => ({ path: "groups" }),
+  "kafka.group": (p) => (str(p["groupId"]) ? { path: path("groups", str(p["groupId"]), "offsets") } : null),
   "kafka.topic": (p) => (str(p["topic"]) ? { path: path("topics", str(p["topic"]), viewOf(p, TOPIC_VIEWS, "partitions")) } : null),
 };
 
@@ -42,12 +57,17 @@ const viewLabel = (view: (typeof TOPIC_VIEWS)[number]) => {
       return i18n.t(($) => $.topic.messages, { ns: "kafka" });
     case "configs":
       return i18n.t(($) => $.topic.configs, { ns: "kafka" });
+    case "consumers":
+      return i18n.t(($) => $.topic.consumers, { ns: "kafka" });
   }
 };
 
 export function kafkaRoutes(parent: AnyRoute): AnyRoute[] {
   const topic = (p: Record<string, string>) => p["topic"] ?? "";
   return [
+    placeRoute(parent, "groups", () => i18n.t(($) => $.groups.title, { ns: "kafka" }), () => ({ kind: "kafka.groups", params: {} }), {
+      children: (groups) => [levelRoute(groups, "$group", (p) => p["group"] ?? "", (level) => [placeRoute(level, "offsets", () => i18n.t(($) => $.group.offsets, { ns: "kafka" }), (p) => ({ kind: "kafka.group", params: { groupId: p["group"] ?? "" } }))], groupSiblings)],
+    }),
     placeRoute(parent, "produce", () => i18n.t(($) => $.produce.title, { ns: "kafka" }), () => ({ kind: "kafka.produce", params: {} })),
     placeRoute(parent, "schemas", () => i18n.t(($) => $.schemas.title, { ns: "kafka" }), () => ({ kind: "kafka.schemas", params: {} })),
     placeRoute(parent, "cluster", () => i18n.t(($) => $.cluster.title, { ns: "kafka" }), () => ({ kind: "kafka.cluster", params: {} })),

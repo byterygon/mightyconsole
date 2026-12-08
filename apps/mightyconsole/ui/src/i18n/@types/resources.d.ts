@@ -1781,6 +1781,7 @@ export default interface Resources {
       "palette": {
         "cluster": "Kafka: Cluster and brokers",
         "createTopic": "Kafka: Create topic…",
+        "groups": "Kafka: Consumer groups",
         "produce": "Kafka: Produce a record…",
         "registry": "Kafka: Add a schema registry…",
         "schemas": "Kafka: Schemas and mappings",
@@ -1882,6 +1883,37 @@ export default interface Resources {
       "until": "Until",
       "valueCodec": "Value codec"
     },
+    "group": {
+      "assigned": "Assigned partitions",
+      "clientId": "Client id",
+      "committed": "Committed",
+      "host": "Host",
+      "loading": "Loading the group…",
+      "memberId": "Member id",
+      "members": "Members",
+      "membersCount": "{{count}} member" | "{{count}} members",
+      "metadata": "Metadata",
+      "noMembers": "No members: nobody consumes with this group now.",
+      "noOffsets": "Nothing committed yet.",
+      "offsets": "Offsets",
+      "summary": "{{type}} · {{protocol}} · coordinator {{coordinator}}"
+    },
+    "groups": {
+      "count": "{{count}} group" | "{{count}} groups",
+      "find": "Find a group",
+      "findPlaceholder": "Group id",
+      "group": "Group",
+      "lag": "Lag",
+      "loading": "Loading the consumer groups…",
+      "members": "Members",
+      "none": "No consumer groups.",
+      "noneMatching": "No group has “{{text}}” in its id.",
+      "state": "State",
+      "title": "Consumer groups",
+      "topics": "Topics",
+      "type": "Type",
+      "unreachable": "Brokers {{brokers}} did not answer: the groups they coordinate are missing."
+    },
     "invalid": {
       "certNeedsKey": "A client certificate needs its client key.",
       "configKey": "Every config needs a name.",
@@ -1926,8 +1958,40 @@ export default interface Resources {
       "tombstoneHint": "No value: compaction removes the key.",
       "topic": "Topic"
     },
+    "reset": {
+      "allPartitions": "All",
+      "applied": "Reset {{count}} partition of {{group}}." | "Reset {{count}} partitions of {{group}}.",
+      "apply": "Apply",
+      "current": "Current",
+      "invalid": {
+        "offset": "Give an offset, a whole number.",
+        "partitions": "Give partition numbers separated by commas, or leave it empty for all.",
+        "shiftBy": "Give a whole number, negative to go back.",
+        "time": "Give the time to reset to.",
+        "topic": "Give the topic whose offsets to reset."
+      },
+      "lead": "Commits new offsets for {{group}}. The group must have no members.",
+      "next": "Next",
+      "partitions": "Partitions",
+      "preview": "Preview",
+      "previewFirst": "Preview first: Apply commits exactly what the preview shows.",
+      "refusal": "Resetting a group's offsets",
+      "target": "Reset to",
+      "title": "Reset offsets",
+      "to": {
+        "earliest": "Earliest",
+        "latest": "Latest",
+        "offset": "Offset",
+        "shiftBy": "Shift by",
+        "time": "Time"
+      },
+      "topic": "Topic",
+      "unchanged": "Unchanged"
+    },
     "routes": {
+      "allGroups": "All consumer groups",
       "allTopics": "All topics",
+      "groupsOf": "Consumer groups of {{profile}}",
       "notConnected": "Connect to list the topics.",
       "topicsOf": "Topics of {{profile}}"
     },
@@ -1948,10 +2012,12 @@ export default interface Resources {
     },
     "topic": {
       "configs": "Configs",
+      "consumers": "Consumers",
       "delete": "Delete topic",
       "deleted": "Deleted the topic {{name}}",
       "loading": "Loading the topic…",
       "messages": "Messages",
+      "noConsumers": "No group has committed an offset on {{topic}}.",
       "produce": "Produce",
       "underReplicated": "{{count, number}} partition under-replicated" | "{{count, number}} partitions under-replicated",
       "views": "Topic views",
