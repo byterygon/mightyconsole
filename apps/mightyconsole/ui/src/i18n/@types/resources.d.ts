@@ -1781,6 +1781,7 @@ export default interface Resources {
       "palette": {
         "cluster": "Kafka: Cluster and brokers",
         "createTopic": "Kafka: Create topic…",
+        "produce": "Kafka: Produce a record…",
         "registry": "Kafka: Add a schema registry…",
         "schemas": "Kafka: Schemas and mappings",
         "topics": "Kafka: Topics"
@@ -1904,6 +1905,27 @@ export default interface Resources {
       "partition": "Partition",
       "replicas": "Replicas"
     },
+    "produce": {
+      "byKey": "By the key",
+      "compression": "Compression",
+      "invalid": {
+        "partition": "Give a partition number, or leave it empty to choose by the key.",
+        "time": "Give a valid time, or leave it empty for now.",
+        "topic": "Choose the topic to write to."
+      },
+      "noCompression": "None",
+      "partition": "Partition",
+      "refusal": "Producing a record",
+      "sent": "Written to partition {{partition}} at offset {{offset}}.",
+      "sentWithSchema": "Written to partition {{partition}} at offset {{offset}} with {{schema}}.",
+      "subtitle": "Write a record to a topic of {{profile}}",
+      "time": "Time",
+      "timeHint": "Empty: now.",
+      "title": "Produce",
+      "tombstone": "Tombstone",
+      "tombstoneHint": "No value: compaction removes the key.",
+      "topic": "Topic"
+    },
     "routes": {
       "allTopics": "All topics",
       "notConnected": "Connect to list the topics.",
@@ -1930,6 +1952,7 @@ export default interface Resources {
       "deleted": "Deleted the topic {{name}}",
       "loading": "Loading the topic…",
       "messages": "Messages",
+      "produce": "Produce",
       "underReplicated": "{{count, number}} partition under-replicated" | "{{count, number}} partitions under-replicated",
       "views": "Topic views",
       "wasDeleted": "The topic {{name}} was deleted."
@@ -2608,13 +2631,18 @@ export default interface Resources {
       "key": "Key",
       "keyCodec": "Key codec",
       "label": "Composer",
+      "latest": "Latest",
+      "local": "Local",
       "messageType": "Message type",
       "noKey": "No key",
       "noSchema": "No local schema of this type",
       "payload": "Payload",
       "problems": "{{count}} problem: line {{line}}: {{message}}" | "{{count}} problems: line {{line}}: {{message}}",
+      "registry": "Registry",
       "saveTemplate": "Save as template",
       "schema": "Schema",
+      "schemaFrom": "Schema from",
+      "subject": "Subject",
       "template": "Template",
       "templateName": "Template name",
       "valid": {
@@ -2622,7 +2650,8 @@ export default interface Resources {
         "plain": "Valid: {{size}} bytes.",
         "schema": "Valid: {{size}} bytes, {{schema}}.",
         "schemaAndId": "Valid: {{size}} bytes, {{schema}} (registry id {{id}})."
-      }
+      },
+      "version": "Version"
     },
     "detail": {
       "cannotRefetch": "This system cannot fetch the message again; the first {{size}} bytes are shown.",

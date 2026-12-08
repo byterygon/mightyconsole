@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { browserKey, serverSecrets } from "@/profiles/server";
 import { type ConsumeDraft, consumeRequest, defaultDraft } from "./TopicMessages";
 import { topicPlace } from "./SchemasTab";
+import { type ProduceTarget, produceTarget } from "./ProduceTab";
 import type { MessageRow } from "@/messaging/arrow";
 
 const draft = (patch: Partial<ConsumeDraft> = {}): ConsumeDraft => ({ ...defaultDraft({ fields: {} }), ...patch });
@@ -36,5 +37,17 @@ describe("Kafka decoding", () => {
   test("the registry's secrets go to the server under the profile's field paths", () => {
     expect(serverSecrets("kafka", { registryPassword: "pw", registryToken: "tk", clientKeyPem: "key", saslPassword: "sp" })).toEqual({ "schemaRegistry.password": "pw", "schemaRegistry.token": "tk", "tls.clientKeyPem": "key", saslPassword: "sp" });
     expect(browserKey("kafka", "schemaRegistry.password")).toBe("registryPassword");
+  });
+});
+
+describe("the Produce form", () => {
+  const target = (patch: Partial<ProduceTarget> = {}): ProduceTarget => ({ topic: "orders", partition: "", time: "", compression: "none", tombstone: false, ...patch });
+  test("an empty partition is by the key, an empty time is now", () => {
+    expect(produceTarget(target())).toEqual({ partition: null, timestampUs: null });
+    expect(produceTarget(target({ partition: "2", time: "2026-12-08T10:00:00" }))).toEqual({ partition: 2, timestampUs: Date.parse("2026-12-08T10:00:00") * 1000 });
+  });
+  test("a missing topic or a wrong partition names its field", () => {
+    expect(produceTarget(target({ topic: " " }))).toMatchObject({ field: "topic" });
+    expect(produceTarget(target({ partition: "-1" }))).toMatchObject({ field: "partition" });
   });
 });

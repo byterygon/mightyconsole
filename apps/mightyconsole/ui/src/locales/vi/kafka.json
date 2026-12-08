@@ -3,6 +3,7 @@
     "palette": {
       "cluster": "Kafka: Cluster và broker",
       "createTopic": "Kafka: Tạo topic…",
+      "produce": "Kafka: Ghi một record…",
       "registry": "Kafka: Thêm schema registry…",
       "schemas": "Kafka: Schema và mapping",
       "topics": "Kafka: Danh sách topic"
@@ -126,6 +127,27 @@
     "partition": "Partition",
     "replicas": "Bản sao"
   },
+  "produce": {
+    "byKey": "Theo key",
+    "compression": "Nén",
+    "invalid": {
+      "partition": "Nhập số partition, hoặc để trống để chọn theo key.",
+      "time": "Nhập một thời điểm hợp lệ, hoặc để trống để lấy bây giờ.",
+      "topic": "Chọn topic để ghi vào."
+    },
+    "noCompression": "Không nén",
+    "partition": "Partition",
+    "refusal": "Ghi một record",
+    "sent": "Đã ghi vào partition {{partition}} tại offset {{offset}}.",
+    "sentWithSchema": "Đã ghi vào partition {{partition}} tại offset {{offset}} với {{schema}}.",
+    "subtitle": "Ghi một record vào topic của {{profile}}",
+    "time": "Thời điểm",
+    "timeHint": "Để trống: bây giờ.",
+    "title": "Produce",
+    "tombstone": "Tombstone",
+    "tombstoneHint": "Không có value: compaction sẽ xoá key.",
+    "topic": "Topic"
+  },
   "routes": {
     "allTopics": "Mọi topic",
     "notConnected": "Kết nối để liệt kê topic.",
@@ -152,6 +174,7 @@
     "deleted": "Đã xoá topic {{name}}",
     "loading": "Đang tải topic…",
     "messages": "Message",
+    "produce": "Produce",
     "underReplicated_other": "{{count, number}} partition thiếu bản sao đồng bộ",
     "views": "Các góc nhìn của topic",
     "wasDeleted": "Topic {{name}} đã bị xoá."

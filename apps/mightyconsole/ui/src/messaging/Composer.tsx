@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AccessNotice, Gated, type Refusal, useRefusals } from "@/app/access-ui";
 import { useDraftChanged, useKeepTab } from "@/app/leave-guard";
 import { Button } from "@/components/ui/button";
+import { Combobox, ComboboxItem } from "@/components/ui/combobox";
 import { CodeEditor, type CodeDiagnostic } from "@/components/ui/code-editor";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { HexView } from "@/components/ui/hex-view";
@@ -15,6 +16,7 @@ import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { KeyValueEditor, type KeyValueEntry } from "@/components/ui/key-value-editor";
 import { Select, SelectItem } from "@/components/ui/select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ArrowUp as Send } from "@/lib/icons";
 import type { CodecId, ComposePayload, EncodeOutput, HeaderInput, Inspection, SchemaRef } from "@/gen/api";
 import { CODECS, codecLabel } from "./CodecSelect";
@@ -48,6 +50,14 @@ const SCHEMA_CODECS = new Set<CodecId>(["avro", "protobuf", "jsonschema"]);
 const JSON_TEXT = new Set<CodecId>(["json", "cbor", "msgpack", "avro", "protobuf", "jsonschema"]);
 const VALUE_CODECS = CODECS.filter((c) => c.id !== "auto") as { id: CodecId; label: string }[];
 
+/** The connection's Schema Registry, for a value encoded with a registry schema (spec §5.7). */
+export interface ComposerRegistry {
+  subjects(): Promise<string[]>;
+  versions(subject: string): Promise<number[]>;
+  /** The subject to start with: the naming strategy's for the target (Kafka: `<topic>-value`). */
+  defaultSubject: string;
+}
+
 /** The headers as the API takes them. */
 export function headerInputs(entries: readonly KeyValueEntry[]): HeaderInput[] {
   return entries.filter((e) => e.key !== "").map((e) => ({ key: e.key, value: e.value, encoding: e.encoding ?? "text" }));
@@ -77,9 +87,11 @@ export interface ComposerProps {
   sendRefusal?: Refusal | null;
   /** What sending is, before "needs", for a refusal the server sends: "Publishing a message". */
   sendWhat?: string;
+  /** The profile's registry: a schema codec may take its schema from a registry subject. */
+  registry?: ComposerRegistry | null;
 }
 
-export function Composer({ target, withKey = false, withHeaders = true, schemas, draft, onDraftChange, encode, inspect, onSend, templates, onSaveTemplate, describe, sendRefusal = null, sendWhat }: ComposerProps) {
+export function Composer({ target, withKey = false, withHeaders = true, schemas, draft, onDraftChange, encode, inspect, onSend, templates, onSaveTemplate, describe, sendRefusal = null, sendWhat, registry = null }: ComposerProps) {
   // A draft changed since the tab showed it is state to lose: a step away from the tab asks first (DOC-21 §3.2.1).
   useKeepTab(useDraftChanged(true, draft), "draft");
   const { t } = useTranslation("messaging");
@@ -97,6 +109,7 @@ export function Composer({ target, withKey = false, withHeaders = true, schemas,
   const schemaCodec = SCHEMA_CODECS.has(value.codec);
   const schemaId = value.schema && "local" in value.schema ? value.schema.local : "";
   const offered = schemas.filter((s) => s.type === value.codec);
+  const fromRegistry = value.schema !== null && value.schema !== undefined && "registry" in value.schema;
 
   const setValue = (patch: Partial<ComposePayload>) => {
     setValidated(null);
@@ -248,7 +261,24 @@ export function Composer({ target, withKey = false, withHeaders = true, schemas,
             ))}
           </Select>
         </Field>
-        {schemaCodec ? (
+        {schemaCodec && registry ? (
+          <Field className="w-auto">
+            <FieldLabel>{t(($) => $.composer.schemaFrom)}</FieldLabel>
+            <ToggleGroup
+              aria-label={t(($) => $.composer.schemaFrom)}
+              value={[fromRegistry ? "registry" : "local"]}
+              onValueChange={(v) => {
+                if (v[0] === "registry") setValue({ schema: { registry: { subject: registry.defaultSubject, version: "latest" } }, messageType: null });
+                else if (v[0] === "local") setValue({ schema: null, messageType: null });
+              }}
+            >
+              <ToggleGroupItem value="local">{t(($) => $.composer.local)}</ToggleGroupItem>
+              <ToggleGroupItem value="registry">{t(($) => $.composer.registry)}</ToggleGroupItem>
+            </ToggleGroup>
+          </Field>
+        ) : null}
+        {schemaCodec && registry && fromRegistry ? <RegistrySchema registry={registry} value={value.schema!} onChange={(schema) => setValue({ schema, messageType: null })} /> : null}
+        {schemaCodec && !fromRegistry ? (
           <Field className="w-auto">
             <FieldLabel>{t(($) => $.composer.schema)}</FieldLabel>
             <Select<string>
@@ -356,4 +386,55 @@ function base64Bytes(b64: string): Uint8Array {
   const out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i += 1) out[i] = s.charCodeAt(i);
   return out;
+}
+
+/** A registry subject (typed or picked) and its version, latest or one of the subject's. */
+function RegistrySchema({ registry, value, onChange }: { registry: ComposerRegistry; value: SchemaRef; onChange(schema: SchemaRef): void }) {
+  const { t } = useTranslation("messaging");
+  const ref = "registry" in value && "subject" in value.registry ? value.registry : { subject: "", version: "latest" as const };
+  const [subjects, setSubjects] = useState<string[]>([]);
+  const [versions, setVersions] = useState<number[]>([]);
+  useEffect(() => {
+    let live = true;
+    registry.subjects().then((list) => live && setSubjects(list), () => {});
+    return () => {
+      live = false;
+    };
+  }, [registry]);
+  useEffect(() => {
+    setVersions([]);
+    if (ref.subject.trim() === "") return;
+    let live = true;
+    registry.versions(ref.subject.trim()).then((list) => live && setVersions(list), () => {});
+    return () => {
+      live = false;
+    };
+  }, [registry, ref.subject]);
+  const version = ref.version === "latest" ? "latest" : String(ref.version);
+  const set = (subject: string, v: string) => onChange({ registry: { subject, version: v === "latest" ? "latest" : Number(v) } });
+  return (
+    <>
+      <Field className="w-auto">
+        <FieldLabel>{t(($) => $.composer.subject)}</FieldLabel>
+        <Combobox<string> items={subjects} inputValue={ref.subject} onInputValueChange={(s) => set(s, "latest")} placeholder="orders-value" className="font-mono">
+          {(item: string) => (
+            <ComboboxItem key={item} value={item}>
+              {item}
+            </ComboboxItem>
+          )}
+        </Combobox>
+      </Field>
+      <Field className="w-auto">
+        <FieldLabel>{t(($) => $.composer.version)}</FieldLabel>
+        <Select<string> items={[{ value: "latest", label: t(($) => $.composer.latest) }, ...versions.map((v) => ({ value: String(v), label: String(v) }))]} value={version} onValueChange={(v) => v && set(ref.subject, v)}>
+          <SelectItem value="latest">{t(($) => $.composer.latest)}</SelectItem>
+          {versions.map((v) => (
+            <SelectItem key={v} value={String(v)}>
+              {String(v)}
+            </SelectItem>
+          ))}
+        </Select>
+      </Field>
+    </>
+  );
 }

@@ -33,6 +33,9 @@ async function labTree({ until, run, shot }: Pick<Step, "until" | "run" | "shot"
 /** A pointer press on an element, as the grid reads a click (NATS's walks do the same). */
 const press = (el: string) => `((el) => { for (const [T, type] of [[PointerEvent, "pointerdown"], [MouseEvent, "mousedown"], [PointerEvent, "pointerup"], [MouseEvent, "mouseup"], [MouseEvent, "click"]]) el.dispatchEvent(new T(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true })); return true; })(${el})`;
 
+/** A visible option of the open select or menu, by the start of its text. */
+const option = (text: string) => `[...document.querySelectorAll("[role=option], [role=menuitem]")].find((o) => (o.textContent || "").replace(/\\s+/g, " ").trim().startsWith(${JSON.stringify(text)}) && o.getClientRects().length > 0)`;
+
 /** "N records shown" in the visible view, or -1. */
 const shown = `(() => { const m = /([\\d,]+) records? shown/.exec(document.body.innerText); return m ? Number(m[1].replace(/,/g, "")) : -1; })()`;
 
@@ -148,8 +151,72 @@ export default {
       id: "registry-codecs",
       text: "Avro and Protobuf values from the registry decode; produce through the Composer encodes with the registry (wire format) and the message reads back identical; a tombstone on payments.",
       lab: true,
-      // The server half (TSK-86 batch 2); the Composer walk comes with the Produce tab.
+      // The walk writes to a topic of its own: the lab tests count the seeded topics' records.
       checks: [
+        vitest("src/tools/kafka/messages.test.ts", "the Produce form"),
+        browser("the lab's registry added in Kafka's Schemas tab; Produce through the Composer: an Avro value with the registry's latest orders-avro-value, then a tombstone, read back in Messages", async ({ page, origin, until, run, shot, lab: creds }) => {
+          const registryUrl = String((creds?.["schemaRegistry"] as { url?: string } | undefined)?.url ?? "");
+          if (registryUrl === "") throw new Error("the lab's credentials name no Schema Registry");
+          await page.navigate(`${origin}/`);
+          await labTree({ until, run, shot });
+          await run(`__mc.dblclick(__mc.item("Schemas"))`);
+          await until(`${visible("Add registry…")} || ${visible("Registry…")}`, "the Schemas tab", 30_000);
+          if (await run<boolean>(`Boolean(${visible("Add registry…")})`)) {
+            await run(`__mc.click(${visible("Add registry…")})`);
+            const url = `(() => { const l = [...document.querySelectorAll("label")].find((x) => (x.textContent || "").replace(/\\s+/g, " ").trim() === "URL*" && x.getClientRects().length > 0); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
+            await until(url, "the registry sheet");
+            await run(`__mc.type(${url}, ${JSON.stringify(registryUrl)})`);
+            await run(`__mc.click(${visible("Test")})`);
+            await until(`__mc.has("Registry answered.")`, "the registry's answer", 30_000);
+            await shot("the lab's registry, tested");
+            await run(`__mc.click(${visible("Save registry")})`);
+            await until(visible("Registry…"), "the saved registry", 30_000);
+          }
+          const name = `walk-produce-${Date.now().toString(36)}`;
+          await run(`__mc.open("Topics")`);
+          await until(visible("Create topic"), "the topics", 30_000);
+          const form = `document.querySelector('form[aria-label="Create topic"]')`;
+          await run(`__mc.click(${visible("Create topic")})`);
+          await until(form, "the Create topic sheet");
+          await run(`__mc.type(${form}.querySelectorAll("input")[0], ${JSON.stringify(name)})`);
+          await run(`__mc.type(${form}.querySelectorAll("input")[1], "1")`);
+          await run(`__mc.click(${visible("Create")})`);
+          await until(`__mc.has(${JSON.stringify(`Created the topic ${name}`)})`, "the topic of the walk", 30_000);
+
+          await run(`__mc.open("Produce")`);
+          const composer = `document.querySelector("[data-slot=composer]")`;
+          await until(composer, "the Produce form");
+          const combos = `[...${composer}.querySelectorAll("[role=combobox]")].filter((c) => c.checkVisibility())`;
+          await run(`__mc.type(${combos}.find((c) => c.tagName === "INPUT"), ${JSON.stringify(name)})`);
+          await run(`__mc.type([...${composer}.querySelectorAll("input")].find((i) => i.placeholder === "No key"), "customer-1")`);
+          await run(`__mc.click(${combos}.find((c) => (c.textContent || "").trim().startsWith("JSON")))`);
+          await until(option("Avro"), "the codecs");
+          await run(`__mc.click(${option("Avro")})`);
+          await until(visible("Registry"), "Schema from: Local or Registry");
+          await run(`__mc.click(${visible("Registry")})`);
+          await until(`${combos}.filter((c) => c.tagName === "INPUT").length === 2`, "the registry subject");
+          await run(`__mc.type(${combos}.filter((c) => c.tagName === "INPUT")[1], "orders-avro-value")`);
+          await until(`${visible("Insert example")}?.disabled === false`, "the subject's latest schema, inspected", 30_000);
+          await run(`__mc.click(${visible("Insert example")})`);
+          await shot("an Avro value from the registry");
+          await run(`__mc.click(${visible("Send")})`);
+          await until(`__mc.has("Written to partition 0 at offset 0 with registry:orders-avro-value/")`, "the record written with the registry's schema", 30_000);
+          await shot("written with the registry's schema");
+          await run(`__mc.click([...document.querySelectorAll("[role=switch]")].find((s) => s.checkVisibility() && /Tombstone/.test(s.closest("label")?.textContent || "")))`);
+          await run(`__mc.click(${visible("Send")})`);
+          await until(`__mc.has("Written to partition 0 at offset 1.")`, "the tombstone written", 30_000);
+
+          await run(`__mc.open(${JSON.stringify(name)})`);
+          await until(`__mc.has("Low watermark")`, "the topic", 30_000);
+          await run(`__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.checkVisibility() && (t.textContent || "").trim() === "Messages"))`);
+          await until(visible("Earliest"), "the consume bar");
+          await run(`__mc.click(${visible("Earliest")})`);
+          await run(`__mc.click(${visible("Consume")})`);
+          await until(`${shown} === 2 && [...document.querySelectorAll("[role=row][aria-rowindex]")].some((r) => r.checkVisibility() && /avro/.test(r.textContent || ""))`, "both records read back, the first decoded as Avro", 60_000);
+          await shot("read back: the Avro record and the tombstone");
+          await run(`__mc.click(${visible("Delete topic")})`);
+          await confirmDestroy({ run, until }, `${name}'s deletion`);
+        }),
         lab("kafka_lab::a_topic_is_read_from_the_last_n_offsets_and_a_time_and_decoded_with_the_registry"),
         lab("kafka_lab::a_record_produced_with_the_registry_reads_back_identical_and_a_null_value_is_a_tombstone"),
         cargo("tools::kafka::produce::tests::murmur2_matches_the_java_client"),

@@ -83,6 +83,7 @@ describe("URLs (DOC-21 §3.7)", () => {
     { tool: "kafka", place: { kind: "kafka.topic", params: { topic: "a/b c", view: "configs" } }, href: "/kafka/prod.eu%2F1/topics/a%2Fb%20c/configs" },
     { tool: "kafka", place: { kind: "kafka.topic", params: { topic: "orders.created", view: "messages" } }, href: "/kafka/prod.eu%2F1/topics/orders.created/messages" },
     { tool: "kafka", place: { kind: "kafka.schemas", params: {} }, href: "/kafka/prod.eu%2F1/schemas" },
+    { tool: "kafka", place: { kind: "kafka.produce", params: {} }, href: "/kafka/prod.eu%2F1/produce" },
     { tool: "docker", place: { kind: "docker.host", params: {} }, href: "/docker/prod.eu%2F1/host" },
     { tool: "docker", place: { kind: "docker.containers", params: {} }, href: "/docker/prod.eu%2F1/containers" },
     { tool: "docker", place: { kind: "docker.container", params: { id: "shop-web-1", view: "logs" } }, href: "/docker/prod.eu%2F1/containers/shop-web-1/logs" },
