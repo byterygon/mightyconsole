@@ -666,7 +666,7 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             defaults,
         ),
-        // Kafka, spec §7.5 (TSK-86 batch 1: connect, cluster and topics).
+        // Kafka, spec §7.5 (TSK-86 batches 1 and 2).
         (
             "kafka.brokers.configs",
             Query,
@@ -688,9 +688,17 @@ fn the_procedures_of_the_spec() {
             Risk::Read,
             defaults,
         ),
+        ("kafka.consume", Stream, "kafka.read", Risk::Read, live),
         (
             "kafka.disconnect",
             Mutation,
+            "kafka.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "kafka.messages.get",
+            Query,
             "kafka.read",
             Risk::Read,
             defaults,
@@ -719,6 +727,13 @@ fn the_procedures_of_the_spec() {
         ),
         (
             "kafka.topics.list",
+            Query,
+            "kafka.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "kafka.topics.offsets",
             Query,
             "kafka.read",
             Risk::Read,
@@ -1960,7 +1975,10 @@ fn every_secret_field_goes_through_the_secret_store() {
                 "codec": { "enabled": true, "endpoint": "https://c" },
                 "externalStorage": { "enabled": true, "bucket": "b" },
             })],
-            "kafka" => vec![json!({ "security": "SASL_SSL" })],
+            "kafka" => vec![
+                json!({ "security": "SASL_SSL", "schemaRegistry": { "url": "https://r", "auth": "basic" } }),
+                json!({ "schemaRegistry": { "url": "https://r", "auth": "bearer" } }),
+            ],
             "docker" => vec![
                 json!({ "auth": "privateKey" }),
                 json!({ "auth": "password" }),

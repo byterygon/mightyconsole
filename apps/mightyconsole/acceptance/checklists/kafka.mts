@@ -101,8 +101,13 @@ export default {
       checks: [
         lab("kafka_lab::a_topic_is_read_from_the_last_n_offsets_and_a_time_and_decoded_with_the_registry"),
         lab("kafka_lab::a_consume_that_follows_reads_what_arrives_after_its_start"),
-        cargo("tools::kafka::records::tests"),
-        cargo("tools::kafka::consume::tests"),
+        cargo("tools::kafka::records::tests::every_codec_decodes_and_a_cut_batch_waits_for_the_next_fetch"),
+        cargo("tools::kafka::records::tests::a_batch_that_decompresses_too_large_is_refused"),
+        cargo("tools::kafka::records::tests::an_old_message_set_is_refused_with_its_offset"),
+        cargo("tools::kafka::records::tests::read_committed_drops_aborted_transactions_and_every_marker"),
+        cargo("tools::kafka::records::tests::a_record_becomes_a_message_and_a_null_value_a_tombstone"),
+        cargo("tools::kafka::consume::tests::a_round_decompresses_no_more_than_its_budget_and_the_next_goes_on_from_there"),
+        cargo("tools::kafka::consume::tests::latest_n_is_spread_by_message_count"),
       ],
     },
     {
