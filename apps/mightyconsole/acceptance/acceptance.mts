@@ -20,6 +20,7 @@
 // task's code is not in yet, or the lab, the browser or a required program is missing, with the
 // reason). The exit code is 1 when anything failed or is not wired (or, with --strict, skipped).
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
@@ -317,8 +318,20 @@ async function startServer(binary: string, args: string[]): Promise<{ output: st
       done(code ?? 1);
     });
   });
-  child.kill();
+  await stop(child);
   return { output, exited };
+}
+
+/**
+ * Kills a process and waits until it, and whatever shares its stderr pipe (Chrome's helpers), has
+ * ended: only then is its data directory safe to remove (ENOTEMPTY, TSK-241).
+ */
+async function stop(child: ChildProcess): Promise<void> {
+  if ((child.exitCode !== null || child.signalCode !== null) && child.stderr?.closed) return;
+  const closed = once(child, "close", { signal: AbortSignal.timeout(10_000) }).catch(() => {});
+  child.stderr?.resume();
+  child.kill();
+  await closed;
 }
 
 /** One item: its checks in order; the verdict is the worst of them. */
@@ -354,13 +367,9 @@ const tag = (v: Verdict) => TAGS[v];
 // ---------------------------------------------------------------------------------------------
 // The lab, the server and the browser
 
-/**
- * `lab check` for the profiles, once more when it fails (TSK-121: the tools container once crashed
- * with exit 139 after printing that its checks passed, and all 8 temporal-more items were skipped).
- */
 function labCheck(profiles: string[], log: string): boolean {
   const argv = ["node", join(LAB, "lab.mts"), "check", ...profiles];
-  return execute(argv, { log }).code === 0 || execute(argv, { log: log.replace(/\.log$/, "-again.log") }).code === 0;
+  return execute(argv, { log }).code === 0;
 }
 
 function labCredentials(): Record<string, unknown> | null {
@@ -437,11 +446,8 @@ async function openBrowser(run: Run): Promise<BrowserSession | { skipped: string
     },
     async close() {
       cdp.close();
-      chrome.kill();
-      child.kill();
-      await cdpModule.sleep(200);
-      // The browser may still be writing its profile as it exits (ENOTEMPTY on the lab, 2026-12-02).
-      rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await Promise.all([stop(chrome), stop(child)]);
+      rmSync(data, { recursive: true, force: true });
     },
   };
 }

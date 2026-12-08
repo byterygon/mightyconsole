@@ -19,11 +19,14 @@ squid)
   install -d -o squid -g squid /run/squid /var/log/squid /var/cache/squid
   install -m 0640 -o root -g squid /generated/routes/squid.pem /etc/squid/lab.pem
   install -m 0640 -o root -g squid /generated/routes/squid-key.pem /etc/squid/lab-key.pem
+  # `--`: a generated password may start with "-". Assigned first, so that set -e sees a failure.
+  proxy_hash=$(cryptpw -m sha512 -- "$PROXY_PASSWORD")
+  decoy_hash=$(cryptpw -m sha512 -- "$DECOY_PASSWORD")
   {
-    printf '%s:%s\n' "$PROXY_USER" "$(cryptpw -m sha512 "$PROXY_PASSWORD")"
+    printf '%s:%s\n' "$PROXY_USER" "$proxy_hash"
     # A second login, so a test of a wrong password never shares squid's per-user auth record
     # with the user the other tests log in with (TSK-147).
-    printf '%s:%s\n' "$DECOY_USER" "$(cryptpw -m sha512 "$DECOY_PASSWORD")"
+    printf '%s:%s\n' "$DECOY_USER" "$decoy_hash"
   } > /etc/squid/passwd
   chown root:squid /etc/squid/passwd && chmod 0640 /etc/squid/passwd
   cat > /etc/squid/lab.conf <<'EOF'
