@@ -19,11 +19,13 @@ import type { MightyClient } from "@/app/client";
 import type { ActivityIdConflictPolicy, ActivityStartInput, IdReusePolicy } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { ArrowCounterclockwise, Code, Flash } from "@/lib/icons";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import type { DescribedError, LinkEvent } from "../types";
 import { ArgsField, parseArgs } from "./ActionDialogs";
 import { activityStartCommand } from "./cli";
 import { addressOf, tlsOf } from "./profile";
-import { DurationField, Fold, QueueWorkers, Required, RetryFields, RunIdLine, SuggestInput, WritesTo, durationError, randomSuffix, retryErrors, retryPolicyOf, retrySummary, retryText, useQueueWorkers, type RetryText } from "./sheet-parts";
+import { DurationField, Fold, QueueWorkers, Required, RetryFields, RunIdLine, SuggestInput, WritesTo, durationError, randomSuffix, isDefaultRetry, retryErrors, retryPolicyOf, retrySummary, retryText, useQueueWorkers, type RetryText } from "./sheet-parts";
 
 export interface RunActivitySheetProps {
   open: boolean;
@@ -39,19 +41,6 @@ export interface RunActivitySheetProps {
   /** Called after a run, e.g. to refresh the list. */
   onStarted?: (() => void) | undefined;
 }
-
-const REUSE: Record<IdReusePolicy | "default", string> = {
-  default: "Server default (allow duplicate)",
-  allowDuplicate: "Allow duplicate",
-  allowDuplicateFailedOnly: "Allow duplicate if the last run failed",
-  rejectDuplicate: "Reject duplicate",
-};
-const CONFLICT: Record<ActivityIdConflictPolicy | "default", string> = {
-  default: "Server default (fail)",
-  fail: "Fail",
-  useExisting: "Use the running activity",
-};
-const REUSE_SHORT: Record<IdReusePolicy, string> = { allowDuplicate: "allow duplicate", allowDuplicateFailedOnly: "allow if failed", rejectDuplicate: "reject duplicate" };
 
 export interface ActivityDraft {
   activityType: string;
@@ -87,16 +76,22 @@ export function activityDraft(): ActivityDraft {
 
 /** The request the draft makes, or the first reason it cannot be sent. */
 export function activityInputOf(d: ActivityDraft): { input: Omit<ActivityStartInput, "connId" | "namespace"> } | { error: string } {
-  if (d.activityType.trim() === "") return { error: "Name the activity type." };
-  if (d.taskQueue.trim() === "") return { error: "Name the task queue." };
-  if (d.activityId.trim() === "") return { error: "Give an activity ID." };
+  if (d.activityType.trim() === "") return { error: i18n.t(($) => $.sheet.nameActivityType, { ns: "temporal" }) };
+  if (d.taskQueue.trim() === "") return { error: i18n.t(($) => $.sheet.nameTaskQueue, { ns: "temporal" }) };
+  if (d.activityId.trim() === "") return { error: i18n.t(($) => $.sheet.giveActivityId, { ns: "temporal" }) };
   const args = parseArgs(d.input);
-  if ("error" in args) return { error: `Input: ${args.error}` };
-  for (const [label, v] of [["Start to close", d.startToClose], ["Schedule to close", d.scheduleToClose], ["Schedule to start", d.scheduleToStart], ["Heartbeat timeout", d.heartbeat]] as const) {
-    if (durationError(v)) return { error: `${label}: a duration such as 30s, 5m, 1h30m or 2d.` };
+  if ("error" in args) return { error: i18n.t(($) => $.sheet.fieldError, { ns: "temporal", field: i18n.t(($) => $.sheet.input, { ns: "temporal" }), reason: args.error }) };
+  const durations = [
+    [i18n.t(($) => $.runActivity.startToClose, { ns: "temporal" }), d.startToClose],
+    [i18n.t(($) => $.runActivity.scheduleToClose, { ns: "temporal" }), d.scheduleToClose],
+    [i18n.t(($) => $.runActivity.scheduleToStart, { ns: "temporal" }), d.scheduleToStart],
+    [i18n.t(($) => $.runActivity.heartbeatTimeout, { ns: "temporal" }), d.heartbeat],
+  ] as const;
+  for (const [field, v] of durations) {
+    if (durationError(v)) return { error: i18n.t(($) => $.start.durationError, { ns: "temporal", field }) };
   }
-  if (d.startToClose.trim() === "" && d.scheduleToClose.trim() === "") return { error: "Timeouts: give start to close, schedule to close or both." };
-  if (Object.keys(retryErrors(d.retry)).length > 0) return { error: "Retry policy: correct the marked fields." };
+  if (d.startToClose.trim() === "" && d.scheduleToClose.trim() === "") return { error: i18n.t(($) => $.runActivity.needTimeout, { ns: "temporal" }) };
+  if (Object.keys(retryErrors(d.retry)).length > 0) return { error: i18n.t(($) => $.sheet.retryInvalid, { ns: "temporal" }) };
   const input: Omit<ActivityStartInput, "connId" | "namespace"> = {
     activityType: d.activityType.trim(),
     taskQueue: d.taskQueue.trim(),
@@ -116,6 +111,9 @@ export function activityInputOf(d: ActivityDraft): { input: Omit<ActivityStartIn
 
 export function RunActivitySheet({ open, onOpenChange, client, connId, profile, namespace, suggestions, note, onOpenActivity, onStarted }: RunActivitySheetProps) {
   const notify = useContext(NoticeContext);
+  const { t } = useTranslation("temporal");
+  const reuseItems: Record<IdReusePolicy | "default", string> = { default: t(($) => $.reuse.default), allowDuplicate: t(($) => $.reuse.allowDuplicate), allowDuplicateFailedOnly: t(($) => $.reuse.failedOnly), rejectDuplicate: t(($) => $.reuse.reject) };
+  const conflictItems: Record<ActivityIdConflictPolicy | "default", string> = { default: t(($) => $.conflict.default), fail: t(($) => $.conflict.fail), useExisting: t(($) => $.conflict.useExistingActivity) };
   const [d, setD] = useState<ActivityDraft>(activityDraft);
   const releaseGuard = useSheetGuard(open, d);
   const [busy, setBusy] = useState(false);
@@ -144,10 +142,10 @@ export function RunActivitySheet({ open, onOpenChange, client, connId, profile, 
       onOpenChange(false);
       onStarted?.();
       notify({
-        title: out.started ? `Started ${activityId}` : `${activityId} was already running`,
+        title: out.started ? t(($) => $.sheet.started, { id: activityId }) : t(($) => $.sheet.alreadyRunning, { id: activityId }),
         description: <RunIdLine runId={out.runId} />,
         type: out.started ? "success" : "warning",
-        action: { label: "Open activity", onClick: () => onOpenActivity(activityId, out.runId) },
+        action: { label: t(($) => $.runActivity.openActivity), onClick: () => onOpenActivity(activityId, out.runId) },
       });
     } catch (e) {
       setError(note(e));
@@ -161,9 +159,9 @@ export function RunActivitySheet({ open, onOpenChange, client, connId, profile, 
     const line = activityStartCommand(built.input, target);
     try {
       await navigator.clipboard.writeText(line);
-      notify({ title: "Copied the CLI command", description: line.length > 120 ? `${line.slice(0, 117)}…` : line, type: "success" });
+      notify({ title: t(($) => $.sheet.copiedCli), description: line.length > 120 ? `${line.slice(0, 117)}…` : line, type: "success" });
     } catch {
-      notify({ title: "Could not copy the CLI command", description: "The browser refused the clipboard.", type: "warning" });
+      notify({ title: t(($) => $.sheet.copyCliFailed), description: t(($) => $.sheet.clipboardRefused), type: "warning" });
     }
   };
 
@@ -178,10 +176,10 @@ export function RunActivitySheet({ open, onOpenChange, client, connId, profile, 
   const noTimeout = tried && d.startToClose.trim() === "" && d.scheduleToClose.trim() === "";
   const retry = retrySummary(d.retry);
   const policies = [
-    d.heartbeat.trim() ? `heartbeat ${d.heartbeat.trim()}` : "no heartbeat timeout",
-    d.scheduleToStart.trim() ? `schedule to start ${d.scheduleToStart.trim()}` : null,
-    `reuse: ${d.idReusePolicy === "default" ? "allow duplicate" : REUSE_SHORT[d.idReusePolicy]}`,
-    d.idConflictPolicy === "useExisting" ? "conflict: use existing" : null,
+    d.heartbeat.trim() ? t(($) => $.runActivity.heartbeatSummary, { value: d.heartbeat.trim() }) : t(($) => $.runActivity.noHeartbeat),
+    d.scheduleToStart.trim() ? t(($) => $.runActivity.scheduleToStartSummary, { value: d.scheduleToStart.trim() }) : null,
+    d.idReusePolicy === "rejectDuplicate" ? t(($) => $.reuse.rejectShort) : d.idReusePolicy === "allowDuplicateFailedOnly" ? t(($) => $.reuse.failedShort) : t(($) => $.reuse.allowShort),
+    d.idConflictPolicy === "useExisting" ? t(($) => $.conflict.useShort) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -190,15 +188,15 @@ export function RunActivitySheet({ open, onOpenChange, client, connId, profile, 
     <Sheet open={open} onOpenChange={onOpenChange} size="lg">
       <SheetContent onKeyDown={onKeyDown} className="max-w-panel-sheet">
         <SheetHeader>
-          <SheetTitle>Run activity</SheetTitle>
+          <SheetTitle>{t(($) => $.runActivity.title)}</SheetTitle>
           <SheetDescription>
-            Standalone activity · namespace {namespace} · {profile.name}
+            {t(($) => $.runActivity.subtitle, { namespace, profile: profile.name })}
           </SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
             id="run-activity"
-            aria-label="Run activity"
+            aria-label={t(($) => $.runActivity.title)}
             className="flex flex-col gap-stack-lg"
             onSubmit={(e) => {
               e.preventDefault();
@@ -208,16 +206,16 @@ export function RunActivitySheet({ open, onOpenChange, client, connId, profile, 
             <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
               <Field invalid={missing(d.activityType)}>
                 <FieldLabel>
-                  Activity type
+                  {t(($) => $.sheet.activityType)}
                   <Required />
                 </FieldLabel>
                 <SuggestInput value={d.activityType} onValueChange={(activityType) => set({ activityType })} items={suggestions?.types ?? []} />
-                <FieldDescription>Suggested from the types listed here; any name works.</FieldDescription>
-                {missing(d.activityType) ? <FieldError match>Name the activity type.</FieldError> : null}
+                <FieldDescription>{t(($) => $.runActivity.typeHelp)}</FieldDescription>
+                {missing(d.activityType) ? <FieldError match>{t(($) => $.sheet.nameActivityType)}</FieldError> : null}
               </Field>
               <Field invalid={missing(d.taskQueue)}>
                 <FieldLabel>
-                  Task queue
+                  {t(($) => $.sheet.taskQueue)}
                   <Required />
                 </FieldLabel>
                 <SuggestInput value={d.taskQueue} onValueChange={(taskQueue) => set({ taskQueue })} items={suggestions?.queues ?? []} />
@@ -226,66 +224,66 @@ export function RunActivitySheet({ open, onOpenChange, client, connId, profile, 
                     <QueueWorkers count={workers} activities />
                   </FieldDescription>
                 ) : null}
-                {missing(d.taskQueue) ? <FieldError match>Name the task queue.</FieldError> : null}
+                {missing(d.taskQueue) ? <FieldError match>{t(($) => $.sheet.nameTaskQueue)}</FieldError> : null}
               </Field>
               <Field invalid={missing(d.activityId)} className="col-span-2">
                 <FieldLabel>
-                  Activity ID
+                  {t(($) => $.sheet.activityId)}
                   <Required />
                 </FieldLabel>
                 <InputGroup>
                   <InputGroupInput value={d.activityId} onValueChange={(activityId) => set({ activityId })} autoComplete="off" spellCheck={false} required className="font-mono text-code" />
-                  <InputGroupButton aria-label="New random ID" title="New random ID" onClick={() => set({ activityId: generatedId(d.activityType) })}>
+                  <InputGroupButton aria-label={t(($) => $.sheet.newId)} title={t(($) => $.sheet.newId)} onClick={() => set({ activityId: generatedId(d.activityType) })}>
                     <Icon icon={ArrowCounterclockwise} />
                   </InputGroupButton>
                 </InputGroup>
-                {missing(d.activityId) ? <FieldError match>Give an activity ID.</FieldError> : null}
+                {missing(d.activityId) ? <FieldError match>{t(($) => $.sheet.giveActivityId)}</FieldError> : null}
               </Field>
             </div>
-            <Fold title="Input" value="JSON, one payload per argument" open>
-              <ArgsField label="Input" hideLabel compact description={null} value={d.input} onChange={(input) => set({ input })} onSubmit={() => void run()} />
+            <Fold title={t(($) => $.sheet.input)} value={t(($) => $.sheet.inputValue)} open>
+              <ArgsField label={t(($) => $.sheet.input)} hideLabel compact description={null} value={d.input} onChange={(input) => set({ input })} onSubmit={() => void run()} />
             </Fold>
-            <Fold title="Timeouts" value="at least one of the two" open>
+            <Fold title={t(($) => $.runActivity.timeouts)} value={t(($) => $.runActivity.atLeastOne)} open>
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-                <DurationField label="Start to close" value={d.startToClose} onChange={(startToClose) => set({ startToClose })} placeholder="None" description="One attempt" />
-                <DurationField label="Schedule to close" value={d.scheduleToClose} onChange={(scheduleToClose) => set({ scheduleToClose })} placeholder="None" description="All attempts" />
+                <DurationField label={t(($) => $.runActivity.startToClose)} value={d.startToClose} onChange={(startToClose) => set({ startToClose })} placeholder={t(($) => $.sheet.none)} description={t(($) => $.runActivity.oneAttempt)} />
+                <DurationField label={t(($) => $.runActivity.scheduleToClose)} value={d.scheduleToClose} onChange={(scheduleToClose) => set({ scheduleToClose })} placeholder={t(($) => $.sheet.none)} description={t(($) => $.runActivity.allAttempts)} />
               </div>
               {noTimeout ? (
                 <p role="alert" className="text-body-1 text-danger-fg">
-                  Give start to close, schedule to close or both.
+                  {t(($) => $.runActivity.giveTimeout)}
                 </p>
               ) : null}
             </Fold>
-            <Fold title="Retry policy" value={retry === "Server default" ? "server default (retry without limit)" : retry}>
+            <Fold title={t(($) => $.retry.title)} value={isDefaultRetry(d.retry) ? t(($) => $.runActivity.retryForever) : retry}>
               <RetryFields value={d.retry} onChange={(retry) => set({ retry })} />
             </Fold>
-            <Fold title="Heartbeat and ID policy" value={policies}>
+            <Fold title={t(($) => $.runActivity.heartbeatAndId)} value={policies}>
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-                <DurationField label="Heartbeat timeout" value={d.heartbeat} onChange={(heartbeat) => set({ heartbeat })} placeholder="None" description="A cancel reaches the worker at its next heartbeat." />
-                <DurationField label="Schedule to start" value={d.scheduleToStart} onChange={(scheduleToStart) => set({ scheduleToStart })} placeholder="None" description="Waiting for a worker" />
+                <DurationField label={t(($) => $.runActivity.heartbeatTimeout)} value={d.heartbeat} onChange={(heartbeat) => set({ heartbeat })} placeholder={t(($) => $.sheet.none)} description={t(($) => $.runActivity.heartbeatHelp)} />
+                <DurationField label={t(($) => $.runActivity.scheduleToStart)} value={d.scheduleToStart} onChange={(scheduleToStart) => set({ scheduleToStart })} placeholder={t(($) => $.sheet.none)} description={t(($) => $.runActivity.waiting)} />
               </div>
               <Field>
-                <FieldLabel>If a closed activity has this ID</FieldLabel>
-                <Select aria-label="ID reuse policy" items={REUSE} value={d.idReusePolicy} onValueChange={(v) => set({ idReusePolicy: v as ActivityDraft["idReusePolicy"] })}>
-                  {(Object.keys(REUSE) as ActivityDraft["idReusePolicy"][]).map((k) => (
+                <FieldLabel>{t(($) => $.runActivity.ifClosed)}</FieldLabel>
+                <Select aria-label={t(($) => $.sheet.idReuse)} items={reuseItems} value={d.idReusePolicy} onValueChange={(v) => set({ idReusePolicy: v as ActivityDraft["idReusePolicy"] })}>
+                  {(Object.keys(reuseItems) as ActivityDraft["idReusePolicy"][]).map((k) => (
                     <SelectItem key={k} value={k}>
-                      {REUSE[k]}
+                      {reuseItems[k]}
                     </SelectItem>
                   ))}
                 </Select>
               </Field>
               <Field>
-                <FieldLabel>If a running activity has this ID</FieldLabel>
-                <Select aria-label="ID conflict policy" items={CONFLICT} value={d.idConflictPolicy} onValueChange={(v) => set({ idConflictPolicy: v as ActivityDraft["idConflictPolicy"] })}>
-                  {(Object.keys(CONFLICT) as ActivityDraft["idConflictPolicy"][]).map((k) => (
+                <FieldLabel>{t(($) => $.runActivity.ifRunning)}</FieldLabel>
+                <Select aria-label={t(($) => $.sheet.idConflict)} items={conflictItems} value={d.idConflictPolicy} onValueChange={(v) => set({ idConflictPolicy: v as ActivityDraft["idConflictPolicy"] })}>
+                  {(Object.keys(conflictItems) as ActivityDraft["idConflictPolicy"][]).map((k) => (
                     <SelectItem key={k} value={k}>
-                      {CONFLICT[k]}
+                      {conflictItems[k]}
                     </SelectItem>
                   ))}
                 </Select>
               </Field>
             </Fold>
-            <WritesTo profile={profile.name}>After the run starts: a toast with the run ID (copy) and “Open activity”.</WritesTo>
+            <WritesTo profile={profile.name}>{t(($) => $.runActivity.after)}</WritesTo>
             {tried && "error" in built ? (
               <p role="alert" className="text-body-1 text-danger-fg">
                 {built.error}
@@ -296,16 +294,16 @@ export function RunActivitySheet({ open, onOpenChange, client, connId, profile, 
         </SheetBody>
         <SheetFooter className="flex-nowrap">
           <Button appearance="subtle" disabled={"error" in built} onClick={() => void copyCli()}>
-            <Icon icon={Code} /> Copy as CLI command
+            <Icon icon={Code} /> {t(($) => $.sheet.copyCli)}
           </Button>
           <span className="flex-1" />
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.sheet.cancel)}</Button>
           <Tooltip>
             <TooltipTrigger render={<Button type="submit" form="run-activity" appearance="primary" loading={busy} disabled={connId === null} aria-keyshortcuts="Control+Enter" />}>
-              <Icon icon={Flash} /> Run activity
+              <Icon icon={Flash} /> {t(($) => $.runActivity.title)}
             </TooltipTrigger>
             <TooltipContent>
-              Run the activity <TooltipShortcut>Ctrl+Enter</TooltipShortcut>
+              {t(($) => $.runActivity.tooltip)} <TooltipShortcut>Ctrl+Enter</TooltipShortcut>
             </TooltipContent>
           </Tooltip>
         </SheetFooter>

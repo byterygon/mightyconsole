@@ -19,7 +19,8 @@ These are the targets' own nouns, as their docs and CLIs use them.
   Engine, dangling, Force, prune, pull, build, exec, cgroups, named pipe
 - Kubernetes: context, namespace
 - Temporal: workflow, activity, schedule, namespace, task queue, worker, history, event, run, signal, timer, marker, update,
-  memo, search attribute, workflow task, codec server, External Storage, Parent close policy, backoff, replay, stack trace
+  memo, search attribute, workflow task, codec server, External Storage, Parent close policy, backoff, replay, stack trace, poll, poller,
+  heartbeat, backfill, cron, jitter, spec, identity, build, start to close, schedule to close, schedule to start, execution
 - LangGraph: assistant, thread, run, checkpoint, state, interrupt, subgraph, Store, namespace, key,
   stream mode, multitask, xray, JSON Schema draft, API key
 - Schemas: schema registry, wire format, descriptor set, magic byte, message index, compatibility, mode
@@ -171,3 +172,12 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | config / context (of an assistant or run) | cấu hình / ngữ cảnh |
 | input / output | đầu vào / đầu ra |
 | model (of a language model) | mô hình |
+| standalone activity | activity độc lập |
+| trigger (a schedule) | kích hoạt ngay |
+| unpause | tiếp tục |
+| overlap (policy) | chồng lấn (chính sách chồng lấn) |
+| catch-up window | cửa sổ chạy bù |
+| retry policy | chính sách thử lại |
+| timeout | thời gian chờ |
+| retention | thời gian lưu giữ |
+| idle (a worker) | nhàn rỗi |

@@ -25,13 +25,15 @@ import type { MightyClient } from "@/app/client";
 import type { ScheduleForm, ScheduleOverlap } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { Braces, CalendarClock, ChevronDown, Code } from "@/lib/icons";
+import { Trans, useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
 import type { DescribedError } from "../types";
 import { ArgsField } from "./ActionDialogs";
 import { scheduleCommand } from "./cli";
 import { addressOf, tlsOf } from "./profile";
 import { CALENDAR_FIELDS, changesOf, draftErrors, draftOfForm, formOf, newDraft, restSummary, specOf, type Change, type ScheduleDraft, type ShownCalendarField, type WhenKind } from "./schedule-draft";
 import { describeCalendar, formatRuns, nextRuns, parseCron, parseRunsText } from "./schedule-preview";
-import { DurationField, Fold, ObjectField, QueueWorkers, Required, RetryFields, SuggestInput, WritesTo, retrySummary, useQueueWorkers } from "./sheet-parts";
+import { DurationField, Fold, ObjectField, QueueWorkers, Required, RetryFields, SuggestInput, WritesTo, isDefaultRetry, useQueueWorkers } from "./sheet-parts";
 
 export type ScheduleSheetMode = { kind: "create" } | { kind: "edit"; scheduleId: string; form: ScheduleForm; conflictToken: string };
 
@@ -51,26 +53,6 @@ export interface ScheduleSheetProps {
   /** Edit's Reload after a conflict: the stored schedule again. */
   onReload?: (() => Promise<{ form: ScheduleForm; conflictToken: string } | null>) | undefined;
 }
-
-const CALENDAR_LABELS: Record<ShownCalendarField, { label: string; hint: string }> = {
-  second: { label: "Second", hint: "0" },
-  minute: { label: "Minute", hint: "0" },
-  hour: { label: "Hour", hint: "0" },
-  dayOfMonth: { label: "Day of month", hint: "*" },
-  month: { label: "Month", hint: "*" },
-  dayOfWeek: { label: "Day of week", hint: "* (0 is Sunday)" },
-};
-
-const OVERLAP: Record<ScheduleOverlap | "default", string> = {
-  default: "Skip (the default)",
-  skip: "Skip if one is running",
-  bufferOne: "Buffer one",
-  bufferAll: "Buffer all",
-  cancelOther: "Cancel the running one",
-  terminateOther: "Terminate the running one",
-  allowAll: "Allow all",
-};
-const OVERLAP_SHORT: Record<ScheduleOverlap | "default", string> = { default: "Skip", skip: "Skip", bufferOne: "Buffer one", bufferAll: "Buffer all", cancelOther: "Cancel other", terminateOther: "Terminate other", allowAll: "Allow all" };
 
 let zones: string[] | null = null;
 /** The time zones the browser knows, for the time zone field's suggestions. */
@@ -92,10 +74,15 @@ function whenInWords(d: ScheduleDraft): string | null {
     for (const f of CALENDAR_FIELDS) if (d.calendar[f].trim()) c[f] = d.calendar[f].trim();
     return describeCalendar(c);
   }
-  if (d.when === "interval") return d.every.trim() ? `Every ${d.every.trim()}${d.offset.trim() ? `, ${d.offset.trim()} after each multiple of it` : ""}` : null;
+  if (d.when === "interval") {
+    const every = d.every.trim();
+    const offset = d.offset.trim();
+    if (!every) return null;
+    return offset ? i18n.t(($) => $.schedule.everyOffsetWords, { ns: "temporal", every, offset }) : i18n.t(($) => $.schedule.everyWords, { ns: "temporal", every });
+  }
   const cron = parseCron(d.cron);
   if ("error" in cron) return null;
-  if (cron.interval) return `Every ${cron.interval.every}`;
+  if (cron.interval) return i18n.t(($) => $.schedule.everyWords, { ns: "temporal", every: cron.interval.every });
   const words = cron.calendar ? describeCalendar(cron.calendar) : null;
   return words && cron.timezone ? `${words} (${cron.timezone})` : words;
 }
@@ -110,6 +97,33 @@ export function cronOfCalendar(c: Record<string, string>): string | null {
 
 export function ScheduleSheet({ open, onOpenChange, client, connId, profile, namespace, mode, suggestions, note, onSaved, onReload }: ScheduleSheetProps) {
   const notify = useContext(NoticeContext);
+  const { t } = useTranslation("temporal");
+  const calendarLabels: Record<ShownCalendarField, { label: string; hint: string }> = {
+    second: { label: t(($) => $.calendar.field.second), hint: "0" },
+    minute: { label: t(($) => $.calendar.field.minute), hint: "0" },
+    hour: { label: t(($) => $.calendar.field.hour), hint: "0" },
+    dayOfMonth: { label: t(($) => $.calendar.field.dayOfMonth), hint: "*" },
+    month: { label: t(($) => $.calendar.field.month), hint: "*" },
+    dayOfWeek: { label: t(($) => $.calendar.field.dayOfWeek), hint: t(($) => $.calendar.field.dayOfWeekHint) },
+  };
+  const overlapItems: Record<ScheduleOverlap | "default", string> = {
+    default: t(($) => $.overlap.default),
+    skip: t(($) => $.overlap.skip),
+    bufferOne: t(($) => $.overlap.bufferOne),
+    bufferAll: t(($) => $.overlap.bufferAll),
+    cancelOther: t(($) => $.overlap.cancelOther),
+    terminateOther: t(($) => $.overlap.terminateOther),
+    allowAll: t(($) => $.overlap.allowAll),
+  };
+  const overlapShort: Record<ScheduleOverlap | "default", string> = {
+    default: t(($) => $.overlap.skipShort),
+    skip: t(($) => $.overlap.skipShort),
+    bufferOne: t(($) => $.overlap.bufferOne),
+    bufferAll: t(($) => $.overlap.bufferAll),
+    cancelOther: t(($) => $.overlap.cancelOtherShort),
+    terminateOther: t(($) => $.overlap.terminateOtherShort),
+    allowAll: t(($) => $.overlap.allowAll),
+  };
   const editing = mode.kind === "edit";
   const [stored, setStored] = useState<{ form: ScheduleForm; conflictToken: string } | null>(mode.kind === "edit" ? { form: mode.form, conflictToken: mode.conflictToken } : null);
   const [d, setD] = useState<ScheduleDraft>(() => (mode.kind === "edit" ? draftOfForm(mode.scheduleId, mode.form) : newDraft()));
@@ -162,7 +176,7 @@ export function ScheduleSheet({ open, onOpenChange, client, connId, profile, nam
       else await client.temporal.schedules.create({ connId, namespace, scheduleId, schedule: form });
       releaseGuard();
       onOpenChange(false);
-      notify({ title: editing ? `Updated ${scheduleId}` : `Created ${scheduleId}`, type: "success" });
+      notify({ title: editing ? t(($) => $.schedule.updated, { id: scheduleId }) : t(($) => $.schedule.created, { id: scheduleId }), type: "success" });
       onSaved(scheduleId);
     } catch (e) {
       setError(note(e));
@@ -195,9 +209,9 @@ export function ScheduleSheet({ open, onOpenChange, client, connId, profile, nam
     if (!cli) return;
     try {
       await navigator.clipboard.writeText(cli);
-      notify({ title: "Copied the CLI command", description: cli.length > 120 ? `${cli.slice(0, 117)}…` : cli, type: "success" });
+      notify({ title: t(($) => $.sheet.copiedCli), description: cli.length > 120 ? `${cli.slice(0, 117)}…` : cli, type: "success" });
     } catch {
-      notify({ title: "Could not copy the CLI command", description: "The browser refused the clipboard.", type: "warning" });
+      notify({ title: t(($) => $.sheet.copyCliFailed), description: t(($) => $.sheet.clipboardRefused), type: "warning" });
     }
   };
 
@@ -228,25 +242,47 @@ export function ScheduleSheet({ open, onOpenChange, client, connId, profile, nam
   const words = whenInWords(d);
   const runs = formatRuns(preview.runs, d.timezone);
   const zones = timeZones();
-  const policies = [`overlap ${OVERLAP_SHORT[d.overlap]}`, `catch-up ${d.catchupWindow.trim() || "1 year"}`, `pause on failure ${d.pauseOnFailure ? "on" : "off"}`, `jitter ${d.jitter.trim() || "none"}`].join(" · ");
-  const optionParts = [d.executionTimeout.trim() && `execution ${d.executionTimeout.trim()}`, d.runTimeout.trim() && `run ${d.runTimeout.trim()}`, d.taskTimeout.trim() && `task ${d.taskTimeout.trim()}`, retrySummary(d.retry) !== "Server default" && "retry policy", d.memo.trim() && "memo", d.searchAttributes.trim() && "search attributes"].filter(Boolean);
-  const options = optionParts.length > 0 ? optionParts.join(", ") : "timeouts, retry policy, memo, search attributes";
-  const bounds = d.startTime.trim() || d.endTime.trim() ? [d.startTime.trim() && `from ${d.startTime.trim()}`, d.endTime.trim() && `until ${d.endTime.trim()}`].filter(Boolean).join(" ") : "no start or end time";
-  const stateText = [`start ${d.paused ? "Paused" : "Active"}`, bounds, d.remainingActions.trim() ? `${d.remainingActions.trim()} runs` : "", d.notes.trim() ? `“${d.notes.trim()}”` : "notes"].filter(Boolean).join(" · ");
+  const policies = [
+    t(($) => $.schedule.overlapSummary, { value: overlapShort[d.overlap] }),
+    t(($) => $.schedule.catchupSummary, { value: d.catchupWindow.trim() || t(($) => $.schedule.oneYear) }),
+    d.pauseOnFailure ? t(($) => $.schedule.pauseOnFailureOn) : t(($) => $.schedule.pauseOnFailureOff),
+    t(($) => $.schedule.jitterSummary, { value: d.jitter.trim() || t(($) => $.sheet.noneShort) }),
+  ].join(" · ");
+  const optionParts = [
+    d.executionTimeout.trim() && t(($) => $.start.executionSummary, { value: d.executionTimeout.trim() }),
+    d.runTimeout.trim() && t(($) => $.start.runSummary, { value: d.runTimeout.trim() }),
+    d.taskTimeout.trim() && t(($) => $.start.taskSummary, { value: d.taskTimeout.trim() }),
+    !isDefaultRetry(d.retry) && t(($) => $.schedule.optionRetry),
+    d.memo.trim() && t(($) => $.schedule.optionMemo),
+    d.searchAttributes.trim() && t(($) => $.schedule.optionSearch),
+  ].filter(Boolean);
+  const options = optionParts.length > 0 ? optionParts.join(", ") : t(($) => $.schedule.optionsEmpty);
+  const bounds =
+    d.startTime.trim() || d.endTime.trim()
+      ? [d.startTime.trim() && t(($) => $.schedule.from, { time: d.startTime.trim() }), d.endTime.trim() && t(($) => $.schedule.until, { time: d.endTime.trim() })].filter(Boolean).join(" ")
+      : t(($) => $.schedule.noBounds);
+  const stateText = [
+    d.paused ? t(($) => $.schedule.startPaused) : t(($) => $.schedule.startActive),
+    bounds,
+    d.remainingActions.trim() ? t(($) => $.schedule.remainingSummary, { count: Number(d.remainingActions.trim()) }) : "",
+    d.notes.trim() ? `“${d.notes.trim()}”` : t(($) => $.schedule.notesSummary),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} size="lg">
       <SheetContent onKeyDown={onKeyDown} className="max-w-panel-sheet">
         <SheetHeader>
-          <SheetTitle>{editing ? `Edit ${scheduleId}` : "Create schedule"}</SheetTitle>
+          <SheetTitle>{editing ? t(($) => $.schedule.edit, { id: scheduleId }) : t(($) => $.schedule.create)}</SheetTitle>
           <SheetDescription>
-            Namespace {namespace} · {profile.name}
+            {t(($) => $.schedule.subtitle, { namespace, profile: profile.name })}
           </SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
             id="schedule-form"
-            aria-label={editing ? "Edit schedule" : "Create schedule"}
+            aria-label={editing ? t(($) => $.schedule.editForm) : t(($) => $.schedule.create)}
             className="flex flex-col gap-stack-lg"
             onSubmit={(e) => {
               e.preventDefault();
@@ -254,11 +290,11 @@ export function ScheduleSheet({ open, onOpenChange, client, connId, profile, nam
             }}
           >
             <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-              {editing ? null : text("scheduleId", "Schedule ID", { placeholder: "nightly-report", required: true, description: "Unique in the namespace; cannot change later." })}
-              {text("workflowType", "Workflow type", { required: true, suggest: suggestions?.types ?? [], description: "Suggested from types seen in this namespace." })}
+              {editing ? null : text("scheduleId", t(($) => $.schedule.id), { placeholder: "nightly-report", required: true, description: t(($) => $.schedule.idHelp) })}
+              {text("workflowType", t(($) => $.sheet.workflowType), { required: true, suggest: suggestions?.types ?? [], description: t(($) => $.schedule.typeHelp) })}
               <Field invalid={shown("taskQueue") !== undefined}>
                 <FieldLabel>
-                  Task queue
+                  {t(($) => $.sheet.taskQueue)}
                   <Required />
                 </FieldLabel>
                 <SuggestInput value={d.taskQueue} onValueChange={(taskQueue) => set({ taskQueue })} items={suggestions?.queues ?? []} />
@@ -269,29 +305,29 @@ export function ScheduleSheet({ open, onOpenChange, client, connId, profile, nam
                 ) : null}
                 {shown("taskQueue") ? <FieldError match>{shown("taskQueue")}</FieldError> : null}
               </Field>
-              {text("workflowId", "Workflow ID", { required: true, mono: true, description: "Temporal appends the scheduled time." })}
+              {text("workflowId", t(($) => $.sheet.workflowId), { required: true, mono: true, description: t(($) => $.schedule.workflowIdHelp) })}
             </div>
 
-            <section aria-label="When" className="flex flex-col gap-stack-md border-t border-border-subtle pt-stack-sm">
+            <section aria-label={t(($) => $.schedule.when)} className="flex flex-col gap-stack-md border-t border-border-subtle pt-stack-sm">
               <h3 className="flex items-center gap-inline-sm text-body-1-strong text-fg">
-                <Icon icon={ChevronDown} className="size-icon-md text-fg-muted" /> When
+                <Icon icon={ChevronDown} className="size-icon-md text-fg-muted" /> {t(($) => $.schedule.when)}
               </h3>
-              <ToggleGroup aria-label="Spec" size="small" value={[d.when]} onValueChange={(v) => v[0] && set({ when: v[0] as WhenKind })} className="self-start">
-                <ToggleGroupItem value="calendar">Calendar</ToggleGroupItem>
-                <ToggleGroupItem value="interval">Interval</ToggleGroupItem>
-                <ToggleGroupItem value="cron">Cron</ToggleGroupItem>
+              <ToggleGroup aria-label={t(($) => $.schedule.spec)} size="small" value={[d.when]} onValueChange={(v) => v[0] && set({ when: v[0] as WhenKind })} className="self-start">
+                <ToggleGroupItem value="calendar">{t(($) => $.schedule.calendar)}</ToggleGroupItem>
+                <ToggleGroupItem value="interval">{t(($) => $.schedule.interval)}</ToggleGroupItem>
+                <ToggleGroupItem value="cron">{t(($) => $.schedule.cron)}</ToggleGroupItem>
               </ToggleGroup>
               {d.when === "calendar" ? null : d.when === "interval" ? (
                 <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-                  {text("every", "Every", { placeholder: "1h", description: "Aligned on the Unix epoch." })}
-                  {text("offset", "Offset", { placeholder: "0s", description: "Shifts the runs, e.g. 15m past each hour." })}
+                  {text("every", t(($) => $.schedule.every), { placeholder: "1h", description: t(($) => $.schedule.everyHelp) })}
+                  {text("offset", t(($) => $.schedule.offset), { placeholder: "0s", description: t(($) => $.schedule.offsetHelp) })}
                 </div>
               ) : (
-                text("cron", "Cron string", { placeholder: "0 9 * * 1-5", description: "5, 6 (with year) or 7 (seconds first) fields, @daily and friends, CRON_TZ=…", mono: true })
+                text("cron", t(($) => $.schedule.cronString), { placeholder: "0 9 * * 1-5", description: t(($) => $.schedule.cronHelp), mono: true })
               )}
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
                 <Field>
-                  <FieldLabel>Runs</FieldLabel>
+                  <FieldLabel>{t(($) => $.schedule.runs)}</FieldLabel>
                   {d.when === "calendar" ? (
                     <Input
                       value={runsDraft ?? words ?? ""}
@@ -301,42 +337,42 @@ export function ScheduleSheet({ open, onOpenChange, client, connId, profile, nam
                         if (c) set({ calendar: { ...d.calendar, ...c } });
                       }}
                       onBlur={() => setRunsDraft(null)}
-                      placeholder="Every day at 02:00"
+                      placeholder={t(($) => $.schedule.runsPlaceholder)}
                       autoComplete="off"
                       spellCheck={false}
                     />
                   ) : (
                     <p className="flex h-control-md items-center rounded-md border border-border-subtle px-inset-sm text-body-1 text-fg" role="status">
-                      {words ?? "Correct the spec to read it."}
+                      {words ?? t(($) => $.schedule.readSpec)}
                     </p>
                   )}
                   {d.when === "calendar" && runsDraft !== null && parseRunsText(runsDraft) === null ? (
-                    <FieldError match>Write it as "Every day at 02:00", "Mon to Fri at 09:30", "Every hour at :15" or "Every 15 minutes", or set the calendar fields.</FieldError>
+                    <FieldError match>{t(($) => $.schedule.runsError)}</FieldError>
                   ) : d.when === "calendar" && cronOfCalendar(d.calendar) ? (
                     <FieldDescription>
-                      Or cron: <span className="font-mono text-code">{cronOfCalendar(d.calendar)}</span>
+                      <Trans t={t} i18nKey={($) => $.schedule.orCron} values={{ cron: cronOfCalendar(d.calendar) ?? "" }} components={{ code: <span className="font-mono text-code" /> }} />
                     </FieldDescription>
                   ) : null}
                 </Field>
-                {text("timezone", "Time zone", { placeholder: "UTC", suggest: zones })}
+                {text("timezone", t(($) => $.schedule.timezone), { placeholder: "UTC", suggest: zones })}
               </div>
               {d.when === "calendar" ? (
-                <Fold title="Calendar fields" value={CALENDAR_FIELDS.map((f) => d.calendar[f].trim() || (f === "second" || f === "minute" || f === "hour" ? "0" : "*")).join(" ")} open={CALENDAR_FIELDS.some((f) => errors[`calendar.${f}`] !== undefined)}>
+                <Fold title={t(($) => $.schedule.calendarFields)} value={CALENDAR_FIELDS.map((f) => d.calendar[f].trim() || (f === "second" || f === "minute" || f === "hour" ? "0" : "*")).join(" ")} open={CALENDAR_FIELDS.some((f) => errors[`calendar.${f}`] !== undefined)}>
                     <div className="grid grid-cols-3 gap-x-inline-xl gap-y-stack-md">
                       {CALENDAR_FIELDS.map((f) => (
                         <Field key={f} invalid={errors[`calendar.${f}`] !== undefined}>
-                          <FieldLabel>{CALENDAR_LABELS[f].label}</FieldLabel>
-                          <Input value={d.calendar[f]} onValueChange={(v) => set({ calendar: { ...d.calendar, [f]: v } })} placeholder={CALENDAR_LABELS[f].hint} autoComplete="off" spellCheck={false} />
+                          <FieldLabel>{calendarLabels[f].label}</FieldLabel>
+                          <Input value={d.calendar[f]} onValueChange={(v) => set({ calendar: { ...d.calendar, [f]: v } })} placeholder={calendarLabels[f].hint} autoComplete="off" spellCheck={false} />
                           {errors[`calendar.${f}`] ? <FieldError match>{errors[`calendar.${f}`]}</FieldError> : null}
                         </Field>
                       ))}
                     </div>
-                    <p className="text-caption-1 text-fg-muted">Temporal's calendar strings: 5, 1-5, */15, 0,30, mon-fri, jan. Empty is the default shown.</p>
+                    <p className="text-caption-1 text-fg-muted">{t(($) => $.schedule.calendarHelp)}</p>
                 </Fold>
               ) : null}
               {rest.length > 0 ? (
                 <div className="text-body-1 text-fg-muted">
-                  Also kept as stored:
+                  {t(($) => $.schedule.alsoKept)}
                   <ul className="list-disc ps-inset-lg">
                     {rest.map((r) => (
                       <li key={r}>{r}</li>
@@ -344,10 +380,10 @@ export function ScheduleSheet({ open, onOpenChange, client, connId, profile, nam
                   </ul>
                 </div>
               ) : null}
-              <div aria-label="Next runs" className="flex flex-col gap-stack-xs rounded-md bg-inset p-inset-sm text-caption-1 text-fg-muted">
-                <span className="text-caption-1-stronger text-fg">Next 5 runs</span>
+              <div aria-label={t(($) => $.schedule.nextRuns)} className="flex flex-col gap-stack-xs rounded-md bg-inset p-inset-sm text-caption-1 text-fg-muted">
+                <span className="text-caption-1-stronger text-fg">{t(($) => $.schedule.next5)}</span>
                 {preview.runs.length === 0 ? (
-                  <span>{Object.keys(preview.errors).length > 0 ? "Correct the spec to see its runs." : "No run in the next ten years."}</span>
+                  <span>{Object.keys(preview.errors).length > 0 ? t(($) => $.schedule.seeRuns) : t(($) => $.schedule.noRuns)}</span>
                 ) : (
                   <ol className="flex flex-wrap gap-x-inline-xs">
                     {preview.runs.map((r, i) => (
@@ -358,80 +394,80 @@ export function ScheduleSheet({ open, onOpenChange, client, connId, profile, nam
                     ))}
                   </ol>
                 )}
-                <span>Computed in the browser; the server's times show after saving.{d.jitter.trim() ? " Jitter is not applied here." : ""}</span>
+                <span>{d.jitter.trim() ? t(($) => $.schedule.computedJitter) : t(($) => $.schedule.computed)}</span>
               </div>
             </section>
 
-            <Fold title="Input" value="JSON, one payload per argument" open>
-              <ArgsField label="Input" hideLabel compact description={null} value={d.input} onChange={(input) => set({ input })} onSubmit={submit} />
+            <Fold title={t(($) => $.sheet.input)} value={t(($) => $.sheet.inputValue)} open>
+              <ArgsField label={t(($) => $.sheet.input)} hideLabel compact description={null} value={d.input} onChange={(input) => set({ input })} onSubmit={submit} />
             </Fold>
-            <Fold title="Policies" value={policies}>
+            <Fold title={t(($) => $.schedule.policies)} value={policies}>
               <Field>
-                <FieldLabel>If the previous run is still going</FieldLabel>
-                <Select aria-label="Overlap policy" items={OVERLAP} value={d.overlap} onValueChange={(v) => set({ overlap: v as ScheduleDraft["overlap"] })}>
-                  {(Object.keys(OVERLAP) as ScheduleDraft["overlap"][]).map((k) => (
+                <FieldLabel>{t(($) => $.overlap.ifPrevious)}</FieldLabel>
+                <Select aria-label={t(($) => $.overlap.label)} items={overlapItems} value={d.overlap} onValueChange={(v) => set({ overlap: v as ScheduleDraft["overlap"] })}>
+                  {(Object.keys(overlapItems) as ScheduleDraft["overlap"][]).map((k) => (
                     <SelectItem key={k} value={k}>
-                      {OVERLAP[k]}
+                      {overlapItems[k]}
                     </SelectItem>
                   ))}
                 </Select>
               </Field>
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-                <DurationField label="Catch-up window" value={d.catchupWindow} onChange={(catchupWindow) => set({ catchupWindow })} placeholder="1 year" description="How late a missed run may still start." />
-                <DurationField label="Jitter" value={d.jitter} onChange={(jitter) => set({ jitter })} placeholder="None" description="Each run starts up to this much later, at random." />
+                <DurationField label={t(($) => $.schedule.catchup)} value={d.catchupWindow} onChange={(catchupWindow) => set({ catchupWindow })} placeholder={t(($) => $.schedule.oneYear)} description={t(($) => $.schedule.catchupHelp)} />
+                <DurationField label={t(($) => $.schedule.jitter)} value={d.jitter} onChange={(jitter) => set({ jitter })} placeholder={t(($) => $.sheet.none)} description={t(($) => $.schedule.jitterHelp)} />
               </div>
               <Field orientation="horizontal">
                 <Checkbox checked={d.pauseOnFailure} onCheckedChange={(v) => set({ pauseOnFailure: v === true })} />
-                <FieldLabel>Pause when a run fails</FieldLabel>
+                <FieldLabel>{t(($) => $.schedule.pauseWhenFails)}</FieldLabel>
               </Field>
             </Fold>
-            <Fold title="Workflow options" value={options}>
+            <Fold title={t(($) => $.schedule.options)} value={options}>
               <div className="grid grid-cols-3 gap-x-inline-xl gap-y-stack-md">
-                <DurationField label="Execution timeout" value={d.executionTimeout} onChange={(executionTimeout) => set({ executionTimeout })} placeholder="None" />
-                <DurationField label="Run timeout" value={d.runTimeout} onChange={(runTimeout) => set({ runTimeout })} placeholder="None" />
-                <DurationField label="Task timeout" value={d.taskTimeout} onChange={(taskTimeout) => set({ taskTimeout })} placeholder="10s" />
+                <DurationField label={t(($) => $.start.executionTimeout)} value={d.executionTimeout} onChange={(executionTimeout) => set({ executionTimeout })} placeholder={t(($) => $.sheet.none)} />
+                <DurationField label={t(($) => $.start.runTimeout)} value={d.runTimeout} onChange={(runTimeout) => set({ runTimeout })} placeholder={t(($) => $.sheet.none)} />
+                <DurationField label={t(($) => $.start.taskTimeout)} value={d.taskTimeout} onChange={(taskTimeout) => set({ taskTimeout })} placeholder="10s" />
               </div>
               <RetryFields value={d.retry} onChange={(retry) => set({ retry })} />
-              <ObjectField label="Memo" value={d.memo} onChange={(memo) => set({ memo })} description="A JSON object; each field is stored as json/plain." onSubmit={submit} />
-              <ObjectField label="Search attributes" value={d.searchAttributes} onChange={(searchAttributes) => set({ searchAttributes })} description="Custom search attributes of the namespace, as a JSON object." onSubmit={submit} />
+              <ObjectField label={t(($) => $.sheet.memo)} value={d.memo} onChange={(memo) => set({ memo })} description={t(($) => $.sheet.memoHelp)} onSubmit={submit} />
+              <ObjectField label={t(($) => $.sheet.searchAttributes)} value={d.searchAttributes} onChange={(searchAttributes) => set({ searchAttributes })} description={t(($) => $.schedule.searchHelp)} onSubmit={submit} />
             </Fold>
-            <Fold title="State" value={stateText}>
+            <Fold title={t(($) => $.schedule.state)} value={stateText}>
               <Field orientation="horizontal">
                 <Checkbox checked={d.paused} onCheckedChange={(v) => set({ paused: v === true })} />
-                <FieldLabel>Paused</FieldLabel>
+                <FieldLabel>{t(($) => $.schedule.paused)}</FieldLabel>
               </Field>
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-                {text("startTime", "Start time", { placeholder: "2026-12-01T09:00:00Z", description: "No run before it." })}
-                {text("endTime", "End time", { placeholder: "None", description: "No run after it." })}
+                {text("startTime", t(($) => $.schedule.startTime), { placeholder: "2026-12-01T09:00:00Z", description: t(($) => $.schedule.startTimeHelp) })}
+                {text("endTime", t(($) => $.schedule.endTime), { placeholder: t(($) => $.sheet.none), description: t(($) => $.schedule.endTimeHelp) })}
               </div>
-              {text("notes", "Notes", { placeholder: "Why it is paused" })}
-              {text("remainingActions", "Remaining runs", { placeholder: "Unlimited", description: "The schedule stops by itself after this many runs." })}
+              {text("notes", t(($) => $.schedule.notes), { placeholder: t(($) => $.schedule.notesPlaceholder) })}
+              {text("remainingActions", t(($) => $.schedule.remaining), { placeholder: t(($) => $.schedule.unlimited), description: t(($) => $.schedule.remainingHelp) })}
             </Fold>
 
             {asJson && form ? (
-              <section aria-label="The request" className="flex flex-col gap-stack-sm">
-                <JsonView modeKey="temporal.schedule.request" defaultMode="text" value={{ scheduleId, schedule: form }} aria-label="The request" className="max-h-panel-md" />
+              <section aria-label={t(($) => $.schedule.request)} className="flex flex-col gap-stack-sm">
+                <JsonView modeKey="temporal.schedule.request" defaultMode="text" value={{ scheduleId, schedule: form }} aria-label={t(($) => $.schedule.request)} className="max-h-panel-md" />
                 <CodeBlock code={cli} title={`temporal schedule ${editing ? "update" : "create"}`} wrap copyable />
                 <Button appearance="secondary" size="small" className="self-start" onClick={() => void copyCli()}>
-                  <Icon icon={Code} /> Copy as CLI command
+                  <Icon icon={Code} /> {t(($) => $.sheet.copyCli)}
                 </Button>
               </section>
             ) : null}
-            <WritesTo profile={profile.name}>{editing ? "The whole schedule is sent; the changes are listed first." : "The schedule starts its first run at the next time above."}</WritesTo>
+            <WritesTo profile={profile.name}>{editing ? t(($) => $.schedule.sendsWhole) : t(($) => $.schedule.firstRun)}</WritesTo>
             {tried && !valid ? (
               <p role="alert" className="text-body-1 text-danger-fg">
-                Correct the marked fields.
+                {t(($) => $.schedule.correct)}
               </p>
             ) : null}
             {review ? <ChangeList changes={review} /> : null}
             {error?.kind === "Conflict" ? (
               <Alert intent="danger">
-                <AlertTitle>The schedule changed meanwhile</AlertTitle>
-                <AlertDescription>Someone saved it after this sheet opened. Reload it to edit the stored version; your edits here are dropped.</AlertDescription>
+                <AlertTitle>{t(($) => $.schedule.changedTitle)}</AlertTitle>
+                <AlertDescription>{t(($) => $.schedule.changedDetail)}</AlertDescription>
                 {onReload ? (
                   <AlertActions>
                     <Button appearance="secondary" size="small" onClick={() => void reload()}>
-                      Reload
+                      {t(($) => $.schedule.reload)}
                     </Button>
                   </AlertActions>
                 ) : null}
@@ -443,12 +479,12 @@ export function ScheduleSheet({ open, onOpenChange, client, connId, profile, nam
         </SheetBody>
         <SheetFooter className="flex-nowrap">
           <Button appearance="subtle" disabled={!form} aria-pressed={asJson} onClick={() => setAsJson((v) => !v)}>
-            <Icon icon={Braces} /> {asJson ? "Hide JSON" : "Show as JSON"}
+            <Icon icon={Braces} /> {asJson ? t(($) => $.schedule.hideJson) : t(($) => $.schedule.showJson)}
           </Button>
           <span className="flex-1" />
-          {review ? <Button appearance="secondary" onClick={() => setReview(null)}>Back</Button> : <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>}
+          {review ? <Button appearance="secondary" onClick={() => setReview(null)}>{t(($) => $.schedule.back)}</Button> : <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.sheet.cancel)}</Button>}
           <Button type="submit" form="schedule-form" appearance="primary" loading={busy} disabled={connId === null || (review !== null && review.length === 0)}>
-            <Icon icon={CalendarClock} /> {!editing ? "Create schedule" : review ? "Update schedule" : "Review changes"}
+            <Icon icon={CalendarClock} /> {!editing ? t(($) => $.schedule.create) : review ? t(($) => $.schedule.update) : t(($) => $.schedule.review)}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -458,21 +494,22 @@ export function ScheduleSheet({ open, onOpenChange, client, connId, profile, nam
 
 /** What the update changes, before it is sent. */
 function ChangeList({ changes }: { changes: readonly Change[] }) {
+  const { t } = useTranslation("temporal");
   if (changes.length === 0)
     return (
       <p role="status" className="text-body-1 text-fg-muted">
-        Nothing changed.
+        {t(($) => $.schedule.nothingChanged)}
       </p>
     );
   return (
-    <section aria-label="Changes" className="flex flex-col gap-stack-xs rounded-md border border-border-subtle px-inset-md py-stack-sm">
+    <section aria-label={t(($) => $.schedule.changes)} className="flex flex-col gap-stack-xs rounded-md border border-border-subtle px-inset-md py-stack-sm">
       <h3 className="text-body-1-strong text-fg">
-        {changes.length} {changes.length === 1 ? "change" : "changes"} to send
+        {t(($) => $.schedule.toSend, { count: changes.length })}
       </h3>
       <ul className="flex flex-col gap-stack-xs text-body-1 text-fg">
         {changes.map((c, i) => (
           <li key={`${i}-${c.label}`}>
-            <span className="text-body-1-strong">{c.label}</span>: <span className="font-mono text-code text-fg-muted">{c.before ?? "not set"}</span> → <span className="font-mono text-code">{c.after ?? "not set"}</span>
+            <span className="text-body-1-strong">{c.label}</span>: <span className="font-mono text-code text-fg-muted">{c.before ?? t(($) => $.schedule.notSet)}</span> → <span className="font-mono text-code">{c.after ?? t(($) => $.schedule.notSet)}</span>
           </li>
         ))}
       </ul>

@@ -51,6 +51,7 @@ interface ShellProps {
 
 /** A dialog with a form body, Cancel and a confirm button; Enter in a field confirms. */
 function Shell({ open, onOpenChange, title, description, confirm, danger, disabled, busy, error, onConfirm, children }: ShellProps) {
+  const { t } = useTranslation("temporal");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -71,7 +72,7 @@ function Shell({ open, onOpenChange, title, description, confirm, danger, disabl
           </DialogBody>
           <DialogFooter>
             <Button appearance="secondary" type="button" onClick={() => onOpenChange(false)}>
-              Cancel
+              {t(($) => $.dialog.cancel)}
             </Button>
             <Button type="submit" appearance={danger ? "danger" : "primary"} disabled={disabled} loading={busy}>
               {confirm}
@@ -138,6 +139,7 @@ export function ArgsField({ value, onChange, label, onSubmit, hideLabel = false,
 export function SignalDialog({ open, onOpenChange, workflowId, busy, error, onSend }: { open: boolean; onOpenChange(open: boolean): void; workflowId: string; busy: boolean; error: DescribedError | null; onSend(name: string, args: unknown[]): void }) {
   const [name, setName] = useState("");
   const [args, setArgs] = useState("");
+  const { t } = useTranslation("temporal");
   useFreshOnOpen(open, () => {
     setName("");
     setArgs("");
@@ -147,16 +149,16 @@ export function SignalDialog({ open, onOpenChange, workflowId, busy, error, onSe
     <Shell
       open={open}
       onOpenChange={onOpenChange}
-      title={`Signal ${workflowId}`}
-      description="Sends a signal to the running workflow. The workflow decides what it does with it."
-      confirm="Send signal"
+      title={t(($) => $.dialog.signal.title, { id: workflowId })}
+      description={t(($) => $.dialog.signal.detail)}
+      confirm={t(($) => $.dialog.signal.send)}
       busy={busy}
       error={error}
       disabled={name.trim() === "" || "error" in parsed}
       onConfirm={() => "args" in parsed && onSend(name.trim(), parsed.args)}
     >
       <Field>
-        <FieldLabel>Signal name</FieldLabel>
+        <FieldLabel>{t(($) => $.dialog.signal.name)}</FieldLabel>
         <Input value={name} onValueChange={setName} placeholder="approve" autoComplete="off" spellCheck={false} />
       </Field>
       <ArgsField value={args} onChange={setArgs} onSubmit={() => !busy && name.trim() !== "" && "args" in parsed && onSend(name.trim(), parsed.args)} />
@@ -164,38 +166,40 @@ export function SignalDialog({ open, onOpenChange, workflowId, busy, error, onSe
   );
 }
 
-export function CancelDialog({ open, onOpenChange, workflowId, busy, error, onCancelWorkflow, description = "The workflow is asked to cancel itself and may clean up first, finish anyway or refuse. To end it at once, terminate it." }: { open: boolean; onOpenChange(open: boolean): void; workflowId: string; busy: boolean; error: DescribedError | null; onCancelWorkflow(reason: string): void; description?: string }) {
+export function CancelDialog({ open, onOpenChange, workflowId, busy, error, onCancelWorkflow, description }: { open: boolean; onOpenChange(open: boolean): void; workflowId: string; busy: boolean; error: DescribedError | null; onCancelWorkflow(reason: string): void; description?: string }) {
   const [reason, setReason] = useState("");
+  const { t } = useTranslation("temporal");
   useFreshOnOpen(open, () => setReason(""));
   return (
     <Shell
       open={open}
       onOpenChange={onOpenChange}
-      title={`Request cancellation of ${workflowId}?`}
-      description={description}
-      confirm="Request cancellation"
+      title={t(($) => $.dialog.cancelRun.title, { id: workflowId })}
+      description={description ?? t(($) => $.dialog.cancelRun.detail)}
+      confirm={t(($) => $.dialog.cancelRun.confirm)}
       busy={busy}
       error={error}
       onConfirm={() => onCancelWorkflow(reason.trim())}
     >
       <Field>
-        <FieldLabel>Reason (optional)</FieldLabel>
+        <FieldLabel>{t(($) => $.dialog.reasonOptional)}</FieldLabel>
         <Input value={reason} onValueChange={setReason} autoComplete="off" />
       </Field>
     </Shell>
   );
 }
 
-export function TerminateDialog({ open, onOpenChange, workflowId, busy, error, onTerminate, description = "The run ends at once, without cleanup: its activities are not told and nothing in the workflow code runs. This cannot be undone.", reasonNote = "It is written in the history." }: { open: boolean; onOpenChange(open: boolean): void; workflowId: string; busy: boolean; error: DescribedError | null; onTerminate(reason: string): void; description?: string; reasonNote?: string }) {
+export function TerminateDialog({ open, onOpenChange, workflowId, busy, error, onTerminate, description, reasonNote }: { open: boolean; onOpenChange(open: boolean): void; workflowId: string; busy: boolean; error: DescribedError | null; onTerminate(reason: string): void; description?: string; reasonNote?: string }) {
   const [reason, setReason] = useState("");
+  const { t } = useTranslation("temporal");
   useFreshOnOpen(open, () => setReason(""));
   return (
     <Shell
       open={open}
       onOpenChange={onOpenChange}
-      title={`Terminate ${workflowId}?`}
-      description={description}
-      confirm="Terminate"
+      title={t(($) => $.dialog.terminate.title, { id: workflowId })}
+      description={description ?? t(($) => $.dialog.terminate.detail)}
+      confirm={t(($) => $.dialog.terminate.confirm)}
       danger
       busy={busy}
       error={error}
@@ -203,9 +207,9 @@ export function TerminateDialog({ open, onOpenChange, workflowId, busy, error, o
       onConfirm={() => onTerminate(reason.trim())}
     >
       <Field>
-        <FieldLabel>Reason (required)</FieldLabel>
+        <FieldLabel>{t(($) => $.dialog.reasonRequired)}</FieldLabel>
         <Input value={reason} onValueChange={setReason} autoComplete="off" />
-        <FieldDescription>{reasonNote}</FieldDescription>
+        <FieldDescription>{reasonNote ?? t(($) => $.dialog.terminate.reasonNote)}</FieldDescription>
       </Field>
     </Shell>
   );
@@ -217,18 +221,14 @@ export function resetPoints(events: readonly HistoryEvent[]): HistoryEvent[] {
   return events.filter((e) => ok.has(e.eventType));
 }
 
-const REAPPLY: Record<ResetReapply, string> = {
-  all: "All eligible events (signals and updates)",
-  signals: "Signals only",
-  none: "Nothing",
-};
-
 export function ResetDialog({ open, onOpenChange, workflowId, events, busy, error, onReset }: { open: boolean; onOpenChange(open: boolean): void; workflowId: string; events: readonly HistoryEvent[]; busy: boolean; error: DescribedError | null; onReset(eventId: number, reapply: ResetReapply, reason: string): void }) {
   // Only while the dialog is open: a long history is not walked on every render (TSK-109).
   const points = useMemo(() => (open ? resetPoints(events) : []), [open, events]);
   const [eventId, setEventId] = useState<number | null>(null);
   const [reapply, setReapply] = useState<ResetReapply>("all");
   const [reason, setReason] = useState("");
+  const { t } = useTranslation("temporal");
+  const reapplyItems: Record<ResetReapply, string> = { all: t(($) => $.dialog.reset.all), signals: t(($) => $.dialog.reset.signals), none: t(($) => $.dialog.reset.none) };
   useFreshOnOpen(open, () => {
     // The latest workflow task that completed is the usual point: everything before it is kept.
     const completed = [...points].reverse().find((e) => e.eventType === "WorkflowTaskCompleted");
@@ -240,9 +240,9 @@ export function ResetDialog({ open, onOpenChange, workflowId, events, busy, erro
     <Shell
       open={open}
       onOpenChange={onOpenChange}
-      title={`Reset ${workflowId}?`}
-      description="A new run starts from the chosen event and replays the history up to it; this run is terminated if it is still open."
-      confirm="Reset"
+      title={t(($) => $.dialog.reset.title, { id: workflowId })}
+      description={t(($) => $.dialog.reset.detail)}
+      confirm={t(($) => $.dialog.reset.confirm)}
       danger
       busy={busy}
       error={error}
@@ -250,32 +250,32 @@ export function ResetDialog({ open, onOpenChange, workflowId, events, busy, erro
       onConfirm={() => eventId !== null && onReset(eventId, reapply, reason.trim())}
     >
       {points.length === 0 ? (
-        <p className="text-body-1 text-fg-muted">This run has no workflow task to reset to yet.</p>
+        <p className="text-body-1 text-fg-muted">{t(($) => $.dialog.reset.noPoint)}</p>
       ) : (
         <Field>
-          <FieldLabel>Reset to</FieldLabel>
-          <Select aria-label="Reset to event" items={Object.fromEntries(points.map((e) => [String(e.eventId), `#${e.eventId} ${e.eventType} ${formatTime(e.eventTime)}`.trim()]))} value={eventId === null ? "" : String(eventId)} onValueChange={(v) => setEventId(Number(v))}>
+          <FieldLabel>{t(($) => $.dialog.reset.to)}</FieldLabel>
+          <Select aria-label={t(($) => $.dialog.reset.toEvent)} items={Object.fromEntries(points.map((e) => [String(e.eventId), `#${e.eventId} ${e.eventType} ${formatTime(e.eventTime)}`.trim()]))} value={eventId === null ? "" : String(eventId)} onValueChange={(v) => setEventId(Number(v))}>
             {points.map((e) => (
               <SelectItem key={e.eventId} value={String(e.eventId)}>
                 #{e.eventId} {e.eventType} {formatTime(e.eventTime)}
               </SelectItem>
             ))}
           </Select>
-          <FieldDescription>Workflow tasks that completed, started or failed.</FieldDescription>
+          <FieldDescription>{t(($) => $.dialog.reset.toHelp)}</FieldDescription>
         </Field>
       )}
       <Field>
-        <FieldLabel>Re-apply after the reset point</FieldLabel>
-        <Select aria-label="Re-apply" items={REAPPLY} value={reapply} onValueChange={(v) => setReapply(v as ResetReapply)}>
-          {(Object.keys(REAPPLY) as ResetReapply[]).map((r) => (
+        <FieldLabel>{t(($) => $.dialog.reset.reapplyLabel)}</FieldLabel>
+        <Select aria-label={t(($) => $.dialog.reset.reapply)} items={reapplyItems} value={reapply} onValueChange={(v) => setReapply(v as ResetReapply)}>
+          {(Object.keys(reapplyItems) as ResetReapply[]).map((r) => (
             <SelectItem key={r} value={r}>
-              {REAPPLY[r]}
+              {reapplyItems[r]}
             </SelectItem>
           ))}
         </Select>
       </Field>
       <Field>
-        <FieldLabel>Reason (required)</FieldLabel>
+        <FieldLabel>{t(($) => $.dialog.reasonRequired)}</FieldLabel>
         <Input value={reason} onValueChange={setReason} autoComplete="off" />
       </Field>
     </Shell>
@@ -284,57 +284,64 @@ export function ResetDialog({ open, onOpenChange, workflowId, events, busy, erro
 
 export function PauseDialog({ open, onOpenChange, scheduleId, pausing, busy, error, onConfirm }: { open: boolean; onOpenChange(open: boolean): void; scheduleId: string; pausing: boolean; busy: boolean; error: DescribedError | null; onConfirm(note: string): void }) {
   const [note, setNote] = useState("");
+  const { t } = useTranslation("temporal");
   useFreshOnOpen(open, () => setNote(""));
   return (
     <Shell
       open={open}
       onOpenChange={onOpenChange}
-      title={`${pausing ? "Pause" : "Unpause"} ${scheduleId}?`}
-      description={pausing ? "No new runs start until it is unpaused." : "It starts runs again from now."}
-      confirm={pausing ? "Pause" : "Unpause"}
+      title={pausing ? t(($) => $.dialog.pause.title, { id: scheduleId }) : t(($) => $.dialog.unpause.title, { id: scheduleId })}
+      description={pausing ? t(($) => $.dialog.pause.detail) : t(($) => $.dialog.unpause.detail)}
+      confirm={pausing ? t(($) => $.dialog.pause.confirm) : t(($) => $.dialog.unpause.confirm)}
       busy={busy}
       error={error}
       onConfirm={() => onConfirm(note.trim())}
     >
       <Field>
-        <FieldLabel>Note (optional)</FieldLabel>
+        <FieldLabel>{t(($) => $.dialog.pause.note)}</FieldLabel>
         <Input value={note} onValueChange={setNote} autoComplete="off" />
-        <FieldDescription>Shown with the schedule.</FieldDescription>
+        <FieldDescription>{t(($) => $.dialog.pause.noteHelp)}</FieldDescription>
       </Field>
     </Shell>
   );
 }
 
-const OVERLAP: Record<ScheduleOverlap | "default", string> = {
-  default: "The schedule's own policy",
-  skip: "Skip if one is running",
-  bufferOne: "Buffer one",
-  bufferAll: "Buffer all",
-  cancelOther: "Cancel the running one",
-  terminateOther: "Terminate the running one",
-  allowAll: "Allow all",
-};
+/** The overlap choices of Trigger now and Backfill. */
+function useOverlapItems(): Record<ScheduleOverlap | "default", string> {
+  const { t } = useTranslation("temporal");
+  return {
+    default: t(($) => $.overlap.own),
+    skip: t(($) => $.overlap.skip),
+    bufferOne: t(($) => $.overlap.bufferOne),
+    bufferAll: t(($) => $.overlap.bufferAll),
+    cancelOther: t(($) => $.overlap.cancelOther),
+    terminateOther: t(($) => $.overlap.terminateOther),
+    allowAll: t(($) => $.overlap.allowAll),
+  };
+}
 
 export function TriggerDialog({ open, onOpenChange, scheduleId, busy, error, onConfirm }: { open: boolean; onOpenChange(open: boolean): void; scheduleId: string; busy: boolean; error: DescribedError | null; onConfirm(overlap: ScheduleOverlap | null): void }) {
   const [overlap, setOverlap] = useState<ScheduleOverlap | "default">("default");
+  const { t } = useTranslation("temporal");
+  const overlapItems = useOverlapItems();
   useFreshOnOpen(open, () => setOverlap("default"));
   return (
     <Shell
       open={open}
       onOpenChange={onOpenChange}
-      title={`Trigger ${scheduleId} now?`}
-      description="Starts its workflow once, outside its schedule."
-      confirm="Trigger now"
+      title={t(($) => $.dialog.trigger.title, { id: scheduleId })}
+      description={t(($) => $.dialog.trigger.detail)}
+      confirm={t(($) => $.dialog.trigger.confirm)}
       busy={busy}
       error={error}
       onConfirm={() => onConfirm(overlap === "default" ? null : overlap)}
     >
       <Field>
-        <FieldLabel>If a run is still going</FieldLabel>
-        <Select aria-label="Overlap policy" items={OVERLAP} value={overlap} onValueChange={(v) => setOverlap(v as ScheduleOverlap | "default")}>
-          {(Object.keys(OVERLAP) as (ScheduleOverlap | "default")[]).map((o) => (
+        <FieldLabel>{t(($) => $.overlap.ifGoing)}</FieldLabel>
+        <Select aria-label={t(($) => $.overlap.label)} items={overlapItems} value={overlap} onValueChange={(v) => setOverlap(v as ScheduleOverlap | "default")}>
+          {(Object.keys(overlapItems) as (ScheduleOverlap | "default")[]).map((o) => (
             <SelectItem key={o} value={o}>
-              {OVERLAP[o]}
+              {overlapItems[o]}
             </SelectItem>
           ))}
         </Select>
@@ -345,14 +352,15 @@ export function TriggerDialog({ open, onOpenChange, scheduleId, busy, error, onC
 
 export function DeleteScheduleDialog({ open, onOpenChange, scheduleId, busy, error, onDelete }: { open: boolean; onOpenChange(open: boolean): void; scheduleId: string; busy: boolean; error: DescribedError | null; onDelete(): void }) {
   const [typed, setTyped] = useState("");
+  const { t } = useTranslation("temporal");
   useFreshOnOpen(open, () => setTyped(""));
   return (
     <Shell
       open={open}
       onOpenChange={onOpenChange}
-      title={`Delete ${scheduleId}?`}
-      description="The schedule is removed and starts nothing more. Runs it already started go on. This cannot be undone."
-      confirm="Delete schedule"
+      title={t(($) => $.dialog.delete.title, { id: scheduleId })}
+      description={t(($) => $.dialog.delete.detail)}
+      confirm={t(($) => $.dialog.delete.confirm)}
       danger
       busy={busy}
       error={error}
@@ -360,7 +368,7 @@ export function DeleteScheduleDialog({ open, onOpenChange, scheduleId, busy, err
       onConfirm={onDelete}
     >
       <Field>
-        <FieldLabel>Type {scheduleId} to confirm</FieldLabel>
+        <FieldLabel>{t(($) => $.dialog.delete.type, { id: scheduleId })}</FieldLabel>
         <Input value={typed} onValueChange={setTyped} autoComplete="off" spellCheck={false} />
       </Field>
     </Shell>
@@ -391,6 +399,8 @@ export function BackfillDialog({ open, onOpenChange, scheduleId, busy, error, no
   const [end, setEnd] = useState("");
   const [overlap, setOverlap] = useState<ScheduleOverlap | "default">("default");
   const [count, setCount] = useState<CountState>(null);
+  const { t } = useTranslation("temporal");
+  const overlapItems = useOverlapItems();
   useFreshOnOpen(open, () => {
     const at = now ?? Date.now();
     setStart(localInput(at - 3_600_000));
@@ -400,7 +410,7 @@ export function BackfillDialog({ open, onOpenChange, scheduleId, busy, error, no
   });
   const startMs = Date.parse(start);
   const endMs = Date.parse(end);
-  const problem = !start || !end || Number.isNaN(startMs) || Number.isNaN(endMs) ? "Give a start and an end." : endMs <= startMs ? "The end comes after the start." : endMs > Date.now() + 60_000 ? "A backfill covers past times only." : null;
+  const problem = !start || !end || Number.isNaN(startMs) || Number.isNaN(endMs) ? t(($) => $.dialog.backfill.needBoth) : endMs <= startMs ? t(($) => $.dialog.backfill.order) : endMs > Date.now() + 60_000 ? t(($) => $.dialog.backfill.past) : null;
   useEffect(() => {
     if (!open || problem) return undefined;
     let live = true;
@@ -426,19 +436,21 @@ export function BackfillDialog({ open, onOpenChange, scheduleId, busy, error, no
   const words =
     problem ??
     (failed !== null
-      ? `Could not count the runs: ${failed}`
+      ? t(($) => $.dialog.backfill.failed, { reason: failed })
       : n === null
-        ? "Counting the times the spec matched…"
+        ? t(($) => $.dialog.backfill.counting)
         : n.count === 0
-          ? "The spec matched no time in this range: nothing would start."
-          : `Starts ${n.truncated ? "more than " : ""}${n.count.toLocaleString("en-GB")} ${n.count === 1 && !n.truncated ? "run" : "runs"}, one for each time the spec matched.`);
+          ? t(($) => $.dialog.backfill.nothing)
+          : n.truncated
+            ? t(($) => $.dialog.backfill.startsMore, { count: n.count })
+            : t(($) => $.dialog.backfill.starts, { count: n.count }));
   return (
     <Shell
       open={open}
       onOpenChange={onOpenChange}
-      title={`Backfill ${scheduleId}?`}
-      description="Runs the schedule's action for every time its spec matched in a past range, as if it had run then."
-      confirm={n && n.count > 0 && !n.truncated ? `Start ${n.count} ${n.count === 1 ? "run" : "runs"}` : "Backfill"}
+      title={t(($) => $.dialog.backfill.title, { id: scheduleId })}
+      description={t(($) => $.dialog.backfill.detail)}
+      confirm={n && n.count > 0 && !n.truncated ? t(($) => $.dialog.backfill.start, { count: n.count }) : t(($) => $.dialog.backfill.confirm)}
       busy={busy}
       error={error}
       disabled={problem !== null || n === null || n.count === 0}
@@ -446,20 +458,20 @@ export function BackfillDialog({ open, onOpenChange, scheduleId, busy, error, no
     >
       <div className="grid grid-cols-2 gap-inline-md">
         <Field>
-          <FieldLabel>From</FieldLabel>
+          <FieldLabel>{t(($) => $.dialog.backfill.from)}</FieldLabel>
           <Input type="datetime-local" value={start} onValueChange={setStart} />
         </Field>
         <Field>
-          <FieldLabel>To</FieldLabel>
+          <FieldLabel>{t(($) => $.dialog.backfill.to)}</FieldLabel>
           <Input type="datetime-local" value={end} onValueChange={setEnd} />
         </Field>
       </div>
       <Field>
-        <FieldLabel>If a run is still going</FieldLabel>
-        <Select aria-label="Overlap policy" items={OVERLAP} value={overlap} onValueChange={(v) => setOverlap(v as ScheduleOverlap | "default")}>
-          {(Object.keys(OVERLAP) as (ScheduleOverlap | "default")[]).map((o) => (
+        <FieldLabel>{t(($) => $.overlap.ifGoing)}</FieldLabel>
+        <Select aria-label={t(($) => $.overlap.label)} items={overlapItems} value={overlap} onValueChange={(v) => setOverlap(v as ScheduleOverlap | "default")}>
+          {(Object.keys(overlapItems) as (ScheduleOverlap | "default")[]).map((o) => (
             <SelectItem key={o} value={o}>
-              {OVERLAP[o]}
+              {overlapItems[o]}
             </SelectItem>
           ))}
         </Select>

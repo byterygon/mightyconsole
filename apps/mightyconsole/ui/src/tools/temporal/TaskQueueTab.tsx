@@ -11,11 +11,11 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CopyButton, Page, PageHeader } from "@/app/page";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
-import { formatCount } from "@/app/messages";
 import type { Poller, TaskQueueDescription } from "@/gen/api";
 import { ArrowClockwise, Search } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
-import { formatTime } from "./format";
+import { fmt, formatCount, formatTime } from "./format";
+import { useTranslation } from "react-i18next";
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
@@ -24,6 +24,7 @@ export function TaskQueueTab({ tab, profile, connId, client, useTabActions, note
 
   const namespace = text(tab.params["namespace"]) || "default";
   const name = text(tab.params["name"]);
+  const { t } = useTranslation("temporal");
   const [typed, setTyped] = useState(name);
   const [description, setDescription] = useState<TaskQueueDescription | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
@@ -64,15 +65,15 @@ export function TaskQueueTab({ tab, profile, connId, client, useTabActions, note
         }}
       >
         <Field>
-          <FieldLabel>Task queue</FieldLabel>
+          <FieldLabel>{t(($) => $.taskQueue.label)}</FieldLabel>
           <Input value={typed} onValueChange={setTyped} placeholder="orders" autoComplete="off" spellCheck={false} />
         </Field>
         <div>
           <Button type="submit" appearance="primary" disabled={typed.trim() === ""}>
-            <Icon icon={Search} /> Look up
+            <Icon icon={Search} /> {t(($) => $.taskQueue.lookUp)}
           </Button>
         </div>
-        <EmptyLine>Open a workflow to reach its task queue, or type a name.</EmptyLine>
+        <EmptyLine>{t(($) => $.taskQueue.hint)}</EmptyLine>
       </form>
     );
   }
@@ -81,20 +82,20 @@ export function TaskQueueTab({ tab, profile, connId, client, useTabActions, note
     <Page>
       <PageHeader
         title={name}
-        adornment={<CopyButton value={name} what="task queue name" />}
-        subtitle={`Task queue · ${profile.name} · namespace ${namespace}`}
+        adornment={<CopyButton value={name} what={t(($) => $.noun.taskQueueName)} />}
+        subtitle={t(($) => $.taskQueue.subtitle, { profile: profile.name, namespace })}
         actions={
           <Button appearance="subtle" onClick={() => void load()}>
-            <Icon icon={ArrowClockwise} /> Refresh
+            <Icon icon={ArrowClockwise} /> {t(($) => $.taskQueue.refresh)}
           </Button>
         }
       />
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
-      {loading && description === null ? <LoadingRows label="Loading the task queue" /> : null}
+      {loading && description === null ? <LoadingRows label={t(($) => $.taskQueue.loading)} /> : null}
       {description ? (
         <div className="mt-stack-md flex min-h-0 flex-1 flex-col gap-stack-lg overflow-auto border-t border-border-subtle px-inset-lg py-inset-md">
-          <PollerTable title="Workflow pollers" pollers={description.workflowPollers} backlog={description.workflowBacklog} />
-          <PollerTable title="Activity pollers" pollers={description.activityPollers} backlog={description.activityBacklog} />
+          <PollerTable title={t(($) => $.taskQueue.workflowPollers)} pollers={description.workflowPollers} backlog={description.workflowBacklog} />
+          <PollerTable title={t(($) => $.taskQueue.activityPollers)} pollers={description.activityPollers} backlog={description.activityBacklog} />
         </div>
       ) : null}
     </Page>
@@ -102,21 +103,22 @@ export function TaskQueueTab({ tab, profile, connId, client, useTabActions, note
 }
 
 function PollerTable({ title, pollers, backlog }: { title: string; pollers: Poller[]; backlog: number | undefined }) {
+  const { t } = useTranslation("temporal");
   return (
     <section className="flex flex-col gap-stack-xs pb-inset-md">
       <h3 className="flex items-center gap-inline-sm text-body-1-strong text-fg">
         {title} ({pollers.length})
-        {backlog !== undefined ? <Badge appearance="tint" variant={backlog > 0 ? "warning" : "neutral"}>{formatCount(backlog)} waiting</Badge> : null}
+        {backlog !== undefined ? <Badge appearance="tint" variant={backlog > 0 ? "warning" : "neutral"}>{t(($) => $.taskQueue.waiting, { n: formatCount(backlog) })}</Badge> : null}
       </h3>
       {pollers.length === 0 ? (
-        <EmptyLine>No worker is polling this task queue.</EmptyLine>
+        <EmptyLine>{t(($) => $.taskQueue.noWorker)}</EmptyLine>
       ) : (
         <Table aria-label={title}>
           <TableHeader>
             <TableRow>
-              <TableHead>Identity</TableHead>
-              <TableHead>Last access</TableHead>
-              <TableHead align="end">Rate per second</TableHead>
+              <TableHead>{t(($) => $.taskQueue.identity)}</TableHead>
+              <TableHead>{t(($) => $.taskQueue.lastAccess)}</TableHead>
+              <TableHead align="end">{t(($) => $.taskQueue.rate)}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -124,7 +126,7 @@ function PollerTable({ title, pollers, backlog }: { title: string; pollers: Poll
               <TableRow key={p.identity}>
                 <TableCell>{p.identity}</TableCell>
                 <TableCell>{formatTime(p.lastAccessTime)}</TableCell>
-                <TableCell align="end">{p.ratePerSecond > 0 ? p.ratePerSecond.toFixed(2) : ""}</TableCell>
+                <TableCell align="end">{p.ratePerSecond > 0 ? fmt().number(p.ratePerSecond, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }) : ""}</TableCell>
               </TableRow>
             ))}
           </TableBody>

@@ -20,12 +20,14 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { CopyButton, Page, PageBar, PageFooter, PageHeader, PageRegion, gutterTable, LinkButton } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { useActiveInterval } from "@/app/while-active";
-import { formatCount } from "@/app/messages";
 import { cn } from "@/lib/cn";
 import type { WorkerRow, WorkersListOutput } from "@/gen/api";
 import { Add, ArrowClockwise } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { namespaceOf } from "./profile";
+import { Trans, useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18n";
+import { fmt, formatCount, formatDecimal } from "./format";
 import { taskQueuePlace } from "./places";
 
 /** How often the list refreshes while shown, and when a worker turns amber. */
@@ -37,8 +39,8 @@ const ALL = "*";
 
 /** What a worker polls for, in words. */
 export function pollsFor(w: Pick<WorkerRow, "pollsWorkflows" | "pollsActivities">): string {
-  if (w.pollsWorkflows && w.pollsActivities) return "Workflow, activity";
-  return w.pollsWorkflows ? "Workflow" : "Activity";
+  if (w.pollsWorkflows && w.pollsActivities) return i18n.t(($) => $.workers.both, { ns: "temporal" });
+  return w.pollsWorkflows ? i18n.t(($) => $.workers.workflow, { ns: "temporal" }) : i18n.t(($) => $.workers.activity, { ns: "temporal" });
 }
 
 /** Whether the worker's last poll is older than IDLE_MS at `now`. */
@@ -63,13 +65,14 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 /** "2.4.0 · build 8c1e2a": the deployment, then the build; a long hash build is cut to 7 characters (the whole is in the title). */
 export function versionText(deployment: string | undefined | null, build: string | undefined | null): string {
   const b = build ?? "";
-  const short = /^[0-9a-f]{12,}$/i.test(b) ? `build ${b.slice(0, 7)}` : b;
+  const short = /^[0-9a-f]{12,}$/i.test(b) ? i18n.t(($) => $.workers.build, { ns: "temporal", build: b.slice(0, 7) }) : b;
   return [deployment ?? "", short].filter(Boolean).join(" · ");
 }
 
 export function WorkersTab({ tab, profile, connId, client, useTabActions, note, openTab, active, go: goProp }: TabProps) {
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
+  const { t } = useTranslation("temporal");
   const namespace = text(tab.params["namespace"]) || namespaceOf(profile);
   const [out, setOut] = useState<WorkersListOutput | null>(null);
   const [loading, setLoading] = useState(false);
@@ -110,7 +113,7 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
 
   const filtered = useMemo(() => filterWorkers(out?.workers ?? [], queue, kind, filter), [out, queue, kind, filter]);
   // Grouped: by task queue, in name order, each queue's workers together.
-  const rows = useMemo(() => (grouped ? [...filtered].sort((a, b) => a.taskQueue.localeCompare(b.taskQueue)) : filtered), [filtered, grouped]);
+  const rows = useMemo(() => (grouped ? [...filtered].sort((a, b) => fmt().compare(a.taskQueue, b.taskQueue)) : filtered), [filtered, grouped]);
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
@@ -128,23 +131,23 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
   return (
     <Page>
       <PageHeader
-        title="Workers"
+        title={t(($) => $.workers.title)}
         subtitle={
           <>
-            {profile.name} · namespace <span className="text-body-1-strong text-fg">{namespace}</span>
-            {out ? ` · ${formatCount(workers.length)} ${workers.length === 1 ? "worker" : "workers"} polling ${formatCount(polled)} of ${formatCount(queues.length)} task ${queues.length === 1 ? "queue" : "queues"}` : ""}
-            {idle > 0 ? ` · ${formatCount(idle)} idle` : ""}
+            <Trans t={t} i18nKey={($) => $.workers.namespace} values={{ profile: profile.name, namespace }} components={{ ns: <span className="text-body-1-strong text-fg" /> }} />
+            {out ? ` · ${t(($) => $.workers.polling, { count: workers.length })} ${t(($) => $.workers.ofQueues, { count: queues.length, polled: formatCount(polled) })}` : ""}
+            {idle > 0 ? ` · ${t(($) => $.workers.idleCount, { n: formatCount(idle) })}` : ""}
           </>
         }
         actions={
           <Button appearance="subtle" onClick={() => void load()} loading={loading && out !== null}>
-            <Icon icon={ArrowClockwise} /> Refresh
+            <Icon icon={ArrowClockwise} /> {t(($) => $.workers.refresh)}
           </Button>
         }
       />
-      <PageBar aria-label="Filters">
-        <Select aria-label="Task queue" value={queue} onValueChange={(v) => setQueue(String(v))} items={{ [ALL]: "All task queues", ...Object.fromEntries(queues.map((q) => [q.name, q.name])) }} className="w-panel-xs shrink-0">
-          <SelectItem value={ALL}>All task queues</SelectItem>
+      <PageBar aria-label={t(($) => $.workers.filters)}>
+        <Select aria-label={t(($) => $.workers.taskQueue)} value={queue} onValueChange={(v) => setQueue(String(v))} items={{ [ALL]: t(($) => $.workers.allQueues), ...Object.fromEntries(queues.map((q) => [q.name, q.name])) }} className="w-panel-xs shrink-0">
+          <SelectItem value={ALL}>{t(($) => $.workers.allQueues)}</SelectItem>
           {queues.map((q) => (
             <SelectItem key={q.name} value={q.name}>
               {q.name}
@@ -152,58 +155,58 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
           ))}
         </Select>
         <Popover>
-          <PopoverTrigger render={<IconButton appearance="subtle" aria-label="Add a task queue" />}>
+          <PopoverTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.workers.addQueue)} />}>
             <Icon icon={Add} />
           </PopoverTrigger>
-          <PopoverContent align="start" aria-label="Add a task queue">
-            <PopoverTitle>A task queue no workflow names yet</PopoverTitle>
+          <PopoverContent align="start" aria-label={t(($) => $.workers.addQueue)}>
+            <PopoverTitle>{t(($) => $.workers.addTitle)}</PopoverTitle>
             <form
               className="flex items-center gap-inline-sm"
-              aria-label="Add a task queue"
+              aria-label={t(($) => $.workers.addQueue)}
               onSubmit={(e) => {
                 e.preventDefault();
                 add();
               }}
             >
-              <Input aria-label="Task queue to add" placeholder="Task queue" value={adding} onValueChange={setAdding} autoComplete="off" spellCheck={false} autoFocus />
+              <Input aria-label={t(($) => $.workers.toAdd)} placeholder={t(($) => $.workers.taskQueue)} value={adding} onValueChange={setAdding} autoComplete="off" spellCheck={false} autoFocus />
               <Button type="submit" appearance="secondary" disabled={adding.trim() === ""}>
-                Add
+                {t(($) => $.workers.add)}
               </Button>
             </form>
           </PopoverContent>
         </Popover>
-        <Select aria-label="Polls for" value={kind} onValueChange={(v) => setKind(v as Kind)} items={{ any: "Any type", workflow: "Workflow", activity: "Activity" }} className="w-panel-xs shrink-0">
-          <SelectItem value="any">Any type</SelectItem>
-          <SelectItem value="workflow">Workflow</SelectItem>
-          <SelectItem value="activity">Activity</SelectItem>
+        <Select aria-label={t(($) => $.workers.pollsFor)} value={kind} onValueChange={(v) => setKind(v as Kind)} items={{ any: t(($) => $.workers.anyType), workflow: t(($) => $.workers.workflow), activity: t(($) => $.workers.activity) }} className="w-panel-xs shrink-0">
+          <SelectItem value="any">{t(($) => $.workers.anyType)}</SelectItem>
+          <SelectItem value="workflow">{t(($) => $.workers.workflow)}</SelectItem>
+          <SelectItem value="activity">{t(($) => $.workers.activity)}</SelectItem>
         </Select>
-        <SearchInput aria-label="Filter by identity or build" placeholder="Filter by identity or build" value={filter} onValueChange={setFilter} className="min-w-0 flex-1" />
+        <SearchInput aria-label={t(($) => $.workers.filter)} placeholder={t(($) => $.workers.filter)} value={filter} onValueChange={setFilter} className="min-w-0 flex-1" />
         <Field orientation="horizontal" className="shrink-0">
           <Checkbox checked={grouped} onCheckedChange={(v) => setGrouped(v === true)} />
-          <FieldLabel className="whitespace-nowrap">Group by task queue</FieldLabel>
+          <FieldLabel className="whitespace-nowrap">{t(($) => $.workers.group)}</FieldLabel>
         </Field>
 
       </PageBar>
       <PageRegion>
         {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
         {out === null && loading ? (
-          <LoadingRows label="Loading workers" />
+          <LoadingRows label={t(($) => $.workers.loading)} />
         ) : out !== null && queues.length === 0 ? (
-          <EmptyLine>No task queue seen in {namespace}'s latest workflows. Type a task queue.</EmptyLine>
+          <EmptyLine>{t(($) => $.workers.noQueue, { namespace })}</EmptyLine>
         ) : out !== null && workers.length === 0 ? (
-          <EmptyLine>No worker is polling these task queues.</EmptyLine>
+          <EmptyLine>{t(($) => $.workers.noWorker)}</EmptyLine>
         ) : out !== null && rows.length === 0 ? (
-          <EmptyLine>No worker matches the filters.</EmptyLine>
+          <EmptyLine>{t(($) => $.workers.noMatch)}</EmptyLine>
         ) : rows.length > 0 ? (
-          <Table aria-label="Workers" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.workers.table)} className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead>Identity</TableHead>
-                <TableHead>Task queue</TableHead>
-                <TableHead>Polls for</TableHead>
-                <TableHead>Version</TableHead>
-                <TableHead>Last poll</TableHead>
-                <TableHead align="end">Max rate</TableHead>
+                <TableHead>{t(($) => $.workers.identity)}</TableHead>
+                <TableHead>{t(($) => $.workers.taskQueue)}</TableHead>
+                <TableHead>{t(($) => $.workers.pollsFor)}</TableHead>
+                <TableHead>{t(($) => $.workers.version)}</TableHead>
+                <TableHead>{t(($) => $.workers.lastPoll)}</TableHead>
+                <TableHead align="end">{t(($) => $.workers.maxRate)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -213,7 +216,7 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
                   grouped && (i === 0 || rows[i - 1]!.taskQueue !== w.taskQueue) ? (
                     <TableRow key={`q/${w.taskQueue}`}>
                       <TableCell colSpan={6} className="text-body-1-strong text-fg">
-                        {w.taskQueue} <span className="text-body-1 text-fg-muted">· {formatCount(rows.filter((r) => r.taskQueue === w.taskQueue).length)} polling</span>
+                        {w.taskQueue} <span className="text-body-1 text-fg-muted">{t(($) => $.workers.inGroup, { count: rows.filter((r) => r.taskQueue === w.taskQueue).length })}</span>
                       </TableCell>
                     </TableRow>
                   ) : null;
@@ -222,10 +225,10 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
                   <TableRow key={`${w.identity}/${w.taskQueue}`} className="group">
                     <TableCell>
                       <span className="flex items-center gap-inline-xs">
-                        <span role="img" aria-label={stale ? "idle" : "polling"} className={cn("size-icon-xs shrink-0 rounded-full", stale ? "bg-warning" : "bg-success")} />
+                        <span role="img" aria-label={stale ? t(($) => $.workers.idle) : t(($) => $.workers.isPolling)} className={cn("size-icon-xs shrink-0 rounded-full", stale ? "bg-warning" : "bg-success")} />
                         <span className="font-mono text-code">{w.identity}</span>
-                        {stale ? <Badge appearance="tint" variant="warning">Idle</Badge> : null}
-                        <CopyButton value={w.identity} what="worker identity" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+                        {stale ? <Badge appearance="tint" variant="warning">{t(($) => $.workers.idleBadge)}</Badge> : null}
+                        <CopyButton value={w.identity} what={t(($) => $.noun.workerIdentity)} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
                       </span>
                     </TableCell>
                     <TableCell>
@@ -236,8 +239,8 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
                     <TableCell>{pollsFor(w)}</TableCell>
                     <TableCell>{w.buildId || w.deploymentName ? <span className="font-mono text-code text-fg-muted" title={[w.deploymentName, w.buildId].filter(Boolean).join(" · ")}>{versionText(w.deploymentName, w.buildId)}</span> : <span className="text-fg-muted">—</span>}</TableCell>
                     <TableCell>{w.lastAccessTime ? <RelativeTime date={w.lastAccessTime} /> : <span className="text-fg-muted">—</span>}</TableCell>
-                    <TableCell align="end" className="whitespace-nowrap" title="The poller's own limit on tasks per second (DescribeTaskQueue's ratePerSecond), not the tasks it handles.">
-                      {w.ratePerSecond > 0 ? `${w.ratePerSecond < 10 ? Number(w.ratePerSecond.toFixed(1)) : formatCount(Math.round(w.ratePerSecond))} / s` : "—"}
+                    <TableCell align="end" className="whitespace-nowrap" title={t(($) => $.workers.rateTitle)}>
+                      {w.ratePerSecond > 0 ? t(($) => $.workers.perSecond, { rate: w.ratePerSecond < 10 ? formatDecimal(w.ratePerSecond, 1) : formatCount(w.ratePerSecond) }) : "—"}
                     </TableCell>
                   </TableRow>,
                 ].filter(Boolean);
@@ -248,9 +251,9 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
         {out !== null ? (
           <PageFooter>
             <span>
-              From the pollers of each task queue (DescribeTaskQueue), refreshed every 10 s while this tab is shown. A worker idle for 2 minutes turns amber; the server forgets it after 5.
-              {out.truncated ? " Only the first 50 task queues are read." : ""}
-              {failed.length > 0 ? ` Could not read ${failed.map((q) => `${q.name} (${q.error})`).join(", ")}.` : ""}
+              {t(($) => $.workers.footer)}
+              {out.truncated ? ` ${t(($) => $.workers.truncated)}` : ""}
+              {failed.length > 0 ? ` ${t(($) => $.workers.failed, { queues: failed.map((q) => `${q.name} (${q.error})`).join(", ") })}` : ""}
             </span>
           </PageFooter>
         ) : null}

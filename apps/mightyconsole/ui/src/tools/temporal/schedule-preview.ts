@@ -12,6 +12,10 @@
 // - Intervals are aligned on the Unix epoch plus their offset.
 // - Wall times are turned into instants in the schedule's time zone through Intl.DateTimeFormat.
 // Jitter is not applied.
+//
+// Errors, the words of a calendar and the runs' dates are in the UI's language (DOC-26); the
+// "Runs" field reads both languages back.
+import { i18n } from "@/i18n/i18n";
 import { formatDurationText, parseDuration } from "@/app/duration";
 import type { CalendarForm, IntervalForm } from "@/gen/api";
 
@@ -79,12 +83,12 @@ export function parseCalendarField(field: CalendarField, text: string | null | u
   const out = new Set<number>();
   for (const part of source.split(",")) {
     const p = part.trim();
-    if (p === "") return { error: "An empty item in the list." };
+    if (p === "") return { error: i18n.t(($) => $.calendar.error.emptyItem, { ns: "temporal" }) };
     const [range = "", stepText, extra] = p.split("/");
-    if (extra !== undefined) return { error: `"${p}" has two steps.` };
+    if (extra !== undefined) return { error: i18n.t(($) => $.calendar.error.twoSteps, { ns: "temporal", part: p }) };
     let step = 1;
     if (stepText !== undefined) {
-      if (!/^\d+$/.test(stepText.trim()) || Number(stepText) < 1) return { error: `The step of "${p}" is a whole number from 1.` };
+      if (!/^\d+$/.test(stepText.trim()) || Number(stepText) < 1) return { error: i18n.t(($) => $.calendar.error.step, { ns: "temporal", part: p }) };
       step = Number(stepText);
     }
     let from: number;
@@ -94,26 +98,34 @@ export function parseCalendarField(field: CalendarField, text: string | null | u
       to = hi;
     } else {
       const [a = "", b, more] = range.split("-");
-      if (more !== undefined) return { error: `"${p}" is not a range.` };
+      if (more !== undefined) return { error: i18n.t(($) => $.calendar.error.range, { ns: "temporal", part: p }) };
       const start = valueOf(field, a);
-      if (start === null) return { error: `"${a.trim()}" is not a ${label(field)}.` };
+      if (start === null) return { error: i18n.t(($) => $.calendar.error.notA, { ns: "temporal", value: a.trim(), field: NOUNS[field]() }) };
       from = start;
       if (b === undefined) to = stepText !== undefined ? hi : start;
       else {
         const end = valueOf(field, b);
-        if (end === null) return { error: `"${b.trim()}" is not a ${label(field)}.` };
+        if (end === null) return { error: i18n.t(($) => $.calendar.error.notA, { ns: "temporal", value: b.trim(), field: NOUNS[field]() }) };
         to = end;
       }
     }
-    if (from < lo || to > hi || (field === "year" && from < lo)) return { error: `The ${label(field)} is ${lo} to ${hi}.` };
-    if (to < from) return { error: `"${p}" ends before it starts.` };
+    if (from < lo || to > hi || (field === "year" && from < lo)) return { error: i18n.t(($) => $.calendar.error.bounds, { ns: "temporal", field: NOUNS[field](), low: lo, high: hi }) };
+    if (to < from) return { error: i18n.t(($) => $.calendar.error.backwards, { ns: "temporal", part: p }) };
     for (let v = from; v <= to; v += step) out.add(v);
   }
   return [...out].sort((a, b) => a - b);
 }
 
-const label = (field: CalendarField): string =>
-  ({ second: "second", minute: "minute", hour: "hour", dayOfMonth: "day of the month", month: "month", year: "year", dayOfWeek: "day of the week" })[field];
+/** A calendar field's name inside an error. */
+const NOUNS: Record<CalendarField, () => string> = {
+  second: () => i18n.t(($) => $.calendar.noun.second, { ns: "temporal" }),
+  minute: () => i18n.t(($) => $.calendar.noun.minute, { ns: "temporal" }),
+  hour: () => i18n.t(($) => $.calendar.noun.hour, { ns: "temporal" }),
+  dayOfMonth: () => i18n.t(($) => $.calendar.noun.dayOfMonth, { ns: "temporal" }),
+  month: () => i18n.t(($) => $.calendar.noun.month, { ns: "temporal" }),
+  year: () => i18n.t(($) => $.calendar.noun.year, { ns: "temporal" }),
+  dayOfWeek: () => i18n.t(($) => $.calendar.noun.dayOfWeek, { ns: "temporal" }),
+};
 
 const FIELDS: readonly CalendarField[] = ["second", "minute", "hour", "dayOfMonth", "month", "year", "dayOfWeek"];
 
@@ -174,7 +186,7 @@ export function parseCron(text: string): { calendar?: CalendarForm; interval?: I
     rest = rest.slice(tz[0].length).trim();
   }
   const withTz = <T extends object>(v: T) => (timezone ? { ...v, timezone } : v);
-  if (rest === "") return { error: "The cron string is empty." };
+  if (rest === "") return { error: i18n.t(($) => $.calendar.error.cronEmpty, { ns: "temporal" }) };
   const shorthand = SHORTHANDS[rest.toLowerCase()];
   if (shorthand) return withTz({ calendar: shorthand });
   const every = /^@every\s+(\S+?)(?:\/(\S+))?$/i.exec(rest);
@@ -182,13 +194,13 @@ export function parseCron(text: string): { calendar?: CalendarForm; interval?: I
     const interval: IntervalForm = every[2] ? { every: every[1]!, offset: every[2] } : { every: every[1]! };
     return withTz({ interval });
   }
-  if (rest.startsWith("@")) return { error: `"${rest}" is not a cron shorthand.` };
+  if (rest.startsWith("@")) return { error: i18n.t(($) => $.calendar.error.cronShorthand, { ns: "temporal", text: rest }) };
   const f = rest.split(/\s+/);
   let calendar: CalendarForm;
   if (f.length === 5) calendar = { minute: f[0]!, hour: f[1]!, dayOfMonth: f[2]!, month: f[3]!, dayOfWeek: f[4]! };
   else if (f.length === 6) calendar = { minute: f[0]!, hour: f[1]!, dayOfMonth: f[2]!, month: f[3]!, dayOfWeek: f[4]!, year: f[5]! };
   else if (f.length === 7) calendar = { second: f[0]!, minute: f[1]!, hour: f[2]!, dayOfMonth: f[3]!, month: f[4]!, dayOfWeek: f[5]!, year: f[6]! };
-  else return { error: `A cron string has 5, 6 or 7 fields; this one has ${f.length}.` };
+  else return { error: i18n.t(($) => $.calendar.error.cronFields, { ns: "temporal", count: f.length }) };
   // Cron's `?` is "any" for the day fields.
   for (const k of ["dayOfMonth", "dayOfWeek"] as const) if (calendar[k] === "?") calendar[k] = "*";
   return withTz({ calendar });
@@ -303,7 +315,7 @@ export function nextRuns(spec: PreviewSpec, from: Date, count = 5): Preview {
   const errors: Record<string, string> = {};
   let timeZone = (spec.timezone ?? "").trim() || "UTC";
   if (!isTimeZone(timeZone)) {
-    errors["timezone"] = `The browser does not know the time zone "${timeZone}".`;
+    errors["timezone"] = i18n.t(($) => $.calendar.error.unknownZone, { ns: "temporal", zone: timeZone });
     timeZone = "UTC";
   }
   let lower = from.getTime();
@@ -312,7 +324,7 @@ export function nextRuns(spec: PreviewSpec, from: Date, count = 5): Preview {
     const v = (value ?? "").trim();
     if (v === "") continue;
     const t = Date.parse(v);
-    if (Number.isNaN(t)) errors[key] = "Use a date and time such as 2026-12-01T09:00:00Z.";
+    if (Number.isNaN(t)) errors[key] = i18n.t(($) => $.calendar.error.dateTime, { ns: "temporal" });
     else if (key === "startTime") lower = Math.max(lower, t);
     else upper = t;
   }
@@ -327,7 +339,7 @@ export function nextRuns(spec: PreviewSpec, from: Date, count = 5): Preview {
     else if (cron.interval) intervals.push({ interval: cron.interval, where });
     else if (cron.calendar) {
       const zone = cron.timezone ?? timeZone;
-      if (!isTimeZone(zone)) errors[where] = `The browser does not know the time zone "${zone}".`;
+      if (!isTimeZone(zone)) errors[where] = i18n.t(($) => $.calendar.error.unknownZone, { ns: "temporal", zone });
       else calendars.push({ calendar: cron.calendar, where, timeZone: zone });
     }
   });
@@ -338,8 +350,8 @@ export function nextRuns(spec: PreviewSpec, from: Date, count = 5): Preview {
   for (const { interval, where } of intervals) {
     const every = parseDuration(interval.every);
     const offset = parseDuration(interval.offset ?? "");
-    if (every === null || every === "invalid" || every <= 0) errors[`${where} every`] = "A duration such as 30s, 5m, 1h30m or 2d.";
-    else if (offset === "invalid") errors[`${where} offset`] = "A duration such as 30s, 5m, 1h30m or 2d.";
+    if (every === null || every === "invalid" || every <= 0) errors[`${where} every`] = i18n.t(($) => $.duration.invalid, { ns: "common" });
+    else if (offset === "invalid") errors[`${where} offset`] = i18n.t(($) => $.duration.invalid, { ns: "common" });
     else all.push(...intervalRuns(every, offset ?? 0, lower, upper, count));
   }
   const runs = [...new Set(all)].sort((a, b) => a - b).slice(0, count).map((t) => new Date(t));
@@ -352,21 +364,51 @@ export function formatRun(at: Date, timeZone: string | null | undefined): string
   const tz = isTimeZone(zone) ? zone : "UTC";
   const w = wallTime(at.getTime(), tz);
   const pad = (n: number) => String(n).padStart(2, "0");
-  const weekday = DAYS[new Date(Date.UTC(w.year, w.month - 1, w.day)).getUTCDay()]!;
-  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${w.year}-${pad(w.month)}-${pad(w.day)} ${pad(w.hour)}:${pad(w.minute)}:${pad(w.second)} ${tz}`;
+  const weekday = dayName(new Date(Date.UTC(w.year, w.month - 1, w.day)).getUTCDay());
+  return `${weekday} ${w.year}-${pad(w.month)}-${pad(w.day)} ${pad(w.hour)}:${pad(w.minute)}:${pad(w.second)} ${tz}`;
 }
 
 // --- In words ---------------------------------------------------------------------------------
 
+/** The English names, which the parser of "Runs" reads. */
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad2 = (n: number) => String(n).padStart(2, "0");
+
+const DAY_WORDS = [
+  () => i18n.t(($) => $.calendar.day.sun, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.day.mon, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.day.tue, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.day.wed, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.day.thu, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.day.fri, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.day.sat, { ns: "temporal" }),
+];
+const MONTH_WORDS = [
+  () => i18n.t(($) => $.calendar.month.jan, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.month.feb, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.month.mar, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.month.apr, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.month.may, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.month.jun, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.month.jul, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.month.aug, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.month.sep, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.month.oct, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.month.nov, { ns: "temporal" }),
+  () => i18n.t(($) => $.calendar.month.dec, { ns: "temporal" }),
+];
+/** A weekday's short name (0 is Sunday). */
+const dayName = (v: number): string => DAY_WORDS[v]!();
+/** A month's short name (1 is January). */
+const monthName = (v: number): string => MONTH_WORDS[v - 1]!();
+
 const everyValue = (values: readonly number[], field: CalendarField) => values.length === BOUNDS[field][1] - BOUNDS[field][0] + 1;
 
 /** A run of consecutive values as "Mon to Fri", else a list. */
 function listOf(values: readonly number[], name: (v: number) => string): string {
   const consecutive = values.length > 2 && values.every((v, i) => i === 0 || v === values[i - 1]! + 1);
-  return consecutive ? `${name(values[0]!)} to ${name(values[values.length - 1]!)}` : values.map(name).join(", ");
+  return consecutive ? i18n.t(($) => $.calendar.words.range, { ns: "temporal", from: name(values[0]!), to: name(values[values.length - 1]!) }) : values.map(name).join(", ");
 }
 
 /** A calendar in words: "Every day at 02:00", "Mon to Fri at 09:30", "Every hour at :15". Null when it cannot be read. */
@@ -377,16 +419,20 @@ export function describeCalendar(c: CalendarForm): string | null {
   const year = parts[6] as number[] | null;
   let time: string;
   const sec = S!.length === 1 && S![0] ? `:${pad2(S![0])}` : "";
-  if (S!.length !== 1) time = `at seconds ${c.second}, minute ${c.minute || "0"}, hour ${c.hour || "0"}`;
-  else if (everyValue(H!, "hour")) time = M!.length === 1 ? `every hour at :${pad2(M![0]!)}${sec}` : `every hour at minutes ${M!.join(", ")}`;
-  else if (H!.length * M!.length <= 6) time = `at ${H!.flatMap((h) => M!.map((m) => `${pad2(h)}:${pad2(m)}${sec}`)).join(", ")}`;
-  else time = `at minutes ${M!.join(", ")} of hours ${H!.join(", ")}`;
+  // "Every hour at :15" needs no "every day" before it.
+  let hourly = false;
+  if (S!.length !== 1) time = i18n.t(($) => $.calendar.words.atSeconds, { ns: "temporal", seconds: c.second ?? "", minute: c.minute || "0", hour: c.hour || "0" });
+  else if (everyValue(H!, "hour")) {
+    hourly = true;
+    time = M!.length === 1 ? i18n.t(($) => $.calendar.words.everyHourAt, { ns: "temporal", minute: `${pad2(M![0]!)}${sec}` }) : i18n.t(($) => $.calendar.words.everyHourMinutes, { ns: "temporal", minutes: M!.join(", ") });
+  } else if (H!.length * M!.length <= 6) time = i18n.t(($) => $.calendar.words.at, { ns: "temporal", times: H!.flatMap((h) => M!.map((m) => `${pad2(h)}:${pad2(m)}${sec}`)).join(", ") });
+  else time = i18n.t(($) => $.calendar.words.minutesOfHours, { ns: "temporal", minutes: M!.join(", "), hours: H!.join(", ") });
   const days: string[] = [];
-  if (!everyValue(W!, "dayOfWeek")) days.push(listOf(W!, (v) => DAY_NAMES[v]!));
-  if (!everyValue(D!, "dayOfMonth")) days.push(`day ${listOf(D!, String)} of the month`);
-  if (!everyValue(N!, "month")) days.push(`in ${listOf(N!, (v) => MONTH_NAMES[v - 1]!)}`);
-  if (year) days.push(`in ${year.join(", ")}`);
-  const when = days.length === 0 ? (time.startsWith("every") ? "" : "every day") : days.join(", ");
+  if (!everyValue(W!, "dayOfWeek")) days.push(listOf(W!, dayName));
+  if (!everyValue(D!, "dayOfMonth")) days.push(i18n.t(($) => $.calendar.words.dayOfMonth, { ns: "temporal", days: listOf(D!, String) }));
+  if (!everyValue(N!, "month")) days.push(i18n.t(($) => $.calendar.words.inMonths, { ns: "temporal", months: listOf(N!, monthName) }));
+  if (year) days.push(i18n.t(($) => $.calendar.words.inYears, { ns: "temporal", years: year.join(", ") }));
+  const when = days.length === 0 ? (hourly ? "" : i18n.t(($) => $.calendar.words.everyDay, { ns: "temporal" })) : days.join(", ");
   const text = when ? `${when} ${time}` : time;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -402,11 +448,14 @@ export function formatRuns(runs: readonly Date[], timeZone: string | null | unde
   let lastYear: number | null = null;
   return runs.map((at, i) => {
     const w = wallTime(at.getTime(), tz);
-    const weekday = DAY_NAMES[new Date(Date.UTC(w.year, w.month - 1, w.day)).getUTCDay()]!;
-    const year = w.year !== lastYear ? ` ${w.year}` : "";
+    const weekday = dayName(new Date(Date.UTC(w.year, w.month - 1, w.day)).getUTCDay());
+    const withYear = w.year !== lastYear;
     lastYear = w.year;
     const time = `${pad2(w.hour)}:${pad2(w.minute)}${w.second ? `:${pad2(w.second)}` : ""}`;
-    return `${weekday} ${w.day} ${MONTH_NAMES[w.month - 1]}${year}, ${time}${i === 0 ? ` ${zoneName(at)}` : ""}`;
+    const date = withYear
+      ? i18n.t(($) => $.calendar.runYear, { ns: "temporal", weekday, day: w.day, month: monthName(w.month), year: w.year, time })
+      : i18n.t(($) => $.calendar.run, { ns: "temporal", weekday, day: w.day, month: monthName(w.month), time });
+    return i === 0 ? `${date} ${zoneName(at)}` : date;
   });
 }
 
@@ -426,13 +475,38 @@ const dayOf = (word: string) => DAY_INDEX.get(word.trim().toLowerCase().slice(0,
 const monthOf = (word: string) => MONTH_INDEX.get(word.trim().toLowerCase().slice(0, 3));
 
 /**
+ * Vietnamese words of a schedule as the English ones the parser below reads: what
+ * `describeCalendar` writes in Vietnamese (the `temporal:calendar` messages) and the usual
+ * variants. English text has none of these words and passes through.
+ */
+function fromVietnamese(text: string): string {
+  return text
+    .replace(/^chạy /, "")
+    .replace(/ngày trong tuần|ngày thường/g, "weekdays")
+    .replace(/cuối tuần/g, "weekends")
+    .replace(/mỗi giờ vào phút/g, "every hour at")
+    .replace(/mỗi (\d+) phút/g, "every $1 minutes")
+    .replace(/mỗi phút/g, "every minute")
+    .replace(/mỗi giờ/g, "every hour")
+    .replace(/mỗi ngày|hằng ngày|hàng ngày/g, "every day")
+    .replace(/lúc /g, "at ")
+    .replace(/ngày ([\d, ]+?) trong tháng/g, "day $1 of the month")
+    .replace(/tháng (\d+)/g, (all, n: string) => MONTH_NAMES[Number(n) - 1]?.toLowerCase() ?? all)
+    .replace(/trong /g, "in ")
+    .replace(/ đến /g, " to ")
+    .replace(/\bcn\b/g, "sun")
+    .replace(/\bt([2-7])\b/g, (_, n: string) => DAY_NAMES[Number(n) - 1]!.toLowerCase());
+}
+
+/**
  * A schedule written in words, as "Runs" reads it back (the inverse of `describeCalendar`, and a
  * few more): "Every day at 02:00", "Mon to Fri at 09:30", "Mon, Wed at 07:00, 07:30", "Weekdays at
  * 9:00", "Every hour at :15", "Every 15 minutes", "Every minute", "Day 1 of the month at 03:00",
- * "In Jan, Jul at 06:00". Null when it cannot be read.
+ * "In Jan, Jul at 06:00", and the same in Vietnamese ("Hằng ngày lúc 02:00"). Null when it cannot
+ * be read.
  */
 export function parseRunsText(text: string): RunsCalendar | null {
-  let rest = text.trim().toLowerCase().replace(/\s+/g, " ").replace(/^runs? /, "");
+  let rest = fromVietnamese(text.normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ")).replace(/^runs? /, "");
   if (!rest) return null;
   const out: RunsCalendar = { second: "", minute: "", hour: "", dayOfMonth: "", month: "", dayOfWeek: "" };
   // The time, at the end.
