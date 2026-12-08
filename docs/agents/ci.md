@@ -16,7 +16,14 @@ On pull requests CI runs only what the change affects (TSK-89): `node scripts/af
 prints it for your working tree against `origin/main` (crates, packages, jobs, `cargo -p` and
 `pnpm --filter` arguments); `node --test scripts/affected.test.mjs` tests it. A new cross-language
 dependency (Rust reading or embedding a JS package's files, or the reverse) needs a line in
-`scripts/affected-rules.mjs`. Pushes to main run everything; "CI result" sums up the run. The
+`scripts/affected-rules.mjs`. Test files (TSK-235, `TEST_ONLY`: `test/`, `tests/`, `*.test.ts(x)`)
+run only their own package's or crate's jobs: not its dependents', not the crate that embeds a UI,
+not the lab (`tests_only` in the output lists what only tests reached). A test file that another
+project's tests read by path needs a `tests: true` edge; a test in `affected.test.mjs` finds such
+reads and fails until the edge is there, and another fails when a lab test (`*_lab.rs`, the
+`lab-tests` feature) would need no lab. The lab's own workflows (`mightyconsole-lab.yml`,
+`lab-cache.yml`) run no ci.yml job, only the lab with every tool. Pushes to main and the merge
+queue run everything; "CI result" sums up the run. The
 Linux Rust job runs in the CI image (`.github/ci-image/`, see its README).
 
 Before a push (TSK-128): `node scripts/pre-pr.mjs` runs on your machine the steps CI will run for

@@ -4,8 +4,8 @@
 // covered without editing them. The cross-checks against pnpm and cargo skip when those are absent.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, posix, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -14,12 +14,14 @@ import {
   computeAffected,
   globToRegExp,
   labTools,
+  matches,
   parseCargoLock,
   pnpmLockAffected,
   readCargoWorkspace,
   readLabTools,
   readPnpmWorkspace,
 } from "./affected.mjs";
+import { TEST_ONLY } from "./affected-rules.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packages = readPnpmWorkspace(ROOT);
@@ -260,11 +262,121 @@ test("the Mightyconsole lab brings up only the tools whose own files changed", (
   // Alone, the neutral files still need every tool; a core test still does too.
   assert.equal(lab(["apps/mightyconsole/ui/src/gen/api.ts"]), "all");
   assert.equal(lab(["apps/mightyconsole/server/tests/integration.rs"]), "all");
-  assert.equal(lab(["apps/mightyconsole/server/tests/e2e.rs", "apps/mightyconsole/server/tests/langgraph.rs"]), "all");
+  // TSK-235: a server test with no lab code is the Rust job's alone; the tool's follows its tool.
+  assert.deepEqual(lab(["apps/mightyconsole/server/tests/e2e.rs", "apps/mightyconsole/server/tests/langgraph.rs"]), ["langgraph"]);
   // The shell, the server core, the sample tool, shared packages: every tool.
   for (const file of ["apps/mightyconsole/server/src/lib.rs", "apps/mightyconsole/ui/src/tools/echo/index.tsx", "apps/mightyconsole/lab/compose.yaml", "packages/ui/src/index.ts"]) assert.equal(lab([file]), "all", file);
   assert.equal(lab(["apps/mightyconsole/ui/src/tools/langgraph/thread.tsx", "apps/mightyconsole/server/src/api.rs"]), "all");
   assert.equal(lab(["crates/db-driver/src/lib.rs"]), "none");
   assert.equal(lab(["README.md"]), "none");
   assert.equal(lab([], { event: "schedule" }), "all");
+});
+
+// TSK-235: test files reach their own package or crate only.
+
+test("a package's or crate's own tests run alone: no dependents, no embedding crate", () => {
+  const ui = affected(["packages/ui/test/tree.test.tsx", "packages/ui/src/components/button/button.test.tsx"]);
+  assert.deepEqual(ui.packages, ["@byterygon/ui"]);
+  assert.deepEqual(ui.crates, []);
+  assert.deepEqual(ui.tests_only, ["@byterygon/ui"]);
+  assert.deepEqual(ui.jobs, { rust: false, typescript: true, dbee_desktop: false, mightyconsole: false });
+  const engine = affected(["crates/ambidex/tests/frames.rs"]);
+  assert.deepEqual(engine.crates, ["ambidex"], "ambidex's dependents do not compile its tests");
+  assert.deepEqual(engine.packages, []);
+  const mc = affected(["apps/mightyconsole/ui/test/shell.test.tsx", "apps/mightyconsole/ui/test/support/render.tsx"]);
+  assert.deepEqual(mc.packages, ["@byterygon/mightyconsole"]);
+  assert.deepEqual(mc.crates, [], "the server embeds the built UI, not its tests");
+  assert.equal(mc.jobs.rust, false);
+  // With a product file of the same package it is no longer tests only, and its dependents run.
+  const both = affected(["packages/ui/test/tree.test.tsx", "packages/ui/src/components/tree/tree.tsx"]);
+  assert.deepEqual(both.tests_only, []);
+  assert.ok(both.crates.includes("mightyconsole-server") && both.packages.includes("@byterygon/mightyconsole"));
+});
+
+test("test files other projects' tests import, and files only tests read, follow test-only edges", () => {
+  const fakes = affected(["packages/ui/test/fakes/monaco.ts"]);
+  assert.deepEqual(fakes.packages, ["@byterygon/dbee", "@byterygon/mightyconsole", "@byterygon/theme-studio", "@byterygon/ui"]);
+  assert.deepEqual(fakes.crates, []);
+  assert.deepEqual(affected(["packages/data-grid/test/support.ts"]).packages, ["@byterygon/data-grid", "@byterygon/mightyconsole"]);
+  // The conformance cases' generated TypeScript is still drift-checked by the Rust crate.
+  assert.ok(affected(["packages/ambidex/test/conformance/cases.gen.ts"]).crates.includes("ambidex-conformance"));
+  // The release files are read by the UI package's tests only; the i18next CLI's files by its checks.
+  for (const file of ["apps/mightyconsole/release/release.mts", "apps/mightyconsole/ui/i18next.config.ts", "apps/mightyconsole/ui/src/i18n/@types/resources.d.ts"]) {
+    const r = affected([file]);
+    assert.deepEqual([r.packages, r.crates, r.jobs.rust], [["@byterygon/mightyconsole"], [], false], file);
+  }
+});
+
+test("the lab's workflows need the lab with every tool and no ci.yml job", () => {
+  const tools = readLabTools(ROOT);
+  for (const file of [".github/workflows/mightyconsole-lab.yml", ".github/workflows/lab-cache.yml"]) {
+    const r = affected([file]);
+    assert.deepEqual([r.all, r.crates, r.packages, r.jobs.rust, r.jobs.typescript], [false, [], [], false, false], file);
+    assert.equal(labTools({ files: [file], packages, crates, crateDeps }, tools), "all", file);
+  }
+  assert.equal(affected([".github/workflows/ci.yml"]).all, true);
+  assert.equal(affected([".github/workflows/lab-decision.yml"]).all, true);
+});
+
+test("the lab: a tool's words follow the tool, tests need no lab, the lab's own files need every tool", () => {
+  const tools = readLabTools(ROOT);
+  const lab = (files) => labTools({ files, packages, crates, crateDeps }, tools);
+  // PR #362 (Temporal's words): every tool before, Temporal now.
+  const pr362 = [
+    "apps/mightyconsole/ui/i18next.config.ts",
+    "apps/mightyconsole/ui/src/i18n/@types/resources.d.ts",
+    "apps/mightyconsole/ui/src/i18n/glossary.md",
+    "apps/mightyconsole/ui/src/locales/en/temporal.json",
+    "apps/mightyconsole/ui/src/locales/vi/temporal.json",
+    "apps/mightyconsole/ui/test/i18n-temporal-ops.test.tsx",
+    "apps/mightyconsole/ui/test/sub-texts.test.tsx",
+  ];
+  assert.deepEqual(lab(pr362), ["temporal"]);
+  assert.deepEqual(lab(["apps/mightyconsole/ui/src/locales/en/index.ts", "apps/mightyconsole/ui/src/locales/en/docker.json"]), ["docker"]);
+  assert.equal(lab(["apps/mightyconsole/ui/src/locales/en/index.ts"]), "all", "alone, the list of namespaces needs every tool");
+  assert.equal(lab(["apps/mightyconsole/ui/src/locales/en/common.json"]), "all", "the shared words are every tool's");
+  // Tests that need no lab, and files only tests read.
+  for (const file of ["apps/mightyconsole/ui/test/temporal-actions.test.tsx", "apps/mightyconsole/ui/test/support/fake-langgraph.ts", "apps/mightyconsole/server/tests/tree.rs", "apps/mightyconsole/release/release.mts", "packages/ui/test/fakes/monaco.ts"]) {
+    assert.equal(lab([file]), "none", file);
+  }
+  // Lab tests reached by the checklists their tool switches on.
+  assert.deepEqual(lab(["apps/mightyconsole/server/tests/sign_in_lab.rs"]), ["idp"]);
+  assert.deepEqual(lab(["crates/message-codecs/tests/registry_lab.rs", "crates/message-codecs/tests/codecs.rs"]), ["kafka"]);
+  // Every tool: the lab test through routes, the tests' shared support, the harness and the lab.
+  for (const file of ["apps/mightyconsole/server/tests/routes_lab.rs", "apps/mightyconsole/server/tests/support/mod.rs", "apps/mightyconsole/acceptance/acceptance.mts", "apps/mightyconsole/lab/compose.yaml"]) {
+    assert.equal(lab([file]), "all", file);
+  }
+});
+
+const tracked = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
+
+test("guard: no lab test is narrowed out of the lab", () => {
+  const tools = readLabTools(ROOT);
+  const labTests = tracked.filter(
+    (f) => f.endsWith(".rs") && existsSync(join(ROOT, f)) && (/(^|\/)(lab|[a-z0-9_]+_lab|lab_[a-z0-9_]*tests)\.rs$/.test(f) || /feature = "lab-tests"/.test(readFileSync(join(ROOT, f), "utf8"))),
+  );
+  assert.ok(labTests.length > 20, `found ${labTests.length}`);
+  for (const file of labTests) assert.notEqual(labTools({ files: [file], packages, crates, crateDeps }, tools), "none", file);
+});
+
+test("guard: a test file another project reads by path is covered by a test-only edge", () => {
+  const projects = [...[...packages.values()].map((p) => p.dir), ...[...crates.values()].map((c) => c.dir)];
+  const ownerOf = (file) => projects.filter((d) => file.startsWith(`${d}/`)).sort((a, b) => b.length - a.length)[0];
+  const nameOf = (dir) => [...packages.values()].find((p) => p.dir === dir)?.name ?? [...crates.values()].find((c) => c.dir === dir)?.name;
+  let found = 0;
+  const missing = [];
+  for (const file of tracked.filter((f) => /\.(m?[jt]sx?|rs)$/.test(f) && existsSync(join(ROOT, f)))) {
+    const from = ownerOf(file);
+    if (!from) continue;
+    for (const m of readFileSync(join(ROOT, file), "utf8").matchAll(/["']((?:\.\.\/)+[^"'\s]+)["']/g)) {
+      const target = posix.normalize(posix.join(posix.dirname(file), m[1]));
+      const to = ownerOf(target);
+      if (!to || to === from || !matches(target, TEST_ONLY)) continue;
+      found++;
+      const r = affected([existsSync(join(ROOT, target)) ? target : `${target}.ts`]);
+      if (![...r.packages, ...r.crates].includes(nameOf(from))) missing.push(`${file} reads ${target}: add a test-only edge to ${nameOf(from)}`);
+    }
+  }
+  assert.ok(found > 0, "the scan finds Mightyconsole's imports of Byterygon UI's fakes");
+  assert.deepEqual(missing, [], "scripts/affected-rules.mjs EDGES");
 });

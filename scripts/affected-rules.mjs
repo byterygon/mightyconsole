@@ -21,6 +21,30 @@ export const RUN_ALL = [
 ];
 
 /**
+ * TSK-235: the lab's own workflows. They need no job of ci.yml (which never reads them), only the
+ * lab with every tool (LAB_ALL_FILES); before, as part of `.github/**`, they ran all of ci.yml.
+ */
+export const LAB_WORKFLOWS = [".github/workflows/mightyconsole-lab.yml", ".github/workflows/lab-cache.yml"];
+
+/**
+ * TSK-235: files that only their own package's or crate's tests and checks read. They run that
+ * package's or crate's jobs, but not its dependents', not the crate that embeds a UI, and not the
+ * lab (the vitest files the checklists name are pure: the lab runs them again with fakes, the same
+ * run as the TypeScript job's). An edge they trigger is followed the same way: another project's
+ * tests that import them (scripts/affected.test.mjs finds such imports). A lab test (`*_lab.rs`,
+ * the `lab-tests` feature) still needs its tool: LAB_TOOL_FILES, LAB_TOOL_EXTRA, LAB_ALL_FILES.
+ */
+export const TEST_ONLY = [
+  "**/test/**",
+  "**/tests/**",
+  "**/*.test.ts",
+  "**/*.test.tsx",
+  // The i18next CLI's settings and the types it writes: `pnpm run i18n:check` and typecheck only.
+  "apps/mightyconsole/ui/i18next.config.ts",
+  "apps/mightyconsole/ui/src/i18n/@types/**",
+];
+
+/**
  * Changing one of these affects every Rust crate (workspace dependencies, lints, profiles), but no
  * JS package (Cargo.lock is diffed precisely instead).
  */
@@ -43,8 +67,16 @@ export const EDGES = [
   { files: ["packages/ambidex/bench/generated/**"], affects: { crates: ["ambidex-bench"] } },
   // The TypeScript runtime's integration tests run against the Rust conformance server.
   { crate: "ambidex-conformance", affects: { packages: ["@byterygon/ambidex"] } },
-  // The Mightyconsole UI package's tests read the lab, the acceptance harness and the release notes.
-  { files: ["apps/mightyconsole/lab/**", "apps/mightyconsole/acceptance/**", "apps/mightyconsole/release/**"], affects: { packages: ["@byterygon/mightyconsole"] } },
+  // The Mightyconsole UI package's tests read the lab, the acceptance harness and the release notes
+  // (TSK-235: its tests only, `tests: true`; the lab and the harness need the lab, LAB_ALL_FILES).
+  { files: ["apps/mightyconsole/lab/**", "apps/mightyconsole/acceptance/**", "apps/mightyconsole/release/**"], affects: { packages: ["@byterygon/mightyconsole"] }, tests: true },
+  // TSK-235: test files other projects' tests read by path (scripts/affected.test.mjs finds them):
+  // Byterygon UI's stand-ins for Monaco and xterm.js (the vite configs alias them for tests), the
+  // data grid's IPC chunks, the codecs' schema fixtures, DBee core's PostgreSQL cluster.
+  { files: ["packages/ui/test/fakes/**"], affects: { packages: ["@byterygon/mightyconsole", "@byterygon/dbee", "@byterygon/theme-studio"] }, tests: true },
+  { files: ["packages/data-grid/test/support.ts"], affects: { packages: ["@byterygon/mightyconsole"] }, tests: true },
+  { files: ["crates/message-codecs/tests/fixtures/**"], affects: { crates: ["mightyconsole-server"] }, tests: true },
+  { files: ["apps/dbee/core/tests/support/**"], affects: { crates: ["dbee-server"] }, tests: true },
 ];
 
 /**
@@ -62,10 +94,8 @@ export const LAB_TOOL_FILES = [
   "apps/mightyconsole/acceptance/checklists/<tool>-*.mts",
   "apps/mightyconsole/server/tests/<tool>.rs",
   "apps/mightyconsole/server/tests/<tool>_*.rs",
-  "apps/mightyconsole/ui/test/<tool>.test.ts",
-  "apps/mightyconsole/ui/test/<tool>.test.tsx",
-  "apps/mightyconsole/ui/test/<tool>-*.test.ts",
-  "apps/mightyconsole/ui/test/<tool>-*.test.tsx",
+  // TSK-235: the tool's words (DOC-26). Its UI tests are TEST_ONLY: they need no lab.
+  "apps/mightyconsole/ui/src/locales/*/<tool>.json",
 ];
 /**
  * TSK-124: files that change along with any tool's procedures or checklists and say nothing of
@@ -79,14 +109,33 @@ export const LAB_NEUTRAL_FILES = [
   "apps/mightyconsole/server/tests/codegen.rs",
   "apps/mightyconsole/server/tests/integration.rs",
   "apps/mightyconsole/ui/test/acceptance.test.ts",
+  // TSK-235: each language's list of namespaces, which gains a line with a tool's words.
+  "apps/mightyconsole/ui/src/locales/*/index.ts",
 ];
-/** Lab folders named after something other than their tool. */
+/**
+ * Lab folders named after something other than their tool. Checked before LAB_TOOL_FILES;
+ * `tool: "all"` needs every tool.
+ */
 export const LAB_TOOL_EXTRA = [
   { files: ["apps/mightyconsole/lab/docker-host/**"], tool: "docker" },
   { files: ["apps/mightyconsole/lab/schemas/**"], tool: "kafka" },
   // TSK-115: the crate whose lab tests run against the routes profile.
   { files: ["crates/net-route/**"], tool: "routes" },
+  // TSK-235: run by the checklists those tools switch on (security: sign_in_lab; messaging: the
+  // codecs and registry_lab tests against the kafka profile's Schema Registry).
+  { files: ["apps/mightyconsole/server/tests/sign_in_lab.rs"], tool: "idp" },
+  // The codecs' fixtures are also read by nats_lab.rs (the NATS registry): kafka and nats.
+  { files: ["crates/message-codecs/tests/fixtures/**"], tool: "all" },
+  { files: ["crates/message-codecs/tests/**"], tool: "kafka" },
+  // TSK-235: the tools through routes: its lab step runs only with every tool (TSK-117).
+  { files: ["apps/mightyconsole/server/tests/routes_lab.rs"], tool: "all" },
 ];
+/**
+ * TSK-235: files that need every tool, checked after a tool's own files: the lab's workflows, the
+ * lab and its harness (TSK-89 brought every tool up for them through the UI package), and the
+ * server tests' support module, which the lab tests share.
+ */
+export const LAB_ALL_FILES = [...LAB_WORKFLOWS, "apps/mightyconsole/lab/**", "apps/mightyconsole/acceptance/**", "apps/mightyconsole/server/tests/support/**"];
 
 /**
  * Files that need none of the conditional jobs (the License policy and Secret scan jobs always
