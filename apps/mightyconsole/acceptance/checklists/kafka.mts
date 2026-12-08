@@ -114,7 +114,14 @@ export default {
       id: "registry-codecs",
       text: "Avro and Protobuf values from the registry decode; produce through the Composer encodes with the registry (wire format) and the message reads back identical; a tombstone on payments.",
       lab: true,
-      checks: [],
+      // The server half (TSK-86 batch 2); the Composer walk comes with the Produce tab.
+      checks: [
+        lab("kafka_lab::a_topic_is_read_from_the_last_n_offsets_and_a_time_and_decoded_with_the_registry"),
+        lab("kafka_lab::a_record_produced_with_the_registry_reads_back_identical_and_a_null_value_is_a_tombstone"),
+        cargo("tools::kafka::produce::tests::murmur2_matches_the_java_client"),
+        cargo("tools::kafka::produce::tests::a_header_given_twice_is_refused"),
+        cargo("tools::kafka::records::tests::a_record_becomes_a_message_and_a_null_value_a_tombstone"),
+      ],
     },
     {
       id: "groups",
