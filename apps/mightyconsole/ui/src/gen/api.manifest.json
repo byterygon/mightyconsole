@@ -6608,6 +6608,16 @@
       ],
       "type": "object"
     },
+    "KafkaCompression": {
+      "enum": [
+        "none",
+        "gzip",
+        "snappy",
+        "lz4",
+        "zstd"
+      ],
+      "type": "string"
+    },
     "KafkaConfigEntry": {
       "properties": {
         "name": {
@@ -7135,6 +7145,117 @@
       "required": [
         "partition",
         "offset"
+      ],
+      "type": "object"
+    },
+    "KafkaProduceInput": {
+      "properties": {
+        "compression": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KafkaCompression"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "headers": {
+          "default": null,
+          "items": {
+            "$ref": "#/$defs/HeaderInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "key": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComposePayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "partition": {
+          "default": null,
+          "description": "The partition; the key's (murmur2, as the Java client), or a random one, when absent.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "timestampUs": {
+          "default": null,
+          "description": "The record's CreateTime in microseconds since the epoch; now when absent.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "topic": {
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComposePayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`null` writes a tombstone."
+        }
+      },
+      "required": [
+        "connId",
+        "topic"
+      ],
+      "type": "object"
+    },
+    "KafkaProduceOutput": {
+      "properties": {
+        "offset": {
+          "description": "Decimal, as every offset on the wire.",
+          "type": "string"
+        },
+        "partition": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "schemaRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "description": "Value bytes sent (0 for a tombstone).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timestampUs": {
+          "description": "The record's time: the broker's LogAppendTime when the topic uses it, else CreateTime.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "partition",
+        "offset",
+        "timestampUs",
+        "size"
       ],
       "type": "object"
     },
@@ -22894,6 +23015,27 @@
     },
     {
       "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaProduceInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "kafka.produce",
+      "output": {
+        "$ref": "#/$defs/KafkaProduceOutput"
+      },
+      "perm": "kafka.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "audit": "always",
       "deprecated": false,
       "error": {
@@ -26867,5 +27009,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:b84e9a416b06ff24e2777fb85831e7a7e691e95275aa25838fc3bea34b2c003c"
+  "schema_hash": "sha256:b4fe93f95b5a5d60885ccf7b33bfc583f56ba3e9af4b1071258940030a5aefaf"
 }

@@ -537,64 +537,19 @@ async fn a_topic_is_read_from_the_last_n_offsets_and_a_time_and_decoded_with_the
     assert_eq!(empty, 5, "{summary}");
 }
 
-/// One record into partition 0, through the protocol (the produce procedure is batch 2's next PR).
+/// One record into partition 0, through what `kafka.produce` sends.
 async fn produce_one(topic: &str, value: &str) {
-    use kafka_protocol::messages::ProduceRequest;
-    use kafka_protocol::messages::produce_request::{PartitionProduceData, TopicProduceData};
-    use kafka_protocol::records::{
-        Compression, Record, RecordBatchEncoder, RecordEncodeOptions, TimestampType,
-    };
+    use mightyconsole_server::tools::kafka::produce::{Draft, send, timestamp_ms};
     let (cluster, _) = Cluster::connect(options("plaintext")).await.unwrap();
-    let metadata = cluster
-        .metadata(Some(vec![topic.to_owned()]))
-        .await
-        .unwrap();
-    let leader = metadata.topics[0].partitions[0].leader_id.0;
-    let record = Record {
-        transactional: false,
-        control: false,
-        delete_horizon: false,
-        partition_leader_epoch: -1,
-        producer_id: -1,
-        producer_epoch: -1,
-        timestamp_type: TimestampType::Creation,
-        offset: 0,
-        sequence: -1,
-        // Kafka refuses a time more than an hour ahead.
-        timestamp: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as i64,
+    let draft = Draft {
+        partition: Some(0),
         key: None,
-        value: Some(bytes::Bytes::from(value.to_owned())),
-        headers: Default::default(),
+        value: Some(value.as_bytes().to_vec()),
+        headers: Vec::new(),
+        timestamp_ms: timestamp_ms(None).unwrap(),
+        compression: Default::default(),
     };
-    let mut batch = bytes::BytesMut::new();
-    RecordBatchEncoder::encode(
-        &mut batch,
-        [&record],
-        &RecordEncodeOptions {
-            version: 2,
-            compression: Compression::None,
-        },
-    )
-    .unwrap();
-    let request = ProduceRequest::default()
-        .with_acks(-1)
-        .with_timeout_ms(5000)
-        .with_topic_data(vec![
-            TopicProduceData::default()
-                .with_name(name(topic))
-                .with_topic_id(metadata.topics[0].topic_id)
-                .with_partition_data(vec![
-                    PartitionProduceData::default()
-                        .with_index(0)
-                        .with_records(Some(batch.freeze())),
-                ]),
-        ]);
-    let answer = cluster.at(leader, &request).await.unwrap();
-    let code = answer.responses[0].partition_responses[0].error_code;
-    assert_eq!(code, 0);
+    send(&cluster, topic, draft).await.unwrap();
 }
 
 /// The topic is new and empty: whatever the stream reads arrived after its start, however long
@@ -646,4 +601,158 @@ async fn a_consume_that_follows_reads_what_arrives_after_its_start() {
     );
     let topic = json!({ "connId": conn, "topic": topic });
     call(&mut tab, &mut id, "kafka.topics.delete", topic).await;
+}
+
+/// Avro and Protobuf values written with the registry read back as they were; a key, headers,
+/// a tombstone; a partition that is not there and a header given twice are refused.
+#[tokio::test]
+async fn a_record_produced_with_the_registry_reads_back_identical_and_a_null_value_is_a_tombstone()
+{
+    let server = start().await;
+    let browser = server.browser().await;
+    let mut tab = server.tab(&browser).await;
+    let mut id = 10;
+    let profile = json!({
+        "name": "lab",
+        "bootstrapServers": [creds()["plaintext"]],
+        "schemaRegistry": { "url": registry_url() },
+    });
+    let connected = call(
+        &mut tab,
+        &mut id,
+        "kafka.connect",
+        json!({ "profile": profile }),
+    )
+    .await;
+    let conn = connected["connId"].clone();
+    let topic = format!("tsk86-produce-{}", std::process::id());
+    let create = json!({ "connId": conn, "name": topic, "partitions": 3, "replicationFactor": 1 });
+    call(&mut tab, &mut id, "kafka.topics.create", create).await;
+    let (probe, _) = Cluster::connect(options("plaintext")).await.unwrap();
+    for _ in 0..50 {
+        if admin::describe_topic(&probe, &topic).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let get = |partition: &Value, offset: &Value| {
+        let offset: i64 = offset.as_str().unwrap().parse().unwrap();
+        json!({ "connId": conn, "topic": topic, "partition": partition, "offset": offset })
+    };
+
+    for (source, subject, codec, message_type) in [
+        ("orders-avro", "orders-avro-value", "avro", None),
+        (
+            "orders-proto",
+            "orders-proto-value",
+            "protobuf",
+            Some("lab.orders.Order"),
+        ),
+    ] {
+        // The newest record of the seeded topic, written with the subject's latest version.
+        id += 1;
+        let n = id;
+        let input = json!({ "connId": conn, "streamId": format!("p-{codec}"), "topic": source,
+            "start": { "from": "latestN", "n": 1 }, "follow": false });
+        tab.call(n, "kafka.consume", input).await;
+        let (batches, summary) = read_stream(&mut tab, n).await;
+        let text = column(&batches, "payloadText")[0]
+            .clone()
+            .unwrap_or_else(|| panic!("{summary}"));
+        let schema_ref = column(&batches, "schemaRef")[0].clone();
+        let key = column(&batches, "keyText")[0].clone().unwrap();
+
+        let value = json!({ "codec": codec, "text": text, "messageType": message_type,
+            "schema": { "registry": { "subject": subject, "version": "latest" } } });
+        let input = json!({ "connId": conn, "topic": topic,
+            "key": { "codec": "utf8", "text": key },
+            "headers": [{ "key": "lab-run", "value": codec }], "value": value });
+        let sent = call(&mut tab, &mut id, "kafka.produce", input.clone()).await;
+        assert!(sent["size"].as_u64().unwrap() > 5, "{sent}");
+        // Encoding names the subject and version; decoding, the id.
+        let by_subject = format!("registry:{subject}/");
+        assert!(
+            sent["schemaRef"].as_str().unwrap().starts_with(&by_subject),
+            "{sent}"
+        );
+        // The same key, the same partition; compressed, it reads back the same.
+        let mut zstd = input.clone();
+        zstd["compression"] = json!("zstd");
+        let again = call(&mut tab, &mut id, "kafka.produce", zstd).await;
+        assert_eq!(again["partition"], sent["partition"], "{again}");
+        let record = call(
+            &mut tab,
+            &mut id,
+            "kafka.messages.get",
+            get(&again["partition"], &again["offset"]),
+        )
+        .await;
+        assert_eq!(record["payloadText"].as_str(), Some(text.as_str()), "zstd");
+
+        let record = call(
+            &mut tab,
+            &mut id,
+            "kafka.messages.get",
+            get(&sent["partition"], &sent["offset"]),
+        )
+        .await;
+        assert_eq!(record["payloadCodec"], codec, "{record}");
+        assert_eq!(
+            record["payloadText"].as_str(),
+            Some(text.as_str()),
+            "{source}"
+        );
+        assert_eq!(record["schemaRef"].as_str(), schema_ref.as_deref());
+        assert_eq!(record["keyText"].as_str(), Some(key.as_str()));
+        assert_eq!(record["headers"][0]["name"], "lab-run");
+        assert_eq!(record["headers"][0]["value"], codec);
+        assert_eq!(record["timestampUs"], sent["timestampUs"]);
+    }
+
+    // A tombstone, to the partition asked for.
+    let input = json!({ "connId": conn, "topic": topic, "partition": 2,
+        "key": { "codec": "utf8", "text": "acct-1" }, "value": null });
+    let sent = call(&mut tab, &mut id, "kafka.produce", input).await;
+    assert_eq!(
+        (sent["partition"].as_i64(), sent["size"].as_u64()),
+        (Some(2), Some(0))
+    );
+    let record = call(
+        &mut tab,
+        &mut id,
+        "kafka.messages.get",
+        get(&sent["partition"], &sent["offset"]),
+    )
+    .await;
+    assert_eq!(record["operation"], "delete", "{record}");
+    assert_eq!(record["payloadSize"], 0);
+
+    let value = json!({ "codec": "utf8", "text": "x" });
+    let details = refused(
+        &mut tab,
+        &mut id,
+        "kafka.produce",
+        json!({ "connId": conn, "topic": topic, "partition": 3, "value": value }),
+        Code::InvalidArgument,
+    )
+    .await;
+    assert_eq!(details["field"], "partition", "{details}");
+    let twice = json!([{ "key": "h", "value": "1" }, { "key": "h", "value": "2" }]);
+    let details = refused(
+        &mut tab,
+        &mut id,
+        "kafka.produce",
+        json!({ "connId": conn, "topic": topic, "headers": twice, "value": value }),
+        Code::InvalidArgument,
+    )
+    .await;
+    assert_eq!(details["field"], "headers", "{details}");
+
+    call(
+        &mut tab,
+        &mut id,
+        "kafka.topics.delete",
+        json!({ "connId": conn, "topic": topic }),
+    )
+    .await;
 }

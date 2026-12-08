@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:b84e9a416b06ff24e2777fb85831e7a7e691e95275aa25838fc3bea34b2c003c";
+export const SCHEMA_HASH = "sha256:b4fe93f95b5a5d60885ccf7b33bfc583f56ba3e9af4b1071258940030a5aefaf";
 
 // ---- Types
 
@@ -1991,6 +1991,8 @@ export type KafkaBrokerInput = { connId: string, brokerId: number, };
 
 export type KafkaClusterInfo = { clusterId: string, controllerId: number, brokers: Array<KafkaBrokerDetail>, };
 
+export type KafkaCompression = "none" | "gzip" | "snappy" | "lz4" | "zstd";
+
 export type KafkaConfigEntry = { name: string, 
 /**
  * Absent for a sensitive entry.
@@ -2082,6 +2084,34 @@ export type KafkaPartition = { partition: number,
 leader: number, replicas: Array<number>, isr: Array<number>, offline: Array<number>, low?: number, high?: number, };
 
 export type KafkaPartitionOffset = { partition: number, offset: number, };
+
+export type KafkaProduceInput = { connId: string, topic: string, 
+/**
+ * The partition; the key's (murmur2, as the Java client), or a random one, when absent.
+ */
+partition?: number | null, key?: ComposePayload | null, headers?: Array<HeaderInput> | null, 
+/**
+ * `null` writes a tombstone.
+ */
+value: ComposePayload | null, 
+/**
+ * The record's CreateTime in microseconds since the epoch; now when absent.
+ */
+timestampUs?: number | null, compression?: KafkaCompression | null, };
+
+export type KafkaProduceOutput = { partition: number, 
+/**
+ * Decimal, as every offset on the wire.
+ */
+offset: string, 
+/**
+ * The record's time: the broker's LogAppendTime when the topic uses it, else CreateTime.
+ */
+timestampUs: number, 
+/**
+ * Value bytes sent (0 for a tombstone).
+ */
+size: number, schemaRef?: string, };
 
 export type KafkaTestOutput = { clusterId: string, brokers: Array<KafkaBroker>, };
 
@@ -6119,6 +6149,7 @@ export interface Procedures {
   readonly "kafka.consume": ProcedureDef<"stream", KafkaConsumeInput, TailSummary, ToolError>;
   readonly "kafka.disconnect": ProcedureDef<"mutation", KafkaConnIdInput, Empty, ToolError>;
   readonly "kafka.messages.get": ProcedureDef<"query", KafkaGetMessageInput, MessageRecord, ToolError>;
+  readonly "kafka.produce": ProcedureDef<"mutation", KafkaProduceInput, KafkaProduceOutput, ToolError>;
   readonly "kafka.test": ProcedureDef<"mutation", ToolTestInput, KafkaTestOutput, ToolError>;
   readonly "kafka.topics.create": ProcedureDef<"mutation", KafkaCreateTopicInput, KafkaTopicSummary, ToolError>;
   readonly "kafka.topics.delete": ProcedureDef<"mutation", KafkaTopicInput, Empty, ToolError>;
@@ -6489,6 +6520,7 @@ export interface Api {
     readonly messages: {
       readonly get: Procedures["kafka.messages.get"];
     };
+    readonly produce: Procedures["kafka.produce"];
     readonly test: Procedures["kafka.test"];
     readonly topics: {
       readonly create: Procedures["kafka.topics.create"];
@@ -7915,6 +7947,16 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+    },
+    produce: {
+      name: "kafka.produce",
+      kind: "mutation",
+      perm: "kafka.write",
+      risk: "Write",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
     },
     test: {
       name: "kafka.test",

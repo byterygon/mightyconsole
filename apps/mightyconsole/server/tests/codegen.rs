@@ -703,6 +703,13 @@ fn the_procedures_of_the_spec() {
             Risk::Read,
             defaults,
         ),
+        (
+            "kafka.produce",
+            Mutation,
+            "kafka.write",
+            Risk::Write,
+            defaults,
+        ),
         ("kafka.test", Mutation, "kafka.read", Risk::Read, defaults),
         (
             "kafka.topics.create",

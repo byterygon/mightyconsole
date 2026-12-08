@@ -4,6 +4,7 @@
 pub mod admin;
 pub mod client;
 pub mod consume;
+pub mod produce;
 pub mod profile;
 pub mod records;
 pub mod sasl;
@@ -12,7 +13,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ambidex::{BinarySink, Ctx, RegistryError, Router, rpc};
-use message_codecs::{Message, SchemaIssue, Target};
+use message_codecs::{Message, Part, SchemaIssue, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -24,10 +25,11 @@ use self::client::Cluster;
 use self::consume::{
     Consume, KafkaConsumeInput, KafkaGetMessageInput, KafkaOffsetAt, KafkaOffsetsInput,
 };
+use self::produce::{Draft, KafkaProduceInput, KafkaProduceOutput};
 use self::profile::ConnectKafkaProfile;
 use crate::core::messaging::record::MessageRecord;
 use crate::core::messaging::tail::{self, Feed, TailRequest, TailSummary};
-use crate::core::messaging::{decode_row, jq_filter};
+use crate::core::messaging::{decode_row, jq_filter, tool_error};
 use crate::core::stored::ToolTestInput;
 use crate::core::{Empty, Handle, Hub, ToolError, ToolResult};
 
@@ -192,6 +194,56 @@ impl KafkaApi {
         };
         let feed = Feed::pull(source, h.token.child_token());
         tail::run(sink, feed, req, &progress, &h.token).await
+    }
+
+    /// Writes one record through the codecs (the Composer's Send) with acks=all, and answers
+    /// with its partition and offset; a null value is a tombstone (spec §7.5).
+    #[rpc::mutation(perm = "kafka.write", risk = Risk::Write)]
+    async fn produce(&self, ctx: Ctx, input: KafkaProduceInput) -> ToolResult<KafkaProduceOutput> {
+        let session = ctx.session().id.clone();
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let codecs = self.0.codecs(&session, &input.conn_id)?;
+        let target = Target::Topic {
+            name: input.topic.clone(),
+        };
+        let key = match &input.key {
+            Some(k) => Some(
+                codecs
+                    .encode(Some(&target), Part::Key, k)
+                    .await
+                    .map_err(|e| tool_error(TOOL, e))?
+                    .bytes,
+            ),
+            None => None,
+        };
+        let value = match &input.value {
+            Some(v) => Some(
+                codecs
+                    .encode(Some(&target), Part::Value, v)
+                    .await
+                    .map_err(|e| tool_error(TOOL, e))?,
+            ),
+            None => None,
+        };
+        let size = value.as_ref().map_or(0, |v| v.bytes.len() as u64);
+        let schema_ref = value.as_ref().and_then(|v| v.schema_ref.clone());
+        let draft = Draft {
+            partition: input.partition,
+            key,
+            value: value.map(|v| v.bytes),
+            headers: produce::headers(input.headers.as_deref().unwrap_or_default())?,
+            timestamp_ms: produce::timestamp_ms(input.timestamp_us)?,
+            compression: input.compression.unwrap_or_default(),
+        };
+        let (partition, offset, timestamp_us) =
+            produce::send(&h.value, &input.topic, draft).await?;
+        Ok(KafkaProduceOutput {
+            partition,
+            offset: offset.to_string(),
+            timestamp_us,
+            size,
+            schema_ref,
+        })
     }
 }
 

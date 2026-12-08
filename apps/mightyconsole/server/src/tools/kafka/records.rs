@@ -18,7 +18,7 @@ use std::io::Read;
 use bytes::{Buf, Bytes};
 use kafka_protocol::messages::fetch_response::AbortedTransaction;
 use kafka_protocol::records::{Compression, Record, RecordBatchDecoder, TimestampType};
-use message_codecs::{Header, Message, TimestampKind};
+use message_codecs::{Header, Message, Operation, TimestampKind};
 
 /// The most a record batch may decompress to.
 pub const MAX_BATCH_BYTES: usize = 64 << 20;
@@ -225,6 +225,8 @@ pub fn message(topic: &str, partition: i32, record: Record) -> Message {
     out.offset = Some(record.offset);
     out.key = record.key.map(|k| k.to_vec());
     out.tombstone = tombstone;
+    // A tombstone deletes its key once the topic is compacted (spec OQ 38 e).
+    out.operation = tombstone.then_some(Operation::Delete);
     out.headers = Some(
         record
             .headers
@@ -393,9 +395,10 @@ mod tests {
         r.value = None;
         let m = message("orders", 2, r);
         assert_eq!(
-            (m.partition, m.offset, m.tombstone),
-            (Some(2), Some(3), true)
+            (m.partition, m.offset, m.tombstone, m.operation),
+            (Some(2), Some(3), true, Some(Operation::Delete))
         );
+        assert_eq!(message("orders", 2, record(4, "v")).operation, None);
         assert_eq!(m.timestamp_us, 1_700_000_000_000_000);
         assert_eq!(m.headers.unwrap()[0].value, b"");
     }
