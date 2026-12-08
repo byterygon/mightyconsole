@@ -327,7 +327,7 @@ async function startServer(binary: string, args: string[]): Promise<{ output: st
  * ended: only then is its data directory safe to remove (ENOTEMPTY, TSK-241).
  */
 async function stop(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null && child.stderr?.closed) return;
+  if ((child.exitCode !== null || child.signalCode !== null) && child.stderr?.closed) return;
   const closed = once(child, "close", { signal: AbortSignal.timeout(10_000) }).catch(() => {});
   child.stderr?.resume();
   child.kill();
