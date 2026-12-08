@@ -880,7 +880,31 @@ async fn consumer_groups_are_listed_with_lag_and_reset_only_while_nobody_holds_t
         assigned, 6,
         "every partition of orders is assigned: {described}"
     );
+    // orders-live commits only after reading 100 messages, maybe after this runs: its
+    // partitions show with their high watermark, committed or not.
     let offsets = described["offsets"].as_array().unwrap();
+    assert_eq!(offsets.len(), 6, "{described}");
+    assert!(offsets.iter().all(|o| o["high"].is_string()), "{described}");
+    // orders-batch committed in the seed: lag per partition, summing to the list's.
+    let batch_detail = call(
+        &mut tab,
+        &mut id,
+        "kafka.groups.describe",
+        json!({ "connId": conn, "groupId": "orders-batch" }),
+    )
+    .await;
+    assert_eq!(batch_detail["members"], json!([]), "{batch_detail}");
+    let total: i64 = batch_detail["offsets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|o| o["lag"].as_str()?.parse::<i64>().ok())
+        .sum();
+    assert_eq!(
+        total.to_string(),
+        batch["lag"].as_str().unwrap(),
+        "{batch_detail}"
+    );
     assert!(
         offsets
             .iter()
