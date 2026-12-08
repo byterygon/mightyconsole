@@ -31,7 +31,7 @@ export const ALL_RUST = ["Cargo.toml"];
  * or `package` on the left; what it affects on the right.
  */
 export const EDGES = [
-  // dbee-desktop embeds the built UI (apps/dbee/ui/dist, build.rs); the Linux jobs build it first.
+  // dbee-desktop embeds the built UI (apps/dbee/ui/dist, build.rs); the Rust job needs it first.
   { package: "@byterygon/dbee", affects: { crates: ["dbee-desktop"] } },
   // mightyconsole-server embeds its built UI (build.rs, static_ui.rs) and the Rust job runs the UI
   // against the real server in Chrome.
@@ -45,8 +45,6 @@ export const EDGES = [
   { crate: "ambidex-conformance", affects: { packages: ["@byterygon/ambidex"] } },
   // The Mightyconsole UI package's tests read the lab, the acceptance harness and the release notes.
   { files: ["apps/mightyconsole/lab/**", "apps/mightyconsole/acceptance/**", "apps/mightyconsole/release/**"], affects: { packages: ["@byterygon/mightyconsole"] } },
-  // The DBee desktop budget drives the release build through apps/dbee/acceptance.
-  { files: ["apps/dbee/acceptance/**"], affects: { targets: ["dbee-budget"] } },
 ];
 
 /**
@@ -98,6 +96,8 @@ export const NO_TARGETS = [
   "**/*.md",
   // TSK-185: design mockups and their build; node docs/mockups/build.mjs --check runs by hand.
   "docs/mockups/**",
+  // TSK-240: DBee's acceptance and budget scripts, run by hand; no job reads them.
+  "apps/dbee/acceptance/**",
   "LICENSE-*",
   "apps/*/LICENSE",
   ".gitignore",

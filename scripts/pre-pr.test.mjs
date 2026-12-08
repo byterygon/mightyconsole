@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { plan } from "./pre-pr.mjs";
 
-const none = { jobs: { rust: false, typescript: false, dbee_desktop: false, dbee_budget: false, mightyconsole: false }, args: { cargo: "", pnpm: "", pnpm_build: "" }, lab_tools: "none" };
+const none = { jobs: { rust: false, typescript: false, dbee_desktop: false, mightyconsole: false }, args: { cargo: "", pnpm: "", pnpm_build: "" }, lab_tools: "none" };
 const local = { cargoDeny: true, postgres: true, nodeModules: true };
 const names = (p) => p.steps.map((s) => s.name);
 const argv = (p, name) => p.steps.find((s) => s.name === name)?.argv.join(" ");
@@ -49,9 +49,9 @@ test("what the machine lacks is listed, not run", () => {
 });
 
 test("everything: the CI-only parts are named", () => {
-  const p = plan({ ...none, all: true, jobs: { rust: true, typescript: true, dbee_desktop: true, dbee_budget: true, mightyconsole: true }, args: { cargo: "--workspace", pnpm: "--recursive", pnpm_build: "--recursive" }, lab_tools: "all" }, local);
+  const p = plan({ ...none, all: true, jobs: { rust: true, typescript: true, dbee_desktop: true, mightyconsole: true }, args: { cargo: "--workspace", pnpm: "--recursive", pnpm_build: "--recursive" }, lab_tools: "all" }, local);
   assert.equal(argv(p, "cargo test"), "cargo test --workspace --locked --no-fail-fast");
   assert.equal(argv(p, "test"), "pnpm --recursive run --if-present test");
   const skipped = p.skipped.map((s) => s.name);
-  for (const n of ["Mightyconsole in Chrome", "the Mightyconsole lab (all)", "DBee desktop on Windows and macOS", "DBee desktop budget"]) assert.ok(skipped.includes(n), n);
+  for (const n of ["Mightyconsole in Chrome", "the Mightyconsole lab (all)"]) assert.ok(skipped.includes(n), n);
 });

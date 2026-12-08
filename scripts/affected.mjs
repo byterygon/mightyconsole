@@ -375,7 +375,6 @@ export function computeAffected({ files, event = "pull_request", packages, crate
 
   const pkgs = new Set();
   const crs = new Set();
-  const targets = new Set();
   const allRust = { on: false };
   const projects = [
     ...[...packages.values()].map((p) => ({ kind: "package", name: p.name, dir: p.dir })),
@@ -418,7 +417,6 @@ export function computeAffected({ files, event = "pull_request", packages, crate
         claimed = true;
         for (const c of edge.affects.crates ?? []) crs.add(c);
         for (const p of edge.affects.packages ?? []) pkgs.add(p);
-        for (const t of edge.affects.targets ?? []) targets.add(t);
       }
     }
     if (matches(file, rules.NO_TARGETS)) continue;
@@ -433,7 +431,7 @@ export function computeAffected({ files, event = "pull_request", packages, crate
   // Dependents in each graph, then the JS-Rust edges, until nothing more is added.
   const pkgDeps = new Map([...packages.values()].map((p) => [p.name, p.deps]));
   for (;;) {
-    const sizes = pkgs.size + crs.size + targets.size;
+    const sizes = pkgs.size + crs.size;
     for (const p of withDependents(pkgs, pkgDeps)) pkgs.add(p);
     for (const c of withDependents(crs, crateDeps)) crs.add(c);
     for (const edge of rules.EDGES) {
@@ -441,9 +439,8 @@ export function computeAffected({ files, event = "pull_request", packages, crate
       if (!from) continue;
       for (const c of edge.affects.crates ?? []) crs.add(c);
       for (const p of edge.affects.packages ?? []) pkgs.add(p);
-      for (const t of edge.affects.targets ?? []) targets.add(t);
     }
-    if (pkgs.size + crs.size + targets.size === sizes) break;
+    if (pkgs.size + crs.size === sizes) break;
   }
 
   for (const name of crs) if (!crates.has(name)) throw new Error(`affected-rules: unknown crate ${name}`);
@@ -458,7 +455,7 @@ export function computeAffected({ files, event = "pull_request", packages, crate
   const crateList = all ? [...crates.keys()].sort() : [...crs].sort();
   const packageList = all ? [...packages.keys()].sort() : [...pkgs].sort();
   const has = (list, name) => list.includes(name);
-  if (!all && !crateList.length && !packageList.length && !targets.size) reasons.push("nothing to build or test (documentation or licence files only)");
+  if (!all && !crateList.length && !packageList.length) reasons.push("nothing to build or test (documentation or licence files only)");
 
   return {
     all,
@@ -470,7 +467,6 @@ export function computeAffected({ files, event = "pull_request", packages, crate
       rust: crateList.length > 0,
       typescript: packageList.length > 0,
       dbee_desktop: has(crateList, "dbee-desktop"),
-      dbee_budget: has(crateList, "dbee-desktop") || targets.has("dbee-budget") || all,
       mightyconsole: has(crateList, "mightyconsole-server") || has(packageList, "@byterygon/mightyconsole"),
     },
     args: {

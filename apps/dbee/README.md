@@ -143,7 +143,7 @@ and audit sink as the web shell. `files.chooseSavePath` opens the native save di
 
 ```sh
 cargo run -p dbee-desktop                      # DBEE_WORKSPACE overrides the workspace directory
-DBEE_COLD_START_EXIT=1 cargo run -p dbee-desktop   # print the cold-start times and exit (CI runs this under Xvfb)
+DBEE_COLD_START_EXIT=1 cargo run -p dbee-desktop   # print the cold-start times and exit
 cargo test -p dbee-desktop                     # the app on Tauri's mock runtime; config and capability pinned
 apps/dbee/acceptance/acceptance.sh perf        # DOC-18 §1 budget on the real app (driver: examples/acceptance)
 ```

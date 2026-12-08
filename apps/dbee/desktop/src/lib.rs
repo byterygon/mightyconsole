@@ -17,8 +17,8 @@
 //! - Window material: on Windows 11 the main window gets Mica when the page's setting allows it
 //!   and tells the page, see [`material`].
 //! - Cold start: the time from process start to the main webview's first finished page load is
-//!   printed on stderr; with `DBEE_COLD_START_EXIT=1` the app then exits, which is how CI
-//!   measures it under Xvfb (spec §14).
+//!   printed on stderr; with `DBEE_COLD_START_EXIT=1` the app then exits, which is how
+//!   `apps/dbee/acceptance` and the release workflow measure or check it (spec §14).
 
 pub mod material;
 

@@ -61,7 +61,7 @@ test("packages/ui affects both products, JS and Rust", () => {
   assert.ok(r.crates.includes("dbee-desktop"), "the desktop app embeds the DBee UI");
   assert.ok(r.crates.includes("mightyconsole-server"), "the server embeds the Mightyconsole UI");
   assert.ok(!r.crates.includes("ambidex"));
-  assert.deepEqual(r.jobs, { rust: true, typescript: true, dbee_desktop: true, dbee_budget: true, mightyconsole: true });
+  assert.deepEqual(r.jobs, { rust: true, typescript: true, dbee_desktop: true, mightyconsole: true });
 });
 
 test("apps/mightyconsole only affects Mightyconsole", () => {
@@ -72,8 +72,13 @@ test("apps/mightyconsole only affects Mightyconsole", () => {
     assert.ok(r.crates.every((c) => c.startsWith("mightyconsole-")), `${file}: ${r.crates}`);
     assert.equal(r.jobs.mightyconsole, true, file);
     assert.equal(r.jobs.dbee_desktop, false, file);
-    assert.equal(r.jobs.dbee_budget, false, file);
   }
+});
+
+test("DBee's by-hand acceptance scripts run no job", () => {
+  const r = affected(["apps/dbee/acceptance/acceptance.sh", "apps/dbee/acceptance/compose.yaml"]);
+  assert.equal(r.all, false);
+  assert.ok(Object.values(r.jobs).every((v) => v === false));
 });
 
 test("a generated file inside a UI package affects the Rust crate that drift-checks it", () => {
