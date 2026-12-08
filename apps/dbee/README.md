@@ -1,5 +1,13 @@
 # DBee
 
+> **DBee merges into Mightyconsole** (Uy Son, 2026-12-08). There is no separate DBee app any
+> more: Mightyconsole (`apps/mightyconsole`) is the one product, with a web build first and a
+> desktop build later. The DBee tasks are paused and re-worded for Mightyconsole (TSK-227), and
+> DBee 0.1.0 is not released on its own, so `INSTALL.md`, `RELEASE-NOTES-0.1.0.md` and
+> `WINDOWS-CHECKLIST.md` describe a release that will not ship. The code here stays until Uy Son
+> decides how long `apps/dbee` stays (an open question in the Notion plan DOC-20 §11); don't
+> start database features here. The rest of this file describes DBee as it was built.
+
 DBee is Byterygon's database client: a keyboard-first PostgreSQL client for engineers in
 air-gapped and self-hosted environments, built on the Byterygon platform (Ambidex RPC, Plugin
 Host, the db-driver contract, Byterygon UI). Licensed under AGPL-3.0-only (see `LICENSE`), unlike

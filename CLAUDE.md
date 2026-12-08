@@ -6,6 +6,17 @@ Monorepo for Byterygon's open-source libraries and products: tools for engineers
 The source of truth is the Byterygon Notion workspace (connected through `.mcp.json`). This file
 summarises what a session needs when Notion is unavailable.
 
+## One product: Mightyconsole (Uy Son, 2026-12-08)
+
+- DBee merges into Mightyconsole: there is no separate DBee app any more. Database work happens
+  in Mightyconsole, not in a new DBee release.
+- Mightyconsole has a web build and a desktop build; the web build comes first.
+- The DBee tasks are paused (Dropped) and re-worded for Mightyconsole (TSK-227). Do not start
+  database features in `apps/dbee`.
+- Not decided yet: how long `apps/dbee` stays, and which database features the web build needs
+  first. The merge itself (permissions, audit, secrets, the shell, the order of the move) needs
+  its own spec. These are open questions in DOC-20 §11; don't decide them in a task.
+
 ## Working rules (Notion: Agent Guide, section 9)
 
 - Take only tasks in the Notion **Tasks** database whose Owner is you (Claude Code = `Claude`,
@@ -37,8 +48,8 @@ summarises what a session needs when Notion is unavailable.
 | --- | --- | --- |
 | `crates/*` | Rust libraries: security-types, Ambidex (engine, macros, axum, tauri, conformance), plugin-host, db-driver(-postgres), message-codecs, audit-jsonl, net-route | MIT OR Apache-2.0 |
 | `packages/*` | TypeScript: ambidex, design-tokens, ui, lint, mcp, data-grid, theme-studio | MIT OR Apache-2.0 |
-| `apps/dbee` | DBee: core, rpc-gen, server, desktop, ui | AGPL-3.0-only |
-| `apps/mightyconsole` | Mightyconsole: server, rpc-gen, ui, lab, release, acceptance | AGPL-3.0-only |
+| `apps/dbee` | DBee, merging into Mightyconsole and paused: core, rpc-gen, server, desktop, ui | AGPL-3.0-only |
+| `apps/mightyconsole` | Mightyconsole, the one product: server, rpc-gen, ui, lab, release, acceptance | AGPL-3.0-only |
 
 - Every `Cargo.toml` and `package.json` declares `license` explicitly. New crates/packages in
   `crates/` or `packages/` use `MIT OR Apache-2.0`; products in `apps/` use `AGPL-3.0-only` and
