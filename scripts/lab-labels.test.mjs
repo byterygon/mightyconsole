@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { SWITCHES, checklistLabs, labDecision, labNeeds, labScope } from "./lab-labels.mjs";
+import { GROUPS, SWITCHES, checklistLabs, labDecision, labGroups, labNeeds, labScope } from "./lab-labels.mjs";
 
 const tools = ["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "idp", "routes"];
 const needs = labNeeds();
@@ -53,13 +53,41 @@ test("the table matches the checklists and the workflow", () => {
     assert.ok(tools.includes(tool), tool);
     for (const id of lists) assert.ok(id in labs, `${tool}: no checklist ${id}`);
   }
-  // The workflow's "Checklists to run" step switches the same checklists on for each tool.
+  // TSK-234: every checklist a tool switches on runs in one lab job, and the workflow's
+  // "Checklists to run" step knows each of them.
+  const grouped = GROUPS.flatMap((g) => g.checklists);
+  assert.deepEqual([...grouped].sort(), [...new Set(["foundation", ...Object.values(SWITCHES).flat()])].sort());
   const yml = readFileSync(fileURLToPath(new URL("../.github/workflows/mightyconsole-lab.yml", import.meta.url)), "utf8");
-  const step = yml.slice(yml.indexOf("name: Checklists to run"));
-  const wf = {};
-  for (const m of step.matchAll(/\*" (\w+) "\*\) lists="\$\{lists:\+\$lists \}(\w+)"|\*" (\w+) "\*\) lists="(\w+)"/g)) wf[m[1] ?? m[3]] = m[2] ?? m[4];
-  for (const tool of ["langgraph", "idp", "kafka", "temporal"]) assert.equal(wf[tool], SWITCHES[tool][0], `workflow: ${tool}`);
-  assert.ok(step.includes('" all ") lists="foundation langgraph messaging temporal security"'));
+  const step = yml.slice(yml.indexOf("name: Checklists to run"), yml.indexOf("name: Install toolchain"));
+  for (const id of grouped) assert.match(step, new RegExp(`[ |]${id}[|)]`), `workflow: ${id}`);
+});
+
+const groups = (tools) => labGroups(tools).map(({ id, tools, lists, routes }) => [id, tools, lists, routes].join(" / "));
+
+test("a full run is three jobs: foundation brings up every tool and runs the routes tests (TSK-234)", () => {
+  assert.deepEqual(groups("all"), [
+    "foundation / all / foundation security / all",
+    "messaging / k8s kafka nats / nats messaging kafka k8s / ",
+    "temporal / langgraph temporal / temporal temporal-more temporal-detail langgraph / ",
+  ]);
+  assert.deepEqual(labGroups("none"), []);
+  assert.deepEqual(labGroups([]), []);
+});
+
+test("a scoped run starts only the jobs whose checklists it switches on, each with what they need", () => {
+  assert.deepEqual(groups(["nats"]), ["messaging / nats / nats / "]);
+  assert.deepEqual(groups(["kafka"]), ["messaging / kafka / messaging kafka / "]);
+  assert.deepEqual(groups(scope(["lab:idp"], "none").tools), [
+    "foundation / idp nats temporal / security / ",
+    "messaging / nats / nats / ",
+    "temporal / temporal / temporal temporal-more temporal-detail / ",
+  ]);
+});
+
+test("a tool with no checklist in CI is still brought up, by the foundation job", () => {
+  assert.deepEqual(groups(["docker"]), ["foundation / docker /  / "]);
+  assert.deepEqual(groups(["routes"]), ["foundation / routes /  / net"]);
+  assert.deepEqual(groups(["docker", "langgraph"]), ["foundation / docker /  / ", "temporal / langgraph / langgraph / "]);
 });
 
 test("the decision: a change that needs the lab must carry a lab label", () => {
@@ -80,6 +108,8 @@ test("the command line reads affected's JSON and the labels as JSON", () => {
   assert.equal(run("scope", "--event", "push", "--affected", file), "all");
   assert.throws(() => execFileSync(process.execPath, [cli, "decide", "--affected", file, "--labels", "[]"], { stdio: "pipe" }));
   assert.match(run("decide", "--affected", file, "--labels", '["lab:none"]'), /lab decided: lab:none/);
+  assert.deepEqual(JSON.parse(run("groups", "--tools", "langgraph temporal")).map((g) => g.id), ["temporal"]);
+  assert.deepEqual(JSON.parse(run("groups", "--tools", "none")), []);
 });
 
 // TSK-199: `run: echo "a: b"` is not YAML, and GitHub then drops the whole workflow in silence: no check on any pull request.

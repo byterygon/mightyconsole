@@ -622,6 +622,10 @@ mod tests {
     }
 
     /// An engine of its own, so a test that holds slots does not starve the others.
+    ///
+    /// TSK-234: a run's deadline also covers starting its worker, a new process of this (large,
+    /// debug) test binary, which takes seconds on a busy machine (pre-pr, or the runaway tests here
+    /// each holding a core). A check whose subject is not the deadline gives it [`LONG`].
     async fn on(engine: &JqEngine, code: &str, timeout: Duration) -> Result<Outputs, ToolError> {
         engine
             .run(
@@ -633,6 +637,9 @@ mod tests {
             )
             .await
     }
+
+    /// A deadline no worker start-up reaches, for checks that are not about the deadline.
+    const LONG: Duration = Duration::from_secs(20);
 
     fn ints(xs: &[i64]) -> Vec<Value> {
         xs.iter().map(|x| Value::from(*x)).collect()
@@ -654,19 +661,22 @@ mod tests {
                 e.message.contains("was stopped before its first result"),
                 "{code}: {e:?}"
             );
+            // The call ends at its deadline, not when the worker would (never, or at its CPU
+            // limit of 2 s on Linux); the margin is the scheduler's on a busy machine.
             assert!(
-                took < MIN_TIMEOUT + Duration::from_millis(400),
+                took < MIN_TIMEOUT + Duration::from_secs(1),
                 "{code}: {took:?}"
             );
         }
-        // Results that arrived before the deadline are kept.
-        let out = on(&engine, "1, 2, last(range(1e18))", MIN_TIMEOUT)
+        // Results that arrived before the deadline are kept (a deadline that leaves the worker
+        // time to start and print them).
+        let out = on(&engine, "1, 2, last(range(1e18))", Duration::from_secs(5))
             .await
             .unwrap();
         assert_eq!(out.results, ints(&[1, 2]));
         assert_eq!(out.stopped, Some(Stopped::Deadline));
         // The slot is free again: the engine still answers.
-        let out = on(&engine, "1 + 1", DEFAULT_TIMEOUT).await.unwrap();
+        let out = on(&engine, "1 + 1", LONG).await.unwrap();
         assert_eq!(out.results, ints(&[2]));
     }
 
@@ -674,15 +684,13 @@ mod tests {
     async fn results_stop_at_the_output_cap() {
         let engine = JqEngine::new(1);
         for code in ["repeat(1)", "range(1e18)"] {
-            let out = on(&engine, code, Duration::from_secs(10)).await.unwrap();
+            let out = on(&engine, code, LONG).await.unwrap();
             assert_eq!(out.stopped, Some(Stopped::Output), "{code}");
             assert!(out.bytes <= MAX_OUTPUT_BYTES, "{code}: {}", out.bytes);
             assert!(out.bytes > MAX_OUTPUT_BYTES - 32, "{code}: {}", out.bytes);
         }
         // One result over the cap: nothing is kept, and the run says why.
-        let out = on(&engine, "[range(1e6)] | tostring", Duration::from_secs(10))
-            .await
-            .unwrap();
+        let out = on(&engine, "[range(1e6)] | tostring", LONG).await.unwrap();
         assert!(out.results.is_empty());
         assert_eq!(out.stopped, Some(Stopped::Output));
     }
@@ -691,9 +699,7 @@ mod tests {
     async fn a_stack_overflow_ends_only_the_worker() {
         let engine = JqEngine::new(1);
         for code in ["def f: 1 + f; f", "def f: [f]; f"] {
-            let e = on(&engine, code, Duration::from_secs(10))
-                .await
-                .unwrap_err();
+            let e = on(&engine, code, LONG).await.unwrap_err();
             assert_eq!(e.field.as_deref(), Some("jq"), "{code}: {e:?}");
             assert!(
                 e.message.contains("recursed too deeply"),
@@ -701,7 +707,7 @@ mod tests {
                 e.message
             );
         }
-        let out = on(&engine, "1", DEFAULT_TIMEOUT).await.unwrap();
+        let out = on(&engine, "1", LONG).await.unwrap();
         assert_eq!(out.results, ints(&[1]));
     }
 
@@ -746,11 +752,20 @@ mod tests {
     async fn a_third_run_waits_for_a_slot_and_then_fails_as_busy() {
         let engine = std::sync::Arc::new(JqEngine::new(2));
         let hold = |e: std::sync::Arc<JqEngine>| {
-            tokio::spawn(async move { on(&e, "def f: f; f", Duration::from_secs(5)).await })
+            tokio::spawn(async move { on(&e, "def f: f; f", MAX_TIMEOUT).await })
         };
         let a = hold(engine.clone());
         let b = hold(engine.clone());
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // TSK-234: until both runs hold their slot (a fixed 300 ms was not always enough on a busy
+        // machine, and the third run then took a free slot and answered).
+        let waited = std::time::Instant::now();
+        while engine.slots.available_permits() > 0 {
+            assert!(
+                waited.elapsed() < Duration::from_secs(4),
+                "the two runs never took their slots"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         let e = on(&engine, "1", MIN_TIMEOUT).await.unwrap_err();
         assert_eq!(e.kind, ToolErrorKind::Conflict, "{e:?}");
         assert!(e.retryable, "{e:?}");
@@ -759,8 +774,9 @@ mod tests {
         b.abort();
         let _ = a.await;
         let _ = b.await;
-        // The held runs had 5 s left: a slot within this 2 s deadline means cancelling freed it.
-        let out = on(&engine, "1", DEFAULT_TIMEOUT).await.unwrap();
+        // The held runs had about 30 s left: a slot within this 20 s deadline means cancelling
+        // freed it.
+        let out = on(&engine, "1", LONG).await.unwrap();
         assert_eq!(out.results, ints(&[1]));
     }
 

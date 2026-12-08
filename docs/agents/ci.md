@@ -24,7 +24,19 @@ reads and fails until the edge is there, and another fails when a lab test (`*_l
 `lab-tests` feature) would need no lab. The lab's own workflows (`mightyconsole-lab.yml`,
 `lab-cache.yml`) run no ci.yml job, only the lab with every tool. Pushes to main and the merge
 queue run everything; "CI result" sums up the run. The
-Linux Rust job runs in the CI image (`.github/ci-image/`, see its README).
+Linux Rust jobs run in the CI image (`.github/ci-image/`, see its README).
+
+The long jobs run as steps side by side (TSK-234): Rust as "Rust (fmt, clippy, test)" (the tests
+build and run; the name stays because the protect-main ruleset requires it), "Rust (clippy, docs)"
+and "Mightyconsole in Chrome"; TypeScript as "TypeScript (typecheck)" (typecheck, build, lint; a
+required name too), "TypeScript tests" and "TypeScript (offline and in Chrome)". Each job sets up on
+its own (about 1 min of runner time each). Their rust-cache keys: the tests job's (`rust`), which
+"Mightyconsole in Chrome" restores without saving; clippy's own (`rust-lint`, check builds share
+nothing with test builds); the conformance server's in "TypeScript tests" (`typescript`). The
+repository's caches are near GitHub's 10 GB limit, so a new job that saves a cache evicts others:
+give it an existing key with `save-if: false` where it can. "CI result" lists every job in `needs`:
+a new job must be added there, since only CI result and the required names gate a merge.
+`scripts/pre-pr.mjs` runs the same steps one after another.
 
 Before a push (TSK-128): `node scripts/pre-pr.mjs` runs on your machine the steps CI will run for
 the change, with the same `cargo -p` and `pnpm --filter` arguments (`--dry-run` lists them,
@@ -41,6 +53,16 @@ progress (job-level concurrency, so a label that is not a lab label never cancel
 decision" workflow (`lab-decision.yml`, seconds, separate from ci.yml so a label change does not
 re-run CI) fails a pull request whose change needs the lab and that has no lab label. Pushes to
 main, the weekly run and manual runs bring up every tool.
+
+The lab runs as up to three jobs side by side (TSK-234, approved by Uy Son 2026-12-08): "Lab plan"
+reads the labels and the scope, `scripts/lab-labels.mjs groups` turns the tools into the jobs of the
+matrix (GROUPS: foundation + security + net-route's routes tests, which bring up every tool on a
+full run; NATS + messaging + Kafka + Kubernetes; Temporal + LangGraph), each with only the tools its
+checklists need; a scoped run starts only the jobs it needs, and a tool no checklist needs
+(`lab:docker`, `lab:routes`) goes to the foundation job. "Mightyconsole lab" sums them up and leaves
+the lab-pass marker only when every tool ran and all three passed. Each job uploads its evidence as
+`mightyconsole-acceptance-evidence-<group>`. A new checklist goes into one group of GROUPS and into
+the "Checklists to run" step (a test checks both).
 
 The lab's Rust cache (TSK-148) is saved by the "Lab cache" workflow (`lab-cache.yml`), not by the
 lab job: on main (pushes that change Rust or Cargo files), daily and by hand it runs

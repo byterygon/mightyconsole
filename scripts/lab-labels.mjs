@@ -13,10 +13,13 @@
 //
 //   node scripts/lab-labels.mjs scope  --event E --labels '["lab"]' --affected affected.json [--github-output]
 //   node scripts/lab-labels.mjs decide --labels '["lab"]' --affected affected.json
+//   node scripts/lab-labels.mjs groups --tools "all"
 //
 // `scope` prints the tools to bring up ("all", "none" or names separated by spaces); `decide`
 // exits 1 when the change needs the lab (affected's lab_tools is not "none") and the pull request
-// has no lab label, so no pull request skips the lab without saying so.
+// has no lab label, so no pull request skips the lab without saying so; `groups` prints, as JSON,
+// the lab jobs that run side by side for those tools (TSK-234), each with its own tools and
+// checklists.
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -32,7 +35,7 @@ const CHECKLISTS = new URL("../apps/mightyconsole/acceptance/checklists/", impor
 export const SWITCHES = {
   langgraph: ["langgraph"],
   idp: ["security"],
-  kafka: ["messaging"],
+  kafka: ["messaging", "kafka"],
   temporal: ["temporal", "temporal-more", "temporal-detail"],
   nats: ["nats"],
   k8s: ["k8s"],
@@ -57,6 +60,52 @@ export function labNeeds(labs = checklistLabs()) {
     needs[tool] = [...new Set([tool, ...lists.flatMap((id) => labs[id] ?? [])])].sort();
   }
   return needs;
+}
+
+/**
+ * The lab's jobs, side by side (TSK-234, the split TSK-157 measured and Uy Son approved on
+ * 2026-12-08). Each brings up its own lab on its own runner. The foundation checklist needs every
+ * service, so its job brings up every tool on a full run, and runs net-route's lab tests (`routes`).
+ */
+export const GROUPS = [
+  { id: "foundation", name: "foundation, security, routes", checklists: ["foundation", "security"], routes: true },
+  { id: "messaging", name: "NATS, messaging, Kafka, Kubernetes", checklists: ["nats", "messaging", "kafka", "k8s"] },
+  { id: "temporal", name: "Temporal, LangGraph", checklists: ["temporal", "temporal-more", "temporal-detail", "langgraph"] },
+];
+
+/**
+ * The jobs a lab run starts for `tools` (labScope's answer), for the workflow's matrix. Each job:
+ * `tools` to bring up ("all" or names separated by spaces: what its checklists need), `lists` the
+ * checklists it runs, `routes` "all" (net-route's lab test and the tools through routes, every
+ * tool up), "net" (net-route's lab test only) or "". A job with nothing to bring up is left out;
+ * a tool no job's checklists need (lab:docker, lab:routes) goes to the foundation job, so it is
+ * still brought up, checked and seeded, as before the split.
+ * @returns {{ id: string, name: string, tools: string, lists: string, routes: string }[]}
+ */
+export function labGroups(tools, labs = checklistLabs()) {
+  if (tools === "none") return [];
+  const all = tools === "all";
+  const on = new Set(all ? ["foundation", ...Object.values(SWITCHES).flat()] : tools.flatMap((t) => SWITCHES[t] ?? []));
+  const routes = all ? "all" : tools.includes("routes") ? "net" : "";
+  const jobs = GROUPS.map((g) => {
+    const lists = g.checklists.filter((id) => on.has(id));
+    const up = new Set(lists.flatMap((id) => labs[id] ?? []));
+    if (g.routes && routes) up.add("routes");
+    return { group: g, lists, up };
+  });
+  if (!all) {
+    const covered = new Set(jobs.flatMap((j) => [...j.up]));
+    for (const t of tools) if (!covered.has(t)) jobs[0].up.add(t);
+  }
+  return jobs
+    .filter((j) => j.up.size || (all && j.group.id === "foundation"))
+    .map(({ group, lists, up }) => ({
+      id: group.id,
+      name: group.name,
+      tools: all && group.id === "foundation" ? "all" : [...up].sort().join(" "),
+      lists: lists.join(" "),
+      routes: group.routes ? routes : "",
+    }));
 }
 
 const isLab = (label) => label === "lab" || label.startsWith("lab:");
@@ -102,6 +151,7 @@ export function labDecision({ labels, affected }) {
   };
 }
 
+const words = (text) => text.split(/\s+/).filter(Boolean);
 const show = (tools) => (Array.isArray(tools) ? tools.join(" ") : tools);
 const parseLabels = (text) => {
   const value = JSON.parse(text || "null");
@@ -111,11 +161,15 @@ const parseLabels = (text) => {
 function main() {
   const { values: opt, positionals } = parseArgs({
     allowPositionals: true,
-    options: { event: { type: "string", default: "pull_request" }, labels: { type: "string", default: "[]" }, affected: { type: "string" }, "github-output": { type: "boolean", default: false } },
+    options: { event: { type: "string", default: "pull_request" }, labels: { type: "string", default: "[]" }, affected: { type: "string" }, tools: { type: "string", default: "none" }, "github-output": { type: "boolean", default: false } },
   });
-  if (!opt.affected) throw new Error("--affected <scripts/affected.mjs JSON file> is required");
-  const affected = JSON.parse(readFileSync(opt.affected, "utf8")).lab_tools;
+  if (positionals[0] !== "groups" && !opt.affected) throw new Error("--affected <scripts/affected.mjs JSON file> is required");
+  const affected = opt.affected ? JSON.parse(readFileSync(opt.affected, "utf8")).lab_tools : "none";
   const labels = parseLabels(opt.labels);
+  if (positionals[0] === "groups") {
+    console.log(JSON.stringify(labGroups(opt.tools === "all" || opt.tools === "none" ? opt.tools : words(opt.tools))));
+    return 0;
+  }
   if (positionals[0] === "decide") {
     const { ok, message } = labDecision({ labels, affected });
     console[ok ? "log" : "error"](`lab decision: ${message}`);
@@ -130,7 +184,7 @@ function main() {
     if (opt["github-output"]) appendFileSync(process.env.GITHUB_OUTPUT ?? "", `lab_tools=${show(scope.tools)}\n`);
     return 0;
   }
-  throw new Error("usage: lab-labels.mjs scope|decide --affected FILE [--labels JSON] [--event NAME]");
+  throw new Error("usage: lab-labels.mjs scope|decide --affected FILE [--labels JSON] [--event NAME] | groups --tools TOOLS");
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exit(main());

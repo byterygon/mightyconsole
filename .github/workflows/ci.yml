@@ -141,28 +141,17 @@ jobs:
       # bundle is in place before the Rust steps.
       # TSK-240: the Rust job is the only check of dbee-desktop (Linux clippy and tests).
       # TSK-89: the UI comes from the DBee UI build job (a missing artifact fails the job; the
-      # placeholder page is never embedded silently); Node only for the Mightyconsole check.
+      # placeholder page is never embedded silently).
       - if: ${{ needs.affected.outputs.dbee_desktop != 'false' }}
         name: The DBee UI built once in this run (apps/dbee/ui/dist)
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dbee-ui-dist
           path: apps/dbee/ui/dist
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: ${{ needs.affected.outputs.mightyconsole != 'false' }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: ${{ needs.affected.outputs.mightyconsole != 'false' }}
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-        if: ${{ needs.affected.outputs.mightyconsole != 'false' }}
       - run: cargo fmt --all --check
-      - run: cargo clippy $AFFECTED_CARGO_ARGS --all-targets --locked -- -D warnings
-      - name: Build documentation
-        run: cargo doc $AFFECTED_CARGO_ARGS --no-deps --locked
-        env:
-          RUSTDOCFLAGS: "-D warnings"
+      # TSK-234: clippy and the documentation run in the "Rust (clippy, docs)" job, and Mightyconsole
+      # in Chrome in its own job, beside this one. This job keeps its name (a required check of the
+      # protect-main ruleset) and its job id (the rust-cache key the other two read).
       # TSK-124: the tests are built here and run once, in the network namespace step below. Before,
       # the affected crates' tests ran here with the network up and four crates' tests ran again
       # offline: twice the test time, and `cargo test -p <crate>` for each of the four resolved
@@ -201,12 +190,73 @@ jobs:
               BYTERYGON_REQUIRE_POSTGRES=1 BYTERYGON_REQUIRE_WRITER_GATE=1 \
               cargo test $3 --locked --offline
           ' sh "$PATH" "$HOME" "$AFFECTED_CARGO_ARGS" "$CARGO_PROFILE_DEV_DEBUG" "$CARGO_INCREMENTAL"
-      # Mightyconsole spec §18 (TSK-79): the real server serving the built UI, in Chrome, in a
-      # network namespace with only loopback: the page's session (cookie, CSRF meta, Origin) and
-      # CSP hold, a profile added in the UI connects and streams, a reload restores its tab, and
-      # nothing is requested outside the server.
+
+  # TSK-234: clippy and the documentation, beside the tests (they were about 1.5 min of the Rust
+  # job). Check-mode builds share nothing with the test build, so this job has its own rust-cache
+  # key (its job id), saved on main like the others.
+  rust-lint:
+    name: Rust (clippy, docs)
+    needs: [affected, dbee-ui]
+    if: ${{ !cancelled() && needs.affected.outputs.rust != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The CI image, as the Rust job: clippy compiles ambidex-tauri and dbee-desktop (WebKitGTK).
+    container:
+      image: ghcr.io/byterygon/ci-linux@sha256:f9905fe25d880d1f92bc1e25886db63b42f9bace8d5ff3bbb099a294e94f2bfd
+      options: --user 1001
+    env:
+      AFFECTED_CARGO_ARGS: ${{ needs.affected.outputs.cargo_args || '--workspace' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # dbee-desktop embeds the built UI at compile time, as in the Rust job.
+      - if: ${{ needs.affected.outputs.dbee_desktop != 'false' }}
+        name: The DBee UI built once in this run (apps/dbee/ui/dist)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dbee-ui-dist
+          path: apps/dbee/ui/dist
+      - run: cargo clippy $AFFECTED_CARGO_ARGS --all-targets --locked -- -D warnings
+      - name: Build documentation
+        run: cargo doc $AFFECTED_CARGO_ARGS --no-deps --locked
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+
+  # Mightyconsole spec §18 (TSK-79): the real server serving the built UI, in Chrome, in a network
+  # namespace with only loopback: the page's session (cookie, CSRF meta, Origin) and CSP hold, a
+  # profile added in the UI connects and streams, a reload restores its tab, and nothing is
+  # requested outside the server. TSK-234: its own job (about 2 min after the Rust job's tests
+  # before); it reads the Rust job's cache (same key, dev profile) and saves none.
+  mightyconsole-browser:
+    name: Mightyconsole in Chrome
+    needs: affected
+    if: ${{ !cancelled() && needs.affected.outputs.mightyconsole != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The CI image for Chrome; the two capabilities for the network namespace (see the Rust job).
+    container:
+      image: ghcr.io/byterygon/ci-linux@sha256:f9905fe25d880d1f92bc1e25886db63b42f9bace8d5ff3bbb099a294e94f2bfd
+      options: --user 1001 --cap-add SYS_ADMIN --cap-add NET_ADMIN --shm-size 2g
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: rust
+          add-job-id-key: false
+          save-if: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: Mightyconsole in Chrome (network disconnected)
-        if: ${{ needs.affected.outputs.mightyconsole != 'false' }}
         run: |
           cargo build -p mightyconsole-server --locked
           sudo unshare --net -- sh -c '
@@ -219,7 +269,11 @@ jobs:
               env PATH="$1" HOME="$2" BYTERYGON_REQUIRE_BROWSER=1 pnpm --filter @byterygon/mightyconsole check:browser
           ' sh "$PATH" "$HOME"
 
-  typescript:
+  # TSK-234: the TypeScript work runs in three jobs side by side: this one (typecheck, build, lint),
+  # the tests ("TypeScript tests", the long one: about 5 min in the merge queue) and the checks with
+  # no network ("TypeScript (offline and in Chrome)"). Each installs and builds on its own (about
+  # 30 s).
+  typecheck:
     # Must match the required status check in the protect-main ruleset; do not rename without updating it.
     name: TypeScript (typecheck)
     needs: affected
@@ -229,6 +283,31 @@ jobs:
     env:
       # TSK-89: the affected packages as `--filter a --filter b ...` (build: with their own
       # dependencies, `--filter a...`), or `--recursive`; read from the environment.
+      PNPM_SELECT: ${{ needs.affected.outputs.pnpm_select || '--recursive' }}
+      PNPM_BUILD_SELECT: ${{ needs.affected.outputs.pnpm_build_select || '--recursive' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm $PNPM_SELECT run --if-present typecheck
+      # TSK-89: the DBee UI is built once, by the DBee UI build job.
+      - run: pnpm $PNPM_BUILD_SELECT --filter '!@byterygon/dbee' run --if-present build
+      # Byterygon UI spec §9a.4 (TSK-50): the design-token lint rules (@byterygon/lint) on
+      # packages/ui, packages/theme-studio, packages/data-grid and apps/dbee/ui. Needs the token engine built above.
+      - run: pnpm $PNPM_SELECT run --if-present lint
+
+  # The job id stays `typescript`: it is the rust-cache key of the conformance server build.
+  typescript:
+    name: TypeScript tests
+    needs: affected
+    if: ${{ !cancelled() && needs.affected.outputs.typescript != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
       PNPM_SELECT: ${{ needs.affected.outputs.pnpm_select || '--recursive' }}
       PNPM_BUILD_SELECT: ${{ needs.affected.outputs.pnpm_build_select || '--recursive' }}
     steps:
@@ -248,12 +327,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm $PNPM_SELECT run --if-present typecheck
-      # TSK-89: the DBee UI is built once, by the DBee UI build job.
+      # The tests run on the built packages, as when they followed the build in one job.
       - run: pnpm $PNPM_BUILD_SELECT --filter '!@byterygon/dbee' run --if-present build
-      # Byterygon UI spec §9a.4 (TSK-50): the design-token lint rules (@byterygon/lint) on
-      # packages/ui, packages/theme-studio, packages/data-grid and apps/dbee/ui. Needs the token engine built above.
-      - run: pnpm $PNPM_SELECT run --if-present lint
       - run: pnpm $PNPM_SELECT run --if-present test
         env:
           AMBIDEX_REQUIRE_RUST_SERVER: "1"
@@ -278,8 +353,29 @@ jobs:
             as_runner "$1" "$2" node bin/by-tokens.js build --check
             as_runner "$1" "$2" node --test ".test-build/test/**/*.test.js"
           ' sh "$PATH" "$HOME"
+
+  # TSK-234: the packages' checks with no network (the MCP server, the registry install) and in the
+  # runner's Chrome, beside the tests. They need the built packages, so this job builds too.
+  typescript-browser:
+    name: TypeScript (offline and in Chrome)
+    needs: affected
+    if: ${{ !cancelled() && needs.affected.outputs.typescript != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PNPM_BUILD_SELECT: ${{ needs.affected.outputs.pnpm_build_select || '--recursive' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm $PNPM_BUILD_SELECT --filter '!@byterygon/dbee' run --if-present build
       # Byterygon UI spec §9a.5 (TSK-50): the MCP server (stdio only) answers every tool, reads the
-      # registry and installs items into a project with no network. Same network namespace.
+      # registry and installs items into a project with no network: in a network namespace with only
+      # loopback, as the runner user (as every check of this job).
       - name: Byterygon UI MCP server (network disconnected)
         if: ${{ needs.affected.outputs.all != 'false' || contains(format(' {0} ', needs.affected.outputs.package_list), ' @byterygon/ui-mcp ') }}
         working-directory: packages/mcp
@@ -404,7 +500,7 @@ jobs:
   result:
     name: CI result
     if: ${{ always() }}
-    needs: [affected, dbee-ui, rust, typescript, licenses, secrets]
+    needs: [affected, dbee-ui, rust, rust-lint, mightyconsole-browser, typecheck, typescript, typescript-browser, licenses, secrets]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

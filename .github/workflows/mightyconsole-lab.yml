@@ -30,28 +30,29 @@ env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
-  lab:
-    name: Mightyconsole lab
+  # TSK-234: the lab runs as up to three jobs side by side (scripts/lab-labels.mjs GROUPS:
+  # foundation + security + routes; NATS + messaging + Kafka + Kubernetes; Temporal + LangGraph),
+  # each bringing up only the tools its checklists need on its own runner. A full run took about
+  # 35 min as one job (2026-12-08). This job decides which run and with which tools.
+  plan:
+    name: Lab plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 10
     # TSK-89: a pull request brings up only the profiles of the tools whose own files changed
     # (scripts/affected.mjs, LAB_TOOL_FILES in scripts/affected-rules.mjs); any other Mightyconsole
-    # change, a push, the weekly run and a manual run bring up every tool. The foundation checklist
-    # needs every service, so it runs with every tool; a tool's checklist runs with its tool.
-    # TSK-129: on a pull request, only when it carries a lab label (lab:none starts the job, which
-    # then brings up nothing), and a label event only when the label added is a lab label.
+    # change, a push, the weekly run and a manual run bring up every tool.
+    # TSK-129: on a pull request, only when it carries a lab label (lab:none runs this job, which
+    # then starts no lab), and a label event only when the label added is a lab label.
     if: >-
       github.event_name != 'pull_request' ||
       ((github.event.action != 'labeled' || startsWith(github.event.label.name, 'lab')) &&
        (contains(github.event.pull_request.labels.*.name, 'lab') || contains(join(github.event.pull_request.labels.*.name, ' '), 'lab:')))
-    # TSK-124: a newer push to the same pull request (or a newer main) cancels the run in progress,
-    # like ci.yml. TSK-129: on the job, so a run that skips this job (a label that is not a lab
-    # label, a push to a pull request without one) never cancels a lab run.
-    concurrency:
-      group: lab-${{ github.ref }}
-      cancel-in-progress: true
     env:
       BASE: ${{ github.event.pull_request.base.sha }}
+    outputs:
+      lab_tools: ${{ steps.tools.outputs.lab_tools }}
+      groups: ${{ steps.tools.outputs.groups }}
+      tree: ${{ steps.tools.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,8 +85,36 @@ jobs:
           fi
           echo "lab_tools=$tools" >> "$GITHUB_OUTPUT"
           echo "### Lab tools: $tools" >> "$GITHUB_STEP_SUMMARY"
+          # TSK-234: the jobs for these tools, as the matrix of the lab job below.
+          groups=$(node scripts/lab-labels.mjs groups --tools "$tools")
+          echo "groups: $groups"
+          echo "groups=$groups" >> "$GITHUB_OUTPUT"
       - name: Images pinned and listed
         run: node apps/mightyconsole/lab/lab.mts images check
+
+  lab:
+    name: Mightyconsole lab (${{ matrix.name }})
+    needs: plan
+    if: ${{ needs.plan.outputs.groups != '[]' && needs.plan.outputs.groups != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      # A failing job does not cancel the others: each keeps its evidence and its result.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.groups) }}
+    # TSK-124: a newer push to the same pull request (or a newer main) cancels the run in progress,
+    # like ci.yml. TSK-129: on the job, so a run that skips it (a label that is not a lab label, a
+    # push to a pull request without one) never cancels a lab run. TSK-234: one group per job of the
+    # matrix, or the three would cancel each other.
+    concurrency:
+      group: lab-${{ github.ref }}-${{ matrix.id }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
       # TSK-121: the runner's load every 15 s until the job ends (uptime, memory, the lab's
       # containers by CPU), kept with the evidence: do the browser checks that time out run on a
       # starved machine?
@@ -103,37 +132,37 @@ jobs:
       - name: Checklists to run
         id: checklists
         env:
-          LAB_TOOLS: ${{ steps.tools.outputs.lab_tools }}
+          GROUP_LISTS: ${{ matrix.lists }}
+          GROUP_ROUTES: ${{ matrix.routes }}
         run: |
-          # The checklists CI runs against the lab: foundation (every service), LangGraph, the
-          # messaging core (TSK-80; the kafka profile's Confluent Schema Registry) and Temporal
-          # (TSK-83, TSK-92: the dev server and the lab worker), with every item of temporal-more
-          # (TSK-92 wired all eight). NATS (TSK-85) runs only the items wired so far: each batch
-          # adds the ids it wired to nats_only (TSK-139: stored-profile), and TSK-104 to detail
-          # (temporal-detail). Security (DOC-25 section 6) runs with the idp profile (Dex): its
-          # login items (TSK-136). Kubernetes (TSK-82) runs only the items wired so far, as NATS:
-          # each batch adds the ids it wired to k8s_only. Kafka (TSK-86) the same, in kafka_only.
-          # Which tool switches on which checklist is SWITCHES in scripts/lab-labels.mjs, which also adds
-          # the tools those checklists need to a label's scope (TSK-154); a test compares the two.
+          # The checklists CI runs against the lab, this job's share of them (scripts/lab-labels.mjs
+          # GROUPS, TSK-234): foundation (every service), LangGraph, the messaging core (TSK-80; the
+          # kafka profile's Confluent Schema Registry) and Temporal (TSK-83, TSK-92: the dev server and
+          # the lab worker), with every item of temporal-more (TSK-92 wired all eight). NATS (TSK-85)
+          # runs only the items wired so far: each batch adds the ids it wired to nats_only (TSK-139:
+          # stored-profile), and TSK-104 to detail (temporal-detail). Security (DOC-25 section 6) runs
+          # with the idp profile (Dex): its login items (TSK-136). Kubernetes (TSK-82) runs only the
+          # items wired so far, as NATS: each batch adds the ids it wired to k8s_only. Kafka (TSK-86)
+          # the same, in kafka_only. Which tool switches on which checklist is SWITCHES in
+          # scripts/lab-labels.mjs, which also adds the tools those checklists need to a label's
+          # scope (TSK-154); a test checks that this step knows every checklist of GROUPS.
+          lists=""
           more=""
           detail=""
           nats_only=""
           k8s_only=""
           kafka_only=""
-          case " $LAB_TOOLS " in
-            " all ") lists="foundation langgraph messaging temporal security" ;;
-            *)
-              lists=""
-              case " $LAB_TOOLS " in *" langgraph "*) lists="langgraph" ;; esac
-              case " $LAB_TOOLS " in *" idp "*) lists="${lists:+$lists }security" ;; esac
-              case " $LAB_TOOLS " in *" kafka "*) lists="${lists:+$lists }messaging" ;; esac
-              case " $LAB_TOOLS " in *" temporal "*) lists="${lists:+$lists }temporal" ;; esac
-              ;;
-          esac
-          case " $lists " in *" temporal "*) more="all"; detail="relations,schedule-detail" ;; esac
-          case " $LAB_TOOLS " in " all "|*" nats "*) nats_only="stored-profile,connect,core,streams,consumers,kv-objects,services,schemas,audit,monitor-list,monitor-rates,monitor-ack-saturated,monitor-thresholds,monitor-polling,monitor-limits,monitor-i18n,dead-letters-advisories,dead-letters-capture,dead-letters-redeliver,dead-letters-no-destroy,dead-letters-gone" ;; esac
-          case " $LAB_TOOLS " in " all "|*" k8s "*) k8s_only="kubeconfig,discovery,secrets,logs-exec,yaml,actions,top,map" ;; esac
-          case " $LAB_TOOLS " in " all "|*" kafka "*) kafka_only="spike,connect,topics,consume,registry-codecs" ;; esac
+          for id in $GROUP_LISTS; do
+            case "$id" in
+              foundation|langgraph|messaging|temporal|security) lists="${lists:+$lists }$id" ;;
+              temporal-more) more="all" ;;
+              temporal-detail) detail="relations,schedule-detail" ;;
+              nats) nats_only="stored-profile,connect,core,streams,consumers,kv-objects,services,schemas,audit,monitor-list,monitor-rates,monitor-ack-saturated,monitor-thresholds,monitor-polling,monitor-limits,monitor-i18n,dead-letters-advisories,dead-letters-capture,dead-letters-redeliver,dead-letters-no-destroy,dead-letters-gone" ;;
+              k8s) k8s_only="kubeconfig,discovery,secrets,logs-exec,yaml,actions,top,map" ;;
+              kafka) kafka_only="spike,connect,topics,consume,registry-codecs" ;;
+              *) echo "unknown checklist $id"; exit 1 ;;
+            esac
+          done
           echo "checklists: ${lists:-none}${more:+, temporal-more ($more)}${detail:+, temporal-detail ($detail)}${nats_only:+, nats ($nats_only)}${k8s_only:+, k8s ($k8s_only)}${kafka_only:+, kafka ($kafka_only)}"
           echo "lists=$lists" >> "$GITHUB_OUTPUT"
           echo "more=$more" >> "$GITHUB_OUTPUT"
@@ -141,10 +170,9 @@ jobs:
           echo "nats=$nats_only" >> "$GITHUB_OUTPUT"
           echo "k8s=$k8s_only" >> "$GITHUB_OUTPUT"
           echo "kafka=$kafka_only" >> "$GITHUB_OUTPUT"
-          # TSK-115: net-route's tests against the routes profile (squid, Dante, internal targets).
-          routes=""
-          case " $LAB_TOOLS " in " all "|*" routes "*) routes="1" ;; esac
-          echo "routes=$routes" >> "$GITHUB_OUTPUT"
+          # TSK-115: net-route's tests against the routes profile (squid, Dante, internal targets);
+          # "all" adds the tools through routes (TSK-117), which need every tool up.
+          echo "routes=$GROUP_ROUTES" >> "$GITHUB_OUTPUT"
       - name: Install toolchain from rust-toolchain.toml
         if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' }}
         run: rustup show active-toolchain || rustup toolchain install
@@ -165,40 +193,38 @@ jobs:
       - name: Prebuild in the background
         if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' }}
         env:
-          LISTS: ${{ steps.checklists.outputs.lists }}
-          NATS: ${{ steps.checklists.outputs.nats != '' && 'nats' || '' }}
-          K8S: ${{ steps.checklists.outputs.k8s != '' && 'k8s' || '' }}
+          LISTS: ${{ matrix.lists }}
           ROUTES: ${{ steps.checklists.outputs.routes != '' && 'routes' || '' }}
         run: |
           log="$RUNNER_TEMP/prebuild.log"
-          nohup sh -c 'log="$0"; nice -n 10 apps/mightyconsole/acceptance/prebuild.sh "$@" > "$log" 2>&1; echo $? > "$log.status"' "$log" $LISTS $NATS $K8S $ROUTES > /dev/null 2>&1 &
-          echo "prebuild.sh $LISTS $NATS $K8S $ROUTES started, log in $log"
+          nohup sh -c 'log="$0"; nice -n 10 apps/mightyconsole/acceptance/prebuild.sh "$@" > "$log" 2>&1; echo $? > "$log.status"' "$log" $LISTS $ROUTES > /dev/null 2>&1 &
+          echo "prebuild.sh $LISTS $ROUTES started, log in $log"
       # The tools as arguments ("all": none, which lab.mts reads as every tool).
       - name: Up
-        if: ${{ steps.tools.outputs.lab_tools != 'none' }}
+        if: ${{ matrix.tools != '' }}
         env:
-          LAB_TOOLS: ${{ steps.tools.outputs.lab_tools != 'all' && steps.tools.outputs.lab_tools || '' }}
+          LAB_TOOLS: ${{ matrix.tools != 'all' && matrix.tools || '' }}
         run: node apps/mightyconsole/lab/lab.mts up $LAB_TOOLS
       - name: Check
-        if: ${{ steps.tools.outputs.lab_tools != 'none' }}
+        if: ${{ matrix.tools != '' }}
         env:
-          LAB_TOOLS: ${{ steps.tools.outputs.lab_tools != 'all' && steps.tools.outputs.lab_tools || '' }}
+          LAB_TOOLS: ${{ matrix.tools != 'all' && matrix.tools || '' }}
         run: node apps/mightyconsole/lab/lab.mts check $LAB_TOOLS
       - name: Seeds are idempotent
-        if: ${{ steps.tools.outputs.lab_tools != 'none' }}
+        if: ${{ matrix.tools != '' }}
         env:
-          LAB_TOOLS: ${{ steps.tools.outputs.lab_tools != 'all' && steps.tools.outputs.lab_tools || '' }}
+          LAB_TOOLS: ${{ matrix.tools != 'all' && matrix.tools || '' }}
         run: |
           node apps/mightyconsole/lab/lab.mts seed $LAB_TOOLS
           node apps/mightyconsole/lab/lab.mts check $LAB_TOOLS
       - name: LangGraph with no egress
-        if: ${{ steps.tools.outputs.lab_tools == 'all' || contains(format(' {0} ', steps.tools.outputs.lab_tools), ' langgraph ') }}
+        if: ${{ matrix.tools == 'all' || contains(format(' {0} ', matrix.tools), ' langgraph ') }}
         run: node apps/mightyconsole/lab/lab.mts langgraph-offline
       # The lab came up, was checked and seeded (every step above passed): net-route's step below runs
       # only then (TSK-115, TSK-147).
       - name: Lab ready
         id: lab-ready
-        if: ${{ steps.tools.outputs.lab_tools != 'none' }}
+        if: ${{ matrix.tools != '' }}
         run: echo "the lab is up"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' }}
@@ -251,22 +277,12 @@ jobs:
       # TSK-117: the tools through routes (Docker on routes-internal over TCP, TLS and SSH, Temporal
       # and LangGraph through squid, routes.test through two jump hosts); needs every tool up.
       - name: The tools through routes (TSK-117)
-        if: ${{ !cancelled() && steps.lab-ready.conclusion == 'success' && steps.checklists.outputs.routes != '' && steps.tools.outputs.lab_tools == 'all' }}
+        if: ${{ !cancelled() && steps.lab-ready.conclusion == 'success' && steps.checklists.outputs.routes == 'all' }}
         run: cargo test -p mightyconsole-server --locked --features lab-tests --test integration routes_lab -- --test-threads=2
-      # TSK-130: the marker main looks for, only when every tool ran and every step passed.
-      - name: Lab-pass marker
-        if: ${{ success() && github.event_name == 'pull_request' && steps.tools.outputs.lab_tools == 'all' }}
-        run: echo "run $GITHUB_RUN_ID passed the lab with every tool on tree ${{ steps.tools.outputs.tree }}" > "$RUNNER_TEMP/lab-pass.txt"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ success() && github.event_name == 'pull_request' && steps.tools.outputs.lab_tools == 'all' }}
-        with:
-          name: lab-pass-${{ steps.tools.outputs.tree }}
-          path: ${{ runner.temp }}/lab-pass.txt
-          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: mightyconsole-acceptance-evidence
+          name: mightyconsole-acceptance-evidence-${{ matrix.id }}
           path: apps/mightyconsole/acceptance/evidence
           if-no-files-found: ignore
           retention-days: 30
@@ -276,3 +292,35 @@ jobs:
       - name: Down
         if: always()
         run: node apps/mightyconsole/lab/lab.mts down
+
+  # TSK-234: the lab's result, one check whatever the number of jobs: it fails when the plan or any
+  # lab job failed. Skipped with the plan (no lab label), so a label event that is not a lab label
+  # posts no "Mightyconsole lab" check over a run in progress; skipped too when the lab jobs were
+  # cancelled (a newer run took their concurrency groups: opening a pull request with a label
+  # starts two runs), so the older run posts no failure over the newer one. A lab job cancelled
+  # for another reason shows it on its own check.
+  result:
+    name: Mightyconsole lab
+    needs: [plan, lab]
+    if: ${{ always() && needs.plan.result != 'skipped' && needs.lab.result != 'cancelled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every lab job passed or was not needed
+        env:
+          PLAN: ${{ needs.plan.result }}
+          LAB: ${{ needs.lab.result }}
+        run: |
+          echo "plan: $PLAN, lab jobs: $LAB"
+          [ "$PLAN" = success ] && { [ "$LAB" = success ] || [ "$LAB" = skipped ]; }
+      # TSK-130: the marker main looks for, only when every tool ran and every lab job passed
+      # (TSK-234: all three; `needs.lab.result` is success only when every job of the matrix is).
+      - name: Lab-pass marker
+        if: ${{ github.event_name == 'pull_request' && needs.plan.outputs.lab_tools == 'all' && needs.lab.result == 'success' }}
+        run: echo "run $GITHUB_RUN_ID passed the lab with every tool on tree ${{ needs.plan.outputs.tree }}" > "$RUNNER_TEMP/lab-pass.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ github.event_name == 'pull_request' && needs.plan.outputs.lab_tools == 'all' && needs.lab.result == 'success' }}
+        with:
+          name: lab-pass-${{ needs.plan.outputs.tree }}
+          path: ${{ runner.temp }}/lab-pass.txt
+          retention-days: 7
