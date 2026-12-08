@@ -89,12 +89,31 @@ pub fn decompress(data: &mut Bytes, compression: Compression) -> anyhow::Result<
     }
 }
 
-/// A batch's records, or why it cannot be read.
+/// A whole batch, framed but not yet decompressed: [`Batch::records`] reads it, so a caller
+/// decompresses only the batches it has room for.
 pub struct Batch {
     pub base_offset: i64,
     /// The offset after the batch's last one: where the next Fetch starts.
     pub next_offset: i64,
-    pub records: Result<Vec<Record>, String>,
+    magic: i8,
+    raw: Bytes,
+}
+
+impl Batch {
+    /// Its records, or why they cannot be read.
+    pub fn records(self) -> Result<Vec<Record>, String> {
+        let base_offset = self.base_offset;
+        if self.magic != 2 {
+            return Err(format!(
+                "offset {base_offset} is in the message format v{} (before Kafka 0.11), which Mightyconsole does not read",
+                self.magic
+            ));
+        }
+        let mut raw = self.raw;
+        RecordBatchDecoder::decode_with_custom_compression(&mut raw, Some(decompress))
+            .map(|set| set.records)
+            .map_err(|e| format!("offsets from {base_offset}: {e}"))
+    }
 }
 
 fn be_i32(b: &[u8], at: usize) -> i32 {
@@ -107,7 +126,8 @@ fn be_i64(b: &[u8], at: usize) -> i64 {
     i64::from_be_bytes(a)
 }
 
-/// The whole batches in a partition's `records`; a batch cut at the end is left out.
+/// The whole batches in a partition's `records`, by their headers only; a batch cut at the end
+/// is left out.
 pub fn batches(mut data: Bytes) -> Vec<Batch> {
     let mut out = Vec::new();
     // baseOffset, batchLength, partitionLeaderEpoch, magic: enough to frame any format.
@@ -120,29 +140,20 @@ pub fn batches(mut data: Bytes) -> Vec<Batch> {
         if data.len() < size {
             break;
         }
-        let mut raw = data.split_to(size);
+        let raw = data.split_to(size);
         let magic = raw[16] as i8;
-        let (next_offset, records) = if magic == 2 && raw.len() >= 27 {
+        let next_offset = if magic == 2 && raw.len() >= 27 {
             // lastOffsetDelta after magic (1), crc (4) and attributes (2).
-            let next = base_offset + i64::from(be_i32(&raw, 23)) + 1;
-            let decoded =
-                RecordBatchDecoder::decode_with_custom_compression(&mut raw, Some(decompress))
-                    .map(|set| set.records)
-                    .map_err(|e| format!("offsets from {base_offset}: {e}"));
-            (next, decoded)
+            base_offset + i64::from(be_i32(&raw, 23)) + 1
         } else {
             // A v0/v1 set's base offset is its last record's (one wrapper per set).
-            (
-                base_offset + 1,
-                Err(format!(
-                    "offset {base_offset} is in the message format v{magic} (before Kafka 0.11), which Mightyconsole does not read"
-                )),
-            )
+            base_offset + 1
         };
         out.push(Batch {
             base_offset,
             next_offset,
-            records,
+            magic,
+            raw,
         });
     }
     out
@@ -288,7 +299,7 @@ mod tests {
             assert_eq!((found[0].base_offset, found[0].next_offset), (10, 12));
             let values: Vec<_> = found
                 .into_iter()
-                .flat_map(|b| b.records.unwrap())
+                .flat_map(|b| b.records().unwrap())
                 .map(|r| r.value.unwrap())
                 .collect();
             assert_eq!(values, ["a", "b", "c"], "{compression:?}");
@@ -308,7 +319,7 @@ mod tests {
             Compression::Zstd,
         ] {
             let found = batches(encode(&[record(0, &big)], compression));
-            let error = found[0].records.as_ref().err().unwrap();
+            let error = found.into_iter().next().unwrap().records().err().unwrap();
             assert!(
                 error.contains("more than 64 MiB"),
                 "{compression:?}: {error}"
@@ -332,15 +343,14 @@ mod tests {
         .concat();
         m.extend_from_slice(&(body.len() as i32).to_be_bytes());
         m.extend_from_slice(&body);
-        let found = batches(m.freeze());
+        let batch = batches(m.freeze()).into_iter().next().unwrap();
+        assert_eq!(batch.next_offset, 8);
         assert!(
-            found[0]
-                .records
-                .as_ref()
+            batch
+                .records()
                 .unwrap_err()
                 .contains("offset 7 is in the message format v1")
         );
-        assert_eq!(found[0].next_offset, 8);
     }
 
     #[test]

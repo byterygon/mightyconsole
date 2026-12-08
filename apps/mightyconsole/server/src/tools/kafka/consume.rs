@@ -38,6 +38,9 @@ const FOLLOW_WAIT: Duration = Duration::from_secs(1);
 pub const DEFAULT_LATEST_N: u64 = 500;
 /// Leader moves a consume rides out in a row before it gives up.
 const LEADER_RETRIES: u32 = 5;
+/// Decompressed bytes one round reads at most (a batch is read whole, so it may end past it,
+/// by one batch of at most [`super::records::MAX_BATCH_BYTES`]).
+const ROUND_BYTES: usize = 8 << 20;
 /// Rounds without a step forward before a consume that does not follow ends: what is left
 /// before the end at the start can no longer be read.
 const IDLE_ROUNDS: u32 = 3;
@@ -437,6 +440,26 @@ impl Consume {
         })
     }
 
+    /// Puts partitions whose offset fell out of the log back inside it: at the log start when
+    /// below it (retention), at the end when above it (a log cut below us).
+    async fn back_in_range(&mut self, ids: &[i32]) -> Result<(), ToolError> {
+        let slice = std::slice::from_ref(&self.topic);
+        let low = offsets_at(&self.cluster, slice, EARLIEST, false).await?;
+        let high = offsets_at(&self.cluster, slice, LATEST, self.committed).await?;
+        for id in ids {
+            let key = (self.name.clone(), *id);
+            if let (Some(part), Some((l, _)), Some((h, _))) =
+                (self.parts.get_mut(id), low.get(&key), high.get(&key))
+            {
+                part.next = part.next.clamp(*l, (*h).max(*l));
+                if part.stop.is_some_and(|s| part.next >= s) {
+                    part.done = true;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Looks the leaders up again (after a broker said it is not the leader).
     async fn refresh_leaders(&mut self) -> Result<(), ToolError> {
         let topic = one_topic(&self.cluster, &self.name).await?;
@@ -482,22 +505,24 @@ impl Consume {
             ])
     }
 
-    /// Takes one partition's answer; whether its leader must be looked up again.
-    fn take(&mut self, data: PartitionData, out: &mut Vec<Message>) -> Result<bool, ToolError> {
+    /// Takes one partition's answer, decompressing no more than `budget` allows.
+    fn take(
+        &mut self,
+        data: PartitionData,
+        budget: &mut usize,
+        out: &mut Vec<Message>,
+    ) -> Result<Taken, ToolError> {
         let id = data.partition_index;
         let Some(part) = self.parts.get_mut(&id) else {
-            return Ok(false);
+            return Ok(Taken::Read);
         };
         match data.error_code {
             0 => {}
-            // OFFSET_OUT_OF_RANGE: retention removed them meanwhile; go on from the log start.
-            1 => {
-                part.next = part.next.max(data.log_start_offset.max(0));
-                return Ok(false);
-            }
+            // OFFSET_OUT_OF_RANGE: retention removed them, or the log was cut below us.
+            1 => return Ok(Taken::OutOfRange(id)),
             // UNKNOWN_TOPIC_OR_PARTITION, LEADER_NOT_AVAILABLE, NOT_LEADER_OR_FOLLOWER,
             // FENCED_LEADER_EPOCH, UNKNOWN_LEADER_EPOCH, UNKNOWN_TOPIC_ID.
-            3 | 5 | 6 | 74 | 75 | 100 => return Ok(true),
+            3 | 5 | 6 | 74 | 75 | 100 => return Ok(Taken::Moved),
             code => check(code, &format!("{} partition {id}", self.name), None)?,
         };
         let found = data.records.map(batches).unwrap_or_default();
@@ -508,38 +533,84 @@ impl Consume {
         };
         if found.is_empty() && !self.follow && end >= 0 && end <= part.next {
             part.done = true;
-            return Ok(false);
+            return Ok(Taken::Read);
         }
         let mut aborted = Aborted::new(data.aborted_transactions.as_deref());
-        'batches: for batch in found {
-            if batch.next_offset <= part.next {
+        read(
+            &self.name,
+            id,
+            part,
+            self.end_us,
+            &mut aborted,
+            found,
+            budget,
+            out,
+        )?;
+        Ok(Taken::Read)
+    }
+}
+
+/// What a partition's answer asks for next.
+enum Taken {
+    Read,
+    /// Its leader must be looked up again.
+    Moved,
+    /// Its offset is out of the log's range now.
+    OutOfRange(i32),
+}
+
+/// Reads a partition's batches from `part.next`, one at a time, while `budget` (decompressed
+/// bytes of this round) lasts: it stops at a batch boundary, and the next round goes on there.
+#[allow(clippy::too_many_arguments)]
+fn read(
+    name: &str,
+    id: i32,
+    part: &mut Part,
+    end_us: Option<i64>,
+    aborted: &mut Aborted,
+    found: Vec<super::records::Batch>,
+    budget: &mut usize,
+    out: &mut Vec<Message>,
+) -> Result<(), ToolError> {
+    'batches: for batch in found {
+        if batch.next_offset <= part.next {
+            continue;
+        }
+        if *budget == 0 {
+            break;
+        }
+        let next_offset = batch.next_offset;
+        let records = batch.records().map_err(|why| {
+            ToolError::new(
+                ToolErrorKind::Remote,
+                TOOL,
+                format!("{name} partition {id}: {why}"),
+            )
+        })?;
+        let size: usize = records
+            .iter()
+            .map(|r| {
+                r.value.as_ref().map_or(0, |v| v.len()) + r.key.as_ref().map_or(0, |k| k.len())
+            })
+            .sum();
+        *budget = budget.saturating_sub(size.max(1));
+        for record in records {
+            if record.offset < part.next || !aborted.keep(&record) {
                 continue;
             }
-            let records = batch.records.map_err(|why| {
-                ToolError::new(
-                    ToolErrorKind::Remote,
-                    TOOL,
-                    format!("{} partition {id}: {why}", self.name),
-                )
-            })?;
-            for record in records {
-                if record.offset < part.next || !aborted.keep(&record) {
-                    continue;
-                }
-                let past_time = self.end_us.is_some_and(|e| record.timestamp * 1000 > e);
-                if part.stop.is_some_and(|s| record.offset >= s) || past_time {
-                    part.done = true;
-                    break 'batches;
-                }
-                out.push(message(&self.name, id, record));
+            let past_time = end_us.is_some_and(|e| record.timestamp * 1000 > e);
+            if part.stop.is_some_and(|s| record.offset >= s) || past_time {
+                part.done = true;
+                break 'batches;
             }
-            part.next = part.next.max(batch.next_offset);
+            out.push(message(name, id, record));
         }
-        if part.stop.is_some_and(|s| part.next >= s) {
-            part.done = true;
-        }
-        Ok(false)
+        part.next = part.next.max(next_offset);
     }
+    if part.stop.is_some_and(|s| part.next >= s) {
+        part.done = true;
+    }
+    Ok(())
 }
 
 impl PullSource for Consume {
@@ -569,6 +640,8 @@ impl PullSource for Consume {
                 .await;
             let mut out = Vec::new();
             let mut moved = false;
+            let mut out_of_range = Vec::new();
+            let mut budget = ROUND_BYTES;
             for answer in answers {
                 let answer = match answer {
                     Ok(a) => a,
@@ -580,11 +653,21 @@ impl PullSource for Consume {
                     Err(e) => return Err(e),
                 };
                 check(answer.error_code, "Fetch", None)?;
-                for topic in answer.responses {
-                    for data in topic.partitions {
-                        moved |= self.take(data, &mut out)?;
+                // Once the budget is spent, the rest waits for the next round.
+                for data in answer.responses.into_iter().flat_map(|t| t.partitions) {
+                    if budget == 0 {
+                        break;
+                    }
+                    match self.take(data, &mut budget, &mut out)? {
+                        Taken::Read => {}
+                        Taken::Moved => moved = true,
+                        Taken::OutOfRange(p) => out_of_range.push(p),
                     }
                 }
+            }
+            if !out_of_range.is_empty() {
+                self.back_in_range(&out_of_range).await?;
+                tokio::time::sleep(Duration::from_millis(200)).await;
             }
             if moved {
                 moves += 1;
@@ -665,7 +748,7 @@ pub async fn get(
                 continue;
             }
             let records = batch
-                .records
+                .records()
                 .map_err(|why| ToolError::new(ToolErrorKind::Remote, TOOL, why))?;
             return Ok(records
                 .into_iter()
@@ -679,6 +762,70 @@ pub async fn get(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bytes::{Bytes, BytesMut};
+    use kafka_protocol::records::{
+        Compression, Record, RecordBatchEncoder, RecordEncodeOptions, TimestampType,
+    };
+
+    /// Batches of one record each, `size` zero bytes, zstd: a few KiB that grow to MiBs.
+    fn zeros(count: i64, size: usize) -> Bytes {
+        let mut buf = BytesMut::new();
+        for offset in 0..count {
+            let record = Record {
+                transactional: false,
+                control: false,
+                delete_horizon: false,
+                partition_leader_epoch: 0,
+                producer_id: -1,
+                producer_epoch: -1,
+                timestamp_type: TimestampType::Creation,
+                offset,
+                sequence: offset as i32,
+                timestamp: 0,
+                key: None,
+                value: Some(Bytes::from(vec![0u8; size])),
+                headers: Default::default(),
+            };
+            let options = RecordEncodeOptions {
+                version: 2,
+                compression: Compression::Zstd,
+            };
+            RecordBatchEncoder::encode(&mut buf, [&record], &options).unwrap();
+        }
+        buf.freeze()
+    }
+
+    #[test]
+    fn a_round_decompresses_no_more_than_its_budget_and_the_next_goes_on_from_there() {
+        let data = zeros(5, 4 << 20);
+        assert!(data.len() < 64 << 10, "{} bytes", data.len());
+        let mut part = Part {
+            leader: 0,
+            next: 0,
+            stop: Some(5),
+            done: false,
+        };
+        let mut rounds = Vec::new();
+        while !part.done {
+            let mut budget = ROUND_BYTES;
+            let mut out = Vec::new();
+            let mut aborted = Aborted::default();
+            read(
+                "t",
+                0,
+                &mut part,
+                None,
+                &mut aborted,
+                batches(data.clone()),
+                &mut budget,
+                &mut out,
+            )
+            .unwrap();
+            rounds.push(out.iter().map(|m| m.offset.unwrap()).collect::<Vec<_>>());
+        }
+        // 8 MiB a round: two 4 MiB records, then the next round from where it stopped.
+        assert_eq!(rounds, [vec![0, 1], vec![2, 3], vec![4]]);
+    }
 
     #[test]
     fn latest_n_is_spread_by_message_count() {

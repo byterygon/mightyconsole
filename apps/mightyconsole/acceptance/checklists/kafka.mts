@@ -102,7 +102,7 @@ export default {
         lab("kafka_lab::a_topic_is_read_from_the_last_n_offsets_and_a_time_and_decoded_with_the_registry"),
         lab("kafka_lab::a_consume_that_follows_reads_what_arrives_after_its_start"),
         cargo("tools::kafka::records::tests"),
-        cargo("tools::kafka::consume::tests::latest_n_is_spread_by_message_count"),
+        cargo("tools::kafka::consume::tests"),
       ],
     },
     {

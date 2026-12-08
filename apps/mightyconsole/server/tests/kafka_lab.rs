@@ -597,6 +597,8 @@ async fn produce_one(topic: &str, value: &str) {
     assert_eq!(code, 0);
 }
 
+/// The topic is new and empty: whatever the stream reads arrived after its start, however long
+/// planning takes.
 #[tokio::test]
 async fn a_consume_that_follows_reads_what_arrives_after_its_start() {
     let server = start().await;
@@ -615,10 +617,17 @@ async fn a_consume_that_follows_reads_what_arrives_after_its_start() {
     let topic = format!("tsk86-follow-{}", std::process::id());
     let create = json!({ "connId": conn, "name": topic, "partitions": 1, "replicationFactor": 1 });
     call(&mut tab, &mut id, "kafka.topics.create", create).await;
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    // The new topic reaches the metadata a moment later.
+    let (probe, _) = Cluster::connect(options("plaintext")).await.unwrap();
+    for _ in 0..50 {
+        if admin::describe_topic(&probe, &topic).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 
     let input = json!({ "connId": conn, "streamId": "f-1", "topic": topic,
-        "start": { "from": "latest" }, "follow": true, "limit": 1 });
+        "start": { "from": "earliest" }, "follow": true, "limit": 1 });
     id += 1;
     tab.call(id, "kafka.consume", input).await;
     let writer = {
