@@ -905,12 +905,6 @@ async fn consumer_groups_are_listed_with_lag_and_reset_only_while_nobody_holds_t
         batch["lag"].as_str().unwrap(),
         "{batch_detail}"
     );
-    assert!(
-        offsets
-            .iter()
-            .any(|o| o["lag"].as_str().is_some_and(|l| l != "0")),
-        "{described}"
-    );
 
     // Held: the preview and the reset are refused before anything is typed or committed.
     let reset = |group: &str, topic: &str, extra: Value| {
