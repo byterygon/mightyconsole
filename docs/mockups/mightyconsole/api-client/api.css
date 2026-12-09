@@ -51,8 +51,9 @@
 .mc .ubar .send .ebar { width: 4px; align-self: stretch; margin-block: 7px; border-radius: 2px; }
 .mc .ubar .send .ebar.ok { background: var(--by-color-status-success-solid); } .mc .ubar .send .ebar.warn { background: var(--by-color-status-warning-solid); } .mc .ubar .send .ebar.bad { background: var(--by-color-status-danger-solid); }
 .mc .ubar .send.prod { background: var(--by-color-status-danger-solid); color: var(--by-color-status-danger-solid-fg); }
+.mc .ubar .send .esub { color: inherit; }
 .mc .ubar .send.dis { background: var(--by-color-bg-disabled); color: var(--by-color-fg-disabled); }
-.mc .ubar .send .sub { font-weight: var(--by-font-weight-regular); font-size: var(--by-text-caption-1-size); padding-inline-start: 6px; border-inline-start: 1px solid color-mix(in srgb, currentColor 40%, transparent); }
+.mc .ubar .send .esub { font-weight: var(--by-font-weight-regular); font-size: var(--by-text-caption-1-size); padding-inline-start: 6px; border-inline-start: 1px solid color-mix(in srgb, currentColor 40%, transparent); }
 .mc .ubar .send.stop { background: var(--by-color-bg-surface); color: var(--by-color-fg-default); border: 1px solid var(--by-color-border-default); }
 .mc .rsplit { flex: 1; min-height: 0; display: flex; margin-top: var(--by-space-stack-md); border-top: 1px solid var(--by-color-border-subtle); }
 .mc .rsplit > .rq { width: 54%; min-width: 0; display: flex; flex-direction: column; border-inline-end: 1px solid var(--by-color-border-subtle); }
@@ -158,7 +159,7 @@
 .mc .form2 .fr .ty { color: var(--by-color-fg-muted); font-size: 11px; font-family: var(--by-font-mono); }
 .mc .form2 .nest { padding-inline-start: 16px; border-inline-start: 2px solid var(--by-color-border-subtle); display: flex; flex-direction: column; gap: 6px; }
 .mc .drift { width: 100%; }
-.mc .chainr { display: grid; grid-template-columns: 110px 1fr 120px 1fr 28px; gap: 6px; align-items: center; }
+.mc .chainr { display: grid; grid-template-columns: 96px 1.4fr 96px 1fr 20px; gap: 6px; align-items: center; }
 .mc .res { display: inline-flex; align-items: center; gap: 4px; }
 .mc .res.ok { color: var(--by-color-status-success-fg); } .mc .res.bad { color: var(--by-color-status-danger-fg); }
 .mc .res .i { width: 14px; height: 14px; }

@@ -30,10 +30,10 @@
       <button class="acct" aria-label="Account: ${P[acct].n}">${P[acct].i}</button>
     </header>`;
   }
-  function statusBar(user, state = "Connected", e = "staging") {
+  function statusBar(user, state = "Connected", e = "staging", v = 7) {
     return `<footer class="m-status">
       <span class="it fg">${mk("api", "sm")}${t("API client")} · ${API}${state === "Connected" ? ` · ${t(env(e).name)}` : ""}</span><span class="it"><span class="dot${state === "Connected" ? "" : " off"}"></span>${t(state)}</span>
-      ${state === "Connected" ? `<span class="it">Payments API 2.4.0 · ${t("spec v{n}", { n: 7 })}</span>` : ""}
+      ${state === "Connected" ? `<span class="it">Payments API 2.4.0 · ${t("spec v{n}", { n: v })}</span>` : ""}
       <span class="flex"></span>
       <span class="it">${ic("person")}${P[user].n} · ${t(ROLE[user])} ${t("in {w}", { w: WS })}</span>
       <span class="it">${ic("server")}https://console.example.org</span>
@@ -50,12 +50,12 @@
   const req = (d, name, o = {}) => prow(d, name, { icon: o.icon ?? "document", ...o });
   // sel: the selected row's id; open: the tags shown open; mark: v8 marks on rows (after a sync)
   function tree({ sel = "card", open = ["payments"], e = "staging", synced = false, marks = false, connected = true, badge = false } = {}) {
-    if (!connected) return [prow(0, API, { chev: "closed", mark: "off", tag: badge ? `<span class="nbadge" title="${at(t("The spec changed: 3 breaking changes"))}">3</span>` : "" }), prow(0, "users-service", { chev: "closed", mark: "off" }), prow(0, "legacy-billing", { chev: "closed", mark: "off", tag: `<span title="${at(t("Unencrypted"))}">${ic("lock-closed", "sm warnc")}</span>` })].join("");
+    if (!connected) return [prow(0, API, { chev: "closed", mark: "off", tag: badge ? `<span class="nbadge" title="${at(t("The spec changed: 5 breaking changes"))}">5</span>` : "" }), prow(0, "users-service", { chev: "closed", mark: "off" }), prow(0, "legacy-billing", { chev: "closed", mark: "off", tag: `<span title="${at(t("Unencrypted"))}">${ic("lock-closed", "sm warnc")}</span>` })].join("");
     const flag = (f) => (marks && f === "n" ? bdg("info sm", t("new")) : marks && f === "c" ? bdg("warn sm", t("changed")) : marks && f === "m" ? bdg("neu sm", t("moved")) : f === "d" ? `<span class="dep">${t("deprecated")}</span>` : "");
     const rows = [
       prow(0, API, { chev: "open", mark: "on", meta: `<span class="who">${wsIcon()}${WS}</span>` }),
       `<div class="m-row envrow" role="treeitem" style="padding-inline-start: calc(var(--by-space-inline-sm) + 1 * var(--by-space-4))"><span class="sp"></span><span class="nssel esel ${env(e).tone}" role="combobox" aria-label="${t("Environment")}">${envDot(e)}<span class="t">${t(env(e).name)}</span>${env(e).prot ? ic("shield", "sm") : ""}${ic("chevron-down", "sm")}</span></div>`,
-      prow(1, synced ? t("Spec v{n} · just now", { n: 8 }) : t("Spec v{n} · {a} ago", { n: 7, a: "4 min" }), { icon: "book-open", sel: sel === "overview", meta: `<button class="b ib xs" aria-label="${t("Sync now")}" title="${t("Sync now")}">${ic("arrow-clockwise", "sm")}</button>` }),
+      prow(1, synced ? t("Spec v{n} · {a} ago", { n: 8, a: "12 min" }) : t("Spec v{n} · {a} ago", { n: 7, a: "4 min" }), { icon: "book-open", sel: sel === "overview", meta: `<button class="b ib xs" aria-label="${t("Sync now")}" title="${t("Sync now")}">${ic("arrow-clockwise", "sm")}</button>` }),
       prow(1, t("Favourites"), { chev: "open", icon: "star" }),
       ep(2, "POST", "/payments", { sel: false, meta: '<span class="muted">2</span>' }),
       prow(1, t("Recent"), { chev: "closed", icon: "history" }),
@@ -68,10 +68,11 @@
       for (const [m, p, , , f] of eps) {
         if (!marks && f === "n") continue;
         if (marks && f === "g") continue;
+        const p2 = !marks && f === "m" ? "/v1/users/{userId}" : p;
         const key = `${m} ${p.replace(/\{\w+\}/g, "{}")}`;
         const mine = MINE[key] ?? [];
         const id = key === "POST /payments" ? "ep-payments" : key === "GET /payments/{}" ? "ep-get" : key;
-        rows.push(ep(2, m, p, { chev: mine.length ? (id === "ep-payments" ? "open" : "closed") : null, sel: sel === id, tag: flag(f), dim: f === "d" }));
+        rows.push(ep(2, m, p2, { chev: mine.length ? (id === "ep-payments" ? "open" : "closed") : null, sel: sel === id, tag: flag(f), dim: f === "d" }));
         if (id === "ep-payments") {
           mine.forEach((n, i) => rows.push(req(3, n, { sel: (i === 0 && sel === "card") || (i === 1 && sel === "bank"), tag: marks && i === 0 ? `<span class="mk2 warn" title="${at(t("2 fields no longer fit the spec"))}">${ic("warning", "sm")}</span>` : "" })));
           rows.push(prow(3, t("Samples"), { icon: "people-queue", sel: sel === "samples", meta: '<span class="muted">3</span>' }));
@@ -100,7 +101,7 @@
     get: { title: "GET /payments/{paymentId}", env: "staging", preview: true },
     user: { title: "Bob's user", env: "staging" },
     overview: { title: API, icon: "book-open" },
-    docs: { title: t("Docs · POST /payments"), icon: "book-open" },
+    docs: { title: t("Docs · {a}", { a: API }), icon: "book-open" },
     changes: { title: t("Changes · {a}", { a: API }), icon: "history" },
     drift: { title: t("Drift · {a}", { a: API }), icon: "flash" },
     samples: { title: t("Samples · POST /payments"), icon: "people-queue" },
@@ -108,11 +109,14 @@
     cleanup: { title: t("Clean up · {a}", { a: API }), icon: "delete" },
     folder: { title: t("Checkout flow"), icon: "folder" },
     old: { title: "Old charge", env: "staging" },
+    close: { title: "Close test account", env: "staging" },
+    del: { title: "Delete test user", env: "prod" },
+    other: { title: "Receipt", env: "staging" },
     shared: { title: "Refund half", env: "staging" },
   });
   // One frame: the title area with its tabs, rail, pane, the page, the status bar, and overlays.
-  const frame = ({ user = "carol", tab = "card", page, overlay = "", state = "Connected", paneOpts = {}, tabs = ["card", "get"], e = "staging", dirty = false }) => {
+  const frame = ({ user = "carol", tab = "card", page, overlay = "", state = "Connected", paneOpts = {}, tabs = ["card", "get"], e = "staging", dirty = false, tabTitle = "" }) => {
     const all = TABS();
-    const list = [...new Set([...tabs, tab])].map((k) => ({ ...all[k], ...(all[k].env ? { env: k === tab ? e : all[k].env } : {}), sel: k === tab, dirty: k === tab && dirty }));
-    return `<div class="mc" data-frame lang="${LANG}">${titleArea(list, user)}<div class="m-body">${rail()}${pane({ e, ...paneOpts })}${content(page)}</div>${statusBar(user, state, e)}${overlay}</div>`;
+    const list = [...new Set([...tabs, tab])].map((k) => ({ ...all[k], ...(all[k].env ? { env: k === tab ? e : all[k].env } : {}), sel: k === tab, dirty: k === tab && dirty, ...(k === tab && tabTitle ? { title: tabTitle, preview: false } : {}) }));
+    return `<div class="mc" data-frame lang="${LANG}">${titleArea(list, user)}<div class="m-body">${rail()}${pane({ e, ...paneOpts })}${content(page)}</div>${statusBar(user, state, e, paneOpts.synced ? 8 : 7)}${overlay}</div>`;
   };

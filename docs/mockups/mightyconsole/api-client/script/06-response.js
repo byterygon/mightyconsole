@@ -3,7 +3,7 @@
   const rtabsR = (sel, n = {}) => `<div class="stabs" role="tablist">${STABS_R.map((x) => `<span class="stab${x === sel ? " sel" : ""}" role="tab">${t(x)}${n[x] !== undefined ? ` <span class="n">${n[x]}</span>` : ""}</span>`).join("")}</div>`;
   const specChk = (s) => (s === "ok" ? `<span class="chk ok" title="${at(t("Status and body match the spec of POST /payments for 201"))}">${ic("checkmark-circle")}${t("Matches the spec")}</span>` : s === "none" ? `<span class="chk" style="color: var(--by-color-fg-muted)">${ic("info")}${t("Not in the spec: not checked")}</span>` : `<span class="chk warn">${ic("warning")}${t("{n} differences from the spec", { n: s })}</span>`);
   const rsHead = ({ code = "201 Created", tone = "ok", ms = "184 ms", size = "412 B", spec = "ok", cred = "api", e = "staging", extra = "" } = {}) =>
-    `<div class="rsh"><span class="st ${tone}">${code}</span><span class="fx">${ms}</span><span class="fx">${size}</span><span class="vsep"></span>${specChk(spec)}${extra}<span class="flex"></span><span class="src" title="${at(t("Which credential and environment the server used"))}">${envDot(e)}${t(env(e).name)} · ${cred === "mine" ? t("your token") : cred === "login" ? t("token from login") : cred === "none" ? t("no credential") : t("the API's token")}</span></div>`;
+    `<div class="rsh"><span class="st ${tone}">${code}</span><span class="fx">${ms}</span><span class="fx">${size}</span><span class="vsep"></span>${specChk(spec)}${extra}<span class="flex"></span><span class="src" title="${at(t("Sent to {e}", { e: t(env(e).name) }))}">${envDot(e)}${cred === "mine" ? t("your token") : cred === "login" ? t("token from login") : cred === "none" ? t("no credential") : t("the API's token")}</span></div>`;
   const jvBar = (q = "") => `<div class="jvbar"><div class="in" style="flex: 1">${ic("filter")}<span class="t${q ? " mono" : ""}">${q || t("jq, e.g. .items[] | .id")}</span></div><button class="b subtle sm">${ic("search", "sm")}${t("Find")}</button>${tg([t("Tree"), t("Text")], t("Text"))}<button class="b ib" aria-label="${t("Copy")}">${ic("copy")}</button><button class="b ib" aria-label="${t("Save to a file")}">${ic("arrow-download")}</button></div>`;
   const jsonLines = (lines, o = {}) => monaco(lines.map(jl), { tag: "JSON", ...o });
 
@@ -20,7 +20,7 @@
       case "use": {
         const lines = RESP.map(jl);
         lines[1] = lines[1].replace('"pay_8Kd2mQ"', '<span class="hlv">"pay_8Kd2mQ"</span>');
-        const menu = `<div class="menu usemenu" role="menu" style="left: 210px; top: 130px; min-width: 300px">
+        const menu = `<div class="menu usemenu" role="menu" style="right: 8px; top: 130px; min-width: 300px">
           <div class="mh mono">.id = "pay_8Kd2mQ"</div>
           <div class="mi hi" role="menuitem">${ic("braces", "sm")}<span>${t("Use as variable")}</span><span class="d mono">paymentId</span></div>
           <div class="mi" role="menuitem">${ic("arrow-right", "sm")}<span>${t("Use in a request…")}</span></div>
