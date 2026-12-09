@@ -1,4 +1,5 @@
 //! `mightyconsole-server`: serves the UI and `/rpc/ws` until SIGINT or SIGTERM. See
+// TEMPORARY (TSK-249 measurement): a Rust change the lab must rebuild; reverted before merge.
 //! [`mightyconsole_server::cli::USAGE`].
 
 use std::process::ExitCode;
