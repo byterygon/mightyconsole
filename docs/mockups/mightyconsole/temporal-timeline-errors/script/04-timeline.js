@@ -27,20 +27,6 @@
     }
     return out;
   }
-  // The one line under the bars: the latest failure's type and message, and what kind it was.
-  function summary(lane) {
-    const fs = lane.fails;
-    const f = fs[fs.length - 1];
-    const what = `<b>${ftype(f)}</b>: ${f.msg}`;
-    let head = "", tail = "";
-    if (f.retrying) head = t("Attempt {n} failed, retrying:", { n: f.attempt });
-    else if (f.recovered) { head = t("Attempt {n} failed:", { n: f.attempt }); tail = t("completed on attempt {n}", { n: f.attempt + 1 }); }
-    else if (fs.length > 1) head = t("{n} failures, last:", { n: fs.length });
-    else if (f.wft) tail = t("workflow task {n}", { n: f.wft });
-    if (f.nonRetryable) tail = t("non-retryable");
-    return { html: `${head ? `${head} ` : ""}${what}`, tail, tone: f.tone ?? "danger" };
-  }
-
   function laneRow(run, lane, o) {
     const { t0, t1 } = o;
     const x = (s) => pct(s, t0, t1);
@@ -76,18 +62,11 @@
         ? `<span class="fx cl${tone}${on ? " on" : ""}${hov ? " hov" : ""}" style="left:${xp}%" role="button" aria-label="${at(label)}">${g.items.length}</span>`
         : `<span class="fx${tone}${g.items[0].how === "approx" ? " approx" : ""}${on ? " on" : ""}${hov ? " hov" : ""}" style="left:${xp}%" role="button" aria-label="${at(label)}">${ic("dismiss")}</span>`;
     }
-    if (fails.length) {
-      const first = (lane.items ?? [])[0];
-      const sx = clamp(x(first ? first.s : fails[0].at));
-      const sm = summary(lane);
-      h += `<span class="tl-sum${sm.tone === "warning" ? " warning" : ""}" style="left:${sx}%;right:0">${ic(sm.tone === "warning" ? "warning" : "error-circle")}<span class="tx">${sm.html}</span>${sm.tail ? `<span class="ex">· ${sm.tail}</span>` : ""}</span>`;
-    }
     if (o.card && o.card.lane === lane.id) {
       const xp = x(o.card.at);
       h += `<div class="fcard" style="${xp > 55 ? `right:${100 - xp}%` : `left:calc(${xp}% - 20px)`};${o.card.up ? "bottom:30px" : "top:34px"}">${o.card.html}</div>`;
     }
-    const tall = fails.length > 0;
-    return `<div class="tl-row tl-lane${tall ? " tall" : ""}${sel ? " sel" : ""}" role="row"><div class="tl-gut">${ic(KIND_ICON[lane.kind])}<span class="nm${lane.kind === "workflow" ? " wf" : ""}">${lane.kind === "workflowTask" ? t("Workflow tasks") : lane.label}</span><span class="dt">${laneDetail(lane)}</span></div><div class="tl-trk">${h}</div></div>`;
+    return `<div class="tl-row tl-lane${sel ? " sel" : ""}" role="row"><div class="tl-gut">${ic(KIND_ICON[lane.kind])}<span class="nm${lane.kind === "workflow" ? " wf" : ""}">${lane.kind === "workflowTask" ? t("Workflow tasks") : lane.label}</span><span class="dt">${laneDetail(lane)}</span></div><div class="tl-trk">${h}</div></div>`;
   }
   // The app's words in captions and lane details, through t().
   function capText(c) {

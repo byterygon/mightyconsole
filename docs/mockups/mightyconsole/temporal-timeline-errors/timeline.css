@@ -33,7 +33,6 @@
 .mc .tl-axis .tk { position: absolute; top: 4px; padding-inline-start: 4px; font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); white-space: nowrap; border-inline-start: 1px solid var(--by-color-border-subtle); height: 100%; }
 .mc .tl-lanes { flex: 1; min-height: 0; overflow: hidden; position: relative; }
 .mc .tl-lane { height: 36px; border-bottom: 1px solid var(--by-color-border-subtle); }
-.mc .tl-lane.tall { height: 54px; }
 .mc .tl-lane.sel { background: var(--by-color-interactive-selected); }
 .mc .tl-lane .tl-gut { font-size: var(--by-text-body-1-size); color: var(--by-color-fg-default); }
 .mc .tl-lane .tl-gut .i { width: var(--by-size-icon-md); height: var(--by-size-icon-md); color: var(--by-color-fg-muted); flex-shrink: 0; }
@@ -43,7 +42,7 @@
 .mc .tl-lane .tl-gut .lf { width: var(--by-size-icon-sm); height: var(--by-size-icon-sm); color: var(--by-color-status-danger-fg); }
 .mc .tl-lane .gl { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--by-color-border-subtle); }
 .mc .tl-lane .nowline { position: absolute; top: 0; bottom: 0; width: 0; border-inline-start: 2px solid var(--by-color-accent-bg); opacity: 0.7; }
-/* Items: the bar sits in the top 36 px of a lane; a tall lane adds the summary line under it. */
+/* Items: the bar sits in the middle of a 36 px lane. */
 .mc .tl-it { position: absolute; top: 9px; height: 18px; min-width: 4px; border-radius: var(--by-radius-sm); font-size: var(--by-text-caption-1-size); line-height: 18px; overflow: hidden; white-space: nowrap; }
 .mc .tl-it > span { display: block; padding: 0 var(--by-space-inline-sm); overflow: hidden; text-overflow: ellipsis; }
 .mc .tl-it.success { background: var(--by-color-status-success-solid); color: var(--by-color-status-success-solid-fg); }
@@ -70,12 +69,6 @@
 .mc .fx.on { box-shadow: 0 0 0 2px var(--by-color-bg-surface), 0 0 0 4px var(--by-color-border-focus); }
 .mc .fx.approx.on { box-shadow: inset 0 0 0 2px var(--by-color-status-danger-solid), 0 0 0 2px var(--by-color-bg-surface), 0 0 0 4px var(--by-color-border-focus); }
 .mc .fx.hov { transform: scale(1.15); }
-.mc .tl-sum { position: absolute; top: 31px; display: flex; align-items: center; gap: var(--by-space-inline-xs); max-width: calc(100% - var(--sx, 0px)); font-size: var(--by-text-caption-1-size); line-height: 16px; color: var(--by-color-status-danger-fg); white-space: nowrap; overflow: hidden; }
-.mc .tl-sum.warning { color: var(--by-color-status-warning-fg); }
-.mc .tl-sum .i { width: var(--by-size-icon-sm); height: var(--by-size-icon-sm); flex-shrink: 0; }
-.mc .tl-sum .tx { overflow: hidden; text-overflow: ellipsis; }
-.mc .tl-sum .tx b { font-weight: var(--by-font-weight-semibold); }
-.mc .tl-sum .ex { color: var(--by-color-fg-muted); flex-shrink: 0; }
 /* The card a hover on a mark opens (a Tooltip with rich content: the summary, its time, how the time is known). */
 .mc .fcard { position: absolute; z-index: 9; width: 380px; display: flex; flex-direction: column; gap: var(--by-space-stack-xs); padding: var(--by-space-inset-sm) var(--by-space-inset-md); border-radius: var(--by-radius-lg); background: var(--by-elevation-flyout-bg); border: 1px solid var(--by-elevation-flyout-border); box-shadow: var(--by-depth-16, var(--by-depth-8)); font-size: var(--by-text-caption-1-size); line-height: var(--by-text-caption-1-leading); }
 .mc .fcard .h { display: flex; align-items: center; gap: var(--by-space-inline-sm); font-size: var(--by-text-body-1-size); font-weight: var(--by-font-weight-semibold); }

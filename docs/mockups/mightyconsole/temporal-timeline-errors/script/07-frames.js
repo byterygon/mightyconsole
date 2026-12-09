@@ -7,10 +7,10 @@
   const tl = (run, o) => frame({ run, page: timeline(run, o) });
 
   // 1 Reading failures
-  add("read", "r-overview", "order-48213, running · every failure marked on its bar, a summary line under it, the count in the toolbar",
+  add("read", "r-overview", "order-48213, running · every failure marked on its bar, the count in the toolbar",
     () => tl(O, { ...fit, aside: PANES.none(O) }),
     [["Marks", "<p>A red dot with a cross sits on the bar where the history says the failure happened: SendReceipt's last attempt (exact), ShipLabel's time-out (amber, as its bar). A <b>red ring</b> marks a failure whose time the history does not keep: ChargePayment failed on attempt 2 and completed on attempt 3, so its bar is green with a ring where attempt 3 started (task limit 1). NotifyWarehouse is retrying: its dot is when attempt 3 ended, from the pending activity.</p>"],
-     ["Summary line", "<p>A lane with a failure is taller: under the bars, one line with the latest failure's type and message, and what happened next (completed on attempt 3, non-retryable, retrying). Two marks closer than 12 px merge into a pill with their number (SendReceipt's <b>2</b>).</p>"],
+     ["No text on the chart", "<p>Uy Son, 2026-12-09: no summary line under the bars, too much text makes the Timeline hard to read. Lanes keep their height; a mark says <i>a failure, here</i>, and its type and message are on hover and in the pane. Two marks closer than 12 px merge into a pill with their number (SendReceipt's <b>2</b>).</p>"],
      ["Count", "<p>The toolbar says <b>5 failures</b>, with previous and next and <i>Only failures</i>, before the lane chips. The overview strip has a red tick per failure, so the whole run shows where they are.</p>"],
      ["Nothing selected", "<p>The pane keeps today's hint and adds how many failures there are and how to reach them.</p>"]]);
   add("read", "r-hover", "Hover on ChargePayment's ring · the failure, its time and how the time is known",
@@ -27,7 +27,7 @@
   add("read", "r-next", "Next failure (F8) · the chart pans to ShipLabel's time-out and the pane shows it",
     () => tl(O, { t0: 120, t1: 240, zoom: "2 min", sel: "a24", fsel: "f4", pressed: "next", aside: PANES.a24(O) }),
     [["Previous and next", "<p>In time order, whatever the lane order (newest first by default): next is the next failure to the right. The zoom stays; the chart pans so the mark is in view, the lane scrolls into view, the item is selected and the pane opens that failure. Keys F8 and Shift+F8, in the tooltips and the palette; History keeps J and K for events.</p>"],
-     ["Time-out", "<p>A time-out is a failure too: the mark and the summary are amber as its bar, and the pane says which time-out (start to close, schedule to start, schedule to close, heartbeat) with the last heartbeat when there is one.</p>"]]);
+     ["Time-out", "<p>A time-out is a failure too: the mark is amber as its bar, and the pane says which time-out (start to close, schedule to start, schedule to close, heartbeat) with the last heartbeat when there is one.</p>"]]);
   add("read", "r-only", "Only failures · the lanes without a failure hidden, the workflow kept on top",
     () => tl(O, { ...fit, only: true, aside: PANES.none(O) }),
     [["Filter", "<p><i>Only failures</i> hides every lane without a failure; the workflow lane stays pinned on top as the run's frame. It combines with the lane chips (a lane must pass both) and lasts while the tab is open, as the chips do.</p>"]]);
@@ -38,17 +38,17 @@
     [["Open activity", "<p>Nothing of a retrying activity is in the history after its scheduled event. The pending activity has its attempt, the last failure and <code>lastAttemptCompleteTime</code>: the mark is a dot at that time, the hatched bar goes on, and the pane gives the next attempt. Earlier attempts' failures are kept by nobody; the list says so.</p>"]]);
   add("kinds", "k-recovered", "Failed, then succeeded · ChargePayment completed on attempt 3; the pane shows the failure before",
     () => tl(O, { t0: 0, t1: 120, zoom: "2 min", sel: "a12", fsel: "f1", aside: PANES.a12(O) }),
-    [["Recovered", "<p>Today the bar is only green. The history has attempt 2's failure in <code>ActivityTaskStarted.lastFailure</code> (history.ts reads its attempt and drops this). The bar stays green, with a ring, a summary that ends <i>completed on attempt 3</i>, and a section <b>Failed before it completed</b> in the pane.</p>"]]);
+    [["Recovered", "<p>Today the bar is only green. The history has attempt 2's failure in <code>ActivityTaskStarted.lastFailure</code> (history.ts reads its attempt and drops this). The bar stays green, with a ring, and a section <b>Failed before it completed</b> in the pane.</p>"]]);
   add("kinds", "k-child", "order-48190, failed · a child workflow failed, another timed out; the child's chain and Open",
     () => tl(R, { ...rfit, sel: "c26", fsel: "g4", aside: PANES.c26(R) }),
     [["Children", "<p><code>ChildWorkflowExecutionFailed</code> carries the child's failure: its chain shows to the activity where it began, and Open goes to the child's own tab. A child that timed out (audit-48190) is amber, as an activity's time-out. <i>Failed to start</i> (a child ID already running) counts too; a child canceled or terminated by someone does not (OQ).</p>"]]);
   add("kinds", "k-wftask", "A workflow task failed · a panic in the workflow code, its stack and the worker",
     () => tl(R, { ...rfit, sel: "wft", fsel: "g1", aside: PANES.wft(R) }),
-    [["Workflow tasks", "<p>Failed and timed-out workflow tasks are ticks on the Workflow tasks lane, red or amber, with marks and a summary as every lane. <code>WorkflowTaskFailed</code> gives the cause and the failure with the stack; the pane adds the worker identity.</p>"],
+    [["Workflow tasks", "<p>Failed and timed-out workflow tasks are ticks on the Workflow tasks lane, red or amber, with marks as every lane. <code>WorkflowTaskFailed</code> gives the cause and the failure with the stack; the pane adds the worker identity.</p>"],
      ["Only the first", "<p>A workflow task that keeps failing is written once; later attempts are not in the history (Temporal's transient workflow tasks). The pane says so and names the attempt that completed.</p>"]]);
-  add("kinds", "k-workflow", "The workflow failed · its mark at the end of its bar, the summary on the workflow lane",
+  add("kinds", "k-workflow", "The workflow failed · its mark at the end of its bar on the pinned workflow lane",
     () => tl(R, { ...rfit, sel: "wf", fsel: "g5", aside: PANES.wf(R) }),
-    [["Workflow", "<p><code>WorkflowExecutionFailed</code> and <code>WorkflowExecutionTimedOut</code> mark the end of the workflow bar; the summary sits under it on the pinned lane, so it is the first thing read. Its chain usually repeats a child's or an activity's: the note points to the earlier failure. Terminated and canceled runs are not failures (OQ).</p>"]]);
+    [["Workflow", "<p><code>WorkflowExecutionFailed</code> and <code>WorkflowExecutionTimedOut</code> mark the end of the workflow bar, on the pinned lane, so it is the first mark seen. Its chain usually repeats a child's or an activity's: the note points to the earlier failure. Terminated and canceled runs are not failures (OQ).</p>"]]);
 
   // 3 Long and dense histories
   add("long", "l-partial", "A long history, partly loaded · 7 failures in the 1,000 newest events; Previous at the earliest says Load older",
@@ -69,7 +69,7 @@
   // 4 States
   add("states", "st-none", "A run with no failure · No failures, previous, next and Only failures off",
     () => tl(C, { t0: 0, t1: 40, zoom: "Fit", zoomSpan: "40 s", aside: PANES.clean() }),
-    [["None", "<p>The counter says <i>No failures</i>; previous, next and Only failures are disabled, with nothing else changed. Lanes keep their normal height.</p>"],
+    [["None", "<p>The counter says <i>No failures</i>; previous, next and Only failures are disabled, with nothing else changed.</p>"],
      ["Light, dark, Vietnamese", "<p>Every frame follows the Theme and Language controls at the top; frame links take <code>&amp;theme=dark&amp;lang=vi</code>.</p>"]]);
 
   const PARTS = [
