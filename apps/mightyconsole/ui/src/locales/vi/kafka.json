@@ -3,6 +3,7 @@
     "palette": {
       "cluster": "Kafka: Cluster và broker",
       "createTopic": "Kafka: Tạo topic…",
+      "groups": "Kafka: Consumer group",
       "produce": "Kafka: Ghi một record…",
       "registry": "Kafka: Thêm schema registry…",
       "schemas": "Kafka: Schema và mapping",
@@ -104,6 +105,39 @@
     "until": "Đến",
     "valueCodec": "Codec của value"
   },
+  "group": {
+    "assigned": "Partition được gán",
+    "clientId": "Client id",
+    "committed": "Đã commit",
+    "host": "Host",
+    "loading": "Đang tải group…",
+    "memberId": "Member id",
+    "members": "Member",
+    "membersCount_one": "{{count}} member",
+    "membersCount_other": "{{count}} member",
+    "metadata": "Metadata",
+    "noMembers": "Không có member: hiện không ai consume bằng group này.",
+    "noOffsets": "Chưa commit gì.",
+    "offsets": "Offset",
+    "summary": "{{type}} · {{protocol}} · coordinator {{coordinator}}"
+  },
+  "groups": {
+    "count_one": "{{count}} group",
+    "count_other": "{{count}} group",
+    "find": "Tìm group",
+    "findPlaceholder": "Group id",
+    "group": "Group",
+    "lag": "Lag",
+    "loading": "Đang tải các consumer group…",
+    "members": "Member",
+    "none": "Không có consumer group nào.",
+    "noneMatching": "Không có group nào có “{{text}}” trong id.",
+    "state": "Trạng thái",
+    "title": "Consumer group",
+    "topics": "Topic",
+    "type": "Loại",
+    "unreachable": "Broker {{brokers}} không trả lời: thiếu các group do chúng điều phối."
+  },
   "invalid": {
     "certNeedsKey": "Chứng chỉ client cần khoá client đi kèm.",
     "configKey": "Mỗi cấu hình cần có tên.",
@@ -148,8 +182,41 @@
     "tombstoneHint": "Không có value: compaction sẽ xoá key.",
     "topic": "Topic"
   },
+  "reset": {
+    "allPartitions": "Tất cả",
+    "applied_one": "Đã đặt lại {{count}} partition của {{group}}.",
+    "applied_other": "Đã đặt lại {{count}} partition của {{group}}.",
+    "apply": "Áp dụng",
+    "current": "Hiện tại",
+    "invalid": {
+      "offset": "Nhập một offset, là số nguyên.",
+      "partitions": "Nhập số partition, cách nhau bằng dấu phẩy, hoặc để trống để chọn tất cả.",
+      "shiftBy": "Nhập một số nguyên, số âm để lùi lại.",
+      "time": "Nhập thời điểm muốn đặt lại về.",
+      "topic": "Nhập topic cần đặt lại offset."
+    },
+    "lead": "Commit offset mới cho {{group}}. Group phải không còn member nào.",
+    "next": "Sau khi đặt lại",
+    "partitions": "Partition",
+    "preview": "Xem trước",
+    "previewFirst": "Hãy xem trước: Áp dụng sẽ commit đúng những gì bản xem trước hiện ra.",
+    "refusal": "Đặt lại offset của một group",
+    "target": "Đặt lại về",
+    "title": "Đặt lại offset",
+    "to": {
+      "earliest": "Sớm nhất",
+      "latest": "Mới nhất",
+      "offset": "Offset",
+      "shiftBy": "Dịch đi",
+      "time": "Thời điểm"
+    },
+    "topic": "Topic",
+    "unchanged": "Giữ nguyên"
+  },
   "routes": {
+    "allGroups": "Tất cả consumer group",
     "allTopics": "Mọi topic",
+    "groupsOf": "Consumer group của {{profile}}",
     "notConnected": "Kết nối để liệt kê topic.",
     "topicsOf": "Topic của {{profile}}"
   },
@@ -170,10 +237,12 @@
   },
   "topic": {
     "configs": "Cấu hình",
+    "consumers": "Consumer",
     "delete": "Xoá topic",
     "deleted": "Đã xoá topic {{name}}",
     "loading": "Đang tải topic…",
     "messages": "Message",
+    "noConsumers": "Chưa group nào commit offset trên {{topic}}.",
     "produce": "Produce",
     "underReplicated_other": "{{count, number}} partition thiếu bản sao đồng bộ",
     "views": "Các góc nhìn của topic",

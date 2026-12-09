@@ -228,8 +228,64 @@ export default {
       id: "groups",
       text: "Consumer groups list and describe with lag per partition; reset offsets previews and applies on the Empty group and refuses the active one.",
       lab: true,
-      // The server half (TSK-86 batch 2); the browser walk comes with the Group tab.
       checks: [
+        vitest("src/tools/kafka/messages.test.ts", "the Reset offsets dialog"),
+        browser("Consumer groups with their lag; orders-live refuses a reset at Preview; orders-batch shifted by one on a partition with lag and back, each after a Preview and the typed name", async ({ page, origin, until, run, shot }) => {
+          await page.navigate(`${origin}/`);
+          await labTree({ until, run, shot });
+          await run(`__mc.open("Consumer groups")`);
+          const link = (text: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && (b.textContent || "").trim() === ${JSON.stringify(text)})`;
+          await until(`${link("orders-batch")} && ${link("orders-live")} && __mc.has("Empty") && __mc.has("Stable")`, "the seeded groups and their states", 30_000);
+          await shot("consumer groups");
+
+          await run(`__mc.click(${link("orders-live")})`);
+          await until(`__mc.has("Assigned partitions") && /orders \\[/.test(document.body.innerText)`, "orders-live's member and its partitions", 30_000);
+          await shot("orders-live: members and offsets");
+          const dialog = `[...document.querySelectorAll("[role=dialog]")].find((d) => d.checkVisibility() && /Reset offsets/.test(d.textContent || ""))`;
+          await run(`__mc.click(${visible("Reset offsets")})`);
+          await until(dialog, "the Reset offsets dialog");
+          await run(`__mc.click(${visible("Preview")})`);
+          await until(`__mc.has("The group has active members; stop them first")`, "the active group refused at Preview", 30_000);
+          if (!(await run<boolean>(`${visible("Apply")}?.disabled === true`))) throw new Error("Apply is on without a preview");
+          await shot("orders-live refuses a reset");
+          await run(`__mc.click(${visible("Cancel")})`);
+
+          const rows = `[...document.querySelectorAll('table[aria-label="Offsets"] tbody tr')].filter((r) => r.checkVisibility())`;
+          // A partition with lag, so one further stays within the log.
+          const lagging = `${rows}.find((r) => !["0", ""].includes(r.children[4]?.textContent?.trim() ?? ""))?.children[1]?.textContent?.trim() ?? null`;
+          let partition = "";
+          const committed = () => `(() => { const row = ${rows}.find((r) => r.children[1]?.textContent?.trim() === ${JSON.stringify(partition)}); return row ? row.children[2].textContent.trim() : null; })()`;
+          const shift = async (by: string) => {
+            await run(`__mc.click(${visible("Reset offsets")})`);
+            await until(dialog, "the Reset offsets dialog");
+            const inputs = `[...${dialog}.querySelectorAll("input:not([type=hidden])")].filter((i) => i.checkVisibility())`;
+            await run(`__mc.type(${inputs}[1], ${JSON.stringify(partition)})`);
+            await run(`__mc.click([...${dialog}.querySelectorAll("[role=combobox]")].find((c) => (c.textContent || "").trim().startsWith("Earliest")))`);
+            await until(option("Shift by"), "the targets");
+            await run(`__mc.click(${option("Shift by")})`);
+            const shiftField = `${dialog}?.querySelector('input[placeholder="-100"]')`;
+            await until(shiftField, "the Shift by field");
+            await run(`__mc.type(${shiftField}, ${JSON.stringify(by)})`);
+            await run(`__mc.click(${visible("Preview")})`);
+            await until(`${dialog}.querySelector('[aria-label="Preview"] tbody tr') && ${visible("Apply")}?.disabled === false`, "the preview, and Apply on", 30_000);
+            await shot(`shift by ${by}: the preview`);
+            await run(`__mc.click(${visible("Apply")})`);
+            await confirmDestroy({ run, until }, `the reset of orders-batch`);
+            await until(`__mc.has("Reset 1 partition of orders-batch.")`, "the reset applied", 30_000);
+          };
+          await run(`__mc.open("Consumer groups")`);
+          await until(link("orders-batch"), "the groups");
+          await run(`__mc.click(${link("orders-batch")})`);
+          await until(`${lagging} !== null`, "orders-batch's offsets, one partition with lag", 30_000);
+          partition = await run<string>(lagging);
+          const before = Number(await run<string>(committed()));
+          await shift("1");
+          await until(`Number(${committed()}) === ${before + 1}`, "the partition one further", 30_000);
+          await shift("-1");
+          await until(`Number(${committed()}) === ${before}`, "the partition back where the seed left it", 30_000);
+          await shot("orders-batch back as seeded");
+        }),
+
         lab("kafka_lab::consumer_groups_are_listed_with_lag_and_reset_only_while_nobody_holds_them"),
         lab("kafka_lab::the_groups_are_described_by_their_coordinator"),
         cargo("tools::kafka::groups::tests::a_member_assignment_is_decoded_and_an_empty_one_is_nothing"),

@@ -3,6 +3,7 @@ import { browserKey, serverSecrets } from "@/profiles/server";
 import { type ConsumeDraft, consumeRequest, defaultDraft } from "./TopicMessages";
 import { topicPlace } from "./SchemasTab";
 import { type ProduceTarget, produceTarget } from "./ProduceTab";
+import { type ResetDraft, resetInput } from "./ResetDialog";
 import type { MessageRow } from "@/messaging/arrow";
 
 const draft = (patch: Partial<ConsumeDraft> = {}): ConsumeDraft => ({ ...defaultDraft({ fields: {} }), ...patch });
@@ -49,5 +50,20 @@ describe("the Produce form", () => {
   test("a missing topic or a wrong partition names its field", () => {
     expect(produceTarget(target({ topic: " " }))).toMatchObject({ field: "topic" });
     expect(produceTarget(target({ partition: "-1" }))).toMatchObject({ field: "partition" });
+  });
+});
+
+describe("the Reset offsets dialog", () => {
+  const d = (patch: Partial<ResetDraft> = {}): ResetDraft => ({ topic: "orders", partitions: "", to: "earliest", offset: "", time: "", shiftBy: "", ...patch });
+  test("each target becomes the server's input; the partitions are sorted and unique", () => {
+    expect(resetInput("g", d())).toEqual({ groupId: "g", topic: "orders", partitions: null, to: "earliest", offset: null, timeUs: null, shiftBy: null });
+    expect(resetInput("g", d({ to: "shiftBy", shiftBy: "-3", partitions: "2, 0 2" }))).toMatchObject({ partitions: [0, 2], shiftBy: -3 });
+    expect(resetInput("g", d({ to: "offset", offset: "10" }))).toMatchObject({ offset: 10 });
+  });
+  test("what cannot be sent names its field", () => {
+    expect(resetInput("g", d({ topic: "" }))).toMatchObject({ field: "topic" });
+    expect(resetInput("g", d({ partitions: "x" }))).toMatchObject({ field: "partitions" });
+    expect(resetInput("g", d({ to: "shiftBy", shiftBy: "0" }))).toMatchObject({ field: "shiftBy" });
+    expect(resetInput("g", d({ to: "time" }))).toMatchObject({ field: "time" });
   });
 });

@@ -7,7 +7,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatCount } from "@/app/messages";
 import { NoticeContext, Page, PageHeader, gutterTable } from "@/app/page";
-import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { useTabView } from "@/app/tab-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,11 +19,13 @@ import { ArrowClockwise, ArrowUp, Delete } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
 import { ConfigsTable } from "./ConfigsTable";
+import { GroupsTable, UnreachableNote, groupPlace, useGroups } from "./GroupsTab";
+import { linkTo } from "@/app/tab-view";
 import { useViewDecoding } from "./SchemasTab";
 import { TopicMessages } from "./TopicMessages";
 import { reloadTopics } from "./tree-data";
 
-export const TOPIC_VIEWS = ["partitions", "messages", "configs"] as const;
+export const TOPIC_VIEWS = ["partitions", "messages", "configs", "consumers"] as const;
 type View = (typeof TOPIC_VIEWS)[number];
 
 export const topicTitle = (params: Record<string, unknown>) => (typeof params["topic"] === "string" ? params["topic"] : "");
@@ -31,7 +33,7 @@ export const topicTitle = (params: Record<string, unknown>) => (typeof params["t
 /** A partition whose in-sync replicas are fewer than its replicas. */
 export const underReplicated = (p: Pick<KafkaPartition, "isr" | "replicas">) => p.isr.length < p.replicas.length;
 
-export function TopicTab({ tab, profile, connId, client, useTabActions, note, openTab, navigate, onLive, updateProfile, active }: TabProps) {
+export function TopicTab({ tab, profile, connId, client, useTabActions, note, openTab, navigate, onLive, updateProfile, active, go }: TabProps) {
   const { t } = useTranslation("kafka");
   const notify = useContext(NoticeContext);
   const topic = topicTitle(tab.params);
@@ -132,6 +134,7 @@ export function TopicTab({ tab, profile, connId, client, useTabActions, note, op
             <TabsTrigger value="partitions">{t(($) => $.topics.partitions)}</TabsTrigger>
             <TabsTrigger value="messages">{t(($) => $.topic.messages)}</TabsTrigger>
             <TabsTrigger value="configs">{t(($) => $.topic.configs)}</TabsTrigger>
+            <TabsTrigger value="consumers">{t(($) => $.topic.consumers)}</TabsTrigger>
           </TabsList>
           <TabsContent value="partitions" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <div className="flex min-h-0 flex-1 flex-col overflow-auto">
@@ -157,6 +160,9 @@ export function TopicTab({ tab, profile, connId, client, useTabActions, note, op
             <div className="flex min-h-0 flex-1 flex-col overflow-auto">
               <ConfigsTable entries={detail.configs} label={t(($) => $.topic.configs)} />
             </div>
+          </TabsContent>
+          <TabsContent value="consumers" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle pt-stack-sm">
+            {view === "consumers" ? <TopicConsumers topic={topic} connId={connId} client={client} note={note} open={(id, e) => linkTo({ openTab, ...(go ? { go } : {}) })(groupPlace(id), e)} /> : null}
           </TabsContent>
         </Tabs>
       ) : null}
@@ -207,5 +213,24 @@ function PartitionsTable({ partitions, label }: { partitions: readonly KafkaPart
         ))}
       </TableBody>
     </Table>
+  );
+}
+
+/** The groups with an offset committed on the topic, and their lag on it (§7.3 "Topic: Consumers"). */
+function TopicConsumers({ topic, connId, client, note, open }: { topic: string; connId: string; client: TabProps["client"]; note: TabProps["note"]; open(groupId: string, event?: Parameters<NonNullable<TabProps["go"]>>[1]): void }) {
+  const { t } = useTranslation("kafka");
+  const { list, error, loading, load } = useGroups(client, connId, note, topic);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+      <UnreachableNote brokers={list?.unreachableBrokers ?? []} />
+      {error ? (
+        <div className="px-inset-lg">
+          <ErrorState error={error} onRetry={() => void load()} />
+        </div>
+      ) : null}
+      {list === null && loading ? <LoadingRows label={t(($) => $.groups.loading)} /> : null}
+      {list !== null && list.groups.length === 0 && !error ? <EmptyLine>{t(($) => $.topic.noConsumers, { topic })}</EmptyLine> : null}
+      {list !== null && list.groups.length > 0 ? <GroupsTable groups={list.groups} label={t(($) => $.topic.consumers)} open={open} /> : null}
+    </div>
   );
 }
