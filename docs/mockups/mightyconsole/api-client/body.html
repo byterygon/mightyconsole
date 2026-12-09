@@ -1,0 +1,35 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-229 · DOC-30, the API client (milestone 1)</p>
+    <h1>API client: OpenAPI that follows a Swagger link, each person's own requests, sent from the server</h1>
+    <p class="lead">The screens of DOC-30 §3.14 for the new tool <code>api</code>, as approved on 2026-12-09: adding an API from a Swagger UI link, the endpoint tree, the request editor with my own values, the response checked against the spec, what changed after a sync and the values that no longer fit, samples and deep links, the upgrades for Uy Son's pain points (§3.17) and the milestone 1 rows of §3.16, with roles, loading, empty and error states. Everything is drawn on the app's shell, tokens and components (Base UI, Monaco, the JSON viewer, the access words of DOC-25 and DOC-27). Hosts, people, keys and ids are made up. Theme, density and language apply to every frame; frame links take <code>?solo=&lt;id&gt;&amp;theme=&amp;density=&amp;lang=en|vi</code>.</p>
+    <div class="who-key"><span><b>Carol Diaz</b> operator in workspace Payments (<code>api.read</code>, <code>api.write</code>): most frames</span><span><b>Alice Martin</b> admin there, an editor of the API</span><span><b>Bob Nguyen</b> viewer there (<code>api.read</code>)</span><span><b>Environments</b> dev green · staging amber · production red, protected</span></div>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head">
+      <p class="eyebrow">Open questions</p>
+      <h2 class="s" id="h-questions">What DOC-30 leaves to the mockup, each drawn with a default</h2>
+      <p class="lead">Added to DOC-30 §9 as open questions 41 to 48 with this mockup. Uy Son approved the mockup and every default as drawn on 2026-12-09.</p>
+    </div>
+    <ol class="choices" start="41">
+      <li><b>Where the tool sits in the rail.</b> A new rail group, <i>APIs</i>, holding the API client alone, with the send arrow as its mark. Alternative: in an existing group. <b>Decided by Uy Son on 2026-12-09: as drawn.</b> <span class="tagq">t-tree</span></li>
+      <li><b>Request and response side by side.</b> The request on the left (54%), the response on the right, as Postman's default; the split is resizable. Alternative: stacked, or a per-person switch. <b>Decided by Uy Son on 2026-12-09: as drawn.</b> <span class="tagq">r-params</span></li>
+      <li><b>The environment picker and the spec's row in the tree.</b> Each API's row has its active environment (a Select with the colour) and <i>Spec v7 · 4 min ago</i> with Sync now right under it, so they sit next to what they affect; the Send button and the tab band repeat the environment. Alternative: the picker in the request page's header. <b>Decided by Uy Son on 2026-12-09: as drawn.</b> <span class="tagq">t-tree</span> <span class="tagq">e-prod</span></li>
+      <li><b>The API's overview.</b> Choosing the spec's row opens one page: the spec facts, the environments, and cards for Change log, Drift report, Samples, History, Clean up and Import and export. §3.14 lists those screens but not how they are reached. <b>Decided by Uy Son on 2026-12-09: as drawn.</b> <span class="tagq">t-overview</span></li>
+      <li><b>Where samples are listed.</b> A <i>Samples</i> node under each endpoint that has some (§3.14: the list per endpoint), and a count on the overview; nothing under endpoints with none. <b>Decided by Uy Son on 2026-12-09: as drawn.</b> <span class="tagq">sm-list</span></li>
+      <li><b>Auto refresh</b> (apps/mightyconsole/AGENTS.md: a screen is live or has auto refresh). The drift report and History get the shared auto refresh control, off by default; the change log and the tree update when a sync lands, with its notification. Not drawn. <b>Decided by Uy Son on 2026-12-09: as drawn.</b> <span class="tagq">d-drift</span> <span class="tagq">h-history</span></li>
+      <li><b>Which credential a response used.</b> The response's status line names it after the environment dot: <i>the API's token</i>, <i>your token</i>, <i>token from login</i> or <i>no credential</i>, never its value. §3.14 asks for this on Auth; the mockup also puts it on the response. <b>Decided by Uy Son on 2026-12-09: as drawn.</b> <span class="tagq">s-json</span> <span class="tagq">e-mine</span></li>
+      <li><b>Vietnamese words new to the glossary.</b> As the glossary keeps targets' nouns: <i>request</i>, <i>response</i>, <i>endpoint</i>, <i>spec</i>, <i>header</i>, <i>body</i>, <i>params</i>, <i>cookie</i> stay English. Translated: sample = <i>request mẫu</i>, environment = <i>môi trường</i>, variable = <i>biến</i>, base URL = <i>URL gốc</i>, drift report = <i>báo cáo lệch spec</i>, change log = <i>nhật ký thay đổi</i>, favourites = <i>yêu thích</i>, clean up = <i>dọn dẹp</i>, protected = <i>được bảo vệ</i>, assert = <i>kiểm tra</i>. Text from the spec and text people wrote stay as written. Added to the glossary by the UI tasks. <b>Decided by Uy Son on 2026-12-09: as drawn.</b> <span class="tagq">r-params</span></li>
+    </ol>
+  </section>
+</div>
