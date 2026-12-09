@@ -366,6 +366,37 @@ describe("Workflows keeps its place (TSK-220)", () => {
     expect(table().scrollTop).toBe(0);
   });
 
+  test("Refresh reads the page being shown again and stays on it, scroll too (TSK-247)", async () => {
+    const t = open(paged(3));
+    await t.shown(1);
+    await t.next(2);
+    await t.next(3);
+    await scrollTo(40);
+    t.list.mockClear();
+    t.count.mockClear();
+    await click(byRole("button", "Refresh"));
+    await settle();
+    expect(t.list.mock.calls.map(([i]) => i.nextPageToken)).toEqual(["t3"]);
+    expect(t.count).toHaveBeenCalledTimes(1);
+    expect(byText("Page 3")).not.toBeNull();
+    expect(table().scrollTop).toBe(40);
+  });
+
+  test("Refresh after another query that failed asks for its first page, not with the old token (TSK-247)", async () => {
+    const t = open(async (input) => {
+      if (input.query === "B") throw new RpcError("Internal", "boom");
+      return paged(2)(input);
+    }, "A");
+    await t.shown(1);
+    await t.next(2);
+    await t.step({ kind: "temporal.workflows", params: { namespace: "default", query: "B" }, title: "B" });
+    await settle();
+    t.list.mockClear();
+    await click(byRole("button", "Refresh"));
+    await settle();
+    expect(t.list.mock.calls.map(([i]) => i.nextPageToken)).toEqual([null]);
+  });
+
   test("another query starts at page 1; Back to the earlier query, still mounted, shows its page", async () => {
     const t = open(paged(2), "A");
     await t.shown(1);

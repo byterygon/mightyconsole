@@ -122,15 +122,20 @@ export function useTokenPages<Row>(options: {
     }
   };
 
-  // Load when the connection, the namespace, the shown query or the rows per page change: the step's
-  // page when it was left on these, else page 1.
-  useEffect(() => {
+  /** The page the step last showed for this namespace, query and rows per page, read again; else page 1. */
+  const refresh = () => {
     const kept = recall<Kept>(latest.current.tab);
     const same = kept.namespace === namespace && kept.query === query && kept.pageSize === pageSize;
     void load(namespace, query, same ? kept.page : 1, same ? kept.tokens : undefined);
+  };
+
+  // Also when the connection, the namespace, the shown query or the rows per page change: after Back
+  // that is the page the step was left on.
+  useEffect(() => {
+    refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` changes with pageSize
   }, [load, namespace, query]);
 
   const table = useStepScroll(tab, rows);
-  return { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, goPage, table };
+  return { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, refresh, goPage, table };
 }
