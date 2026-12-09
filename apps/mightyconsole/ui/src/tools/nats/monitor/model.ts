@@ -254,7 +254,7 @@ export function applyGroup(prev: MonitorState, group: readonly Line[]): MonitorS
 
 // ---- Order and filters (§3.2) ----------------------------------------------------------------
 
-const RANK: Record<Level, number> = { critical: 0, warning: 1, ok: 2 };
+export const RANK: Record<Level, number> = { critical: 0, warning: 1, ok: 2 };
 export const worse = (a: Level, b: Level): Level => (RANK[a] <= RANK[b] ? a : b);
 
 export interface GridFilter {

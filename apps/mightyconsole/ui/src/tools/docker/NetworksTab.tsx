@@ -13,6 +13,7 @@ import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleButton } from "@/components/ui/toggle-button";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
@@ -41,8 +42,14 @@ export function networkRefusal(row: NetworkRow): string | null {
   return null;
 }
 
-export function NetworksTab({ profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
+export function NetworksTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
   const { t } = useTranslation("docker");
+  const sort = useTableSort<NetworkRow>({ tab, navigate }, "networks", {
+    name: (n) => n.name,
+    driverScope: (n) => `${n.driver} ${n.scope}`,
+    subnet: (n) => n.subnets[0]?.subnet,
+    usedBy: (n) => n.usedBy.length,
+  });
   const removeGate = useGateFor("docker.networks.remove", t(($) => $.refusal.removeNetwork), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const notify = useContext(NoticeContext);
@@ -57,7 +64,7 @@ export function NetworksTab({ profile, connId, client, useTabActions, note, open
   // The predefined networks first, then by name.
   const networks = useMemo(() => [...(list.data ?? [])].sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || a.name.localeCompare(b.name)), [list.data]);
   const unused = networks.filter((n) => n.usedBy.length === 0 && !n.builtIn);
-  const shown = (filter === "unused" ? unused : networks).filter((n) => matchesNetwork(n, search));
+  const shown = sort.rows((filter === "unused" ? unused : networks).filter((n) => matchesNetwork(n, search)));
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const openContainer = (name: string, event?: LinkEvent) => go(containerPlace(name), event);
@@ -120,14 +127,14 @@ export function NetworksTab({ profile, connId, client, useTabActions, note, open
         {list.data === null && list.loading ? <LoadingRows label={t(($) => $.networks.loading)} /> : null}
         {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{networks.length === 0 ? t(($) => $.networks.none) : t(($) => $.networks.noMatch)}</EmptyLine> : null}
         {shown.length > 0 ? (
-          <Table aria-label={t(($) => $.nav.networks)} size="small" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.nav.networks)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.networks")}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t(($) => $.column.name)}</TableHead>
-                <TableHead>{t(($) => $.column.driverScope)}</TableHead>
-                <TableHead>{t(($) => $.column.subnet)}</TableHead>
-                <TableHead>{t(($) => $.column.usedBy)}</TableHead>
-                <TableHead align="end">
+                <TableHead {...sort.head("name")}>{t(($) => $.column.name)}</TableHead>
+                <TableHead {...sort.head("driverScope")}>{t(($) => $.column.driverScope)}</TableHead>
+                <TableHead {...sort.head("subnet")}>{t(($) => $.column.subnet)}</TableHead>
+                <TableHead {...sort.head("usedBy")}>{t(($) => $.column.usedBy)}</TableHead>
+                <TableHead align="end" resizable={false}>
                   <span className="sr-only">{t(($) => $.column.actions)}</span>
                 </TableHead>
               </TableRow>

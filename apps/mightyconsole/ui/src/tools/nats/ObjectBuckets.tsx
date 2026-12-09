@@ -12,6 +12,7 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHea
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import type { MightyClient } from "@/app/client";
 import { useSheetGuard } from "@/app/leave-guard";
 import { linkTo, useCreateRequest } from "@/app/tab-view";
@@ -190,6 +191,14 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
   const [creating, setCreating] = useState(false);
   useCreateRequest({ tab, navigate }, () => setCreating(true));
   const generation = useRef(0);
+  const sort = useTableSort<NatsObjBucketInfo>({ tab, navigate }, "objectStores", {
+    bucket: (b) => b.bucket,
+    description: (b) => b.description,
+    bytes: (b) => b.bytes,
+    ttl: (b) => b.ttlMs,
+    storage: (b) => `${b.storage} ${b.replicas}`,
+    created: (b) => b.createdUs,
+  });
   const load = useCallback(async () => {
     if (connId === null) return;
     const mine = ++generation.current;
@@ -236,19 +245,19 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
         {buckets === null && loading ? <LoadingRows label={t(($) => $.object.loadingStores)} /> : null}
         {buckets !== null && buckets.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>{t(($) => $.objectForm.title)}</Button>}>{t(($) => $.object.noStores)}</EmptyLine> : null}
         {buckets !== null && buckets.length > 0 ? (
-          <Table aria-label={t(($) => $.term.objectStores)} className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.term.objectStores)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.objectStores")}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t(($) => $.term.bucketTitle)}</TableHead>
-                <TableHead>{t(($) => $.field.description)}</TableHead>
-                <TableHead align="end">{t(($) => $.term.bytesTitle)}</TableHead>
-                <TableHead>TTL</TableHead>
-                <TableHead>{t(($) => $.field.storage)}</TableHead>
-                <TableHead>{t(($) => $.field.created)}</TableHead>
+                <TableHead {...sort.head("bucket")}>{t(($) => $.term.bucketTitle)}</TableHead>
+                <TableHead {...sort.head("description")}>{t(($) => $.field.description)}</TableHead>
+                <TableHead align="end" {...sort.head("bytes")}>{t(($) => $.term.bytesTitle)}</TableHead>
+                <TableHead {...sort.head("ttl")}>TTL</TableHead>
+                <TableHead {...sort.head("storage")}>{t(($) => $.field.storage)}</TableHead>
+                <TableHead {...sort.head("created")}>{t(($) => $.field.created)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {buckets.map((b) => (
+              {sort.rows(buckets).map((b) => (
                 <TableRow key={b.bucket}>
                   <TableCell>
                     <span className="flex items-center gap-inline-sm">

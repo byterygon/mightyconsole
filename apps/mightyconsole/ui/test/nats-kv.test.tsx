@@ -128,6 +128,20 @@ describe("Key-Value bucket (spec §6.3)", () => {
     return { nats: { kv, js: { streams: { list: vi.fn(async () => []) } } }, messaging: { filter: { check: vi.fn(async () => ({ ok: true, errors: [] })) }, encode: vi.fn(async () => ({ bytes: "", size: 0 })), schemas: { inspect: vi.fn() } } };
   };
 
+  test("a cut list says only the loaded part is sorted, while it is sorted (TSK-218)", async () => {
+    const c = client({ keys: vi.fn(async () => ({ ...KEYS, truncated: true })) });
+    await mountWithStore(<KvTab {...props(c, "nats.kv", { bucket: "config" })} />);
+    await waitFor(() => byRole("button", "feature.checkout") !== null, "the keys");
+    const note = () => byText(/Only the loaded part is sorted\./);
+    expect(note()).toBeNull();
+    // Ascending, descending, back to the list's own order.
+    await click(byRole("button", "Key"));
+    expect(note()).not.toBeNull();
+    await click(byRole("button", "Key"));
+    await click(byRole("button", "Key"));
+    expect(note()).toBeNull();
+  });
+
   test("keys with a filter and Show deleted; the entry of the selected key", async () => {
     const c = client();
     const { container } = await mountWithStore(<KvTab {...props(c, "nats.kv", { bucket: "config" })} />);

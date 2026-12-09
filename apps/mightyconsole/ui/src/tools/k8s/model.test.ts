@@ -1,11 +1,41 @@
 import { describe, expect, test } from "vitest";
 import type { TableRow } from "@/gen/api";
 import { toViewer } from "./LogsPanel";
-import { type ListState, applyWatch, cellText, customKinds, defaultContainer, isBuiltInGroup, newerLines, podContainers, shownColumns } from "./model";
+import { type ListState, applyWatch, cellText, customKinds, defaultContainer, isBuiltInGroup, newerLines, podContainers, shownColumns, sortValue } from "./model";
 
 const row = (uid: string, name: string, cells: unknown[] = []): TableRow => ({ uid, name, namespace: "lab", cells });
 
+describe("what a column sorts by (TSK-218)", () => {
+  const value = (name: string, type: string, cell: unknown, created?: string) => sortValue({ name, type, priority: 0 }, { ...row("u", "x", [cell]), ...(created ? { created } : {}) }, 0);
+
+  test("kubectl's durations by their length, Age by the creation time", () => {
+    expect(["45s", "10m", "5d2h", "2y30d"].map((d) => value("Last Seen", "string", d))).toEqual([45, 600, 439_200, 65_664_000]);
+    expect(value("Duration", "string", "2m5s")).toBe(125);
+    expect(value("Last Schedule", "string", "<none>")).toBeNull();
+    // The youngest first when ascending, finer than the cell's "5d".
+    const young = value("Age", "string", "5d", "2026-12-04T09:00:00Z") as number;
+    const old = value("Age", "string", "5d", "2026-12-04T07:00:00Z") as number;
+    expect(young).toBeLessThan(old);
+  });
+
+  test("numbers as numbers, text as text, nothing last", () => {
+    expect(value("Completions", "integer", 3)).toBe(3);
+    expect(value("Restarts", "integer", "3 (5m ago)")).toBe(3);
+    expect(value("Count", "integer", "<none>")).toBeNaN();
+    // A pod's Restarts is a string column: natural text order reads "3 (5m ago)" before "10".
+    expect(value("Restarts", "string", "3 (5m ago)")).toBe("3 (5m ago)");
+    expect(value("Capacity", "string", "100m")).toBe("100m");
+    expect(value("Node", "string", "<none>")).toBeNull();
+    expect(value("Created At", "date", "2026-12-04T07:00:00Z")).toBe(Date.parse("2026-12-04T07:00:00Z"));
+  });
+});
+
 describe("the list follows its watch", () => {
+  test("a list the server cut stays cut until a resync lists everything (TSK-218)", () => {
+    const cut: ListState = { columns: [], rows: [], cut: true };
+    expect(applyWatch(cut, { type: "ADDED", row: row("a", "web-a") }).cut).toBe(true);
+    expect(applyWatch(cut, { type: "RESYNC", rows: [] }).cut).toBeUndefined();
+  });
   const columns = [{ name: "Name", type: "string", priority: 0 }];
   test("added, modified, deleted by uid; a resync replaces everything", () => {
     let s: ListState = { columns, rows: [row("b", "web-b")] };

@@ -9,6 +9,7 @@
 // workloads that take them, and Delete (actions.tsx); each is off, with the reason, without its
 // permission.
 import { useCallback, useEffect, useState } from "react";
+import { columnWidths } from "@/app/table-prefs";
 import { useGateFor } from "@/app/access-ui";
 import { useTranslation } from "react-i18next";
 import { JsonView } from "@/app/json-view";
@@ -304,7 +305,7 @@ export function ObjectTab({ tab, profile, connId: profileConn, client, useTabAct
                 {conditions.length > 0 ? (
                   <section aria-label={t(($) => $.object.conditions)} className="flex flex-col gap-stack-sm">
                     <h3 className="text-subtitle-2">{t(($) => $.object.conditions)}</h3>
-                    <Table aria-label={t(($) => $.object.conditions)} className={cn(gutterTable)}>
+                    <Table aria-label={t(($) => $.object.conditions)} className={cn(gutterTable)} {...columnWidths("k8s.object.conditions")}>
                       <TableHeader>
                         <TableRow>
                           <TableHead>{t(($) => $.object.type)}</TableHead>
@@ -346,7 +347,7 @@ export function ObjectTab({ tab, profile, connId: profileConn, client, useTabAct
                   {eventsError ? <ErrorState error={eventsError} /> : null}
                   {events !== null && events.length === 0 ? <EmptyLine>{t(($) => $.events.none)}</EmptyLine> : null}
                   {events !== null && events.length > 0 ? (
-                    <Table aria-label={t(($) => $.events.title)} className={cn(gutterTable)}>
+                    <Table aria-label={t(($) => $.events.title)} className={cn(gutterTable)} {...columnWidths("k8s.object.events")}>
                       <TableHeader>
                         <TableRow>
                           <TableHead>{t(($) => $.object.type)}</TableHead>
@@ -427,14 +428,14 @@ function Containers({ containers, onOpen }: { containers: readonly PodContainer[
   return (
     <section aria-label={t(($) => $.pod.containers)} className="flex flex-col gap-stack-sm">
       <h3 className="text-subtitle-2">{t(($) => $.pod.containers)}</h3>
-      <Table aria-label={t(($) => $.pod.containers)} className={cn(gutterTable)}>
+      <Table aria-label={t(($) => $.pod.containers)} className={cn(gutterTable)} {...columnWidths("k8s.object.containers")}>
         <TableHeader>
           <TableRow>
             <TableHead>{t(($) => $.object.name)}</TableHead>
             <TableHead>{t(($) => $.pod.image)}</TableHead>
             <TableHead>{t(($) => $.object.status)}</TableHead>
             <TableHead align="end">{t(($) => $.pod.restarts)}</TableHead>
-            <TableHead />
+            <TableHead resizable={false} />
           </TableRow>
         </TableHeader>
         <TableBody>

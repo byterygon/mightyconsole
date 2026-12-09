@@ -540,6 +540,9 @@ export default interface Resources {
         "done": "done",
         "stopped": "stopped"
       }
+    },
+    "table": {
+      "sortedLoadedOnly": "Only the loaded part is sorted."
     }
   },
   "dialogs": {

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { DescriptionList } from "@/components/ui/description-list";
 import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { CopyButton, Page, PageHeader, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
@@ -58,7 +59,7 @@ function EndpointsPane({ service, stats, ping }: { service: api.NatsServiceInfo;
         {stats?.started ? <Fact term={t(($) => $.services.started)}>{new Date(stats.started).toLocaleString(fmt().locale)}</Fact> : null}
         {metadata.length > 0 ? <Fact term={t(($) => $.field.metadata)}>{metadata.map(([k, v]) => `${k}=${v}`).join(", ")}</Fact> : null}
       </DescriptionList>
-      <Table aria-label={t(($) => $.term.endpointsTitle)} size="small">
+      <Table aria-label={t(($) => $.term.endpointsTitle)} size="small" {...columnWidths("nats.endpoints")}>
         <TableHeader>
           <TableRow>
             <TableHead>{t(($) => $.term.endpointTitle)}</TableHead>
@@ -112,9 +113,17 @@ function EndpointsPane({ service, stats, ping }: { service: api.NatsServiceInfo;
   );
 }
 
-export function ServicesTab({ profile, connId, client, useTabActions, note }: TabProps) {
+export function ServicesTab({ tab, navigate, profile, connId, client, useTabActions, note }: TabProps) {
   const { t } = useTranslation("nats");
   const [found, setFound] = useState<Found | null>(null);
+  const sort = useTableSort<api.NatsServiceInfo>({ tab, navigate }, "services", {
+    name: (s) => s.name,
+    id: (s) => s.id,
+    version: (s) => s.version,
+    description: (s) => s.description,
+    endpoints: (s) => s.endpoints.length,
+    ping: (s) => found?.pings.get(key(s))?.rttMs,
+  });
   const [error, setError] = useState<DescribedError | null>(null);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -171,19 +180,21 @@ export function ServicesTab({ profile, connId, client, useTabActions, note }: Ta
       {found !== null && count === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => void load()}>{t(($) => $.services.askAgain)}</Button>}>{t(($) => $.services.none)}</EmptyLine> : null}
       {found !== null && count > 0 ? (
         <div className="mt-stack-md flex min-h-0 flex-1 flex-col overflow-auto">
-          <Table aria-label={t(($) => $.term.servicesTitle)} size="small" className={gutterTable}>
+          {/* The server reads at most 1,000 replies (`services.rs` MAX_REPLIES). */}
+          {count >= 1000 && sort.active ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.table.sortedLoadedOnly, { ns: "common" })}</p> : null}
+          <Table aria-label={t(($) => $.term.servicesTitle)} size="small" className={gutterTable} {...columnWidths("nats.services")}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t(($) => $.term.serviceTitle)}</TableHead>
-                <TableHead>ID</TableHead>
-                <TableHead>{t(($) => $.field.version)}</TableHead>
-                <TableHead>{t(($) => $.field.description)}</TableHead>
-                <TableHead align="end">{t(($) => $.term.endpointsTitle)}</TableHead>
-                <TableHead align="end">PING</TableHead>
+                <TableHead {...sort.head("name")}>{t(($) => $.term.serviceTitle)}</TableHead>
+                <TableHead {...sort.head("id")}>ID</TableHead>
+                <TableHead {...sort.head("version")}>{t(($) => $.field.version)}</TableHead>
+                <TableHead {...sort.head("description")}>{t(($) => $.field.description)}</TableHead>
+                <TableHead align="end" {...sort.head("endpoints")}>{t(($) => $.term.endpointsTitle)}</TableHead>
+                <TableHead align="end" {...sort.head("ping")}>PING</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {found.services.map((s) => {
+              {sort.rows(found.services).map((s) => {
                 const ping = found.pings.get(key(s));
                 return (
                   <TableRow key={key(s)} selected={key(s) === selected}>

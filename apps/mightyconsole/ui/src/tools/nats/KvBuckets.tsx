@@ -1,6 +1,7 @@
 // `nats.kvs {}`: the account's KV buckets as a table (`nats.kv.buckets.list`: values, bytes, history,
 // TTL, storage), and New bucket (§6.4: history, TTL, max value size, storage, replicas). The tree's
 // Key-Value group opens it, as Streams opens the streams (DOC-21 Open question 47).
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useSheetGuard } from "@/app/leave-guard";
 import type { LinkEvent } from "../types";
 import { linkTo, useCreateRequest } from "@/app/tab-view";
@@ -204,6 +205,15 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
   const [creating, setCreating] = useState(false);
   useCreateRequest({ tab, navigate }, () => setCreating(true));
   const generation = useRef(0);
+  const sort = useTableSort<NatsKvBucketInfo>({ tab, navigate }, "kvBuckets", {
+    bucket: (b) => b.bucket,
+    values: (b) => b.values,
+    bytes: (b) => b.bytes,
+    history: (b) => b.history,
+    ttl: (b) => b.ttlMs,
+    storage: (b) => `${b.storage} ${b.replicas}`,
+    created: (b) => b.createdUs,
+  });
   const load = useCallback(async () => {
     if (connId === null) return;
     const mine = ++generation.current;
@@ -250,20 +260,20 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
         {buckets === null && loading ? <LoadingRows label={t(($) => $.kv.loadingBuckets)} /> : null}
         {buckets !== null && buckets.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>{t(($) => $.kvBucketForm.new)}</Button>}>{t(($) => $.kv.noBuckets)}</EmptyLine> : null}
         {buckets !== null && buckets.length > 0 ? (
-          <Table aria-label={t(($) => $.term.bucketsTitle)} className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.term.bucketsTitle)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.kvBuckets")}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t(($) => $.term.bucketTitle)}</TableHead>
-                <TableHead align="end">{t(($) => $.kv.values)}</TableHead>
-                <TableHead align="end">{t(($) => $.term.bytesTitle)}</TableHead>
-                <TableHead align="end">{t(($) => $.field.history)}</TableHead>
-                <TableHead>TTL</TableHead>
-                <TableHead>{t(($) => $.field.storage)}</TableHead>
-                <TableHead>{t(($) => $.field.created)}</TableHead>
+                <TableHead {...sort.head("bucket")}>{t(($) => $.term.bucketTitle)}</TableHead>
+                <TableHead align="end" {...sort.head("values")}>{t(($) => $.kv.values)}</TableHead>
+                <TableHead align="end" {...sort.head("bytes")}>{t(($) => $.term.bytesTitle)}</TableHead>
+                <TableHead align="end" {...sort.head("history")}>{t(($) => $.field.history)}</TableHead>
+                <TableHead {...sort.head("ttl")}>TTL</TableHead>
+                <TableHead {...sort.head("storage")}>{t(($) => $.field.storage)}</TableHead>
+                <TableHead {...sort.head("created")}>{t(($) => $.field.created)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {buckets.map((b) => (
+              {sort.rows(buckets).map((b) => (
                 <TableRow key={b.bucket}>
                   <TableCell>
                     <span className="flex items-center gap-inline-xs">

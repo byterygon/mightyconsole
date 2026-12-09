@@ -5,6 +5,7 @@
 // nothing while paused). If the account may not subscribe to advisories, the view says so.
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { columnWidths } from "@/app/table-prefs";
 import { CopyButton, PageBar, gutterTable, linkHandlers } from "@/app/page";
 import { EmptyLine } from "@/app/states";
 import { Icon } from "@/components/ui/icon";
@@ -192,7 +193,7 @@ export function EventsView({ events, denied, go }: EventsViewProps) {
         {rows.length === 0 ? (
           <EmptyLine>{events.length === 0 ? t(($) => $.monitor.events.none) : t(($) => $.monitor.events.noMatch)}</EmptyLine>
         ) : (
-          <Table size="small" aria-label={t(($) => $.monitor.events.title)} className={cn("min-h-0 flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
+          <Table {...columnWidths("nats.events")} size="small" aria-label={t(($) => $.monitor.events.title)} className={cn("min-h-0 flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
             <TableHeader>
               <TableRow>
                 <TableHead className={th}>{t(($) => $.monitor.events.time)}</TableHead>
@@ -200,7 +201,7 @@ export function EventsView({ events, denied, go }: EventsViewProps) {
                 <TableHead className={th}>{t(($) => $.term.streamTitle)}</TableHead>
                 <TableHead className={th}>{t(($) => $.term.consumerTitle)}</TableHead>
                 <TableHead className={th}>{t(($) => $.monitor.events.detailLabel)}</TableHead>
-                <TableHead className={th} />
+                <TableHead className={th} resizable={false} />
               </TableRow>
             </TableHeader>
             {rows.length > 200 ? <TableVirtualBody count={rows.length} renderRow={(i) => render(rows[i]!)} /> : <TableBody>{rows.map(render)}</TableBody>}

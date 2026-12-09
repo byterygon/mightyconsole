@@ -2,6 +2,7 @@
 // the tree shows by group, the custom resources among discovery's, and how a list follows its
 // watch (`k8s.resources.watch` lines, a `RESYNC` replacing everything).
 import type { ApiResource, TableColumn, TableRow } from "@/gen/api";
+import type { TableSortValue } from "@/components/ui/table";
 
 /** One `jsonl` line of `k8s.resources.watch` (server: `tools/k8s/resources.rs` `WatchLine`). */
 export interface WatchLine {
@@ -95,6 +96,8 @@ export function customKinds(resources: readonly ApiResource[]): Map<string, Kind
 export interface ListState {
   columns: readonly TableColumn[];
   rows: readonly TableRow[];
+  /** The server stopped at its page size: more objects exist than these (a resync lists them all). */
+  cut?: boolean;
 }
 
 /** `state` after one watch line: a row added, changed or deleted (by uid), or everything again. */
@@ -118,6 +121,27 @@ export function byName(a: TableRow, b: TableRow): number {
 /** The columns a list shows: the Table API's priority-0 ones, all of them when `wide` (Open question 72). */
 export function shownColumns(columns: readonly TableColumn[], wide: boolean): { column: TableColumn; index: number }[] {
   return columns.map((column, index) => ({ column, index })).filter(({ column }) => wide || column.priority === 0);
+}
+
+/** Columns whose cells are kubectl's human durations (`45s`, `5d2h`), which text order gets wrong. */
+const DURATION_COLUMNS: ReadonlySet<string> = new Set(["Age", "Duration", "First Seen", "Last Seen", "Last Schedule"]);
+
+function seconds(text: string): number | null {
+  const m = /^(?=\d)(?:(\d+)y)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(text);
+  if (!m) return null;
+  const [y = 0, d = 0, h = 0, min = 0, s = 0] = m.slice(1).map((n) => Number(n ?? 0));
+  return (((y * 365 + d) * 24 + h) * 60 + min) * 60 + s;
+}
+
+/** What a row sorts by in the printer column at `index`. */
+export function sortValue(column: TableColumn, row: TableRow, index: number): TableSortValue {
+  if (column.name === "Age" && row.created) return -Date.parse(row.created);
+  const text = cellText(row.cells[index]);
+  if (text === "<none>" || text === "<unset>" || text === "<unknown>") return column.type === "integer" || column.type === "number" ? Number.NaN : null;
+  if (column.type === "integer" || column.type === "number") return Number.parseFloat(text);
+  if (column.type === "date" && !Number.isNaN(Date.parse(text))) return Date.parse(text);
+  if (DURATION_COLUMNS.has(column.name)) return seconds(text);
+  return text;
 }
 
 /** A cell as text; dates are left to the caller. */

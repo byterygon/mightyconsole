@@ -3,6 +3,7 @@
 // New stream. The streams behind KV buckets and object stores show only when asked. The tree's Streams group opens it (DOC-21 Open question 47: §6.2 lists no tab for
 // the list itself). JetStream off says so.
 import type { LinkEvent } from "../types";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { linkTo, useCreateRequest } from "@/app/tab-view";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +38,15 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
   useCreateRequest({ tab, navigate }, () => setCreating(true));
   const [backing, setBacking] = useState(false);
   const generation = useRef(0);
+  const sort = useTableSort<NatsStreamSummary>({ tab, navigate }, "streams", {
+    name: (s) => s.name,
+    subjects: (s) => s.subjects.join(", "),
+    storage: (s) => `${s.storage} ${s.retention}`,
+    messages: (s) => s.messages,
+    bytes: (s) => s.bytes,
+    consumers: (s) => s.consumers,
+    created: (s) => s.createdUs,
+  });
   const subjectProblem = subject.trim() === "" ? null : validatePattern(subject.trim());
 
   const load = useCallback(async () => {
@@ -64,7 +74,7 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
   const open = (name: string, event?: LinkEvent) => go(streamPlace(name), event);
   const all = streams ?? [];
   const hidden = all.filter(isBackingStream).length;
-  const shown = backing ? all : all.filter((s) => !isBackingStream(s));
+  const shown = sort.rows(backing ? all : all.filter((s) => !isBackingStream(s)));
   return (
     <Page>
       <PageHeader
@@ -100,16 +110,16 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
         {streams === null && loading ? <LoadingRows label={t(($) => $.streams.loading)} /> : null}
         {streams !== null && shown.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>{t(($) => $.streamForm.newTitle)}</Button>}>{subject.trim() ? t(($) => $.streams.noneTaking, { subject: subject.trim() }) : t(($) => $.streams.none)}</EmptyLine> : null}
         {shown.length > 0 ? (
-          <Table aria-label={t(($) => $.term.streamsTitle)} className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.term.streamsTitle)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.streams")}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t(($) => $.field.name)}</TableHead>
-                <TableHead>{t(($) => $.term.subjectsTitle)}</TableHead>
-                <TableHead>{t(($) => $.field.storage)}</TableHead>
-                <TableHead align="end">{t(($) => $.term.messagesTitle)}</TableHead>
-                <TableHead align="end">{t(($) => $.term.bytesTitle)}</TableHead>
-                <TableHead align="end">{t(($) => $.term.consumersTitle)}</TableHead>
-                <TableHead>{t(($) => $.field.created)}</TableHead>
+                <TableHead {...sort.head("name")}>{t(($) => $.field.name)}</TableHead>
+                <TableHead {...sort.head("subjects")}>{t(($) => $.term.subjectsTitle)}</TableHead>
+                <TableHead {...sort.head("storage")}>{t(($) => $.field.storage)}</TableHead>
+                <TableHead align="end" {...sort.head("messages")}>{t(($) => $.term.messagesTitle)}</TableHead>
+                <TableHead align="end" {...sort.head("bytes")}>{t(($) => $.term.bytesTitle)}</TableHead>
+                <TableHead align="end" {...sort.head("consumers")}>{t(($) => $.term.consumersTitle)}</TableHead>
+                <TableHead {...sort.head("created")}>{t(($) => $.field.created)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

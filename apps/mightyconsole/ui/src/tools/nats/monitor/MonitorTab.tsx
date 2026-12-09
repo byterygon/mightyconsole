@@ -6,8 +6,9 @@
 // of the last hour, a text filter, Problems only, the KV and Object Store switch, the interval
 // and Pause. A hidden tab pauses its watch on the server (`nats.monitor.control`, DOC-28 OQ 22)
 // and keeps the hour of history. The grid is a Table, not the data-grid package (DOC-28 OQ 26).
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import { linkTo } from "@/app/tab-view";
 import { liveTimeout } from "@/app/client";
 import { Page, PageBar, PageHeader, PageRegion, gutterTable, linkHandlers } from "@/app/page";
@@ -37,7 +38,7 @@ import { fixed, fmt, formatCount, formatDuration, formatSize } from "../format";
 import { treeDataOf } from "../tree-data";
 import { EventsView } from "./EventsView";
 import { HealthRulesSheet } from "./HealthRulesSheet";
-import { type ConsumerRow, type Finding, type GridStream, type Level, type Line, type MonitorState, type StreamRow, EMPTY_STATE, Groups, applyGroup, capturesDeadLetters, gridRows } from "./model";
+import { type ConsumerRow, type Finding, type GridStream, type Level, type Line, type MonitorState, type StreamRow, EMPTY_STATE, Groups, RANK, applyGroup, capturesDeadLetters, gridRows, worse } from "./model";
 
 /** The intervals offered (§3.2); never under 5 s. */
 export const INTERVALS = [5_000, 10_000, 30_000, 60_000] as const;
@@ -79,7 +80,7 @@ export function usePinned(profileId: string): [ReadonlySet<string>, (stream: str
 
 const sorted = (s: Iterable<string>) => [...s].sort();
 
-export function MonitorTab({ profile, connId, client, active, onLive, note, openTab, go: goProp, useTabActions, updateProfile }: TabProps) {
+export function MonitorTab({ tab, navigate, profile, connId, client, active, onLive, note, openTab, go: goProp, useTabActions, updateProfile }: TabProps) {
   const { t } = useTranslation("nats");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const [state, setState] = useState<MonitorState>(EMPTY_STATE);
@@ -95,6 +96,7 @@ export function MonitorTab({ profile, connId, client, active, onLive, note, open
   const [backing, setBacking] = useState(false);
   const [view, setView] = useState<"streams" | "events">("streams");
   const [rulesFor, setRulesFor] = useState<string | null>(null);
+  const [gridRef, narrow] = useNarrow();
 
   // What the server should do; a hidden tab pauses it (OQ 22) and keeps the history.
   const wanted = { intervalMs, paused: paused || !active, expanded: sorted(expanded), pinned: sorted(pinned) };
@@ -241,8 +243,8 @@ export function MonitorTab({ profile, connId, client, active, onLive, note, open
               ) : rows.length === 0 ? (
                 <EmptyLine>{t(($) => $.monitor.noMatch)}</EmptyLine>
               ) : (
-                <div className="@container flex min-h-0 flex-1 flex-col">
-                  <Grid rows={rows} expanded={expanded} onToggle={toggle} onPin={togglePin} onRules={openRules} onOpenStream={openStream} onOpenConsumer={openConsumer} captures={captures} now={now} />
+                <div ref={gridRef} className="@container flex min-h-0 flex-1 flex-col">
+                  <Grid place={{ tab, navigate }} narrow={narrow} partial={h.leftOut.streams + h.leftOut.consumers > 0} rows={rows} expanded={expanded} onToggle={toggle} onPin={togglePin} onRules={openRules} onOpenStream={openStream} onOpenConsumer={openConsumer} captures={captures} now={now} />
                 </div>
               )}
             </PageRegion>
@@ -348,7 +350,64 @@ function Kpis({ state, level, onLevel }: { state: MonitorState; level: "warning"
 
 type Item = { kind: "stream"; g: GridStream } | { kind: "head"; stream: string } | { kind: "consumer"; c: ConsumerRow } | { kind: "hidden"; stream: string; n: number };
 
+/** A grid narrower than this (the tool list and the resource panel open) leaves its Wide columns out. */
+const NARROW_REM = 64;
+
+function useNarrow(): [(element: HTMLDivElement | null) => void, boolean] {
+  const [narrow, setNarrow] = useState(false);
+  const ref = useCallback((element: HTMLDivElement | null) => {
+    if (!element || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => {
+      // 0 is a hidden tab: it keeps what it showed.
+      if (element.clientWidth > 0) setNarrow(element.clientWidth < NARROW_REM * Number.parseFloat(getComputedStyle(document.documentElement).fontSize || "16"));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, narrow];
+}
+
+const NarrowContext = createContext(false);
+
+/**
+ * A column left out while the grid is narrow: Bytes and Redelivered, Replicas and Waiting pulls,
+ * the consumers' Last active. Not rendered rather than hidden, so a resized column's width stays
+ * with its column. The tooltips still name what a finding measured.
+ */
+function Wide({ children }: { children: ReactNode }) {
+  return useContext(NarrowContext) ? null : children;
+}
+
+const stream = {
+  status: (g: GridStream) => RANK[worse(g.row.level, g.row.consumersLevel)],
+  stream: (g: GridStream) => g.row.name,
+  messages: (g: GridStream) => g.row.messages,
+  bytes: (g: GridStream) => g.row.bytes,
+  inflow: (g: GridStream) => g.row.inflow,
+  limit: (g: GridStream) => g.row.limit?.percent,
+  lastMessage: (g: GridStream) => g.row.lastMs,
+  replicas: (g: GridStream) => g.row.replicas,
+};
+
+const consumer = {
+  consumer: (c: ConsumerRow) => c.name,
+  ackPending: (c: ConsumerRow) => c.ackPending,
+  redelivered: (c: ConsumerRow) => c.redelivered,
+  pending: (c: ConsumerRow) => c.pending,
+  ackRate: (c: ConsumerRow) => c.ackRate,
+  // How long until nothing is pending: none now, a time, or never at this rate.
+  drain: (c: ConsumerRow) => (c.paused || c.drain.kind === "unknown" ? null : c.drain.kind === "ms" ? c.drain.ms : c.drain.kind === "never" ? Number.POSITIVE_INFINITY : 0),
+  waiting: (c: ConsumerRow) => c.waiting,
+  lastActive: (c: ConsumerRow) => c.lastActiveMs,
+};
+
+type ConsumerSort = ReturnType<typeof useTableSort<ConsumerRow>>;
+
 interface GridProps {
+  place: SortTab;
+  narrow: boolean;
+  /** The server left streams or consumers out beyond its limits. */
+  partial: boolean;
   rows: GridStream[];
   expanded: ReadonlySet<string>;
   onToggle(stream: string): void;
@@ -360,32 +419,38 @@ interface GridProps {
   now: number;
 }
 
-function Grid({ rows, expanded, onToggle, onPin, onRules, onOpenStream, onOpenConsumer, captures, now }: GridProps) {
+function Grid({ place, narrow, partial, rows, expanded, onToggle, onPin, onRules, onOpenStream, onOpenConsumer, captures, now }: GridProps) {
   const { t } = useTranslation("nats");
+  // A tree: the header sorts the streams (pinned ones stay on top), a consumers' header the
+  // consumers inside each stream.
+  const streams = useTableSort<GridStream>(place, "monitorStreams", stream);
+  const consumers = useTableSort<ConsumerRow>(place, "monitorConsumers", consumer);
   const items = useMemo(() => {
     const out: Item[] = [];
-    for (const g of rows) {
+    for (const g of [...streams.rows(rows.filter((g) => g.pinned)), ...streams.rows(rows.filter((g) => !g.pinned))]) {
       out.push({ kind: "stream", g });
       if (!expanded.has(g.row.name) || g.row.consumerCount === 0) continue;
       if (g.consumers.length > 0) out.push({ kind: "head", stream: g.row.name });
-      for (const c of g.consumers) out.push({ kind: "consumer", c });
+      for (const c of consumers.rows(g.consumers)) out.push({ kind: "consumer", c });
       if (g.hidden > 0) out.push({ kind: "hidden", stream: g.row.name, n: g.hidden });
     }
     return out;
-  }, [rows, expanded]);
+    // The sorts' `rows` are new each render; `order` says when they order differently.
+  }, [rows, expanded, streams.order, consumers.order]);
+  const widths = `nats.monitor.${narrow ? "narrow" : "wide"}`;
   const render = (item: Item) => {
     switch (item.kind) {
       case "stream":
         return <StreamLine key={`s:${item.g.row.name}`} row={item.g.row} pinned={item.g.pinned} expanded={expanded.has(item.g.row.name)} capture={captures.has(item.g.row.name)} onToggle={onToggle} onPin={onPin} onRules={onRules} onOpen={onOpenStream} now={now} />;
       case "head":
-        return <ConsumerHead key={`h:${item.stream}`} stream={item.stream} />;
+        return <ConsumerHead key={`h:${item.stream}`} stream={item.stream} sort={consumers} />;
       case "consumer":
         return <ConsumerLine key={`c:${item.c.stream}/${item.c.name}`} row={item.c} onOpen={onOpenConsumer} now={now} />;
       case "hidden":
         return (
           <TableRow key={`x:${item.stream}`}>
             <TableCell className={nested} />
-            <TableCell colSpan={8} className={cn("text-caption-1 text-fg-muted", nested)}>
+            <TableCell colSpan={narrow ? 5 : 8} className={cn("text-caption-1 text-fg-muted", nested)}>
               <span className="ps-inset-lg">{t(($) => $.monitor.hiddenByFilter, { count: item.n })}</span>
             </TableCell>
           </TableRow>
@@ -393,22 +458,25 @@ function Grid({ rows, expanded, onToggle, onPin, onRules, onOpenStream, onOpenCo
     }
   };
   return (
-    <Table size="small" aria-label={t(($) => $.monitor.gridLabel)} className={cn("min-h-0 flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
+    <NarrowContext value={narrow}>
+    {partial && (streams.active || consumers.active) ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.table.sortedLoadedOnly, { ns: "common" })}</p> : null}
+    <Table key={widths} {...columnWidths(widths)} size="small" aria-label={t(($) => $.monitor.gridLabel)} className={cn("min-h-0 flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
       <TableHeader>
         <TableRow>
-          <TableHead className={th}>{t(($) => $.monitor.col.status)}</TableHead>
-          <TableHead className={th}>{t(($) => $.term.streamTitle)}</TableHead>
-          <TableHead align="end" className={th}>{t(($) => $.term.messagesTitle)}</TableHead>
-          <TableHead align="end" className={cn(th, wide)}>{t(($) => $.term.bytesTitle)}</TableHead>
-          <TableHead align="end" className={th}>{t(($) => $.monitor.col.inflow)}</TableHead>
-          <TableHead className={th}>{t(($) => $.monitor.col.highestLimit)}</TableHead>
-          <TableHead className={th}>{t(($) => $.monitor.col.lastMessage)}</TableHead>
-          <TableHead align="end" className={cn(th, wide)}>{t(($) => $.monitor.col.replicas)}</TableHead>
-          <TableHead className={wide} />
+          <TableHead className={th} {...streams.head("status")}>{t(($) => $.monitor.col.status)}</TableHead>
+          <TableHead className={th} {...streams.head("stream")}>{t(($) => $.term.streamTitle)}</TableHead>
+          <TableHead align="end" className={th} {...streams.head("messages")}>{t(($) => $.term.messagesTitle)}</TableHead>
+          <Wide><TableHead align="end" className={th} {...streams.head("bytes")}>{t(($) => $.term.bytesTitle)}</TableHead></Wide>
+          <TableHead align="end" className={th} {...streams.head("inflow")}>{t(($) => $.monitor.col.inflow)}</TableHead>
+          <TableHead className={th} {...streams.head("limit")}>{t(($) => $.monitor.col.highestLimit)}</TableHead>
+          <TableHead className={th} {...streams.head("lastMessage")}>{t(($) => $.monitor.col.lastMessage)}</TableHead>
+          <Wide><TableHead align="end" className={th} {...streams.head("replicas")}>{t(($) => $.monitor.col.replicas)}</TableHead></Wide>
+          <Wide><TableHead resizable={false} /></Wide>
         </TableRow>
       </TableHeader>
       {items.length > VIRTUAL_FROM ? <TableVirtualBody count={items.length} renderRow={(i) => render(items[i]!)} /> : <TableBody>{items.map(render)}</TableBody>}
     </Table>
+    </NarrowContext>
   );
 }
 
@@ -416,12 +484,6 @@ function Grid({ rows, expanded, onToggle, onPin, onRules, onOpenStream, onOpenCo
 const th = "text-caption-1 font-semibold text-fg-muted";
 /** Consumer rows sit on the alternate layer under their stream. */
 const nested = "bg-layer-alt";
-/**
- * Left out while the grid is narrower than 64rem (the tool list and the resource panel open):
- * Bytes and Redelivered, Replicas and Waiting pulls, the consumers' Last active, the limit's
- * measure word. The tooltips still name what a finding measured.
- */
-const wide = "@max-5xl:hidden";
 
 const LEVEL_ICON = { ok: CheckmarkCircle, warning: Warning, critical: ErrorCircle } as const;
 const LEVEL_TEXT = { ok: "text-success-fg", warning: "text-warning-fg", critical: "text-danger-fg" } as const;
@@ -569,7 +631,7 @@ function LimitCell({ row }: { row: StreamRow }) {
         <span className={cn("block h-full rounded-full", tone === "critical" ? "bg-danger" : tone === "warning" ? "bg-warning" : "bg-chart-1")} style={{ width: `${Math.min(100, l.percent)}%` }} />
       </span>
       <span className="min-w-control-lg text-end tabular-nums">{pct(l.percent)} %</span>
-      <span className={cn("text-caption-1 text-fg-muted", wide)}>{measureWord(l.measure)}</span>
+      <span className="text-caption-1 text-fg-muted @max-5xl:hidden">{measureWord(l.measure)}</span>
       {row.discardNew ? <Badge size="sm">{t(($) => $.monitor.badge.discardNew)}</Badge> : null}
     </span>
   );
@@ -620,9 +682,11 @@ const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, on
       <TableCell align="end" className="tabular-nums">
         {formatCount(row.messages)}
       </TableCell>
-      <TableCell align="end" className={cn("tabular-nums", wide)}>
-        {formatSize(row.bytes)}
-      </TableCell>
+      <Wide>
+        <TableCell align="end" className="tabular-nums">
+          {formatSize(row.bytes)}
+        </TableCell>
+      </Wide>
       <TableCell align="end" className="tabular-nums">
         <span className="inline-flex items-center gap-inline-sm">
           {rate(row.inflow)}
@@ -633,40 +697,47 @@ const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, on
         <LimitCell row={row} />
       </TableCell>
       <TableCell className="whitespace-nowrap">{agoText(row.lastMs, now)}</TableCell>
-      <TableCell align="end" className={cn("tabular-nums", wide)}>
-        {row.replicas}
-      </TableCell>
-      <TableCell className={wide} />
+      <Wide>
+        <TableCell align="end" className="tabular-nums">
+          {row.replicas}
+        </TableCell>
+        <TableCell />
+      </Wide>
     </TableRow>
   );
 });
 
-function ConsumerHead({ stream }: { stream: string }) {
+function ConsumerHead({ stream, sort }: { stream: string; sort: ConsumerSort }) {
   const { t } = useTranslation("nats");
-  const head = cn("py-0", th, nested);
+  // Heads in the body: they sort, but neither stick nor resize.
+  const head = (column: string) => ({ ...sort.head(column), resizable: false, className: cn("static py-0 in-data-scrolled:bg-layer-alt [&_button]:text-fg-muted", th, nested) });
   return (
     <TableRow aria-label={t(($) => $.monitor.consumersOf, { stream })}>
-      <TableCell className={head} />
-      <TableCell className={head}>
+      <TableCell className={cn("py-0", nested)} />
+      <TableHead {...head("consumer")}>
         <span className="ps-inset-lg">{t(($) => $.term.consumerTitle)}</span>
-      </TableCell>
-      <TableCell align="end" className={head}>
+      </TableHead>
+      <TableHead align="end" {...head("ackPending")}>
         {t(($) => $.term.ackPending)}
-      </TableCell>
-      <TableCell align="end" className={cn(head, wide)}>
-        {t(($) => $.monitor.col.redelivered)}
-      </TableCell>
-      <TableCell align="end" className={head}>
+      </TableHead>
+      <Wide>
+        <TableHead align="end" {...head("redelivered")}>
+          {t(($) => $.monitor.col.redelivered)}
+        </TableHead>
+      </Wide>
+      <TableHead align="end" {...head("pending")}>
         {t(($) => $.monitor.col.pending)}
-      </TableCell>
-      <TableCell align="end" className={head}>
+      </TableHead>
+      <TableHead align="end" {...head("ackRate")}>
         {t(($) => $.monitor.col.ackRate)}
-      </TableCell>
-      <TableCell className={head}>{t(($) => $.monitor.col.drain)}</TableCell>
-      <TableCell align="end" className={cn(head, wide)}>
-        {t(($) => $.monitor.col.waiting)}
-      </TableCell>
-      <TableCell className={cn(head, wide)}>{t(($) => $.monitor.col.lastActive)}</TableCell>
+      </TableHead>
+      <TableHead {...head("drain")}>{t(($) => $.monitor.col.drain)}</TableHead>
+      <Wide>
+        <TableHead align="end" {...head("waiting")}>
+          {t(($) => $.monitor.col.waiting)}
+        </TableHead>
+        <TableHead {...head("lastActive")}>{t(($) => $.monitor.col.lastActive)}</TableHead>
+      </Wide>
     </TableRow>
   );
 }
@@ -710,9 +781,11 @@ const ConsumerLine = memo(function ConsumerLine({ row, onOpen, now }: { row: Con
         {formatCount(row.ackPending)}
         {row.maxAckPending > 0 ? <span className={full ? undefined : "text-caption-1 text-fg-muted"}> / {formatCount(row.maxAckPending)}</span> : null}
       </TableCell>
-      <TableCell align="end" className={cn("tabular-nums", nested, wide)}>
-        {formatCount(row.redelivered)}
-      </TableCell>
+      <Wide>
+        <TableCell align="end" className={cn("tabular-nums", nested)}>
+          {formatCount(row.redelivered)}
+        </TableCell>
+      </Wide>
       <TableCell align="end" className={cn("tabular-nums", nested)}>
         <span className="inline-flex items-center gap-inline-sm">
           {formatCount(row.pending)}
@@ -723,10 +796,12 @@ const ConsumerLine = memo(function ConsumerLine({ row, onOpen, now }: { row: Con
         {rate(row.ackRate)}
       </TableCell>
       <TableCell className={cn("whitespace-nowrap", nested, row.drain.kind === "never" && !row.paused && "text-danger-fg")}>{drainText(row)}</TableCell>
-      <TableCell align="end" className={cn("tabular-nums", nested, wide)}>
-        {formatCount(row.waiting)}
-      </TableCell>
-      <TableCell className={cn(nested, wide)}>{agoText(row.lastActiveMs, now)}</TableCell>
+      <Wide>
+        <TableCell align="end" className={cn("tabular-nums", nested)}>
+          {formatCount(row.waiting)}
+        </TableCell>
+        <TableCell className={nested}>{agoText(row.lastActiveMs, now)}</TableCell>
+      </Wide>
     </TableRow>
   );
 });

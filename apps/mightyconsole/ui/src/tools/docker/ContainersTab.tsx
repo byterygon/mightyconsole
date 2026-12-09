@@ -8,6 +8,7 @@
 // the anonymous volumes and Force; failures stay selected with their reason.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useActiveClock } from "@/app/while-active";
 import { i18n } from "@/i18n/i18n";
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -84,8 +85,17 @@ export interface ContainersTabProps extends TabProps {
   project?: string | undefined;
 }
 
-export function ContainersTab({ profile, connId, client, useTabActions, note, openTab, go: goProp, project, active }: ContainersTabProps) {
+export function ContainersTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, go: goProp, project, active }: ContainersTabProps) {
   const { t } = useTranslation("docker");
+  // Docker's status line ("Up 2 hours") has no value to order by: State and Created do that.
+  const sort = useTableSort<ContainerRow>({ tab, navigate }, "containers", {
+    name: (r) => r.name,
+    image: (r) => imageLabel(r.image),
+    state: (r) => stateLabel(r.state),
+    created: (r) => r.created,
+    ports: (r) => r.ports[0]?.publicPort ?? r.ports[0]?.privatePort,
+    service: (r) => r.service,
+  });
   const filterLabels: Record<ContainerFilter, string> = { all: t(($) => $.filter.all), running: t(($) => $.filter.running), stopped: t(($) => $.filter.stopped), problems: t(($) => $.filter.problems) };
   const removeGate = useGateFor("docker.containers.remove", t(($) => $.refusal.removeContainer), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
@@ -148,7 +158,8 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
   const all = useMemo(() => (rows ?? []).filter((r) => project === undefined || r.project === project), [rows, project]);
   const counts = useMemo(() => Object.fromEntries(FILTERS.map((id) => [id, all.filter((r) => matchesFilter(r, id)).length])) as Record<ContainerFilter, number>, [all]);
   const shown = useMemo(() => all.filter((r) => matchesFilter(r, filter) && matchesSearch(r, search)), [all, filter, search]);
-  const groups = useMemo(() => (grouped ? groupByProject(shown) : [{ project: null, rows: groupByProject(shown).flatMap((g) => g.rows) }]), [grouped, shown]);
+  const grouping = useMemo(() => (grouped ? groupByProject(shown) : [{ project: null, rows: groupByProject(shown).flatMap((g) => g.rows) }]), [grouped, shown]);
+  const groups = grouping.map((g) => ({ ...g, rows: sort.rows(g.rows) }));
   const selection = all.filter((r) => picked.has(r.id));
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
@@ -268,19 +279,19 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
         {rows === null && loading ? <LoadingRows label={t(($) => $.containers.loading)} /> : null}
         {rows !== null && shown.length === 0 && !error ? <EmptyLine>{all.length === 0 ? t(($) => $.containers.none) : t(($) => $.containers.noMatch)}</EmptyLine> : null}
         {shown.length > 0 ? (
-          <Table aria-label={t(($) => $.containers.title)} size="small" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.containers.title)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.containers")}>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-control-md">
+                <TableHead className="w-control-md" resizable={false}>
                   <Checkbox aria-label={t(($) => $.containers.selectAll)} checked={allPicked} indeterminate={somePicked && !allPicked} onCheckedChange={(c) => toggle(visibleIds, c === true)} />
                 </TableHead>
-                <TableHead>{t(($) => $.column.name)}</TableHead>
-                <TableHead>{t(($) => $.column.image)}</TableHead>
-                <TableHead>{t(($) => $.column.state)}</TableHead>
+                <TableHead {...sort.head("name")}>{t(($) => $.column.name)}</TableHead>
+                <TableHead {...sort.head("image")}>{t(($) => $.column.image)}</TableHead>
+                <TableHead {...sort.head("state")}>{t(($) => $.column.state)}</TableHead>
                 <TableHead>{t(($) => $.column.status)}</TableHead>
-                <TableHead>{t(($) => $.column.created)}</TableHead>
-                <TableHead>{t(($) => $.column.ports)}</TableHead>
-                <TableHead>{t(($) => $.column.service)}</TableHead>
+                <TableHead {...sort.head("created")}>{t(($) => $.column.created)}</TableHead>
+                <TableHead {...sort.head("ports")}>{t(($) => $.column.ports)}</TableHead>
+                <TableHead {...sort.head("service")}>{t(($) => $.column.service)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
