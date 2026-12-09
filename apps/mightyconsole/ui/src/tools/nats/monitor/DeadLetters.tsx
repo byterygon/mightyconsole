@@ -9,6 +9,7 @@
 // the person's role does not allow it.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { columnWidths } from "@/app/table-prefs";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 import { JsonView } from "@/app/json-view";
 import { CopyButton, gutterTable } from "@/app/page";
@@ -183,10 +184,10 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
           <p className="text-body-1 text-fg-muted">{t(($) => $.deadLetters.noneHint, { consumer })}</p>
         </div>
       ) : (
-        <Table size="small" aria-label={t(($) => $.deadLetters.title)} className={cn("mt-stack-sm min-h-0", focused ? "max-h-panel-xs shrink-0" : "flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
+        <Table {...columnWidths("nats.deadLetters")} size="small" aria-label={t(($) => $.deadLetters.title)} className={cn("mt-stack-sm min-h-0", focused ? "max-h-panel-xs shrink-0" : "flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
           <TableHeader>
             <TableRow>
-              <TableHead className="w-control-lg">
+              <TableHead className="w-control-lg" resizable={false}>
                 <Checkbox checked={all} onCheckedChange={(on) => setSelected(on ? new Set(rows.map((r) => r.streamSeq)) : new Set())} aria-label={t(($) => $.deadLetters.selectAll)} />
               </TableHead>
               <TableHead align="end" className={TH}>

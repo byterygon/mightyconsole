@@ -37,7 +37,7 @@ export function watchList(o: WatchedList): () => void {
     try {
       const out = await o.client.k8s.resources.list({ connId: o.connId, gvr: o.gvr, ...scope, limit: null, continue: null });
       if (stopped) return;
-      o.onState(() => ({ columns: out.columns, rows: out.rows }));
+      o.onState(() => ({ columns: out.columns, rows: out.rows, cut: out.continue !== undefined }));
       o.onError(null);
       o.onLoading?.(false);
       const call = o.client.k8s.resources.watch({ connId: o.connId, gvr: o.gvr, ...scope, resourceVersion: out.resourceVersion, streamId: crypto.randomUUID() }, liveTimeout(api.procedures.k8s.resources.watch));

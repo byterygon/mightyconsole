@@ -6,6 +6,7 @@
 // Apply YAML… opens the Apply tab in this context and namespace.
 // Lists are Tables, not the Arrow data grid (500 rows a page, as the NATS monitor, DOC-28 OQ 26).
 import { useCallback, useEffect, useState } from "react";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useGateFor } from "@/app/access-ui";
 import { useTranslation } from "react-i18next";
 import { LinkButton, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
@@ -22,10 +23,11 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ArrowClockwise, Code } from "@/lib/icons";
 import { cn } from "@/lib/cn";
+import type { TableRow as ObjectRow } from "@/gen/api";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { DeleteButton, DeleteDialog, type Target } from "./actions";
 import { chooseNamespace, chosenNamespace, useContextConn } from "./contexts";
-import { type Kind, type ListState, cellText, shownColumns } from "./model";
+import { type Kind, type ListState, cellText, shownColumns, sortValue } from "./model";
 import { namespaceOf } from "./profile";
 import { watchList } from "./watch";
 
@@ -63,6 +65,12 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
   const deleteRefusal = useGateFor("k8s.resources.delete", t(($) => $.actions.deleteWhat), profile, { namespace: namespace || undefined, context });
+
+  const sort = useTableSort<ObjectRow>({ tab, navigate }, "list", {
+    // A key no printer column has.
+    "@namespace": (r) => r.namespace,
+    ...Object.fromEntries((list?.columns ?? []).map((c, i) => [c.name, (r: ObjectRow) => sortValue(c, r, i)])),
+  });
 
   // The namespaces for the Select (best effort: a role that may not list them types one instead).
   useEffect(() => {
@@ -110,10 +118,12 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
   });
   const open = (name: string, ns: string | undefined, event?: LinkEvent) => go(objectPlace(name, ns), event);
   const needle = find.trim().toLowerCase();
-  const rows = (list?.rows ?? []).filter((r) => needle === "" || r.name.toLowerCase().includes(needle));
+  const rows = sort.rows((list?.rows ?? []).filter((r) => needle === "" || r.name.toLowerCase().includes(needle)));
   const columns = list ? shownColumns(list.columns, wide) : [];
   const allNamespaces = kind.namespaced && namespace === "";
   const nameIndex = list?.columns.findIndex((c) => c.format === "name") ?? -1;
+  // The widths belong to the columns shown: the kind's, with or without Wide's and Namespace.
+  const widths = `k8s.list.${kind.group}/${kind.resource}.${wide ? "wide" : ""}.${allNamespaces ? "ns" : ""}`;
   const nsOptions = [...new Set([...(namespace ? [namespace] : []), ...namespaces])].sort();
   const keyOf = (r: { namespace?: string | null | undefined; name: string }) => `${r.namespace ?? ""}/${r.name}`;
   const targets: Target[] = (list?.rows ?? []).filter((r) => picked.has(keyOf(r))).map((r) => ({ namespace: r.namespace ?? undefined, name: r.name }));
@@ -196,18 +206,19 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
             <ErrorState error={error} onRetry={refresh} />
           </div>
         ) : null}
+        {list?.cut && sort.active ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.table.sortedLoadedOnly, { ns: "common" })}</p> : null}
         {list === null && loading ? <LoadingRows label={t(($) => $.list.loading, { kind: kind.kind })} /> : null}
         {list !== null && rows.length === 0 && !error ? <EmptyLine>{needle ? t(($) => $.list.noneFound, { find: find.trim() }) : t(($) => $.list.none, { kind: kind.kind })}</EmptyLine> : null}
         {list !== null && rows.length > 0 ? (
-          <Table aria-label={kind.kind} className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table key={widths} {...columnWidths(widths)} aria-label={kind.kind} className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-control-md">
+                <TableHead className="w-control-md" resizable={false}>
                   <Checkbox aria-label={t(($) => $.actions.pickAll)} checked={allPicked} indeterminate={!allPicked && somePicked} onCheckedChange={(c) => pick(rows.map(keyOf), c === true)} />
                 </TableHead>
-                {allNamespaces ? <TableHead>{t(($) => $.list.namespace)}</TableHead> : null}
+                {allNamespaces ? <TableHead {...sort.head("@namespace")}>{t(($) => $.list.namespace)}</TableHead> : null}
                 {columns.map(({ column, index }) => (
-                  <TableHead key={index} {...(column.description ? { title: column.description } : {})} align={numeric(column.type) ? "end" : "start"}>
+                  <TableHead key={index} {...sort.head(column.name)} {...(column.description ? { title: column.description } : {})} align={numeric(column.type) ? "end" : "start"}>
                     {column.name}
                   </TableHead>
                 ))}

@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleButton } from "@/components/ui/toggle-button";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
@@ -41,8 +42,15 @@ export function volumeRefusal(row: VolumeRow): string | null {
   return row.usedBy.length > 0 ? i18n.t(($) => $.volumes.inUse, { ns: "docker", names: namesText(row.usedBy) }) : null;
 }
 
-export function VolumesTab({ profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
+export function VolumesTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
   const { t } = useTranslation("docker");
+  const sort = useTableSort<VolumeRow>({ tab, navigate }, "volumes", {
+    name: (v) => v.name,
+    driver: (v) => v.driver,
+    mountpoint: (v) => v.mountpoint,
+    size: (v) => v.size,
+    usedBy: (v) => v.usedBy.length,
+  });
   const removeGate = useGateFor("docker.volumes.remove", t(($) => $.refusal.removeVolume), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const notify = useContext(NoticeContext);
@@ -57,7 +65,7 @@ export function VolumesTab({ profile, connId, client, useTabActions, note, openT
 
   const volumes = useMemo(() => [...(list.data?.volumes ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [list.data]);
   const unused = volumes.filter((v) => v.usedBy.length === 0);
-  const shown = (filter === "unused" ? unused : volumes).filter((v) => matchesVolume(v, search));
+  const shown = sort.rows((filter === "unused" ? unused : volumes).filter((v) => matchesVolume(v, search)));
   const sized = volumes.filter((v) => v.size !== undefined);
   const total = sized.reduce((n, v) => n + (v.size ?? 0), 0);
 
@@ -121,15 +129,15 @@ export function VolumesTab({ profile, connId, client, useTabActions, note, openT
         {list.data === null && list.loading ? <LoadingRows label={t(($) => $.volumes.loading)} /> : null}
         {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{volumes.length === 0 ? t(($) => $.volumes.none) : t(($) => $.volumes.noMatch)}</EmptyLine> : null}
         {shown.length > 0 ? (
-          <Table aria-label={t(($) => $.nav.volumes)} size="small" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.nav.volumes)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.volumes")}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t(($) => $.column.name)}</TableHead>
-                <TableHead>{t(($) => $.column.driver)}</TableHead>
-                <TableHead>{t(($) => $.column.mountpoint)}</TableHead>
-                <TableHead align="end">{t(($) => $.column.size)}</TableHead>
-                <TableHead>{t(($) => $.column.usedBy)}</TableHead>
-                <TableHead align="end">
+                <TableHead {...sort.head("name")}>{t(($) => $.column.name)}</TableHead>
+                <TableHead {...sort.head("driver")}>{t(($) => $.column.driver)}</TableHead>
+                <TableHead {...sort.head("mountpoint")}>{t(($) => $.column.mountpoint)}</TableHead>
+                <TableHead align="end" {...sort.head("size")}>{t(($) => $.column.size)}</TableHead>
+                <TableHead {...sort.head("usedBy")}>{t(($) => $.column.usedBy)}</TableHead>
+                <TableHead align="end" resizable={false}>
                   <span className="sr-only">{t(($) => $.column.actions)}</span>
                 </TableHead>
               </TableRow>

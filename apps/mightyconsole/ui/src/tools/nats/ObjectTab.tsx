@@ -4,6 +4,7 @@
 // metadata holds: chunks and their size, digest, nuid, headers, metadata, a link) with Download
 // (progress, cancel) and Delete. Upload is a Sheet with a dropzone: the file goes in parts of
 // 4 MiB with the progress per part and Cancel, which purges what was written (objects-io.ts).
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useSheetGuard } from "@/app/leave-guard";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -323,7 +324,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
   );
 }
 
-export function ObjectTab({ tab, profile, connId, client, useTabActions, note, openTab }: TabProps) {
+export function ObjectTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab }: TabProps) {
   const { t } = useTranslation("nats");
   const deleteBucketGate = useGateFor("nats.obj.buckets.delete", t(($) => $.refusal.deleteBucket), profile);
   const bucket = text(tab.params["bucket"]);
@@ -339,6 +340,14 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
   const [typed, setTyped] = useState("");
   const action = useAction(note);
   const generation = useRef(0);
+  const sort = useTableSort<api.NatsObjectInfo>({ tab, navigate }, "objects", {
+    name: (o) => o.name,
+    size: (o) => o.size,
+    chunks: (o) => o.chunks,
+    modified: (o) => o.modifiedUs,
+    digest: (o) => o.digest,
+    description: (o) => o.description,
+  });
   const load = useCallback(async () => {
     if (connId === null || bucket === "") return;
     const mine = ++generation.current;
@@ -427,7 +436,7 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
           <PageBar aria-label={t(($) => $.object.filterBar)}>
             <SearchInput aria-label={t(($) => $.object.filter)} value={filter} onValueChange={setFilter} placeholder={t(($) => $.object.filterPlaceholder)} className="max-w-panel-md flex-1 font-mono" />
           </PageBar>
-          {list?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.object.truncated, { n: formatCount(list.objects.length) })}</p> : null}
+          {list?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.object.truncated, { n: formatCount(list.objects.length) })}{sort.active ? ` ${t(($) => $.table.sortedLoadedOnly, { ns: "common" })}` : ""}</p> : null}
           <div className="mt-stack-sm flex min-h-0 flex-1 border-t border-border-subtle">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
               {list === null && !error ? <LoadingRows label={t(($) => $.object.loading)} /> : null}
@@ -435,19 +444,19 @@ export function ObjectTab({ tab, profile, connId, client, useTabActions, note, o
                 <EmptyLine action={filter.trim() ? undefined : <Button appearance="secondary" onClick={() => setUploading(true)}>{t(($) => $.upload.action)}</Button>}>{filter.trim() ? t(($) => $.object.noMatch, { filter: filter.trim() }) : t(($) => $.object.none)}</EmptyLine>
               ) : null}
               {objects.length > 0 ? (
-                <Table aria-label={t(($) => $.term.objectsTitle)} size="small" className={gutterTable}>
+                <Table aria-label={t(($) => $.term.objectsTitle)} size="small" className={gutterTable} {...columnWidths("nats.objects")}>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t(($) => $.field.name)}</TableHead>
-                      <TableHead align="end">{t(($) => $.field.size)}</TableHead>
-                      <TableHead align="end">{t(($) => $.term.chunksTitle)}</TableHead>
-                      <TableHead>{t(($) => $.field.modified)}</TableHead>
-                      <TableHead>{t(($) => $.term.digest)}</TableHead>
-                      <TableHead>{t(($) => $.field.description)}</TableHead>
+                      <TableHead {...sort.head("name")}>{t(($) => $.field.name)}</TableHead>
+                      <TableHead align="end" {...sort.head("size")}>{t(($) => $.field.size)}</TableHead>
+                      <TableHead align="end" {...sort.head("chunks")}>{t(($) => $.term.chunksTitle)}</TableHead>
+                      <TableHead {...sort.head("modified")}>{t(($) => $.field.modified)}</TableHead>
+                      <TableHead {...sort.head("digest")}>{t(($) => $.term.digest)}</TableHead>
+                      <TableHead {...sort.head("description")}>{t(($) => $.field.description)}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {objects.map((o) => (
+                    {sort.rows(objects).map((o) => (
                       <TableRow key={o.name} selected={o.name === selected}>
                         <TableCell>
                           <button type="button" onClick={() => setSelected(o.name)} className="cursor-pointer rounded-sm text-start font-mono text-fg-link hover:underline">

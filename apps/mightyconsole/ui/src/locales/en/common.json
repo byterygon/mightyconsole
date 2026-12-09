@@ -47,5 +47,8 @@
       "done": "done",
       "stopped": "stopped"
     }
+  },
+  "table": {
+    "sortedLoadedOnly": "Only the loaded part is sorted."
   }
 }

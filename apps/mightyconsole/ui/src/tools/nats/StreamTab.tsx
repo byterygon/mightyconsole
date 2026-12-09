@@ -5,6 +5,7 @@
 // columns, the cluster's peers, the mirror and sources, and the busiest subjects as bars that
 // open Messages filtered by them. Messages: StreamMessages. Consumers: a table, and New consumer.
 // Sealed and mirror streams disable Edit and Purge and say why.
+import { columnWidths } from "@/app/table-prefs";
 import { linkTo, useTabView, viewOf } from "@/app/tab-view";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -190,7 +191,7 @@ function ConsumersView({ stream, consumers, onOpen, onNew, disabled }: { stream:
       {consumers.length === 0 ? (
         <EmptyLine>{t(($) => $.stream.noConsumers)}</EmptyLine>
       ) : (
-        <Table aria-label={t(($) => $.term.consumersTitle)} className={cn("min-h-0 flex-1", gutterTable)}>
+        <Table aria-label={t(($) => $.term.consumersTitle)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.consumers")}>
           <TableHeader>
             <TableRow>
               <TableHead>{t(($) => $.field.name)}</TableHead>

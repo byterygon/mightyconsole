@@ -13,6 +13,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import { JsonView } from "@/app/json-view";
 import { CodeBlock } from "@/components/ui/code-block";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -158,7 +159,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
             <KvValue record={latest} deleted={deleted} />
           </TabsContent>
           <TabsContent value="history" className="flex flex-col gap-stack-sm pt-stack-sm">
-            <Table aria-label={t(($) => $.kv.revisions)} size="small">
+            <Table aria-label={t(($) => $.kv.revisions)} size="small" {...columnWidths("nats.revisions")}>
               <TableHeader>
                 <TableRow>
                   <TableHead align="end">{t(($) => $.term.rev)}</TableHead>
@@ -306,7 +307,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
   );
 }
 
-function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut }: { bucket: string; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; refreshKey: number; onPut(key?: string, revision?: number): void }) {
+function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut, place }: { place: SortTab; bucket: string; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; refreshKey: number; onPut(key?: string, revision?: number): void }) {
   const { t } = useTranslation("nats");
   const [filter, setFilter] = useState("");
   const [showDeleted, setShowDeleted] = useState(false);
@@ -316,6 +317,13 @@ function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut }: 
   const [selected, setSelected] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const generation = useRef(0);
+  const sort = useTableSort<api.NatsKvKeysOutput["keys"][number]>(place, "keys", {
+    key: (k) => k.key,
+    revision: (k) => k.revision,
+    op: (k) => k.operation,
+    updated: (k) => k.createdUs,
+    value: (k) => k.preview,
+  });
   const filterProblem = filter.trim() === "" ? null : validatePattern(filter.trim());
   const load = useCallback(async () => {
     if (filterProblem) return;
@@ -352,7 +360,7 @@ function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut }: 
           <ErrorState error={error} onRetry={() => void load()} />
         </div>
       ) : null}
-      {keys?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.kv.truncated, { n: formatCount(keys.keys.length) })}</p> : null}
+      {keys?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.kv.truncated, { n: formatCount(keys.keys.length) })}{sort.active ? ` ${t(($) => $.table.sortedLoadedOnly, { ns: "common" })}` : ""}</p> : null}
       <div className="mt-stack-sm flex min-h-0 flex-1 border-t border-border-subtle">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
           {keys === null && !error ? <LoadingRows label={t(($) => $.kv.loadingKeys)} /> : null}
@@ -360,18 +368,18 @@ function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut }: 
             <EmptyLine action={<Button appearance="secondary" onClick={() => onPut()}>{t(($) => $.kv.putKey)}</Button>}>{filter.trim() ? t(($) => $.kv.noMatch, { filter: filter.trim() }) : t(($) => $.kv.noKeys)}</EmptyLine>
           ) : null}
           {keys !== null && keys.keys.length > 0 ? (
-            <Table aria-label={t(($) => $.term.keysTitle)} size="small" className={gutterTable}>
+            <Table aria-label={t(($) => $.term.keysTitle)} size="small" className={gutterTable} {...columnWidths("nats.keys")}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t(($) => $.term.keyTitle)}</TableHead>
-                  <TableHead align="end">{t(($) => $.term.revisionTitle)}</TableHead>
-                  <TableHead>{t(($) => $.term.op)}</TableHead>
-                  <TableHead>{t(($) => $.field.updated)}</TableHead>
-                  <TableHead>{t(($) => $.field.value)}</TableHead>
+                  <TableHead {...sort.head("key")}>{t(($) => $.term.keyTitle)}</TableHead>
+                  <TableHead align="end" {...sort.head("revision")}>{t(($) => $.term.revisionTitle)}</TableHead>
+                  <TableHead {...sort.head("op")}>{t(($) => $.term.op)}</TableHead>
+                  <TableHead {...sort.head("updated")}>{t(($) => $.field.updated)}</TableHead>
+                  <TableHead {...sort.head("value")}>{t(($) => $.field.value)}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {keys.keys.map((k) => (
+                {sort.rows(keys.keys).map((k) => (
                   <TableRow key={k.key} selected={k.key === selected}>
                     <TableCell>
                       <button type="button" onClick={() => setSelected(k.key)} className={cn("cursor-pointer rounded-sm text-start font-mono text-fg-link hover:underline", k.operation !== "put" && "text-fg-muted line-through")}>
@@ -568,7 +576,7 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
             <TabsTrigger value="watch">{t(($) => $.term.watchTitle)}</TabsTrigger>
           </TabsList>
           <TabsContent value="keys" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
-            <KeysView bucket={bucket} profile={profile} connId={connId} client={client} note={note} refreshKey={refreshKey} onPut={(key, revision) => setPut({ ...(key !== undefined ? { key } : {}), ...(revision !== undefined ? { revision } : {}) })} />
+            <KeysView place={{ tab, navigate }} bucket={bucket} profile={profile} connId={connId} client={client} note={note} refreshKey={refreshKey} onPut={(key, revision) => setPut({ ...(key !== undefined ? { key } : {}), ...(revision !== undefined ? { revision } : {}) })} />
           </TabsContent>
           <TabsContent value="watch" keepMounted className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <WatchView

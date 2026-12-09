@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isRpcError } from "@byterygon/ambidex";
 import { Meter } from "@base-ui/react/meter";
+import { columnWidths } from "@/app/table-prefs";
 import { AccessPage, useGateFor } from "@/app/access-ui";
 import { CopyButton, LinkButton, Page, PageBar, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
@@ -294,7 +295,7 @@ export function TopTab({ tab, profile, connId: profileConn, client, note, active
             {nodes ? (
               <section aria-label={t(($) => $.top.nodes)} className="pb-stack-md">
                 <h2 className="px-inset-lg pb-stack-xs text-body-1-strong">{t(($) => $.top.nodes)}</h2>
-                <Table aria-label={t(($) => $.top.nodes)} className={gutterTable}>
+                <Table aria-label={t(($) => $.top.nodes)} className={gutterTable} {...columnWidths("k8s.top.nodes")}>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t(($) => $.top.name)}</TableHead>
@@ -336,7 +337,7 @@ export function TopTab({ tab, profile, connId: profileConn, client, note, active
                 <span className="flex-1" />
                 <span className="text-body-1 text-fg-muted">{t(($) => $.top.finishedLeftOut)}</span>
               </div>
-              <Table aria-label={t(($) => $.top.pods)} className={gutterTable}>
+              <Table aria-label={t(($) => $.top.pods)} className={gutterTable} {...columnWidths("k8s.top.pods")}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t(($) => $.top.name)}</TableHead>

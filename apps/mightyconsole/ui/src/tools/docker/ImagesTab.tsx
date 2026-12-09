@@ -17,6 +17,7 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { CopyButton, NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
@@ -74,8 +75,16 @@ export function matchesImage(line: ImageLine, search: string): boolean {
   return [line.repository, line.tag, line.image.id.replace(/^sha256:/, "")].some((s) => s.toLowerCase().includes(q));
 }
 
-export function ImagesTab({ profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
+export function ImagesTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
   const { t } = useTranslation("docker");
+  const sort = useTableSort<ImageLine>({ tab, navigate }, "images", {
+    repository: (l) => (l.repository === "<none>" ? null : l.repository),
+    tag: (l) => (l.tag === "<none>" ? null : l.tag),
+    id: (l) => l.image.id,
+    size: (l) => l.image.size,
+    created: (l) => l.image.created,
+    usedBy: (l) => l.image.usedBy.length,
+  });
   const removeGate = useGateFor("docker.images.remove", t(($) => $.refusal.removeImage), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const notify = useContext(NoticeContext);
@@ -92,7 +101,7 @@ export function ImagesTab({ profile, connId, client, useTabActions, note, openTa
   const images = useMemo(() => list.data ?? [], [list.data]);
   const lines = useMemo(() => imageLines(images), [images]);
   const dangling = images.filter((i) => i.dangling);
-  const shown = lines.filter((l) => (showDangling || !l.image.dangling) && (!onlyUnused || l.image.usedBy.length === 0) && matchesImage(l, search));
+  const shown = sort.rows(lines.filter((l) => (showDangling || !l.image.dangling) && (!onlyUnused || l.image.usedBy.length === 0) && matchesImage(l, search)));
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
@@ -163,16 +172,16 @@ export function ImagesTab({ profile, connId, client, useTabActions, note, openTa
         {list.data === null && list.loading ? <LoadingRows label={t(($) => $.images.loading)} /> : null}
         {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{images.length === 0 ? t(($) => $.images.none) : t(($) => $.images.noMatch)}</EmptyLine> : null}
         {shown.length > 0 ? (
-          <Table aria-label={t(($) => $.nav.images)} size="small" className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.nav.images)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.images")}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t(($) => $.column.repository)}</TableHead>
-                <TableHead>{t(($) => $.column.tag)}</TableHead>
-                <TableHead>{t(($) => $.column.id)}</TableHead>
-                <TableHead align="end">{t(($) => $.column.size)}</TableHead>
-                <TableHead>{t(($) => $.column.created)}</TableHead>
-                <TableHead>{t(($) => $.column.usedBy)}</TableHead>
-                <TableHead align="end">
+                <TableHead {...sort.head("repository")}>{t(($) => $.column.repository)}</TableHead>
+                <TableHead {...sort.head("tag")}>{t(($) => $.column.tag)}</TableHead>
+                <TableHead {...sort.head("id")}>{t(($) => $.column.id)}</TableHead>
+                <TableHead align="end" {...sort.head("size")}>{t(($) => $.column.size)}</TableHead>
+                <TableHead {...sort.head("created")}>{t(($) => $.column.created)}</TableHead>
+                <TableHead {...sort.head("usedBy")}>{t(($) => $.column.usedBy)}</TableHead>
+                <TableHead align="end" resizable={false}>
                   <span className="sr-only">{t(($) => $.column.actions)}</span>
                 </TableHead>
               </TableRow>

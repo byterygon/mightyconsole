@@ -47,5 +47,8 @@
       "done": "xong",
       "stopped": "đã dừng"
     }
+  },
+  "table": {
+    "sortedLoadedOnly": "Chỉ phần đã tải được sắp xếp."
   }
 }

@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import { EmptyLine, ErrorState } from "@/app/states";
 import type { ContainerTop } from "@/gen/api";
 import { cn } from "@/lib/cn";
@@ -16,11 +17,11 @@ export const TOP_INTERVAL_MS = 5000;
 
 const mono = "font-mono text-code";
 
-export interface ProcessesPanelProps extends Pick<TabProps, "client" | "connId" | "note" | "active"> {
+export interface ProcessesPanelProps extends Pick<TabProps, "client" | "connId" | "note" | "active">, SortTab {
   container: string;
 }
 
-export function ProcessesPanel({ client, connId, note, container, active }: ProcessesPanelProps) {
+export function ProcessesPanel({ client, connId, note, container, active, tab, navigate }: ProcessesPanelProps) {
   const [top, setTop] = useState<ContainerTop | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
   const [retry, setRetry] = useState(0);
@@ -68,6 +69,14 @@ export function ProcessesPanel({ client, connId, note, container, active }: Proc
 
   const cols = top ? processColumns(top.titles) : null;
   const cell = (row: readonly string[], i: number) => (i < 0 ? "" : (row[i] ?? ""));
+  const number = (text: string) => (text === "" ? null : Number(text));
+  const sort = useTableSort<readonly string[]>({ tab, navigate }, "processes", {
+    pid: (row) => number(cell(row, cols?.pid ?? -1)),
+    user: (row) => cell(row, cols?.user ?? -1),
+    cpu: (row) => number(cell(row, cols?.cpu ?? -1)),
+    command: (row) => cell(row, cols?.command ?? -1),
+  });
+  const widths = `docker.processes.${cols && cols.user >= 0 ? "user" : ""}.${cols && cols.cpu >= 0 ? "cpu" : ""}`;
   return (
     <aside aria-label={t(($) => $.processes.title)} className="flex w-panel-sm max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle py-inset-md">
       <div className="flex flex-col gap-stack-xs px-inset-md">
@@ -87,17 +96,17 @@ export function ProcessesPanel({ client, connId, note, container, active }: Proc
         top.processes.length === 0 ? (
           <EmptyLine>{t(($) => $.processes.none)}</EmptyLine>
         ) : (
-          <Table aria-label={t(($) => $.processes.title)} size="small" className="[&_td:first-child]:ps-inset-md [&_td:last-child]:pe-inset-md [&_th:first-child]:ps-inset-md [&_th:last-child]:pe-inset-md">
+          <Table key={widths} {...columnWidths(widths)} aria-label={t(($) => $.processes.title)} size="small" className="[&_td:first-child]:ps-inset-md [&_td:last-child]:pe-inset-md [&_th:first-child]:ps-inset-md [&_th:last-child]:pe-inset-md">
             <TableHeader>
               <TableRow>
-                <TableHead align="end">{t(($) => $.column.pid)}</TableHead>
-                {cols.user >= 0 ? <TableHead>{t(($) => $.column.user)}</TableHead> : null}
-                {cols.cpu >= 0 ? <TableHead align="end">{t(($) => $.column.cpuPercent)}</TableHead> : null}
-                <TableHead>{t(($) => $.column.command)}</TableHead>
+                <TableHead align="end" {...sort.head("pid")}>{t(($) => $.column.pid)}</TableHead>
+                {cols.user >= 0 ? <TableHead {...sort.head("user")}>{t(($) => $.column.user)}</TableHead> : null}
+                {cols.cpu >= 0 ? <TableHead align="end" {...sort.head("cpu")}>{t(($) => $.column.cpuPercent)}</TableHead> : null}
+                <TableHead {...sort.head("command")}>{t(($) => $.column.command)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {top.processes.map((row, i) => (
+              {sort.rows(top.processes).map((row, i) => (
                 <TableRow key={`${cell(row, cols.pid)}-${i}`}>
                   <TableCell align="end" className={cn(mono, "tabular-nums")}>
                     {cell(row, cols.pid)}

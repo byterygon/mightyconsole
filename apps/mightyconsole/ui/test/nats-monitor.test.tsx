@@ -304,6 +304,64 @@ describe("the Monitor tab", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  test("sorting stays in its tree level: streams under the pinned ones, consumers inside their stream (TSK-218)", async () => {
+    localStorage.setItem("mightyconsole.natsMonitor.pinned.01N", JSON.stringify(["PAYMENTS"]));
+    const { client } = fakeClient();
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => row("ORDERS") !== null, "rows");
+    await click(byRole("button", "Show the consumers of ORDERS"));
+    const names = () => [...document.querySelectorAll("tbody td:nth-child(2) button[title]:not([aria-label])")].map((b) => b.getAttribute("title"));
+    expect(names()).toEqual(["PAYMENTS", "INVENTORY", "ORDERS", "billing", "shipping"]);
+    await click(byRole("button", "Stream"));
+    await click(byRole("button", "Stream"));
+    expect(names()).toEqual(["PAYMENTS", "ORDERS", "billing", "shipping", "INVENTORY"]);
+    await click(byRole("button", "Consumer"));
+    await click(byRole("button", "Consumer"));
+    expect(names()).toEqual(["PAYMENTS", "ORDERS", "shipping", "billing", "INVENTORY"]);
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  test("a narrow grid leaves whole columns out, so a resized width stays with its column (TSK-218)", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private run: () => void) {}
+        observe() {
+          this.run();
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(800);
+    try {
+      const { client } = fakeClient();
+      render(<MonitorTab {...props(client)} />);
+      await waitFor(() => row("ORDERS") !== null, "rows");
+      await click(byRole("button", "Show the consumers of ORDERS"));
+      await click(byRole("button", /Critical/));
+      // Every row is six columns wide: heads, streams, the consumers' head and rows, "hidden by the filter".
+      const spans = new Set([...document.querySelectorAll<HTMLTableRowElement>("table tr")].map((tr) => [...tr.cells].reduce((n, c) => n + c.colSpan, 0)));
+      expect(spans).toEqual(new Set([6]));
+      expect(row("billing")).not.toBeNull();
+      expect(byText("+1 hidden by the filter")).not.toBeNull();
+    } finally {
+      width.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("with streams left out beyond the limits, a sorted grid says only the loaded part is sorted (TSK-218)", async () => {
+    const { client, watches } = fakeClient();
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => row("ORDERS") !== null, "rows");
+    const note = () => byText("Only the loaded part is sorted.");
+    await click(byRole("button", "Stream"));
+    expect(note()).toBeNull();
+    watches[0]!.push([{ t: "begin", full: false, header: header({ version: 2, leftOut: { streams: 3, consumers: 0 } }) }, { t: "end", version: 2 }]);
+    await waitFor(() => note() !== null, "the note");
+  });
+
   test("the footer says what was left out beyond the limits", async () => {
     const { client, watches } = fakeClient();
     render(<MonitorTab {...props(client)} />);

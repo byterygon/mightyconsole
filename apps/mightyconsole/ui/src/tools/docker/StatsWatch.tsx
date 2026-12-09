@@ -11,6 +11,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AccessPage, useGateFor } from "@/app/access-ui";
 import { liveTimeout } from "@/app/client";
+import { columnWidths } from "@/app/table-prefs";
 import { LinkButton, Page, PageBar, PageFooter, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
@@ -380,7 +381,7 @@ export function StatsView({ client, connId, note, active, profile, useTabActions
                 </Stat>
               </div>
             )}
-            <Table aria-label={t(($) => $.watch.title)} size="small" className={cn("min-h-0 flex-1", gutterTable)}>
+            <Table key={second ?? "plain"} aria-label={t(($) => $.watch.title)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths(`docker.stats.${second ?? "plain"}`)}>
               <TableHeader>
                 <TableRow>
                   {head("name", t(($) => $.watch.container))}

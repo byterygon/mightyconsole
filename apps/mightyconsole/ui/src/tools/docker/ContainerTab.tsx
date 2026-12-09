@@ -277,14 +277,14 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
             {view === "logs" ? <LogsPanel active={active} client={client} connId={connId} note={note} onLive={onLive} useTabActions={useTabActions} container={o.name || o.id} running={o.running || o.restarting} /> : null}
           </TabsContent>
           <TabsContent value="stats" className="flex min-h-0 flex-1 flex-col">
-            {view === "stats" ? <StatsPanel active={active} client={client} connId={connId} note={note} onLive={onLive} useTabActions={useTabActions} container={o.name || o.id} overview={o} /> : null}
+            {view === "stats" ? <StatsPanel tab={tab} navigate={navigate} active={active} client={client} connId={connId} note={note} onLive={onLive} useTabActions={useTabActions} container={o.name || o.id} overview={o} /> : null}
           </TabsContent>
           {/* Kept mounted once opened, so switching views does not end the exec. */}
           <TabsContent value="terminal" keepMounted={terminalSeen} className="flex min-h-0 flex-1 flex-col">
             {terminalSeen ? <TerminalPanel active={active && view === "terminal"} client={client} connId={connId} note={note} container={o.name || o.id} running={o.running} defaultUser={o.user} defaultWorkdir={o.workingDir} /> : null}
           </TabsContent>
           <TabsContent value="files" className="flex min-h-0 flex-1 flex-col">
-            {view === "files" ? <FilesPanel client={client} connId={connId} note={note} useTabActions={useTabActions} container={o.name || o.id} /> : null}
+            {view === "files" ? <FilesPanel tab={tab} navigate={navigate} client={client} connId={connId} note={note} useTabActions={useTabActions} container={o.name || o.id} /> : null}
           </TabsContent>
           <TabsContent value="inspect" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <div className="flex items-center gap-inline-sm px-inset-lg py-stack-sm text-body-1 text-fg-muted">

@@ -22,6 +22,7 @@ import { cn } from "@/lib/cn";
 import type { DescribedError, LiveState, TabProps } from "../types";
 import { type StatsPoint, type StatsSample, clockText, fixed, formatBytes, formatMiB, formatRate, parseLines, withRates } from "./format";
 import { ProcessesPanel } from "./ProcessesPanel";
+import { type SortTab, columnWidths } from "@/app/table-prefs";
 
 /** Samples kept: 5 minutes at one a second. */
 export const STATS_WINDOW = 300;
@@ -40,12 +41,12 @@ export function cpuBase(overview: Pick<ContainerOverview, "cpus">, sample: Pick<
   return overview.cpus !== undefined ? { cpus: overview.cpus, limit: true } : { cpus: sample.onlineCpus, limit: false };
 }
 
-export interface StatsPanelProps extends Pick<TabProps, "client" | "connId" | "note" | "onLive" | "useTabActions" | "active"> {
+export interface StatsPanelProps extends Pick<TabProps, "client" | "connId" | "note" | "onLive" | "useTabActions" | "active">, SortTab {
   container: string;
   overview: ContainerOverview;
 }
 
-export function StatsPanel({ client, connId, note, onLive, useTabActions, container, overview, active }: StatsPanelProps) {
+export function StatsPanel({ client, connId, note, onLive, useTabActions, container, overview, active, tab, navigate }: StatsPanelProps) {
   const { t } = useTranslation("docker");
   const gate = useActiveGate(active);
   const [points, setPoints] = useState<StatsPoint[]>([]);
@@ -184,7 +185,7 @@ export function StatsPanel({ client, connId, note, onLive, useTabActions, contai
                 </Stat>
               </div>
               {table ? (
-                <Table aria-label={t(($) => $.stats.samples)} size="small" className={cn("min-h-0", gutterTable)}>
+                <Table aria-label={t(($) => $.stats.samples)} size="small" className={cn("min-h-0", gutterTable)} {...columnWidths("docker.stats")}>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t(($) => $.column.time)}</TableHead>
@@ -284,7 +285,7 @@ export function StatsPanel({ client, connId, note, onLive, useTabActions, contai
             </>
           )}
         </div>
-        <ProcessesPanel client={client} connId={connId} note={note} container={container} active={active} />
+        <ProcessesPanel client={client} connId={connId} note={note} container={container} active={active} tab={tab} navigate={navigate} />
       </div>
     </div>
   );

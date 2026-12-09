@@ -133,6 +133,29 @@ describe("helpers", () => {
 });
 
 describe("Containers", () => {
+  test("sorting stays inside each Compose group and is kept in the tab (TSK-218)", async () => {
+    const { fake, connId } = await connected();
+    const { p, navigate } = props(fake, connId, { kind: "docker.containers", params: {} });
+    await render(<ContainersTab {...p} />);
+    await waitFor(() => rowOf("shop-web-1") !== null, "rows");
+    /** The container names under each group's row, as shown. */
+    const groups = () => {
+      const out: string[][] = [];
+      for (const tr of document.querySelectorAll("table[aria-label='Containers'] tbody tr")) {
+        if (tr.querySelector("td:first-child [aria-expanded]")) out.push([]);
+        else out.at(-1)!.push(tr.querySelector("td:nth-child(2) button")!.textContent!);
+      }
+      return out;
+    };
+    const before = groups();
+    await click(byRole("button", "Name"));
+    await click(byRole("button", "Name"));
+    expect(groups()).toEqual(before.map((g) => [...g].sort((a, b) => b.localeCompare(a, "en", { numeric: true }))));
+    expect(groups()).not.toEqual(before);
+    expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ params: { sort: { containers: { column: "name", direction: "descending" } } } }), { replace: true });
+    expect(await axeViolations()).toEqual([]);
+  });
+
   test("grouped by project, filtered by chips and text; the tree gets the list; no axe violations", async () => {
     const { fake, connId } = await connected();
     const { p } = props(fake, connId, { kind: "docker.containers", params: {} });

@@ -12,6 +12,7 @@ import { CodeEditor } from "@/components/ui/code-editor";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import { liveTimeout } from "@/app/client";
 import { CopyButton, LinkButton, PageBar, PageFooter, gutterTable } from "@/app/page";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
@@ -72,13 +73,13 @@ export function previewLanguage(name: string): "json" | "yaml" | "plaintext" {
 
 const baseName = (path: string) => (path === "/" ? "root" : (path.split("/").filter(Boolean).pop() ?? "root"));
 
-export interface FilesPanelProps extends Pick<TabProps, "client" | "connId" | "note" | "useTabActions"> {
+export interface FilesPanelProps extends Pick<TabProps, "client" | "connId" | "note" | "useTabActions">, SortTab {
   container: string;
 }
 
 type Preview = { path: string; entry: FileEntry } & ({ state: "loading" } | { state: "ready"; out: FileReadOutput } | { state: "error"; error: DescribedError });
 
-export function FilesPanel({ client, connId, note, useTabActions, container }: FilesPanelProps) {
+export function FilesPanel({ client, connId, note, useTabActions, container, tab, navigate }: FilesPanelProps) {
   const [path, setPath] = useState("/");
   const [list, setList] = useState<FilesListOutput | null>(null);
   const [loading, setLoading] = useState(false);
@@ -89,6 +90,12 @@ export function FilesPanel({ client, connId, note, useTabActions, container }: F
   const pathRef = useRef(path);
   pathRef.current = path;
   const { t } = useTranslation("docker");
+  const sort = useTableSort<FileEntry>({ tab, navigate }, "files", {
+    name: (e) => e.name,
+    size: (e) => (e.kind === "dir" ? null : e.size),
+    mode: (e) => modeText(e.kind, e.mode),
+    modified: (e) => e.mtimeMs,
+  });
 
   const show = useCallback(
     async (file: string, entry: FileEntry) => {
@@ -178,7 +185,8 @@ export function FilesPanel({ client, connId, note, useTabActions, container }: F
     }
   };
 
-  const entries = list?.entries ?? [];
+  const ordered = sort.rows(list?.entries ?? []);
+  const entries = [...ordered.filter((e) => e.kind === "dir"), ...ordered.filter((e) => e.kind !== "dir")];
   const activate = (entry: FileEntry) => {
     const full = joinPath(path, entry.name);
     if (entry.kind === "dir") {
@@ -236,14 +244,14 @@ export function FilesPanel({ client, connId, note, useTabActions, container }: F
           {loading && list === null ? <LoadingRows label={t(($) => $.files.reading)} /> : null}
           {list !== null && entries.length === 0 && !error ? <EmptyLine>{t(($) => $.files.empty)}</EmptyLine> : null}
           {entries.length > 0 ? (
-            <Table aria-label={t(($) => $.files.table)} size="small" className={cn("min-h-0 flex-1", gutterTable)}>
+            <Table aria-label={t(($) => $.files.table)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.files")}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t(($) => $.column.name)}</TableHead>
-                  <TableHead align="end">{t(($) => $.column.size)}</TableHead>
-                  <TableHead>{t(($) => $.column.mode)}</TableHead>
-                  <TableHead>{t(($) => $.column.modified)}</TableHead>
-                  <TableHead align="end">
+                  <TableHead {...sort.head("name")}>{t(($) => $.column.name)}</TableHead>
+                  <TableHead align="end" {...sort.head("size")}>{t(($) => $.column.size)}</TableHead>
+                  <TableHead {...sort.head("mode")}>{t(($) => $.column.mode)}</TableHead>
+                  <TableHead {...sort.head("modified")}>{t(($) => $.column.modified)}</TableHead>
+                  <TableHead align="end" resizable={false}>
                     <span className="sr-only">{t(($) => $.column.actions)}</span>
                   </TableHead>
                 </TableRow>
@@ -283,6 +291,7 @@ export function FilesPanel({ client, connId, note, useTabActions, container }: F
             <span className="shrink-0">
               {list ? t(($) => $.files.entries, { count: entries.length }) : ""}
               {list?.truncated === "entries" ? ` · ${t(($) => $.files.stoppedEntries)}` : list?.truncated === "bytes" ? ` · ${t(($) => $.files.stoppedBytes)}` : ""}
+              {list?.truncated && sort.active ? ` · ${t(($) => $.table.sortedLoadedOnly, { ns: "common" })}` : ""}
             </span>
             <span className="flex-1" />
             <span className="truncate" title={t(($) => $.files.tarTitle)}>
