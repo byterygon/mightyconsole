@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
+import { InfoHint } from "@/components/ui/info-hint";
 import type { CleanupItem, CleanupPlan, ComposeCleanupOutput, ComposeDownOutput, ComposeItemResult, ContainerRow } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { ArrowDownload, CheckmarkCircle, Delete, Info, Save, Warning } from "@/lib/icons";
@@ -297,7 +298,7 @@ export function CleanupDialog({ open, onOpenChange, project, connId, client, pro
         <DialogHeader>
           <DialogTitle>{running ? t(($) => $.compose.cleanupRunningTitle, { project }) : t(($) => $.compose.cleanupTitle, { project, host: profile.name })}</DialogTitle>
           <DialogDescription>
-            {running ? t(($) => $.compose.cleanupRunningLead, { project }) : t(($) => $.compose.cleanupLead, { project })} {t(($) => $.compose.cleanupScope, { project })}
+            {running ? t(($) => $.compose.cleanupRunningLead, { project }) : t(($) => $.compose.cleanupLead, { project })} <InfoHint label={t(($) => $.compose.aboutScope)}>{t(($) => $.compose.cleanupScope, { project })}</InfoHint>
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-stack-md">

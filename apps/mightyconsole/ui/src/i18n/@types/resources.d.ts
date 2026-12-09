@@ -817,6 +817,7 @@ export default interface Resources {
       "written": "Written"
     },
     "compose": {
+      "aboutScope": "What Clean up looks at",
       "byLabel": "by the label com.docker.compose.project",
       "cleanupAt": "Clean up at {{time}}",
       "cleanupDone": "Clean up {{project}}: freed {{size}}",

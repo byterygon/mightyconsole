@@ -49,6 +49,7 @@
     "written": "Đã ghi"
   },
   "compose": {
+    "aboutScope": "Dọn dẹp xét những gì",
     "byLabel": "theo label com.docker.compose.project",
     "cleanupAt": "Dọn dẹp lúc {{time}}",
     "cleanupDone": "Dọn dẹp {{project}}: đã giải phóng {{size}}",
