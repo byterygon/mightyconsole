@@ -15,7 +15,7 @@ import { profile as schema } from "@/tools/docker/profile";
 import { ProjectTab } from "@/tools/docker/ProjectTab";
 import type { TabProps } from "@/tools/types";
 import { createFakeServices, fakeContainers } from "./support/fake-services";
-import { axeViolations, byRole, byText, cleanup, click, dialogWith, render, waitFor } from "./support/render";
+import { axeViolations, byRole, byText, cleanup, click, dialogWith, key, render, waitFor } from "./support/render";
 
 afterEach(cleanup);
 
@@ -98,6 +98,15 @@ describe("Compose Down", () => {
       const el = byRole("menuitem", item)!;
       expect(el.getAttribute("aria-disabled") ?? el.getAttribute("data-disabled")).not.toBeNull();
       expect(el.getAttribute("title")).toMatch(/docker\.destroy/);
+    }
+    // The Containers list's project row offers them too, off the same way (frame c-menu).
+    await key("Escape");
+    await click(document.querySelector("button[aria-label='Actions for project shop']"));
+    await waitFor(() => byRole("menuitem", /Restart all/) !== null && byRole("menuitem", "Down…") !== null, "the row's menu");
+    expect([...document.querySelectorAll("[role=menuitem]")].filter((m) => m.textContent?.trim() === "Down…")).toHaveLength(1);
+    for (const item of ["Down…", "Clean up…"]) {
+      const el = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.trim() === item)!;
+      expect(el.getAttribute("aria-disabled") ?? el.getAttribute("data-disabled")).not.toBeNull();
     }
   });
 
