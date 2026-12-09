@@ -5,6 +5,7 @@
 // node lit, chat messages and events; joining the run again after a reconnect), State
 // (thread-state.tsx), History (thread-history.tsx) and Runs (thread-runs.tsx). The assistant, its
 // graph and schemas are loaded here for all of them and for the Edit state sheet.
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -132,7 +133,7 @@ export function ThreadTab(props: TabProps) {
 
 function Thread(props: TabProps) {
   const { t } = useTranslation("langgraph");
-  const { tab, connId, client, note, useTabActions, profile } = props;
+  const { tab, connId, client, note, useTabActions, profile, active } = props;
   const toast = useToast();
   const deleteGate = useGateFor("langgraph.threads.delete", t(($) => $.refusal.deleteThread), profile);
   const rollbackGate = useGateFor("langgraph.runs.rollback", t(($) => $.refusal.rollback), profile);
@@ -167,6 +168,20 @@ function Thread(props: TabProps) {
   const [editAt, setEditAt] = useState<{ checkpointId: string | null } | null>(null);
   // The Run screen registers the tab's actions; State and History reload with `version`.
   const runActions = useRef<RunActions>({});
+  // The thread, its checkpoints (History) and its runs (Runs) are asked again, never while a run of
+  // this page streams (it is live then).
+  const stamp = useMemo(() => [thread.data, history.data, runs.data], [thread.data, history.data, runs.data]);
+  const auto = useAutoRefresh({
+    kind: tab.kind,
+    defaultMs: 0,
+    active,
+    enabled: connId !== null && !status.running && thread.data !== null,
+    data: stamp,
+    run: async () => {
+      await Promise.all([thread.refresh(), history.refresh(), runs.refresh()]);
+    },
+    note,
+  });
   useTabActions({
     primary: () => runActions.current.primary?.(),
     stop: () => runActions.current.stop?.(),
@@ -232,6 +247,7 @@ function Thread(props: TabProps) {
         }
         actions={
           <>
+            <AutoRefreshControl auto={auto} />
             <Button appearance="secondary" disabled={!status.running} onClick={() => runActions.current.stop?.()}>
               <Icon icon={Stop} /> {t(($) => $.thread.stop)}
             </Button>

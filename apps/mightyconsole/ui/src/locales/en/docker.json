@@ -500,7 +500,6 @@
     "yes": "yes"
   },
   "processes": {
-    "every": "<code>docker top</code> every 5 s while this page is visible",
     "none": "No processes.",
     "title": "Processes"
   },

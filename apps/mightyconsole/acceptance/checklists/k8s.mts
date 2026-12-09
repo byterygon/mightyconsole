@@ -23,6 +23,9 @@ function kubectl(...args: string[]): void {
 /** The visible button whose text is `label` (a hidden tool's pane may have one of the same name). */
 const visible = (label: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => b.checkVisibility() && (b.textContent || "").trim() === ${JSON.stringify(label)})`;
 
+/** A visible button by its text or its aria-label. */
+const shown = (label: string) => `[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && ((b.textContent || "").trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)}))`;
+
 /** The image the lab's pods run (pinned, already in k3s: no pull from the internet). */
 const BUSYBOX = "busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec";
 
@@ -333,10 +336,10 @@ export default {
           await run(`__mc.open("Top")`);
           const region = `[...document.querySelectorAll('section[aria-label="Pods"]')].find((s) => s.checkVisibility())`;
           // metrics-server samples a minute or so after the lab starts.
-          await until(`__mc.has("Sampled at") && [...document.querySelectorAll('section[aria-label="Nodes"] [role=meter]')].some((m) => m.checkVisibility()) && /db-0\\s*lab\\s*\\d+m/.test(${region}?.innerText ?? "")`, "the nodes and db-0 with a sample", 150_000);
+          await until(`__mc.has("Updated ") && [...document.querySelectorAll('section[aria-label="Nodes"] [role=meter]')].some((m) => m.checkVisibility()) && /db-0\\s*lab\\s*\\d+m/.test(${region}?.innerText ?? "")`, "the nodes and db-0 with a sample", 150_000);
           await shot("top");
-          await run(`__mc.click(${visible("Pause")})`);
-          await until(`${visible("Resume")} && __mc.has("Paused")`, "paused");
+          await run(`__mc.click(${shown("Pause auto refresh")})`);
+          await until(`${shown("Resume auto refresh")} && __mc.has("Paused")`, "paused");
           await pickNamespace("lab", { run, until });
           await until(`__mc.has("Nodes need a grant on the whole context") && ![...document.querySelectorAll('section[aria-label="Nodes"]')].some((s) => s.checkVisibility()) && /crashloop/.test(${region}?.innerText ?? "")`, "the lab namespace's pods, no nodes", 30_000);
           await shot("top, lab namespace");

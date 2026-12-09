@@ -468,7 +468,6 @@
     "yes": "có"
   },
   "processes": {
-    "every": "<code>docker top</code> mỗi 5 giây khi trang này đang hiện",
     "none": "Không có tiến trình.",
     "title": "Tiến trình"
   },

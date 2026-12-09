@@ -4,6 +4,7 @@
 // metadata holds: chunks and their size, digest, nuid, headers, metadata, a link) with Download
 // (progress, cancel) and Delete. Upload is a Sheet with a dropzone: the file goes in parts of
 // 4 MiB with the progress per part and Cancel, which purges what was written (objects-io.ts).
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useSheetGuard } from "@/app/leave-guard";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -324,7 +325,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
   );
 }
 
-export function ObjectTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab }: TabProps) {
+export function ObjectTab({ tab, navigate, profile, connId, client, active, useTabActions, note, openTab }: TabProps) {
   const { t } = useTranslation("nats");
   const deleteBucketGate = useGateFor("nats.obj.buckets.delete", t(($) => $.refusal.deleteBucket), profile);
   const bucket = text(tab.params["bucket"]);
@@ -348,11 +349,14 @@ export function ObjectTab({ tab, navigate, profile, connId, client, useTabAction
     digest: (o) => o.digest,
     description: (o) => o.description,
   });
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no skeleton, the objects and the selection stay, a failure is thrown).
+  const load = useCallback(async (quiet = false) => {
     if (connId === null || bucket === "") return;
-    const mine = ++generation.current;
-    setLoading(true);
-    setError(null);
+    const mine = quiet ? generation.current : ++generation.current;
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [i, l] = await Promise.all([client.nats.obj.buckets.info({ connId, bucket }), client.nats.obj.list({ connId, bucket })]);
       if (mine !== generation.current) return;
@@ -360,15 +364,18 @@ export function ObjectTab({ tab, navigate, profile, connId, client, useTabAction
       setList(l);
       setSelected((s) => (s !== null && l.objects.some((o) => o.name === s) ? s : (l.objects[0]?.name ?? null)));
     } catch (e) {
-      if (mine === generation.current) setError(note(e));
+      if (mine !== generation.current) return;
+      if (quiet) throw e;
+      setError(note(e));
     } finally {
-      if (mine === generation.current) setLoading(false);
+      if (!quiet && mine === generation.current) setLoading(false);
     }
   }, [client, connId, bucket, note]);
   useEffect(() => {
     void load();
   }, [load]);
   useTabActions({ refresh: () => void load(), primary: () => setUploading(true) });
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null && !loading && list !== null, data: list, run: () => load(true), note });
   const objects = useMemo(() => {
     const f = filter.trim().toLowerCase();
     return (list?.objects ?? []).filter((o) => f === "" || o.name.toLowerCase().includes(f));
@@ -400,6 +407,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, useTabAction
         subtitle={subtitle}
         actions={
           <>
+            <AutoRefreshControl auto={auto} />
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>

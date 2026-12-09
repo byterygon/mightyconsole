@@ -163,6 +163,29 @@ describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
     await waitFor(() => byRole("button", "KV_config") !== null, "the KV stream");
   });
 
+  test("auto refresh (TSK-224): off at first, then asks again without a skeleton and keeps the rows when it fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.setItem("mightyconsole.refresh.nats.streams", "5000");
+    let fail = false;
+    const streamsList = vi.fn(async () => {
+      if (fail) throw new Error("server down");
+      return list;
+    });
+    render(<StreamsTab {...props({ nats: { js: { streams: { list: streamsList } } } }, "nats.streams")} />);
+    await waitFor(() => byRole("button", "ORDERS") !== null, "the list");
+    streamsList.mockClear();
+    await vi.advanceTimersByTimeAsync(5_100);
+    expect(streamsList).toHaveBeenCalledTimes(1);
+    expect(byText(/Loading/)).toBeNull();
+    fail = true;
+    await vi.advanceTimersByTimeAsync(5_100);
+    expect(byRole("button", "ORDERS")).not.toBeNull();
+    await waitFor(() => byText(/^Could not update, showing /) !== null, "the failure note");
+    expect(byRole("alert")).toBeNull();
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
   test("the list opens a stream; New stream creates one; Conflict marks the name and keeps the form", async () => {
     const streamsList = vi.fn(async () => list);
     let created: NatsStreamConfig | null = null;
@@ -329,7 +352,7 @@ describe("Stream (spec §6.3)", () => {
 });
 
 describe("Consumer (spec §6.3)", () => {
-  test("pending, ack pending, redelivered and waiting; the position bar; Pause refresh", async () => {
+  test("pending, ack pending, redelivered and waiting; the position bar; Pause auto refresh", async () => {
     const consumersInfo = vi.fn(async () => consumer());
     const c = { nats: { js: { consumers: { info: consumersInfo, delete: vi.fn(async () => ({})) }, streams: { info: vi.fn(async () => info()) } } } };
     const p = props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" });
@@ -339,10 +362,9 @@ describe("Consumer (spec §6.3)", () => {
     expect(byText(/Consumer of ORDERS · filter orders.paid · ack explicit · ack wait 30 s · max deliver 5/)).not.toBeNull();
     expect(byText("4,812 not delivered yet · 37 delivered, not acknowledged")).not.toBeNull();
     expect(byRole("img", /Acknowledged up to stream sequence/)).toBeNull();
-    expect(byText("Refreshing every 2 s")).not.toBeNull();
-    await click(byRole("button", "Pause refresh"));
-    expect(byText("Refreshing every 2 s")).toBeNull();
-    expect(byRole("button", "Resume refresh")).not.toBeNull();
+    expect(byText("Every 2 secs")).not.toBeNull();
+    await click(byRole("button", "Pause auto refresh"));
+    expect(byRole("button", "Resume auto refresh")).not.toBeNull();
     expect(CONSUMER_REFRESH_MS).toBe(2000);
     expect(await axeViolations(container)).toEqual([]);
     await click(byRole("button", "Delete…"));

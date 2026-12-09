@@ -2,6 +2,7 @@
 // `$SRV.INFO` (name, id, version, description, endpoints with their subjects and queue groups),
 // `$SRV.PING` (latency) and `$SRV.STATS` (requests, errors, processing time and the last error per
 // endpoint), asked together. The selected instance shows its endpoints with their counters.
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -113,7 +114,7 @@ function EndpointsPane({ service, stats, ping }: { service: api.NatsServiceInfo;
   );
 }
 
-export function ServicesTab({ tab, navigate, profile, connId, client, useTabActions, note }: TabProps) {
+export function ServicesTab({ tab, navigate, profile, connId, client, active, useTabActions, note }: TabProps) {
   const { t } = useTranslation("nats");
   const [found, setFound] = useState<Found | null>(null);
   const sort = useTableSort<api.NatsServiceInfo>({ tab, navigate }, "services", {
@@ -128,16 +129,20 @@ export function ServicesTab({ tab, navigate, profile, connId, client, useTabActi
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const generation = useRef(0);
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no skeleton, the services stay on failure, which is thrown).
+  const load = useCallback(async (quiet = false) => {
     if (connId === null) return;
-    const mine = ++generation.current;
-    setLoading(true);
-    setError(null);
+    const mine = quiet ? generation.current : ++generation.current;
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     const input = { connId, timeoutMs: DISCOVER_MS };
     const [info, stats, ping] = await Promise.allSettled([client.nats.services.discover(input), client.nats.services.stats(input), client.nats.services.ping(input)]);
     if (mine !== generation.current) return;
-    setLoading(false);
+    if (!quiet) setLoading(false);
     if (info.status === "rejected") {
+      if (quiet) throw info.reason;
       setError(note(info.reason));
       return;
     }
@@ -155,6 +160,7 @@ export function ServicesTab({ tab, navigate, profile, connId, client, useTabActi
     void load();
   }, [load]);
   useTabActions({ refresh: () => void load() });
+  const auto = useAutoRefresh({ kind: "nats.services", defaultMs: 0, active, enabled: connId !== null && !loading && found !== null, data: found, run: () => load(true), note });
   const current = useMemo(() => found?.services.find((s) => key(s) === selected) ?? null, [found, selected]);
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const count = found?.services.length ?? 0;
@@ -165,9 +171,12 @@ export function ServicesTab({ tab, navigate, profile, connId, client, useTabActi
         title={t(($) => $.term.servicesTitle)}
         subtitle={[profile.name, found ? t(($) => $.services.answered, { services: t(($) => $.count.services, { count: names.size }), instances: t(($) => $.count.instances, { count }) }) : null].filter(Boolean).join(" · ")}
         actions={
-          <Button appearance="subtle" onClick={() => void load()} loading={loading}>
-            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
-          </Button>
+          <>
+            <AutoRefreshControl auto={auto} />
+            <Button appearance="subtle" onClick={() => void load()} loading={loading}>
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
+            </Button>
+          </>
         }
       />
       {error ? (

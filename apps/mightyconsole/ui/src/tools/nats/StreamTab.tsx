@@ -5,6 +5,7 @@
 // columns, the cluster's peers, the mirror and sources, and the busiest subjects as bars that
 // open Messages filtered by them. Messages: StreamMessages. Consumers: a table, and New consumer.
 // Sealed and mirror streams disable Edit and Purge and say why.
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { columnWidths } from "@/app/table-prefs";
 import { linkTo, useTabView, viewOf } from "@/app/tab-view";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -255,20 +256,25 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
   const generation = useRef(0);
   const live = useRef<{ primary?: () => void; stop?: () => void; pause?: () => void }>({});
 
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no skeleton, the figures stay on failure, which is thrown).
+  const load = useCallback(async (quiet = false) => {
     if (connId === null || name === "") return;
-    const mine = ++generation.current;
-    setLoading(true);
-    setError(null);
+    const mine = quiet ? generation.current : ++generation.current;
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [i, c] = await Promise.all([client.nats.js.streams.info({ connId, stream: name, subjectCounts: true }), client.nats.js.consumers.list({ connId, stream: name })]);
       if (mine !== generation.current) return;
       setInfo(i);
       setConsumers(c);
     } catch (e) {
-      if (mine === generation.current) setError(note(e));
+      if (mine !== generation.current) return;
+      if (quiet) throw e;
+      setError(note(e));
     } finally {
-      if (mine === generation.current) setLoading(false);
+      if (!quiet && mine === generation.current) setLoading(false);
     }
   }, [client, connId, name, note]);
   useEffect(() => {
@@ -280,6 +286,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
     stop: () => live.current.stop?.(),
     pause: () => live.current.pause?.(),
   });
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null && !loading && info !== null, data: info, run: () => load(true), note });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
@@ -334,6 +341,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
         subtitle={subtitle}
         actions={
           <>
+            <AutoRefreshControl auto={auto} />
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>

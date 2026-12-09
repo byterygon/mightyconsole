@@ -2,6 +2,7 @@
 // out by TSK-91: a header with the context and New thread, the filters in one row, the table on the
 // layer with copy buttons, paged by offset (Previous, Next; the API has no count). TSK-95: sort,
 // order and rows per page behind Advanced, as the mockup's langgraph-threads frame.
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import type { LinkEvent } from "../types";
 import { linkTo } from "@/app/tab-view";
 import { recall, remember, useStepScroll } from "@/app/step-memory";
@@ -121,7 +122,7 @@ function AdvancedButton({ order, onChange }: { order: ThreadsOrder; onChange(nex
   );
 }
 
-export function ThreadsTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function ThreadsTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
   const { t } = useTranslation("langgraph");
   const statusNames = statuses();
   const deleteGate = useGateFor("langgraph.threads.delete", t(($) => $.refusal.deleteThread), profile);
@@ -146,7 +147,8 @@ export function ThreadsTab({ tab, navigate, profile, connId, client, useTabActio
   // The parse error shows only once Search is asked for with text that does not parse, so the
   // table does not move while typing (TSK-94); the field's danger edge shows at once.
   const [tried, setTried] = useState(false);
-  const { data, error, loading, reload } = useLoad(connId ? () => client.langgraph.threads.search({ connId, metadata: applied.metadata, status: applied.status, limit: order.limit, offset: page === 1 ? null : (page - 1) * order.limit, sortBy: order.sortBy, sortOrder: order.sortOrder }) : null, [connId, applied, page, order.sortBy, order.sortOrder, limit], note);
+  const { data, error, loading, reload, refresh } = useLoad(connId ? () => client.langgraph.threads.search({ connId, metadata: applied.metadata, status: applied.status, limit: order.limit, offset: page === 1 ? null : (page - 1) * order.limit, sortBy: order.sortBy, sortOrder: order.sortOrder }) : null, [connId, applied, page, order.sortBy, order.sortOrder, limit], note);
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null && !loading && data !== null, data, run: refresh, note });
   // The metadata keys and values of the threads listed, as suggestions for the filter (TSK-93).
   const metadataSchema = useMemo(() => seenKeysSchema((data ?? []).map((th) => th.metadata)), [data]);
 
@@ -211,6 +213,7 @@ export function ThreadsTab({ tab, navigate, profile, connId, client, useTabActio
         subtitle={subtitle}
         actions={
           <>
+            <AutoRefreshControl auto={auto} />
             <Button appearance="subtle" loading={loading} onClick={() => void reload()}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
             </Button>
