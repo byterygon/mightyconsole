@@ -84,13 +84,14 @@
 .mc .kvt td.ty { color: var(--by-color-fg-muted); font-size: var(--by-text-caption-1-size); font-family: var(--by-font-mono); }
 .mc .kvt td.ty.new { color: var(--by-color-status-warning-fg); }
 .mc .kvt tr.gone td.nm, .mc .kvt tr.gone td.v .cell { text-decoration: line-through; color: var(--by-color-fg-muted); }
-.mc .kvt tr.markrow td { height: auto; padding: 0 6px 8px; border-bottom: 1px solid var(--by-color-border-subtle); }
+.mc .kvt tr.markrow td { height: auto; white-space: normal; padding: 0 6px 8px; border-bottom: 1px solid var(--by-color-border-subtle); }
 .mc .kvt tr.hasmark td { border-bottom: 0; }
 .mc .kvt .grp td { height: 26px; font-size: var(--by-text-caption-1-size); font-weight: var(--by-font-weight-semibold); color: var(--by-color-fg-muted); background: var(--by-color-bg-layer-alt); }
 .mc .fmark { display: flex; align-items: center; gap: var(--by-space-inline-sm); font-size: var(--by-text-caption-1-size); color: var(--by-color-status-warning-fg); flex-wrap: wrap; }
 .mc .fmark.info { color: var(--by-color-status-info-fg); }
 .mc .fmark.bad { color: var(--by-color-status-danger-fg); }
-.mc .fmark .i { width: 14px; height: 14px; }
+.mc .fmark .i { width: 14px; height: 14px; flex: none; }
+.mc .fmark > span { flex: 1 1 0; min-width: 160px; }
 .mc .fmark .b { color: var(--by-color-fg-default); }
 .mc .src { display: inline-flex; align-items: center; gap: 4px; font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); white-space: nowrap; }
 .mc .src .i { width: 12px; height: 12px; }
