@@ -1,4 +1,4 @@
-  // ---------- The consumer tab's Info view (ConsumerTab.tsx), redrawn: health line, flow, where it is, the last hour, settings ----------
+  // ---------- The consumer tab's Info view (ConsumerTab.tsx), redrawn: the health line, the bar of its messages with its numbers, the last hour, settings ----------
   const SEV_IC = { ok: "checkmark-circle", warn: "warning", crit: "error-circle", neu: "pause" };
 
   // Every hint, one per number, the same words in the list's headers (InfoHint: the short line stays, the rest is here).
@@ -22,34 +22,28 @@
     return t(HINT[k]);
   };
 
-  // The health line: the Monitor's findings for this consumer (DOC-28 §3.5) in one sentence, worst first.
+
+  // The health line: the Monitor's findings for this consumer (DOC-28 §3.5), worst first, in one short line under the title.
   const HEALTH = {
-    billing: ["crit", "Delivery has stopped", "10 of 10 messages are delivered and not acknowledged (Max ack pending 10). The server delivers nothing new until a reader acknowledges one; each is delivered again after the ack wait (30 s), up to Max deliver (5)."],
-    shipping: ["warn", "Falling behind", "Not delivered yet rose from 8,430 to 9,214 over the last 6 samples. Acknowledging 38.4 a second, it would clear in about 4 min if nothing new came."],
-    "fraud-check": ["warn", "Readers fail some messages", "41 messages were delivered again in the last 5 min, and 7 were given up on after Max deliver (5) in the last hour: readers did not acknowledge them in time, or asked for them again."],
-    returns: ["warn", "No reader takes messages", "1,240 messages wait, nothing was delivered for 2 h and no pull request is open. Start a reader for returns, or delete the consumer if nothing uses it."],
-    "invoice-mailer": ["warn", "No client listens", "3,310 messages wait. This push consumer delivers to mail.invoices and no client subscribes to it; nothing was delivered for 47 min."],
-    analytics: ["neu", "Paused on the server until 18:00", "Nothing is delivered while it is paused; 120,400 messages wait. The Monitor's Paused rule is off for edge-nats, so this is not a warning."],
-    "search-index": ["ok", "Keeping up", "Nothing waits to be delivered; 3 messages await ack, acknowledged at 52.1 a second."],
-    "eu-orders": ["ok", "Keeping up", "1,830 messages not delivered yet would clear in about 3 min at 11.8 acks a second, and the number is not rising."],
-    reports: ["ok", "Keeping up", "412 messages not delivered yet would clear in about 1 min at 6.2 acks a second."],
-    "audit-tap": ["ok", "Keeping up", "Every message is delivered; ack policy none, so a message is done when it is sent."],
+    billing: ["crit", "Delivery has stopped", "every message it may deliver awaits ack, so nothing new is delivered until a reader acknowledges one."],
+    shipping: ["warn", "Falling behind", "not delivered yet rose from 8,430 to 9,214 over 6 samples; at this rate it clears in about 4 min."],
+    "fraud-check": ["warn", "Readers fail some messages", "41 delivered again in the last 5 min, 7 given up on after Max deliver in the last hour."],
+    returns: ["warn", "No reader takes messages", "messages wait, nothing was delivered for 2 h and no pull request is open."],
+    "invoice-mailer": ["warn", "No client listens", "messages wait and no client subscribes to its deliver subject."],
+    analytics: ["neu", "Paused on the server until 18:00", "nothing is delivered while it is paused; the Monitor's Paused rule is off for edge-nats."],
+    "search-index": ["ok", "Keeping up", "nothing waits to be delivered."],
+    "eu-orders": ["ok", "Keeping up", "the work left clears in about 3 min at this rate and is not rising."],
+    reports: ["ok", "Keeping up", "the work left clears in about 1 min at this rate."],
+    "audit-tap": ["ok", "Keeping up", "every message is delivered; with ack policy none a message is done when it is sent."],
   };
   // Without the Monitor's samples (Open question 137): only what one read shows.
-  const HEALTH_NOW = { shipping: ["ok", "No problem in this read", "Trends (a growing backlog, redeliveries, dead letters) need the Monitor's samples; the first comes within a minute."] };
+  const HEALTH_NOW = { shipping: ["ok", "No problem in this read", "trends need the Monitor's samples; the first comes within a minute."] };
 
   function healthLine(c, o) {
     const [sev, head, text] = o.nomon ? HEALTH_NOW[c.name] : HEALTH[c.name];
-    const src = o.nomon
-      ? t("From this read only · the Monitor started watching ORDERS at {time}", { time: "10:52:08" })
-      : t("Monitor rules of edge-nats · checked {time}", { time: "10:52:10" });
-    const extra = c.mon && c.mon.findings.length > 1 && !o.nomon ? `<span>${t("{n} rules fired", { n: c.mon.findings.length })}: ${c.mon.findings.map((f) => t(f[1])).join(" · ")}</span>` : "";
-    const acts = [
-      c.name === "fraud-check" ? `<button class="b sm">${ic("dismiss-circle", "sm")}${t("Dead letters")} <span class="muted">7</span></button>` : "",
-      `<button class="b sm subtle">${ic("options", "sm")}${t("Health rules")}</button>`,
-      `<button class="b sm subtle">${ic("board", "sm")}${t("Open in Monitor")}</button>`,
-    ].join("");
-    return `<div class="cx-health ${sev}" role="status">${ic(SEV_IC[sev], "", sev !== "ok")}<div class="cx-ht"><span class="hh">${t(head)}</span><span class="hd">${t(text)}</span><span class="cx-src"><span>${src}</span>${extra}</span></div><div class="ha">${acts}</div></div>`;
+    const src = o.nomon ? t("this read only") : t("Monitor, {time}", { time: "10:52:10" });
+    const more = c.mon && c.mon.findings.length > 1 && !o.nomon ? ` <span class="muted">· ${t("also {r}", { r: c.mon.findings.slice(1).map((f) => t(f[1])).join(", ") })}</span>` : "";
+    return `<div class="cx-status ${sev}" role="status">${ic(SEV_IC[sev], "sm", sev !== "ok")}<span class="cx-msg"><b>${t(head)}</b>: ${t(text)}${more}</span><span class="src">${src}</span><a class="cx-link" href="#">${t("Health rules")} ›</a></div>`;
   }
 
   // An open InfoHint (Base UI popover): the sentence, and an example from this consumer.
@@ -66,56 +60,46 @@
     return { total: c.filter.length ? c.inFilter : STREAM.messages, why: "" };
   }
 
-  // The flow: not delivered yet → awaiting ack → acknowledged; the readers beside it.
-  function flow(c, o) {
-    const total = shareOf(c, o).total;
-    const acked = total === null ? null : total - c.pending - c.ackPending;
-    const m = c.mon && !o.nomon ? c.mon : null;
-    const full = c.maxAckPending > 0 && c.ackPending >= c.maxAckPending;
-    const rising = m && m.rose ? `<span class="ts">${t("rose from {a} over the last 6 samples", { a: nf(m.rose[0]) })}</span>` : "";
-    const todo = `<div class="cx-tile${m && m.rose ? " warn" : ""}"><span class="tl"><span class="sw k-todo"></span>${t("Not delivered yet")}${infOn("todo", c, o.tip === "todo")}</span><span class="tv">${nf(c.pending)}</span><span class="cx-t">Pending</span>${rising}</div>`;
-    const waitTile = c.ack === "none"
-      ? `<div class="cx-tile"><span class="tl"><span class="sw k-wait"></span>${t("Awaiting ack")}${infOn("wait", c)}</span><span class="tv"><small>${t("no acks")}</small></span><span class="cx-t">Ack pending</span><span class="ts">${t("ack policy none")}</span></div>`
-      : `<div class="cx-tile${full ? " crit" : ""}"><span class="tl"><span class="sw k-wait"></span>${t("Awaiting ack")}${infOn("wait", c, o.tip === "wait")}</span><span class="tv">${nf(c.ackPending)} <small>${t("of {max} at most", { max: nf(c.maxAckPending) })}</small></span>
-          <span class="cx-meter${full ? " crit" : ""}" role="img" aria-label="${at(t("{n} of {max} at most", { n: nf(c.ackPending), max: nf(c.maxAckPending) }))}"><span style="width: ${Math.max(c.ackPending ? 2 : 0, (c.ackPending / c.maxAckPending) * 100)}%"></span></span>
-          <span class="cx-t">Ack pending · Max ack pending</span>
-          <span class="cx-sub${c.redelivered ? " warn" : ""}" style="position: relative"><span class="sl"><b>${nf(c.redelivered)}</b> ${t("delivered more than once")}${infOn("redel", c, o.tip === "redel")}</span><span class="cx-t">Redelivered</span>${c.redelivered > c.ackPending ? `<span>${t("at least {n} of them were given up on and stay counted", { n: nf(c.redelivered - c.ackPending) })}</span>` : ""}${o.tip === "redel" ? tipBox("redel", c, t("Here: {r} against {w} awaiting ack, so at least {g} were given up on after their {md}th delivery. They stay in this number until they are deleted from ORDERS (Dead letters → Delete originals).", { r: nf(c.redelivered), w: nf(c.ackPending), g: nf(c.redelivered - c.ackPending), md: c.maxDeliver }), "top: calc(100% + 6px); inset-inline-end: -40px") : ""}</span></div>`;
-    const ackTile = c.ack === "none"
-      ? `<div class="cx-tile"><span class="tl"><span class="sw k-acked"></span>${t("Done")}</span><span class="tv">${nf(total)}</span><span class="ts">${t("delivered once, no ack needed")}</span></div>`
-      : `<div class="cx-tile"><span class="tl"><span class="sw k-acked"></span>${t("Acknowledged")}${infOn("acked", c)}</span><span class="tv">${acked === null ? `${m ? nf(m.ackRate, 1) : "—"} <small>${t("a second")}</small>` : nf(acked)}</span>
-          <span class="ts">${m ? (m.ackRate ? `${acked === null ? "" : `<b>${nf(m.ackRate, 1)}</b> ${t("a second")} · `}${m.drain === "never" ? t("not clearing") : m.drain === "0 s" ? t("nothing waiting") : t("clears in about {d}", { d: du(m.drain) })}` : c.paused ? t("none while paused") : t("none in the last minute")) : t("rate: needs the Monitor's samples")}</span></div>`;
-    const side = c.kind === "push"
-      ? `<div class="cx-tile side${c.pushBound ? "" : " warn"}"><span class="tl">${t("Client listening")}${inf(hint("listen", c))}</span><span class="tv">${c.pushBound ? t("Yes") : t("No")}</span><span class="cx-t">push bound</span><span class="ts">${t("on {s}", { s: `<span class="mono">${c.deliverSubject}</span>` })}</span></div>`
-      : `<div class="cx-tile side"><span class="tl">${t("Pull requests open")}${inf(hint("pulls", c))}</span><span class="tv">${nf(c.waiting)}</span><span class="cx-t">Waiting pulls</span><span class="ts">${t("last delivery {a} ago", { a: du(c.delivered.ago) })}</span></div>`;
-    const arrow = `<span class="cx-arrow" aria-hidden="true">${ic("arrow-right")}</span>`;
-    return `<section class="cx-flow" aria-label="${t("Messages of this consumer")}">${todo}${arrow}${waitTile}${arrow}${ackTile}${side}</section>`;
-  }
-
-  // Where it is: its messages as one bar (acknowledged, awaiting ack, not delivered yet), then the work left magnified.
+  // Where it is: one big bar of its messages; the numbers under it are its legend, each shown once (layout A, 2026-12-09).
   function position(c, o) {
     const filtered = c.filter.length > 0;
     const { total, why } = shareOf(c, o);
+    const m = c.mon && !o.nomon ? c.mon : null;
+    const none = c.ack === "none";
+    const full = !none && c.maxAckPending > 0 && c.ackPending >= c.maxAckPending;
     const left = c.pending + c.ackPending;
+    const acked = total === null ? null : total - left;
     const seg = (cls, n, of, min) => (n > 0 ? `<span class="${cls}" style="flex: ${n / of} 0 ${min}px"></span>` : "");
-    let whole;
+    let top, bar;
     if (total === null) {
-      whole = `<div class="cx-nobar">${why}</div>`;
+      top = `<p class="cx-why">${why}</p><div class="bl"><span>${t("Work left: {n} messages", { n: `<b>${nf(left)}</b>` })}</span></div>`;
+      bar = `<div class="cx-bar" role="img" aria-label="${at(t("Work left: {w} awaiting ack, {n} not delivered yet", { w: nf(c.ackPending), n: nf(c.pending) }))}">${seg("k-wait", c.ackPending, left || 1, 3)}${seg("k-todo", c.pending, left || 1, 3)}</div>`;
     } else {
-      const acked = total - left;
-      const ackedPct = (acked / total) * 100;
-      whole = `<div class="cx-barrow"><div class="bl"><span>${filtered ? t("All {n} messages its filter takes", { n: `<b>${nf(total)}</b>` }) + ` <span class="muted">${t("(of {m} in ORDERS)", { m: nf(STREAM.messages) })}</span>` : t("All {n} messages in ORDERS", { n: `<b>${nf(total)}</b>` })}</span><span>${t("{p}% acknowledged", { p: ackedPct > 99 && ackedPct < 100 ? nf(Math.floor(ackedPct * 10) / 10, 1) : nf(ackedPct) })}</span></div>
-        <div class="cx-bar" role="img" aria-label="${at(t("{a} acknowledged, {w} awaiting ack, {n} not delivered yet, of {t}", { a: nf(acked), w: nf(c.ackPending), n: nf(c.pending), t: nf(total) }))}">${seg("k-acked", acked, total, 0)}${seg("k-wait", c.ackPending, total, 3)}${seg("k-todo", c.pending, total, 3)}</div></div>
-        ${left ? `<div class="cx-zoom" aria-hidden="true"><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M${Math.min(ackedPct, 97).toFixed(2)} 0 L100 0 L100 12 L0 12 Z" vector-effect="non-scaling-stroke"/></svg></div>` : ""}`;
+      const pct = (acked / total) * 100;
+      top = `<div class="bl"><span>${filtered ? t("All {n} messages its filter takes", { n: `<b>${nf(total)}</b>` }) + ` <span class="muted">${t("(of {m} in ORDERS)", { m: nf(STREAM.messages) })}</span>` : t("All {n} messages in ORDERS", { n: `<b>${nf(total)}</b>` })}</span><span>${t(none ? "{p}% done" : "{p}% acknowledged", { p: pct > 99 && pct < 100 ? nf(Math.floor(pct * 10) / 10, 1) : nf(pct) })}</span></div>`;
+      bar = `<div class="cx-bar" role="img" aria-label="${at(t("{a} acknowledged, {w} awaiting ack, {n} not delivered yet, of {t}", { a: nf(acked), w: nf(c.ackPending), n: nf(c.pending), t: nf(total) }))}">${seg("k-acked", acked, total, 0)}${seg("k-wait", c.ackPending, total, 3)}${seg("k-todo", c.pending, total, 3)}</div>`;
     }
-    const work = left
-      ? `<div class="cx-barrow"><div class="bl"><span>${t("Work left: {n} messages", { n: `<b>${nf(left)}</b>` })}</span><span>${c.ack === "none" ? "" : t("{w} awaiting ack · {n} not delivered yet", { w: nf(c.ackPending), n: nf(c.pending) })}</span></div>
-          <div class="cx-bar" role="img" aria-label="${at(t("Work left: {w} awaiting ack, {n} not delivered yet", { w: nf(c.ackPending), n: nf(c.pending) }))}">${seg("k-wait", c.ackPending, left, 3)}${seg("k-todo", c.pending, left, 3)}</div></div>`
-      : `<div class="cx-seq">${ic("checkmark-circle", "sm")}${t("Nothing left: every message is delivered and acknowledged.")}</div>`;
-    const legend = `<div class="cx-legend"><span><i class="k-acked"></i>${t(c.ack === "none" ? "Done" : "Acknowledged")}</span><span><i class="k-wait"></i>${t("Awaiting ack")}</span><span><i class="k-todo"></i>${t("Not delivered yet")}</span></div>`;
-    const seq = `<div class="cx-seq" style="position: relative">${t("Ack floor")}${infOn("floor", c, o.tip === "floor")}: ${t("acknowledged with no gap up to stream sequence {f}", { f: `<b>${nf(c.floor.s)}</b>` })}
-        ${o.tip === "floor" ? tipBox("floor", c, t("Here: everything up to {f} is acknowledged. Between {f} and {d}, the last delivered, {w} messages await ack; the others there are already acknowledged.", { f: nf(c.floor.s), d: nf(c.delivered.s), w: nf(c.ackPending) }), "top: calc(100% + 6px); inset-inline-start: 0") : ""}</div>
-      <div class="cx-seq">${t("Last delivered: stream sequence {d}", { d: `<b>${nf(c.delivered.s)}</b>` })} · ${t("ORDERS ends at {l}", { l: `<b>${nf(STREAM.last)}</b>` })}${inf(hint("seqs", c))}</div>`;
-    return `<section class="cx-pos" aria-label="${t("Where it is")}"><h3>${t("Where it is")}</h3>${whole}${work}${legend}${seq}</section>`;
+    const num = (k, label, h, val, term, sub, cls = "") => `<div class="cx-num${cls}"><span class="nl"><i class="${k}"></i>${label}${h}</span><span class="nv">${val}</span>${term ? `<span class="cx-t">${term}</span>` : ""}${sub ? `<span class="ns">${sub}</span>` : ""}</div>`;
+    const rate = m ? (m.ackRate ? `<span>${t("{r} a second", { r: `<b>${nf(m.ackRate, 1)}</b>` })}</span>` : c.paused ? t("none while paused") : t("none in the last minute")) : t("rate: needs the Monitor's samples");
+    const ackedNum = none
+      ? num("k-acked", t("Done"), "", nf(total), "", t("delivered once, no ack needed"))
+      : acked === null
+        ? num("k-acked", t("Acknowledged"), infOn("acked", c), m ? `${nf(m.ackRate, 1)} <small>${t("a second")}</small>` : "—", "", m && m.drain !== "never" && m.drain !== "0 s" ? t("clears in about {d}", { d: du(m.drain) }) : "")
+        : num("k-acked", t("Acknowledged"), infOn("acked", c), nf(acked), "", rate);
+    const given = c.redelivered > c.ackPending ? `<span class="warn">${t("at least {n} of them were given up on and stay counted", { n: nf(c.redelivered - c.ackPending) })}</span>` : "";
+    const redelTip = o.tip === "redel" ? tipBox("redel", c, t("Here: {r} against {w} awaiting ack, so at least {g} were given up on after their {md}th delivery. They stay in this number until they are deleted from ORDERS (Dead letters → Delete originals).", { r: nf(c.redelivered), w: nf(c.ackPending), g: nf(c.redelivered - c.ackPending), md: c.maxDeliver }), "top: calc(100% + 6px); inset-inline-start: 0") : "";
+    const waitNum = none
+      ? num("k-wait", t("Awaiting ack"), infOn("wait", c), `<small>${t("no acks")}</small>`, "", t("ack policy none"))
+      : num("k-wait", t("Awaiting ack"), infOn("wait", c, o.tip === "wait"), `<span title="${at(t("{n} of {max} at most", { n: nf(c.ackPending), max: nf(c.maxAckPending) }))}">${nf(c.ackPending)} <small>/ ${nf(c.maxAckPending)}</small></span>`, "Ack pending",
+          `<span class="sl${c.redelivered ? " warn" : ""}"><b>${nf(c.redelivered)}</b> ${t("delivered more than once")}${infOn("redel", c, o.tip === "redel")}</span>${given}${redelTip}`, full ? " crit" : "");
+    const rising = m && m.rose;
+    const todoNum = num("k-todo", t("Not delivered yet"), infOn("todo", c, o.tip === "todo"), `${nf(c.pending)}${rising ? `<span class="up" title="${at(t("rose from {a} over the last 6 samples", { a: nf(m.rose[0]) }))}">${ic("chevron-up", "sm")}</span>` : ""}`, "Pending", "", rising ? " warn" : "");
+    const readers = c.kind === "push"
+      ? `<span${c.pushBound ? "" : ' class="warn"'}>${t("Client listening")}${inf(hint("listen", c))} <b>${c.pushBound ? t("Yes") : t("No")}</b> ${t("on {s}", { s: `<span class="mono">${c.deliverSubject}</span>` })}</span>`
+      : `<span>${t("Pull requests open")}${inf(hint("pulls", c))} <b>${nf(c.waiting)}</b></span>`;
+    const floorTip = o.tip === "floor" ? tipBox("floor", c, t("Here: everything up to {f} is acknowledged. Between {f} and {d}, the last delivered, {w} messages await ack; the others there are already acknowledged.", { f: nf(c.floor.s), d: nf(c.delivered.s), w: nf(c.ackPending) }), "top: calc(100% + 6px); inset-inline-end: 0") : "";
+    const facts = `<div class="cx-facts">${readers}<span>${t("Last delivered {a} ago, stream sequence {s}", { a: du(c.delivered.ago), s: `<b>${nf(c.delivered.s)}</b>` })}${inf(hint("delivered", c))}</span><span style="position: relative">${t("Ack floor")}${infOn("floor", c, o.tip === "floor")} <b>${nf(c.floor.s)}</b>${floorTip}</span></div>`;
+    return `<section class="cx-pos" aria-label="${t("Where it is")}">${top}${bar}<div class="cx-nums">${total === null ? "" : ackedNum}${waitNum}${todoNum}${total === null ? ackedNum : ""}</div>${facts}</section>`;
   }
 
   // The last hour of Not delivered yet, from the Monitor's samples of this consumer (ConsumerRow.series).
@@ -134,35 +118,29 @@
       <span class="cap">${t("The Monitor's samples of {c}: every 10 s while its stream is open there or here, once a minute otherwise.", { c: c.name })}</span></section>`;
   }
 
-  // Settings and sequences, with a hint on every NATS term.
+  // Settings and sequences in one table of two columns; a number already shown above is not repeated here.
   function lists(c) {
     const row = (dt, dd, h) => `<dt>${dt}${h ? inf(h) : ""}</dt><dd>${dd}</dd>`;
-    const settings = [
+    const rows = [
       row(t("Filter"), c.filter.length ? `<span class="mono">${c.filter.join(", ")}</span>` : t("every subject")),
       row(t("Deliver"), c.deliver === "all" ? t("all") : t("new messages, from stream sequence {s}", { s: nf(c.startSeq) })),
       row(t("Ack"), c.ack === "none" ? "none" : t("{p}, wait {w}", { p: c.ack, w: du(c.ackWait) }), t(HINT.ackWait)),
       row(t("Max deliver"), c.ack === "none" ? "—" : nf(c.maxDeliver), t(HINT.maxDeliver)),
-      row(t("Max ack pending"), c.ack === "none" ? "—" : nf(c.maxAckPending), t(HINT.maxAckPending)),
-      c.kind === "push" ? row(t("Deliver subject"), `<span class="mono">${c.deliverSubject}</span> · ${c.pushBound ? t("a client listens") : t("no client listens")}`) : "",
-      row(t("Replay"), "instant"),
-    ].join("");
-    const seqs = [
-      row(t("Last delivered"), t("stream {s} · consumer {c} · {a} ago", { s: nf(c.delivered.s), c: nf(c.delivered.c), a: du(c.delivered.ago) }), hint("delivered", c)),
-      row(t("Ack floor"), t("stream {s} · consumer {c} · {a} ago", { s: nf(c.floor.s), c: nf(c.floor.c), a: du(c.floor.ago) }), hint("floor", c)),
-      row(t("Stream ORDERS"), t("{n} messages, sequences {f} to {l}", { n: nf(STREAM.messages), f: nf(STREAM.first), l: nf(STREAM.last) }), hint("seqs", c)),
+      c.kind === "push" ? "" : row(t("Replay"), "instant"),
+      row(t("Consumer sequence"), t("{d} delivered · {f} ack floor", { d: nf(c.delivered.c), f: nf(c.floor.c) }), hint("delivered", c)),
+      row(t("Stream ORDERS"), t("sequences {f} to {l}", { f: nf(STREAM.first), l: nf(STREAM.last) }), hint("seqs", c)),
       row(t("Created"), t("{a} ago", { a: c.created.replace(" days", "") + (LANG === "vi" ? " ngày" : " days") })),
       row(t("Replicas"), t("as the stream (3)")),
     ].join("");
-    return `<div class="cx-dls"><section><h3 style="margin-bottom: var(--by-space-stack-sm)">${t("Settings")}</h3><dl class="cx-dl">${settings}</dl></section><section><h3 style="margin-bottom: var(--by-space-stack-sm)">${t("Sequences")}</h3><dl class="cx-dl">${seqs}</dl></section></div>`;
+    return `<section class="cx-set"><h3>${t("Settings and sequences")}</h3><dl class="cx-dl">${rows}</dl></section>`;
   }
 
   const kindLabel = (c) => `${c.kind} · ${c.durable ? "durable" : "ephemeral"}`;
   function head(c, o) {
-    const sub = [t("Consumer of {s}", { s: "<b>ORDERS</b>" }), c.filter.length ? t("filter {f}", { f: `<span class="mono">${c.filter.join(", ")}</span>` }) : "", c.ack === "none" ? t("no acks") : t("ack {p}, wait {w}", { p: c.ack, w: du(c.ackWait) }), c.ack === "none" ? "" : t("max deliver {m}", { m: c.maxDeliver })].filter(Boolean).join(" · ");
     const ar = o.err
       ? `<span class="cx-ar bad">${ic("error-circle", "sm")}${t("Not updated since {time}", { time: NOW })}</span>`
       : `<span class="cx-ar">${o.loading ? "" : t("Updated {time}", { time: NOW })}</span>`;
-    return `<div class="pg-head"><div class="pg-titles"><h2 class="pg-title">${c.name}<span class="cp" title="${t("Copy consumer name")}">${ic("copy")}</span>${bdg("neu", kindLabel(c))}${c.paused ? bdg("warn", t("paused on the server")) : ""}</h2><p class="pg-sub">${sub}</p></div>
+    return `<div class="pg-head"><div class="pg-titles"><h2 class="pg-title">${c.name}<span class="cp" title="${t("Copy consumer name")}">${ic("copy")}</span>${bdg("neu", kindLabel(c))}${c.paused ? bdg("warn", t("paused on the server")) : ""}</h2><p class="pg-sub">${t("Consumer of {s}", { s: "<b>ORDERS</b>" })}</p></div>
       <div class="pg-actions">${ar}<button class="b">${ic("arrow-clockwise")}${t("Every 2 s")}${ic("chevron-down", "sm")}</button><button class="b">${ic("delete")}${t("Delete")}</button></div></div>
       <div class="stabs" role="tablist"><span class="stab sel" role="tab">${t("Info")}</span><span class="stab" role="tab">${t("Dead letters")} <span class="n">${c.mon ? c.mon.dead : 0}</span></span></div>`;
   }
@@ -170,13 +148,13 @@
   function infoPage(name, o = {}) {
     const c = CON(name);
     if (o.loading) {
-      const sk = (w, cls = "") => `<span class="skel ${cls}" style="width: ${w}px"></span>`;
-      const tile = `<div class="cx-tile">${sk(90)}${sk(70, "big")}${sk(120)}</div>`;
-      return `<div class="pg">${head(c, o)}<div class="cx" aria-busy="true"><span class="sr-only">${t("Loading the consumer")}</span><div class="cx-health neu">${sk(18)}<div class="cx-ht">${sk(160)}${sk(520)}</div></div><div class="cx-flow">${tile}<span></span>${tile}<span></span>${tile}${tile}</div><div class="cx-two"><div class="cx-pos">${sk(120)}<span class="skel" style="width: 100%; height: 14px"></span><span class="skel" style="width: 100%; height: 14px"></span></div><div class="cx-chart">${sk(160)}<span class="skel" style="width: 100%; height: 120px; border-radius: var(--by-radius-md)"></span></div></div></div></div>`;
+      const sk = (w, cls = "", h = "") => `<span class="skel ${cls}" style="width: ${w}${h ? `; height: ${h}; border-radius: var(--by-radius-md)` : ""}"></span>`;
+      const n = `<div class="cx-num">${sk("90px")}${sk("70px", "big")}${sk("120px")}</div>`;
+      return `<div class="pg">${head(c, o)}<div class="cx" aria-busy="true"><span class="sr-only">${t("Loading the consumer")}</span><div class="cx-status neu">${sk("16px")}${sk("420px")}</div><div class="cx-hero"><div class="cx-pos">${sk("220px")}${sk("100%", "", "24px")}<div class="cx-nums">${n}${n}${n}</div>${sk("380px")}</div><div class="cx-chart">${sk("160px")}${sk("100%", "", "120px")}</div></div><section class="cx-set">${sk("160px")}${sk("100%", "", "110px")}</section></div></div>`;
     }
     if (o.gone) {
       return `<div class="pg">${head(c, { err: true })}<div class="cx"><div class="empty-state">${ic("error-circle", "es-ic")}<h2 class="pg-title" style="font-size: var(--by-text-subtitle-2-size)">${t("Consumer {c} was not found on ORDERS", { c: c.name })}</h2><p class="pg-sub">${t("Someone deleted it, or its inactive threshold passed. NotFound from edge-nats at {time}.", { time: NOW })}</p><div style="display: flex; gap: var(--by-space-inline-md)"><button class="b primary">${ic("arrow-clockwise")}${t("Try again")}</button><button class="b">${ic("database")}${t("Open the stream's consumers")}</button></div></div></div></div>`;
     }
     const errAlert = o.err ? al("bad", "error-circle", t("Could not refresh: edge-nats did not answer within 5 s"), t("These are the numbers of {time}. Mightyconsole tries again every 2 s; the health line and the chart wait for the next answer.", { time: NOW }), `<button class="b sm">${ic("arrow-clockwise", "sm")}${t("Try again")}</button>`) : "";
-    return `<div class="pg">${head(c, o)}<div class="cx">${errAlert}${healthLine(c, o)}${flow(c, o)}<div class="cx-two">${position(c, o)}${chart(c, o)}</div>${lists(c)}</div></div>`;
+    return `<div class="pg">${head(c, o)}<div class="cx">${errAlert}${healthLine(c, o)}<div class="cx-hero">${position(c, o)}${chart(c, o)}</div>${lists(c)}</div></div>`;
   }
