@@ -269,10 +269,10 @@ jobs:
               env PATH="$1" HOME="$2" BYTERYGON_REQUIRE_BROWSER=1 pnpm --filter @byterygon/mightyconsole check:browser
           ' sh "$PATH" "$HOME"
 
-  # TSK-234: the TypeScript work runs in three jobs side by side: this one (typecheck, build, lint),
-  # the tests ("TypeScript tests", the long one: about 5 min in the merge queue) and the checks with
-  # no network ("TypeScript (offline and in Chrome)"). Each installs and builds on its own (about
-  # 30 s).
+  # TSK-234: the TypeScript work runs in jobs side by side: this one (typecheck, build, lint), the
+  # tests in two jobs ("TypeScript tests" and, TSK-243, "TypeScript tests (Mightyconsole, Theme
+  # Studio)", the two packages whose tests take 3 to 5 min each) and the checks with no network
+  # ("TypeScript (offline and in Chrome)"). Each installs and builds on its own (about 30 s).
   typecheck:
     # Must match the required status check in the protect-main ruleset; do not rename without updating it.
     name: TypeScript (typecheck)
@@ -329,7 +329,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The tests run on the built packages, as when they followed the build in one job.
       - run: pnpm $PNPM_BUILD_SELECT --filter '!@byterygon/dbee' run --if-present build
-      - run: pnpm $PNPM_SELECT run --if-present test
+      # TSK-243: every affected package's tests but the two long ones, which run in the next job.
+      - run: pnpm $PNPM_SELECT --filter '!@byterygon/mightyconsole' --filter '!@byterygon/theme-studio' run --if-present test
         env:
           AMBIDEX_REQUIRE_RUST_SERVER: "1"
       # Byterygon UI spec §4: the token build needs no network. Check the committed outputs and
@@ -353,6 +354,39 @@ jobs:
             as_runner "$1" "$2" node bin/by-tokens.js build --check
             as_runner "$1" "$2" node --test ".test-build/test/**/*.test.js"
           ' sh "$PATH" "$HOME"
+
+  # TSK-243: the two packages whose tests are the longest, side by side in one job and without
+  # waiting for the packages they depend on to be tested first (pnpm runs a recursive `test` in
+  # dependency order, which started them about 2.5 min into "TypeScript tests"): Mightyconsole's
+  # UI (3 to 4 min of vitest) and the Theme Studio (its by-tokens parity test, one file of 3.5 to
+  # 5 min, which vitest --shard cannot split). Needs no Rust and saves no cache.
+  typescript-long:
+    name: TypeScript tests (Mightyconsole, Theme Studio)
+    needs: affected
+    if: ${{ !cancelled() && needs.affected.outputs.typescript != 'false' && (needs.affected.outputs.all != 'false' || contains(format(' {0} ', needs.affected.outputs.package_list), ' @byterygon/mightyconsole ') || contains(format(' {0} ', needs.affected.outputs.package_list), ' @byterygon/theme-studio ')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PNPM_BUILD_SELECT: ${{ needs.affected.outputs.pnpm_build_select || '--recursive' }}
+      ALL: ${{ needs.affected.outputs.all }}
+      PACKAGE_LIST: ${{ needs.affected.outputs.package_list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm $PNPM_BUILD_SELECT --filter '!@byterygon/dbee' run --if-present build
+      # The affected ones of the two (both when the affected job failed or everything runs).
+      - name: pnpm run test (the affected ones of the two)
+        run: |
+          select=()
+          for package in @byterygon/mightyconsole @byterygon/theme-studio; do
+            if [ "$ALL" != false ] || [[ " $PACKAGE_LIST " == *" $package "* ]]; then select+=(--filter "$package"); fi
+          done
+          pnpm "${select[@]}" run --if-present test
 
   # TSK-234: the packages' checks with no network (the MCP server, the registry install) and in the
   # runner's Chrome, beside the tests. They need the built packages, so this job builds too.
@@ -500,7 +534,7 @@ jobs:
   result:
     name: CI result
     if: ${{ always() }}
-    needs: [affected, dbee-ui, rust, rust-lint, mightyconsole-browser, typecheck, typescript, typescript-browser, licenses, secrets]
+    needs: [affected, dbee-ui, rust, rust-lint, mightyconsole-browser, typecheck, typescript, typescript-long, typescript-browser, licenses, secrets]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

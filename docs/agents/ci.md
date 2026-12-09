@@ -29,8 +29,15 @@ Linux Rust jobs run in the CI image (`.github/ci-image/`, see its README).
 The long jobs run as steps side by side (TSK-234): Rust as "Rust (fmt, clippy, test)" (the tests
 build and run; the name stays because the protect-main ruleset requires it), "Rust (clippy, docs)"
 and "Mightyconsole in Chrome"; TypeScript as "TypeScript (typecheck)" (typecheck, build, lint; a
-required name too), "TypeScript tests" and "TypeScript (offline and in Chrome)". Each job sets up on
-its own (about 1 min of runner time each). Their rust-cache keys: the tests job's (`rust`), which
+required name too), "TypeScript tests", "TypeScript tests (Mightyconsole, Theme Studio)" and
+"TypeScript (offline and in Chrome)". Each job sets up on its own (about 1 min of runner time each).
+The tests are two jobs (TSK-243): a recursive `pnpm run test` goes in dependency order, so
+Mightyconsole's UI (3 to 4 min of vitest) and the Theme Studio (its by-tokens parity test, one
+file of 3.5 to 5 min that `vitest --shard` cannot split) started about 2.5 min in, behind the
+packages they depend on, and made "TypeScript tests" the longest job (6 to 10 min). They now run
+side by side in their own job, which starts only when one of them is affected; "TypeScript tests"
+runs every other package's tests (`--filter '!...'` for the two). `pre-pr` still runs every test
+in one `pnpm run test`. Their rust-cache keys: the tests job's (`rust`), which
 "Mightyconsole in Chrome" restores without saving; clippy's own (`rust-lint`, check builds share
 nothing with test builds); the conformance server's in "TypeScript tests" (`typescript`). The
 repository's caches are near GitHub's 10 GB limit, so a new job that saves a cache evicts others:
