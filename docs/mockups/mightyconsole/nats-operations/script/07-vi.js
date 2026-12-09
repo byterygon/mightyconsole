@@ -1,0 +1,43 @@
+  // ---------- Vietnamese for the operations (added to the consumer mockup's VI; the app's nats and common words where they exist) ----------
+  const VI_OPS = {
+    // Shared
+    "Cancel": "Huỷ", "Close": "Đóng", "Remove": "Gỡ", "Description": "Mô tả", "Metadata": "Metadata", "Storage": "Lưu trữ", "Memory": "Bộ nhớ", "new": "mới",
+    "Recorded in the audit log as {u}": "Ghi vào nhật ký kiểm toán dưới tên {u}", "was {v}": "trước là {v}", "{n} changes": "{n} thay đổi", "Save changes": "Lưu thay đổi",
+    "Needs nats.write on edge-nats. Your role there, viewer, only reads.": "Cần nats.write trên edge-nats. Vai trò của bạn ở đó, viewer, chỉ được đọc.",
+    // Pause and Resume (TSK-252)
+    "Pause…": "Tạm dừng…", "Resume": "Tiếp tục", "Change the end…": "Đổi lúc kết thúc…", "Edit…": "Sửa…",
+    "paused": "đang tạm dừng", "7 h 7 min left": "còn 7 giờ 7 phút", "1 h left": "còn 1 giờ", "pause_until {u}, as the server reports it": "pause_until {u}, theo máy chủ",
+    "Pause {c}": "Tạm dừng {c}", "Until": "Tới lúc", "15 min": "15 phút", "1 hour": "1 giờ", "24 hours": "24 giờ", "A time": "Chọn giờ", "1 h": "1 giờ",
+    "Nothing is delivered until the end you pick. Messages keep arriving on ORDERS and wait; they are delivered once it is resumed.": "Không phát gì cho tới lúc bạn chọn. Message vẫn vào ORDERS và đợi; chúng được phát khi consumer tiếp tục.",
+    "Until {u} today, {d} from now": "Tới {u} hôm nay, {d} nữa",
+    "Date": "Ngày", "Time": "Giờ", "Today, 9 Dec 2026": "Hôm nay, 9/12/2026",
+    "Pick a time after now ({n}). A time already gone does not pause: the server takes it as not paused.": "Hãy chọn giờ sau bây giờ ({n}). Giờ đã qua thì không tạm dừng: máy chủ coi là không tạm dừng.",
+    "While it is paused": "Trong lúc tạm dừng",
+    "A reader's fetch ends with 408 Request Timeout and gets nothing. Its next fetch after the end gets messages; a fetch left open during the pause does not.": "Lượt fetch của reader kết thúc với 408 Request Timeout và không nhận gì. Lượt fetch tiếp theo sau khi hết tạm dừng sẽ nhận message; lượt fetch còn mở trong lúc tạm dừng thì không.",
+    "A push consumer stops sending. After Resume, the waiting messages go out when the next message arrives on ORDERS; when the pause ends by itself they go out at once.": "Consumer push ngừng gửi. Sau khi bấm Tiếp tục, các message đang đợi chỉ được gửi khi có message mới vào ORDERS; nếu tạm dừng tự hết hạn thì chúng được gửi ngay.",
+    "Its place, its settings and the messages awaiting ack stay. An edit keeps the pause.": "Vị trí, cài đặt và các message chờ ack vẫn giữ nguyên. Sửa consumer không làm mất tạm dừng.",
+    "Pause until {u}": "Tạm dừng tới {u}",
+    // Edit (TSK-253)
+    "Edit consumer {c}": "Sửa consumer {c}", "of {s} on {p}": "của {s} trên {p}",
+    "Keeps its place: delivered up to {d} and acknowledged up to {f} stay as they are.": "Giữ nguyên vị trí: đã phát tới {d} và đã ack tới {f} vẫn như cũ.",
+    "NATS cannot change the fields with a lock on an existing consumer.": "NATS không đổi được các ô có ổ khoá trên consumer đã có.",
+    "NATS cannot change this on an existing consumer.": "NATS không đổi được mục này trên consumer đã có.",
+    "NATS cannot turn a pull consumer into a push one.": "NATS không đổi được consumer pull thành push.", "A pull consumer cannot become a push one.": "Consumer pull không thể thành push.",
+    "Name and description": "Tên và mô tả", "Name": "Tên", "What reads it, e.g. the billing service": "Ai đọc nó, vd. dịch vụ billing",
+    "Delivery": "Cách phát", "Pull or push": "Pull hoặc push", "Pull": "Pull", "Deliver": "Phát từ", "All: from the first message": "Tất cả: từ message đầu tiên",
+    "Filter subjects": "Subject lọc", "All the stream's subjects": "Mọi subject của stream", "Max waiting pulls": "Số lượt pull chờ tối đa",
+    "Acknowledgements": "Xác nhận (ack)", "Ack policy": "Ack policy", "Explicit: each message": "Explicit: từng message", "Ack wait": "Ack wait",
+    "Unacknowledged after it, a message is delivered again.": "Quá thời gian này mà chưa được ack, message được phát lại.",
+    "Max deliver": "Max deliver", "Deliveries of one message, the first included.": "Số lần phát một message, tính cả lần đầu.",
+    "Max ack pending": "Max ack pending", "Delivered and not acknowledged at once.": "Số message đã phát mà chưa ack cùng lúc.",
+    "Backoff": "Backoff", "Add a wait": "Thêm khoảng chờ", "Replay": "Replay", "Instant": "Tức thì",
+    "The wait before each redelivery, in order; the last one repeats. NATS uses it in place of the ack wait for redeliveries.": "Khoảng chờ trước mỗi lần phát lại, theo thứ tự; khoảng cuối được lặp lại. NATS dùng nó thay cho ack wait khi phát lại.",
+    "3 waits: 1 s, 10 s, then 1 min for every later one. Max deliver {m} allows it.": "3 khoảng chờ: 1 giây, 10 giây, rồi 1 phút cho mọi lần sau. Max deliver {m} cho phép.",
+    "{n} waits need Max deliver of {m} or more: a message is delivered once, then once after each wait.": "{n} khoảng chờ cần Max deliver từ {m} trở lên: message được phát một lần, rồi một lần sau mỗi khoảng chờ.",
+    "Must be more than the 5 waits of the backoff.": "Phải lớn hơn 5 khoảng chờ của backoff.",
+    "Labels for people and tools; NATS does not read them.": "Nhãn cho người và công cụ; NATS không đọc chúng.", "set by the server": "do máy chủ đặt", "Add a label": "Thêm nhãn",
+    "Kept in": "Lưu ở", "As the stream": "Như stream", "As the stream (3)": "Như stream (3)", "Memory is faster and is lost when the server restarts.": "Bộ nhớ nhanh hơn và mất khi máy chủ khởi động lại.",
+    "Updated billing: ack wait 60 s, max ack pending 50. Its place is kept.": "Đã cập nhật billing: ack wait 60 giây, max ack pending 50. Vị trí được giữ nguyên.",
+    "edge-nats refused the change": "edge-nats từ chối thay đổi", "{e} (10116). The field is marked below; nothing was changed.": "{e} (10116). Ô bị từ chối được đánh dấu bên dưới; chưa có gì thay đổi.",
+  };
+  Object.assign(VI, VI_OPS);

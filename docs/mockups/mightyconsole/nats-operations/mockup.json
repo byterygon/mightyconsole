@@ -1,0 +1,47 @@
+{
+  "id": "nats-operations",
+  "title": "NATS operations: pause, edit, publish to a stream, delete a message, TTLs, settings, priority groups, cluster, buckets",
+  "tasks": [
+    "TSK-263",
+    "TSK-252",
+    "TSK-253",
+    "TSK-254",
+    "TSK-255",
+    "TSK-256",
+    "TSK-257",
+    "TSK-258",
+    "TSK-259",
+    "TSK-261"
+  ],
+  "specs": [
+    "DOC-21"
+  ],
+  "status": "in review",
+  "artifact": "none (mockups are kept in git, not published as artifacts)",
+  "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact&lang=en|vi",
+  "fonts": "none",
+  "source": "parts written in git; the NATS consumer mockup's data, shell, Info view, styles and Vietnamese and the NATS monitor mockup's page.css, monitor.css, icons, dark tokens, helpers and tail are used in place",
+  "sha256": "625ad4bfaad6c42de618a6fddbe4fc13495e5e73740f42d312d18100e3ba99aa",
+  "parts": [
+    "head.html",
+    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "../nats-monitor/tokens.dark.css",
+    "../nats-monitor/page.css",
+    "../nats-monitor/monitor.css",
+    "../nats-consumer/consumer.css",
+    "ops.css",
+    "../nats-monitor/icons.svg.html",
+    "body.html",
+    "../nats-monitor/script/00-start.js",
+    "../nats-consumer/script/01-data.js",
+    "../nats-monitor/script/02-helpers.js",
+    "../nats-consumer/script/03-shell.js",
+    "../nats-consumer/script/04-info.js",
+    "../nats-consumer/script/06-vi.js",
+    "script/01-ops.js",
+    "script/02-consumer.js",
+    "script/07-vi.js",
+    "script/08-frames.js",
+    "../nats-monitor/tail.html"
+  ]
+}
