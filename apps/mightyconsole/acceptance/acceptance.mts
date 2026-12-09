@@ -11,7 +11,7 @@
 //   --only ID[,ID]    only these items (their ids, as --list prints them)
 //   --lab-up          start the lab profiles the checklist needs when they are not up
 //   --server PATH     the mightyconsole-server to run (default: target/debug, built when missing);
-//                     a release binary serves its built-in UI, a debug one is given ui/dist
+//                     a release binary serves its built-in UI, a debug one is given the UI, built for the run
 //   --strict          skipped items fail the run too (CI and closing a task)
 //   --out DIR         where the evidence goes (default: apps/mightyconsole/acceptance/evidence)
 //
@@ -389,7 +389,10 @@ async function openBrowser(run: Run): Promise<BrowserSession | { skipped: string
   // The Temporal codec endpoint on plain loopback HTTP, for the temporal CLI (TSK-103).
   const codecPort = await cdpModule.freePort();
   const codecOrigin = `http://127.0.0.1:${codecPort}`;
-  // A release binary serves its built-in UI; otherwise build ui/dist and give it.
+  // A release binary serves its built-in UI; otherwise build the UI and give it. Into a folder of
+  // this run's own, not ui/dist: the lab job runs two of these side by side, and another run's
+  // build (or browser-check.ts's) empties ui/dist while this server serves from it (TSK-250).
+  const ui = mkdtempSync(join(tmpdir(), "mightyconsole-acceptance-ui-"));
   let child = spawn(run.serverPath, ["--listen", `127.0.0.1:${port}`, "--codec-listen", `127.0.0.1:${codecPort}`, "--data", data], { stdio: ["ignore", "ignore", "pipe"] });
   let [startup] = await cdpModule.waitForLine(child, /[\s\S]*open https:\/\/localhost:\d+\//, "mightyconsole-server");
   if (!/UI built in/.test(startup ?? "")) {
@@ -397,9 +400,9 @@ async function openBrowser(run: Run): Promise<BrowserSession | { skipped: string
     const exited = new Promise((resolve) => child.once("exit", resolve));
     child.kill();
     await exited;
-    const build = execute(["pnpm", "--filter", "@byterygon/mightyconsole", "build"], { log: join(run.logs, "ui-build.log") });
+    const build = execute(["pnpm", "--filter", "@byterygon/mightyconsole", "build", "--outDir", ui], { log: join(run.logs, "ui-build.log") });
     if (build.code !== 0) return { skipped: "the UI does not build (logs/ui-build.log)" };
-    child = spawn(run.serverPath, ["--listen", `127.0.0.1:${port}`, "--codec-listen", `127.0.0.1:${codecPort}`, "--ui", join(UI, "dist"), "--data", data], { stdio: ["ignore", "ignore", "pipe"] });
+    child = spawn(run.serverPath, ["--listen", `127.0.0.1:${port}`, "--codec-listen", `127.0.0.1:${codecPort}`, "--ui", ui, "--data", data], { stdio: ["ignore", "ignore", "pipe"] });
     [startup] = await cdpModule.waitForLine(child, /[\s\S]*open https:\/\/localhost:\d+\//, "mightyconsole-server");
   }
   writeFileSync(join(run.logs, "browser-server.log"), startup ?? "");
@@ -448,6 +451,7 @@ async function openBrowser(run: Run): Promise<BrowserSession | { skipped: string
       cdp.close();
       await Promise.all([stop(chrome), stop(child)]);
       rmSync(data, { recursive: true, force: true });
+      rmSync(ui, { recursive: true, force: true });
     },
   };
 }
