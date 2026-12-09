@@ -41,7 +41,8 @@ describe("acceptance checklists", () => {
       ["k8s", "TSK-82", 9],
       // TSK-109 added long-histories, TSK-220 paging.
       ["temporal", "TSK-83", 9],
-      ["temporal-more", "TSK-92", 8],
+      // TSK-223 added auto-refresh.
+      ["temporal-more", "TSK-92", 9],
       ["temporal-detail", "TSK-104", 2],
       // Section 18's five, then the additions Uy Son approved (DOC-21 Open question 45 q); TSK-116
       // added transports, TSK-244 stats, TSK-245 compose.

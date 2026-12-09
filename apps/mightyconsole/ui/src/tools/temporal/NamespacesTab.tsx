@@ -13,6 +13,7 @@ import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resi
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CopyButton, Page, PageHeader, PageRegion, gutterTable, LinkButton } from "@/app/page";
 import { placeButton, usePlaceLinks } from "@/app/place-link";
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { cn } from "@/lib/cn";
 import type { NamespaceDetail, NamespaceSummary, SearchAttributesOutput } from "@/gen/api";
@@ -35,7 +36,7 @@ export { formatBytes };
 
 const STATE_VARIANT: Record<string, "success" | "warning" | "danger" | "neutral"> = { Registered: "success", Deprecated: "warning", Deleted: "danger" };
 
-export function NamespacesTab({ profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function NamespacesTab({ tab, profile, connId, client, active, useTabActions, note, openTab, go: goProp }: TabProps) {
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const [rows, setRows] = useState<NamespaceSummary[]>([]);
@@ -58,21 +59,24 @@ export function NamespacesTab({ profile, connId, client, useTabActions, note, op
   }, [client, connId]);
   const generation = useRef(0);
 
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no skeleton, the rows stay on failure, which is thrown).
+  const load = useCallback(async (quiet = false) => {
     if (connId === null) return;
-    const mine = ++generation.current;
-    setLoading(true);
-    setError(null);
+    const mine = quiet ? generation.current : ++generation.current;
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const list = await client.temporal.namespaces.list({ connId });
       if (mine === generation.current) setRows(list);
     } catch (e) {
-      if (mine === generation.current) {
-        setRows([]);
-        setError(note(e));
-      }
+      if (mine !== generation.current) return;
+      if (quiet) throw e;
+      setRows([]);
+      setError(note(e));
     } finally {
-      if (mine === generation.current) setLoading(false);
+      if (!quiet && mine === generation.current) setLoading(false);
     }
   }, [client, connId, note]);
 
@@ -80,6 +84,7 @@ export function NamespacesTab({ profile, connId, client, useTabActions, note, op
     void load();
   }, [load]);
   useTabActions({ refresh: () => void load() });
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null && !loading, data: rows, run: () => load(true), note });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
@@ -89,9 +94,12 @@ export function NamespacesTab({ profile, connId, client, useTabActions, note, op
         title={t(($) => $.namespaces.title)}
         subtitle={[t(($) => $.namespaces.subtitle, { profile: profile.name, count: rows.length }), server ? t(($) => $.namespaces.server, { version: server }) : ""].filter(Boolean).join(" · ")}
         actions={
-          <Button appearance="subtle" onClick={() => void load()} loading={loading && rows.length > 0}>
-            <Icon icon={ArrowClockwise} /> {t(($) => $.namespaces.refresh)}
-          </Button>
+          <>
+            <AutoRefreshControl auto={auto} />
+            <Button appearance="subtle" onClick={() => void load()} loading={loading && rows.length > 0}>
+              <Icon icon={ArrowClockwise} /> {t(($) => $.namespaces.refresh)}
+            </Button>
+          </>
         }
       />
       <PageRegion>

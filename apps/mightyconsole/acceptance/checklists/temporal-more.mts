@@ -133,6 +133,42 @@ export default {
       ],
     },
     {
+      id: "auto-refresh",
+      text: "Auto refresh (TSK-223): Workers refresh by themselves at the chosen interval and show when they last updated; Pause and Off stop it.",
+      lab: true,
+      checks: [
+        vitest("test/auto-refresh.test.tsx"),
+        browser("the Workers tab updates itself every 5 s; Pause stops it, Resume and Off behave", async (ctx) => {
+          const { run, until, shot } = ctx;
+          await connectLab(ctx);
+          await run(`__mc.dblclick(__mc.item("Workers"))`);
+          await until(`__mc.has("Workflow, activity")`, "the lab worker on its queue");
+          const stamp = `[...document.querySelectorAll("span")].find((e) => e.checkVisibility() && /^Updated \\d\\d:\\d\\d:\\d\\d$/.test(e.textContent.trim()))?.textContent.trim()`;
+          const choose = async (label: string) => {
+            await run(`__mc.click(${shownButton("Auto refresh")})`);
+            const radio = `[...document.querySelectorAll("[role=menuitemradio]")].find((m) => m.textContent.trim() === ${JSON.stringify(label)})`;
+            await until(radio, `the ${label} option`);
+            await run(`__mc.click(${radio})`);
+          };
+          await choose("Every 5 secs");
+          await until(stamp, "the update time");
+          const first = await run<string>(stamp);
+          await until(`${stamp} !== ${JSON.stringify(first)}`, "a refresh by itself", 20_000);
+          await shot("workers-auto-refresh");
+          await run(`__mc.click(${shownButton("Pause auto refresh")})`);
+          const paused = await run<string>(stamp);
+          await new Promise((r) => setTimeout(r, 7_000));
+          if ((await run<string>(stamp)) !== paused) throw new Error("the Workers tab refreshed while paused");
+          await run(`__mc.click(${shownButton("Resume auto refresh")})`);
+          await until(`${stamp} !== ${JSON.stringify(paused)}`, "a refresh after Resume", 20_000);
+          await choose("Refresh off");
+          const off = await run<string>(stamp);
+          await new Promise((r) => setTimeout(r, 7_000));
+          if ((await run<string>(stamp)) !== off) throw new Error("the Workers tab refreshed with auto refresh off");
+        }),
+      ],
+    },
+    {
       id: "start-workflow",
       text: "Start workflow: a run started from the sheet appears in the list, the toast opens it; Copy as CLI command gives a command that starts the same workflow; Start another like this prefills the input.",
       lab: true,

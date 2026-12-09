@@ -1,7 +1,7 @@
 // `temporal.workers { namespace }` (Mightyconsole spec §9.3 "Workers", TSK-92): every worker
 // polling the namespace's task queues, from the pollers of each queue seen in its latest
-// workflows and of the queues typed here (`temporal.workers.list`). Refreshed every 10 seconds
-// while the tab is shown. A worker whose last poll is over 2 minutes old is amber; the server
+// workflows and of the queues typed here (`temporal.workers.list`). Auto refresh, every 10 seconds
+// unless another interval is chosen. A worker whose last poll is over 2 minutes old is amber; the server
 // forgets a poller after 5. Filters: task queue, what it polls for, text over identity and build.
 import { linkTo } from "@/app/tab-view";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { RelativeTime } from "@/components/ui/relative-time";
 import { CopyButton, Page, PageBar, PageFooter, PageHeader, PageRegion, gutterTable, LinkButton } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
-import { useActiveInterval } from "@/app/while-active";
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { cn } from "@/lib/cn";
 import type { WorkerRow, WorkersListOutput } from "@/gen/api";
 import { Add, ArrowClockwise } from "@/lib/icons";
@@ -86,10 +86,11 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
   const [now, setNow] = useState(() => Date.now());
   const generation = useRef(0);
 
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no spinner, the workers stay on failure, which is thrown).
+  const load = useCallback(async (quiet = false) => {
     if (connId === null) return;
-    const mine = ++generation.current;
-    setLoading(true);
+    const mine = quiet ? generation.current : ++generation.current;
+    if (!quiet) setLoading(true);
     try {
       const o = await client.temporal.workers.list({ connId, namespace, taskQueues: typed.length > 0 ? typed : null });
       if (mine === generation.current) {
@@ -98,17 +99,19 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
         setNow(Date.now());
       }
     } catch (e) {
-      if (mine === generation.current) setError(note(e));
+      if (mine !== generation.current) return;
+      if (quiet) throw e;
+      setError(note(e));
     } finally {
-      if (mine === generation.current) setLoading(false);
+      if (!quiet && mine === generation.current) setLoading(false);
     }
   }, [client, connId, namespace, typed, note]);
 
   useEffect(() => {
     void load();
   }, [load]);
-  // Refresh while the tab is shown; a hidden tab stops asking and asks once when shown again (TSK-107).
-  useActiveInterval(() => void load(), REFRESH_MS, active, connId !== null);
+  // Every REFRESH_MS unless the user chose another; a hidden tab stops asking (TSK-107, TSK-223).
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: REFRESH_MS, active, enabled: connId !== null && !loading, data: out, run: () => load(true), note });
   useTabActions({ refresh: () => void load() });
 
   const filtered = useMemo(() => filterWorkers(out?.workers ?? [], queue, kind, filter), [out, queue, kind, filter]);
@@ -140,9 +143,12 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
           </>
         }
         actions={
-          <Button appearance="subtle" onClick={() => void load()} loading={loading && out !== null}>
-            <Icon icon={ArrowClockwise} /> {t(($) => $.workers.refresh)}
-          </Button>
+          <>
+            <AutoRefreshControl auto={auto} />
+            <Button appearance="subtle" onClick={() => void load()} loading={loading && out !== null}>
+              <Icon icon={ArrowClockwise} /> {t(($) => $.workers.refresh)}
+            </Button>
+          </>
         }
       />
       <PageBar aria-label={t(($) => $.workers.filters)}>

@@ -13,7 +13,7 @@ import { Icon } from "@/components/ui/icon";
 import { JsonView } from "@/app/json-view";
 import { CopyButton, LinkButton, Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
-import { useActiveInterval } from "@/app/while-active";
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { linkTo } from "@/app/tab-view";
 import type { ActivityDetail } from "@/gen/api";
 import { ArrowClockwise, Dismiss, Stop } from "@/lib/icons";
@@ -112,16 +112,18 @@ export function ActivityTab(props: TabProps) {
   const [dialog, setDialog] = useState<"cancel" | "terminate" | null>(null);
   const action = useAction(note);
 
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no spinner, the detail stays on failure, which is thrown).
+  const load = useCallback(async (quiet = false) => {
     if (connId === null || activityId === "") return;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       setDetail(await client.temporal.activities.describe({ connId, namespace, activityId, runId }));
       setError(null);
     } catch (e) {
+      if (quiet) throw e;
       setError(note(e));
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [client, connId, namespace, activityId, runId, note]);
 
@@ -129,8 +131,9 @@ export function ActivityTab(props: TabProps) {
     void load();
   }, [load]);
   const runningNow = detail?.activity.status === "Running";
-  // Refresh while shown (TSK-107): a hidden tab stops, and asks once at once when shown again.
-  useActiveInterval(() => void load(), ACTIVITY_REFRESH_MS, active, runningNow);
+  // While it runs, every ACTIVITY_REFRESH_MS unless another interval is chosen; a hidden tab stops and
+  // asks once at once when shown again (TSK-107, TSK-223). A finished activity does not change.
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: ACTIVITY_REFRESH_MS, active, enabled: runningNow && !loading, data: detail, run: () => load(true), note });
   useTabActions({ refresh: () => void load() });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
@@ -162,6 +165,7 @@ export function ActivityTab(props: TabProps) {
         }
         actions={
           <>
+            {runningNow ? <AutoRefreshControl auto={auto} /> : null}
             <Button appearance="subtle" onClick={() => void load()} loading={loading && detail !== null}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.activityTab.refresh)}
             </Button>

@@ -15,6 +15,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CopyButton, LinkButton, NoticeContext, Page, PageFooter, PageHeader, PageRegion, Pager, gutterTable } from "@/app/page";
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { cn } from "@/lib/cn";
@@ -57,7 +58,7 @@ export function ActivitiesTab(props: TabProps) {
   const { t } = useTranslation("temporal");
   const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns) => i18n.t(($) => $.nav.inNamespace, { ns: "temporal", what: i18n.t(($) => $.nav.activities, { ns: "temporal" }), namespace: ns }));
   const [namespaces, setNamespaces] = useState<NamespaceSummary[]>([]);
-  const { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, refresh, goPage, table } = useTokenPages<ActivityRow>({
+  const { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, refresh, refreshQuiet, goPage, table } = useTokenPages<ActivityRow>({
     tab: props.tab,
     connId,
     namespace,
@@ -95,6 +96,7 @@ export function ActivitiesTab(props: TabProps) {
     if (q === query) void load(namespace, q);
     else show(namespace, q);
   };
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null, data: rows, run: refreshQuiet, note });
   useTabActions({ primary: run, refresh });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
@@ -148,6 +150,7 @@ export function ActivitiesTab(props: TabProps) {
         }
         actions={
           <>
+            <AutoRefreshControl auto={auto} />
             <Button appearance="subtle" onClick={refresh} aria-label={t(($) => $.activities.refresh)} loading={loading && rows.length > 0}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.activities.refresh)}
             </Button>

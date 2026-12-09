@@ -9,6 +9,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { CopyButton, Page, PageHeader } from "@/app/page";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import type { Poller, TaskQueueDescription } from "@/gen/api";
@@ -19,7 +20,7 @@ import { useTranslation } from "react-i18next";
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
-export function TaskQueueTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function TaskQueueTab({ tab, profile, connId, client, active, useTabActions, note, openTab, go: goProp }: TabProps) {
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const namespace = text(tab.params["namespace"]) || "default";
@@ -31,21 +32,24 @@ export function TaskQueueTab({ tab, profile, connId, client, useTabActions, note
   const [loading, setLoading] = useState(false);
   const generation = useRef(0);
 
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no skeleton, the description stays on failure, which is thrown).
+  const load = useCallback(async (quiet = false) => {
     if (connId === null || name === "") return;
-    const mine = ++generation.current;
-    setLoading(true);
-    setError(null);
+    const mine = quiet ? generation.current : ++generation.current;
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const d = await client.temporal.taskQueues.describe({ connId, namespace, taskQueue: name });
       if (mine === generation.current) setDescription(d);
     } catch (e) {
-      if (mine === generation.current) {
-        setDescription(null);
-        setError(note(e));
-      }
+      if (mine !== generation.current) return;
+      if (quiet) throw e;
+      setDescription(null);
+      setError(note(e));
     } finally {
-      if (mine === generation.current) setLoading(false);
+      if (!quiet && mine === generation.current) setLoading(false);
     }
   }, [client, connId, namespace, name, note]);
 
@@ -53,6 +57,7 @@ export function TaskQueueTab({ tab, profile, connId, client, useTabActions, note
     void load();
   }, [load]);
   useTabActions({ refresh: () => void load() });
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null && name !== "" && !loading, data: description, run: () => load(true), note });
 
   if (name === "") {
     return (
@@ -85,9 +90,12 @@ export function TaskQueueTab({ tab, profile, connId, client, useTabActions, note
         adornment={<CopyButton value={name} what={t(($) => $.noun.taskQueueName)} />}
         subtitle={t(($) => $.taskQueue.subtitle, { profile: profile.name, namespace })}
         actions={
-          <Button appearance="subtle" onClick={() => void load()}>
-            <Icon icon={ArrowClockwise} /> {t(($) => $.taskQueue.refresh)}
-          </Button>
+          <>
+            <AutoRefreshControl auto={auto} />
+            <Button appearance="subtle" onClick={() => void load()}>
+              <Icon icon={ArrowClockwise} /> {t(($) => $.taskQueue.refresh)}
+            </Button>
+          </>
         }
       />
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
