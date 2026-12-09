@@ -14,6 +14,7 @@ import { RegistrySheet } from "@/messaging/schemas/RegistrySheet";
 import { SchemasLibrary } from "@/messaging/schemas/SchemasLibrary";
 import { SchemaSheet } from "@/messaging/schemas/SchemaSheet";
 import type { ProfileRecord } from "@/profiles/record";
+import type { TabProps } from "@/tools/types";
 import { DATA, NOT_YET, leftovers } from "./support/pseudo";
 import { axeViolations, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
 
@@ -64,7 +65,7 @@ const submit = () => button((b) => b.type === "submit");
 const noop = async () => {};
 
 const library = (record: ProfileRecord) => (
-  <SchemasLibrary profile={record} connId="c" client={client} updateProfile={noop} useTabActions={() => {}} targets={["subject", "stream", "kvBucket"]} parts test={async () => ({ source: "", rows: [], decoded: 0, failed: 0, issues: [] })} wireFormatSubjects />
+  <SchemasLibrary place={{ tab: { params: {} } as TabProps["tab"] }} profile={record} connId="c" client={client} updateProfile={noop} useTabActions={() => {}} targets={["subject", "stream", "kvBucket"]} parts test={async () => ({ source: "", rows: [], decoded: 0, failed: 0, issues: [] })} wireFormatSubjects />
 );
 
 describe.each(["vi", "pseudo"] as const)("the schema library (%s)", (lang) => {

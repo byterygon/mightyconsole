@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import type { MightyClient } from "@/app/client";
 import { NoticeContext, Page, PageFooter, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { EmptyLine } from "@/app/states";
@@ -38,6 +39,8 @@ export interface SchemasLibraryProps {
   client: MightyClient;
   updateProfile: TabProps["updateProfile"];
   useTabActions: TabProps["useTabActions"];
+  /** The tab the schemas' sort is kept in. */
+  place: SortTab;
   /** The targets a mapping has in this system, in the Where select's order. */
   targets: readonly MappingTarget["kind"][];
   /** Whether mappings choose key or value (Kafka). */
@@ -53,7 +56,7 @@ export interface SchemasLibraryProps {
 type SchemaEdit = { kind: SchemaKind; schema: LocalSchema | null };
 type MappingEdit = { mapping: SchemaMapping; isNew: boolean };
 
-export function SchemasLibrary({ profile, connId, client, updateProfile, useTabActions, targets, parts, test, wireFormatSubjects, start = null }: SchemasLibraryProps) {
+export function SchemasLibrary({ place, profile, connId, client, updateProfile, useTabActions, targets, parts, test, wireFormatSubjects, start = null }: SchemasLibraryProps) {
   const { t } = useTranslation("schemas");
   const { t: tc } = useTranslation("common");
   const fmt = useFormat();
@@ -85,6 +88,18 @@ export function SchemasLibrary({ profile, connId, client, updateProfile, useTabA
   };
 
   const usedBy = (id: string) => mappings.filter((m) => m.schemaId === id);
+  // Only the schemas sort: the mappings' order is the order they apply in.
+  const sort = useTableSort<LocalSchema>(place, "schemas", {
+    name: (s) => s.name,
+    kind: (s) => SCHEMA_TYPE_LABELS[s.type],
+    source: (s) => schemaSource(s),
+    messageTypes: (s) => (typesOf(s) === "—" ? undefined : typesOf(s)),
+    status: (s) => {
+      const problems = status?.issues.filter((i) => i.schemaId === s.id).length ?? 0;
+      return problems > 0 ? problems : status?.schemas.some((x) => x.id === s.id) ? 0 : undefined;
+    },
+    mappings: (s) => usedBy(s.id).length,
+  });
   const removeSchema = (s: LocalSchema) => {
     const users = usedBy(s.id);
     if (users.length > 0) {
@@ -183,22 +198,22 @@ export function SchemasLibrary({ profile, connId, client, updateProfile, useTabA
           {schemas.length === 0 ? (
             <EmptyLine action={<Button appearance="secondary" onClick={() => setSchemaEdit({ kind: "protobuf", schema: null })}>{t(($) => $.library.addProtobuf)}</Button>}>{t(($) => $.library.noSchemas)}</EmptyLine>
           ) : (
-            <Table aria-label={t(($) => $.library.schemas)} size="small" className={gutterTable}>
+            <Table aria-label={t(($) => $.library.schemas)} size="small" className={gutterTable} {...columnWidths("schemas")}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t(($) => $.column.name)}</TableHead>
-                  <TableHead>{t(($) => $.column.kind)}</TableHead>
-                  <TableHead>{t(($) => $.column.source)}</TableHead>
-                  <TableHead>{t(($) => $.column.messageTypes)}</TableHead>
-                  <TableHead>{t(($) => $.column.status)}</TableHead>
-                  <TableHead align="end">{t(($) => $.column.mappings)}</TableHead>
-                  <TableHead align="end">
+                  <TableHead {...sort.head("name")}>{t(($) => $.column.name)}</TableHead>
+                  <TableHead {...sort.head("kind")}>{t(($) => $.column.kind)}</TableHead>
+                  <TableHead {...sort.head("source")}>{t(($) => $.column.source)}</TableHead>
+                  <TableHead {...sort.head("messageTypes")}>{t(($) => $.column.messageTypes)}</TableHead>
+                  <TableHead {...sort.head("status")}>{t(($) => $.column.status)}</TableHead>
+                  <TableHead align="end" {...sort.head("mappings")}>{t(($) => $.column.mappings)}</TableHead>
+                  <TableHead align="end" resizable={false}>
                     <span className="sr-only">{t(($) => $.column.actions)}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {schemas.map((s) => (
+                {sort.rows([...schemas]).map((s) => (
                   <TableRow key={s.id}>
                     <TableCell className="text-body-1-strong">{s.name}</TableCell>
                     <TableCell>
@@ -233,10 +248,10 @@ export function SchemasLibrary({ profile, connId, client, updateProfile, useTabA
           {mappings.length === 0 ? (
             <EmptyLine action={<Button appearance="secondary" onClick={() => setMappingEdit({ mapping: blankMapping(), isNew: true })}>{t(($) => $.library.addMapping)}</Button>}>{t(($) => $.library.noMappings)}</EmptyLine>
           ) : (
-            <Table aria-label={t(($) => $.library.mappings)} size="small" className={gutterTable}>
+            <Table aria-label={t(($) => $.library.mappings)} size="small" className={gutterTable} {...columnWidths(parts ? "mappings.part" : "mappings")}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>
+                  <TableHead resizable={false}>
                     <span className="sr-only">{t(($) => $.column.order)}</span>
                   </TableHead>
                   <TableHead>{t(($) => $.column.where)}</TableHead>
@@ -246,7 +261,7 @@ export function SchemasLibrary({ profile, connId, client, updateProfile, useTabA
                   <TableHead>{t(($) => $.column.schemaType)}</TableHead>
                   <TableHead>{t(($) => $.column.wireFormat)}</TableHead>
                   <TableHead align="end">{t(($) => $.column.decoded)}</TableHead>
-                  <TableHead align="end">
+                  <TableHead align="end" resizable={false}>
                     <span className="sr-only">{t(($) => $.column.actions)}</span>
                   </TableHead>
                 </TableRow>

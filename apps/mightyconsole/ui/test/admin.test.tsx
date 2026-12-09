@@ -248,6 +248,23 @@ async function openTab(fake: Fake, name: string, ready: string) {
   await settle(2);
 }
 
+describe("Groups sort (TSK-219)", () => {
+  test("a head sorts the groups of the dialog, then the other way, then back to their own order", async () => {
+    const fake = createFakeServices();
+    await openTab(fake, "Groups", '[data-group="local:release"]');
+    const names = () => Array.from(document.querySelectorAll("tr[data-group]"), (r) => r.querySelector("td .font-mono")!.textContent!);
+    const own = names();
+    const sorted = [...own].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    const head = () => [...document.querySelectorAll<HTMLButtonElement>("thead [data-slot=table-sort]")].find((b) => b.textContent === "Group")!;
+    await click(head());
+    expect(names()).toEqual(sorted);
+    await click(head());
+    expect(names()).toEqual([...sorted].reverse());
+    await click(head());
+    expect(names()).toEqual(own);
+  });
+});
+
 describe("Groups", () => {
   test("local and IdP groups with members, roles (pinned locked) and access in workspaces; delete is off while an assignment names the group", async () => {
     const fake = createFakeServices();

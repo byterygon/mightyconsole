@@ -19,6 +19,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { JsonView } from "@/app/json-view";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, LinkButton, NoticeContext, Page, PageFooter, PageHeader, Pager, gutterTable } from "@/app/page";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
@@ -406,7 +407,7 @@ export function ScheduleTab({ tab, profile, connId, client, active, useTabAction
                 {next.length === 0 ? (
                   <EmptyLine>{s.paused ? t(($) => $.scheduleTab.pausedNoRun) : t(($) => $.scheduleTab.noRun)}</EmptyLine>
                 ) : (
-                  <Table aria-label={t(($) => $.scheduleTab.upcomingTable)} className={gutterTable}>
+                  <Table aria-label={t(($) => $.scheduleTab.upcomingTable)} className={gutterTable} {...columnWidths("temporal.upcomingRuns")}>
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t(($) => $.scheduleTab.time, { zone: tz })}</TableHead>
@@ -583,7 +584,7 @@ function RunsTable({ runs, nextAt, now, namespace, onOpenWorkflow }: { runs: Ret
         {rows.length === 0 && nextAt === null ? (
           <EmptyLine>{t(($) => $.scheduleTab.notRun)}</EmptyLine>
         ) : (
-          <Table aria-label={t(($) => $.scheduleTab.runsTable)} className={cn(gutterTable, "[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap")}>
+          <Table aria-label={t(($) => $.scheduleTab.runsTable)} className={cn(gutterTable, "[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap")} {...columnWidths("temporal.scheduleRuns")}>
             <TableHeader>
               <TableRow>
                 <TableHead>{t(($) => $.scheduleTab.scheduledFor)}</TableHead>

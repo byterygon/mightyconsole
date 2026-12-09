@@ -13,6 +13,7 @@ import { Field, FieldError } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CopyButton, LinkButton, NoticeContext, Page, PageFooter, PageHeader, PageRegion, Pager, gutterTable } from "@/app/page";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
@@ -247,7 +248,7 @@ export function ActivitiesTab(props: TabProps) {
           <EmptyLine>{query === "" ? t(($) => $.activities.empty, { namespace }) : t(($) => $.activities.noMatch)}</EmptyLine>
         ) : rows.length > 0 ? (
           <>
-            <Table ref={table} aria-label={t(($) => $.activities.table)} className={cn("min-h-0 flex-1", gutterTable)}>
+            <Table ref={table} aria-label={t(($) => $.activities.table)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("temporal.activities")}>
               <TableHeader>
                 <TableRow>
                   <TableHead>{t(($) => $.activities.id)}</TableHead>

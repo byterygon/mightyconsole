@@ -10,6 +10,7 @@ import { Icon } from "@/components/ui/icon";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { gutterTable } from "@/app/page";
@@ -71,13 +72,13 @@ export function VersionsPanel({ assistantId, connId, client, note, first, curren
           {first.error ? <ErrorState error={first.error} onRetry={() => void first.reload()} /> : null}
           {first.loading && !first.data ? <LoadingRows label={t(($) => $.versions.loading)} /> : null}
           {versions.length > 0 ? (
-            <Table aria-label={t(($) => $.view.versions)} className={gutterTable}>
+            <Table aria-label={t(($) => $.view.versions)} className={gutterTable} {...columnWidths("langgraph.versions")}>
               <TableHeader>
                 <TableRow>
                   <TableHead className="text-end">{t(($) => $.column.version)}</TableHead>
                   <TableHead>{t(($) => $.column.created)}</TableHead>
                   <TableHead>{t(($) => $.column.change)}</TableHead>
-                  <TableHead>
+                  <TableHead resizable={false}>
                     <span className="sr-only">{t(($) => $.column.current)}</span>
                   </TableHead>
                 </TableRow>

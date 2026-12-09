@@ -10,6 +10,7 @@ import { CodeEditor } from "@/components/ui/code-editor";
 import { Icon } from "@/components/ui/icon";
 import { JsonView } from "@/app/json-view";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CopyButton, gutterTable } from "@/app/page";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
@@ -72,7 +73,7 @@ export function SchemasPanel({ schemas, onStart, starting }: { schemas: ReturnTy
             ) : props.length === 0 ? (
               <EmptyLine>{t(($) => $.schemas.noProperties)}</EmptyLine>
             ) : (
-              <Table aria-label={t(($) => $.schemas.properties, { kind: label[kind] })} className={gutterTable}>
+              <Table aria-label={t(($) => $.schemas.properties, { kind: label[kind] })} className={gutterTable} {...columnWidths("langgraph.schemaProperties")}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t(($) => $.column.property)}</TableHead>

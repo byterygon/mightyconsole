@@ -3,7 +3,7 @@
 // UI tests against a stub client, and a walk through the tool in a browser with screenshots. The
 // destructive actions are proved by the cargo tests on workflows they start themselves; the browser
 // opens their confirmations but never confirms one, so the lab's seeded workflows stay as they are.
-import { browser, cargo, type Checklist, command, confirmDestroy, manual, vitest } from "../checklist.mts";
+import { browser, cargo, type Checklist, command, confirmDestroy, manual, vitest, sortAndResize } from "../checklist.mts";
 import { APPEARANCES, appearance, openSuggestions, suggestionRows, suggestionsOnTop, typeInEditor } from "../editors.mts";
 import { shownButton } from "./temporal-more.mts";
 
@@ -479,7 +479,9 @@ export default {
           await connectLab(ctx);
           await run(`__mc.dblclick(__mc.item("Schedules"))`);
           await until(`__mc.has("every-minute") && __mc.has("Every 1 minute")`, "the seeded schedule");
+          const restore = await sortAndResize({ run, until }, "Schedules", "Schedule ID");
           await shot("schedules");
+          await restore();
           await run(click("every-minute"));
           // 45 s: the detail waits on the server's describe (TSK-121: 2 timeouts at 20 s, on a runner
           // whose load stays above its 4 CPUs a third of the time, Temporal among the busiest).

@@ -47,21 +47,27 @@ export interface SortTab {
   navigate?: TabProps["navigate"] | undefined;
 }
 
+const NO_PARAMS: Record<string, unknown> = {};
+
 /**
  * The sort of the tab's table `table`, by what `values` reads from a row: `head(column)` goes on a
  * TableHead, `rows(list)` is the list in that order (or as it came). A group or a tree level is
  * sorted by calling `rows` on its own rows.
  */
-export function useTableSort<R>({ tab, navigate }: SortTab, table: string, values: Record<string, (row: R) => TableSortValue>) {
+export function useTableSort<R>(place: SortTab | null, table: string, values: Record<string, (row: R) => TableSortValue>) {
   const { i18n } = useTranslation();
-  const fromTab = sortOf(tab.params, table);
+  // A table in a dialog has no tab (null): its sort lasts while the table is shown.
+  const params = place?.tab.params ?? NO_PARAMS;
+  const fromTab = sortOf(params, table);
   const [sort, setSort] = useState(fromTab);
   // The tab moved (Back, Forward): its kept sort. Without a shell (a screen in a test) it stays here.
   useEffect(() => setSort(fromTab), [fromTab?.column, fromTab?.direction]);
   const change = (next: TableSort | undefined) => {
     setSort(next);
-    const { sort: _, ...rest } = tab.params;
-    const { [table]: __, ...others } = sortsOf(tab.params);
+    if (!place) return;
+    const { tab, navigate } = place;
+    const { sort: _, ...rest } = params;
+    const { [table]: __, ...others } = sortsOf(params);
     const all = next ? { ...others, [table]: next } : others;
     navigate?.({ kind: tab.kind, params: Object.keys(all).length > 0 ? { ...rest, sort: all } : rest, title: tab.title }, { replace: true });
   };
@@ -69,6 +75,8 @@ export function useTableSort<R>({ tab, navigate }: SortTab, table: string, value
   return {
     /** What the person chose, for a table its server sorts. */
     sort,
+    /** Sorts from outside the heads (a server-sorted table's own controls). */
+    set: change,
     /** Rows are in the person's order, not their own. */
     active: by !== undefined,
     /** Changes when `rows` would order differently, for a memo over them. */

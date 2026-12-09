@@ -180,6 +180,31 @@ describe("screens", () => {
     expect(table().scrollTop).toBe(40);
   });
 
+  test("Threads: a head sorts on the server, then the other way; Back from a thread keeps it (TSK-219)", async () => {
+    const fake = fakeClient();
+    const shell = tabbed(ThreadsTab, tabProps(fake.client, "langgraph.threads", {}));
+    render(<Toast>{shell.element}</Toast>);
+    await settle();
+    const head = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("thead [data-slot=table-sort]")].find((b) => b.textContent === name)!;
+    const sentOrder = () => fake.last("threads.search");
+    // The usual order is the server's, shown on its column.
+    expect(head("Updated").closest("th")!.getAttribute("aria-sort")).toBe("descending");
+    await click(head("Status"));
+    await settle();
+    expect(sentOrder()).toMatchObject({ sortBy: "status", sortOrder: "asc", offset: null });
+    expect(buttonNamed("Advanced: Status, ascending")).toBeDefined();
+    await click(head("Status"));
+    await settle();
+    expect(sentOrder()).toMatchObject({ sortBy: "status", sortOrder: "desc" });
+    await click(buttonNamed(/^11111111/)!);
+    await shell.back();
+    await settle();
+    expect(sentOrder()).toMatchObject({ sortBy: "status", sortOrder: "desc" });
+    await click(head("Updated"));
+    await settle();
+    expect(sentOrder()).toMatchObject({ sortBy: "updated_at", sortOrder: "asc" });
+  });
+
   test("a run streams to the interrupt, lights the running node, and resumes with a value", async () => {
     const fake = fakeClient();
     const live: (LiveState | null)[] = [];

@@ -3,7 +3,7 @@
 // lab-tests) against the lab. The UI's: test/langgraph.test.tsx (jsdom), and a walk through the
 // tool in a browser with screenshots. Run
 // `pnpm --filter @byterygon/mightyconsole acceptance langgraph --lab-up --strict`.
-import { browser, type BrowserContext, cargo, type Checklist, command, manual, vitest, confirmDestroy } from "../checklist.mts";
+import { browser, type BrowserContext, cargo, type Checklist, command, manual, vitest, confirmDestroy, sortAndResize } from "../checklist.mts";
 import { APPEARANCES, appearance, openSuggestions, suggestionRows, suggestionsOnTop, typeInEditor } from "../editors.mts";
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
@@ -95,7 +95,9 @@ export default {
           await labTree({ until, run, shot });
           await run(`__mc.dblclick(__mc.item("Assistants"))`);
           await until(`__mc.has("agent-strict")`, "the assistants of graph agent");
+          const restore = await sortAndResize({ run, until }, "Assistants", "Name");
           await shot("assistants");
+          await restore();
           await run(`__mc.click(__mc.button("agent"))`);
           await until(`document.querySelector('[data-graph-node="summarize:remember"]')`, "the graph with the subgraph's nodes (xray)");
           await shot("assistant graph, xray");

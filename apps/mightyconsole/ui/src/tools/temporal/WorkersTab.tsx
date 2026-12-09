@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { CopyButton, Page, PageBar, PageFooter, PageHeader, PageRegion, gutterTable, LinkButton } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
@@ -69,7 +70,7 @@ export function versionText(deployment: string | undefined | null, build: string
   return [deployment ?? "", short].filter(Boolean).join(" · ");
 }
 
-export function WorkersTab({ tab, profile, connId, client, useTabActions, note, openTab, active, go: goProp }: TabProps) {
+export function WorkersTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, active, go: goProp }: TabProps) {
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const { t } = useTranslation("temporal");
@@ -115,8 +116,19 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
   useTabActions({ refresh: () => void load() });
 
   const filtered = useMemo(() => filterWorkers(out?.workers ?? [], queue, kind, filter), [out, queue, kind, filter]);
-  // Grouped: by task queue, in name order, each queue's workers together.
-  const rows = useMemo(() => (grouped ? [...filtered].sort((a, b) => fmt().compare(a.taskQueue, b.taskQueue)) : filtered), [filtered, grouped]);
+  const sort = useTableSort<WorkerRow>({ tab, navigate }, "workers", {
+    identity: (w) => w.identity,
+    taskQueue: (w) => w.taskQueue,
+    polls: pollsFor,
+    version: (w) => versionText(w.deploymentName, w.buildId),
+    lastPoll: (w) => Date.parse(w.lastAccessTime ?? ""),
+    rate: (w) => (w.ratePerSecond > 0 ? w.ratePerSecond : undefined),
+  });
+  // Grouped: by task queue, in name order, each queue's workers together in the person's order.
+  const rows = useMemo(() => {
+    const ordered = sort.rows(filtered);
+    return grouped ? [...ordered].sort((a, b) => fmt().compare(a.taskQueue, b.taskQueue)) : ordered;
+  }, [filtered, grouped, sort.order]);
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
@@ -204,15 +216,15 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
         ) : out !== null && rows.length === 0 ? (
           <EmptyLine>{t(($) => $.workers.noMatch)}</EmptyLine>
         ) : rows.length > 0 ? (
-          <Table aria-label={t(($) => $.workers.table)} className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.workers.table)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("temporal.workers")}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t(($) => $.workers.identity)}</TableHead>
-                <TableHead>{t(($) => $.workers.taskQueue)}</TableHead>
-                <TableHead>{t(($) => $.workers.pollsFor)}</TableHead>
-                <TableHead>{t(($) => $.workers.version)}</TableHead>
-                <TableHead>{t(($) => $.workers.lastPoll)}</TableHead>
-                <TableHead align="end">{t(($) => $.workers.maxRate)}</TableHead>
+                <TableHead {...sort.head("identity")}>{t(($) => $.workers.identity)}</TableHead>
+                <TableHead {...sort.head("taskQueue")}>{t(($) => $.workers.taskQueue)}</TableHead>
+                <TableHead {...sort.head("polls")}>{t(($) => $.workers.pollsFor)}</TableHead>
+                <TableHead {...sort.head("version")}>{t(($) => $.workers.version)}</TableHead>
+                <TableHead {...sort.head("lastPoll")}>{t(($) => $.workers.lastPoll)}</TableHead>
+                <TableHead align="end" {...sort.head("rate")}>{t(($) => $.workers.maxRate)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -259,6 +271,7 @@ export function WorkersTab({ tab, profile, connId, client, useTabActions, note, 
             <span>
               {t(($) => $.workers.footer)}
               {out.truncated ? ` ${t(($) => $.workers.truncated)}` : ""}
+              {out.truncated && sort.active ? ` ${t(($) => $.table.sortedLoadedOnly, { ns: "common" })}` : ""}
               {failed.length > 0 ? ` ${t(($) => $.workers.failed, { queues: failed.map((q) => `${q.name} (${q.error})`).join(", ") })}` : ""}
             </span>
           </PageFooter>

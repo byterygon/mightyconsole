@@ -11,6 +11,7 @@ import { DescriptionList, DescriptionListDetails, DescriptionListItem, Descripti
 import { Icon } from "@/components/ui/icon";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { CopyButton, Page, PageHeader, PageRegion, gutterTable, LinkButton } from "@/app/page";
 import { placeButton, usePlaceLinks } from "@/app/place-link";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
@@ -36,7 +37,7 @@ export { formatBytes };
 
 const STATE_VARIANT: Record<string, "success" | "warning" | "danger" | "neutral"> = { Registered: "success", Deprecated: "warning", Deleted: "danger" };
 
-export function NamespacesTab({ tab, profile, connId, client, active, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function NamespacesTab({ tab, navigate, profile, connId, client, active, useTabActions, note, openTab, go: goProp }: TabProps) {
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const [rows, setRows] = useState<NamespaceSummary[]>([]);
@@ -58,6 +59,13 @@ export function NamespacesTab({ tab, profile, connId, client, active, useTabActi
     };
   }, [client, connId]);
   const generation = useRef(0);
+  const sort = useTableSort<NamespaceSummary>({ tab, navigate }, "namespaces", {
+    name: (n) => n.name,
+    state: (n) => n.state,
+    retention: (n) => n.retentionSecs,
+    description: (n) => n.description,
+    global: (n) => n.isGlobal,
+  });
 
   // `quiet`: the auto refresh (no skeleton, the rows stay on failure, which is thrown).
   const load = useCallback(async (quiet = false) => {
@@ -111,18 +119,18 @@ export function NamespacesTab({ tab, profile, connId, client, active, useTabActi
         ) : rows.length > 0 ? (
           <Resizable orientation="horizontal" className="min-h-0 flex-1" aria-label={t(($) => $.namespaces.region)}>
             <ResizablePanel defaultSize={52.7} minSize={30} className="flex min-h-0 flex-col">
-              <Table aria-label={t(($) => $.namespaces.title)} className={cn("min-h-0 flex-1", gutterTable)}>
+              <Table aria-label={t(($) => $.namespaces.title)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("temporal.namespaces")}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>{t(($) => $.namespaces.name)}</TableHead>
-                    <TableHead>{t(($) => $.namespaces.state)}</TableHead>
-                    <TableHead>{t(($) => $.namespaces.retention)}</TableHead>
-                    <TableHead>{t(($) => $.namespaces.description)}</TableHead>
-                    <TableHead>{t(($) => $.namespaces.global)}</TableHead>
+                    <TableHead {...sort.head("name")}>{t(($) => $.namespaces.name)}</TableHead>
+                    <TableHead {...sort.head("state")}>{t(($) => $.namespaces.state)}</TableHead>
+                    <TableHead {...sort.head("retention")}>{t(($) => $.namespaces.retention)}</TableHead>
+                    <TableHead {...sort.head("description")}>{t(($) => $.namespaces.description)}</TableHead>
+                    <TableHead {...sort.head("global")}>{t(($) => $.namespaces.global)}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rows.map((n) => (
+                  {sort.rows(rows).map((n) => (
                     <TableRow key={n.name} selected={n.name === selected} className="group">
                       <TableCell>
                         <span className="flex items-center gap-inline-xs">
@@ -221,7 +229,7 @@ function NamespacePane({ namespace, connId, client, note, go }: { namespace: str
             <h3 className="text-body-1-strong text-fg">{t(($) => $.namespaces.searchAttributes)}</h3>
             <p className="text-body-1 text-fg-muted">{attributes.fallback ? t(($) => $.namespaces.suggestsFallback, { reason: attributes.fallback }) : t(($) => $.namespaces.suggests)}</p>
           </div>
-          <Table aria-label={t(($) => $.namespaces.searchAttributes)} className={cn("-mx-inset-lg w-auto", gutterTable)}>
+          <Table aria-label={t(($) => $.namespaces.searchAttributes)} className={cn("-mx-inset-lg w-auto", gutterTable)} {...columnWidths("temporal.searchAttributes")}>
             <TableHeader>
               <TableRow>
                 <TableHead>{t(($) => $.namespaces.name)}</TableHead>

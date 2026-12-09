@@ -16,6 +16,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { useToast } from "@/components/ui/toast";
 import type { AuditRecordView, AuditRow, AuditStatusOutput, AuditVerifyOutput } from "@/gen/api";
 import { ArrowClockwise, ArrowExport, Eye, Shield } from "@/lib/icons";
@@ -264,7 +265,7 @@ function AuditLog({ client, save }: { client: MightyClient; save: (name: string,
               <Skeleton variant="text" />
             </div>
           ) : (
-            <Table aria-label={t(($) => $.table)}>
+            <Table aria-label={t(($) => $.table)} {...columnWidths("audit")}>
               <TableHeader>
                 <TableRow>
                   <TableHead>{t(($) => $.column.time)}</TableHead>
