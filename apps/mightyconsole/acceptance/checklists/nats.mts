@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { browser, type BrowserContext, cargo, type Checklist, manual, vitest, confirmDestroy } from "../checklist.mts";
+import { browser, type BrowserContext, cargo, type Checklist, manual, vitest, confirmDestroy, sortAndResize } from "../checklist.mts";
 import { monitorItems } from "../nats-monitor.mts";
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
@@ -231,6 +231,11 @@ export default {
           await run(`__mc.dblclick(__mc.item("Streams"))`);
           await until(vbutton("ORDERS"), "the streams list");
           await shot("streams list");
+          const restore = await sortAndResize({ run, until }, "Streams", "Name");
+          const names = `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) table[aria-label='Streams'] tbody tr td:first-child button")].map((b) => b.textContent.trim())`;
+          await until(`((n) => n.length > 1 && n.join() === [...n].sort((a, b) => a.localeCompare(b, "en", { numeric: true })).join())(${names})`, "the streams in name order");
+          await shot("streams sorted by name, a column resized");
+          await restore();
           await run(`__mc.click(${vbutton("New stream")})`);
           await until(vfield("Name*"), "the stream form");
           await run(`__mc.type(${vfield("Name*")}, ${JSON.stringify(name)})`);

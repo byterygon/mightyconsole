@@ -73,6 +73,35 @@ export const browser = (label: string, run: (ctx: BrowserContext) => Promise<voi
 export const manual = (label: string): Check => ({ kind: "manual", label });
 
 /**
+ * A list table sorted and resized as a person does (TSK-218): the column's head until it says
+ * ascending, then Alt+Shift+Right on it, which pins the columns and keeps their widths in this
+ * browser. Returns what puts the table back, for the walks that share the browser.
+ */
+export async function sortAndResize(ctx: Pick<BrowserContext, "run" | "until">, table: string, column: string): Promise<() => Promise<void>> {
+  const element = `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) table[aria-label='${table}']")].find((t) => t.offsetParent !== null)`;
+  const head = `[...(${element})?.querySelectorAll("thead th") ?? []].find((th) => th.textContent.trim() === ${JSON.stringify(column)})`;
+  const press = `__mc.click(${head}.querySelector("button"))`;
+  await ctx.until(`${head}?.querySelector("button")`, `the ${column} head of ${table}`);
+  await ctx.run(press);
+  await ctx.until(`${head}.getAttribute("aria-sort") === "ascending"`, `${table} sorted by ${column}`);
+  // Before any resize no sort button's label is cut (jsdom has no layout to show it).
+  const cut = await ctx.run<string>(`[...(${element}).querySelectorAll("thead [data-slot=table-sort] > span:first-child")].filter((s) => s.scrollWidth > s.clientWidth).map((s) => s.textContent).join(", ")`);
+  if (cut) throw new Error(`${table}: head labels are cut: ${cut}`);
+  const width = await ctx.run<number>(`${head}.getBoundingClientRect().width`);
+  for (let i = 0; i < 4; i++) {
+    await ctx.run(`${head}.querySelector("button").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, shiftKey: true, bubbles: true, cancelable: true })) || true`);
+  }
+  await ctx.until(`${head}.getBoundingClientRect().width > ${String(width + 40)} && Object.keys(localStorage).some((k) => k.startsWith("mightyconsole.columns."))`, `${column} of ${table} widened and kept`);
+  return async () => {
+    await ctx.run(press);
+    await ctx.until(`${head}.getAttribute("aria-sort") === "descending"`, `${table} sorted the other way`);
+    await ctx.run(press);
+    await ctx.until(`!${head}.hasAttribute("aria-sort")`, `${table} in its own order`);
+    await ctx.run(`Object.keys(localStorage).filter((k) => k.startsWith("mightyconsole.columns.")).forEach((k) => localStorage.removeItem(k)) || true`);
+  };
+}
+
+/**
  * Answers the server's destroy confirmation (DOC-25 §3.3.6) as a person does: waits for its
  * dialog after a destroy was asked for, types the phrase it shows, confirms, and waits for it to
  * close. Every Destructive call needs it, the caller's own connections included.

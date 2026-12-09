@@ -5,7 +5,7 @@
 // The walks make their own streams and consumers (`nats-wire.mts`) and delete them, so the lab's
 // seed stays as it is and a run can be repeated.
 import { setTimeout as sleep } from "node:timers/promises";
-import { browser, type BrowserContext, cargo, confirmDestroy, type Item, manual, vitest } from "./checklist.mts";
+import { browser, type BrowserContext, cargo, confirmDestroy, type Item, manual, vitest, sortAndResize } from "./checklist.mts";
 import { natsWire, type NatsWire } from "./nats-wire.mts";
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
@@ -18,13 +18,14 @@ const button = (label: string) => `[...document.querySelectorAll("button, a[data
 const control = (label: string) => `[...document.querySelectorAll("[role=checkbox], [role=switch]")].find((c) => (c.getAttribute("aria-label") === ${q(label)} || (c.closest("label") && ${TEXT}(c.closest("label")) === ${q(label)})) && ${visible}(c))`;
 /** A visible row of the Monitor's grid or of the Dead letters table whose cell `column` is `name`. */
 const row = (name: string, column = 2) => `[...document.querySelectorAll("tbody tr")].find((r) => { const c = r.querySelector("td:nth-child(${String(column)})"); return c && ${visible}(r) && ${TEXT}(c).startsWith(${q(name)}); })`;
-const cell = (name: string, column: number) => `((r) => r ? ${TEXT}(r.querySelector("td:nth-child(${String(column)})")) : "")(${row(name)})`;
+const cell = (name: string, column: number | string) => `((r) => r ? ${TEXT}(r.querySelector("td:nth-child(" + ${String(column)} + ")")) : "")(${row(name)})`;
 const appTab = (title: string) => `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [role=tab]")].find((t) => ${TEXT}(t).includes(${q(title)}))`;
 /** A view's tab inside a screen (Events, Dead letters), by the start of its text. */
 const view = (title: string) => `[...document.querySelectorAll("[role=tab]")].find((t) => ${TEXT}(t).startsWith(${q(title)}) && ${visible}(t))`;
 /** The grid's columns (DOC-28 §3.2): status, name, messages, bytes, inflow, highest limit. */
 const STATUS = 1;
-const INFLOW = 5;
+/** By its head: a narrow grid leaves Bytes out, before it. */
+const INFLOW = `([...document.querySelectorAll("table thead th")].filter((th) => th.offsetParent !== null).findIndex((th) => th.textContent.trim().startsWith("Inflow")) + 1)`;
 
 type Walk = Pick<BrowserContext, "page" | "origin" | "run" | "until" | "shot">;
 
@@ -163,6 +164,9 @@ export const monitorItems: Item[] = [
         await run(`__mc.click(${button("Show the consumers of ORDERS")})`);
         await until(row("billing"), "ORDERS' consumer billing", 20_000);
         await shot("streams with a stream's consumers");
+        const restore = await sortAndResize(ctx, "Streams and consumers", "Stream");
+        await shot("sorted by stream, a column resized");
+        await restore();
         await run(`__mc.click(${control("Show KV and Object Store streams")})`);
         await until(`${row("KV_config")} && ${row("OBJ_files")}`, "the backing streams");
         await shot("with the KV and Object Store streams");
@@ -193,7 +197,7 @@ export const monitorItems: Item[] = [
             if (/[-−]\s*\d/.test(shown)) throw new Error(`a negative inflow: ${shown}`);
           };
           // Two ticks of 5 s, and a little for the update to arrive.
-          const rising = `/[1-9]/.test(${cell(name, INFLOW)}) && Boolean(${row(name)}.querySelector("td:nth-child(${String(INFLOW)}) svg"))`;
+          const rising = `/[1-9]/.test(${cell(name, INFLOW)}) && Boolean(${row(name)}.querySelector("td:nth-child(" + ${INFLOW} + ") svg"))`;
           let stop = false;
           const feed = (async () => {
             while (!stop) {

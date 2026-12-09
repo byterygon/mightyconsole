@@ -141,6 +141,9 @@ export function sortValue(column: TableColumn, row: TableRow, index: number): Ta
   if (column.type === "integer" || column.type === "number") return Number.parseFloat(text);
   if (column.type === "date" && !Number.isNaN(Date.parse(text))) return Date.parse(text);
   if (DURATION_COLUMNS.has(column.name)) return seconds(text);
+  // `500Mi` before `1Gi` (a volume's Capacity).
+  const bytes = /^(\d+(?:\.\d+)?)([KMGTPE])i$/.exec(text);
+  if (bytes) return Number(bytes[1]) * 1024 ** ("KMGTPE".indexOf(bytes[2]!) + 1);
   return text;
 }
 

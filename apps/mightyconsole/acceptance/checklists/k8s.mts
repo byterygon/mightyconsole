@@ -9,7 +9,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { browser, type BrowserContext, cargo, type Checklist, command, confirmDestroy, manual, vitest } from "../checklist.mts";
+import { browser, type BrowserContext, cargo, type Checklist, command, confirmDestroy, manual, vitest, sortAndResize } from "../checklist.mts";
 import { editorArea, typeInEditor } from "../editors.mts";
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
@@ -158,6 +158,9 @@ export default {
           await until(`${visible("crashloop")} && __mc.has("Ready") && __mc.has("Restarts")`, "the lab namespace's pods with the Table API's columns");
           const webPods = `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) table a, [role=tabpanel]:not([hidden]) table button")].filter((b) => (b.textContent || "").startsWith("web-")).length`;
           await until(`${webPods} === 3`, "three web pods");
+          const restore = await sortAndResize({ run, until }, "Pod", "Age");
+          await shot("pods sorted by age, a column resized");
+          await restore();
           kubectl("-n", "lab", "scale", "deployment/web", "--replicas=4");
           try {
             await until(`${webPods} === 4`, "the watch adds the fourth web pod", 60_000);

@@ -107,8 +107,9 @@ const classes = {
     focusRingInset,
   ],
   resize: "absolute inset-y-[var(--by-border-width-0)] end-[var(--by-border-width-0)] w-inline-sm cursor-col-resize touch-none hover:bg-grid-selection-border active:bg-grid-selection-border",
+  // The max adds the negative margins back: at max-w-full a column sized to its head cuts the label by both.
   sortButton: [
-    "-mx-inline-xs inline-flex max-w-full cursor-default items-center gap-inline-xs rounded-md px-inline-xs text-fg hover:bg-hover active:bg-pressed",
+    "-mx-inline-xs inline-flex max-w-[calc(100%+2*var(--by-space-inline-xs))] cursor-default items-center gap-inline-xs rounded-md px-inline-xs text-fg hover:bg-hover active:bg-pressed",
     "in-data-[align=end]:flex-row-reverse",
     focusRingInset,
     "[&_svg]:size-icon-xs [&_svg]:shrink-0",

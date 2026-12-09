@@ -8,7 +8,7 @@
 // (test/docker-host.test.tsx: disk usage and events on the Host page, Processes, the tree's
 // counts; test/docker-project.test.tsx: a Compose project's logs merged; test/docker-files.test.tsx:
 // the read-only Files); TSK-244 the Stats of every container (test/docker-stats.test.tsx). Run `pnpm --filter @byterygon/mightyconsole acceptance docker --lab-up --strict`.
-import { type BrowserContext, type Checklist, browser, cargo, command, manual, vitest, confirmDestroy } from "../checklist.mts";
+import { type BrowserContext, type Checklist, browser, cargo, command, manual, vitest, confirmDestroy, sortAndResize } from "../checklist.mts";
 
 /** Adds the lab's Docker host as the profile `lab` (plain TCP, the lab's port 2375) and waits for the resource tree. */
 async function labTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" | "until" | "run" | "shot">): Promise<void> {
@@ -110,6 +110,9 @@ export default {
           await until(`location.pathname === "/docker/lab/containers" && ${visible("shop-web-1")} && __mc.has("No project")`, "the containers grouped by project");
           await until(`__mc.has("Updated from docker.events")`, "the live footer");
           await shot("containers by project");
+          const restore = await sortAndResize({ run, until }, "Containers", "Name");
+          await shot("containers sorted by name inside their projects, a column resized");
+          await restore();
           await run(`__mc.click(${visible("shop-worker-1")})`);
           await until(`location.pathname === "/docker/lab/containers/shop-worker-1/overview" && __mc.has("Environment")`, "the worker's overview");
           await shot("container overview");

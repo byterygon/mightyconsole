@@ -25,6 +25,8 @@ describe("what a column sorts by (TSK-218)", () => {
     // A pod's Restarts is a string column: natural text order reads "3 (5m ago)" before "10".
     expect(value("Restarts", "string", "3 (5m ago)")).toBe("3 (5m ago)");
     expect(value("Capacity", "string", "100m")).toBe("100m");
+    // Binary quantities by size, not by their digits.
+    expect(["500Mi", "1Gi", "1.5Gi", "2Ki"].map((q) => value("Capacity", "string", q))).toEqual([500 * 1024 ** 2, 1024 ** 3, 1.5 * 1024 ** 3, 2048]);
     expect(value("Node", "string", "<none>")).toBeNull();
     expect(value("Created At", "date", "2026-12-04T07:00:00Z")).toBe(Date.parse("2026-12-04T07:00:00Z"));
   });
