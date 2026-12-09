@@ -11,6 +11,7 @@ import { Icon } from "@/components/ui/icon";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CopyButton, PageBar, gutterTable } from "@/app/page";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
@@ -117,7 +118,7 @@ export function HistoryPanel({ threadId, connId, client, note, history, graph, o
         <Resizable orientation="horizontal" className="min-h-0 flex-1 border-t border-border-subtle">
           <ResizablePanel defaultSize={64} minSize={35}>
             <div className="flex h-full min-h-0 flex-col overflow-auto">
-              <Table aria-label={t(($) => $.history.checkpoints)} className={gutterTable}>
+              <Table aria-label={t(($) => $.history.checkpoints)} className={gutterTable} {...columnWidths("langgraph.checkpoints")}>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-end">{t(($) => $.column.step)}</TableHead>

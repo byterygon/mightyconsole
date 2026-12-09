@@ -10,6 +10,7 @@ import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
+import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import { CopyButton, Page, PageHeader } from "@/app/page";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import type { Poller, TaskQueueDescription } from "@/gen/api";
@@ -20,7 +21,7 @@ import { useTranslation } from "react-i18next";
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
-export function TaskQueueTab({ tab, profile, connId, client, active, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function TaskQueueTab({ tab, navigate, profile, connId, client, active, useTabActions, note, openTab, go: goProp }: TabProps) {
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const namespace = text(tab.params["namespace"]) || "default";
@@ -102,16 +103,21 @@ export function TaskQueueTab({ tab, profile, connId, client, active, useTabActio
       {loading && description === null ? <LoadingRows label={t(($) => $.taskQueue.loading)} /> : null}
       {description ? (
         <div className="mt-stack-md flex min-h-0 flex-1 flex-col gap-stack-lg overflow-auto border-t border-border-subtle px-inset-lg py-inset-md">
-          <PollerTable title={t(($) => $.taskQueue.workflowPollers)} pollers={description.workflowPollers} backlog={description.workflowBacklog} />
-          <PollerTable title={t(($) => $.taskQueue.activityPollers)} pollers={description.activityPollers} backlog={description.activityBacklog} />
+          <PollerTable place={{ tab, navigate }} id="workflow" title={t(($) => $.taskQueue.workflowPollers)} pollers={description.workflowPollers} backlog={description.workflowBacklog} />
+          <PollerTable place={{ tab, navigate }} id="activity" title={t(($) => $.taskQueue.activityPollers)} pollers={description.activityPollers} backlog={description.activityBacklog} />
         </div>
       ) : null}
     </Page>
   );
 }
 
-function PollerTable({ title, pollers, backlog }: { title: string; pollers: Poller[]; backlog: number | undefined }) {
+function PollerTable({ place, id, title, pollers, backlog }: { place: SortTab; id: "workflow" | "activity"; title: string; pollers: Poller[]; backlog: number | undefined }) {
   const { t } = useTranslation("temporal");
+  const sort = useTableSort<Poller>(place, `pollers.${id}`, {
+    identity: (p) => p.identity,
+    lastAccess: (p) => Date.parse(p.lastAccessTime ?? ""),
+    rate: (p) => (p.ratePerSecond > 0 ? p.ratePerSecond : undefined),
+  });
   return (
     <section className="flex flex-col gap-stack-xs pb-inset-md">
       <h3 className="flex items-center gap-inline-sm text-body-1-strong text-fg">
@@ -121,16 +127,16 @@ function PollerTable({ title, pollers, backlog }: { title: string; pollers: Poll
       {pollers.length === 0 ? (
         <EmptyLine>{t(($) => $.taskQueue.noWorker)}</EmptyLine>
       ) : (
-        <Table aria-label={title}>
+        <Table aria-label={title} {...columnWidths(`temporal.pollers.${id}`)}>
           <TableHeader>
             <TableRow>
-              <TableHead>{t(($) => $.taskQueue.identity)}</TableHead>
-              <TableHead>{t(($) => $.taskQueue.lastAccess)}</TableHead>
-              <TableHead align="end">{t(($) => $.taskQueue.rate)}</TableHead>
+              <TableHead {...sort.head("identity")}>{t(($) => $.taskQueue.identity)}</TableHead>
+              <TableHead {...sort.head("lastAccess")}>{t(($) => $.taskQueue.lastAccess)}</TableHead>
+              <TableHead align="end" {...sort.head("rate")}>{t(($) => $.taskQueue.rate)}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {pollers.map((p) => (
+            {sort.rows(pollers).map((p) => (
               <TableRow key={p.identity}>
                 <TableCell>{p.identity}</TableCell>
                 <TableCell>{formatTime(p.lastAccessTime)}</TableCell>

@@ -19,6 +19,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { InfoHint } from "@/components/ui/info-hint";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { AssignmentWire, Me, WorkspaceView } from "@/gen/api";
 import { useFormat } from "@/i18n/format";
@@ -320,7 +321,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
         </Button>
       </div>
       <Input aria-label={t(($) => $.access.filter)} placeholder={t(($) => $.access.filter)} value={filter} onValueChange={setFilter} className="w-panel-xs" />
-      <Table aria-label={t(($) => $.access.table)} size="small">
+      <Table aria-label={t(($) => $.access.table)} size="small" {...columnWidths("workspace.access")}>
         <TableHeader>
           <TableRow>
             <TableHead>{t(($) => $.access.who)}</TableHead>
@@ -382,7 +383,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
           <Icon icon={Add} /> {t(($) => $.admins.appoint)}
         </Button>
       </div>
-      <Table aria-label={t(($) => $.admins.title)} size="small">
+      <Table aria-label={t(($) => $.admins.title)} size="small" {...columnWidths("workspace.admins")}>
         <TableHeader>
           <TableRow>
             <TableHead>{t(($) => $.admins.person)}</TableHead>
@@ -460,7 +461,7 @@ export function WorkspaceSettingsDialog({ open, onOpenChange, client, workspaceI
           <AlertDescription>{t(($) => $.conns.metadataLine)}</AlertDescription>
         </Alert>
       ) : null}
-      <Table aria-label={t(($) => $.conns.title)} size="small">
+      <Table aria-label={t(($) => $.conns.title)} size="small" {...columnWidths(runs ? "workspace.connections.run" : "workspace.connections")}>
         <TableHeader>
           <TableRow>
             <TableHead>{t(($) => $.conns.name)}</TableHead>

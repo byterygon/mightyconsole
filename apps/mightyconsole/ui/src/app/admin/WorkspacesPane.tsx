@@ -13,6 +13,7 @@ import { Icon } from "@/components/ui/icon";
 import { InfoHint } from "@/components/ui/info-hint";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useToast } from "@/components/ui/toast";
 import type { WorkspaceConnections, WorkspaceView } from "@/gen/api";
 import { Add, Delete, Edit, Settings } from "@/lib/icons";
@@ -33,7 +34,13 @@ export function WorkspacesPane({ client }: { client: MightyClient }) {
   const [editing, setEditing] = useState<WorkspaceView | "new" | null>(null);
   const [deleting, setDeleting] = useState<WorkspaceView | null>(null);
   const [busy, setBusy] = useState(false);
-  const rows = [...(workspaces.data?.workspaces ?? [])].sort((a, b) => byName(a.name, b.name));
+  const sort = useTableSort<WorkspaceView>(null, "workspaces", {
+    workspace: (w) => w.name,
+    admins: (w) => w.admins.map((a) => a.displayName || a.id).join(", "),
+    holds: (w) => w.connections.profiles + w.connections.sshHosts + w.connections.routes,
+    assignments: (w) => w.assignments.length,
+  });
+  const rows = sort.rows([...(workspaces.data?.workspaces ?? [])].sort((a, b) => byName(a.name, b.name)));
 
   /** "4 connections · 1 SSH host · 1 route", the parts that are not zero; "None" when all are. */
   const holds = (c: WorkspaceConnections) =>
@@ -59,14 +66,14 @@ export function WorkspacesPane({ client }: { client: MightyClient }) {
       </div>
       {workspaces.error ? <Failure error={workspaces.error} onRetry={workspaces.reload} /> : null}
       <div className="min-h-0 flex-1 overflow-auto">
-        <Table aria-label={t(($) => $.workspaces.table)}>
+        <Table aria-label={t(($) => $.workspaces.table)} {...columnWidths("admin.workspaces")}>
           <TableHeader>
             <TableRow>
-              <TableHead>{t(($) => $.workspaces.column.workspace)}</TableHead>
-              <TableHead>{t(($) => $.workspaces.column.admins)}</TableHead>
-              <TableHead>{t(($) => $.workspaces.column.holds)}</TableHead>
-              <TableHead align="end">{t(($) => $.workspaces.column.assignments)}</TableHead>
-              <TableHead align="end">
+              <TableHead {...sort.head("workspace")}>{t(($) => $.workspaces.column.workspace)}</TableHead>
+              <TableHead {...sort.head("admins")}>{t(($) => $.workspaces.column.admins)}</TableHead>
+              <TableHead {...sort.head("holds")}>{t(($) => $.workspaces.column.holds)}</TableHead>
+              <TableHead align="end" {...sort.head("assignments")}>{t(($) => $.workspaces.column.assignments)}</TableHead>
+              <TableHead align="end" resizable={false}>
                 <span className="sr-only">{t(($) => $.actions)}</span>
               </TableHead>
             </TableRow>

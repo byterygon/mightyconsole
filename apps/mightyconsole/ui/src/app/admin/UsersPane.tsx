@@ -20,6 +20,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useToast } from "@/components/ui/toast";
 import type { MightyClient } from "../client";
 import type { RoleGrant, RoleInfo, SessionRow, SetupLinkOutput, UserSummary } from "@/gen/api";
@@ -82,7 +83,14 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
   const statusLabels = { on: t(($) => $.users.statusOn), off: t(($) => $.users.statusOff), any: t(($) => $.users.statusAny) };
   const roleOptions = (roles.data?.roles ?? []).map((r) => ({ id: r.id, label: t(($) => $.users.roleIs, { role: roleName(r, t) }) }));
   const sessions = useLoad(() => client.admin.sessions.list({}), [client]);
-  const rows = users.data?.users ?? [];
+  const sort = useTableSort<UserSummary>(null, "users", {
+    person: nameOf,
+    roles: (u) => (u.disabled ? undefined : badgeRole(u.roles)?.role),
+    from: (u) => fromText(u.roles.filter((r) => r.via !== "default")),
+    lastSignIn: (u) => u.lastSeenMs,
+    sessions: (u) => u.sessions,
+  });
+  const rows = sort.rows(users.data?.users ?? []);
   const user = rows.find((u) => u.id === selected) ?? null;
   const mine: SessionRow[] = useMemo(() => (sessions.data?.sessions ?? []).filter((s) => s.user === user?.id), [sessions.data, user?.id]);
   const waiting = rows.filter(hasNoRole).length;
@@ -166,14 +174,14 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
               <Skeleton variant="text" />
             </div>
           ) : (
-            <Table aria-label={t(($) => $.users.table)}>
+            <Table aria-label={t(($) => $.users.table)} {...columnWidths("admin.users")}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t(($) => $.users.column.person)}</TableHead>
-                  <TableHead>{t(($) => $.users.column.roles)}</TableHead>
-                  <TableHead>{t(($) => $.users.column.from)}</TableHead>
-                  <TableHead>{t(($) => $.users.column.lastSignIn)}</TableHead>
-                  <TableHead align="end">{t(($) => $.users.column.sessions)}</TableHead>
+                  <TableHead {...sort.head("person")}>{t(($) => $.users.column.person)}</TableHead>
+                  <TableHead {...sort.head("roles")}>{t(($) => $.users.column.roles)}</TableHead>
+                  <TableHead {...sort.head("from")}>{t(($) => $.users.column.from)}</TableHead>
+                  <TableHead {...sort.head("lastSignIn")}>{t(($) => $.users.column.lastSignIn)}</TableHead>
+                  <TableHead align="end" {...sort.head("sessions")}>{t(($) => $.users.column.sessions)}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody ref={table} onKeyDown={onKey}>
@@ -214,6 +222,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
           <p className="px-inset-sm py-stack-sm text-caption-1 text-fg-muted" data-testid="admin-users-count">
             {users.data ? t(($) => $.users.count, { count: users.data!.total }) : ""}
             {waiting > 0 ? ` · ${t(($) => $.users.waiting, { count: waiting })}` : ""}
+            {users.data && users.data.total > users.data.users.length && sort.active ? ` · ${t(($) => $.table.sortedLoadedOnly, { ns: "common" })}` : ""}
           </p>
         </div>
         <section aria-label={t(($) => $.users.person)} className="min-h-0 min-w-0 flex-1 overflow-auto border-s border-border-subtle ps-inset-lg" data-testid="admin-user-detail">

@@ -28,7 +28,7 @@ export function SchemasTab({ tab, profile, connId, client, useTabActions, update
   const create = tab.params["create"];
   const start = create === "mapping" || create === "schema" || create === "registry" ? create : null;
   useCreateRequest({ tab, navigate }, () => {});
-  return <SchemasLibrary profile={profile} connId={connId} client={client} updateProfile={updateProfile} useTabActions={useTabActions} targets={KAFKA_TARGETS} parts test={test} wireFormatSubjects={false} start={start} />;
+  return <SchemasLibrary place={{ tab, navigate }} profile={profile} connId={connId} client={client} updateProfile={updateProfile} useTabActions={useTabActions} targets={KAFKA_TARGETS} parts test={test} wireFormatSubjects={false} start={start} />;
 }
 
 /** A record's place for "Decode as…": its topic. */

@@ -29,7 +29,7 @@ export function SchemasTab({ tab, profile, connId, client, useTabActions, update
   const start = create === "mapping" || create === "schema" || create === "registry" ? create : null;
   // The library opens the sheet from `start`; this takes the request out of the place after it.
   useCreateRequest({ tab, navigate }, () => {});
-  return <SchemasLibrary profile={profile} connId={connId} client={client} updateProfile={updateProfile} useTabActions={useTabActions} targets={NATS_TARGETS} parts={false} test={test} wireFormatSubjects start={start} />;
+  return <SchemasLibrary place={{ tab, navigate }} profile={profile} connId={connId} client={client} updateProfile={updateProfile} useTabActions={useTabActions} targets={NATS_TARGETS} parts={false} test={test} wireFormatSubjects start={start} />;
 }
 
 /** A core NATS message's place, or a JetStream one's (`stream`): its subject. */

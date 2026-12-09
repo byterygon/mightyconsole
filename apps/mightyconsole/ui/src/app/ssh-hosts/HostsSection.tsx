@@ -10,6 +10,7 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import type { SshHostView } from "@/gen/api";
 import { Add, ArrowExport, Delete, Edit } from "@/lib/icons";
 import { authLabel, addressOf, authOf, deleteHost, useSshHosts } from "@/profiles/ssh-hosts";
@@ -25,7 +26,7 @@ import type { TFunction } from "i18next";
 import { InfoHint } from "@/components/ui/info-hint";
 import { useTranslation } from "react-i18next";
 import { ALL_OWNERS, OwnerCell, OwnerFilter, ownerMatches } from "../workspaces/OwnerChoice";
-import { type OwnerKey, ownerKey } from "../workspaces/owners";
+import { type OwnerKey, ownerKey, ownerLabel, workspaceNames } from "../workspaces/owners";
 import { useAccess } from "../access-ui";
 import { OwnerMoveDialog, movable } from "../dialogs/OwnerMoveDialog";
 
@@ -66,6 +67,16 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
     if (f === "") return owned;
     return owned.filter((h) => [h.name, addressOf(h.fields), h.fields.username].some((s) => s.toLowerCase().includes(f)));
   }, [hosts, filter, ownerFilter]);
+  const names = workspaceNames(me);
+  const sort = useTableSort<SshHostView>(null, "sshHosts", {
+    name: (h) => h.name,
+    owner: (h) => ownerLabel(ownerKey(h.owner), names),
+    address: (h) => addressOf(h.fields),
+    user: (h) => h.fields.username,
+    auth: (h) => authLabel(th, authOf(h.fields)),
+    hostKey: (h) => (h.fields.hostKey ? `${keyTypeLabel(h.fields.hostKey.algorithm)} · ${h.fields.hostKey.fingerprintSha256}` : undefined),
+    usedBy: (h) => h.usedBy.length + h.usedByHidden,
+  });
 
   const remove = async (host: SshHostView) => {
     setError(null);
@@ -97,17 +108,17 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
         {owner === undefined ? <OwnerFilter value={ownerFilter} onChange={setOwnerFilter} present={hosts.map((h) => ownerKey(h.owner))} /> : null}
       </div>
       {error ? <ErrorState error={error} /> : null}
-      <Table aria-label={th(($) => $.title)} size="small">
+      <Table aria-label={th(($) => $.title)} size="small" {...columnWidths(owner === undefined ? "sshHosts.owner" : "sshHosts")}>
         <TableHeader>
           <TableRow>
-            <TableHead>{th(($) => $.column.name)}</TableHead>
-            {owner === undefined ? <TableHead>{t(($) => $.owner.column)}</TableHead> : null}
-            <TableHead>{th(($) => $.column.address)}</TableHead>
-            <TableHead>{th(($) => $.column.user)}</TableHead>
-            <TableHead>{th(($) => $.column.auth)}</TableHead>
-            <TableHead>{th(($) => $.column.hostKey)}</TableHead>
-            <TableHead>{th(($) => $.column.usedBy)}</TableHead>
-            <TableHead align="end">
+            <TableHead {...sort.head("name")}>{th(($) => $.column.name)}</TableHead>
+            {owner === undefined ? <TableHead {...sort.head("owner")}>{t(($) => $.owner.column)}</TableHead> : null}
+            <TableHead {...sort.head("address")}>{th(($) => $.column.address)}</TableHead>
+            <TableHead {...sort.head("user")}>{th(($) => $.column.user)}</TableHead>
+            <TableHead {...sort.head("auth")}>{th(($) => $.column.auth)}</TableHead>
+            <TableHead {...sort.head("hostKey")}>{th(($) => $.column.hostKey)}</TableHead>
+            <TableHead {...sort.head("usedBy")}>{th(($) => $.column.usedBy)}</TableHead>
+            <TableHead align="end" resizable={false}>
               <span className="sr-only">{th(($) => $.column.actions)}</span>
             </TableHead>
           </TableRow>
@@ -120,7 +131,7 @@ export function HostsSection({ client, onOpenProfile, owner, canAdd = true }: Ho
               </TableCell>
             </TableRow>
           ) : (
-            shown.map((h) => {
+            sort.rows(shown).map((h) => {
               const editable = h.access === "owner" || h.access === "edit";
               const used = h.usedBy.length + h.usedByHidden > 0;
               return (

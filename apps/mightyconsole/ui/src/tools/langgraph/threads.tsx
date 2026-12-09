@@ -17,6 +17,7 @@ import { CodeEditor } from "@/components/ui/code-editor";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useToast } from "@/components/ui/toast";
 import { CopyButton, Page, PageFooter, PageHeader, PageRegion, Pager, gutterTable } from "@/app/page";
 import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
@@ -120,28 +121,32 @@ function AdvancedButton({ order, onChange }: { order: ThreadsOrder; onChange(nex
   );
 }
 
-export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function ThreadsTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
   const { t } = useTranslation("langgraph");
   const statusNames = statuses();
   const deleteGate = useGateFor("langgraph.threads.delete", t(($) => $.refusal.deleteThread), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   // What the list showed when this step was left (TSK-220): a thread opened here, then Back.
-  const [kept] = useState(() => recall<{ status: Status; metadataText: string; applied: Applied; page: number; order: ThreadsOrder }>(tab));
+  const [kept] = useState(() => recall<{ status: Status; metadataText: string; applied: Applied; page: number; limit: number }>(tab));
   const [status, setStatus] = useState<Status>(kept.status ?? "any");
   const [metadataText, setMetadataText] = useState(kept.metadataText ?? "");
   const [applied, setApplied] = useState<Applied>(kept.applied ?? { status: null, metadata: null });
   const [deleting, setDeleting] = useState<api.Thread | null>(null);
   const [actionError, setActionError] = useState<DescribedError | null>(null);
   const [page, setPage] = useState(kept.page ?? 1);
-  const [order, setOrder] = useState<ThreadsOrder>(kept.order ?? DEFAULT_ORDER);
-  useEffect(() => remember(tab, { status, metadataText, applied, page, order }));
+  const [limit, setLimit] = useState(kept.limit ?? PAGE);
+  useEffect(() => remember(tab, { status, metadataText, applied, page, limit }));
+  // The server sorts: the column and direction are kept in the tab, as other tables' sorts are.
+  const sorted = useTableSort<api.Thread>({ tab, navigate }, "threads", {});
+  const chosen = sorted.sort && Object.hasOwn(sorts(), sorted.sort.column) ? sorted.sort : undefined;
+  const order: ThreadsOrder = chosen ? { sortBy: chosen.column as ThreadsOrder["sortBy"], sortOrder: chosen.direction === "ascending" ? "asc" : "desc", limit } : { ...DEFAULT_ORDER, limit };
   const toast = useToast();
   const metadata = parseJson(metadataText);
   // The parse error shows only once Search is asked for with text that does not parse, so the
   // table does not move while typing (TSK-94); the field's danger edge shows at once.
   const [tried, setTried] = useState(false);
-  const { data, error, loading, reload } = useLoad(connId ? () => client.langgraph.threads.search({ connId, metadata: applied.metadata, status: applied.status, limit: order.limit, offset: page === 1 ? null : (page - 1) * order.limit, sortBy: order.sortBy, sortOrder: order.sortOrder }) : null, [connId, applied, page, order], note);
+  const { data, error, loading, reload } = useLoad(connId ? () => client.langgraph.threads.search({ connId, metadata: applied.metadata, status: applied.status, limit: order.limit, offset: page === 1 ? null : (page - 1) * order.limit, sortBy: order.sortBy, sortOrder: order.sortOrder }) : null, [connId, applied, page, order.sortBy, order.sortOrder, limit], note);
   // The metadata keys and values of the threads listed, as suggestions for the filter (TSK-93).
   const metadataSchema = useMemo(() => seenKeysSchema((data ?? []).map((th) => th.metadata)), [data]);
 
@@ -151,6 +156,17 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
     remember(tab, { scrollTop: 0 });
     setPage(to);
   };
+  const reorder = (next: ThreadsOrder) => {
+    setLimit(next.limit);
+    const usual = next.sortBy === DEFAULT_ORDER.sortBy && next.sortOrder === DEFAULT_ORDER.sortOrder;
+    sorted.set(usual ? undefined : { column: next.sortBy, direction: next.sortOrder === "asc" ? "ascending" : "descending" });
+    turn(1);
+  };
+  /** A head sorts by its column, then the other way: the server always sorts by something. */
+  const head = (column: ThreadsOrder["sortBy"]) => ({
+    sort: order.sortBy !== column ? ("none" as const) : order.sortOrder === "asc" ? ("ascending" as const) : ("descending" as const),
+    onSort: () => reorder({ ...order, sortBy: column, sortOrder: order.sortBy === column && order.sortOrder === "asc" ? "desc" : "asc" }),
+  });
 
   const search = () => {
     setTried(!metadata.ok);
@@ -245,10 +261,7 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
           </Button>
           <AdvancedButton
             order={order}
-            onChange={(next) => {
-              setOrder(next);
-              turn(1);
-            }}
+            onChange={reorder}
           />
         </div>
         {tried && !metadata.ok ? <p className="text-caption-1 text-danger-fg">{t(($) => $.threads.metadataInvalid, { message: metadata.message })}</p> : null}
@@ -269,15 +282,15 @@ export function ThreadsTab({ tab, profile, connId, client, useTabActions, note, 
           </EmptyLine>
         ) : null}
         {data && data.length > 0 ? (
-          <Table ref={table} aria-label={t(($) => $.nav.threads)} className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table ref={table} aria-label={t(($) => $.nav.threads)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("langgraph.threads")}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t(($) => $.column.thread)}</TableHead>
-                <TableHead>{t(($) => $.column.status)}</TableHead>
-                <TableHead>{t(($) => $.column.created)}</TableHead>
-                <TableHead>{t(($) => $.column.updated)}</TableHead>
+                <TableHead {...head("thread_id")}>{t(($) => $.column.thread)}</TableHead>
+                <TableHead {...head("status")}>{t(($) => $.column.status)}</TableHead>
+                <TableHead {...head("created_at")}>{t(($) => $.column.created)}</TableHead>
+                <TableHead {...head("updated_at")}>{t(($) => $.column.updated)}</TableHead>
                 <TableHead>{t(($) => $.term.metadata)}</TableHead>
-                <TableHead>
+                <TableHead resizable={false}>
                   <span className="sr-only">{t(($) => $.column.actions)}</span>
                 </TableHead>
               </TableRow>

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { JsonView } from "@/app/json-view";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { useToast } from "@/components/ui/toast";
 import { CopyButton, gutterTable } from "@/app/page";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
@@ -95,7 +96,7 @@ export function RunsPanel({ threadId, connId, client, note, first, checkpoints, 
       {first.loading && !first.data ? <LoadingRows label={t(($) => $.runs.loading)} /> : null}
       {first.data && runs.length === 0 ? <EmptyLine>{t(($) => $.runs.none)}</EmptyLine> : null}
       {runs.length > 0 ? (
-        <Table aria-label={t(($) => $.view.runs)} className={gutterTable}>
+        <Table aria-label={t(($) => $.view.runs)} className={gutterTable} {...columnWidths("langgraph.runs")}>
           <TableHeader>
             <TableRow>
               <TableHead>{t(($) => $.column.runId)}</TableHead>
@@ -105,7 +106,7 @@ export function RunsPanel({ threadId, connId, client, note, first, checkpoints, 
               <TableHead className="text-end">{t(($) => $.column.duration)}</TableHead>
               <TableHead>{t(($) => $.column.multitask)}</TableHead>
               <TableHead>{t(($) => $.column.note)}</TableHead>
-              <TableHead>
+              <TableHead resizable={false}>
                 <span className="sr-only">{t(($) => $.column.actions)}</span>
               </TableHead>
             </TableRow>

@@ -16,6 +16,7 @@ import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resi
 import { SearchInput } from "@/components/ui/search-input";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { useToast } from "@/components/ui/toast";
 import { Tree, type TreeNode } from "@/components/ui/tree";
 import { CopyButton, PageHeader, gutterTable } from "@/app/page";
@@ -217,7 +218,7 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
             ) : null}
             {items.data && items.data.length > 0 ? (
               <div className="min-h-0 flex-1 overflow-auto border-t border-border-subtle">
-                <Table aria-label={t(($) => $.store.items)} className={gutterTable}>
+                <Table key={prefix.length === 0 ? "all" : "namespace"} aria-label={t(($) => $.store.items)} className={gutterTable} {...columnWidths(prefix.length === 0 ? "langgraph.store.all" : "langgraph.store")}>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t(($) => $.column.key)}</TableHead>

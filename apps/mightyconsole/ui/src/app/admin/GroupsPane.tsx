@@ -18,6 +18,7 @@ import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useToast } from "@/components/ui/toast";
 import type { MappingRow, RoleInfo } from "@/gen/api";
 import { Add, Delete, Edit, LockClosed } from "@/lib/icons";
@@ -51,7 +52,13 @@ export function GroupsPane({ client, profiles }: { client: MightyClient; profile
   const [busy, setBusy] = useState(false);
   const profileName = (id: string) => profiles.find((p) => p.id === id)?.name;
   const data = groups.data;
-  const rows = data ? groupRows(data, workspaces.data?.workspaces ?? []) : [];
+  const sort = useTableSort<GroupRow>(null, "groups", {
+    group: (r) => r.name,
+    members: (r) => r.members?.length,
+    roles: (r) => r.mappings.map((m) => m.mapping.role).join(", "),
+    access: (r) => r.access.map(grantText).join("; "),
+  });
+  const rows = sort.rows(data ? groupRows(data, workspaces.data?.workspaces ?? []) : []);
   const current = editing === null || editing === "" ? null : (rows.find((r) => r.group === editing) ?? null);
 
   const reload = () => {
@@ -100,14 +107,14 @@ export function GroupsPane({ client, profiles }: { client: MightyClient; profile
       </div>
       {groups.error ? <Failure error={groups.error} onRetry={groups.reload} /> : null}
       <div className="min-h-0 flex-1 overflow-auto">
-        <Table aria-label={t(($) => $.groups.table)}>
+        <Table aria-label={t(($) => $.groups.table)} {...columnWidths("admin.groups")}>
           <TableHeader>
             <TableRow>
-              <TableHead>{t(($) => $.groups.column.group)}</TableHead>
-              <TableHead>{t(($) => $.groups.column.members)}</TableHead>
-              <TableHead>{t(($) => $.groups.column.roles)}</TableHead>
-              <TableHead>{t(($) => $.groups.column.access)}</TableHead>
-              <TableHead align="end">
+              <TableHead {...sort.head("group")}>{t(($) => $.groups.column.group)}</TableHead>
+              <TableHead {...sort.head("members")}>{t(($) => $.groups.column.members)}</TableHead>
+              <TableHead {...sort.head("roles")}>{t(($) => $.groups.column.roles)}</TableHead>
+              <TableHead {...sort.head("access")}>{t(($) => $.groups.column.access)}</TableHead>
+              <TableHead align="end" resizable={false}>
                 <span className="sr-only">{t(($) => $.actions)}</span>
               </TableHead>
             </TableRow>

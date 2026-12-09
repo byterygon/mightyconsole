@@ -12,6 +12,7 @@ import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resi
 import { Select, SelectItem } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CopyButton, PageBar, PageFooter, chipClass, gutterTable } from "@/app/page";
@@ -95,7 +96,7 @@ export function EventsView({ threadId, events, runId, running, runs, picked, onP
               <div className="min-h-0 flex-1 overflow-auto">
                 {shown.length === 0 ? <EmptyLine>{running ? t(($) => $.events.waiting) : t(($) => $.events.none)}</EmptyLine> : null}
                 {shown.length > 0 ? (
-                  <Table aria-label={t(($) => $.run.events)} className={gutterTable}>
+                  <Table aria-label={t(($) => $.run.events)} className={gutterTable} {...columnWidths("langgraph.runEvents")}>
                     <TableHeader>
                       <TableRow>
                         <TableHead className="text-end">#</TableHead>
@@ -211,7 +212,7 @@ function PastRun({ run, threadId, connId, client, note }: { run: api.Run; thread
       {steps.loading && !steps.data ? <LoadingRows label={t(($) => $.events.loadingPast)} /> : null}
       {steps.data && items.length === 0 ? <EmptyLine>{t(($) => $.events.pastNone)}</EmptyLine> : null}
       {items.length > 0 ? (
-        <Table aria-label={t(($) => $.events.pastTable)} className={gutterTable}>
+        <Table aria-label={t(($) => $.events.pastTable)} className={gutterTable} {...columnWidths("langgraph.pastEvents")}>
           <TableHeader>
             <TableRow>
               <TableHead className="text-end">{t(($) => $.column.step)}</TableHead>

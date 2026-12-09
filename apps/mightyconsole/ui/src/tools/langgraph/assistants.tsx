@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/icon";
 import { JsonView } from "@/app/json-view";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, LinkButton, PageBar, PageHeader, gutterTable } from "@/app/page";
 import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
@@ -31,13 +32,20 @@ import { shortId, useLoad } from "./shared";
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** Every assistant, grouped by graph id, with a graph and a text filter; a row opens the assistant. */
-export function AssistantsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function AssistantsTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
   const { t } = useTranslation("langgraph");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const { data, error, loading, reload } = useLoad(connId ? () => client.langgraph.assistants.search({ connId, graphId: null, metadata: null, limit: 1000, offset: null }) : null, [connId], note);
   useTabActions({ refresh: () => void reload() });
   const [graphFilter, setGraphFilter] = useState<string>(ANY_GRAPH);
   const [query, setQuery] = useState("");
+  const sort = useTableSort<api.Assistant>({ tab, navigate }, "assistants", {
+    name: (a) => a.name,
+    assistantId: (a) => a.assistantId,
+    version: (a) => a.version,
+    updated: (a) => Date.parse(a.updatedAt ?? ""),
+    description: (a) => a.description,
+  });
   const graphs = useMemo(() => [...new Set((data ?? []).map((a) => a.graphId))].sort((a, b) => a.localeCompare(b)), [data]);
   const groups = useMemo(() => {
     const words = query.trim().toLowerCase();
@@ -79,14 +87,14 @@ export function AssistantsTab({ tab, profile, connId, client, useTabActions, not
         {data !== null && data.length === 0 ? <EmptyLine>{t(($) => $.assistants.none)}</EmptyLine> : null}
         {data !== null && data.length > 0 && groups.length === 0 ? <EmptyLine>{t(($) => $.assistants.noMatch)}</EmptyLine> : null}
         {groups.length > 0 ? (
-          <Table aria-label={t(($) => $.nav.assistants)} className={gutterTable}>
+          <Table aria-label={t(($) => $.nav.assistants)} className={gutterTable} {...columnWidths("langgraph.assistants")}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t(($) => $.column.name)}</TableHead>
-                <TableHead>{t(($) => $.column.assistantId)}</TableHead>
-                <TableHead className="text-end">{t(($) => $.column.version)}</TableHead>
-                <TableHead>{t(($) => $.column.updated)}</TableHead>
-                <TableHead>{t(($) => $.column.description)}</TableHead>
+                <TableHead {...sort.head("name")}>{t(($) => $.column.name)}</TableHead>
+                <TableHead {...sort.head("assistantId")}>{t(($) => $.column.assistantId)}</TableHead>
+                <TableHead align="end" {...sort.head("version")}>{t(($) => $.column.version)}</TableHead>
+                <TableHead {...sort.head("updated")}>{t(($) => $.column.updated)}</TableHead>
+                <TableHead {...sort.head("description")}>{t(($) => $.column.description)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -96,7 +104,7 @@ export function AssistantsTab({ tab, profile, connId, client, useTabActions, not
                     <Trans t={t} i18nKey={($) => $.assistants.groupGraph} values={{ graph }} components={{ b: <span className="text-caption-1-strong text-fg" /> }} />
                   </TableCell>
                 </TableRow>,
-                ...list.map((a) => (
+                ...sort.rows(list).map((a) => (
                   <TableRow key={a.assistantId} onDoubleClick={(e) => open(a, e)}>
                     <TableCell>
                       <span className="flex items-center gap-inline-xs">
@@ -119,6 +127,8 @@ export function AssistantsTab({ tab, profile, connId, client, useTabActions, not
             </TableBody>
           </Table>
         ) : null}
+        {/* The search asks for at most 1,000. */}
+        {(data?.length ?? 0) >= 1000 && sort.active ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.table.sortedLoadedOnly, { ns: "common" })}</p> : null}
       </div>
     </div>
   );

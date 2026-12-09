@@ -22,6 +22,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableVirtualBody } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CopyButton, LinkButton, NoticeContext, chipClass, gutterTable } from "@/app/page";
@@ -439,7 +440,7 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
             <EmptyLine>{q ? (store.size < whole ? t(($) => $.history.noMatchLoaded, { query: query.trim(), count: store.size }) : t(($) => $.history.noMatch, { query: query.trim() })) : store.size === 0 ? t(($) => $.timeline.noHistory) : t(($) => $.history.noneOfKind)}</EmptyLine>
           </div>
         ) : (
-          <Table ref={scroller} aria-label={t(($) => $.history.events)} className={cn("min-h-0 min-w-0 flex-1", gutterTable)}>
+          <Table ref={scroller} aria-label={t(($) => $.history.events)} className={cn("min-h-0 min-w-0 flex-1", gutterTable)} {...columnWidths("temporal.history")}>
             <TableHeader>
               <TableRow>
                 <TableHead align="end">{t(($) => $.history.id)}</TableHead>

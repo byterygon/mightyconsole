@@ -35,6 +35,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sortAndResize } from "./checklist.mts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP = resolve(HERE, "..");
@@ -265,6 +266,10 @@ async function main(server: string, evidence: string): Promise<number> {
     const people = await run<string>(alice, text(dialog("admin-users")));
     check(/Bob Viewer/.test(people) && /viewer/.test(people), "Bob is listed with the viewer role from his group");
     check(/No role/.test(people) && /waiting for a role/.test(people), "Carol is listed with No role, and the count says who waits for one");
+    // TSK-219: the dialog's tables sort and resize too.
+    const restorePeople = await sortAndResize({ run: <T,>(e: string) => run<T>(alice, e), until: async (e: string, what: string) => must(await until(alice, e), what) }, "People", "Person");
+    await shot(alice, "users-sorted");
+    await restorePeople();
     await run(alice, `[...document.querySelectorAll("[data-person]")].find((b) => b.textContent.includes("Bob")).click()`);
     check(await until(alice, `${text(dialog("admin-user-detail"))}.includes("group") && document.querySelectorAll('[data-testid="admin-user-detail"] [data-session]').length >= 1`, 10_000), "Bob's detail: his role from the group and his live session");
     // The audit log names people by their principal id (`human:oidc:<Dex's subject>`), not their name.

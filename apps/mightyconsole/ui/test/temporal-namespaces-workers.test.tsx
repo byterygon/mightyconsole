@@ -15,6 +15,7 @@ import { temporalTool } from "@/tools/temporal";
 import { profile as schema } from "@/tools/temporal/profile";
 import type { TabProps, TabView } from "@/tools/types";
 import { axeViolations, byRole, byText, cleanup, click, render, type, waitFor } from "./support/render";
+import { stepped } from "./support/stepped";
 
 afterEach(() => {
   cleanup();
@@ -98,6 +99,22 @@ describe("Namespaces", () => {
 
 const now = Date.parse("2026-11-18T10:00:00Z");
 const worker = (identity: string, patch: Partial<WorkerRow> = {}): WorkerRow => ({ identity, taskQueue: "lab", pollsWorkflows: true, pollsActivities: true, lastAccessTime: "2026-11-18T09:59:58Z", ratePerSecond: 1.5, ...patch });
+
+describe("Workers sort (TSK-219)", () => {
+  test("a head orders the workers, inside each queue when grouped; the tab's params keep it", async () => {
+    const rows = [worker("b@2", { taskQueue: "q2" }), worker("c@1", { taskQueue: "q1" }), worker("a@2", { taskQueue: "q2" }), worker("d@1", { taskQueue: "q1" })];
+    const list = async () => ({ workers: rows, taskQueues: [{ name: "q1", source: "workflows" }, { name: "q2", source: "workflows" }], truncated: false });
+    const { element, seen } = stepped(WorkersTab, props({ temporal: { workers: { list } } }, { kind: "temporal.workers", params: { namespace: "lab" } }));
+    render(element);
+    await waitFor(() => byText("a@2") !== null, "the rows");
+    const identities = () => Array.from(document.querySelectorAll("tbody tr td:first-child .font-mono"), (e) => e.textContent);
+    await click(byRole("button", "Identity"));
+    expect(identities()).toEqual(["a@2", "b@2", "c@1", "d@1"]);
+    expect(seen.params).toEqual({ namespace: "lab", sort: { workers: { column: "identity", direction: "ascending" } } });
+    await click(byRole("checkbox", "Group by task queue"));
+    expect(identities()).toEqual(["c@1", "d@1", "a@2", "b@2"]);
+  });
+});
 
 describe("Workers", () => {
   const out = (patch: Partial<WorkersListOutput> = {}): WorkersListOutput => ({

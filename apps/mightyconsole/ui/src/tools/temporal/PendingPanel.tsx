@@ -15,6 +15,7 @@ import { SidePane } from "@/app/side-pane";
 import { JsonView } from "@/app/json-view";
 import { LargeStubCard, largeStubs, type LargeStub } from "./LargePayload";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { CopyButton, LinkButton, NoticeContext, gutterTable } from "@/app/page";
 import { workflowPlace } from "./places";
 import { cn } from "@/lib/cn";
@@ -131,7 +132,7 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
           </Button>
         </div>
         {activities.length > 0 ? (
-          <Table aria-label={t(($) => $.pending.table)} className={cn("shrink-0", gutterTable)}>
+          <Table aria-label={t(($) => $.pending.table)} className={cn("shrink-0", gutterTable)} {...columnWidths("temporal.pending")}>
             <TableHeader>
               <TableRow>
                 <TableHead>{t(($) => $.pending.activity)}</TableHead>
@@ -172,7 +173,7 @@ export function PendingPanel({ namespace, detail, now, onRefresh, onOpenWorkflow
           <span className="text-body-1 text-fg-muted">{children.length === 0 ? t(($) => $.pending.nonePending) : t(($) => $.pending.count, { count: children.length })}</span>
         </div>
         {children.length > 0 ? (
-          <Table aria-label={t(($) => $.pending.childTable)} className={cn("shrink-0", gutterTable)}>
+          <Table aria-label={t(($) => $.pending.childTable)} className={cn("shrink-0", gutterTable)} {...columnWidths("temporal.pendingChildren")}>
             <TableHeader>
               <TableRow>
                 <TableHead>{t(($) => $.pending.workflowId)}</TableHead>

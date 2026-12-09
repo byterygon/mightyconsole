@@ -18,6 +18,7 @@ import { Icon } from "@/components/ui/icon";
 import { CodeEditor } from "@/components/ui/code-editor";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { columnWidths } from "@/app/table-prefs";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { CopyButton, NoticeContext, Page, PageFooter, PageHeader, PageRegion, Pager, gutterTable, LinkButton } from "@/app/page";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
@@ -388,7 +389,7 @@ export function WorkflowsTab(props: TabProps) {
                   setMenuRow(rows.find((w) => `${w.workflowId}/${w.runId}` === key) ?? null);
                 }}
               >
-                <Table ref={table} aria-label={t(($) => $.list.title)} className={cn("min-h-0 flex-1", gutterTable)}>
+                <Table key={columns.join()} ref={table} aria-label={t(($) => $.list.title)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths(`temporal.workflows.${columns.join()}`)}>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t(($) => $.column.workflowId)}</TableHead>

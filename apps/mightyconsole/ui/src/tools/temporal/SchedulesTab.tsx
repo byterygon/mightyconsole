@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
+import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
@@ -21,7 +22,7 @@ import { useSheetRequest } from "./sheet-parts";
 
 const text = (value: unknown): string => (typeof value === "string" ? value : typeof value === "number" ? String(value) : "");
 
-export function SchedulesTab({ tab, profile, connId, client, active, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function SchedulesTab({ tab, navigate, profile, connId, client, active, useTabActions, note, openTab, go: goProp }: TabProps) {
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const namespace = text(tab.params["namespace"]) || "default";
@@ -41,6 +42,17 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
   const generation = useRef(0);
+  const sort = useTableSort<ScheduleSummary>({ tab, navigate }, "schedules", {
+    id: (s) => s.scheduleId,
+    type: (s) => s.workflowType,
+    spec: (s) => s.spec,
+    paused: (s) => s.paused,
+    next: (s) => Date.parse(s.nextRuns[0] ?? ""),
+    last: (s) => {
+      const action = s.recentActions[s.recentActions.length - 1];
+      return Date.parse(action?.actualTime ?? action?.scheduledTime ?? "");
+    },
+  });
 
   // `quiet`: the auto refresh (no skeleton, the rows stay on failure, which is thrown), and it never
   // makes a newer manual load stale.
@@ -110,19 +122,19 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
         <EmptyLine>{t(($) => $.schedules.empty, { namespace })}</EmptyLine>
       ) : rows.length > 0 ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <Table aria-label={t(($) => $.schedules.title)} className={cn("min-h-0 flex-1", gutterTable)}>
+          <Table aria-label={t(($) => $.schedules.title)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("temporal.schedules")}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t(($) => $.schedules.id)}</TableHead>
-                <TableHead>{t(($) => $.schedules.type)}</TableHead>
-                <TableHead>{t(($) => $.schedules.spec)}</TableHead>
-                <TableHead>{t(($) => $.schedules.state)}</TableHead>
-                <TableHead>{t(($) => $.schedules.next)}</TableHead>
-                <TableHead>{t(($) => $.schedules.last)}</TableHead>
+                <TableHead {...sort.head("id")}>{t(($) => $.schedules.id)}</TableHead>
+                <TableHead {...sort.head("type")}>{t(($) => $.schedules.type)}</TableHead>
+                <TableHead {...sort.head("spec")}>{t(($) => $.schedules.spec)}</TableHead>
+                <TableHead {...sort.head("paused")}>{t(($) => $.schedules.state)}</TableHead>
+                <TableHead {...sort.head("next")}>{t(($) => $.schedules.next)}</TableHead>
+                <TableHead {...sort.head("last")}>{t(($) => $.schedules.last)}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((s) => {
+              {sort.rows(rows).map((s) => {
                 const last = s.recentActions[s.recentActions.length - 1];
                 return (
                   <TableRow key={s.scheduleId}>
@@ -146,6 +158,8 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
               })}
             </TableBody>
           </Table>
+          {/* The server reads at most 1,000 schedules (`schedules_list`). */}
+          {rows.length >= 1000 && sort.active ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.table.sortedLoadedOnly, { ns: "common" })}</p> : null}
         </div>
       ) : null}
       </PageRegion>
