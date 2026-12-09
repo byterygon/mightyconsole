@@ -1,0 +1,114 @@
+<style>
+/* The Timeline as packages/ui draws it today (toolbar, overview, axis, lanes with a gutter, the aside), plus the failure marks this mockup proposes. Same --by-* roles as page.css. */
+.mc .tl { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mc .tl-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--by-space-stack-sm) var(--by-space-inline-md); padding: var(--by-space-stack-sm) var(--by-space-inset-lg); border-bottom: 1px solid var(--by-color-border-subtle); }
+.mc .tl-bar .grp { display: inline-flex; align-items: center; gap: var(--by-space-inline-xs); }
+.mc .tl-bar .grp.end { margin-inline-start: auto; gap: var(--by-space-inline-sm); font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); }
+.mc .tl-bar .div { width: 1px; height: var(--by-size-control-sm); background: var(--by-color-border-subtle); }
+.mc .chip .i { width: var(--by-size-icon-sm); height: var(--by-size-icon-sm); }
+/* The failures group: count, previous, next, Only failures. */
+.mc .fcount { display: inline-flex; align-items: center; gap: var(--by-space-inline-xs); height: var(--by-size-control-sm); padding: 0 var(--by-space-inline-md); border-radius: var(--by-radius-full); background: var(--by-color-status-danger-bg); color: var(--by-color-status-danger-fg); border: 1px solid var(--by-color-status-danger-border); font-size: var(--by-text-caption-1-size); font-weight: var(--by-font-weight-semibold); white-space: nowrap; }
+.mc .fcount .i { width: var(--by-size-icon-sm); height: var(--by-size-icon-sm); }
+.mc .fcount .muted { font-weight: var(--by-font-weight-regular); color: inherit; opacity: 0.85; }
+.mc .fcount.none { background: transparent; color: var(--by-color-fg-muted); border-color: var(--by-color-border-subtle); font-weight: var(--by-font-weight-regular); }
+.mc .b.ib.sm { width: var(--by-size-control-sm); height: var(--by-size-control-sm); }
+.mc .b.ib.sm .i { width: var(--by-size-icon-md); height: var(--by-size-icon-md); }
+.mc .b.ib.sm.focus { outline: 2px solid var(--by-color-border-focus); outline-offset: 1px; }
+.mc .tl-body { flex: 1; min-height: 0; display: flex; }
+.mc .tl-chart { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-top: var(--by-space-stack-sm); }
+.mc .tl-row { display: flex; align-items: center; }
+.mc .tl-gut { width: 232px; flex-shrink: 0; padding: 0 var(--by-space-inline-md) 0 var(--by-space-inset-lg); display: flex; align-items: center; gap: var(--by-space-inline-sm); min-width: 0; font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); }
+.mc .tl-trk { position: relative; flex: 1; min-width: 0; height: 100%; margin-inline-end: var(--by-space-inset-md); }
+/* Overview: the whole run (or the loaded part), the visible window, and red ticks where failures are. */
+.mc .tl-ov { height: 32px; }
+.mc .tl-ov .tl-trk { height: 24px; border-radius: var(--by-radius-md); background: var(--by-color-bg-inset); }
+.mc .tl-ov .band { position: absolute; top: 9px; height: 6px; border-radius: 2px; background: var(--by-color-status-info-border); opacity: 0.6; }
+.mc .tl-ov .om { position: absolute; top: 5px; width: 2px; height: 14px; background: var(--by-color-fg-subtle); }
+.mc .tl-ov .of { position: absolute; top: 3px; width: 3px; height: 18px; border-radius: 1px; background: var(--by-color-status-danger-solid); }
+.mc .tl-ov .ofc { position: absolute; top: 2px; transform: translateX(-50%); height: 20px; min-width: 20px; padding: 0 5px; border-radius: var(--by-radius-full); background: var(--by-color-status-danger-solid); color: var(--by-color-status-danger-solid-fg); font-size: 11px; font-weight: var(--by-font-weight-semibold); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px var(--by-color-bg-surface); }
+.mc .tl-ov .win { position: absolute; top: -2px; bottom: -2px; border-radius: var(--by-radius-md); background: var(--by-color-interactive-selected); border: 1.5px solid var(--by-color-accent-bg); }
+.mc .tl-ov .unl { position: absolute; top: 0; bottom: 0; left: 0; border-radius: var(--by-radius-md) 0 0 var(--by-radius-md); background-image: repeating-linear-gradient(135deg, transparent 0 5px, var(--by-color-border-subtle) 5px 6px); display: flex; align-items: center; padding-inline-start: var(--by-space-inline-sm); font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); white-space: nowrap; overflow: hidden; }
+.mc .tl-ov .nowl { position: absolute; right: 0; top: 50%; transform: translateY(-50%); padding-inline-end: var(--by-space-inline-sm); font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); }
+.mc .tl-axis { height: var(--by-size-control-sm); border-bottom: 1px solid var(--by-color-border-default); }
+.mc .tl-axis .tk { position: absolute; top: 4px; padding-inline-start: 4px; font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); white-space: nowrap; border-inline-start: 1px solid var(--by-color-border-subtle); height: 100%; }
+.mc .tl-lanes { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+.mc .tl-lane { height: 36px; border-bottom: 1px solid var(--by-color-border-subtle); }
+.mc .tl-lane.tall { height: 54px; }
+.mc .tl-lane.sel { background: var(--by-color-interactive-selected); }
+.mc .tl-lane .tl-gut { font-size: var(--by-text-body-1-size); color: var(--by-color-fg-default); }
+.mc .tl-lane .tl-gut .i { width: var(--by-size-icon-md); height: var(--by-size-icon-md); color: var(--by-color-fg-muted); flex-shrink: 0; }
+.mc .tl-lane .tl-gut .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc .tl-lane .tl-gut .nm.wf { font-weight: var(--by-font-weight-semibold); }
+.mc .tl-lane .tl-gut .dt { flex-shrink: 0; color: var(--by-color-fg-muted); font-size: var(--by-text-caption-1-size); }
+.mc .tl-lane .tl-gut .lf { width: var(--by-size-icon-sm); height: var(--by-size-icon-sm); color: var(--by-color-status-danger-fg); }
+.mc .tl-lane .gl { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--by-color-border-subtle); }
+.mc .tl-lane .nowline { position: absolute; top: 0; bottom: 0; width: 0; border-inline-start: 2px solid var(--by-color-accent-bg); opacity: 0.7; }
+/* Items: the bar sits in the top 36 px of a lane; a tall lane adds the summary line under it. */
+.mc .tl-it { position: absolute; top: 9px; height: 18px; min-width: 4px; border-radius: var(--by-radius-sm); font-size: var(--by-text-caption-1-size); line-height: 18px; overflow: hidden; white-space: nowrap; }
+.mc .tl-it > span { display: block; padding: 0 var(--by-space-inline-sm); overflow: hidden; text-overflow: ellipsis; }
+.mc .tl-it.success { background: var(--by-color-status-success-solid); color: var(--by-color-status-success-solid-fg); }
+.mc .tl-it.danger { background: var(--by-color-status-danger-solid); color: var(--by-color-status-danger-solid-fg); }
+.mc .tl-it.warning { background: var(--by-color-status-warning-solid); color: var(--by-color-status-warning-solid-fg); }
+.mc .tl-it.running { background: var(--by-color-accent-subtle-bg); border: 1px solid var(--by-color-accent-bg); color: var(--by-color-fg-default); }
+.mc .tl-it.hatched { border: 1px solid var(--by-color-status-warning-border); color: var(--by-color-fg-default); background-image: repeating-linear-gradient(135deg, var(--by-color-status-warning-bg) 0 5px, var(--by-color-status-warning-border) 5px 6px); }
+.mc .tl-it.dashed { border: 1px dashed var(--by-color-border-strong); color: var(--by-color-fg-muted); }
+.mc .tl-it.sel { box-shadow: 0 0 0 2px var(--by-color-bg-surface), 0 0 0 4px var(--by-color-border-focus); overflow: visible; }
+.mc .tl-cap { position: absolute; top: 9px; line-height: 18px; padding-inline-start: var(--by-space-inline-sm); font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); white-space: nowrap; }
+.mc .tl-edge { position: absolute; top: 9px; line-height: 18px; font-size: 11px; color: var(--by-color-fg-muted); }
+.mc .tl-tick { position: absolute; top: 8px; height: 20px; width: 0; border-inline-start: 2px solid var(--by-color-fg-muted); }
+.mc .tl-tick.danger { border-color: var(--by-color-status-danger-solid); }
+.mc .tl-tick.warning { border-color: var(--by-color-status-warning-solid); }
+.mc .tl-dia { position: absolute; top: 12px; width: 12px; height: 12px; margin-inline-start: -6px; transform: rotate(45deg); border-radius: 2px; background: var(--by-color-status-info-solid); }
+.mc .tl-pin { position: absolute; top: 8px; width: 2px; height: 20px; margin-inline-start: -1px; background: var(--by-color-fg-muted); }
+.mc .tl-pin::before { content: ""; position: absolute; top: -1px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: inherit; }
+/* Failure marks: a filled red dot with a cross when the history gives its time, a red ring when the time is the next attempt's start, a pill with a number for marks closer than 12 px. */
+.mc .fx { position: absolute; top: 9px; width: 18px; height: 18px; margin-inline-start: -9px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--by-color-status-danger-solid); color: var(--by-color-status-danger-solid-fg); box-shadow: 0 0 0 2px var(--by-color-bg-surface); z-index: 2; }
+.mc .fx .i { width: 12px; height: 12px; }
+.mc .fx.warning { background: var(--by-color-status-warning-solid); color: var(--by-color-status-warning-solid-fg); }
+.mc .fx.approx { background: var(--by-color-bg-surface); color: var(--by-color-status-danger-fg); box-shadow: inset 0 0 0 2px var(--by-color-status-danger-solid), 0 0 0 2px var(--by-color-bg-surface); }
+.mc .fx.cl { width: auto; min-width: 22px; padding: 0 5px; margin-inline-start: -11px; border-radius: var(--by-radius-full); font-size: 11px; font-weight: var(--by-font-weight-semibold); }
+.mc .fx.on { box-shadow: 0 0 0 2px var(--by-color-bg-surface), 0 0 0 4px var(--by-color-border-focus); }
+.mc .fx.approx.on { box-shadow: inset 0 0 0 2px var(--by-color-status-danger-solid), 0 0 0 2px var(--by-color-bg-surface), 0 0 0 4px var(--by-color-border-focus); }
+.mc .fx.hov { transform: scale(1.15); }
+.mc .tl-sum { position: absolute; top: 31px; display: flex; align-items: center; gap: var(--by-space-inline-xs); max-width: calc(100% - var(--sx, 0px)); font-size: var(--by-text-caption-1-size); line-height: 16px; color: var(--by-color-status-danger-fg); white-space: nowrap; overflow: hidden; }
+.mc .tl-sum.warning { color: var(--by-color-status-warning-fg); }
+.mc .tl-sum .i { width: var(--by-size-icon-sm); height: var(--by-size-icon-sm); flex-shrink: 0; }
+.mc .tl-sum .tx { overflow: hidden; text-overflow: ellipsis; }
+.mc .tl-sum .tx b { font-weight: var(--by-font-weight-semibold); }
+.mc .tl-sum .ex { color: var(--by-color-fg-muted); flex-shrink: 0; }
+/* The card a hover on a mark opens (a Tooltip with rich content: the summary, its time, how the time is known). */
+.mc .fcard { position: absolute; z-index: 9; width: 380px; display: flex; flex-direction: column; gap: var(--by-space-stack-xs); padding: var(--by-space-inset-sm) var(--by-space-inset-md); border-radius: var(--by-radius-lg); background: var(--by-elevation-flyout-bg); border: 1px solid var(--by-elevation-flyout-border); box-shadow: var(--by-depth-16, var(--by-depth-8)); font-size: var(--by-text-caption-1-size); line-height: var(--by-text-caption-1-leading); }
+.mc .fcard .h { display: flex; align-items: center; gap: var(--by-space-inline-sm); font-size: var(--by-text-body-1-size); font-weight: var(--by-font-weight-semibold); }
+.mc .fcard .h .i { width: var(--by-size-icon-md); height: var(--by-size-icon-md); color: var(--by-color-status-danger-fg); flex-shrink: 0; }
+.mc .fcard .msg { font-family: var(--by-font-mono); font-size: var(--by-text-code-size); white-space: normal; word-break: break-word; }
+.mc .fcard .kv { gap: 2px var(--by-space-inline-lg); }
+.mc .fcard .ft { color: var(--by-color-fg-muted); border-top: 1px solid var(--by-color-border-subtle); padding-top: var(--by-space-stack-xs); }
+.mc .fcard .row { display: flex; align-items: flex-start; gap: var(--by-space-inline-sm); padding: 2px 0; }
+.mc .fcard .row .t { color: var(--by-color-fg-muted); font-family: var(--by-font-mono); flex-shrink: 0; }
+/* The aside: the item's pane, as TimelinePane draws it, with the new Failures list. */
+.mc .tl-aside { width: 460px; flex-shrink: 0; border-inline-start: 1px solid var(--by-color-border-subtle); display: flex; flex-direction: column; gap: var(--by-space-stack-md); padding: var(--by-space-inset-md) var(--by-space-inset-lg); overflow: hidden; }
+.mc .tl-aside > * { flex-shrink: 0; }
+.mc .tl-aside .hint { color: var(--by-color-fg-muted); }
+.mc .tl-aside h3 .i.bad { color: var(--by-color-status-danger-fg); }
+.mc .tl-aside h3 .i.ok { color: var(--by-color-status-success-fg); }
+.mc .tl-aside h3 .i.warn { color: var(--by-color-status-warning-fg); }
+.mc .tl-aside .ctx { margin: 0; color: var(--by-color-fg-muted); }
+.mc .fl { display: flex; flex-direction: column; border: 1px solid var(--by-color-border-subtle); border-radius: var(--by-radius-md); }
+.mc .fl > div + div { border-top: 1px solid var(--by-color-border-subtle); }
+.mc .fl .fh { display: flex; align-items: center; gap: var(--by-space-inline-sm); min-height: var(--by-size-control-md); padding: var(--by-space-1) var(--by-space-inline-md); }
+.mc .fl .fh .fx { position: static; margin: 0; width: 16px; height: 16px; box-shadow: none; flex-shrink: 0; }
+.mc .fl .fh .fx.approx { box-shadow: inset 0 0 0 2px var(--by-color-status-danger-solid); }
+.mc .fl .fh .fx .i { width: 10px; height: 10px; }
+.mc .fl .fh .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mc .fl .fh .w .s { color: var(--by-color-fg-muted); font-size: var(--by-text-caption-1-size); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc .fl .sel > .fh { background: var(--by-color-interactive-selected); }
+.mc .fl .fb { display: flex; flex-direction: column; gap: var(--by-space-stack-xs); padding: 0 var(--by-space-inline-md) var(--by-space-stack-sm) calc(var(--by-space-inline-md) + 16px + var(--by-space-inline-sm)); }
+.mc .fl .fb .code { white-space: pre-wrap; word-break: break-word; }
+.mc .fl .gone { color: var(--by-color-fg-muted); font-style: italic; }
+.mc .tl-note { display: flex; align-items: flex-start; gap: var(--by-space-inline-sm); color: var(--by-color-fg-muted); font-size: var(--by-text-caption-1-size); }
+.mc .tl-note .i { width: var(--by-size-icon-sm); height: var(--by-size-icon-sm); margin-top: 2px; flex-shrink: 0; }
+.mc .tl-alert { margin: var(--by-space-stack-sm) var(--by-space-inset-lg) 0; }
+.mc .kbd-in { font-family: var(--by-font-mono); font-size: 11px; padding: 0 4px; border: 1px solid var(--by-color-border-default); border-radius: var(--by-radius-sm); color: var(--by-color-fg-muted); }
+.mc .tl-hover { position: absolute; z-index: 3; width: 1px; }
+@media (forced-colors: active) { .mc .fx, .mc .tl-ov .of, .mc .tl-ov .ofc { forced-color-adjust: none; background: Mark; color: MarkText; } .mc .fx.approx { background: Canvas; box-shadow: inset 0 0 0 2px Mark; color: CanvasText; } }
+</style>
