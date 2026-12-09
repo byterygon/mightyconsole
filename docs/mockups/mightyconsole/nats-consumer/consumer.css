@@ -1,0 +1,120 @@
+<style>
+/* The consumer's Info view and the stream's Consumers list, on the same --by-* roles as page.css. Classes start with cx- (k8s.css has a .num). */
+.mc .cx { display: flex; flex-direction: column; gap: var(--by-space-stack-lg); padding: var(--by-space-stack-md) var(--by-space-inset-lg) var(--by-space-inset-lg); overflow: auto; min-height: 0; flex: 1; }
+.mc .cx h3 { margin: 0; font-size: var(--by-text-body-1-size); font-weight: var(--by-font-weight-semibold); display: flex; align-items: center; gap: var(--by-space-inline-xs); }
+.mc .cx .cap { font-size: var(--by-text-caption-1-size); line-height: var(--by-text-caption-1-leading); color: var(--by-color-fg-muted); }
+.mc .cx-t { font-family: var(--by-font-mono); font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-subtle); }
+
+/* The health line: one sentence saying what is wrong, the rule's numbers, where the verdict comes from */
+.mc .cx-health { display: flex; align-items: flex-start; gap: var(--by-space-inline-md); padding: var(--by-space-inset-sm) var(--by-space-inset-md); border-radius: var(--by-radius-md); border: 1px solid var(--by-color-status-success-border); background: var(--by-color-status-success-bg); }
+.mc .cx-health > .i { width: 20px; height: 20px; flex-shrink: 0; margin-top: 1px; color: var(--by-color-status-success-fg); }
+.mc .cx-health.warn { border-color: var(--by-color-status-warning-border); background: var(--by-color-status-warning-bg); }
+.mc .cx-health.warn > .i { color: var(--by-color-status-warning-fg); }
+.mc .cx-health.crit { border-color: var(--by-color-status-danger-border); background: var(--by-color-status-danger-bg); }
+.mc .cx-health.crit > .i { color: var(--by-color-status-danger-fg); }
+.mc .cx-health.neu { border-color: var(--by-color-border-subtle); background: var(--by-color-bg-layer-alt); }
+.mc .cx-health.neu > .i { color: var(--by-color-fg-muted); }
+.mc .cx-health .cx-ht { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mc .cx-health .hh { font-weight: var(--by-font-weight-semibold); }
+.mc .cx-health .hd { color: var(--by-color-fg-default); }
+.mc .cx-health .cx-src { font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); display: flex; gap: var(--by-space-inline-md); flex-wrap: wrap; }
+.mc .cx-health .ha { display: flex; gap: var(--by-space-inline-sm); align-items: center; flex-shrink: 0; }
+
+/* The flow: not delivered yet → awaiting ack → acknowledged, and the readers beside it */
+.mc .cx-flow { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1.15fr) 20px minmax(0, 1fr) minmax(0, 0.9fr); gap: var(--by-space-inline-sm); align-items: start; }
+.mc .cx-arrow { display: flex; align-items: center; justify-content: center; color: var(--by-color-fg-subtle); }
+.mc .cx-arrow .i { width: 18px; height: 18px; }
+.mc .cx-tile { display: flex; flex-direction: column; gap: 2px; padding: var(--by-space-inset-sm) var(--by-space-inset-md); border: 1px solid var(--by-color-border-subtle); border-radius: var(--by-radius-lg); background: var(--by-color-bg-surface); min-width: 0; position: relative; }
+.mc .cx-tile.side { margin-inline-start: var(--by-space-inline-md); background: var(--by-color-bg-layer-alt); }
+.mc .cx-tile .tl { display: flex; align-items: center; gap: var(--by-space-inline-xs); color: var(--by-color-fg-muted); font-size: var(--by-text-caption-1-size); }
+.mc .cx-tile .tl .sw { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+.mc .cx-tile .tv { font-size: var(--by-text-subtitle-1-size); line-height: var(--by-text-subtitle-1-leading); font-weight: var(--by-font-weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mc .cx-tile .tv small { font-size: var(--by-text-body-1-size); font-weight: var(--by-font-weight-regular); color: var(--by-color-fg-muted); }
+.mc .cx-tile.warn .tv { color: var(--by-color-status-warning-fg); }
+.mc .cx-tile.crit .tv { color: var(--by-color-status-danger-fg); }
+.mc .cx-tile .ts { font-size: var(--by-text-caption-1-size); line-height: var(--by-text-caption-1-leading); color: var(--by-color-fg-muted); }
+.mc .cx-tile .ts b { color: var(--by-color-fg-default); font-weight: var(--by-font-weight-semibold); }
+.mc .cx-tile .cx-sub { flex-direction: column; align-items: flex-start !important; margin-top: var(--by-space-1); padding-top: var(--by-space-1); border-top: 1px dashed var(--by-color-border-subtle); display: flex; align-items: center; gap: var(--by-space-inline-xs); font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); }
+.mc .cx-tile .cx-sub .sl { display: flex; align-items: center; gap: var(--by-space-inline-xs); }
+.mc .cx-tile .cx-sub b { color: var(--by-color-fg-default); font-variant-numeric: tabular-nums; }
+.mc .cx-tile .cx-sub.warn b { color: var(--by-color-status-warning-fg); }
+.mc .cx-meter { height: 6px; border-radius: var(--by-radius-full); background: var(--by-color-bg-inset); overflow: hidden; margin: 2px 0; }
+.mc .cx-meter span { display: block; height: 100%; background: var(--by-chart-cat-3); border-radius: var(--by-radius-full); }
+.mc .cx-meter.crit span { background: var(--by-color-status-danger-solid); }
+
+/* Swatches and bars: the three states of a message, the same colours everywhere */
+.mc .k-acked { background: var(--by-chart-cat-1); }
+.mc .k-wait { background: var(--by-chart-cat-3); }
+.mc .k-todo { background: var(--by-color-bg-inset); box-shadow: inset 0 0 0 1px var(--by-color-border-default); }
+
+/* Where it is: the whole of its messages, then the work left magnified */
+.mc .cx-two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--by-space-inline-xl); }
+.mc .cx-pos { display: flex; flex-direction: column; gap: var(--by-space-stack-sm); min-width: 0; }
+.mc .cx-barrow { display: flex; flex-direction: column; gap: 4px; }
+.mc .cx-barrow .bl { display: flex; justify-content: space-between; gap: var(--by-space-inline-md); font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); font-variant-numeric: tabular-nums; }
+.mc .cx-barrow .bl b { color: var(--by-color-fg-default); font-weight: var(--by-font-weight-semibold); }
+.mc .cx-bar { display: flex; height: 14px; border-radius: var(--by-radius-full); overflow: hidden; background: var(--by-color-bg-inset); gap: 2px; }
+.mc .cx-bar > span { height: 100%; }
+.mc .cx-bar > span.k-todo { box-shadow: none; background: var(--by-color-bg-inset); background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--by-color-fg-subtle) 22%, transparent) 4px 5px); }
+.mc .cx-zoom { height: 12px; position: relative; }
+.mc .cx-zoom svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.mc .cx-zoom path { fill: color-mix(in srgb, var(--by-color-fg-subtle) 12%, transparent); stroke: var(--by-color-border-default); stroke-width: 1; }
+.mc .cx-legend { display: flex; flex-wrap: wrap; gap: var(--by-space-inline-lg); font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); }
+.mc .cx-legend span { display: inline-flex; align-items: center; gap: var(--by-space-inline-xs); }
+.mc .cx-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.mc .cx-legend b { color: var(--by-color-fg-default); font-weight: var(--by-font-weight-semibold); font-variant-numeric: tabular-nums; }
+.mc .cx-seq { font-size: var(--by-text-caption-1-size); line-height: var(--by-text-caption-1-leading); color: var(--by-color-fg-muted); }
+.mc .cx-seq .i, .mc .cx-seq .inf { vertical-align: -3px; }
+.mc .cx-seq b { color: var(--by-color-fg-default); font-weight: var(--by-font-weight-semibold); font-variant-numeric: tabular-nums; }
+.mc .cx-nobar { padding: var(--by-space-inset-sm) var(--by-space-inset-md); border: 1px dashed var(--by-color-border-default); border-radius: var(--by-radius-md); font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); }
+
+/* The chart: not delivered yet over the last hour, from the Monitor's samples */
+.mc .cx-chart { display: flex; flex-direction: column; gap: var(--by-space-stack-xs); min-width: 0; }
+.mc .cx-chart svg { width: 100%; height: 120px; display: block; overflow: visible; }
+.mc .cx-chart .grid { stroke: var(--by-color-border-subtle); stroke-width: 1; }
+.mc .cx-chart .area { fill: color-mix(in srgb, var(--by-color-fg-muted) 12%, transparent); }
+.mc .cx-chart .line { fill: none; stroke: var(--by-color-fg-muted); stroke-width: 2; stroke-linejoin: round; }
+.mc .cx-chart .now { fill: var(--by-color-fg-muted); stroke: var(--by-color-bg-surface); stroke-width: 2; }
+.mc .cx-chart text { font-size: 11px; fill: var(--by-color-fg-muted); font-family: var(--by-font-sans); font-variant-numeric: tabular-nums; }
+.mc .cx-chart .empty { height: 120px; display: flex; align-items: center; justify-content: center; text-align: center; border: 1px dashed var(--by-color-border-default); border-radius: var(--by-radius-md); color: var(--by-color-fg-muted); font-size: var(--by-text-caption-1-size); padding: 0 var(--by-space-inset-md); }
+
+/* Settings and sequences: two description lists */
+.mc .cx-dls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--by-space-inline-xl); }
+.mc .cx-dl { display: grid; grid-template-columns: 190px minmax(0, 1fr); margin: 0; border-top: 1px solid var(--by-color-border-subtle); }
+.mc .cx-dl dt, .mc .cx-dl dd { padding: 5px 0; border-bottom: 1px solid var(--by-color-border-subtle); margin: 0; min-width: 0; }
+.mc .cx-dl dt { color: var(--by-color-fg-muted); display: flex; align-items: center; gap: var(--by-space-inline-xs); }
+.mc .cx-dl dd { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The header's auto refresh control (ui/src/app/auto-refresh.tsx) */
+.mc .cx-ar { display: inline-flex; align-items: center; gap: var(--by-space-inline-sm); color: var(--by-color-fg-muted); font-size: var(--by-text-caption-1-size); white-space: nowrap; }
+.mc .cx-ar.bad { color: var(--by-color-status-danger-fg); }
+
+/* An open hint (the InfoHint's popover) */
+.mc .cx-tip { position: absolute; z-index: 9; width: 340px; display: flex; flex-direction: column; gap: var(--by-space-2); padding: var(--by-space-3); border-radius: var(--by-radius-md); background: var(--by-elevation-flyout-bg); border: 1px solid var(--by-elevation-flyout-border, var(--by-color-border-subtle)); box-shadow: var(--by-elevation-flyout-shadow); font-size: var(--by-text-caption-1-size); line-height: var(--by-text-caption-1-leading); color: var(--by-color-fg-default); font-weight: var(--by-font-weight-regular); white-space: normal; }
+.mc .cx-tip b { font-weight: var(--by-font-weight-semibold); color: var(--by-color-fg-default) !important; }
+.mc .cx-tip .ex { padding-inline-start: var(--by-space-2); border-inline-start: 2px solid var(--by-color-border-strong); color: var(--by-color-fg-muted); }
+.mc .inf.on { color: var(--by-color-fg-link); }
+
+/* The stream's Consumers list */
+.mc .cx-list { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.mc .cx-list th, .mc .cx-list td { height: var(--by-size-control-lg); padding: 0 var(--by-space-inline-md); white-space: nowrap; border-bottom: 1px solid var(--by-color-border-subtle); text-align: start; }
+.mc .cx-list th { position: relative; height: auto; padding-block: 6px; font-weight: var(--by-font-weight-semibold); font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); vertical-align: bottom; }
+.mc .cx-list th .cx-t { display: block; font-weight: var(--by-font-weight-regular); }
+.mc .cx-list th > span.h { display: inline-flex; align-items: center; gap: 2px; }
+.mc .cx-list th:first-child, .mc .cx-list td:first-child { padding-inline-start: var(--by-space-inset-lg); }
+.mc .cx-list .r { text-align: end; }
+.mc .cx-list th.r > span.h { justify-content: flex-end; }
+.mc .cx-list td.warn b, .mc .cx-list td.warn { color: var(--by-color-status-warning-fg); }
+.mc .cx-list td.crit { color: var(--by-color-status-danger-fg); font-weight: var(--by-font-weight-semibold); }
+.mc .cx-list tr.hov td { background: var(--by-color-interactive-hover); }
+.mc .cx-list .lnk { color: var(--by-color-fg-link, var(--by-color-accent-fg)); font-family: var(--by-font-mono); font-size: var(--by-text-code-size); }
+.mc .cx-list .mini { display: flex; width: 110px; height: 8px; border-radius: var(--by-radius-full); overflow: hidden; background: var(--by-color-bg-inset); gap: 1px; }
+.mc .cx-list .mini > span { height: 100%; }
+.mc .cx-list .mini > span.k-todo { box-shadow: none; background: var(--by-color-bg-inset); background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--by-color-fg-subtle) 25%, transparent) 3px 4px); }
+.mc .cx-list .ofmax { color: var(--by-color-fg-muted); }
+.mc .cx-list .why { color: var(--by-color-fg-muted); font-size: var(--by-text-caption-1-size); max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+
+/* Loading */
+.mc .cx .skel.big { height: 22px; }
+@media (forced-colors: active) { .mc .cx-bar > span, .mc .cx-list .mini > span, .mc .cx-legend i, .mc .cx-tile .sw { forced-color-adjust: none; border: 1px solid CanvasText; } }
+</style>

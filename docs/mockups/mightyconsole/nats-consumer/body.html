@@ -1,0 +1,48 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-226 · DOC-21 §6.3, NATS: Consumer; DOC-28 §3.5</p>
+    <h1>NATS consumer and stream: numbers and charts that explain themselves</h1>
+    <p class="lead">Uy Son said on 2026-12-08 that the consumer's numbers and the way they are shown are still hard to understand, and had to ask how to read the four numbers and the position bar, what the ack floor is, and whether Redelivered falls when a redelivery succeeds. Today the Info view (<code>ConsumerTab.tsx</code>) shows Pending, Ack pending, Redelivered and Waiting pulls as four bare numbers, a bar without numbers on it (none for a filtered consumer, Open question 112), and the settings and sequences in two lists, with no hint. This redraws the Info view and the stream's Consumers list: one plain name per number, used everywhere, with the NATS term under it; the numbers in the order a message goes through them; a health line that says what is wrong in words, from the Monitor's rules (DOC-28 §3.5); a bar of the consumer's messages that is correct for a filtered consumer too; the last hour as a chart; an InfoHint on every number and term. The hints say only what the lab showed (section 4). Theme, density and language apply to every frame; frame links take <code>?solo=&lt;id&gt;&amp;theme=&amp;density=&amp;lang=en|vi</code>.</p>
+    <div class="who-key"><span><b>Colours</b> violet: acknowledged · teal: awaiting ack · grey hatched: not delivered yet (the chart line too); the health line is green, amber, red or grey as the Monitor's levels</span><span><b>Bob Nguyen</b> operator on edge-nats (reading a consumer needs nats.read only)</span></div>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="lab" aria-labelledby="h-lab">
+    <div class="part-head">
+      <p class="eyebrow">4 · What the lab showed</p>
+      <h2 class="s" id="h-lab">NATS 2.12.15 (the lab's pinned <code>nats:2.12-alpine</code>), a pull consumer with explicit ack, ack wait 1 s, max deliver 3, on 2026-12-09</h2>
+      <p class="lead">Every hint in this mockup rests on these reads of <code>consumer info</code>, taken with the lab tools' client against a throwaway server.</p>
+    </div>
+    <ol class="choices">
+      <li><b>Redelivered is not a total.</b> A message fetched, not acknowledged, and delivered again: Redelivered 1, Ack pending 1. Acknowledged: Redelivered 0, Ack pending 0, and the ack floor moves to it.</li>
+      <li><b>A message given up on after Max deliver stays in Redelivered.</b> After its third delivery and the ack wait, the next fetch gave the next message, the max-deliveries advisory came (on that fetch, as TSK-190 saw), the message left Ack pending and the ack floor passed it. Redelivered stayed at 1: after more messages were delivered and acknowledged, after 5 s, and after a server restart. Deleting that message from the stream took it to 0 (a purge too).</li>
+      <li><b>The ack floor waits for the oldest open message.</b> Sequences 2, 3, 4 delivered; 3 and 4 acknowledged: floor still 1. Then 2 acknowledged: floor 4.</li>
+      <li><b>Waiting pulls is the open pull requests now.</b> 0 between fetches; 1 while one fetch waits with an expiry.</li>
+      <li><b>A filtered consumer's counts are its own, and the stream can count its filter.</b> Filter <code>t.b</code> (5 of 10 messages): Pending 5 at the start; after taking 2 and acknowledging 1, Pending 3, Ack pending 1. <code>streams.info</code> with <code>subjects_filter</code> <code>t.b</code> gave 5, the total its filter takes. Its consumer sequence counts only its own deliveries (2 when the stream sequence was 4).</li>
+      <li><b>Ack policy none.</b> Ack pending 0 and the ack floor equal to the last delivered sequence.</li>
+    </ol>
+  </section>
+
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head">
+      <p class="eyebrow">5 · Open questions</p>
+      <h2 class="s" id="h-questions">What the request and DOC-21 §6.3 leave open, each drawn with a default</h2>
+      <p class="lead">Added to DOC-21 §19 as open questions 135 to 139 with this mockup, all <b>Needs human</b>. None is a security choice: everything shown is read with <code>nats.read</code>, as today.</p>
+    </div>
+    <ol class="choices" start="135">
+      <li><b>The Info view</b> (§6.3 Consumer). Top to bottom: the health line; the flow (Not delivered yet → Awaiting ack, with <i>of them delivered more than once</i> inside it → Acknowledged with its rate and time to clear; Pull requests open, or Client listening for push, beside it); <i>Where it is</i>: the bar of its messages (acknowledged, awaiting ack, not delivered yet, each part at least 3 px), the work left magnified under it, and the ack floor and last delivered in words, never as marks on a sequence axis (112); the last hour of Not delivered yet; Settings and Sequences. An InfoHint on every number and NATS term, from the lab's facts (section 4). Ack policy none shows Done and no Awaiting ack. <span class="tagq">c-healthy</span> <span class="tagq">c-floor</span> <span class="tagq">c-redelivered</span> <span class="tagq">c-acknone</span></li>
+      <li><b>A filtered consumer's bar</b> (amends Open question 112 (b)). Its total is the sum of <code>streams.info</code> subject counts with the consumer's filter subjects as <code>subjectsFilter</code> (overlapping filters are counted once per subject); the bar is drawn against that total and says <i>of N in the stream</i>. When the server would page the subjects (over 100,000 under the filter) or the read fails, no share is drawn and a line says why; the work left stays, exact. Read with the consumer every 2 s, or once a minute? Default: once a minute and on Refresh. <span class="tagq">c-filtered</span> <span class="tagq">c-filtered-nocount</span></li>
+      <li><b>Where health, rate and the chart come from</b> (DOC-28 §3.3, §3.5). The Consumer tab opens <code>nats.monitor.watch</code> for its stream with the stream in <code>expanded</code> (samples every interval, not once a minute) and reads this consumer's row: <code>findings</code>, <code>ackRate</code>, <code>drain</code>, <code>deadLetters</code>, <code>series</code>. The same rules and thresholds as the Monitor, never a second set. Before the first samples, or where the watch is refused, the line uses one read only: Awaiting ack at its maximum is critical, a push consumer without a listener a warning, paused neutral; otherwise <i>No problem in this read</i>. The chart is Not delivered yet only, as the Monitor keeps it; Awaiting ack over time would need a second series in <code>ConsumerRow</code> (not drawn). <span class="tagq">c-lagging</span> <span class="tagq">c-stuck</span> <span class="tagq">c-noreader</span> <span class="tagq">s-nomonitor</span></li>
+      <li><b>The stream's Consumers list</b> (§6.3 Stream). Columns: Name, Health (the worst rule in a few words, every rule in the tooltip), Filter, Where it is (the small bar), Not delivered yet, Awaiting ack / max, Delivered more than once, Pull requests (or push and its listener), Last delivery; the Kind column goes (the badge in the Info view and the readers column carry it). The same hints in the headers. Column resize and sort as TSK-218 built them. <span class="tagq">l-consumers</span> <span class="tagq">l-tooltip</span></li>
+      <li><b>One name per number, and the Vietnamese</b> (DOC-26, the glossary). Pending = <i>Not delivered yet</i> / <i>Chưa phát</i>; Ack pending = <i>Awaiting ack</i> / <i>Chờ ack</i>; Redelivered = <i>Delivered more than once</i> / <i>Phát nhiều lần</i>; Waiting pulls = <i>Pull requests open</i> / <i>Yêu cầu pull đang mở</i>; acknowledged = <i>Đã ack</i>; ack floor stays <i>ack floor</i>. <i>Đang chờ</i> (the glossary's pending) is no longer used for two numbers. The NATS terms (Pending, Ack pending, Redelivered, Waiting pulls) stay in English under each name, in both languages. Health words: Keeping up = <i>Theo kịp</i>, Falling behind = <i>Đang chậm dần</i>, Delivery has stopped = <i>Đã ngừng phát</i>, No reader takes messages = <i>Không có reader nào nhận message</i>; <i>reader</i> (a program that takes a consumer's messages) joins the NATS words that stay English. <span class="tagq">all</span></li>
+    </ol>
+  </section>
+</div>
