@@ -298,6 +298,15 @@ async fn a_stored_profile_browses_the_cluster_and_manages_topics() {
     assert_eq!(again["remote"]["name"], "TopicAlreadyExists");
     // Destructive: the helper types the topic's name when asked.
     call(&mut tab, &mut id, "kafka.topics.delete", topic.clone()).await;
+    // Kafka deletes a topic in the background: the metadata may show it for a moment longer.
+    for _ in 0..50 {
+        id += 1;
+        tab.call(id, "kafka.topics.describe", topic.clone()).await;
+        if tab.frame(id).await.kind == ambidex::Kind::Error {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
     refused(
         &mut tab,
         &mut id,
