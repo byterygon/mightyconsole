@@ -41,6 +41,15 @@
     <ol class="choices" start="140">
       <li><b>Pausing a consumer</b> (TSK-252). Presets and a time, never in the past; Resume asks nothing; <code>nats.write</code>, Write. The push behaviour after Resume is said in the dialog. <span class="tagq">c-pause</span> <span class="tagq">c-pause-time</span> <span class="tagq">c-paused</span></li>
       <li><b>What an edit may change</b> (TSK-253). The lab's list: max waiting is read only too, storage is editable. <span class="tagq">c-edit</span> <span class="tagq">c-edit-invalid</span></li>
+      <li><b>Publishing to a stream</b> (TSK-254). A third mode, <i>Publish to stream</i>, that shows the ack; headers stay plain rows; duplicates in amber, refusals with the server's reason in words. <span class="tagq">p-ack</span> <span class="tagq">p-dup</span> <span class="tagq">p-refused</span></li>
+      <li><b>Deleting one stream message</b> (TSK-255). A plain delete, <code>nats.destroy</code>, a confirmation naming stream and sequence. Off on deny-delete and sealed streams (server limits) and on mirrors (a choice: the server allows it). <span class="tagq">s-msg-menu</span> <span class="tagq">s-msg-delete</span> <span class="tagq">s-msg-locked</span></li>
+      <li><b>TTLs</b> (TSK-256). Message TTL warns that it cannot be turned off before Save; the Publish TTL field and the KV Put TTL field show only where the stream or bucket allows it, otherwise off with the reason. <span class="tagq">s-edit-ttl</span> <span class="tagq">p-ttl</span> <span class="tagq">k-put-ttl</span> <span class="tagq">k-put-nottl</span></li>
+      <li><b>Cluster operations</b> (TSK-259, security). Stepdown: <code>nats.write</code>, Write, confirmation. Peer remove: <code>nats.destroy</code>, Destructive, typed name, a warning when no server can take the peer's place. Both off on R1, with the data-loss reason from the lab. <span class="tagq">s-info</span> <span class="tagq">s-stepdown</span> <span class="tagq">s-peer-remove</span> <span class="tagq">s-r1</span></li>
+    </ol>
+    <ol class="choices" start="148">
+      <li><b>The stream's hidden settings</b> (TSK-257). An Advanced section in the stream form, closed by default; Info lists those that are set; first sequence read only after create. <span class="tagq">s-edit-ttl</span> <span class="tagq">s-info</span></li>
+      <li><b>Priority groups and Unpin</b> (TSK-258). Pull only; the groups under the consumer's bar with who holds the pin; Unpin is a Write with a short confirmation. <span class="tagq">g-info</span> <span class="tagq">g-unpin</span> <span class="tagq">g-form</span></li>
+      <li><b>Buckets</b> (TSK-261). Edit bucket with storage read only and per-key TTL one way; object metadata edited in the pane; links in the list; Watch as a live list; Seal is Destructive with the typed name, and a sealed store still ages out. <span class="tagq">k-edit</span> <span class="tagq">o-object</span> <span class="tagq">o-link</span> <span class="tagq">o-watch</span> <span class="tagq">o-seal</span> <span class="tagq">o-sealed</span></li>
     </ol>
   </section>
 </div>

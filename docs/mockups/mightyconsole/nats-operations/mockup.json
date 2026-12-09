@@ -21,7 +21,7 @@
   "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact&lang=en|vi",
   "fonts": "none",
   "source": "parts written in git; the NATS consumer mockup's data, shell, Info view, styles and Vietnamese and the NATS monitor mockup's page.css, monitor.css, icons, dark tokens, helpers and tail are used in place",
-  "sha256": "625ad4bfaad6c42de618a6fddbe4fc13495e5e73740f42d312d18100e3ba99aa",
+  "sha256": "bbd3e09a09bd0c1454b76b54194f86231c44a43df6c348074ec61f125467406e",
   "parts": [
     "head.html",
     "../../../../packages/design-tokens/generated/default/tokens.css",
@@ -40,6 +40,8 @@
     "../nats-consumer/script/06-vi.js",
     "script/01-ops.js",
     "script/02-consumer.js",
+    "script/03-stream.js",
+    "script/04-groups-buckets.js",
     "script/07-vi.js",
     "script/08-frames.js",
     "../nats-monitor/tail.html"

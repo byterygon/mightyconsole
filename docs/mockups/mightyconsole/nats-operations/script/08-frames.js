@@ -33,8 +33,95 @@
     () => info("billing", {}, toast(t("Updated billing: ack wait 60 s, max ack pending 50. Its place is kept."))),
     [["Result", "<p>The tab reads the consumer again; the toast lists what changed. The audit entry has the old and new values of each changed field.</p>"]]);
 
+  // 2 Publish to a stream (TSK-254) and per-message TTL (TSK-256)
+  const pub = (o, overlay = "") => frameTabs({ tabs: [{ title: "ORDERS" }, { title: t("Publish"), sel: true }], page: publishPage(o), overlay, sel: "" });
+  add("publish", "p-ack", "Publish to stream · the ack: stream and sequence",
+    () => pub({}),
+    [["A third mode", "<p>Publish and Request go through core NATS and show no ack. <i>Publish to stream</i> waits for the stream's PubAck and shows where the message was stored (Open question 142). The subject says which stream takes it before sending.</p>"],
+     ["Headers stay headers", "<p><code>Nats-Msg-Id</code> and <code>Nats-Expected-*</code> are plain header rows, no fields of their own; the result explains what they did.</p>"],
+     ["Permission", "<p>As Publish today: <code>nats.write</code>, recorded with subject, stream and sequence, never the payload.</p>"]]);
+  add("publish", "p-dup", "Publish to stream · a duplicate inside the window",
+    () => pub({ result: "dup" }),
+    [["Duplicate", "<p>Lab: publishing the same Nats-Msg-Id again inside the duplicate window answers the first copy's sequence with <code>duplicate: true</code> and stores nothing. The result says that in words, in amber, not as an error.</p>"]]);
+  add("publish", "p-refused", "Publish to stream · refused by the stream, with the reason",
+    () => pub({ result: "refused" }),
+    [["Refusals", "<p>From the lab: 10071 wrong last sequence (the text names the stream's last sequence, also for the per-subject check, so the screen does not call it the subject's), 10060 expected stream, 10166 TTL off, 10165 TTL not valid; a subject no stream takes is <i>no responders</i> and reads <i>No stream takes this subject</i>. The form stays as it was.</p>"]]);
+  add("publish", "p-ttl", "Publish to stream on SESSIONS · the TTL field, shown only where the stream allows it",
+    () => pub({ ttl: true }),
+    [["TTL", "<p>The field appears only for a subject of a stream with message TTL on (Open question 144); it sends <code>Nats-TTL</code>. Lab: at least 1 s (500ms and text refused, 10165), <code>never</code> valid. The ack says when the message goes.</p>"]]);
+
+  // 3 The stream: delete one message (TSK-255), settings and TTL (TSK-256, TSK-257), cluster (TSK-259)
+  const st = (page, overlay = "", sel = "ORDERS") => frameTabs({ tabs: sTabs(sel), page, overlay, sel });
+  add("stream", "s-msg-menu", "ORDERS, Messages · a message's menu: Delete message…",
+    () => { WHO = "alice"; return st(messagesPage({ menu: true })); },
+    [["Where", "<p>Each message row of the Messages view gets a menu; <i>Delete message…</i> is at its end, in red (Open question 143). Alice is admin: she has <code>nats.destroy</code>.</p>"]]);
+  add("stream", "s-msg-delete", "Delete message… · the destroy confirmation, naming stream and sequence",
+    () => { WHO = "alice"; return st(messagesPage(), deleteMsgDlg()); },
+    [["Confirmation", "<p>The destroy confirmation of DOC-25, without a typed name: it is one message. It says what happens to consumers: lab, a message awaiting ack that is deleted leaves Awaiting ack. A plain delete (<code>no_erase</code>); secure erase is not offered.</p>"],
+     ["After", "<p>The row goes; a sequence already deleted (10043) or past the end (10057 <i>stream store EOF</i>) reads <i>No message at sequence N</i>.</p>"]]);
+  add("stream", "s-msg-locked", "The same menu for an operator · Delete off, needing nats.destroy",
+    () => st(messagesPage({ menu: true, locked: true })),
+    [["Off, with the reason", "<p>Bob reads and writes but does not delete. On a stream with deny-delete or a sealed one the item is off for everyone, with that reason (lab: 10057, 10109). A mirror accepts deletes, but the item stays off there by default: the mirror would no longer match its source (Open question 143).</p>"]]);
+  add("stream", "s-edit-ttl", "Edit stream ORDERS · Message TTL, one way, and the new Advanced section",
+    () => st(streamInfoPage(), streamSheet()),
+    [["Message TTL", "<p>Lab: once on it cannot be turned off (10052), so a warning shows as soon as it is switched on, before Save. Subject delete marker TTL is at least 1 s.</p>"],
+     ["Advanced", "<p>Metadata, subject transform, republish, placement and consumer limits, kept today on update but never shown (Open question 148). First sequence is read only after create: the server accepts a change and ignores it. Storage and retention to or from work-queue stay read only, as now.</p>"]]);
+  add("stream", "s-info", "ORDERS, Info · the settings now shown, and the cluster with Step down",
+    () => st(streamInfoPage()),
+    [["Info", "<p>The settings that are set show under <i>Settings</i>, each with a hint. The cluster part lists the peers; <i>Step down leader…</i> is under them and each peer has a menu with <i>Remove from the stream…</i> (Open question 145).</p>"]]);
+  add("stream", "s-stepdown", "Step down leader… · a Write with a confirmation",
+    () => st(streamInfoPage(), stepdownDlg()),
+    [["Stepdown", "<p>Lab: the leader moves to another current replica; for a consumer too (in its tab's More menu). <code>nats.write</code>, Write, audited. On one server every cluster call answers 10010, so the actions do not show there.</p>"]]);
+  add("stream", "s-peer-remove", "Remove nats-3 from ORDERS · Destructive, typed name, and no server to take its place",
+    () => { WHO = "alice"; return st(streamInfoPage(), peerRemoveDlg()); },
+    [["Peer remove", "<p><code>nats.destroy</code>, Destructive, the typed stream name (Open question 145). Lab: with 3 servers and R3 the server answered 10075 <i>peer remap failed</i> and still removed the peer, leaving 2 of 3; the dialog warns before, and the tab reads the stream again after any answer.</p>"]]);
+  add("stream", "s-r1", "AUDIT, one replica · Step down and Remove off, because the messages would be lost",
+    () => st(streamInfoPage({ r1: true }), "", "AUDIT"),
+    [["R1", "<p>Lab: on an R1 stream peer remove answered success and the stream came back on another server <b>empty</b> (5 messages to 0); stepdown answered success and did nothing. Both stay off with the reason.</p>"]]);
+
+  // 4 Priority groups (TSK-258)
+  add("groups", "g-info", "workers · its priority groups, who holds the pin, Unpin",
+    () => frame({ tab: "workers", page: workersPage() }),
+    [["Groups", "<p>Under the bar of layout A: one line per group, the pinned client and since when, from <code>priority_groups</code> of the consumer info. Lab: the first pull of a group is pinned (Nats-Pin-Id); other clients get 408 until the pin times out (Open question 149).</p>"]]);
+  add("groups", "g-unpin", "Unpin… · a short confirmation",
+    () => frame({ tab: "workers", page: workersPage(), overlay: unpinDlg() }),
+    [["Unpin", "<p><code>nats.write</code>, Write, audited. Lab: after Unpin nobody is pinned until the next pull; an unknown group is 10160.</p>"]]);
+  add("groups", "g-form", "Edit consumer workers · Priority groups (pull only)",
+    () => frame({ tab: "workers", page: workersPage(), overlay: groupsSheet() }),
+    [["Form", "<p>Policy none, overflow or pinned client, the groups and the pin timeout, in the consumer form (create and edit). Lab: push consumers are refused (10178), so the section is off for them; policy and groups change on edit.</p>"]]);
+
+  // 5 Key-Value and Object Store (TSK-256 KV TTL, TSK-261)
+  add("buckets", "k-put-ttl", "sessions, Put key · a TTL for the key",
+    () => frameB("sessions", kvPage("sessions"), putSheet("sessions")),
+    [["Per-key TTL", "<p>Only on a bucket with per-key TTL (limit markers). Lab: the key expired on time and left a delete marker, so watchers see it. The keys list shows when each expires.</p>"]]);
+  add("buckets", "k-put-nottl", "flags, Put key · TTL off, with the reason and the way to turn it on",
+    () => frameB("flags", kvPage("flags"), putSheet("flags")),
+    [["Off", "<p>Lab: a TTL on a bucket without it is refused (10166). The field shows off with the reason and a link to Edit bucket.</p>"]]);
+  add("buckets", "k-edit", "Edit bucket flags · what NATS can change; per-key TTL is one way",
+    () => frameB("flags", kvPage("flags"), bucketSheet()),
+    [["Edit bucket", "<p>Lab: description, history, TTL, max bytes, max value size and replicas update; storage is refused, so it is read only. Per-key TTL can be turned on for an existing bucket, never off (Open question 150).</p>"]]);
+  add("buckets", "o-object", "docs · an object's metadata now editable, links in the list",
+    () => frameB("docs", objPage()),
+    [["Metadata and links", "<p>Name, description and headers are edited in the object pane (TSK-261). Links show in the list with an arrow to what they point at; <i>Add a link to it…</i> starts one. Seal and Delete store are in More.</p>"]]);
+  add("buckets", "o-link", "Add a link · to an object or a whole bucket",
+    () => frameB("docs", objPage(), linkDlg()),
+    [["Links", "<p>A link is an entry that points; Get follows it. Links are a client convention of the Object Store, not a server feature: not checked in the lab.</p>"]]);
+  add("buckets", "o-watch", "docs, Watch · puts and deletes as they happen",
+    () => frameB("docs", objPage({ watch: true })),
+    [["Watch", "<p>A live list of the bucket's changes while the tab is open (lab: a put and a delete each arrive, the delete marked deleted). Stop watching ends it.</p>"]]);
+  add("buckets", "o-seal", "Seal docs · Destructive and one way, typed name",
+    () => { WHO = "alice"; return frameB("docs", objPage(), sealDlg()); },
+    [["Seal", "<p>Lab: a sealed store still reads; put and delete are refused (10109); unseal is refused (10052); its TTL can still change and objects still age out; the store can still be deleted. So <code>nats.destroy</code>, Destructive, typed name (Open question 150).</p>"]]);
+  add("buckets", "o-sealed", "docs once sealed · read only, said once at the top",
+    () => frameB("docs", objPage({ sealed: true })),
+    [["Sealed", "<p>The badge, one alert with what still happens, and the change actions off with the reason.</p>"]]);
+
   const PARTS = [
     ["consumer", "1 · Pause, Resume and Edit a consumer", "TSK-252 and TSK-253: pause until a time, resume, and change a consumer without losing its place"],
+    ["publish", "2 · Publish to a stream", "TSK-254 and the TTL of TSK-256: the stream's ack, a duplicate, a refusal, a message that expires"],
+    ["stream", "3 · The stream", "TSK-255 delete one message, TSK-256 and TSK-257 the stream form, TSK-259 stepdown and peer remove"],
+    ["groups", "4 · Priority groups", "TSK-258: which client holds the pin, Unpin, the form"],
+    ["buckets", "5 · Key-Value and Object Store", "TSK-256 per-key TTL and TSK-261: edit a bucket, metadata, links, watch, seal"],
   ];
   const params = new URLSearchParams(location.search);
   const read = (k, d) => { try { return localStorage.getItem("tsk263ops-" + k) ?? d; } catch { return d; } };
