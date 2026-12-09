@@ -7,17 +7,17 @@
   "specs": [
     "DOC-30"
   ],
-  "status": "in review",
-  "approved": null,
-  "approvedVersion": null,
+  "status": "approved",
+  "approved": "2026-12-09",
+  "approvedVersion": "git PR #395, Uy Son 2026-12-09; tokens frozen in tokens.snapshot.css at approval",
   "artifact": "none (mockups are kept in git, not published as artifacts)",
   "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact&lang=en|vi",
   "fonts": "none",
-  "source": "parts written in git; the page.css, monitor.css, icons, dark tokens, helpers and tail are the NATS monitor mockup's parts and k8s.css the Kubernetes mockup's, used in place; the tokens are linked from packages/design-tokens until approval",
-  "sha256": "a95d458d12f1c7fd0f20715a03e6d8e7c2ce0c24558a8d6a694bca698fd3ecf7",
+  "source": "parts written in git; the page.css, monitor.css, icons, dark tokens, helpers and tail are the NATS monitor mockup's parts and k8s.css the Kubernetes mockup's, used in place; the tokens were frozen into tokens.snapshot.css at approval",
+  "sha256": "b396181b9e7849f95f34c8b4dc70842bddbccbe7668e36b8feb47154c00857cb",
   "parts": [
     "head.html",
-    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "tokens.snapshot.css",
     "../nats-monitor/tokens.dark.css",
     "../nats-monitor/page.css",
     "../nats-monitor/monitor.css",
