@@ -71,6 +71,15 @@ class Cdp {
         else waiter?.resolve(message.result ?? {});
       } else for (const listener of this.listeners) listener(message);
     });
+    // A dead browser answers nothing: every call still waiting fails, not hangs.
+    const lost = () => {
+      for (const [id, waiter] of this.pending) {
+        this.pending.delete(id);
+        waiter.reject(new Error("CDP socket closed"));
+      }
+    };
+    socket.addEventListener("close", lost);
+    socket.addEventListener("error", lost);
   }
   static connect(url: string): Promise<Cdp> {
     return new Promise((resolve, reject) => {
@@ -79,10 +88,20 @@ class Cdp {
       socket.addEventListener("error", () => reject(new Error(`cannot connect to ${url}`)), { once: true });
     });
   }
-  send(method: string, params: Params = {}, sessionId?: string): Promise<Params> {
+  /** Rejects with the method's name when the page does not answer in `timeoutMs`; no retry. */
+  send(method: string, params: Params = {}, sessionId?: string, timeoutMs = 60_000): Promise<Params> {
     const id = ++this.nextId;
-    this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`CDP ${method} did not answer in ${timeoutMs / 1000} s`));
+      }, timeoutMs);
+      this.pending.set(id, {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      });
+      this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
   }
   on(listener: (m: Message) => void): () => void {
     this.listeners.add(listener);
