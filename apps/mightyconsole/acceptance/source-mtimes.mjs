@@ -68,22 +68,39 @@ if (command === "record") {
   const built = parse(readFileSync(record, "utf8"));
   rmSync(record);
   const modified = new Set(git("diff", "--name-only", "-z").split("\0").filter(Boolean));
-  let same = 0;
-  const changed = [];
-  for (const [path, id] of tracked()) {
-    if (built.get(path) !== id || modified.has(path)) {
-      changed.push(path);
-      continue;
-    }
+  const now = tracked();
+  const date = (path) => {
     try {
       lutimesSync(join(root, path), OLD, OLD);
-      same += 1;
+      return true;
     } catch (e) {
       // A tracked file missing from the working tree: nothing to date.
       if (e.code !== "ENOENT") throw e;
+      return false;
     }
+  };
+  let same = 0;
+  const changed = [];
+  for (const [path, id] of now) {
+    if (built.get(path) !== id || modified.has(path)) changed.push(path);
+    else if (date(path)) same += 1;
   }
-  console.log(`source-mtimes: ${same} files as built, ${changed.length} changed since the cached build`);
+  const deleted = [...built.keys()].filter((path) => !now.has(path));
+  // Directories too: a build script's rerun-if-changed on a directory (mightyconsole-server's
+  // proto/temporal) compares the newest time under it, the directories' own included, and git
+  // gives them the checkout time. A directory gets the old time unless a file under it changed,
+  // was added or was deleted (a deletion shows nowhere else).
+  const ancestors = (path) => {
+    const dirs = [];
+    for (let i = path.indexOf("/"); i !== -1; i = path.indexOf("/", i + 1)) dirs.push(path.slice(0, i));
+    return dirs;
+  };
+  const keep = new Set([...changed, ...deleted].flatMap(ancestors));
+  const dirs = new Set([...now.keys()].flatMap(ancestors));
+  let dated = 0;
+  for (const dir of dirs) if (!keep.has(dir) && date(dir)) dated += 1;
+  changed.push(...deleted.map((path) => `${path} (deleted)`));
+  console.log(`source-mtimes: ${same} files and ${dated} directories as built, ${changed.length} changed since the cached build`);
   for (const path of changed.slice(0, 50)) console.log(`  ${path}`);
   if (changed.length > 50) console.log(`  ... and ${changed.length - 50} more`);
 } else {
