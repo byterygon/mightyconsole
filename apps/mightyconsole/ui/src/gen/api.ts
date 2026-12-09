@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:0bf9e887958a1a1af1b9d2c59823d5a276abacf0e2f1c7150be62bf691e611de";
+export const SCHEMA_HASH = "sha256:fe31930e9e008d9b522fdf5ef65dff47609ba1e3788cafc2e61c5ce823565fda";
 
 // ---- Types
 
@@ -1991,7 +1991,21 @@ error?: string, id: number, host: string, port: number, rack?: string, };
 
 export type KafkaBrokerInput = { connId: string, brokerId: number, };
 
+export type KafkaCheckInput = { connId: string, subject: string, schema: string, schemaType: SchemaType, references?: Array<SchemaReference> | null, 
+/**
+ * The version to check against: a number or `"latest"` (the default).
+ */
+against?: SchemaVersion | null, };
+
+export type KafkaCheckOutput = { compatible: boolean, 
+/**
+ * Why not (the registry's verbose messages).
+ */
+messages: Array<string>, };
+
 export type KafkaClusterInfo = { clusterId: string, controllerId: number, brokers: Array<KafkaBrokerDetail>, };
+
+export type KafkaCompatibilityOutput = { level: string, };
 
 export type KafkaCompression = "none" | "gzip" | "snappy" | "lz4" | "zstd";
 
@@ -2176,6 +2190,24 @@ timestampUs: number,
  */
 size: number, schemaRef?: string, };
 
+export type KafkaRegisterInput = { connId: string, subject: string, schema: string, schemaType: SchemaType, references?: Array<SchemaReference> | null, normalize?: boolean | null, };
+
+export type KafkaRegisterOutput = { id: number, version: number, };
+
+export type KafkaRegistryInfo = { url: string, 
+/**
+ * The global compatibility level (BACKWARD, FULL_TRANSITIVE, NONE, ...).
+ */
+compatibility?: string, 
+/**
+ * READWRITE, READONLY or IMPORT.
+ */
+mode: string, };
+
+export type KafkaRegistryInput = { connId: string, };
+
+export type KafkaRegistrySchema = { id: number, subject?: string, version?: number, schemaType: SchemaType, schema: string, references: Array<SchemaReference>, };
+
 export type KafkaResetOffsetsInput = { connId: string, groupId: string, topic: string, 
 /**
  * Every partition of the topic when absent.
@@ -2209,6 +2241,40 @@ next?: string,
 error?: string, };
 
 export type KafkaResetTo = "earliest" | "latest" | "offset" | "time" | "shiftBy";
+
+export type KafkaSchemaInput = { connId: string, 
+/**
+ * With `version`; or `id` alone.
+ */
+subject?: string | null, 
+/**
+ * A number or `"latest"`.
+ */
+version?: SchemaVersion | null, id?: number | null, };
+
+export type KafkaSetCompatibilityInput = { connId: string, 
+/**
+ * `null`: the global level.
+ */
+subject?: string | null, level: string, };
+
+export type KafkaSubjectInput = { connId: string, subject: string, };
+
+export type KafkaSubjectSummary = { subject: string, latestVersion?: number, schemaType?: SchemaType, 
+/**
+ * The subject's own level; absent when it follows the global one.
+ */
+compatibility?: string, 
+/**
+ * Why the subject's latest version could not be read.
+ */
+error?: string, };
+
+export type KafkaSubjectTopic = { topic: string, 
+/**
+ * `key` or `value`; absent when the name does not say (TopicRecordName, RecordName).
+ */
+part?: string, strategy: NamingStrategy, };
 
 export type KafkaTestOutput = { clusterId: string, brokers: Array<KafkaBroker>, };
 
@@ -2761,6 +2827,11 @@ retentionSecs?: number, description: string, ownerEmail: string, isGlobal: boole
  * The namespace the profile opened first.
  */
 isDefault: boolean, };
+
+/**
+ * A Kafka subject naming strategy (spec §5.3).
+ */
+export type NamingStrategy = "TopicNameStrategy" | "RecordNameStrategy" | "TopicRecordNameStrategy";
 
 /**
  * The JetStream account of the connection (spec §6.3, Server).
@@ -4820,6 +4891,15 @@ wireFormat?: WireFormat | null, };
 export type SchemaRef = { "registry": RegistryRef } | { "local": string };
 
 /**
+ * A reference from a schema to another subject's version.
+ */
+export type SchemaReference = { 
+/**
+ * The import path (Protobuf), the full name (Avro) or the `$ref` (JSON Schema).
+ */
+name: string, subject: string, version: number, };
+
+/**
  * A local schema in use on a connection.
  */
 export type SchemaStatus = { id: string, 
@@ -6251,6 +6331,14 @@ export interface Procedures {
   readonly "kafka.groups.resetOffsets": ProcedureDef<"mutation", KafkaResetOffsetsInput, Array<KafkaResetRow>, ToolError>;
   readonly "kafka.messages.get": ProcedureDef<"query", KafkaGetMessageInput, MessageRecord, ToolError>;
   readonly "kafka.produce": ProcedureDef<"mutation", KafkaProduceInput, KafkaProduceOutput, ToolError>;
+  readonly "kafka.registry.check": ProcedureDef<"query", KafkaCheckInput, KafkaCheckOutput, ToolError>;
+  readonly "kafka.registry.info": ProcedureDef<"query", KafkaRegistryInput, KafkaRegistryInfo, ToolError>;
+  readonly "kafka.registry.register": ProcedureDef<"mutation", KafkaRegisterInput, KafkaRegisterOutput, ToolError>;
+  readonly "kafka.registry.schema": ProcedureDef<"query", KafkaSchemaInput, KafkaRegistrySchema, ToolError>;
+  readonly "kafka.registry.setCompatibility": ProcedureDef<"mutation", KafkaSetCompatibilityInput, KafkaCompatibilityOutput, ToolError>;
+  readonly "kafka.registry.subjects": ProcedureDef<"query", KafkaRegistryInput, Array<KafkaSubjectSummary>, ToolError>;
+  readonly "kafka.registry.topicsForSubject": ProcedureDef<"query", KafkaSubjectInput, Array<KafkaSubjectTopic>, ToolError>;
+  readonly "kafka.registry.versions": ProcedureDef<"query", KafkaSubjectInput, Array<number>, ToolError>;
   readonly "kafka.schemas.test": ProcedureDef<"query", MappingTestInput, MappingTestOutput, ToolError>;
   readonly "kafka.test": ProcedureDef<"mutation", ToolTestInput, KafkaTestOutput, ToolError>;
   readonly "kafka.topics.create": ProcedureDef<"mutation", KafkaCreateTopicInput, KafkaTopicSummary, ToolError>;
@@ -6629,6 +6717,16 @@ export interface Api {
       readonly get: Procedures["kafka.messages.get"];
     };
     readonly produce: Procedures["kafka.produce"];
+    readonly registry: {
+      readonly check: Procedures["kafka.registry.check"];
+      readonly info: Procedures["kafka.registry.info"];
+      readonly register: Procedures["kafka.registry.register"];
+      readonly schema: Procedures["kafka.registry.schema"];
+      readonly setCompatibility: Procedures["kafka.registry.setCompatibility"];
+      readonly subjects: Procedures["kafka.registry.subjects"];
+      readonly topicsForSubject: Procedures["kafka.registry.topicsForSubject"];
+      readonly versions: Procedures["kafka.registry.versions"];
+    };
     readonly schemas: {
       readonly test: Procedures["kafka.schemas.test"];
     };
@@ -8110,6 +8208,88 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    registry: {
+      check: {
+        name: "kafka.registry.check",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      info: {
+        name: "kafka.registry.info",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      register: {
+        name: "kafka.registry.register",
+        kind: "mutation",
+        perm: "kafka.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      schema: {
+        name: "kafka.registry.schema",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      setCompatibility: {
+        name: "kafka.registry.setCompatibility",
+        kind: "mutation",
+        perm: "kafka.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      subjects: {
+        name: "kafka.registry.subjects",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      topicsForSubject: {
+        name: "kafka.registry.topicsForSubject",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      versions: {
+        name: "kafka.registry.versions",
+        kind: "query",
+        perm: "kafka.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     schemas: {
       test: {

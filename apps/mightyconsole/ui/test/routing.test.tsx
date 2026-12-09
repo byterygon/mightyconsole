@@ -85,6 +85,8 @@ describe("URLs (DOC-21 §3.7)", () => {
     { tool: "kafka", place: { kind: "kafka.schemas", params: {} }, href: "/kafka/prod.eu%2F1/schemas" },
     { tool: "kafka", place: { kind: "kafka.produce", params: {} }, href: "/kafka/prod.eu%2F1/produce" },
     { tool: "kafka", place: { kind: "kafka.groups", params: {} }, href: "/kafka/prod.eu%2F1/groups" },
+    { tool: "kafka", place: { kind: "kafka.registry", params: {} }, href: "/kafka/prod.eu%2F1/registry" },
+    { tool: "kafka", place: { kind: "kafka.subject", params: { subject: "lab/common/money.proto" } }, href: "/kafka/prod.eu%2F1/registry/lab%2Fcommon%2Fmoney.proto/schema" },
     { tool: "kafka", place: { kind: "kafka.group", params: { groupId: "billing/eu.v2" } }, href: "/kafka/prod.eu%2F1/groups/billing%2Feu.v2/offsets" },
     { tool: "kafka", place: { kind: "kafka.topic", params: { topic: "orders", view: "consumers" } }, href: "/kafka/prod.eu%2F1/topics/orders/consumers" },
     { tool: "docker", place: { kind: "docker.host", params: {} }, href: "/docker/prod.eu%2F1/host" },

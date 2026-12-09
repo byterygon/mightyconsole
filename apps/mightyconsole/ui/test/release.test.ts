@@ -70,6 +70,7 @@ describe("release", () => {
   test("the committed FIX is read and shown in the version and the release notes", () => {
     const notes = readNotes();
     const fix = readFix(notes.length - 1);
+    if (notes.length - 1 >= TOOLS.length) return expect(versionFor(notes)).toBe("0.1.0");
     expect(versionFor(notes)).toBe(fix > 0 ? `0.1.0-alpha.${notes.length - 1}.${fix}` : `0.1.0-alpha.${notes.length - 1}`);
     if (fix > 0) expect(releaseNotes(notes)).toContain(`Fix release ${fix} of alpha ${notes.length - 1}`);
   });

@@ -415,6 +415,20 @@ impl RegistryClient {
         schema: &str,
         references: &[SchemaReference],
     ) -> Result<u32> {
+        self.register_with(subject, schema_type, schema, references, false)
+            .await
+    }
+
+    /// [`Self::register`], asking the registry to normalize the schema first (`?normalize=true`),
+    /// so that a schema written differently but meaning the same finds the same id.
+    pub async fn register_with(
+        &self,
+        subject: &str,
+        schema_type: SchemaType,
+        schema: &str,
+        references: &[SchemaReference],
+        normalize: bool,
+    ) -> Result<u32> {
         #[derive(Deserialize)]
         struct Id {
             id: u32,
@@ -423,7 +437,11 @@ impl RegistryClient {
         let r: Id = self
             .json(
                 Method::POST,
-                &format!("/subjects/{}/versions", encode_path(subject)),
+                &format!(
+                    "/subjects/{}/versions{}",
+                    encode_path(subject),
+                    if normalize { "?normalize=true" } else { "" }
+                ),
                 Some(body),
             )
             .await?;

@@ -298,6 +298,15 @@ async fn a_stored_profile_browses_the_cluster_and_manages_topics() {
     assert_eq!(again["remote"]["name"], "TopicAlreadyExists");
     // Destructive: the helper types the topic's name when asked.
     call(&mut tab, &mut id, "kafka.topics.delete", topic.clone()).await;
+    // Kafka deletes a topic in the background: the metadata may show it for a moment longer.
+    for _ in 0..50 {
+        id += 1;
+        tab.call(id, "kafka.topics.describe", topic.clone()).await;
+        if tab.frame(id).await.kind == ambidex::Kind::Error {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
     refused(
         &mut tab,
         &mut id,
@@ -1203,4 +1212,131 @@ async fn a_mapping_is_tested_on_the_topics_last_records() {
     )
     .await;
     assert_eq!(details["field"], "mapping.target", "{details}");
+}
+
+/// The lab registry through `kafka.registry.*`: its subjects with their latest version and type,
+/// a version's schema with its references, the topics a subject names; a subject of its own:
+/// checked, registered, an incompatible change refused with the registry's reasons, its level set.
+#[tokio::test]
+async fn the_registry_lists_subjects_checks_registers_and_sets_levels() {
+    let server = start().await;
+    let browser = server.browser().await;
+    let mut tab = server.tab(&browser).await;
+    let mut id = 10;
+    let profile = json!({
+        "name": "lab",
+        "bootstrapServers": [creds()["plaintext"]],
+        "schemaRegistry": { "url": registry_url() },
+    });
+    let connected = call(
+        &mut tab,
+        &mut id,
+        "kafka.connect",
+        json!({ "profile": profile }),
+    )
+    .await;
+    let conn = connected["connId"].clone();
+    let info = call(
+        &mut tab,
+        &mut id,
+        "kafka.registry.info",
+        json!({ "connId": conn }),
+    )
+    .await;
+    assert_eq!(info["mode"], "READWRITE", "{info}");
+
+    let subjects = call(
+        &mut tab,
+        &mut id,
+        "kafka.registry.subjects",
+        json!({ "connId": conn }),
+    )
+    .await;
+    let of = |name: &str| {
+        subjects
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["subject"] == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("{name} in {subjects}"))
+    };
+    let avro = of("orders-avro-value");
+    assert_eq!(
+        (avro["latestVersion"].as_u64(), avro["schemaType"].as_str()),
+        (Some(2), Some("avro")),
+        "{avro}"
+    );
+    assert_eq!(avro["compatibility"], "BACKWARD", "{avro}");
+    assert_eq!(of("orders-proto-value")["schemaType"], "protobuf");
+
+    let proto = call(
+        &mut tab,
+        &mut id,
+        "kafka.registry.schema",
+        json!({ "connId": conn, "subject": "orders-proto-value", "version": "latest" }),
+    )
+    .await;
+    assert_eq!(
+        proto["references"][0]["subject"], "lab/common/money.proto",
+        "{proto}"
+    );
+    let by_id = call(
+        &mut tab,
+        &mut id,
+        "kafka.registry.schema",
+        json!({ "connId": conn, "id": proto["id"] }),
+    )
+    .await;
+    assert_eq!(by_id["schema"], proto["schema"]);
+    let versions = call(
+        &mut tab,
+        &mut id,
+        "kafka.registry.versions",
+        json!({ "connId": conn, "subject": "orders-avro-value" }),
+    )
+    .await;
+    assert_eq!(versions, json!([1, 2]));
+    let topics = call(
+        &mut tab,
+        &mut id,
+        "kafka.registry.topicsForSubject",
+        json!({ "connId": conn, "subject": "orders-avro-value" }),
+    )
+    .await;
+    assert_eq!(
+        topics,
+        json!([{ "topic": "orders-avro", "part": "value", "strategy": "TopicNameStrategy" }])
+    );
+
+    let subject = format!("tsk86-registry-{}-value", std::process::id());
+    let v1 = r#"{"type":"record","name":"R","fields":[{"name":"a","type":"string"}]}"#;
+    let v2 = r#"{"type":"record","name":"R","fields":[{"name":"a","type":"string"},{"name":"b","type":"int","default":0}]}"#;
+    let breaking = r#"{"type":"record","name":"R","fields":[{"name":"a","type":"int"}]}"#;
+    let check = |schema: &str| json!({ "connId": conn, "subject": subject, "schema": schema, "schemaType": "avro" });
+    let fresh = call(&mut tab, &mut id, "kafka.registry.check", check(v1)).await;
+    assert_eq!(fresh["compatible"], true, "{fresh}");
+    let mut register = check(v1);
+    register["normalize"] = json!(true);
+    let first = call(&mut tab, &mut id, "kafka.registry.register", register).await;
+    assert_eq!(first["version"], 1, "{first}");
+    let set = json!({ "connId": conn, "subject": subject, "level": "BACKWARD" });
+    call(&mut tab, &mut id, "kafka.registry.setCompatibility", set).await;
+    let ok = call(&mut tab, &mut id, "kafka.registry.check", check(v2)).await;
+    assert_eq!(ok["compatible"], true, "{ok}");
+    let second = call(&mut tab, &mut id, "kafka.registry.register", check(v2)).await;
+    assert_eq!(second["version"], 2, "{second}");
+    let bad = call(&mut tab, &mut id, "kafka.registry.check", check(breaking)).await;
+    assert_eq!(bad["compatible"], false, "{bad}");
+    assert!(!bad["messages"].as_array().unwrap().is_empty(), "{bad}");
+    let wrong = json!({ "connId": conn, "subject": subject, "level": "SOMETIMES" });
+    let details = refused(
+        &mut tab,
+        &mut id,
+        "kafka.registry.setCompatibility",
+        wrong,
+        Code::InvalidArgument,
+    )
+    .await;
+    assert_eq!(details["field"], "level", "{details}");
 }

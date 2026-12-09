@@ -6604,6 +6604,70 @@
       ],
       "type": "object"
     },
+    "KafkaCheckInput": {
+      "properties": {
+        "against": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchemaVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The version to check against: a number or `\"latest\"` (the default)."
+        },
+        "connId": {
+          "type": "string"
+        },
+        "references": {
+          "default": null,
+          "items": {
+            "$ref": "#/$defs/SchemaReference"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "schema": {
+          "type": "string"
+        },
+        "schemaType": {
+          "$ref": "#/$defs/SchemaType"
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "subject",
+        "schema",
+        "schemaType"
+      ],
+      "type": "object"
+    },
+    "KafkaCheckOutput": {
+      "properties": {
+        "compatible": {
+          "type": "boolean"
+        },
+        "messages": {
+          "description": "Why not (the registry's verbose messages).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "compatible",
+        "messages"
+      ],
+      "type": "object"
+    },
     "KafkaClusterInfo": {
       "properties": {
         "brokers": {
@@ -6624,6 +6688,17 @@
         "clusterId",
         "controllerId",
         "brokers"
+      ],
+      "type": "object"
+    },
+    "KafkaCompatibilityOutput": {
+      "properties": {
+        "level": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "level"
       ],
       "type": "object"
     },
@@ -7517,6 +7592,141 @@
       ],
       "type": "object"
     },
+    "KafkaRegisterInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "normalize": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "references": {
+          "default": null,
+          "items": {
+            "$ref": "#/$defs/SchemaReference"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "schema": {
+          "type": "string"
+        },
+        "schemaType": {
+          "$ref": "#/$defs/SchemaType"
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "subject",
+        "schema",
+        "schemaType"
+      ],
+      "type": "object"
+    },
+    "KafkaRegisterOutput": {
+      "properties": {
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "type": "object"
+    },
+    "KafkaRegistryInfo": {
+      "properties": {
+        "compatibility": {
+          "description": "The global compatibility level (BACKWARD, FULL_TRANSITIVE, NONE, ...).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "description": "READWRITE, READONLY or IMPORT.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "KafkaRegistryInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "KafkaRegistrySchema": {
+      "properties": {
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "references": {
+          "items": {
+            "$ref": "#/$defs/SchemaReference"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "schemaType": {
+          "$ref": "#/$defs/SchemaType"
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "schemaType",
+        "schema",
+        "references"
+      ],
+      "type": "object"
+    },
     "KafkaResetOffsetsInput": {
       "properties": {
         "connId": {
@@ -7621,6 +7831,149 @@
         "shiftBy"
       ],
       "type": "string"
+    },
+    "KafkaSchemaInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "id": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "subject": {
+          "default": null,
+          "description": "With `version`; or `id` alone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchemaVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A number or `\"latest\"`."
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "KafkaSetCompatibilityInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "subject": {
+          "default": null,
+          "description": "`null`: the global level.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "level"
+      ],
+      "type": "object"
+    },
+    "KafkaSubjectInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "subject"
+      ],
+      "type": "object"
+    },
+    "KafkaSubjectSummary": {
+      "properties": {
+        "compatibility": {
+          "description": "The subject's own level; absent when it follows the global one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Why the subject's latest version could not be read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latestVersion": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "schemaType": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchemaType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject"
+      ],
+      "type": "object"
+    },
+    "KafkaSubjectTopic": {
+      "properties": {
+        "part": {
+          "description": "`key` or `value`; absent when the name does not say (TopicRecordName, RecordName).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strategy": {
+          "$ref": "#/$defs/NamingStrategy"
+        },
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic",
+        "strategy"
+      ],
+      "type": "object"
     },
     "KafkaTestOutput": {
       "properties": {
@@ -9327,6 +9680,15 @@
         "isDefault"
       ],
       "type": "object"
+    },
+    "NamingStrategy": {
+      "description": "A Kafka subject naming strategy (spec §5.3).",
+      "enum": [
+        "TopicNameStrategy",
+        "RecordNameStrategy",
+        "TopicRecordNameStrategy"
+      ],
+      "type": "string"
     },
     "NatsAccountInfo": {
       "description": "The JetStream account of the connection (spec §6.3, Server).",
@@ -16766,6 +17128,29 @@
         }
       ]
     },
+    "SchemaReference": {
+      "description": "A reference from a schema to another subject's version.",
+      "properties": {
+        "name": {
+          "description": "The import path (Protobuf), the full name (Avro) or the `$ref` (JSON Schema).",
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "subject",
+        "version"
+      ],
+      "type": "object"
+    },
     "SchemaStatus": {
       "description": "A local schema in use on a connection.",
       "properties": {
@@ -23494,6 +23879,185 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/KafkaCheckInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.registry.check",
+      "output": {
+        "$ref": "#/$defs/KafkaCheckOutput"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaRegistryInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.registry.info",
+      "output": {
+        "$ref": "#/$defs/KafkaRegistryInfo"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaRegisterInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "kafka.registry.register",
+      "output": {
+        "$ref": "#/$defs/KafkaRegisterOutput"
+      },
+      "perm": "kafka.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaSchemaInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.registry.schema",
+      "output": {
+        "$ref": "#/$defs/KafkaRegistrySchema"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaSetCompatibilityInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "kafka.registry.setCompatibility",
+      "output": {
+        "$ref": "#/$defs/KafkaCompatibilityOutput"
+      },
+      "perm": "kafka.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaRegistryInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.registry.subjects",
+      "output": {
+        "items": {
+          "$ref": "#/$defs/KafkaSubjectSummary"
+        },
+        "type": "array"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaSubjectInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.registry.topicsForSubject",
+      "output": {
+        "items": {
+          "$ref": "#/$defs/KafkaSubjectTopic"
+        },
+        "type": "array"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/KafkaSubjectInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "kafka.registry.versions",
+      "output": {
+        "items": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "perm": "kafka.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/MappingTestInput"
       },
       "kind": "query",
@@ -27483,5 +28047,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:0bf9e887958a1a1af1b9d2c59823d5a276abacf0e2f1c7150be62bf691e611de"
+  "schema_hash": "sha256:fe31930e9e008d9b522fdf5ef65dff47609ba1e3788cafc2e61c5ce823565fda"
 }
