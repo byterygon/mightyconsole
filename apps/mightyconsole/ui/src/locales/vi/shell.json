@@ -143,8 +143,10 @@
     "tool": "Công cụ",
     "type": "Gõ <code>{{phrase}}</code> để xác nhận",
     "verb": {
+      "cleanup": "Dọn dẹp",
       "delete": "Xoá",
       "deleteOriginals": "Xoá bản gốc trong",
+      "down": "Down",
       "purge": "Xoá sạch",
       "remove": "Gỡ",
       "reset": "Đặt lại",

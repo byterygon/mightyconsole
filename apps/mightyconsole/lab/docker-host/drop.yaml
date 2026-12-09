@@ -1,0 +1,13 @@
+# The Compose project `drop` inside the lab's Docker host (TSK-245): a project the checks bring
+# Down and Clean up, so `shop` stays for the other checks. Each seed brings it back
+# (`docker compose -p drop up -d`): a container, its named volume and its network.
+services:
+  app:
+    image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+    command: ["sh", "-c", "echo \"drop app up\"; while true; do sleep 5; done"]
+    volumes: [data:/data]
+    networks: [net]
+volumes:
+  data: {}
+networks:
+  net: {}

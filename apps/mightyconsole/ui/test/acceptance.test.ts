@@ -44,8 +44,8 @@ describe("acceptance checklists", () => {
       ["temporal-more", "TSK-92", 8],
       ["temporal-detail", "TSK-104", 2],
       // Section 18's five, then the additions Uy Son approved (DOC-21 Open question 45 q); TSK-116
-      // added transports.
-      ["docker", "TSK-81", 9],
+      // added transports, TSK-244 stats, TSK-245 compose.
+      ["docker", "TSK-81", 10],
       // TSK-108 added frame-limit, TSK-96 runs-history-edit and assistant-graph-versions.
       ["langgraph", "TSK-84", 10],
       // DOC-23 section 12 (TSK-117).

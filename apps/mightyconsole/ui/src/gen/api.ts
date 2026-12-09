@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:e50672221db2a74838b7a58d57c5af97be26b782d3df06ef249c92167931b8da";
+export const SCHEMA_HASH = "sha256:7945724ec456713c4e3682de42adea394571f1da71cb958e868aefa4d48c45ad";
 
 // ---- Types
 
@@ -570,6 +570,54 @@ targetKind: string, };
 export type ChangePasswordInput = { current: string, new: string, };
 
 /**
+ * Why an item is the project's.
+ */
+export type CleanupBy = "label" | "container" | "remembered";
+
+/**
+ * How many of the project's items its running containers use: counted, not listed.
+ */
+export type CleanupInUse = { volumes: number, images: number, networks: number, };
+
+/**
+ * One thing Clean up would remove, or keeps.
+ */
+export type CleanupItem = { 
+/**
+ * A container's or network's id, a volume's name, an image's id.
+ */
+id: string, 
+/**
+ * A container's, volume's or network's name; an image's first tag (empty when it has none).
+ */
+name: string, size?: number, 
+/**
+ * A container's status line (`Exited (0) 2 days ago`).
+ */
+status?: string, 
+/**
+ * An image's tags.
+ */
+tags: Array<string>, 
+/**
+ * A volume without a name of its own, an image without a tag.
+ */
+anonymous: boolean, by: CleanupBy, 
+/**
+ * Containers outside the clean up that use it: it is kept, and cannot be ticked.
+ */
+keptBy: Array<string>, };
+
+/**
+ * `docker.compose.cleanupPreview`: what Clean up would remove, each kind by name.
+ */
+export type CleanupPlan = { containers: Array<CleanupItem>, volumes: Array<CleanupItem>, networks: Array<CleanupItem>, images: Array<CleanupItem>, inUse: CleanupInUse, 
+/**
+ * The project's containers that are not stopped (running, restarting, paused).
+ */
+running: number, };
+
+/**
  * Error codes, spec §10. Serialized as the variant name so TypeScript can narrow on
  * `e.code === "ApprovalRequired"`.
  */
@@ -599,6 +647,54 @@ export type CodecInfo = { id: CodecId, label: string, needsSchema: boolean, canE
  */
 export type CodecSelector = Auto | CodecId;
 
+export type ComposeCleanupInput = { connId: string, project: string, 
+/**
+ * The ids, names and image ids of the preview that stay ticked.
+ */
+containers: Array<string>, volumes: Array<string>, networks: Array<string>, images: Array<string>, };
+
+export type ComposeCleanupOutput = { containers: Array<ComposeItemResult>, volumes: Array<ComposeItemResult>, networks: Array<ComposeItemResult>, images: Array<ComposeItemResult>, 
+/**
+ * The sizes of what was removed, added up (an image's shared layers counted with it).
+ */
+freed: number, };
+
+export type ComposeDownOutput = { containers: Array<ComposeItemResult>, networks: Array<ComposeItemResult>, 
+/**
+ * The project's volumes, which Down keeps.
+ */
+volumesKept: Array<string>, 
+/**
+ * Where the project came from, as remembered before anything was removed.
+ */
+workingDir?: string, configFiles?: string, };
+
+/**
+ * What happened to one container, volume, network or image.
+ */
+export type ComposeItemResult = { 
+/**
+ * A container's or network's id, a volume's name, an image's id.
+ */
+id: string, 
+/**
+ * A container's, volume's or network's name; an image's first tag (empty when it has none).
+ */
+name: string, 
+/**
+ * Bytes, when known.
+ */
+size?: number, 
+/**
+ * Why it was not removed: Docker's reason, or why it is not the project's to remove; absent
+ * when it was removed.
+ */
+error?: string, 
+/**
+ * Containers that use it, when that is why it stayed.
+ */
+usedBy: Array<string>, };
+
 /**
  * What the Composer sends for a key or a value (spec §5.7).
  */
@@ -623,7 +719,27 @@ export type ComposeProject = { project: string, workingDir?: string,
 /**
  * The compose files, comma-separated as Compose writes them.
  */
-configFiles?: string, services: Array<ComposeService>, };
+configFiles?: string, 
+/**
+ * The env files, comma-separated as Compose writes them.
+ */
+envFiles?: string, 
+/**
+ * Empty for a project that is down.
+ */
+services: Array<ComposeService>, 
+/**
+ * No container carries the project's label any more: known from what the server remembered
+ * (DOC-21 Open question 118).
+ */
+down: boolean, 
+/**
+ * When the server last saw the project's containers (Unix ms), and how many containers and
+ * services it had then; absent when it does not remember the project.
+ */
+lastSeenMs?: number, lastContainers?: number, lastServices?: number, };
+
+export type ComposeProjectInput = { connId: string, project: string, };
 
 /**
  * A Compose service and its containers.
@@ -6274,6 +6390,10 @@ export interface Procedures {
   readonly "audit.list": ProcedureDef<"query", AuditListInput, AuditListOutput, ToolError>;
   readonly "audit.status": ProcedureDef<"query", Empty, AuditStatusOutput, ToolError>;
   readonly "audit.verify": ProcedureDef<"query", Empty, AuditVerifyOutput, ToolError>;
+  readonly "docker.compose.cleanup": ProcedureDef<"mutation", ComposeCleanupInput, ComposeCleanupOutput, ToolError>;
+  readonly "docker.compose.cleanupPreview": ProcedureDef<"query", ComposeProjectInput, CleanupPlan, ToolError>;
+  readonly "docker.compose.down": ProcedureDef<"mutation", ComposeProjectInput, ComposeDownOutput, ToolError>;
+  readonly "docker.compose.forget": ProcedureDef<"mutation", ComposeProjectInput, Empty, ToolError>;
   readonly "docker.compose.projects": ProcedureDef<"query", DockerConnIdInput, Array<ComposeProject>, ToolError>;
   readonly "docker.connect": ProcedureDef<"mutation", DockerConnectInput, DockerConnectOutput, ToolError>;
   readonly "docker.containers.exec": ProcedureDef<"stream", ContainersExecInput, ContainersExecSummary, ToolError>;
@@ -6618,6 +6738,10 @@ export interface Api {
   };
   readonly docker: {
     readonly compose: {
+      readonly cleanup: Procedures["docker.compose.cleanup"];
+      readonly cleanupPreview: Procedures["docker.compose.cleanupPreview"];
+      readonly down: Procedures["docker.compose.down"];
+      readonly forget: Procedures["docker.compose.forget"];
       readonly projects: Procedures["docker.compose.projects"];
     };
     readonly connect: Procedures["docker.connect"];
@@ -7510,6 +7634,46 @@ export const procedures: Api = {
   },
   docker: {
     compose: {
+      cleanup: {
+        name: "docker.compose.cleanup",
+        kind: "mutation",
+        perm: "docker.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 300000,
+      },
+      cleanupPreview: {
+        name: "docker.compose.cleanupPreview",
+        kind: "query",
+        perm: "docker.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
+        timeoutMaxMs: 300000,
+      },
+      down: {
+        name: "docker.compose.down",
+        kind: "mutation",
+        perm: "docker.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 300000,
+      },
+      forget: {
+        name: "docker.compose.forget",
+        kind: "mutation",
+        perm: "docker.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       projects: {
         name: "docker.compose.projects",
         kind: "query",

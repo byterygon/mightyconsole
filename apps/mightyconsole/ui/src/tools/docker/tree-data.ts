@@ -2,13 +2,15 @@
 // containers, grouped by Compose project with their counts, and how many images, volumes and
 // networks there are (`docker.host.counts`). Loaded once per connection through the shell's
 // `sidebarData` contract; the Containers, Images, Volumes and Networks tabs hand over every list
-// they load, so the tree follows the host's events while one is open.
+// they load, so the tree follows the host's events while one is open. Compose projects the server
+// remembers without a container left show as Down (TSK-245, DOC-21 Open question 118).
 import type { MightyClient } from "@/app/client";
 import type { ContainerRow, HostCounts } from "@/gen/api";
 import type { SidebarData } from "../types";
 
 const data = new Map<string, readonly ContainerRow[]>();
 const counts = new Map<string, Partial<HostCounts>>();
+const downs = new Map<string, readonly string[]>();
 const started = new Set<string>();
 const listeners = new Set<() => void>();
 let version = 0;
@@ -41,6 +43,26 @@ export function setTreeCount(connId: string, kind: keyof HostCounts, n: number):
   changed();
 }
 
+/** The remembered Compose projects of a connection that have no container left. */
+export function treeDownOf(connId: string): readonly string[] {
+  return downs.get(connId) ?? [];
+}
+
+/** Asks the server again which projects are down (after Down, Clean up or Forget, or on load). */
+export function refreshTreeDown(client: MightyClient, connId: string): void {
+  // Best effort: a refused list keeps what the tree showed.
+  client.docker.compose.projects({ connId }).then(
+    (list) => {
+      downs.set(
+        connId,
+        list.filter((p) => p.down).map((p) => p.project),
+      );
+      changed();
+    },
+    () => undefined,
+  );
+}
+
 export const dockerTreeData: SidebarData = {
   load({ connId, client }: { connId: string; client: MightyClient }) {
     if (started.has(connId)) return;
@@ -50,6 +72,7 @@ export const dockerTreeData: SidebarData = {
       (rows) => setTreeContainers(connId, rows),
       () => undefined,
     );
+    refreshTreeDown(client, connId);
     client.docker.host.counts({ connId }).then(
       (n) => {
         // A tab's list that came first is newer.

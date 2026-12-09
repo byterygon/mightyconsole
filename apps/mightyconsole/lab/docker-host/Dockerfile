@@ -17,5 +17,5 @@ RUN apk add --no-cache openssh-server socat \
  && sed -i 's/^nofwd:!/nofwd:*/' /etc/shadow \
  && printf 'AllowStreamLocalForwarding yes\nAllowTcpForwarding yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/10-lab.conf \
  && printf 'Match User nofwd\n    AllowStreamLocalForwarding no\n' >> /etc/ssh/sshd_config
-COPY entrypoint.sh seed.sh shop.yaml /lab/
+COPY entrypoint.sh seed.sh shop.yaml drop.yaml /lab/
 ENTRYPOINT ["/bin/sh", "/lab/entrypoint.sh"]

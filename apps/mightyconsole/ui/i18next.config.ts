@@ -238,6 +238,13 @@ export default defineConfig({
       "docker:container.id",
       "docker:container.projectService",
       "docker:container.project",
+      // Compose's own words, kept in Vietnamese as the mockup does (TSK-245).
+      "docker:compose.menu",
+      "docker:compose.down",
+      "docker:compose.downItem",
+      "docker:compose.downSubmit",
+      "docker:compose.project",
+      "shell:confirm.verb.down",
       "docker:overview.entrypoint",
       "docker:column.image",
       "docker:column.service",

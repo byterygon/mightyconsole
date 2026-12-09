@@ -27,6 +27,7 @@ pub const PROJECT_LABEL: &str = "com.docker.compose.project";
 pub const SERVICE_LABEL: &str = "com.docker.compose.service";
 pub const WORKING_DIR_LABEL: &str = "com.docker.compose.project.working_dir";
 pub const CONFIG_FILES_LABEL: &str = "com.docker.compose.project.config_files";
+pub const ENV_FILE_LABEL: &str = "com.docker.compose.project.environment_file";
 
 /// The longest log line kept whole; longer ones arrive in pieces of this size.
 pub const MAX_LOG_LINE: usize = 64 * 1024;

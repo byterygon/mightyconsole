@@ -27,7 +27,7 @@ import { trustHostKey as trustOnHost } from "@/profiles/ssh-hosts";
 import { hostOf, isPlainTcp, profile, targetOf } from "./profile";
 import { PROJECT_VIEWS, ProjectTab } from "./ProjectTab";
 import { StatsTab } from "./StatsWatch";
-import { dockerTreeData, treeContainersOf, treeCountsOf } from "./tree-data";
+import { dockerTreeData, treeContainersOf, treeCountsOf, treeDownOf } from "./tree-data";
 import { VolumesTab } from "./VolumesTab";
 
 const VIEW_LABELS: Record<(typeof CONTAINER_VIEWS)[number], () => string> = {
@@ -57,8 +57,20 @@ function containerNode(profileId: string, row: ContainerRow, label = row.name): 
 }
 
 /** The containers under the tree's Containers: a folder per Compose project, then the others. */
-export function containersTree(profileId: string, rows: readonly ContainerRow[]): ResourceNode[] {
-  return groupByProject(rows).flatMap((group): ResourceNode[] => {
+export function containersTree(profileId: string, rows: readonly ContainerRow[], down: readonly string[] = []): ResourceNode[] {
+  // A remembered project without containers, dimmed with "Down" (mockup frame c-down-done).
+  const downNodes = down
+    .filter((project) => !rows.some((r) => r.project === project))
+    .map(
+      (project): ResourceNode => ({
+        id: `${profileId}/projects/${project}`,
+        label: project,
+        icon: <Icon icon={Stack} className="text-fg-disabled" />,
+        meta: <span className="text-caption-1 text-fg-muted">{i18n.t(($) => $.compose.down, { ns: "docker" })}</span>,
+        open: { kind: "docker.project", params: { project, view: "logs" }, title: project },
+      }),
+    );
+  return [...downNodes, ...groupByProject(rows).flatMap((group): ResourceNode[] => {
     if (group.project === null) return group.rows.map((r) => containerNode(profileId, r));
     const up = group.rows.filter((r) => r.state === "running").length;
     return [
@@ -72,7 +84,7 @@ export function containersTree(profileId: string, rows: readonly ContainerRow[])
         children: group.rows.map((r) => containerNode(profileId, r, r.service && group.rows.filter((o) => o.service === r.service).length === 1 ? r.service : r.name)),
       },
     ];
-  });
+  })];
 }
 
 /** The container segment's siblings: the host's containers, running first. */
@@ -92,7 +104,7 @@ async function projectSiblings({ client, connId, profile: p }: SiblingContext): 
   const projects = await client.docker.compose.projects({ connId });
   return {
     heading: i18n.t(($) => $.siblings.projectsOn, { ns: "docker", profile: p.name }),
-    items: projects.map((pr) => ({ label: pr.project, description: i18n.t(($) => $.count.service, { ns: "docker", count: pr.services.length }), params: { project: pr.project } })),
+    items: projects.map((pr) => ({ label: pr.project, description: pr.down ? i18n.t(($) => $.compose.down, { ns: "docker" }) : i18n.t(($) => $.count.service, { ns: "docker", count: pr.services.length }), params: { project: pr.project } })),
     all: { label: i18n.t(($) => $.siblings.allContainers, { ns: "docker" }), place: { kind: "docker.containers", params: {} } },
   };
 }
@@ -112,6 +124,7 @@ export const dockerTool: ToolModule = {
   ConnectionForm,
   sidebarTree({ profile: p, connId }): readonly ResourceNode[] {
     const rows = treeContainersOf(connId);
+    const down = treeDownOf(connId);
     const counts = treeCountsOf(connId);
     const countMeta = (n: number | undefined) => (n === undefined ? {} : { meta: <span className="text-caption-1 text-fg-muted">{n}</span> });
     const up = rows?.filter((r) => r.state === "running").length ?? 0;
@@ -128,7 +141,7 @@ export const dockerTool: ToolModule = {
         icon: <Icon icon={BoxMultiple} />,
         ...(rows ? { meta: <span className="text-caption-1 text-fg-muted">{i18n.t(($) => $.nav.containersMeta, { ns: "docker", total: rows.length, up })}</span> } : {}),
         open: { kind: "docker.containers", params: {}, title: i18n.t(($) => $.nav.containersOn, { ns: "docker", profile: p.name }) },
-        ...(rows && rows.length > 0 ? { children: containersTree(p.id, rows), expanded: true } : {}),
+        ...(rows && (rows.length > 0 || down.length > 0) ? { children: containersTree(p.id, rows, down), expanded: true } : {}),
       },
       {
         id: `${p.id}/images`,

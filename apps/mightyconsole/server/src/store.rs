@@ -16,6 +16,8 @@
 //! - `group_roles`: `mappings` → the editable group mappings with their etag as JSON.
 //! - `groups`: group (`local:<name>`, `idp:<name>`) → its record as JSON ([`GroupRecord`], DOC-27
 //!   §3.1); rows of older stores (bare local name → members) read as local groups ([`groups`]).
+//! - `compose_projects`: `<connection id>\0<project>` → a remembered Compose project as JSON
+//!   ([`compose::RememberedProject`], DOC-21 Open question 118); a connection's rows go with it.
 //! - `preferences`: principal id → the person's own preferences as JSON ([`Preferences`], DOC-26
 //!   §3.6.1): the UI's language. Only the person reads and sets it; a row with nothing set is
 //!   removed, and an account's row goes with the account.
@@ -57,6 +59,7 @@ use std::collections::HashMap;
 
 use crate::authz::policy::{Assignment, CustomRole, GroupMapping, PolicyParts};
 
+pub mod compose;
 pub mod groups;
 pub mod workspaces;
 pub use groups::{GroupError, GroupRecord};
@@ -543,6 +546,7 @@ impl Store {
             write.open_table(GROUP_ROLES).map_err(err)?;
             write.open_table(GROUPS).map_err(err)?;
             write.open_table(workspaces::WORKSPACES).map_err(err)?;
+            write.open_table(compose::COMPOSE_PROJECTS).map_err(err)?;
             write
                 .open_table(crate::secrets::table::SECRETS)
                 .map_err(err)?;
@@ -1108,7 +1112,7 @@ where
 impl Store {
     /// The tables a snapshot copies: every table the store has (a test checks that none is
     /// missing).
-    pub const TABLES: [&'static str; 21] = [
+    pub const TABLES: [&'static str; 22] = [
         "meta",
         "accounts",
         "usernames",
@@ -1130,6 +1134,7 @@ impl Store {
         "routes",
         "lines",
         "tree_backup",
+        "compose_projects",
     ];
 
     /// Writes a consistent copy of the store to a new file `to` (DOC-25 §3.4.6): a new redb file
@@ -1170,6 +1175,7 @@ impl Store {
         copy_table(&read, &write, crate::profiles::table::ROUTES)?;
         copy_table(&read, &write, crate::profiles::table::LINES)?;
         copy_table(&read, &write, crate::profiles::table::TREE_BACKUP)?;
+        copy_table(&read, &write, compose::COMPOSE_PROJECTS)?;
         write.commit().map_err(err)
     }
 }

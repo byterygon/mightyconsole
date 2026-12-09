@@ -507,6 +507,9 @@ fn engine(api: &str, method: &hyper::Method, path: &str) -> Response<Full<Bytes>
             )))
             .unwrap(),
         (&Method::DELETE, "/v1.47/networks/n1") => no_content(204),
+        // Compose Down (TSK-245): the project's container by id.
+        (&Method::POST, "/v1.47/containers/aaa1/stop") => no_content(204),
+        (&Method::DELETE, "/v1.47/containers/aaa1") => no_content(204),
         (_, path) => engine_basics(api, path),
     }
 }
@@ -1536,6 +1539,185 @@ async fn images_volumes_and_networks_show_what_uses_them_and_refusals_come_back_
         paths
             .iter()
             .any(|p| p == "/v1.47/images/busybox:1.37?force=1")
+    );
+}
+
+/// Compose Down and Clean up (TSK-245; DOC-21 Open questions 115, 116, 118, 119): Destructive,
+/// with the project's name typed and checked by the server; Down removes the project's container
+/// and network and keeps its volume; Clean up removes nothing a running container of the project
+/// uses, nor anything outside the project, whatever the client names.
+#[tokio::test]
+async fn compose_down_and_clean_up_check_the_typed_name_and_stay_in_the_project() {
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let _t = start_with(
+        None,
+        mightyconsole_server::StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+            ..mightyconsole_server::StartOptions::default()
+        },
+    )
+    .await;
+    let lab = lab().await;
+    let browser = _t.browser().await;
+    let mut tab = _t.tab(&browser).await;
+    tab.subscribe_events(1).await;
+    tab.call(
+        2,
+        "docker.connect",
+        json!({ "profile": lab.profile(json!({})) }),
+    )
+    .await;
+    let conn_id = tab.result(2).await["connId"].as_str().unwrap().to_owned();
+    let down = json!({ "connId": conn_id, "project": "shop" });
+
+    tab.call(3, "docker.compose.projects", json!({ "connId": conn_id }))
+        .await;
+    let projects = tab.result(3).await;
+    assert_eq!(projects[0]["project"], "shop");
+    assert_eq!(projects[0]["down"], false);
+    assert!(projects[0]["lastSeenMs"].as_u64().is_some(), "{projects}");
+
+    // A wrong name is refused, and the call stays refused until the right one is typed.
+    tab.call(4, "docker.compose.down", down.clone()).await;
+    let approval = tab
+        .error(4, Code::ApprovalRequired)
+        .await
+        .details
+        .expect("an approval id")["approval_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    tab.call(
+        5,
+        "app.confirmations.get",
+        json!({ "approvalId": approval }),
+    )
+    .await;
+    let challenge = tab.result(5).await;
+    assert_eq!(
+        (
+            challenge["phrase"].as_str(),
+            challenge["resourceKind"].as_str()
+        ),
+        (Some("shop"), Some("project")),
+        "{challenge}"
+    );
+    tab.call(
+        6,
+        "app.confirmations.confirm",
+        json!({ "approvalId": approval, "typed": "Shop" }),
+    )
+    .await;
+    assert_eq!(
+        details(&tab.error(6, Code::InvalidArgument).await)["field"],
+        "typed"
+    );
+    tab.call(7, "docker.compose.down", down.clone()).await;
+    tab.error(7, Code::ApprovalRequired).await;
+    assert!(
+        !lab.seen
+            .paths
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.contains("/stop") || p.starts_with("/v1.47/networks/n1")),
+        "nothing goes before the name is typed"
+    );
+    tab.call(
+        8,
+        "app.confirmations.confirm",
+        json!({ "approvalId": approval, "typed": "shop" }),
+    )
+    .await;
+    tab.result(8).await;
+    tab.call(9, "docker.compose.down", down.clone()).await;
+    let out = tab.result(9).await;
+    assert_eq!(
+        out["containers"],
+        json!([{ "id": "aaa1", "name": "shop-web-1", "usedBy": [] }])
+    );
+    assert_eq!(
+        out["networks"],
+        json!([{ "id": "n1", "name": "shop_default", "usedBy": [] }])
+    );
+    assert_eq!(out["volumesKept"], json!(["shop_data"]));
+    assert_eq!(out["workingDir"], "/srv/shop");
+    let paths = lab.seen.paths.lock().unwrap().clone();
+    let at = |needle: &str| paths.iter().position(|p| p == needle).expect(needle);
+    assert!(at("/v1.47/containers/aaa1/stop?t=10") < at("/v1.47/containers/aaa1?v=0&force=1"));
+    assert!(at("/v1.47/containers/aaa1?v=0&force=1") < at("/v1.47/networks/n1"));
+    assert!(
+        !paths.iter().any(|p| p.starts_with("/v1.47/volumes/")),
+        "Down keeps the volumes: {paths:?}"
+    );
+    // Recorded as a destroy with the names it removed (DOC-21 Open question 119).
+    let done = log
+        .entries()
+        .into_iter()
+        .find(|e| {
+            e.action.name == "docker.compose.down" && e.outcome == security_types::Outcome::Success
+        })
+        .expect("Down's completion");
+    assert_eq!(done.risk, security_types::Risk::Destructive);
+    let detail = serde_json::to_value(&done.detail).unwrap();
+    assert_eq!(detail["project"], "shop", "{detail}");
+    assert_eq!(detail["containers"], "shop-web-1", "{detail}");
+    assert_eq!(detail["networks"], "shop_default", "{detail}");
+
+    // The stand-in host still runs shop-web-1, which mounts shop_data: Clean up keeps it and
+    // only counts it; `spare` is the host's own.
+    tab.call(
+        10,
+        "docker.compose.cleanupPreview",
+        json!({ "connId": conn_id, "project": "shop" }),
+    )
+    .await;
+    let plan = tab.result(10).await;
+    assert_eq!(plan["running"], 1);
+    assert_eq!(plan["volumes"], json!([]));
+    assert_eq!(
+        plan["inUse"],
+        json!({ "volumes": 1, "images": 1, "networks": 1 })
+    );
+    tab.confirmed(
+        11,
+        "docker.compose.cleanup",
+        json!({ "connId": conn_id, "project": "shop", "containers": [], "volumes": ["shop_data", "spare"],
+                "networks": [], "images": [] }),
+    )
+    .await;
+    let out = tab.result(11).await;
+    let volumes = out["volumes"].as_array().unwrap();
+    assert_eq!(volumes.len(), 2);
+    assert!(volumes.iter().all(|v| {
+        v["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("not part of shop's clean up")
+    }));
+    assert_eq!(out["freed"], 0);
+    assert!(
+        !lab.seen
+            .paths
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.starts_with("/v1.47/volumes/")),
+        "no volume was removed"
+    );
+
+    tab.call(12, "docker.compose.forget", down.clone()).await;
+    tab.result(12).await;
+    // A name Compose never makes is refused before anything is sent.
+    tab.confirmed(
+        13,
+        "docker.compose.down",
+        json!({ "connId": conn_id, "project": "../x" }),
+    )
+    .await;
+    assert_eq!(
+        details(&tab.error(13, Code::InvalidArgument).await)["field"],
+        "project"
     );
 }
 

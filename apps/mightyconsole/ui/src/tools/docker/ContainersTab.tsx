@@ -24,13 +24,14 @@ import { LinkButton, NoticeContext, Page, PageBar, PageFooter, PageHeader, PageR
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import type { ContainerActionResult, ContainerRow } from "@/gen/api";
-import { ArrowClockwise, ChevronDown, ChevronRight, Delete, MoreHorizontal, Play, Stack, Stop } from "@/lib/icons";
+import { ArrowClockwise, ArrowDownload, ChevronDown, ChevronRight, Delete, MoreHorizontal, Play, Stack, Stop } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { type ContainerFilter, type StateFacts, type ContainerVerb, agoText, changesRows, countWords, formatCreated, formatPorts, groupByProject, imageLabel, matchesFilter, matchesSearch, stateLabel, stateTone, verbDone, verbFailed } from "./format";
 import { useDockerEvents } from "./live";
-import { setTreeContainers } from "./tree-data";
-import { Gated, useGateFor } from "@/app/access-ui";
+import { refreshTreeDown, setTreeContainers } from "./tree-data";
+import { deniedItem, Gated, useGateFor } from "@/app/access-ui";
+import { CleanupDialog, DownDialog, cleanupToast, downToast } from "./compose-actions";
 import { containerPlace, projectPlace } from "./places";
 import { PlaceRowButton } from "@/app/place-link";
 
@@ -88,6 +89,10 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
   const { t } = useTranslation("docker");
   const filterLabels: Record<ContainerFilter, string> = { all: t(($) => $.filter.all), running: t(($) => $.filter.running), stopped: t(($) => $.filter.stopped), problems: t(($) => $.filter.problems) };
   const removeGate = useGateFor("docker.containers.remove", t(($) => $.refusal.removeContainer), profile);
+  const downGate = useGateFor("docker.compose.down", t(($) => $.refusal.composeDown), profile);
+  const cleanupGate = useGateFor("docker.compose.cleanup", t(($) => $.refusal.composeCleanup), profile);
+  // Compose's Down… and Clean up… from a project row (TSK-245, mockup frame c-menu).
+  const [compose, setCompose] = useState<{ kind: "down" | "cleanup"; project: string; rows: ContainerRow[] } | null>(null);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const notify = useContext(NoticeContext);
   const [rows, setRows] = useState<ContainerRow[] | null>(null);
@@ -345,6 +350,12 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
                                 <DropdownMenuItem onClick={() => setConfirm({ kind: "project", verb: "restart", project: group.project!, rows: group.rows })}>
                                   <Icon icon={ArrowClockwise} /> {t(($) => $.containers.restartAll)}
                                 </DropdownMenuItem>
+                                <DropdownMenuItem {...deniedItem(downGate)} onClick={() => setCompose({ kind: "down", project: group.project!, rows: group.rows })}>
+                                  <Icon icon={ArrowDownload} /> {t(($) => $.compose.downItem)}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem {...deniedItem(cleanupGate)} onClick={() => setCompose({ kind: "cleanup", project: group.project!, rows: group.rows })}>
+                                  <Icon icon={Delete} /> {t(($) => $.compose.cleanupItem)}
+                                </DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
                           ) : null}
@@ -426,6 +437,40 @@ export function ContainersTab({ profile, connId, client, useTabActions, note, op
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {compose !== null && connId !== null ? (
+        compose.kind === "down" ? (
+          <DownDialog
+            open
+            onOpenChange={(o) => !o && setCompose(null)}
+            project={compose.project}
+            connId={connId}
+            client={client}
+            profile={profile}
+            note={note}
+            rows={compose.rows}
+            onDone={(out) => {
+              notify(downToast(compose.project, out));
+              refreshTreeDown(client, connId);
+              void load();
+            }}
+          />
+        ) : (
+          <CleanupDialog
+            open
+            onOpenChange={(o) => !o && setCompose(null)}
+            project={compose.project}
+            connId={connId}
+            client={client}
+            profile={profile}
+            note={note}
+            onDone={(out) => {
+              notify(cleanupToast(compose.project, out));
+              refreshTreeDown(client, connId);
+              void load();
+            }}
+          />
+        )
+      ) : null}
     </Page>
   );
 }

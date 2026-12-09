@@ -118,6 +118,10 @@ export interface FakeServer {
   proxies: api.ProxyView[];
   /** The Docker host's containers (TSK-81 batch 2b). */
   dockerContainers: api.ContainerRow[];
+  /** Compose projects the server remembers (TSK-245); `docker.compose.down` adds one. */
+  composeRemembered: api.ComposeProject[];
+  /** What `docker.compose.cleanupPreview` answers. */
+  cleanupPlan: api.CleanupPlan;
   /** Each container's log lines, by name. */
   dockerLogs: Map<string, { ts: string; stream: "stdout" | "stderr"; text: string }[]>;
   /** Containers whose logs stay open for pushed lines (as `follow` on a running one). */
@@ -501,6 +505,8 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
     sshHosts: new Map(),
     proxies: [],
     dockerContainers: fakeContainers(),
+    composeRemembered: [],
+    cleanupPlan: { containers: [], volumes: [], networks: [], images: [], inUse: { volumes: 0, images: 0, networks: 0 }, running: 0 },
     dockerLogs: new Map(),
     dockerFollow: new Set(),
     dockerPush: { events: [], logs: new Map() },
@@ -1523,7 +1529,42 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
         projects: async (input: api.DockerConnIdInput) => {
           record("docker.compose.projects", input);
           dockerHandle(input.connId);
-          return [];
+          return server.composeRemembered.map((p) => ({ ...p }));
+        },
+        down: async (input: api.ComposeProjectInput): Promise<api.ComposeDownOutput> => {
+          record("docker.compose.down", input);
+          dockerHandle(input.connId);
+          const gone = server.dockerContainers.filter((r) => r.project === input.project);
+          server.dockerContainers = server.dockerContainers.filter((r) => r.project !== input.project);
+          server.composeRemembered.push({ project: input.project, workingDir: "/srv/shop", configFiles: "/srv/shop/compose.yaml", services: [], down: true, lastSeenMs: Date.parse("2026-11-20T08:00:00Z"), lastContainers: gone.length, lastServices: 2 });
+          return {
+            containers: gone.map((r) => ({ id: r.id, name: r.name, usedBy: [] })),
+            networks: [{ id: "n2", name: `${input.project}_default`, error: "network has active endpoints", usedBy: ["registry-cache"] }],
+            volumesKept: [`${input.project}_pgdata`],
+            workingDir: "/srv/shop",
+            configFiles: "/srv/shop/compose.yaml",
+          };
+        },
+        cleanupPreview: async (input: api.ComposeProjectInput) => {
+          record("docker.compose.cleanupPreview", input);
+          dockerHandle(input.connId);
+          return server.cleanupPlan;
+        },
+        cleanup: async (input: api.ComposeCleanupInput): Promise<api.ComposeCleanupOutput> => {
+          record("docker.compose.cleanup", input);
+          dockerHandle(input.connId);
+          const results = (kind: "containers" | "volumes" | "networks" | "images") =>
+            input[kind].map((id) => {
+              const item = server.cleanupPlan[kind].find((i) => i.id === id);
+              return { id, name: item?.name ?? "", ...(item?.size !== undefined ? { size: item.size } : {}), usedBy: [] };
+            });
+          const out = { containers: results("containers"), volumes: results("volumes"), networks: results("networks"), images: results("images") };
+          return { ...out, freed: [...out.containers, ...out.volumes, ...out.networks, ...out.images].reduce((n, r) => n + (r.size ?? 0), 0) };
+        },
+        forget: async (input: api.ComposeProjectInput) => {
+          record("docker.compose.forget", input);
+          dockerHandle(input.connId);
+          server.composeRemembered = server.composeRemembered.filter((p) => p.project !== input.project);
         },
       },
     },
