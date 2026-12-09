@@ -26,7 +26,9 @@
   const t = (s, vars) => {
     let out = s;
     if (LANG === "vi") { if (VI[s] !== undefined) out = VI[s]; else MISSING.add(s); }
-    return vars ? out.replace(/\{(\w+)\}/g, (_, k) => vars[k]) : out;
+    // Durations given as values ("4 min") are translated too.
+    const dur = (v) => (LANG === "vi" && typeof v === "string" ? v.replace(/^(\d+) (min|h|days|months)$/, (_, n, u) => `${n} ${{ min: "phút", h: "giờ", days: "ngày", months: "tháng" }[u]}`) : v);
+    return vars ? out.replace(/\{(\w+)\}/g, (_, k) => dur(vars[k])) : out;
   };
   const nf = (x, d = 0) => new Intl.NumberFormat(LANG === "vi" ? "vi-VN" : "en-US", { minimumFractionDigits: d, maximumFractionDigits: d }).format(x);
 
