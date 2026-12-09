@@ -548,6 +548,7 @@
       "The base URL reaches 127.0.0.1. Only an API marked On this server's machine may, and saving that mark needs profiles.hostAccess.": "URL gốc trỏ tới 127.0.0.1. Chỉ API được đánh dấu Trên máy của máy chủ này mới được, và lưu dấu đó cần profiles.hostAccess.",
       "Too many sends": "Gửi quá nhiều",
       "120 sends a minute per person, all APIs. Try again in 14 s.": "120 lần gửi mỗi phút cho mỗi người, tính mọi API. Thử lại sau 14 s.",
+      "Send to {e}": "Gửi tới {e}",
       "2 Dec": "2/12",
       "8 Dec": "8/12",
       "1 Dec": "1/12"

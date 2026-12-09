@@ -12,7 +12,7 @@
     if (send === "sending") btn = `<button class="send stop">${ic("dismiss")}${t("Cancel")}</button>`;
     else if (write && user === "bob") btn = `<button class="send dis" disabled title="${at(need("api.write", "viewer"))}">${ic("send")}${t("Send")}</button>`;
     else if (send === "blocked") btn = `<button class="send dis" disabled title="${at(t("Set the missing variables first"))}">${ic("send")}${t("Send")}</button>`;
-    else btn = `<button class="send${E.prot ? " prod" : ""}" title="${at(t("Send to {e} (Ctrl+Enter)", { e: t(E.name) }))}">${E.prot ? "" : `<span class="ebar ${E.tone}"></span>`}${ic("send")}${t("Send")}<span class="esub">${t(E.name)}</span>${E.prot ? ic("shield", "sm") : ""}</button>`;
+    else btn = `<button class="send ${E.prot ? "prod" : "e-" + E.tone}" title="${at(t("Send to {e} (Ctrl+Enter)", { e: t(E.name) }))}">${ic("send")}<span>${t("Send to {e}", { e: `<b>${t(E.name)}</b>` })}</span>${E.prot ? ic("shield", "sm") : ""}</button>`;
     return `<div class="ubar">
       <div class="msel" role="combobox" aria-label="${t("Method")}">${mth(m)}${ic("chevron-down", "sm")}</div>
       <div class="url" role="textbox" aria-label="${t("URL")}"><span class="base" title="${at(t("The base URL of {e}, set by the API's editors. Requests reach only this address and below it."))}">${unenc ? ic("warning", "sm warnc") : ic("lock-closed", "sm")}${base}</span>${shown}${q ? `<span class="q">${q}</span>` : ""}</div>
