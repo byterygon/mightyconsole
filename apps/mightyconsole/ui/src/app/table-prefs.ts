@@ -67,6 +67,8 @@ export function useTableSort<R>({ tab, navigate }: SortTab, table: string, value
   };
   const by = sort ? values[sort.column] : undefined;
   return {
+    /** What the person chose, for a table its server sorts. */
+    sort,
     /** Rows are in the person's order, not their own. */
     active: by !== undefined,
     /** Changes when `rows` would order differently, for a memo over them. */
