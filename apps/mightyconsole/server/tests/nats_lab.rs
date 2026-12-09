@@ -1233,6 +1233,95 @@ async fn consumers_list_info_create_and_delete() {
     assert_eq!(err.details.unwrap()["resource"], "consumer");
 }
 
+/// Messages a pull request of the consumer gets within a second (acknowledged at once).
+async fn delivered(js: &async_nats::jetstream::Context, name: &str) -> usize {
+    use async_nats::jetstream::consumer::pull;
+    let consumer = js
+        .get_stream("ORDERS")
+        .await
+        .unwrap()
+        .get_consumer::<pull::Config>(name)
+        .await
+        .unwrap();
+    let mut batch = consumer
+        .fetch()
+        .max_messages(1)
+        .expires(std::time::Duration::from_secs(1))
+        .messages()
+        .await
+        .unwrap();
+    let mut n = 0;
+    while let Some(Ok(m)) = futures_util::StreamExt::next(&mut batch).await {
+        m.ack().await.unwrap();
+        n += 1;
+    }
+    n
+}
+
+#[tokio::test]
+async fn a_paused_consumer_delivers_nothing_and_resumes() {
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let name = format!("mc-pause-{}", std::process::id());
+    let config = json!({
+        "name": name, "durable": true, "filterSubjects": ["orders.us.>"], "deliver": "all",
+        "ackPolicy": "explicit", "ackWaitMs": 30000, "replay": "instant", "headersOnly": false
+    });
+    call(
+        &mut tab,
+        3,
+        "nats.js.consumers.create",
+        json!({ "connId": conn, "stream": "ORDERS", "config": config }),
+    )
+    .await;
+    let target = json!({ "connId": conn, "stream": "ORDERS", "consumer": name });
+    let now_us = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_micros() as i64;
+
+    let js = crate::nats_dead_letters_lab::raw_jetstream().await;
+    assert_eq!(
+        delivered(&js, &name).await,
+        1,
+        "an active consumer delivers"
+    );
+    // A time that is not in the future is refused before the server can take it as "not paused".
+    tab.call(4, "nats.js.consumers.pause", json!({ "connId": conn, "stream": "ORDERS", "consumer": name, "untilUs": now_us - 1_000_000 })).await;
+    let err = tab.error(4, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "untilUs");
+
+    let until_us = now_us + 600_000_000;
+    let paused = call(
+        &mut tab,
+        5,
+        "nats.js.consumers.pause",
+        json!({ "connId": conn, "stream": "ORDERS", "consumer": name, "untilUs": until_us }),
+    )
+    .await;
+    assert_eq!(paused["paused"], true, "{paused}");
+    let left = paused["pauseRemainingMs"].as_u64().expect("the time left");
+    assert!((590_000..=600_000).contains(&left), "{left}");
+    assert!((paused["config"]["pauseUntilUs"].as_i64().unwrap() - until_us).abs() < 1_000_000);
+    assert_eq!(
+        delivered(&js, &name).await,
+        0,
+        "a paused consumer delivers nothing"
+    );
+
+    let resumed = call(&mut tab, 7, "nats.js.consumers.resume", target.clone()).await;
+    assert_eq!(resumed["paused"], false, "{resumed}");
+    assert!(resumed.get("pauseRemainingMs").is_none(), "{resumed}");
+    assert_eq!(
+        delivered(&js, &name).await,
+        1,
+        "after Resume a new fetch gets a message"
+    );
+
+    call(&mut tab, 9, "nats.js.consumers.delete", target).await;
+}
+
 // ---- Key-Value (batch 3a) ----------------------------------------------------------------------
 
 #[tokio::test]

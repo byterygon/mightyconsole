@@ -482,6 +482,11 @@ pub struct NatsConsumerConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub replicas: Option<u32>,
+    /// Paused until this time, microseconds since the epoch. Read only: the create and edit
+    /// forms do not send it, `nats.js.consumers.pause` sets it (DOC-21 OQ 140).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pause_until_us: Option<i64>,
 }
 
 /// A consumer sequence and the stream sequence it stands for.
@@ -517,6 +522,10 @@ pub struct NatsConsumerInfo {
     /// Push: a client listens on the deliver subject.
     pub push_bound: bool,
     pub paused: bool,
+    /// While paused: the time left, in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pause_remaining_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub cluster: Option<NatsClusterInfo>,
@@ -528,6 +537,16 @@ pub struct NatsConsumerInput {
     pub conn_id: String,
     pub stream: String,
     pub consumer: String,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsConsumerPauseInput {
+    pub conn_id: String,
+    pub stream: String,
+    pub consumer: String,
+    /// When delivery starts again, microseconds since the epoch; in the future.
+    pub until_us: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -1017,6 +1036,7 @@ impl From<&consumer::Config> for NatsConsumerConfig {
                 .then(|| ms(c.inactive_threshold)),
             headers_only: c.headers_only,
             replicas: (c.num_replicas > 0).then(|| u32::try_from(c.num_replicas).unwrap_or(1)),
+            pause_until_us: c.pause_until.and_then(us_opt),
         }
     }
 }
@@ -1040,6 +1060,7 @@ fn consumer_info(i: &consumer::Info) -> NatsConsumerInfo {
         num_waiting: i.num_waiting as u64,
         push_bound: i.push_bound,
         paused: i.paused,
+        pause_remaining_ms: i.pause_remaining.map(ms).filter(|_| i.paused),
         cluster: i.cluster.as_ref().map(cluster_of),
     }
 }
@@ -2034,6 +2055,37 @@ impl NatsConsumersApi {
         Ok(consumer_info(&info))
     }
 
+    /// Stops delivery until `untilUs` (NATS 2.11+); the position and the messages are kept.
+    /// A time that is not in the future is refused: the server would take it as "not paused".
+    #[rpc::mutation(perm = "nats.write", risk = Risk::Write)]
+    async fn pause(&self, ctx: Ctx, input: NatsConsumerPauseInput) -> ToolResult<NatsConsumerInfo> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let stream = name_of("stream", "stream", &input.stream)?;
+        let name = name_of("consumer", "consumer", &input.consumer)?;
+        let until = time_of("untilUs", input.until_us)?;
+        if until <= OffsetDateTime::now_utc() {
+            return Err(
+                ToolError::invalid(TOOL, "untilUs", "the time must be in the future").into(),
+            );
+        }
+        pause_request(&h.value, &stream, &name, Some(until)).await?;
+        Ok(consumer_info(
+            &consumer_info_of(&h.value, &stream, &name).await?,
+        ))
+    }
+
+    /// Delivers again at once (a push consumer sends what waits when the next message arrives).
+    #[rpc::mutation(perm = "nats.write", risk = Risk::Write)]
+    async fn resume(&self, ctx: Ctx, input: NatsConsumerInput) -> ToolResult<NatsConsumerInfo> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let stream = name_of("stream", "stream", &input.stream)?;
+        let name = name_of("consumer", "consumer", &input.consumer)?;
+        pause_request(&h.value, &stream, &name, None).await?;
+        Ok(consumer_info(
+            &consumer_info_of(&h.value, &stream, &name).await?,
+        ))
+    }
+
     /// Deletes a consumer (its position goes with it).
     #[rpc::mutation(perm = "nats.destroy", risk = Risk::Destructive)]
     async fn delete(&self, ctx: Ctx, input: NatsConsumerInput) -> ToolResult<Empty> {
@@ -2057,6 +2109,50 @@ impl NatsConsumersApi {
         }
         Ok(Empty {})
     }
+}
+
+async fn consumer_info_of(
+    c: &NatsClient,
+    stream: &str,
+    name: &str,
+) -> Result<consumer::Info, ToolError> {
+    api(
+        c,
+        "consumer info",
+        format!("CONSUMER.INFO.{stream}.{name}"),
+        &serde_json::json!({}),
+    )
+    .await
+}
+
+/// `CONSUMER.PAUSE`: a time pauses, no time resumes.
+async fn pause_request(
+    c: &NatsClient,
+    stream: &str,
+    name: &str,
+    until: Option<OffsetDateTime>,
+) -> Result<(), ToolError> {
+    #[derive(Serialize)]
+    struct Body {
+        #[serde(
+            with = "time::serde::rfc3339::option",
+            skip_serializing_if = "Option::is_none"
+        )]
+        pause_until: Option<OffsetDateTime>,
+    }
+    let what = if until.is_some() {
+        "pause consumer"
+    } else {
+        "resume consumer"
+    };
+    let _: async_nats::jetstream::stream::PauseResponse = api(
+        c,
+        what,
+        format!("CONSUMER.PAUSE.{stream}.{name}"),
+        &Body { pause_until: until },
+    )
+    .await?;
+    Ok(())
 }
 
 /// Mounts `nats.js.*`.
@@ -2226,6 +2322,7 @@ mod tests {
             inactive_threshold_ms: None,
             headers_only: false,
             replicas: None,
+            pause_until_us: None,
         };
         let c = consumer_config(&f).unwrap();
         assert_eq!(c.durable_name.as_deref(), Some("billing"));
@@ -2235,6 +2332,14 @@ mod tests {
             DeliverPolicy::ByStartSequence { start_sequence: 10 }
         );
         assert_eq!(NatsConsumerConfig::from(&c), f);
+        // The form never sends a pause (OQ 140); the server's pause is shown, not sent back.
+        assert!(c.pause_until.is_none());
+        let mut paused = c.clone();
+        paused.pause_until = Some(time_of("t", 1_800_000_000_000_000).unwrap());
+        assert_eq!(
+            NatsConsumerConfig::from(&paused).pause_until_us,
+            Some(1_800_000_000_000_000)
+        );
         let mut eph = f.clone();
         eph.durable = false;
         let c = consumer_config(&eph).unwrap();

@@ -8,7 +8,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ErrorState } from "@/app/states";
-import { formatCount } from "./format";
+import { formatCount, formatDuration } from "./format";
 import { useTranslation } from "react-i18next";
 import type { NatsStreamInfo, NatsStreamPurgeInput } from "@/gen/api";
 import type { DescribedError } from "../types";
@@ -288,5 +288,99 @@ export function DeleteConsumerDialog({ open, onOpenChange, stream, name, profile
       error={error}
       onConfirm={onDelete}
     />
+  );
+}
+
+export type PauseChoice = "m15" | "h1" | "h24" | "custom";
+const PRESET_MS = { m15: 15 * 60_000, h1: 60 * 60_000, h24: 24 * 60_000 * 60 } as const;
+
+/**
+ * When a pause ends, microseconds since the epoch; null for a time that is missing, not a time or
+ * not after `nowMs` (the server takes a past time as "not paused", DOC-21 OQ 140). `date` is
+ * `yyyy-mm-dd` and `time` is `hh:mm`, both local.
+ */
+export function pauseUntilUs(choice: PauseChoice, nowMs: number, date: string, time: string): number | null {
+  const ms = choice === "custom" ? new Date(`${date}T${time}`).getTime() : nowMs + PRESET_MS[choice];
+  return Number.isFinite(ms) && ms > nowMs ? ms * 1000 : null;
+}
+
+function localDate(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export interface PauseDialogProps {
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  stream: string;
+  name: string;
+  /** A push consumer has a deliver subject: Resume behaves differently (lab, DOC-21 OQ 140). */
+  push: boolean;
+  busy: boolean;
+  error: DescribedError | null;
+  onPause(untilUs: number): void;
+}
+
+/** Pauses a consumer until a preset end or a time of its own; NATS has no pause without an end. */
+export function PauseDialog({ open, onOpenChange, stream, name, push, busy, error, onPause }: PauseDialogProps) {
+  const { t } = useTranslation("nats");
+  const [choice, setChoice] = useState<PauseChoice>("h1");
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
+  useFresh(open, () => {
+    setChoice("h1");
+    setDate(localDate(Date.now()));
+    setTime("");
+  });
+  const nowMs = Date.now();
+  const until = pauseUntilUs(choice, nowMs, date, time);
+  const shown = until === null ? "…" : new Date(until / 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const past = choice === "custom" && time !== "" && until === null;
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t(($) => $.pause.title, { name })}
+      description={t(($) => $.pause.while)}
+      confirm={t(($) => $.pause.confirm, { time: shown })}
+      danger={false}
+      disabled={until === null}
+      busy={busy}
+      error={error}
+      onConfirm={() => until !== null && onPause(until)}
+    >
+      <RadioGroup aria-label={t(($) => $.pause.until)} value={choice} onValueChange={(v) => setChoice(v as PauseChoice)} className="flex flex-col gap-stack-sm">
+        <label className="flex items-center gap-inline-sm text-body-1">
+          <RadioGroupItem value="m15" /> {t(($) => $.pause.m15)}
+        </label>
+        <label className="flex items-center gap-inline-sm text-body-1">
+          <RadioGroupItem value="h1" /> {t(($) => $.pause.h1)}
+        </label>
+        <label className="flex items-center gap-inline-sm text-body-1">
+          <RadioGroupItem value="h24" /> {t(($) => $.pause.h24)}
+        </label>
+        <label className="flex items-center gap-inline-sm text-body-1">
+          <RadioGroupItem value="custom" /> {t(($) => $.pause.custom)}
+        </label>
+      </RadioGroup>
+      {choice === "custom" ? (
+        <div className="flex gap-inline-md">
+          {/* shortcut: native date and time inputs, the Byterygon DatePicker is not in this app's registry; upgrade with the next shared dependency change */}
+          <Field>
+            <FieldLabel>{t(($) => $.pause.date)}</FieldLabel>
+            <Input type="date" value={date} onValueChange={setDate} className="font-mono" />
+          </Field>
+          <Field invalid={past}>
+            <FieldLabel>{t(($) => $.pause.time)}</FieldLabel>
+            <Input type="time" value={time} onValueChange={setTime} className="font-mono" />
+            {past ? <FieldError match>{t(($) => $.pause.past)}</FieldError> : null}
+          </Field>
+        </div>
+      ) : (
+        <p className="text-body-1 text-fg-muted">{t(($) => $.pause.preview, { time: shown, left: formatDuration(PRESET_MS[choice]) })}</p>
+      )}
+      <p className="text-body-1 text-fg-muted">{push ? t(($) => $.pause.push, { stream }) : t(($) => $.pause.pull)}</p>
+      <p className="text-body-1 text-fg-muted">{t(($) => $.pause.keeps)}</p>
+    </ConfirmDialog>
   );
 }
