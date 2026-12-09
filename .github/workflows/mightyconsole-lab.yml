@@ -290,11 +290,14 @@ jobs:
             node apps/mightyconsole/acceptance/acceptance.mts nats --only "$NATS_ONLY" > "$nats_log" 2>&1 &
             nats_pid=$!
           fi
+          # k8s and kafka first, messaging after them: messaging's checks are the CPU-heavy ones
+          # (its browser-check and packages/ui's vitest), and NATS's second half (the Monitor's
+          # ticks and windows) mostly waits, so they share the runner better that way round.
+          if [ -n "$K8S_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts k8s --only "$K8S_ONLY" || status=$?; fi
+          if [ -n "$KAFKA_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts kafka --only "$KAFKA_ONLY" || status=$?; fi
           if [ -n "$LISTS" ]; then node apps/mightyconsole/acceptance/acceptance.mts $LISTS || status=$?; fi
           if [ -n "$MORE" ]; then node apps/mightyconsole/acceptance/acceptance.mts temporal-more || status=$?; fi
           if [ -n "$DETAIL" ]; then node apps/mightyconsole/acceptance/acceptance.mts temporal-detail --only "$DETAIL" || status=$?; fi
-          if [ -n "$K8S_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts k8s --only "$K8S_ONLY" || status=$?; fi
-          if [ -n "$KAFKA_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts kafka --only "$KAFKA_ONLY" || status=$?; fi
           if [ -n "$nats_pid" ]; then
             nats_status=0
             wait "$nats_pid" || nats_status=$?
