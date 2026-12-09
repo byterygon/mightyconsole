@@ -375,6 +375,54 @@ export default {
       ],
     },
     {
+      id: "compose",
+      text: "(TSK-245, DOC-21 Open questions 115, 116, 118, 119) A Compose project's Down removes its containers and labelled networks through the Docker API and keeps its volumes and images; Clean up previews, then removes what the project leaves that nothing else uses, never a host prune. Both are docker.destroy with the typed project name checked by the server, audited with the names removed. The server remembers a project per connection, so one without containers shows as Down, with Clean up… and Forget.",
+      lab: true,
+      checks: [
+        cargo("compose_down_and_clean_up_check_the_typed_name_and_stay_in_the_project"),
+        cargo("clean_up_takes_only_what_the_project_leaves"),
+        cargo("the_run_refuses_what_the_plan_does_not_hold"),
+        cargo("a_connection_keeps_its_newest_projects_and_forgets_on_request"),
+        vitest("test/docker-compose.test.tsx"),
+        // Each step brings drop down: the seed brings it back first.
+        command("lab: seed the docker host again (the drop project)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"]),
+        lab("lab_compose_down_then_clean_up_of_the_drop_project"),
+        command("lab: seed the docker host again (the drop project)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"]),
+        browser("the drop project: Down with the typed name, the Down page, Clean up of its volume, Forget", async ({ page, origin, lab: credentials, until, run, shot }) => {
+          const menuItem = (label: string) => `[...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.trim() === ${JSON.stringify(label)})`;
+          const dialogButton = (label: string) => `[...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
+          await page.navigate(`${origin}/`);
+          await labTree({ lab: credentials, until, run, shot });
+          await until(`__mc.item("drop")`, "the drop project in the tree");
+          await run(`__mc.dblclick(__mc.item("drop"))`);
+          await until(`location.pathname.startsWith("/docker/lab/projects/drop/") && [...document.querySelectorAll("header button")].find((b) => b.textContent.trim().startsWith("Compose"))`, "the project's Compose menu", 10_000);
+          await run(`__mc.click([...document.querySelectorAll("header button")].find((b) => b.textContent.trim().startsWith("Compose")))`);
+          await until(`${menuItem("Down…")} && ${menuItem("Clean up…")}`, "Down… and Clean up…");
+          await shot("compose menu");
+          await run(`__mc.click(${menuItem("Down…")})`);
+          await until(`__mc.has("Down drop on lab?") && __mc.has("drop-app-1") && __mc.has("drop_data")`, "Down's dialog, what goes and what stays");
+          await shot("down dialog");
+          await run(`__mc.click(${dialogButton("Down drop")})`);
+          await confirmDestroy({ run, until }, "Down");
+          await until(`__mc.has("Stopped and removed 1 container") && __mc.has("Kept volumes drop_data")`, "Down's result", 30_000);
+          await until(`__mc.has("down: no container left") && __mc.has("/lab/drop.yaml")`, "the Down page", 10_000);
+          await shot("down page");
+
+          await run(`__mc.click([...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Clean up…"))`);
+          await until(`__mc.has("Clean up drop on lab?") && __mc.has("drop_data") && __mc.has("data: lost for good")`, "the preview");
+          await shot("clean up preview");
+          await run(`__mc.click([...document.querySelectorAll("[role=dialog] button")].find((b) => /^Remove \d+ items?$/.test(b.textContent.trim())))`);
+          await confirmDestroy({ run, until }, "Clean up");
+          await until(`__mc.has("Removed volume drop_data")`, "Clean up's result", 30_000);
+          await shot("clean up result");
+
+          await run(`__mc.click([...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Forget"))`);
+          await until(`__mc.has("No container of drop on lab")`, "forgotten");
+        }),
+        command("lab: seed the docker host again (the drop project)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"]),
+      ],
+    },
+    {
       id: "transports",
       text: "(TSK-116, DOC-23 §6) Beside SSH, a Docker profile connects over a local socket (a Unix socket or a Windows named pipe; saving one needs profiles.hostAccess, and the sheet says whoever opens the page is root on the machine) or over TCP: with TLS against the pinned CA and with a client certificate (no skip), or without TLS only once the person ticks the warning, recorded with who and when. A plain TCP profile carries the Unencrypted badge in the connection list and on the Host page, whose banner cannot be dismissed. Every Docker screen works on each transport (one stream per request through the transport).",
       lab: true,

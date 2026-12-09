@@ -146,8 +146,10 @@
     "tool": "Tool",
     "type": "Type <code>{{phrase}}</code> to confirm",
     "verb": {
+      "cleanup": "Clean up",
       "delete": "Delete",
       "deleteOriginals": "Delete the originals in",
+      "down": "Down",
       "purge": "Purge",
       "remove": "Remove",
       "reset": "Reset",

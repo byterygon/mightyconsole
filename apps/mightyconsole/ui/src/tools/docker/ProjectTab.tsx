@@ -3,23 +3,33 @@
 // its working dir; Logs merges its containers' logs by time (ProjectLogs), Containers is the
 // Containers list kept to the project, with its menu that starts, stops or restarts them all; Stats
 // is the host's Stats kept to the project (TSK-244). The project is read from the containers'
-// labels and follows the host's container events.
-import { useCallback, useEffect, useRef, useState } from "react";
+// labels and follows the host's container events. The head's Compose menu holds Down… and Clean
+// up… (TSK-245, mockup frame c-menu); a project the server remembers without a container left
+// shows as Down, with Clean up… and Forget (frame c-down-done).
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { deniedItem, Gated, useGateFor } from "@/app/access-ui";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Icon } from "@/components/ui/icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Page, PageHeader } from "@/app/page";
+import { NoticeContext, Page, PageHeader } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { useTabView } from "@/app/tab-view";
 import { str } from "@/app/router";
-import type { ContainerRow } from "@/gen/api";
+import type { ComposeProject, ContainerRow } from "@/gen/api";
+import { ArrowDownload, ChevronDown, Delete, Dismiss, Stack } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
+import { CleanupDialog, ComposeResultLines, DownDialog, cleanupToast, downToast, type ComposeResult } from "./compose-actions";
 import { ContainersTab } from "./ContainersTab";
-import { changesRows, countWords } from "./format";
+import { changesRows, clockText, countWords } from "./format";
 import { useDockerEvents } from "./live";
 import { ProjectLogs } from "./ProjectLogs";
 import { RELOAD_DEBOUNCE_MS } from "./resources";
 import { StatsView } from "./StatsWatch";
+import { refreshTreeDown } from "./tree-data";
 
 /** The project's views, the last word of its URL (DOC-21 §3.7). */
 export const PROJECT_VIEWS = ["logs", "containers", "stats"] as const;
@@ -35,6 +45,15 @@ export function ProjectTab(props: TabProps) {
   const [rows, setRows] = useState<ContainerRow[] | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
   const [loading, setLoading] = useState(false);
+  // The server's entry for a project without containers (`docker.compose.projects`, `down`).
+  const [remembered, setRemembered] = useState<ComposeProject | null>(null);
+  const [result, setResult] = useState<ComposeResult | null>(null);
+  const [dialog, setDialog] = useState<"down" | "cleanup" | null>(null);
+  const [forgetting, setForgetting] = useState(false);
+  const notify = useContext(NoticeContext);
+  const downGate = useGateFor("docker.compose.down", t(($) => $.refusal.composeDown), profile);
+  const cleanupGate = useGateFor("docker.compose.cleanup", t(($) => $.refusal.composeCleanup), profile);
+  const forgetGate = useGateFor("docker.compose.forget", t(($) => $.refusal.composeForget), profile);
   const generation = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Logs stay mounted once opened, so its streams (and the lines a restart leaves) go on while
@@ -51,7 +70,12 @@ export function ProjectTab(props: TabProps) {
     try {
       const list = await client.docker.containers.list({ connId, all: true });
       if (mine !== generation.current) return;
-      setRows(list.filter((r) => r.project === project).sort((a, b) => a.name.localeCompare(b.name)));
+      const mineRows = list.filter((r) => r.project === project).sort((a, b) => a.name.localeCompare(b.name));
+      // Without containers, the project may be remembered (Down); a refused list says "gone".
+      const known = mineRows.length > 0 ? null : await client.docker.compose.projects({ connId }).then((ps) => ps.find((p) => p.project === project && p.down) ?? null, () => null);
+      if (mine !== generation.current) return;
+      setRows(mineRows);
+      setRemembered(known);
       setError(null);
     } catch (e) {
       if (mine === generation.current) setError(note(e));
@@ -78,16 +102,74 @@ export function ProjectTab(props: TabProps) {
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const workingDir = rows?.map((r) => r.labels[WORKING_DIR_LABEL]).find(Boolean);
+  const isDown = rows !== null && rows.length === 0 && remembered !== null;
+  const changed = () => {
+    refreshTreeDown(client, connId);
+    void load();
+  };
+  const forget = async () => {
+    setForgetting(true);
+    try {
+      await client.docker.compose.forget({ connId, project });
+      setResult(null);
+      changed();
+    } catch (e) {
+      setError(note(e));
+    } finally {
+      setForgetting(false);
+    }
+  };
+  const composeMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button appearance="secondary" />}>
+        <Icon icon={Stack} /> {t(($) => $.compose.menu)} <Icon icon={ChevronDown} size="sm" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" aria-label={t(($) => $.compose.menuFor, { project })}>
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Compose</DropdownMenuLabel>
+          <DropdownMenuItem {...deniedItem(downGate)} onClick={() => setDialog("down")}>
+            <Icon icon={ArrowDownload} /> {t(($) => $.compose.downItem)}
+          </DropdownMenuItem>
+          <DropdownMenuItem {...deniedItem(cleanupGate)} onClick={() => setDialog("cleanup")}>
+            <Icon icon={Delete} /> {t(($) => $.compose.cleanupItem)}
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  const downActions = (
+    <>
+      <Gated refusal={cleanupGate}>
+        <Button appearance="secondary" onClick={() => setDialog("cleanup")}>
+          <Icon icon={Delete} /> {t(($) => $.compose.cleanupItem)}
+        </Button>
+      </Gated>
+      <Gated refusal={forgetGate}>
+        <Button appearance="subtle" loading={forgetting} onClick={() => void forget()}>
+          <Icon icon={Dismiss} /> {t(($) => $.compose.forget)}
+        </Button>
+      </Gated>
+    </>
+  );
+  const subtitle = isDown ? [profile.name, t(($) => $.compose.noContainerLeft), remembered.configFiles ?? remembered.workingDir ?? null] : [profile.name, rows ? countWords(rows) : null, workingDir ?? null];
   return (
     <Page>
       <PageHeader
         title={project}
         adornment={
-          <Badge appearance="tint" variant="neutral">
-            {t(($) => $.project.badge)}
-          </Badge>
+          <>
+            <Badge appearance="tint" variant="neutral">
+              {t(($) => $.project.badge)}
+            </Badge>
+            {isDown ? (
+              <Badge appearance="tint" variant="neutral">
+                {t(($) => $.compose.down)}
+              </Badge>
+            ) : null}
+          </>
         }
-        subtitle={[profile.name, rows ? countWords(rows) : null, workingDir ?? null].filter(Boolean).join(" · ")}
+        subtitle={subtitle.filter(Boolean).join(" · ")}
+        actions={isDown ? downActions : rows !== null && rows.length > 0 ? composeMenu : null}
       />
       {error ? (
         <div className="px-inset-lg pt-stack-md">
@@ -95,7 +177,44 @@ export function ProjectTab(props: TabProps) {
         </div>
       ) : null}
       {rows === null && loading ? <LoadingRows label={t(($) => $.project.loading)} /> : null}
-      {rows !== null && rows.length === 0 ? <EmptyLine>{t(($) => $.project.gone, { project, host: profile.name })}</EmptyLine> : null}
+      {rows !== null && rows.length === 0 && remembered === null ? <EmptyLine>{t(($) => $.project.gone, { project, host: profile.name })}</EmptyLine> : null}
+      {isDown ? (
+        <DescriptionList layout="inline" className="px-inset-lg pt-stack-md">
+          {remembered.workingDir ? (
+            <DescriptionListItem>
+              <DescriptionListTerm>{t(($) => $.compose.workingDir)}</DescriptionListTerm>
+              <DescriptionListDetails className="font-mono">{remembered.workingDir}</DescriptionListDetails>
+            </DescriptionListItem>
+          ) : null}
+          {remembered.configFiles ? (
+            <DescriptionListItem>
+              <DescriptionListTerm>{t(($) => $.compose.files)}</DescriptionListTerm>
+              <DescriptionListDetails className="font-mono">{remembered.configFiles}</DescriptionListDetails>
+            </DescriptionListItem>
+          ) : null}
+          {remembered.lastSeenMs !== undefined ? (
+            <DescriptionListItem>
+              <DescriptionListTerm>{t(($) => $.compose.lastSeen)}</DescriptionListTerm>
+              <DescriptionListDetails>
+                {t(($) => $.compose.lastSeenWith, {
+                  at: clockText(remembered.lastSeenMs),
+                  containers: t(($) => $.count.container, { count: remembered.lastContainers ?? 0 }),
+                  services: t(($) => $.count.service, { count: remembered.lastServices ?? 0 }),
+                })}
+              </DescriptionListDetails>
+            </DescriptionListItem>
+          ) : null}
+          <DescriptionListItem>
+            <DescriptionListTerm>{t(($) => $.compose.savedBy)}</DescriptionListTerm>
+            <DescriptionListDetails>{t(($) => $.compose.savedFrom)}</DescriptionListDetails>
+          </DescriptionListItem>
+        </DescriptionList>
+      ) : null}
+      {result ? (
+        <div className="mt-stack-md">
+          <ComposeResultLines result={result} project={project} />
+        </div>
+      ) : null}
       {rows !== null && rows.length > 0 ? (
         <Tabs value={view} onValueChange={(v) => setView(v as ProjectView)} className="mt-stack-md flex min-h-0 flex-1 flex-col gap-0">
           <TabsList aria-label={t(($) => $.project.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
@@ -115,6 +234,39 @@ export function ProjectTab(props: TabProps) {
             {view === "stats" ? <StatsView {...props} project={project} /> : null}
           </TabsContent>
         </Tabs>
+      ) : null}
+      {rows !== null ? (
+        <>
+          <DownDialog
+            open={dialog === "down"}
+            onOpenChange={(o) => setDialog(o ? "down" : null)}
+            project={project}
+            connId={connId}
+            client={client}
+            profile={profile}
+            note={note}
+            rows={rows}
+            onDone={(out) => {
+              setResult({ kind: "down", at: Date.now(), out });
+              notify(downToast(project, out));
+              changed();
+            }}
+          />
+          <CleanupDialog
+            open={dialog === "cleanup"}
+            onOpenChange={(o) => setDialog(o ? "cleanup" : null)}
+            project={project}
+            connId={connId}
+            client={client}
+            profile={profile}
+            note={note}
+            onDone={(out) => {
+              setResult({ kind: "cleanup", at: Date.now(), out });
+              notify(cleanupToast(project, out));
+              changed();
+            }}
+          />
+        </>
       ) : null}
     </Page>
   );
