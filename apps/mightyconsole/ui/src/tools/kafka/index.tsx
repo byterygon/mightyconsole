@@ -7,12 +7,13 @@
 // Schemas tab (local schemas, mappings by topic, the profile's Schema Registry).
 import { Icon } from "@/components/ui/icon";
 import { i18n } from "@/i18n/i18n";
-import { Code, Folder, Server, Stream } from "@/lib/icons";
+import { ArrowUp, Code, Folder, Server, Stream } from "@/lib/icons";
 import { mappingsOf, schemasOf } from "@/messaging/schemas/model";
 import type { ResourceNode, ToolModule } from "../types";
 import { ClusterTab } from "./ClusterTab";
 import { ConnectionForm } from "./ConnectionForm";
 import { profile } from "./profile";
+import { ProduceTab, produceTitle } from "./ProduceTab";
 import { SchemasTab, schemasTitle } from "./SchemasTab";
 import { kafkaHrefs, kafkaRoutes } from "./routes";
 import { TopicTab, topicTitle } from "./TopicTab";
@@ -76,6 +77,7 @@ export const kafkaTool: ToolModule = {
         meta: <span className="text-caption-1 text-fg-muted">{schemasOf(p).length + mappingsOf(p).length > 0 ? `${schemasOf(p).length} · ${mappingsOf(p).length}` : ""}</span>,
         open: { kind: "kafka.schemas", params: {}, title: schemasTitle() },
       },
+      { id: `${p.id}/produce`, label: produceTitle(), icon: <Icon icon={ArrowUp} />, open: { kind: "kafka.produce", params: {}, title: produceTitle() } },
     ];
   },
   sidebarData: kafkaTreeData,
@@ -90,6 +92,8 @@ export const kafkaTool: ToolModule = {
         return [`${p.id}/topics`];
       case "kafka.schemas":
         return [`${p.id}/schemas`];
+      case "kafka.produce":
+        return [`${p.id}/produce`];
       case "kafka.topic": {
         const name = topicTitle(params);
         return isInternal(p.id, name) ? [`${p.id}/topics`, `${p.id}/internal`, `${p.id}/topics/${name}`] : [`${p.id}/topics`, `${p.id}/topics/${name}`];
@@ -102,6 +106,7 @@ export const kafkaTool: ToolModule = {
     "kafka.cluster": { title: clusterTitle, renderTitle: clusterTitle, Component: ClusterTab, href: kafkaHrefs["kafka.cluster"]! },
     "kafka.topics": { title: topicsTitle, renderTitle: topicsTitle, Component: TopicsTab, href: kafkaHrefs["kafka.topics"]! },
     "kafka.topic": { title: topicTitle, Component: TopicTab, href: kafkaHrefs["kafka.topic"]! },
+    "kafka.produce": { title: produceTitle, renderTitle: produceTitle, Component: ProduceTab, href: kafkaHrefs["kafka.produce"]! },
     "kafka.schemas": { title: schemasTitle, renderTitle: schemasTitle, Component: SchemasTab, href: kafkaHrefs["kafka.schemas"]! },
   },
   actions: [
@@ -133,6 +138,16 @@ export const kafkaTool: ToolModule = {
       keywords: ["kafka", "new topic"],
       run({ openTab }) {
         openTab({ kind: "kafka.topics", params: { create: true }, title: topicsTitle() });
+      },
+    },
+    {
+      id: "produce",
+      get label() {
+        return i18n.t(($) => $.action.palette.produce, { ns: "kafka" });
+      },
+      keywords: ["kafka", "produce", "send", "write", "record", "tombstone"],
+      run({ openTab }) {
+        openTab({ kind: "kafka.produce", params: {}, title: produceTitle() });
       },
     },
     {

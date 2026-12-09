@@ -4,6 +4,7 @@
 //   topics                           the topics
 //   topics/<topic>/<view>            a topic at a view: partitions, messages, configs
 //   schemas                          local schemas, mappings and the Schema Registry
+//   produce                          the Composer (its topic stays in the tab, as NATS publish's subject)
 //
 // Every place ends with a view word, so a topic like `orders.created` never ends a URL and never
 // looks like a file name. No payload goes into a URL.
@@ -29,6 +30,7 @@ export const kafkaHrefs: Record<string, (params: Record<string, unknown>) => Pla
   "kafka.cluster": () => ({ path: "cluster" }),
   "kafka.topics": () => ({ path: "topics" }),
   "kafka.schemas": () => ({ path: "schemas" }),
+  "kafka.produce": () => ({ path: "produce" }),
   "kafka.topic": (p) => (str(p["topic"]) ? { path: path("topics", str(p["topic"]), viewOf(p, TOPIC_VIEWS, "partitions")) } : null),
 };
 
@@ -46,6 +48,7 @@ const viewLabel = (view: (typeof TOPIC_VIEWS)[number]) => {
 export function kafkaRoutes(parent: AnyRoute): AnyRoute[] {
   const topic = (p: Record<string, string>) => p["topic"] ?? "";
   return [
+    placeRoute(parent, "produce", () => i18n.t(($) => $.produce.title, { ns: "kafka" }), () => ({ kind: "kafka.produce", params: {} })),
     placeRoute(parent, "schemas", () => i18n.t(($) => $.schemas.title, { ns: "kafka" }), () => ({ kind: "kafka.schemas", params: {} })),
     placeRoute(parent, "cluster", () => i18n.t(($) => $.cluster.title, { ns: "kafka" }), () => ({ kind: "kafka.cluster", params: {} })),
     placeRoute(parent, "topics", () => i18n.t(($) => $.topics.title, { ns: "kafka" }), () => ({ kind: "kafka.topics", params: {} }), {

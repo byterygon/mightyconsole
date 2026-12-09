@@ -23,13 +23,18 @@
     "key": "Key",
     "keyCodec": "Codec của key",
     "label": "Trình soạn",
+    "latest": "Mới nhất",
+    "local": "Cục bộ",
     "messageType": "Kiểu message",
     "noKey": "Không có key",
     "noSchema": "Không có schema cục bộ loại này",
     "payload": "Payload",
     "problems_other": "{{count}} lỗi: dòng {{line}}: {{message}}",
+    "registry": "Registry",
     "saveTemplate": "Lưu thành mẫu",
     "schema": "Schema",
+    "schemaFrom": "Lấy schema từ",
+    "subject": "Subject",
     "template": "Mẫu",
     "templateName": "Tên mẫu",
     "valid": {
@@ -37,7 +42,8 @@
       "plain": "Hợp lệ: {{size}} byte.",
       "schema": "Hợp lệ: {{size}} byte, {{schema}}.",
       "schemaAndId": "Hợp lệ: {{size}} byte, {{schema}} (id registry {{id}})."
-    }
+    },
+    "version": "Phiên bản"
   },
   "detail": {
     "cannotRefetch": "Hệ thống này không lấy lại được message; đang hiện {{size}} byte đầu tiên.",

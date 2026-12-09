@@ -15,7 +15,7 @@ import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { KafkaPartition, KafkaTopicDetail } from "@/gen/api";
-import { ArrowClockwise, Delete } from "@/lib/icons";
+import { ArrowClockwise, ArrowUp, Delete } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
 import { ConfigsTable } from "./ConfigsTable";
@@ -110,6 +110,9 @@ export function TopicTab({ tab, profile, connId, client, useTabActions, note, op
           <>
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
+            </Button>
+            <Button appearance="subtle" onClick={() => openTab({ kind: "kafka.produce", params: { topic }, title: t(($) => $.produce.title) })}>
+              <Icon icon={ArrowUp} /> {t(($) => $.topic.produce)}
             </Button>
             <Button appearance="subtle" onClick={() => void remove()} loading={deleting} disabled={detail === null}>
               <Icon icon={Delete} /> {t(($) => $.topic.delete)}
