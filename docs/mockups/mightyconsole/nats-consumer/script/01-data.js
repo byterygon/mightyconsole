@@ -28,13 +28,13 @@
   const series = (base, slope, wobble, seed) => Array.from({ length: 60 }, (_, i) => Math.max(0, Math.round(base + slope * i + wobble * Math.sin(i * 0.9 + seed) + (wobble / 2) * Math.cos(i * 0.37 + seed * 2))));
 
   // ORDERS: 1,284,507 messages between sequences 1,038,001 and 2,326,624 (4,117 deleted on the way, so sequences are not counts).
-  const STREAM = { name: "ORDERS", messages: 1284507, first: 1038001, last: 2326624, subjects: "orders.>" };
+  const STREAM = { name: "ORDERS", retention: "limits", messages: 1284507, first: 1038001, last: 2326624, subjects: "orders.>" };
   const NOW = "10:52:14";
 
   // A consumer as `nats.js.consumers.info` gives it (NatsConsumerInfo), and `mon`, its row of the Monitor's watch
   // (ConsumerRow: level, findings, ack rate, drain, dead letters, the pending series), null when the Monitor is not watching.
   // `inFilter`: the messages its filter takes, the sum of `streams.info` subjectCounts over the filter (Open question 136).
-  const base = { kind: "pull", durable: true, filter: [], ack: "explicit", ackWait: "30 s", maxDeliver: 5, maxAckPending: 1000, waiting: 0, pushBound: false, redelivered: 0, paused: false, created: "12 days" };
+  const base = { kind: "pull", durable: true, deliver: "all", filter: [], ack: "explicit", ackWait: "30 s", maxDeliver: 5, maxAckPending: 1000, waiting: 0, pushBound: false, redelivered: 0, paused: false, created: "12 days" };
   const C = (name, o) => ({ name, ...base, ...o });
   const CONSUMERS = [
     C("billing", { pending: 4812, ackPending: 10, maxAckPending: 10, redelivered: 5, waiting: 2,
@@ -66,6 +66,9 @@
     C("eu-orders", { filter: ["orders.eu.>"], pending: 1830, ackPending: 64, waiting: 3, inFilter: 312450,
       delivered: { s: 2324511, c: 310680, ago: "0 s" }, floor: { s: 2324390, c: 310616, ago: "1 s" },
       mon: { level: "ok", ackRate: 11.8, drain: "3 min", dead: 0, series: series(1700, 2, 70, 8), findings: [] } }),
+    C("reports", { deliver: "new", startSeq: 2301441, pending: 412, ackPending: 8, waiting: 1, created: "3 days",
+      delivered: { s: 2326204, c: 24763, ago: "4 s" }, floor: { s: 2326196, c: 24755, ago: "4 s" },
+      mon: { level: "ok", ackRate: 6.2, drain: "1 min", dead: 0, series: series(380, 0, 40, 10), findings: [] } }),
     C("audit-tap", { kind: "push", deliverSubject: "audit.orders", ack: "none", pending: 0, ackPending: 0, pushBound: true,
       delivered: { s: 2326624, c: 1284507, ago: "0 s" }, floor: { s: 2326624, c: 1284507, ago: "0 s" },
       mon: { level: "ok", ackRate: null, drain: "0 s", dead: 0, series: series(2, 0, 2, 9), findings: [] } }),

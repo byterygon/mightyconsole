@@ -32,6 +32,7 @@
     analytics: ["neu", "Paused on the server until 18:00", "Nothing is delivered while it is paused; 120,400 messages wait. The Monitor's Paused rule is off for edge-nats, so this is not a warning."],
     "search-index": ["ok", "Keeping up", "Nothing waits to be delivered; 3 messages await ack, acknowledged at 52.1 a second."],
     "eu-orders": ["ok", "Keeping up", "1,830 messages not delivered yet would clear in about 3 min at 11.8 acks a second, and the number is not rising."],
+    reports: ["ok", "Keeping up", "412 messages not delivered yet would clear in about 1 min at 6.2 acks a second."],
     "audit-tap": ["ok", "Keeping up", "Every message is delivered; ack policy none, so a message is done when it is sent."],
   };
   // Without the Monitor's samples (Open question 137): only what one read shows.
@@ -56,9 +57,18 @@
   const TIP_HEAD = { redel: "Delivered more than once", floor: "Ack floor", wait: "Awaiting ack", todo: "Not delivered yet" };
   const infOn = (k, c, on) => (on ? `<span class="inf on" tabindex="0" aria-expanded="true" aria-label="${at(hint(k, c))}">${ic("info", "sm", true)}</span>` : inf(hint(k, c)));
 
+  // The total its share is drawn against, or why there is none (Open question 135, checked in the lab): messages before
+  // a later start were never its work, and acknowledged messages leave a work-queue or interest stream.
+  function shareOf(c, o) {
+    if (c.deliver !== "all") return { total: null, why: t("It starts at stream sequence {s} (deliver {d}): the messages before it were never its work, so its share of ORDERS is not drawn. The work left below is exact.", { s: nf(c.startSeq), d: c.deliver }) };
+    if (STREAM.retention !== "limits") return { total: null, why: t("Acknowledged messages leave a work-queue or interest stream, so its share is not drawn. The work left below is exact.") };
+    if (c.filter.length && o.nocount) return { total: null, why: t("Its share of ORDERS is not drawn: counting the messages {f} takes needs the stream's subject counts, and the server pages them for ORDERS. The work left below is exact.", { f: `<span class="mono">${c.filter.join(", ")}</span>` }) };
+    return { total: c.filter.length ? c.inFilter : STREAM.messages, why: "" };
+  }
+
   // The flow: not delivered yet → awaiting ack → acknowledged; the readers beside it.
   function flow(c, o) {
-    const total = c.filter.length ? (o.nocount ? null : c.inFilter) : STREAM.messages;
+    const total = shareOf(c, o).total;
     const acked = total === null ? null : total - c.pending - c.ackPending;
     const m = c.mon && !o.nomon ? c.mon : null;
     const full = c.maxAckPending > 0 && c.ackPending >= c.maxAckPending;
@@ -84,12 +94,12 @@
   // Where it is: its messages as one bar (acknowledged, awaiting ack, not delivered yet), then the work left magnified.
   function position(c, o) {
     const filtered = c.filter.length > 0;
-    const total = filtered ? (o.nocount ? null : c.inFilter) : STREAM.messages;
+    const { total, why } = shareOf(c, o);
     const left = c.pending + c.ackPending;
     const seg = (cls, n, of, min) => (n > 0 ? `<span class="${cls}" style="flex: ${n / of} 0 ${min}px"></span>` : "");
     let whole;
     if (total === null) {
-      whole = `<div class="cx-nobar">${t("Its share of ORDERS is not drawn: counting the messages {f} takes needs the stream's subject counts, and ORDERS has more than 100,000 subjects under it. The work left below is exact.", { f: `<span class="mono">${c.filter.join(", ")}</span>` })}</div>`;
+      whole = `<div class="cx-nobar">${why}</div>`;
     } else {
       const acked = total - left;
       const ackedPct = (acked / total) * 100;
@@ -129,7 +139,7 @@
     const row = (dt, dd, h) => `<dt>${dt}${h ? inf(h) : ""}</dt><dd>${dd}</dd>`;
     const settings = [
       row(t("Filter"), c.filter.length ? `<span class="mono">${c.filter.join(", ")}</span>` : t("every subject")),
-      row(t("Deliver"), t("all")),
+      row(t("Deliver"), c.deliver === "all" ? t("all") : t("new messages, from stream sequence {s}", { s: nf(c.startSeq) })),
       row(t("Ack"), c.ack === "none" ? "none" : t("{p}, wait {w}", { p: c.ack, w: du(c.ackWait) }), t(HINT.ackWait)),
       row(t("Max deliver"), c.ack === "none" ? "—" : nf(c.maxDeliver), t(HINT.maxDeliver)),
       row(t("Max ack pending"), c.ack === "none" ? "—" : nf(c.maxAckPending), t(HINT.maxAckPending)),

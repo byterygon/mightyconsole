@@ -39,7 +39,10 @@
      ["Consumer sequence", "<p>A filtered consumer's consumer sequence counts only its deliveries (310,680), while its stream sequence is the stream's (2,324,511): the hint on Last delivered says so.</p>"]]);
   add("read", "c-filtered-nocount", "eu-orders when the subject counts are not read · no share of the stream, the work left still exact",
     () => info("eu-orders", { nocount: true }),
-    [["Fallback", "<p>When the stream has more than 100,000 subjects under the filter (the server pages subject lists), or the read fails, the share of the stream is not drawn and a line says why. The work left is the consumer's own counts, exact for any filter, so it stays.</p>"]]);
+    [["Fallback", "<p>When the server pages the stream&#39;s subject counts (the app reads one page today), or the read fails, the share of the stream is not drawn and a line says why. The work left is the consumer's own counts, exact for any filter, so it stays.</p>"]]);
+  add("read", "c-latestart", "reports, created with deliver new · no share of the stream, the work left exact",
+    () => info("reports"),
+    [["Only for deliver all on a limits stream", "<p>The share of the stream counts as acknowledged whatever is neither pending nor awaiting ack. That holds only when the consumer starts at the stream's first message and acknowledged messages stay. Checked in the lab: a consumer created with <i>deliver new</i> after 10 messages reads Pending 0, so the 10 would show as acknowledged; on a work-queue stream, 3 acknowledged of 10 leave the stream (7 messages = 6 pending + 1 awaiting ack), so it would read 0% acknowledged; an interest stream drops a message once every consumer acknowledged it. So the share and the Acknowledged count are drawn only for <i>deliver all</i> on a limits stream; otherwise a line says why, the Acknowledged tile shows the rate, and the work left stays, exact (Open question 135).</p>"]]);
   add("read", "c-acknone", "audit-tap, push with ack policy none · no Awaiting ack, Done instead of Acknowledged",
     () => info("audit-tap"),
     [["Ack none", "<p>With ack policy <i>none</i> a message is done when it is delivered: Awaiting ack, Redelivered, Max deliver and Max ack pending say so instead of showing zeros that look like a healthy number, and the hints do not speak of work in progress.</p>"]]);

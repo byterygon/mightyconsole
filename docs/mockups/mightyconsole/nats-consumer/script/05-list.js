@@ -1,10 +1,11 @@
   // ---------- The stream tab's Consumers view (StreamTab.tsx ConsumersView), redrawn with the same words and colours ----------
-  const SHORT = { billing: "Delivery has stopped", shipping: "Falling behind", "fraud-check": "Readers fail some messages", returns: "No reader takes messages", "invoice-mailer": "No client listens", analytics: "Paused until 18:00", "search-index": "Keeping up", "eu-orders": "Keeping up", "audit-tap": "Keeping up" };
+  const SHORT = { billing: "Delivery has stopped", shipping: "Falling behind", "fraud-check": "Readers fail some messages", returns: "No reader takes messages", "invoice-mailer": "No client listens", analytics: "Paused until 18:00", "search-index": "Keeping up", "eu-orders": "Keeping up", reports: "Keeping up", "audit-tap": "Keeping up" };
 
   function listPage(o = {}) {
     const th = (label, term, h, cls = "") => `<th class="${cls}"><span class="h">${t(label)}${h ? inf(t(h)) : ""}</span>${term ? `<span class="cx-t">${term}</span>` : ""}</th>`;
     const mini = (c) => {
-      const total = c.filter.length ? c.inFilter : STREAM.messages;
+      const { total, why } = shareOf(c, {});
+      if (total === null) return `<span class="muted" title="${at(why.replace(/<[^>]+>/g, ""))}">—</span>`;
       const left = c.pending + c.ackPending;
       const seg = (cls, n, min) => (n > 0 ? `<span class="${cls}" style="flex: ${n / total} 0 ${min}px"></span>` : "");
       return `<span class="mini" role="img" aria-label="${at(t("{a} acknowledged, {w} awaiting ack, {n} not delivered yet, of {t}", { a: nf(total - left), w: nf(c.ackPending), n: nf(c.pending), t: nf(total) }))}">${seg("k-acked", total - left, 0)}${seg("k-wait", c.ackPending, 3)}${seg("k-todo", c.pending, 3)}</span>`;
