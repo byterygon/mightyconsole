@@ -1,10 +1,11 @@
 #!/bin/sh
 # Builds, without running anything, the cargo targets that the lab workflow's acceptance
 # checklists and net-route's lab test build (TSK-148). The "Lab cache" workflow
-# (.github/workflows/lab-cache.yml) runs it for everything on main and saves the rust-cache that
-# the lab job restores, so a lab run compiles the workspace's own crates only, not their
-# dependencies. The lab job runs it in the background while the lab comes up (TSK-149), for the
-# checklists of that run, so those crates are built by the time the checklists start.
+# (.github/workflows/lab-cache.yml) runs it for everything on main and saves the target/ that
+# the lab job restores, so a lab run compiles only the crates whose sources changed since
+# (TSK-249, source-mtimes.mjs). The lab job runs it in the background while the lab comes up
+# (TSK-149), for the checklists of that run, so those crates are built by the time the
+# checklists start.
 #
 #   apps/mightyconsole/acceptance/prebuild.sh all
 #   apps/mightyconsole/acceptance/prebuild.sh CHECKLIST... [routes]

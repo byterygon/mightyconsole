@@ -28,6 +28,9 @@ env:
   # TSK-122: as in ci.yml, debug info is line tables only (smaller cache and faster links for the
   # acceptance harness's own `cargo build` and `cargo test`).
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # TSK-249: the same as lab-cache.yml's (rust-cache used to export it), so the cached target/ is
+  # fresh for these builds.
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   # TSK-234: the lab runs as up to three jobs side by side (scripts/lab-labels.mjs GROUPS:
@@ -177,18 +180,31 @@ jobs:
         if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' }}
         run: rustup show active-toolchain || rustup toolchain install
       # TSK-148: restore only. The "Lab cache" workflow (lab-cache.yml) builds these targets on main
-      # and saves this key (no job id in it, so both jobs share it); this job on main was almost
-      # always skipped and never saved.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # and saves them; this job on main was almost always skipped and never saved. TSK-249: the
+      # newest of main's entries (the whole target/, one entry kept), whatever its manifests' hash:
+      # cargo rebuilds what differs. The paths and their order are lab-cache.yml's.
+      - name: Restore the lab cache
         if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: mightyconsole-acceptance
-          add-job-id-key: false
-          save-if: false
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: lab-target-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '**/Cargo.toml') }}-${{ github.sha }}
+          restore-keys: |
+            lab-target-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '**/Cargo.toml') }}-
+            lab-target-v1-${{ runner.os }}-
+      # TSK-249: the files that did not change since the cached build get its old time, so cargo
+      # rebuilds only the crates whose sources changed (source-mtimes.mjs); no cache, no change.
+      - name: Date the sources the cache was built from
+        if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' }}
+        run: node apps/mightyconsole/acceptance/source-mtimes.mjs restore
       # TSK-149: the cargo targets of this run's checklists are built in the background while the lab
       # comes up, is checked and seeded (minutes of waiting on containers), under nice so the
-      # containers keep the CPU first. Same environment as the Acceptance step (rust-cache exported
-      # CARGO_INCREMENTAL above), so the checklists' cargo calls find everything built. The step
+      # containers keep the CPU first. Same environment as the Acceptance step (CARGO_INCREMENTAL in
+      # the workflow's env), so the checklists' cargo calls find everything built. The step
       # "Wait for the prebuild" ends it before the checklists start.
       - name: Prebuild in the background
         if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' }}

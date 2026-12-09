@@ -72,10 +72,16 @@ the lab-pass marker only when every tool ran and all three passed. Each job uplo
 the "Checklists to run" step (a test checks both).
 
 The lab's Rust cache (TSK-148) is saved by the "Lab cache" workflow (`lab-cache.yml`), not by the
-lab job: on main (pushes that change Rust or Cargo files), daily and by hand it runs
+lab job: on main (pushes that change Rust, Cargo or crate files), daily and by hand it runs
 `apps/mightyconsole/acceptance/prebuild.sh`, which builds the cargo targets of the acceptance
-checklists and net-route's lab test without bringing the lab up; the lab job restores that key
-and saves nothing. The lab job also runs `prebuild.sh` for its run's checklists in the background
+checklists and net-route's lab test without bringing the lab up; the lab job restores it and
+saves nothing. Since TSK-249 the cache is the whole `target/` (the workspace's own crates too,
+not only rust-cache's dependencies), one `lab-target-v1-…` entry for the newest such main commit
+(each save deletes the older ones), with `target/lab-sources`, the record of the sources it was
+built from. Before the prebuild, `apps/mightyconsole/acceptance/source-mtimes.mjs restore` gives
+the files that did not change since an old fixed time and leaves the others at their checkout
+time, so cargo (which compares times, not contents) rebuilds only the crates whose sources
+changed. A change to the manifests or the toolchain starts main's entry from nothing. The lab job also runs `prebuild.sh` for its run's checklists in the background
 while the lab comes up (TSK-149, under `nice`), and waits for it before the checklists start, so
 their `cargo` calls find everything built. A checklist that calls cargo with another package or
 feature set gets a line in `prebuild.sh`.
