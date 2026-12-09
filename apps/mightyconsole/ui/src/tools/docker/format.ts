@@ -302,6 +302,46 @@ export interface StatsSample {
   pidsLimit?: number;
 }
 
+/** A container's usage now in a `docker.stats.watch` frame (the server's `StatsNow`); rates in bytes a second. */
+export interface StatsNow {
+  /** 100 is one whole CPU. */
+  cpuPercent: number;
+  memoryUsed: number;
+  /** The container's own limit; absent without one. */
+  memoryLimit?: number;
+  rxRate: number;
+  txRate: number;
+  readRate: number;
+  writeRate: number;
+  pids: number;
+}
+
+/** A container of a `docker.stats.watch` frame (the server's `StatsRow`). */
+export interface StatsRow {
+  id: string;
+  name: string;
+  project?: string;
+  service?: string;
+  /** `running`, `paused` or `restarting`. */
+  state: string;
+  /** Absent until the container has two readings, and for a restarting one. */
+  sample?: StatsNow;
+}
+
+/** One line of `docker.stats.watch` (the server's `StatsFrame`). */
+export interface StatsFrame {
+  timeMs: number;
+  cpus: number;
+  memoryTotal: number;
+  /** Running containers in scope before the name filter; `matched` after it. */
+  running: number;
+  matched: number;
+  notRunning: number;
+  notRunningNames: string[];
+  /** The busiest first (at most 50), then the restarting ones. */
+  containers: StatsRow[];
+}
+
 /** A sample with the rates since the one before it (bytes per second). */
 export interface StatsPoint extends StatsSample {
   rxRate: number;

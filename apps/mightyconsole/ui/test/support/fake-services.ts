@@ -128,6 +128,10 @@ export interface FakeServer {
   dockerRefuse: Map<string, string>;
   /** The samples `docker.containers.stats` sends first; more pushed through `dockerPush.stats`. */
   dockerStats: object[];
+  /** The frames `docker.stats.watch` sends first; more through `pushWatch`. */
+  dockerWatch: object[];
+  /** Ends the open `docker.stats.watch` after its next chunk, or fails the next call, once. */
+  dockerWatchFail: RpcError | null;
   /** The open exec: what was typed (decoded), its resizes; `exit(code)` ends it. */
   dockerExec: { input: string; resizes: { cols: number; rows: number }[]; output(text: string): void; exit(code: number): void } | null;
   /** The host's images, volumes and networks (TSK-81 batch 3); removes follow Docker's refusals. */
@@ -502,6 +506,8 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
     dockerPush: { events: [], logs: new Map() },
     dockerRefuse: new Map(),
     dockerStats: [],
+    dockerWatch: [],
+    dockerWatchFail: null,
     dockerExec: null,
     dockerImages: fakeImages(),
     dockerVolumes: fakeVolumes(),
@@ -509,6 +515,12 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
     dockerDfError: null,
   };
   const statsPushers: ((lines: object[]) => void)[] = [];
+  const watchPushers: ((lines: object[]) => void)[] = [];
+  const failOnce = () => {
+    const e = server.dockerWatchFail;
+    server.dockerWatchFail = null;
+    return e;
+  };
   const dockerGone = () => new RpcError("NotFound", "this connection is closed; connect again", { details: { kind: "NotFound", system: "docker", message: "gone", retryable: false, resource: "connection" } });
   const dockerHandle = (connId: string) => {
     if (!server.dockerProfiles.has(connId)) throw dockerGone();
@@ -1306,6 +1318,28 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
           });
         },
       },
+      stats: {
+        watch: (input: api.StatsWatchInput) => {
+          record("docker.stats.watch", input);
+          dockerHandle(input.connId);
+          const refused = failOnce();
+          const call = jsonlCall(refused ? [] : server.dockerWatch, {}, refused ? undefined : watchPushers);
+          return {
+            ...call,
+            async *chunks() {
+              if (refused) throw refused;
+              for await (const chunk of call.chunks()) {
+                yield chunk;
+                const e = failOnce();
+                if (e) {
+                  call.cancel();
+                  throw e;
+                }
+              }
+            },
+          } as typeof call;
+        },
+      },
       host: {
         info: async (input: api.DockerConnIdInput) => {
           record("docker.host.info", input);
@@ -1532,6 +1566,10 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
       const id = ulid();
       await storage.putProfile({ id, tool, version: 1, name, createdAt: "", updatedAt: "", fields, secrets, extras: {} });
       return id;
+    },
+    /** Pushes frames to the open `docker.stats.watch` streams. */
+    pushWatch(frames: object[]) {
+      for (const push of [...watchPushers]) push(frames);
     },
     /** Pushes samples to the open `docker.containers.stats` streams. */
     pushStats(samples: object[]) {

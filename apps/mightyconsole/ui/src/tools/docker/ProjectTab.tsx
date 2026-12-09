@@ -1,8 +1,9 @@
 // `docker.project { project, view }` (TSK-81 batch 4b, mockup frame docker-project-logs, DOC-21
 // Open question 45 q): a Compose project's tab. The header names the project, its containers and
 // its working dir; Logs merges its containers' logs by time (ProjectLogs), Containers is the
-// Containers list kept to the project, with its menu that starts, stops or restarts them all. The
-// project is read from the containers' labels and follows the host's container events.
+// Containers list kept to the project, with its menu that starts, stops or restarts them all; Stats
+// is the host's Stats kept to the project (TSK-244). The project is read from the containers'
+// labels and follows the host's container events.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
@@ -18,9 +19,10 @@ import { changesRows, countWords } from "./format";
 import { useDockerEvents } from "./live";
 import { ProjectLogs } from "./ProjectLogs";
 import { RELOAD_DEBOUNCE_MS } from "./resources";
+import { StatsView } from "./StatsWatch";
 
 /** The project's views, the last word of its URL (DOC-21 §3.7). */
-export const PROJECT_VIEWS = ["logs", "containers"] as const;
+export const PROJECT_VIEWS = ["logs", "containers", "stats"] as const;
 type ProjectView = (typeof PROJECT_VIEWS)[number];
 
 const WORKING_DIR_LABEL = "com.docker.compose.project.working_dir";
@@ -101,12 +103,16 @@ export function ProjectTab(props: TabProps) {
               {t(($) => $.view.containers)}
             </TabsTrigger>
             <TabsTrigger value="logs">{t(($) => $.view.logs)}</TabsTrigger>
+            <TabsTrigger value="stats">{t(($) => $.view.stats)}</TabsTrigger>
           </TabsList>
           <TabsContent value="logs" keepMounted={logsSeen} className="flex min-h-0 flex-1 flex-col">
             {logsSeen ? <ProjectLogs client={client} connId={connId} note={note} onLive={onLive} useTabActions={useTabActions} active={active && view === "logs"} project={project} rows={rows} /> : null}
           </TabsContent>
           <TabsContent value="containers" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             {view === "containers" ? <ContainersTab {...props} project={project} /> : null}
+          </TabsContent>
+          <TabsContent value="stats" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+            {view === "stats" ? <StatsView {...props} project={project} /> : null}
           </TabsContent>
         </Tabs>
       ) : null}

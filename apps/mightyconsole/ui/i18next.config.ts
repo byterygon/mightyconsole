@@ -256,6 +256,7 @@ export default defineConfig({
       "docker:nav.host",
       "docker:nav.hostOn",
       "docker:nav.container",
+      "docker:watch.container",
       "docker:nav.project",
       "docker:sockets.linux",
       // Temporal's own nouns as its CLI and Web UI write them (glossary), and placeholders only.

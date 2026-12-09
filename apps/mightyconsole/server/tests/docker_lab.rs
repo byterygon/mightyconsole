@@ -488,6 +488,84 @@ async fn lab_an_exec_shell_and_live_stats() {
     tab.error(10, Code::FailedPrecondition).await;
 }
 
+#[tokio::test]
+async fn lab_stats_of_the_host_and_of_a_project() {
+    let (_t, mut tab) = setup().await;
+    let trusted = presented_key(&mut tab, 2).await;
+    tab.call(
+        3,
+        "docker.connect",
+        json!({ "profile": profile(json!({ "hostKey": trusted })) }),
+    )
+    .await;
+    let conn_id = tab.result(3).await["connId"].as_str().unwrap().to_owned();
+
+    // The shop project: its running containers, with numbers from the second reading on.
+    tab.call(
+        4,
+        "docker.stats.watch",
+        json!({ "connId": conn_id, "streamId": "lab-watch", "project": "shop" }),
+    )
+    .await;
+    let mut frame = Value::Null;
+    for _ in 0..4 {
+        frame = lines(&tab.chunk(4).await).pop().unwrap();
+        tab.credit(4, 1).await;
+        if frame["containers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c.get("sample").is_some())
+        {
+            break;
+        }
+    }
+    let containers = frame["containers"].as_array().unwrap();
+    assert!(!containers.is_empty(), "{frame}");
+    assert!(containers.iter().all(|c| c["project"] == "shop"), "{frame}");
+    let web = containers
+        .iter()
+        .find(|c| c["name"] == "shop-web-1")
+        .expect("shop-web-1 runs");
+    let sample = &web["sample"];
+    assert!(sample["memoryUsed"].as_u64().unwrap() > 0, "{frame}");
+    assert!(sample["cpuPercent"].as_f64().unwrap() >= 0.0, "{frame}");
+    assert!(sample["pids"].as_u64().unwrap() > 0, "{frame}");
+    assert!(frame["cpus"].as_u64().unwrap() > 0 && frame["memoryTotal"].as_u64().unwrap() > 0);
+    tab.cancel(4).await;
+    tab.error(4, Code::Cancelled).await;
+
+    // The whole host: the stopped container is named, not read; the name filter keeps one.
+    tab.call(
+        5,
+        "docker.stats.watch",
+        json!({ "connId": conn_id, "streamId": "lab-watch-2", "name": "WEB-1" }),
+    )
+    .await;
+    let host = lines(&tab.chunk(5).await).pop().unwrap();
+    assert!(
+        host["notRunningNames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n == "stopped"),
+        "{host}"
+    );
+    let names: Vec<&str> = host["containers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["shop-web-1"], "{host}");
+    assert!(
+        host["running"].as_u64() > host["matched"].as_u64(),
+        "{host}"
+    );
+    tab.cancel(5).await;
+    tab.error(5, Code::Cancelled).await;
+}
+
 /// A `bytes` stream's output until it ends, and its summary.
 async fn drain_bytes(tab: &mut Tab, id: u32) -> (String, Value) {
     let mut text = String::new();

@@ -18375,6 +18375,37 @@
       ],
       "type": "object"
     },
+    "StatsWatchInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "name": {
+          "default": null,
+          "description": "Only containers whose name holds this text (any case), applied before the cap.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "default": null,
+          "description": "Only this Compose project's containers; the whole host when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "streamId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "streamId"
+      ],
+      "type": "object"
+    },
     "Stopped": {
       "description": "Why a run returned before its program ended.",
       "oneOf": [
@@ -22977,6 +23008,27 @@
       "risk": "Destructive",
       "timeout_default_ms": 120000,
       "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/StatsWatchInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "docker.stats.watch",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "docker.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 43200000
     },
     {
       "agent": "hidden",
@@ -28047,5 +28099,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:fe31930e9e008d9b522fdf5ef65dff47609ba1e3788cafc2e61c5ce823565fda"
+  "schema_hash": "sha256:e50672221db2a74838b7a58d57c5af97be26b782d3df06ef249c92167931b8da"
 }
