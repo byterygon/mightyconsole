@@ -22,7 +22,7 @@ import { useTabView } from "@/app/tab-view";
 import { cn } from "@/lib/cn";
 import type { EventCategory, HistoryEvent, WorkflowDetail } from "@/gen/api";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Add, ArrowClockwise, ArrowCounterclockwise, Checkmark, Code, Dismiss, Flash, MoreHorizontal, Stop } from "@/lib/icons";
+import { Add, ArrowClockwise, ArrowCounterclockwise, CheckmarkCircle, Checkmark, ChevronLeft, ChevronRight, Code, Dismiss, ErrorCircle, Flash, MoreHorizontal, Stop } from "@/lib/icons";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { IconButton } from "@/components/ui/icon-button";
@@ -506,13 +506,27 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
   const data = store.timeline.view(now, pending);
   const [hidden, setHidden] = useState<ReadonlySet<LaneKind>>(() => new Set());
   const [follow, setFollow] = useState(true);
+  // Failures (TSK-222, DOC-21 OQ 130 to 133): the picked one, the view's pan to it, the filter, the "Load older" offer.
+  const [failureId, setFailureId] = useState<string | null>(null);
+  const [reveal, setReveal] = useState<{ at: number; nonce: number } | undefined>(undefined);
+  const [onlyFailures, setOnlyFailures] = useState(false);
+  const [offerOlder, setOfferOlder] = useState(false);
+  const failures = data.failures;
   // New arrays when the history or the filter changes, so the chart sees new lanes and items; the clock alone keeps them.
   const lanes = useMemo(
-    () => lanesInOrder(data.lanes, order)
-      .filter((l) => !hidden.has(l.kind))
-      .map((l) => ({ id: l.id, label: l.label, detail: l.detail, icon: <Icon icon={KIND_ICON[l.kind]} /> })),
+    () => {
+      // Only failures: the lanes with one, the workflow's pinned (a lane must pass the chips too).
+      const failing = new Set<string>();
+      if (onlyFailures) {
+        const laneOf = new Map(data.items.map((i) => [i.id, i.laneId]));
+        for (const { itemId } of failures) failing.add(laneOf.get(itemId) ?? "");
+      }
+      return lanesInOrder(data.lanes, order)
+      .filter((l) => !hidden.has(l.kind) && (!onlyFailures || l.kind === "workflow" || failing.has(l.id)))
+      .map((l) => ({ id: l.id, label: l.label, detail: l.detail, icon: <Icon icon={KIND_ICON[l.kind]} /> }));
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data.lanes, hidden, order, version],
+    [data.lanes, hidden, order, version, onlyFailures, failures],
   );
   const items = useMemo(
     () => {
@@ -520,12 +534,43 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
       return data.items.filter((i) => shown.has(i.laneId));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data.items, lanes, version],
+    [data.items, lanes, version, pending],
   );
   if (store.size === 0) return <EmptyLine>{t(($) => $.timeline.noHistory)}</EmptyLine>;
   const selectedId = selected === null ? null : (data.itemOfEvent.get(selected) ?? null);
   const picked = selectedId ? data.info.get(selectedId) : undefined;
   const whole = Math.max(total, store.size);
+  // The picked failure counts for the pane and the chart while its item is the selected one.
+  const shownFailure = failureId !== null && failures.some((f) => f.failure.id === failureId && f.itemId === selectedId) ? failureId : null;
+  // Failures in time order; "in the loaded part" while older events are not loaded.
+  const partial = store.lo > 1;
+  const picked1 = failureId === null ? -1 : failures.findIndex((f) => f.failure.id === failureId);
+  const goTo = (ref: (typeof failures)[number]) => {
+    const n = itemEventId(ref.itemId);
+    setFailureId(ref.failure.id);
+    setOfferOlder(false);
+    setReveal((r) => ({ at: ref.failure.at, nonce: (r?.nonce ?? 0) + 1 }));
+    if (n !== null) onSelect(n);
+  };
+  const nextFailure = () => {
+    const to = failures[picked1 + 1];
+    if (to) goTo(to);
+  };
+  const previousFailure = () => {
+    if (picked1 === 0 || (picked1 < 0 && failures.length === 0)) {
+      // Never loads by itself: older failures may be in the part that is not loaded.
+      if (partial && hasMore) setOfferOlder(true);
+      return;
+    }
+    const to = picked1 < 0 ? failures[failures.length - 1] : failures[picked1 - 1];
+    if (to) goTo(to);
+  };
+  const failureKeys = (event: React.KeyboardEvent) => {
+    if (event.key !== "F8") return;
+    event.preventDefault();
+    if (event.shiftKey) previousFailure();
+    else nextFailure();
+  };
   const toggle = (kind: LaneKind, on: boolean) =>
     setHidden((h) => {
       const next = new Set(h);
@@ -536,6 +581,33 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
 
   const toolbar = (
     <>
+      <div role="group" aria-label={t(($) => $.failure.group)} className="flex flex-wrap items-center gap-inline-xs">
+        <span className={cn("inline-flex h-control-sm items-center gap-inline-xs rounded-full border px-inline-md text-caption-1-strong whitespace-nowrap", failures.length === 0 ? "border-border-subtle font-normal text-fg-muted" : "border-danger-border bg-danger-subtle text-danger-fg")}>
+          <Icon icon={failures.length === 0 ? CheckmarkCircle : ErrorCircle} />
+          {failures.length === 0 ? t(($) => $.failure.none) : picked1 >= 0 ? t(($) => $.failure.nOfN, { index: picked1 + 1, total: failures.length }) : t(($) => $.failure.count, { count: failures.length })}
+          {failures.length > 0 && partial ? <span className="font-normal">· {t(($) => $.failure.loadedPart)}</span> : null}
+        </span>
+        <IconButton size="small" appearance="subtle" aria-label={t(($) => $.failure.previous)} aria-keyshortcuts="Shift+F8" title={t(($) => $.failure.previousHint)} disabled={failures.length === 0 || (picked1 === 0 && !(partial && hasMore))} onClick={previousFailure}>
+          <Icon icon={ChevronLeft} />
+        </IconButton>
+        <IconButton size="small" appearance="subtle" aria-label={t(($) => $.failure.next)} aria-keyshortcuts="F8" title={t(($) => $.failure.nextHint)} disabled={failures.length === 0 || picked1 === failures.length - 1} onClick={nextFailure}>
+          <Icon icon={ChevronRight} />
+        </IconButton>
+        <ToggleButton size="small" appearance="outline" pressed={onlyFailures} disabled={failures.length === 0} onPressedChange={setOnlyFailures} className={chipClass}>
+          {onlyFailures ? <Icon icon={Checkmark} /> : null}
+          {t(($) => $.failure.only)}
+        </ToggleButton>
+      </div>
+      {offerOlder ? (
+        <Alert intent="info" className="basis-full">
+          <AlertDescription>{t(($) => $.failure.noEarlier)}</AlertDescription>
+          <AlertActions>
+            <Button size="small" appearance="subtle" loading={loadingMore} onClick={onLoadMore}>
+              {t(($) => $.failure.loadOlder)}
+            </Button>
+          </AlertActions>
+        </Alert>
+      ) : null}
       <div role="group" aria-label={t(($) => $.timeline.lanes)} className="flex flex-wrap items-center gap-inline-xs">
         {KIND_CHIPS.map(({ kind, label }) => {
           const count = data.counts[kind];
@@ -574,14 +646,14 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={failureKeys}>
       <SidePane
         paneKey="temporal.timeline"
         aria-label={t(($) => $.timeline.region)}
         handleLabel={t(($) => $.timeline.resize)}
         detail={
           <aside data-slot="timeline-aside" aria-label={picked ? t(($) => $.timeline.selectedNamed, { name: picked.name, what: picked.what }) : t(($) => $.timeline.selected)} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-            <TimelinePane info={picked} events={store} pending={pending} now={now} onOpenWorkflow={onOpenWorkflow} onOpenPayload={onOpenPayload} />
+            <TimelinePane info={picked} failureId={shownFailure} events={store} pending={pending} now={now} onOpenWorkflow={onOpenWorkflow} onOpenPayload={onOpenPayload} />
           </aside>
         }
       >
@@ -595,6 +667,13 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
             const n = itemEventId(id);
             if (n !== null) onSelect(n);
           }}
+          selectedMarkId={shownFailure}
+          onSelectMark={(_item, mark) => {
+            setFailureId(mark);
+            setOfferOlder(false);
+          }}
+          describeMarks={(count) => t(($) => $.failure.count, { count })}
+          reveal={reveal}
           defaultAxis="clock"
           overviewLabel={t(($) => $.timeline.whole)}
           follow={live && follow}

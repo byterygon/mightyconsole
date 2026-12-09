@@ -2,7 +2,7 @@
 // summaries, input and result, the failure chain.
 import { describe, expect, test } from "vitest";
 import type { EventCategory, HistoryEvent } from "@/gen/api";
-import { buildTimeline, clockText, eventSummary, eventTitle, failureChain, inputAndResult, isClosed, itemEventId, spanText } from "@/tools/temporal/history";
+import { TimelineBuilder, buildTimeline, clockText, eventSummary, eventTitle, failureChain, inputAndResult, isClosed, itemEventId, spanText } from "@/tools/temporal/history";
 
 let id = 0;
 const T0 = Date.parse("2026-11-18T01:00:00Z");
@@ -185,5 +185,70 @@ describe("input and result", () => {
     const out = inputAndResult([ev("WorkflowExecutionStarted", 0, { input: [], memo: { fields: { note: "hi" } }, searchAttributes: { indexedFields: { CustomKeyword: "x" } } })]);
     expect(out.memo).toEqual({ note: "hi" });
     expect(out.searchAttributes).toEqual({ CustomKeyword: "x" });
+  });
+
+  // TSK-222: failure marks and the failure list (DOC-21 OQ 128 to 133).
+  describe("failures", () => {
+    const run = (events: HistoryEvent[], pending: Record<string, unknown>[] = []) => buildTimeline(events, { pending, now: T0 + 60_000 });
+    const start = (): HistoryEvent => ev("WorkflowExecutionStarted", 0, { workflowType: { name: "Order" } }, "Workflow");
+
+    test("an activity that failed twice and then succeeded: a ring at the start of the last attempt, none for the one Temporal lost", () => {
+      id = 0;
+      const data = run([
+        start(),
+        ev("ActivityTaskScheduled", 10, { activityType: { name: "Charge" }, activityId: "1" }, "Activity"), // 2
+        ev("ActivityTaskStarted", 5000, { scheduledEventId: 2, attempt: 3, lastFailure: { message: "card declined", applicationFailureInfo: { type: "Declined" } } }, "Activity"), // 3
+        ev("ActivityTaskCompleted", 5100, { scheduledEventId: 2 }, "Activity"), // 4
+      ]);
+      const item = data.items.find((i) => i.id === "e2")!;
+      expect(item.status).toBe("success");
+      expect(item.marks).toEqual([{ id: "f3", at: T0 + 5000, tone: "danger", exact: false, label: `Declined: card declined · before ${clockText(T0 + 5000, true)}` }]);
+      expect(data.info.get("e2")?.failures?.map((f) => [f.attempt, f.exact])).toEqual([[2, false]]);
+      expect(data.failures.map((f) => f.failure.id)).toEqual(["f3"]);
+    });
+
+    test("failed, timed out, child, workflow task, workflow: a dot at the event; canceled and terminated are not failures", () => {
+      id = 0;
+      const data = run([
+        start(), // 1
+        ev("ActivityTaskScheduled", 10, { activityType: { name: "A" }, activityId: "1" }, "Activity"), // 2
+        ev("ActivityTaskFailed", 20, { scheduledEventId: 2, failure: { message: "boom", applicationFailureInfo: { type: "Boom" } } }, "Activity"), // 3
+        ev("ActivityTaskScheduled", 30, { activityType: { name: "B" }, activityId: "2" }, "Activity"), // 4
+        ev("ActivityTaskTimedOut", 40, { scheduledEventId: 4, failure: { message: "activity StartToClose timeout", timeoutFailureInfo: { timeoutType: "TIMEOUT_TYPE_START_TO_CLOSE" } } }, "Activity"), // 5
+        ev("ActivityTaskScheduled", 50, { activityType: { name: "C" }, activityId: "3" }, "Activity"), // 6
+        ev("ActivityTaskCanceled", 60, { scheduledEventId: 6 }, "Activity"), // 7
+        ev("WorkflowTaskScheduled", 70, {}, "WorkflowTask"), // 8
+        ev("WorkflowTaskTimedOut", 80, { scheduledEventId: 8, timeoutType: "TIMEOUT_TYPE_START_TO_CLOSE" }, "WorkflowTask"), // 9
+        ev("WorkflowExecutionFailed", 90, { failure: { message: "order rejected" } }, "Workflow"), // 10
+      ]);
+      expect(data.failures.map((f) => [f.itemId, f.failure.tone, f.failure.exact, f.failure.message])).toEqual([
+        ["e2", "danger", true, "boom"],
+        ["e4", "warning", true, "activity StartToClose timeout"],
+        ["e8", "warning", true, "start to close"],
+        ["e1", "danger", true, "order rejected"],
+      ]);
+      expect(data.items.find((i) => i.id === "e6")?.marks).toBeUndefined();
+    });
+
+    test("a retrying activity: a dot at lastAttemptCompleteTime, a ring at lastStartedTime without it, read again each time", () => {
+      id = 0;
+      const events = [start(), ev("ActivityTaskScheduled", 10, { activityType: { name: "Charge" }, activityId: "1" }, "Activity")];
+      const builder = new TimelineBuilder();
+      for (const e of events) builder.add(e);
+      const pending = (extra: Record<string, unknown>) => [{ activityId: "1", attempt: 3, lastFailure: { message: "flaky" }, ...extra }];
+      let data = builder.view(T0 + 9000, pending({ lastAttemptCompleteTime: new Date(T0 + 4000).toISOString(), lastStartedTime: new Date(T0 + 3000).toISOString() }));
+      expect(data.items.find((i) => i.id === "e2")?.marks).toEqual([expect.objectContaining({ id: "p2", at: T0 + 4000, exact: true })]);
+      data = builder.view(T0 + 9500, pending({ lastStartedTime: new Date(T0 + 3000).toISOString() }));
+      expect(data.items.find((i) => i.id === "e2")?.marks).toEqual([expect.objectContaining({ id: "p2", at: T0 + 3000, exact: false })]);
+      expect(data.failures).toHaveLength(1);
+      // Gone with the pending activity.
+      expect(builder.view(T0 + 10_000, []).failures).toHaveLength(0);
+      expect(builder.view(T0 + 10_000, []).items.find((i) => i.id === "e2")?.marks).toEqual([]);
+    });
+
+    test("the History table says the last failure of the attempt before", () => {
+      id = 0;
+      expect(eventSummary(ev("ActivityTaskStarted", 0, { attempt: 2, identity: "w@h", lastFailure: { message: "card declined" } }, "Activity"))).toContain("previous attempt failed: card declined");
+    });
   });
 });

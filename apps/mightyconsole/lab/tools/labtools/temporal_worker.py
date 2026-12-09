@@ -1,6 +1,6 @@
 """The lab's Temporal worker (task queue `lab`, namespace `lab`) and its sample workflows (TSK-83):
 a long-running one with a signal and a query, a completed one, a failed one, one with an activity
-that keeps retrying, a parent with a child, one with a Protobuf payload, a family for Relations
+that keeps retrying, one whose activity fails twice and then succeeds (`recovered-1`, TSK-222), a parent with a child, one with a Protobuf payload, a family for Relations
 (TSK-104: family-root starts family-order, which starts three children, one failing, and is
 signalled by family-support), and a schedule that runs every minute. Started once when the worker starts; ids are fixed, so a restart starts nothing
 twice. Four samples carry the custom search attribute `OrderId` (TSK-94), their order id:
@@ -50,6 +50,14 @@ async def charge(order_id: str) -> str:
 @activity.defn
 async def flaky(order_id: str) -> str:
     raise ApplicationError(f"the payment provider is down for {order_id}")
+
+
+@activity.defn
+async def shaky(order_id: str) -> str:
+    """Fails its first two attempts, then succeeds (TSK-222: a failed-then-succeeded mark on the Timeline)."""
+    if activity.info().attempt < 3:
+        raise ApplicationError(f"the card of {order_id} was declined (attempt {activity.info().attempt})", type="CardDeclined")
+    return f"charged {order_id}"
 
 
 @activity.defn
@@ -106,6 +114,13 @@ class Retrying:
     @workflow.run
     async def run(self, order_id: str) -> str:
         return await workflow.execute_activity(flaky, order_id, start_to_close_timeout=timedelta(seconds=10), retry_policy=RetryPolicy(initial_interval=timedelta(seconds=5), backoff_coefficient=1.0))
+
+
+@workflow.defn
+class Recovered:
+    @workflow.run
+    async def run(self, order_id: str) -> str:
+        return await workflow.execute_activity(shaky, order_id, start_to_close_timeout=timedelta(seconds=10), retry_policy=RetryPolicy(initial_interval=timedelta(seconds=1), backoff_coefficient=1.0))
 
 
 @workflow.defn
@@ -291,6 +306,7 @@ async def start_samples(client: Client) -> None:
         (Completed.run, "ord-done", "completed-1"),
         (Failed.run, "ord-bad", "failed-1"),
         (Retrying.run, "ord-flaky", "retrying-1"),
+        (Recovered.run, "ord-recovered", "recovered-1"),
         (Parent.run, "ord-parent", "parent-1"),
         (FamilyRoot.run, "ord-family", "family-root"),
         (FamilySupport.run, "family-order", "family-support"),
@@ -337,7 +353,7 @@ async def main() -> None:
         except (OSError, RuntimeError):
             await asyncio.sleep(1)
     assert client is not None, "Temporal did not answer"
-    worker = Worker(client, task_queue=TASK_QUEUE, workflows=[Fulfilment, Completed, Failed, Retrying, Parent, ProtoOrder, BigPayload, LargeInput, FamilyRoot, FamilyOrder, FamilySupport], activities=[charge, flaky, hold])
+    worker = Worker(client, task_queue=TASK_QUEUE, workflows=[Fulfilment, Completed, Failed, Retrying, Recovered, Parent, ProtoOrder, BigPayload, LargeInput, FamilyRoot, FamilyOrder, FamilySupport], activities=[charge, flaky, shaky, hold])
     # The encrypted side: the same converter with the lab's codec, its own task queue.
     import base64
 

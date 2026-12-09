@@ -171,6 +171,36 @@ describe("Workflow tab (spec §9.3)", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  test("Timeline failures: count, next and previous in time order, the pane opens the failure, Only failures (TSK-222)", async () => {
+    const failing: HistoryEvent[] = [
+      events[0]!,
+      ev(2, "ActivityTaskScheduled", 100, "Activity", { activityType: { name: "charge" }, activityId: "1" }),
+      ev(3, "ActivityTaskStarted", 3000, "Activity", { scheduledEventId: 2, attempt: 2, lastFailure: { message: "card declined", applicationFailureInfo: { type: "Declined" } } }),
+      ev(4, "ActivityTaskCompleted", 3100, "Activity", { scheduledEventId: 2 }),
+      ev(5, "ActivityTaskScheduled", 3200, "Activity", { activityType: { name: "ship" }, activityId: "2" }),
+      ev(6, "ActivityTaskFailed", 4000, "Activity", { scheduledEventId: 5, failure: { message: "no carrier", applicationFailureInfo: { type: "NoCarrier" } } }),
+      ev(7, "ActivityTaskScheduled", 4100, "Activity", { activityType: { name: "notify" }, activityId: "3" }),
+    ];
+    const { container } = setup({ events: failing, detail: detail({ workflow: { ...detail().workflow, historyLength: failing.length } }) });
+    await waitFor(() => container.querySelector('[data-slot="timeline-mark"]') !== null, "the failure marks");
+    expect(byText("2 failures")).not.toBeNull();
+    const aside = () => container.querySelector<HTMLElement>('[data-slot="timeline-aside"]')!;
+    await click(byRole("button", "Next failure")!);
+    await waitFor(() => byText("Failure 1 of 2") !== null, "the first failure");
+    expect(aside().textContent).toContain("Failed before it completed");
+    expect(aside().textContent).toContain("Declined: card declined");
+    await click(byRole("button", "Next failure")!);
+    await waitFor(() => byText("Failure 2 of 2") !== null, "the second failure");
+    expect(aside().textContent).toContain("NoCarrier: no carrier");
+    await click(byRole("button", "Previous failure")!);
+    await waitFor(() => byText("Failure 1 of 2") !== null, "back to the first");
+    const lanes = () => container.querySelectorAll('[data-slot="timeline-lane"]').length;
+    const all = lanes();
+    await click(byRole("button", "Only failures")!);
+    await waitFor(() => lanes() < all, "only the lanes with a failure");
+    expect(container.querySelector('[data-slot="timeline-lanes"]')?.textContent).not.toContain("notify");
+  });
+
   test("Timeline: a bar or a diamond opens its details beside the chart, with its own events (TSK-100)", async () => {
     const { container } = setup();
     await waitFor(() => container.querySelector('[data-slot="timeline-item"]') !== null, "the timeline");

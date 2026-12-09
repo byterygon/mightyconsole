@@ -4,7 +4,7 @@
 // chain, and the events themselves. Pure, over the decoded `HistoryEvent`s; the pane draws it.
 import type { HistoryEvent } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
-import { clockText, durationMs, eventMs, failureChain, payloadCount, spanText, stateText, type ItemInfo } from "./history";
+import { clockText, durationMs, eventMs, failureChain, failureSummary, payloadCount, spanText, stateText, timeMs, type FailureRecord, type ItemInfo } from "./history";
 
 type Attributes = Record<string, unknown>;
 
@@ -32,6 +32,20 @@ export interface DetailFact {
   copy?: Copyable;
 }
 
+/** One failure of an item in the pane (TSK-222, DOC-21 OQ 131). */
+export interface PaneFailure {
+  id: string;
+  /** "Attempt 2", or "". */
+  attempt: string;
+  /** "ValidationError: card declined", without the time. */
+  summary: string;
+  /** "10:43:30.088", or "before 10:43:30.088" when the failure came earlier than the event that tells of it. */
+  time: string;
+  tone: "danger" | "warning";
+  /** The failure and its causes with stacks: what Copy copies. */
+  text: string;
+}
+
 export interface ItemDetail {
   /** "SendReceipt · activity 18". */
   title: string;
@@ -40,8 +54,10 @@ export interface ItemDetail {
   /** The muted line under the title: task queue, attempt, non-retryable. */
   context: string[];
   facts: DetailFact[];
-  /** The failure, its first line and the whole chain with stack traces (what Copy copies). */
-  failure?: { summary: string; text: string };
+  /** Every failure known, in time order; the last one is the item's own (its closing event's, or the pending activity's). */
+  failures: PaneFailure[];
+  /** Attempts of an activity whose failure Temporal did not keep ("2 earlier attempts failed too"), else "". */
+  notKept: string;
   /** The item's events, in history order (those loaded). */
   events: HistoryEvent[];
   /** A child workflow, to open in its own tab. */
@@ -63,16 +79,6 @@ const FIRST_WORD: Record<string, string> = {
 };
 /** The events that mark the start of the work, after a wait in a queue. */
 const STARTED: ReadonlySet<string> = new Set(["WorkflowTaskStarted", "ActivityTaskStarted", "ChildWorkflowExecutionStarted"]);
-
-/** A pending activity's time field (RFC 3339, or protobuf JSON `{ seconds }`), in ms, or null. */
-function timeMs(value: unknown): number | null {
-  if (typeof value === "string") {
-    const ms = Date.parse(value);
-    return Number.isNaN(ms) ? null : ms;
-  }
-  const seconds = num(obj(value)["seconds"]) ?? (typeof obj(value)["seconds"] === "string" ? Number(obj(value)["seconds"]) : null);
-  return seconds === null || Number.isNaN(seconds) ? null : seconds * 1000;
-}
 
 /**
  * A retry policy in words, as the mockup writes it: "3 attempts · backoff 2 × from 1 s", with the
@@ -133,7 +139,7 @@ export function itemDetail(info: ItemInfo, byId: { get(id: number): HistoryEvent
   const first = events[0];
   const a = first?.attributes ?? {};
   const t0 = first ? eventMs(first) : info.start;
-  const out: ItemDetail = { title: `${info.name} · ${info.what}`, context: [], facts: [], events };
+  const out: ItemDetail = { title: `${info.name} · ${info.what}`, context: [], facts: [], failures: [], notKept: "", events };
 
   // The item's own id.
   if (info.kind === "activity" && at(a, "activityId")) out.copy = { value: at(a, "activityId"), what: i18n.t(($) => $.noun.activityId, { ns: "temporal" }) };
@@ -204,12 +210,29 @@ export function itemDetail(info: ItemInfo, byId: { get(id: number): HistoryEvent
   const policy = retryWords(a["retryPolicy"]);
   if (policy) out.facts.push({ label: i18n.t(($) => $.detail.retryPolicy, { ns: "temporal" }), value: policy });
 
-  // The failure: from the last event that has one (the closing one), else the pending activity's last.
-  const failed = [...events].reverse().find((e) => Object.keys(obj(e.attributes["failure"])).length > 0);
-  const failure = failed ? obj(failed.attributes["failure"]) : p ? obj(p["lastFailure"]) : {};
-  if (Object.keys(failure).length > 0 && text(failure["message"])) {
-    const type = text(obj(failure["applicationFailureInfo"])["type"]);
-    out.failure = { summary: `${type ? `${type}: ` : ""}${text(failure["message"])}`, text: failureText(failure) };
+  // The failures: from the item's records, else (a marker's) the one failure of its event.
+  const records: readonly FailureRecord[] = info.failures ?? [];
+  out.failures = records.map((f) => ({
+    id: f.id,
+    attempt: f.attempt ? i18n.t(($) => $.failure.attempt, { ns: "temporal", attempt: f.attempt }) : "",
+    summary: `${f.type ? `${f.type}: ` : ""}${f.message}`,
+    time: f.exact ? clockText(f.at, true) : i18n.t(($) => $.failure.beforeTime, { ns: "temporal", time: clockText(f.at, true) }),
+    tone: f.tone,
+    text: f.raw && text(f.raw["message"]) ? failureText(f.raw) : failureSummary({ ...f, exact: true }),
+  }));
+  if (out.failures.length === 0) {
+    const failed = [...events].reverse().find((e) => Object.keys(obj(e.attributes["failure"])).length > 0);
+    const failure = failed ? obj(failed.attributes["failure"]) : {};
+    if (text(failure["message"])) {
+      const type = text(obj(failure["applicationFailureInfo"])["type"]);
+      out.failures.push({ id: "x", attempt: "", summary: `${type ? `${type}: ` : ""}${text(failure["message"])}`, time: clockText(failed ? eventMs(failed) : t0, true), tone: "danger", text: failureText(failure) });
+    }
+  }
+  // Temporal keeps the failure of the last attempt and the one before it only.
+  if (info.kind === "activity" && info.attempt && info.attempt > 1) {
+    const kept = new Set(records.map((f) => f.attempt));
+    const missing = Array.from({ length: info.attempt - 1 }, (_, i) => i + 1).filter((n) => !kept.has(n));
+    if (missing.length > 0) out.notKept = i18n.t(($) => $.failure.notKept, { ns: "temporal", count: missing.length, attempts: missing.length === 1 ? String(missing[0]) : `${missing[0]}–${missing[missing.length - 1]}` });
   }
   return out;
 }

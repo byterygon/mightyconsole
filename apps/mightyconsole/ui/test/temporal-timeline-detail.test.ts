@@ -77,8 +77,10 @@ describe("itemDetail", () => {
       ["Retry policy", "3 attempts · backoff 2 × from 1 s"],
     ]);
     expect(d.facts.find((f) => f.label === "Worker")?.copy).toEqual({ value: "notify-6c2a@host-2", what: "worker identity" });
-    expect(d.failure?.summary).toBe("ApplicationError: SmtpUnavailable");
-    expect(d.failure?.text).toContain("Caused by: relay smtp-1:587");
+    expect(d.failures.map((f) => f.summary)).toEqual(["ApplicationError: SmtpUnavailable"]);
+    expect(d.failures[0]?.text).toContain("Caused by: relay smtp-1:587");
+    // Attempt 2 failed last; Temporal kept nothing of attempt 1.
+    expect(d.notKept).toBe("Temporal did not keep the failure of attempt 1.");
     expect(d.events.map((e) => e.eventType)).toEqual(["ActivityTaskScheduled", "ActivityTaskStarted", "ActivityTaskFailed"]);
   });
 
@@ -93,7 +95,8 @@ describe("itemDetail", () => {
       "Next attempt": `${clockText(T0 + 130_000, true)} · in 10 s`,
       Worker: "pay-1@host-3",
     });
-    expect(d.failure?.text).toBe("the payment provider is down");
+    expect(d.failures.map((f) => f.text)).toEqual(["the payment provider is down"]);
+    expect(d.failures[0]?.attempt).toBe("Attempt 2");
   });
 
   test("a waiting timer says when it fires; a signal who sent it; a child its run", () => {

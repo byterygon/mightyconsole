@@ -334,6 +334,28 @@
       "title": "Tiếp tục {{id}}?"
     }
   },
+  "failure": {
+    "attempt": "Lần thử {{attempt}}",
+    "before": "{{summary}} · trước {{time}}",
+    "beforeCompleted": "Lỗi trước khi hoàn thành",
+    "beforeTime": "trước {{time}}",
+    "copyAll": "Sao chép tất cả",
+    "count_other": "{{count}} lỗi",
+    "group": "Lỗi",
+    "heading": "Lỗi",
+    "last": "Lỗi gần nhất",
+    "loadedPart": "trong phần đã tải",
+    "loadOlder": "Tải thêm bản cũ hơn",
+    "next": "Lỗi sau",
+    "nextHint": "Lỗi sau (F8)",
+    "noEarlier": "Không có lỗi nào sớm hơn trong các sự kiện đã tải. Các sự kiện cũ hơn chưa được tải.",
+    "nOfN": "Lỗi {{index}}/{{total}}",
+    "none": "Không có lỗi",
+    "notKept_other": "Temporal không lưu lỗi của lần thử {{attempts}}.",
+    "only": "Chỉ hiện lỗi",
+    "previous": "Lỗi trước",
+    "previousHint": "Lỗi trước (Shift+F8)"
+  },
   "form": {
     "aboutCli": "Về địa chỉ cho CLI",
     "accessKeyId": "Access key ID",
@@ -1253,6 +1275,7 @@
     "firesIn": "kích hoạt sau {{span}}",
     "id": "id {{id}}",
     "input": "input {{payloads}}",
+    "lastFailure": "lần thử trước lỗi: {{message}}",
     "nonRetryable": "không thử lại",
     "noPayloads": "không có payload",
     "on": "trên {{queue}}",
