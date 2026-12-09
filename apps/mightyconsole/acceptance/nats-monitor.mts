@@ -300,7 +300,15 @@ export const monitorItems: Item[] = [
             await sleep(ms);
             return asked() - before;
           };
-          const shown = await during(12_000);
+          // At least `n` within `ms`: the same check as counting the whole window, but it ends as soon
+          // as they came (TSK-250). The windows that must stay empty are waited in full.
+          const atLeast = async (n: number, ms: number) => {
+            const before = asked();
+            const end = Date.now() + ms;
+            while (asked() - before < n && Date.now() < end) await sleep(100);
+            return asked() - before;
+          };
+          const shown = await atLeast(2, 12_000);
           if (shown < 2) throw new Error(`every 5 s: ${String(shown)} STREAM.LIST in 12 s`);
           await run(`__mc.open("Server")`);
           await until(`__mc.has("JetStream on")`, "the Server tab over the Monitor");
@@ -308,7 +316,7 @@ export const monitorItems: Item[] = [
           const hidden = await during(12_000);
           if (hidden !== 0) throw new Error(`hidden: ${String(hidden)} STREAM.LIST in 12 s`);
           await run(`__mc.click(${appTab("Monitor")})`);
-          if ((await during(8_000)) < 1) throw new Error("shown again: no STREAM.LIST in 8 s");
+          if ((await atLeast(1, 8_000)) < 1) throw new Error("shown again: no STREAM.LIST in 8 s");
           await page.navigate("about:blank");
           await sleep(6_000);
           const closed = await during(12_000);
