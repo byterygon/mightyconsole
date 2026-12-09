@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:90298de2e100897e0b5dc527071a540e78d3b072be648f36e37ad87c7b45734a";
+export const SCHEMA_HASH = "sha256:7945724ec456713c4e3682de42adea394571f1da71cb958e868aefa4d48c45ad";
 
 // ---- Types
 
@@ -5384,6 +5384,16 @@ export type StateTask = { id: string, name: string, error?: string, interrupts: 
  */
 state?: JsonValue, result?: JsonValue, };
 
+export type StatsWatchInput = { connId: string, streamId: string, 
+/**
+ * Only this Compose project's containers; the whole host when absent.
+ */
+project?: string | null, 
+/**
+ * Only containers whose name holds this text (any case), applied before the cap.
+ */
+name?: string | null, };
+
 /**
  * Why a run returned before its program ended.
  */
@@ -6410,6 +6420,7 @@ export interface Procedures {
   readonly "docker.networks.inspect": ProcedureDef<"query", NetworkIdInput, InspectOutput, ToolError>;
   readonly "docker.networks.list": ProcedureDef<"query", NetworksListInput, Array<NetworkRow>, ToolError>;
   readonly "docker.networks.remove": ProcedureDef<"mutation", NetworksRemoveInput, Array<ContainerActionResult>, ToolError>;
+  readonly "docker.stats.watch": ProcedureDef<"stream", StatsWatchInput, Empty, ToolError>;
   readonly "docker.test": ProcedureDef<"mutation", ToolTestInput, Empty, ToolError>;
   readonly "docker.volumes.inspect": ProcedureDef<"query", VolumeNameInput, InspectOutput, ToolError>;
   readonly "docker.volumes.list": ProcedureDef<"query", VolumesListInput, VolumesListOutput, ToolError>;
@@ -6767,6 +6778,9 @@ export interface Api {
       readonly inspect: Procedures["docker.networks.inspect"];
       readonly list: Procedures["docker.networks.list"];
       readonly remove: Procedures["docker.networks.remove"];
+    };
+    readonly stats: {
+      readonly watch: Procedures["docker.stats.watch"];
     };
     readonly test: Procedures["docker.test"];
     readonly volumes: {
@@ -7929,6 +7943,18 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 120000,
         timeoutMaxMs: 300000,
+      },
+    },
+    stats: {
+      watch: {
+        name: "docker.stats.watch",
+        kind: "stream",
+        perm: "docker.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 43200000,
       },
     },
     test: {
