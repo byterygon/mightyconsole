@@ -38,6 +38,8 @@ function ItemIcon({ info }: { info: ItemInfo }) {
 export interface TimelinePaneProps {
   /** The selected item, or undefined when nothing is selected. */
   info: ItemInfo | undefined;
+  /** The failure to open (a mark picked on the chart, "next failure"); the item's last one when absent. */
+  failureId?: string | null | undefined;
   /** The loaded events by id (the HistoryStore, TSK-109). */
   events: { get(id: number): HistoryEvent | undefined };
   pending: readonly Record<string, unknown>[];
@@ -66,7 +68,7 @@ function Data({ title, eventId, value, onOpenPayload }: { title: "Input" | "Resu
 }
 
 /** The pane's content; the Timeline puts it in its `aside`. Keyed by the item, so its folds reset. */
-export function TimelinePane({ info, events, pending, now, onOpenWorkflow, onOpenPayload }: TimelinePaneProps) {
+export function TimelinePane({ info, failureId, events, pending, now, onOpenWorkflow, onOpenPayload }: TimelinePaneProps) {
   const { t } = useTranslation("temporal");
   if (!info) {
     return (
@@ -75,10 +77,10 @@ export function TimelinePane({ info, events, pending, now, onOpenWorkflow, onOpe
       </div>
     );
   }
-  return <ItemPane key={info.firstEventId} info={info} byId={events} pending={pending} now={now} onOpenWorkflow={onOpenWorkflow} onOpenPayload={onOpenPayload} />;
+  return <ItemPane key={`${info.firstEventId}:${failureId ?? ""}`} failureId={failureId} info={info} byId={events} pending={pending} now={now} onOpenWorkflow={onOpenWorkflow} onOpenPayload={onOpenPayload} />;
 }
 
-function ItemPane({ info, byId, pending, now, onOpenWorkflow, onOpenPayload }: { onOpenPayload?: ((stub: LargeStub, label: string) => void) | undefined; info: ItemInfo; byId: { get(id: number): HistoryEvent | undefined }; pending: readonly Record<string, unknown>[]; now: number; onOpenWorkflow?: ((workflowId: string, runId?: string, event?: LinkEvent) => void) | undefined }) {
+function ItemPane({ info, failureId, byId, pending, now, onOpenWorkflow, onOpenPayload }: { failureId?: string | null | undefined; onOpenPayload?: ((stub: LargeStub, label: string) => void) | undefined; info: ItemInfo; byId: { get(id: number): HistoryEvent | undefined }; pending: readonly Record<string, unknown>[]; now: number; onOpenWorkflow?: ((workflowId: string, runId?: string, event?: LinkEvent) => void) | undefined }) {
   const notify = useContext(NoticeContext);
   const { t } = useTranslation("temporal");
   const detail = itemDetail(info, byId, pending, now);
@@ -91,6 +93,8 @@ function ItemPane({ info, byId, pending, now, onOpenWorkflow, onOpenPayload }: {
       else next.add(id);
       return next;
     });
+  const failures = detail.failures;
+  const [opened, setOpened] = useState<string | null>(() => (failureId && failures.some((f) => f.id === failureId) ? failureId : (failures[failures.length - 1]?.id ?? null)));
   const copyFailure = async (value: string) => {
     try {
       await navigator.clipboard.writeText(value);
@@ -100,6 +104,8 @@ function ItemPane({ info, byId, pending, now, onOpenWorkflow, onOpenPayload }: {
     }
   };
   const workflow = detail.workflow;
+  // "Failed before it completed" for an activity that went on to succeed, "Last failure" while it retries.
+  const heading = info.kind === "activity" && info.state === "Completed" ? t(($) => $.failure.beforeCompleted) : info.kind === "activity" && info.state === "Retrying" ? t(($) => $.failure.last) : t(($) => $.failure.heading);
 
   return (
     <div className="flex flex-col gap-stack-md px-inset-lg py-inset-md">
@@ -130,15 +136,46 @@ function ItemPane({ info, byId, pending, now, onOpenWorkflow, onOpenPayload }: {
           </DescriptionListItem>
         ))}
       </DescriptionList>
-      {detail.failure ? (
-        <section aria-label={t(($) => $.timeline.failure)} className="flex flex-col gap-stack-sm">
+      {failures.length > 0 ? (
+        <section aria-label={heading} className="flex flex-col gap-stack-sm">
           <div className="flex items-center justify-between gap-inline-md">
-            <h4 className="text-body-1-strong text-fg">{t(($) => $.timeline.failure)}</h4>
-            <Button size="small" appearance="subtle" onClick={() => void copyFailure(detail.failure!.text)}>
-              <Icon icon={Copy} /> {t(($) => $.timeline.copy)}
-            </Button>
+            <h4 className="text-body-1-strong text-fg">{heading}</h4>
+            {failures.length > 1 ? (
+              <Button size="small" appearance="subtle" onClick={() => void copyFailure(failures.map((f) => `${f.attempt ? `${f.attempt}: ` : ""}${f.text}`).join("\n\n"))}>
+                <Icon icon={Copy} /> {t(($) => $.failure.copyAll)}
+              </Button>
+            ) : null}
           </div>
-          <CodeBlock code={detail.failure.text} language="text" wrap appearance="inset" aria-label={t(($) => $.timeline.failureChain)} />
+          <ul className="flex flex-col rounded-md border border-border-subtle">
+            {failures.map((f) => {
+              const isOpen = opened === f.id;
+              return (
+                <li key={f.id} data-failure={f.id} className="flex flex-col border-b border-border-subtle last:border-b-0">
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpened(isOpen ? null : f.id)}
+                    className={cn("flex min-h-control-md w-full min-w-0 cursor-default items-center gap-inline-sm rounded-md px-inline-sm py-stack-xs text-start text-body-1 text-fg hover:bg-hover", focusRing)}
+                  >
+                    <Icon icon={isOpen ? ChevronDown : ChevronRight} className="size-icon-md shrink-0 text-fg-muted" />
+                    <Icon icon={ErrorCircle} className={cn("shrink-0", f.tone === "danger" ? "text-danger-fg" : "text-warning-fg")} />
+                    {f.attempt ? <span className="shrink-0 text-fg-muted">{f.attempt}</span> : null}
+                    <span className="min-w-0 flex-1 break-words">{f.summary}</span>
+                    <span className="shrink-0 font-mono text-code text-fg-muted">{f.time}</span>
+                  </button>
+                  {isOpen ? (
+                    <div className="flex flex-col gap-stack-xs ps-inline-xl pe-inline-sm pb-stack-sm">
+                      <Button size="small" appearance="subtle" className="self-end" onClick={() => void copyFailure(f.text)}>
+                        <Icon icon={Copy} /> {t(($) => $.timeline.copy)}
+                      </Button>
+                      <CodeBlock code={f.text} language="text" wrap appearance="inset" aria-label={t(($) => $.timeline.failureChain)} />
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+          {detail.notKept ? <p className="text-caption-1 text-fg-muted">{detail.notKept}</p> : null}
         </section>
       ) : null}
       {(["input", "result"] as const).flatMap((key) =>

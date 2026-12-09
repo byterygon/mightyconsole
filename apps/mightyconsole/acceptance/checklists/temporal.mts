@@ -533,6 +533,36 @@ export default {
       ],
     },
     {
+      id: "timeline-failures",
+      text: "TSK-222 (DOC-21 Open questions 128 to 134): the Timeline shows every failure: a red dot or ring on the bar of an activity that failed, timed out, is retrying or failed and then succeeded (the lab's recovered-1 and retrying-1), the count with Previous and Next (F8, Shift+F8), Only failures, and the pane's list of failures with the attempt, the summary, the time and Copy; the History table shows the last failure of a retried attempt.",
+      lab: true,
+      checks: [
+        vitest("test/temporal-history.test.ts", "failures"),
+        vitest("test/temporal-timeline-detail.test.ts"),
+        vitest("test/temporal-workflow.test.tsx", "Timeline failures"),
+        command("failure marks and pills in packages/ui", ["pnpm", "--filter", "@byterygon/ui", "exec", "vitest", "run", "src/components/timeline", "-t", "ailure"]),
+        browser("recovered-1: a ring for the attempt Temporal kept, the count, F8, the pane's failure and Only failures", async (ctx) => {
+          const { page, origin, run, until, shot } = ctx;
+          await connectLab(ctx);
+          await page.navigate(`${origin}/temporal/lab-temporal/lab/workflows/recovered-1/timeline`);
+          const shown = (selector: string) => `[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.offsetParent !== null)`;
+          // recovered-1's activity fails twice, then succeeds: Temporal keeps the second failure only, on ActivityTaskStarted.
+          await until(shown("[data-slot=timeline-mark][data-tone=danger]"), "the failure mark of the recovered activity", 60_000);
+          const exact = await run<boolean>(`${shown("[data-slot=timeline-mark]")}.hasAttribute("data-exact")`);
+          if (exact) throw new Error("the failure of the attempt before the last should be a ring (not exact)");
+          await until(`__mc.has("1 failure")`, "the count");
+          await run(`document.activeElement.blur(); ${shown("[data-slot=timeline]")}.focus()`);
+          await run(click("Next failure"));
+          await until(`__mc.has("Failure 1 of 1") && ${shown("[data-slot=timeline-aside]")}.textContent.includes("Failed before it completed") && ${shown("[data-slot=timeline-aside]")}.textContent.includes("CardDeclined")`, "the pane opens the failure");
+          await shot("recovered-1: the ring, the count and the pane");
+          await run(click("Only failures"));
+          await until(`[...document.querySelectorAll("[data-slot=timeline-lane]")].filter((l) => l.offsetParent !== null).length === 2`, "the workflow's lane and the activity's");
+          await shot("Only failures");
+        }),
+        manual("two failures within 12 px merge into a pill with their number, and a click on it zooms until they part (the mockup's r-cluster)"),
+      ],
+    },
+    {
       id: "long-histories",
       text: "TSK-109 (DOC-21 9.6.1): long histories near Temporal's limits (the lab's history-many-1, history-heavy-1 and history-follow-1) page by bytes under the frame, newest first or oldest first, an event over its share kept on the server, the download a stream; History and the Timeline open on the newest events, stay smooth while scrolled and followed, and Oldest first is one click away.",
       lab: true,

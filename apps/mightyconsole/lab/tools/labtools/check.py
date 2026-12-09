@@ -128,7 +128,7 @@ async def check_temporal():
     ids = set()
     async for wf in client.list_workflows():
         ids.add(wf.id)
-    for wid in ["fulfilment-long-running", "completed-1", "failed-1", "retrying-1", "parent-1", "parent-1-child", "proto-1"]:
+    for wid in ["fulfilment-long-running", "completed-1", "failed-1", "retrying-1", "recovered-1", "parent-1", "parent-1-child", "proto-1"]:
         expect(wid in ids, f"temporal: workflow {wid} is missing")
     # The family for Relations (TSK-104) forms over a few seconds: wait for its last member.
     family = ["family-root", "family-order", "family-order-fraud", "family-order-payment", "family-order-receipt", "family-support"]

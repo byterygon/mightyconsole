@@ -5766,6 +5766,28 @@ export default interface Resources {
         "title": "Unpause {{id}}?"
       }
     },
+    "failure": {
+      "attempt": "Attempt {{attempt}}",
+      "before": "{{summary}} · before {{time}}",
+      "beforeCompleted": "Failed before it completed",
+      "beforeTime": "before {{time}}",
+      "copyAll": "Copy all",
+      "count": "{{count}} failure" | "{{count}} failures",
+      "group": "Failures",
+      "heading": "Failures",
+      "last": "Last failure",
+      "loadOlder": "Load older",
+      "loadedPart": "in the loaded part",
+      "nOfN": "Failure {{index}} of {{total}}",
+      "next": "Next failure",
+      "nextHint": "Next failure (F8)",
+      "noEarlier": "No earlier failure in the loaded events. Older events are not loaded yet.",
+      "none": "No failures",
+      "notKept": "Temporal did not keep the failure of attempt {{attempts}}." | "Temporal did not keep the failures of attempts {{attempts}}.",
+      "only": "Only failures",
+      "previous": "Previous failure",
+      "previousHint": "Previous failure (Shift+F8)"
+    },
     "form": {
       "aboutCli": "About the CLI address",
       "accessKeyId": "Access key ID",
@@ -6685,6 +6707,7 @@ export default interface Resources {
       "firesIn": "fires in {{span}}",
       "id": "id {{id}}",
       "input": "input {{payloads}}",
+      "lastFailure": "previous attempt failed: {{message}}",
       "noPayloads": "no payloads",
       "nonRetryable": "non-retryable",
       "on": "on {{queue}}",

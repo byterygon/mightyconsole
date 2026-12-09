@@ -40,7 +40,7 @@ describe("acceptance checklists", () => {
       // TSK-82 batch 4 added top, batch 5 map.
       ["k8s", "TSK-82", 9],
       // TSK-109 added long-histories, TSK-220 paging.
-      ["temporal", "TSK-83", 9],
+      ["temporal", "TSK-83", 10],
       // TSK-223 added auto-refresh.
       ["temporal-more", "TSK-92", 9],
       ["temporal-detail", "TSK-104", 2],

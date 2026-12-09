@@ -23,8 +23,8 @@
     },
     {
       "name": "items",
-      "type": "{ id: string; laneId: string; start: number; end: number | null; status: TimelineStatus; label: string; shape?: TimelineShape; caption?: string }[]",
-      "description": "The spans and instants, times in ms on any one clock. `end: null` is running and grows to `now`. `shape`: bar (by status; running is a tinted outline), hatched (retrying), dashed (a timer), tick, diamond, pin. `caption` is drawn inside a bar when it fits, else after it; `label` names the item for screen readers.",
+      "type": "{ id: string; laneId: string; start: number; end: number | null; status: TimelineStatus; label: string; shape?: TimelineShape; caption?: string; marks?: { id: string; at: number; tone: \"danger\" | \"warning\"; exact: boolean; label: string }[] }[]",
+      "description": "The spans and instants, times in ms on any one clock. `end: null` is running and grows to `now`. `shape`: bar (by status; running is a tinted outline), hatched (retrying), dashed (a timer), tick, diamond, pin. `caption` is drawn inside a bar when it fits, else after it; `label` names the item for screen readers. `marks` are failures on the item: a dot at `at` (a ring when `exact` is false: the failure came before `at`), red or amber, with a hover card of `label`; marks closer than 12 px merge into a pill with their number (a click zooms until they part) and each gets a tick in the overview, never dropped.",
       "default": "[]"
     },
     {
@@ -42,6 +42,26 @@
       "name": "onSelect",
       "type": "(id: string) => void",
       "description": "Called when a bar is pressed (click, Enter or Space)."
+    },
+    {
+      "name": "selectedMarkId",
+      "type": "string | null",
+      "description": "The selected failure mark (an item's `marks`); its dot or ring is outlined."
+    },
+    {
+      "name": "onSelectMark",
+      "type": "(itemId: string, markId: string) => void",
+      "description": "Called when a failure mark or a pill is pressed, with its item and its own id; `onSelect` is called with the item too."
+    },
+    {
+      "name": "describeMarks",
+      "type": "(count: number) => string",
+      "description": "The name of a pill of that many failure marks (\"5 failures\"), for its hover card and assistive technology; the number alone by default."
+    },
+    {
+      "name": "reveal",
+      "type": "{ at: number; nonce: number }",
+      "description": "Pans the view to `at`, keeping the zoom, when `nonce` changes and `at` is not well inside the view: for \"next failure\"."
     },
     {
       "name": "origin",

@@ -1,7 +1,7 @@
 import { act, useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { axeViolations, cleanup, render } from "../../../test/render.tsx";
-import { Timeline, fitRange, formatClock, formatOffset, formatSpan, niceTicks, panRange, zoomRange, type TimelineItem, type TimelineLane } from "./timeline";
+import { Timeline, fitRange, formatClock, formatOffset, formatSpan, groupMarks, niceTicks, panRange, zoomRange, type TimelineItem, type TimelineLane } from "./timeline";
 
 afterEach(cleanup);
 
@@ -302,5 +302,46 @@ describe("Timeline", () => {
   test("has no axe violations", async () => {
     const { container } = render(<Timeline aria-label="History" lanes={lanes} items={items} now={3000} selectedId="a1" />);
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  test("failure marks: a dot, a ring, merged into a pill closer than 12 px, never dropped", async () => {
+    const marked: TimelineItem[] = [
+      { id: "wf", laneId: "wf", start: 0, end: 10_000, status: "success", label: "run" },
+      {
+        id: "a1",
+        laneId: "act",
+        start: 0,
+        end: 10_000,
+        status: "success",
+        label: "charge",
+        marks: [
+          { id: "m1", at: 2000, tone: "danger", exact: false, label: "Declined" },
+          { id: "m2", at: 6000, tone: "warning", exact: true, label: "Timed out" },
+        ],
+      },
+    ];
+    const onSelectMark = vi.fn();
+    const onSelect = vi.fn();
+    const { container } = render(<Timeline aria-label="a" lanes={lanes} items={marked} now={10_000} onSelect={onSelect} onSelectMark={onSelectMark} describeMarks={(n) => `${n} failures`} />);
+    const marks = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="timeline-mark"]'));
+    expect(marks.map((m) => [m.getAttribute("aria-label"), m.dataset.tone, m.dataset.exact === undefined])).toEqual([
+      ["Declined", "danger", true],
+      ["Timed out", "warning", false],
+    ]);
+    // The overview has a tick per failure.
+    expect(container.querySelectorAll('[data-slot="timeline-overview-failure"]')).toHaveLength(2);
+    await act(async () => marks[0]!.click());
+    expect(onSelect).toHaveBeenCalledWith("a1");
+    expect(onSelectMark).toHaveBeenCalledWith("a1", "m1");
+  });
+
+  test("groupMarks merges what is closer than the gap and keeps every mark", () => {
+    const mark = (id: string, at: number) => ({ itemId: "i", mark: { id, at, tone: "danger" as const, exact: true, label: id } });
+    const range = { start: 0, end: 1000 };
+    // 1000 px for 1000 ms: one px a ms. 11 px apart merge, 12 px do not.
+    const groups = groupMarks([mark("c", 530), mark("a", 100), mark("b", 111), mark("d", 542)], range, 1000);
+    expect(groups.map((g) => g.marks.map((m) => m.mark.id))).toEqual([["a", "b"], ["c"], ["d"]]);
+    // Without a measured track nothing merges... except what coincides.
+    expect(groupMarks([mark("a", 1), mark("b", 1)], range, 0).map((g) => g.marks.length)).toEqual([2]);
   });
 });

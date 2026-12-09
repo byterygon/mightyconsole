@@ -341,6 +341,30 @@
       "title": "Unpause {{id}}?"
     }
   },
+  "failure": {
+    "attempt": "Attempt {{attempt}}",
+    "before": "{{summary}} · before {{time}}",
+    "beforeCompleted": "Failed before it completed",
+    "beforeTime": "before {{time}}",
+    "copyAll": "Copy all",
+    "count_one": "{{count}} failure",
+    "count_other": "{{count}} failures",
+    "group": "Failures",
+    "heading": "Failures",
+    "last": "Last failure",
+    "loadedPart": "in the loaded part",
+    "loadOlder": "Load older",
+    "next": "Next failure",
+    "nextHint": "Next failure (F8)",
+    "noEarlier": "No earlier failure in the loaded events. Older events are not loaded yet.",
+    "nOfN": "Failure {{index}} of {{total}}",
+    "none": "No failures",
+    "notKept_one": "Temporal did not keep the failure of attempt {{attempts}}.",
+    "notKept_other": "Temporal did not keep the failures of attempts {{attempts}}.",
+    "only": "Only failures",
+    "previous": "Previous failure",
+    "previousHint": "Previous failure (Shift+F8)"
+  },
   "form": {
     "aboutCli": "About the CLI address",
     "accessKeyId": "Access key ID",
@@ -1294,6 +1318,7 @@
     "firesIn": "fires in {{span}}",
     "id": "id {{id}}",
     "input": "input {{payloads}}",
+    "lastFailure": "previous attempt failed: {{message}}",
     "nonRetryable": "non-retryable",
     "noPayloads": "no payloads",
     "on": "on {{queue}}",

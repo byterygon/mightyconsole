@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
@@ -28,6 +28,20 @@ export interface TimelineLane {
   icon?: ReactNode;
 }
 
+/**
+ * A failure's mark on an item (DOC-21 §9.3, OQ 128 and 130): a dot at `at` when the history gives
+ * the time, a ring when `exact` is false (the failure came some time before `at`). Marks closer
+ * than {@link MARK_GAP} px merge into a pill with their number; they are never dropped.
+ */
+export interface TimelineMark {
+  id: string;
+  at: number;
+  tone: "danger" | "warning";
+  exact: boolean;
+  /** What it is, for the hover card and assistive technology: "ValidationError: card declined". */
+  label: string;
+}
+
 /** A span (or an instant when `start === end`) in a lane. Times are milliseconds on any one clock. */
 export interface TimelineItem {
   id: string;
@@ -42,6 +56,33 @@ export interface TimelineItem {
   shape?: TimelineShape | undefined;
   /** The text drawn with the item: inside a bar when it fits, else after it ("1.67 s", "Failed · 11.8 s"). */
   caption?: string | undefined;
+  /** Failure marks, drawn after the bar. */
+  marks?: readonly TimelineMark[] | undefined;
+}
+
+/** Marks closer than this many px (in a lane) merge into one pill; in the overview the gap is {@link OVERVIEW_MARK_GAP}. */
+export const MARK_GAP = 12;
+const OVERVIEW_MARK_GAP = 8;
+
+/** One or more marks that sit within `gap` px of each other. */
+export interface TimelineMarkGroup {
+  at: number;
+  marks: { itemId: string; mark: TimelineMark }[];
+}
+
+/** Marks in time order, merged when their positions on a track `px` wide are less than `gap` px from the one before. */
+export function groupMarks(marks: readonly { itemId: string; mark: TimelineMark }[], range: TimelineRange, px: number, gap = MARK_GAP): TimelineMarkGroup[] {
+  const sorted = [...marks].sort((a, b) => a.mark.at - b.mark.at);
+  const out: TimelineMarkGroup[] = [];
+  const perMs = px > 0 && range.end > range.start ? px / (range.end - range.start) : 0;
+  let lastAt = -Infinity;
+  for (const m of sorted) {
+    const last = out[out.length - 1];
+    if (last && (perMs > 0 ? (m.mark.at - lastAt) * perMs < gap : m.mark.at === lastAt)) last.marks.push(m);
+    else out.push({ at: m.mark.at, marks: [m] });
+    lastAt = m.mark.at;
+  }
+  return out;
 }
 
 /** The visible stretch of time. */
@@ -91,6 +132,13 @@ const classes = {
   overviewTrack: "relative h-control-xs min-w-0 flex-1 cursor-pointer touch-none",
   overviewBand: "absolute inset-x-0 top-1/2 h-inline-md -translate-y-1/2 rounded-sm bg-accent-subtle",
   overviewMark: "absolute top-1/2 h-inline-lg w-0 -translate-y-1/2 border-s border-accent-solid",
+  overviewFailure: "absolute inset-y-0 w-inline-xs -translate-x-1/2 rounded-xs bg-danger",
+  overviewPill: "absolute top-1/2 flex h-control-xs min-w-control-xs -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-danger px-inline-xs text-caption-1-strong text-danger-solid-fg outline-solid outline-2 outline-canvas",
+  failureMark: [
+    "absolute top-1/2 flex size-inline-xl -translate-x-1/2 -translate-y-1/2 cursor-default items-center justify-center rounded-full border-2 text-caption-1-strong",
+    "data-selected:outline-solid data-selected:outline-[length:var(--by-ring-width)] data-selected:outline-offset-1 data-selected:outline-ring",
+    focusRing,
+  ],
   overviewWindow: "absolute inset-y-0 cursor-grab rounded-sm border-2 border-accent-solid bg-accent-subtle/40 active:cursor-grabbing",
   axis: "flex shrink-0 border-b border-border-subtle text-caption-1 text-fg-muted",
   gutter: "flex w-panel-xs shrink-0 items-center gap-inline-sm truncate px-inset-sm text-caption-1 text-fg-muted",
@@ -215,6 +263,14 @@ export interface TimelineProps {
   selectedId?: string | null | undefined;
   /** Called when a mark is pressed (click, Enter or Space). */
   onSelect?: ((id: string) => void) | undefined;
+  /** The selected failure mark; its dot or ring is outlined. */
+  selectedMarkId?: string | null | undefined;
+  /** Called when a failure mark is pressed, with its item and its own id (the item is selected too). */
+  onSelectMark?: ((itemId: string, markId: string) => void) | undefined;
+  /** "5 failures": the name of a pill of that many marks, for assistive technology and its hover card. */
+  describeMarks?: ((count: number) => string) | undefined;
+  /** Pans the view to `at` (keeping the zoom) when `nonce` changes and `at` is not well inside it: "next failure". */
+  reveal?: { at: number; nonce: number } | undefined;
   /** Where "since start" counts from: the earliest start when absent. */
   origin?: number | undefined;
   /** How a mark is described to a screen reader; "label, status, duration" when absent. */
@@ -282,6 +338,10 @@ export function Timeline({
   now = 0,
   selectedId,
   onSelect,
+  selectedMarkId,
+  onSelectMark,
+  describeMarks,
+  reveal,
   origin,
   describeItem,
   emptyLabel: emptyLabelProp,
@@ -345,6 +405,27 @@ export function Timeline({
   const pan = (next: TimelineRange) => {
     setRange(next);
     if (follow) onFollowChange?.(false);
+  };
+
+  const revealed = useRef(0);
+  useEffect(() => {
+    if (!reveal || reveal.nonce === revealed.current) return;
+    revealed.current = reveal.nonce;
+    const v = range ?? fitted;
+    const width = v.end - v.start;
+    if (reveal.at < v.start + width * 0.05 || reveal.at > v.end - width * 0.05) setRange({ start: reveal.at - width / 2, end: reveal.at + width / 2 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request moves the view
+  }, [reveal]);
+
+  /** A pill's click: zoom until the nearest two of its marks are two gaps apart, centred on it. */
+  const splitGroup = (group: TimelineMarkGroup) => {
+    const ats = group.marks.map((m) => m.mark.at);
+    let nearest = Infinity;
+    for (let i = 1; i < ats.length; i++) if (ats[i]! > ats[i - 1]!) nearest = Math.min(nearest, ats[i]! - ats[i - 1]!);
+    if (!Number.isFinite(nearest) || trackPx <= 0) return;
+    const factor = Math.min(0.5, Math.max(((nearest / span) * trackPx) / (MARK_GAP * 2), 0.001));
+    const centre = (ats[0]! + ats[ats.length - 1]!) / 2;
+    pan({ start: centre - (span * factor) / 2, end: centre + (span * factor) / 2 });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -423,6 +504,9 @@ export function Timeline({
   for (const item of items) extentEnd = Math.max(extentEnd, item.end ?? now);
   const overviewMarks = items.length <= OVERVIEW_MARKS ? items : items.filter((_, i) => i % Math.ceil(items.length / OVERVIEW_MARKS) === 0);
   const fitSpan = fitted.end - fitted.start;
+  const allMarks = useMemo(() => items.flatMap((item) => (item.marks ?? []).map((mark) => ({ itemId: item.id, mark }))), [items]);
+  // Never sampled away, as the item marks are: a tick (or a pill with a number) per failure.
+  const overviewFailures = useMemo(() => (allMarks.length === 0 ? [] : groupMarks(allMarks, fitted, trackPx || 600, OVERVIEW_MARK_GAP)), [allMarks, fitted, trackPx]);
   const windowLeft = Math.max(0, ((view.start - fitted.start) / fitSpan) * 100);
   const windowRight = Math.min(100, ((view.end - fitted.start) / fitSpan) * 100);
 
@@ -457,6 +541,71 @@ export function Timeline({
       setTrackPx(Math.max(el.clientWidth - GUTTER, 0));
     });
     observer.current.observe(el);
+  };
+
+  /** A lane's failure marks, merged into pills where they are closer than MARK_GAP px. */
+  const renderMarks = (list: readonly TimelineItem[]) => {
+    const marks = list.flatMap((item) => (item.marks ?? []).map((mark) => ({ itemId: item.id, mark })));
+    if (marks.length === 0) return null;
+    return groupMarks(marks, view, trackPx, MARK_GAP).map((group) => {
+      const left = percent(group.at);
+      if (left < -1 || left > 101) return null;
+      const first = group.marks[0]!;
+      const tone = group.marks.some((m) => m.mark.tone === "danger") ? "danger" : "warning";
+      const select = () => {
+        onSelect?.(first.itemId);
+        onSelectMark?.(first.itemId, first.mark.id);
+      };
+      if (group.marks.length > 1) {
+        const label = describeMarks?.(group.marks.length) ?? String(group.marks.length);
+        return (
+          <Tooltip key={first.mark.id}>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  data-slot="timeline-mark-pill"
+                  data-tone={tone}
+                  aria-label={label}
+                  style={{ left: `${left}%` }}
+                  className={cn(classes.failureMark, "min-w-inline-xl px-inline-xs", tone === "danger" ? "border-danger bg-danger text-danger-solid-fg" : "border-warning bg-warning text-warning-solid-fg")}
+                  onClick={() => {
+                    select();
+                    splitGroup(group);
+                  }}
+                />
+              }
+            >
+              {group.marks.length}
+            </TooltipTrigger>
+            <TooltipContent>{label}</TooltipContent>
+          </Tooltip>
+        );
+      }
+      const { mark } = first;
+      const selected = selectedMarkId === mark.id;
+      const colour = mark.tone === "danger" ? "border-danger" : "border-warning";
+      return (
+        <Tooltip key={mark.id}>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                data-slot="timeline-mark"
+                data-tone={mark.tone}
+                data-exact={mark.exact ? "" : undefined}
+                data-selected={selected ? "" : undefined}
+                aria-label={mark.label}
+                style={{ left: `${left}%` }}
+                className={cn(classes.failureMark, colour, mark.exact ? (mark.tone === "danger" ? "bg-danger" : "bg-warning") : "bg-layer")}
+                onClick={select}
+              />
+            }
+          />
+          <TooltipContent>{mark.label}</TooltipContent>
+        </Tooltip>
+      );
+    });
   };
 
   const renderItem = (item: TimelineItem) => {
@@ -578,6 +727,16 @@ export function Timeline({
                 {overviewMarks.map((item) => (
                   <span key={item.id} className={cn(classes.overviewMark)} style={{ left: `${((item.start - fitted.start) / fitSpan) * 100}%` }} />
                 ))}
+                {overviewFailures.map((g) => {
+                  const left = `${Math.min(Math.max(((g.at - fitted.start) / fitSpan) * 100, 0), 100)}%`;
+                  return g.marks.length > 1 ? (
+                    <span key={g.marks[0]!.mark.id} data-slot="timeline-overview-failures" className={cn(classes.overviewPill)} style={{ left }}>
+                      {g.marks.length}
+                    </span>
+                  ) : (
+                    <span key={g.marks[0]!.mark.id} data-slot="timeline-overview-failure" className={cn(classes.overviewFailure, g.marks[0]!.mark.tone === "warning" && "bg-warning")} style={{ left }} />
+                  );
+                })}
                 <span data-slot="timeline-window" className={cn(classes.overviewWindow)} style={{ left: `${windowLeft}%`, width: `${Math.max(windowRight - windowLeft, 0.5)}%` }} />
                 {running ? <span className="absolute right-0 top-1/2 -translate-y-1/2 pe-inline-sm text-caption-1 text-fg-muted">{s.now(formatTime(now, 1000))}</span> : null}
               </div>
@@ -616,6 +775,7 @@ export function Timeline({
                         <span key={t} aria-hidden="true" className={cn(classes.grid)} style={{ left: `${percent(t)}%` }} />
                       ))}
                       {drawLane(byLane.get(lane.id) ?? [])}
+                      {renderMarks(byLane.get(lane.id) ?? [])}
                       {nowAt >= 0 && nowAt <= 100 ? <span aria-hidden="true" data-slot="timeline-now" className={cn(classes.now)} style={{ left: `${nowAt}%` }} /> : null}
                     </div>
                   </div>

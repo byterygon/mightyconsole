@@ -111,6 +111,8 @@ export function eventSummary(event: HistoryEvent): string {
     case "ActivityTaskStarted":
       add(at(a, "attempt"), (attempt) => i18n.t(($) => $.summary.attempt, { ns: "temporal", attempt }));
       add(at(a, "identity"), by);
+      // The attempt before this one failed: the history keeps only that failure (TSK-222).
+      add(at(a, "lastFailure", "message"), (message) => i18n.t(($) => $.summary.lastFailure, { ns: "temporal", message }));
       break;
     case "ActivityTaskCompleted":
     case "ActivityTaskCanceled":
@@ -204,6 +206,46 @@ export interface Item {
   label: string;
   shape?: ItemShape;
   caption?: string;
+  /** Failure marks (TSK-222, DOC-21 OQ 128). */
+  marks?: ItemMark[];
+}
+
+/** A failure's mark on the Timeline, as `packages/ui`'s Timeline takes it. */
+export interface ItemMark {
+  id: string;
+  at: number;
+  tone: "danger" | "warning";
+  /** False: the failure came some time before `at` (the next attempt's start). */
+  exact: boolean;
+  label: string;
+}
+
+/**
+ * One failure of an item (TSK-222, DOC-21 OQ 128 to 131): what the history knows of it. The
+ * history says when only the last attempt's failure came; an attempt before it is known by the
+ * next attempt's `ActivityTaskStarted.lastFailure`, at that event's time (`exact: false`).
+ */
+export interface FailureRecord {
+  /** The mark's id: `f<event>` from the history, `p<activity>` from the pending activity. */
+  id: string;
+  /** The event that tells of it (the one to select in History). */
+  eventId: number;
+  at: number;
+  exact: boolean;
+  tone: "danger" | "warning";
+  /** The attempt that failed, when known. */
+  attempt?: number;
+  type?: string;
+  message: string;
+  nonRetryable: boolean;
+  /** The failure as the history has it (cause chain, stack), when it has one. */
+  raw?: Record<string, unknown>;
+}
+
+/** A failure with the item it belongs to, in the Timeline's failure list. */
+export interface FailureRef {
+  itemId: string;
+  failure: FailureRecord;
 }
 
 /** What the strip under the Timeline says about a selected item. */
@@ -228,6 +270,8 @@ export interface ItemInfo {
   maximumAttempts?: number;
   taskQueue?: string;
   failure?: { type?: string; message: string; nonRetryable: boolean };
+  /** Every failure of it known, in time order (TSK-222). */
+  failures?: FailureRecord[];
 }
 
 export interface TimelineData {
@@ -239,6 +283,8 @@ export interface TimelineData {
   counts: Record<LaneKind, number>;
   /** The item each event belongs to (event id → item id), so an event picked in History selects its item. */
   itemOfEvent: Map<number, string>;
+  /** Every failure of the loaded history, in time order. */
+  failures: FailureRef[];
 }
 
 /** An item's facts as a case of buildTimeline starts them; `add` fills in the rest. */
@@ -291,6 +337,51 @@ function failureOf(value: unknown): ItemInfo["failure"] {
   const info = obj(f["applicationFailureInfo"]);
   const type = text(info["type"]);
   return { message, nonRetryable: info["nonRetryable"] === true, ...(type ? { type } : {}) };
+}
+
+/** A pending activity's time field (RFC 3339, or protobuf JSON `{ seconds }`), in ms, or null. */
+export function timeMs(value: unknown): number | null {
+  if (typeof value === "string") {
+    const ms = Date.parse(value);
+    return Number.isNaN(ms) ? null : ms;
+  }
+  const raw = obj(value)["seconds"];
+  const seconds = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : null;
+  return seconds === null || Number.isNaN(seconds) ? null : seconds * 1000;
+}
+
+/** The events that are failures, by tone (DOC-21 OQ 129): canceled and terminated are not. */
+const FAILURE_EVENTS: Record<string, "danger" | "warning"> = {
+  ActivityTaskFailed: "danger",
+  ActivityTaskTimedOut: "warning",
+  ChildWorkflowExecutionFailed: "danger",
+  ChildWorkflowExecutionTimedOut: "warning",
+  StartChildWorkflowExecutionFailed: "danger",
+  WorkflowTaskFailed: "danger",
+  WorkflowTaskTimedOut: "warning",
+  WorkflowExecutionFailed: "danger",
+  WorkflowExecutionTimedOut: "warning",
+};
+
+/** "TIMEOUT_TYPE_START_TO_CLOSE" in words: "start to close". */
+const timeoutWords = (value: string): string => value.replace(/^TIMEOUT_TYPE_/, "").replace(/_/g, " ").toLowerCase();
+
+/** A failure as a record: the worker's type and message, a time-out's own words when it has none. */
+function failureRecord(base: { id: string; eventId: number; at: number; exact: boolean; tone: "danger" | "warning"; attempt?: number | null }, failure: Attributes, timeoutType = ""): FailureRecord {
+  const info = obj(failure["applicationFailureInfo"]);
+  const timeout = text(obj(failure["timeoutFailureInfo"])["timeoutType"]) || timeoutType;
+  const out: FailureRecord = { id: base.id, eventId: base.eventId, at: base.at, exact: base.exact, tone: base.tone, message: text(failure["message"]) || (timeout ? timeoutWords(timeout) : ""), nonRetryable: info["nonRetryable"] === true };
+  const type = base.tone === "warning" ? stateText("Timed out") : text(info["type"]);
+  if (type) out.type = type;
+  if (base.attempt) out.attempt = base.attempt;
+  if (Object.keys(failure).length > 0) out.raw = failure;
+  return out;
+}
+
+/** "Type: message", and "before 10:43:30.088" for a ring: the mark's hover text and the pane's row title. */
+export function failureSummary(f: FailureRecord): string {
+  const line = `${f.type ? `${f.type}: ` : ""}${f.message}`;
+  return f.exact ? line : i18n.t(($) => $.failure.before, { ns: "temporal", summary: line, time: clockText(f.at, true) });
 }
 
 const ACTIVITY_END: Record<string, [ItemStatus, string]> = {
@@ -351,6 +442,9 @@ export class TimelineBuilder {
   /** Items without an end, whose captions follow the clock. */
   private readonly open = new Set<Item>();
   private readonly activities = new Map<Item, OpenActivity>();
+  private readonly itemById = new Map<string, Item>();
+  /** The failures the history tells of, in event order. */
+  private readonly failureList: FailureRef[] = [];
   private workflow: Item | undefined;
   private last = 0;
 
@@ -373,6 +467,7 @@ export class TimelineBuilder {
 
   private put(item: Item, meta: NewInfo, eventId: number, kind: LaneKind): ItemInfo {
     this.items.push(item);
+    this.itemById.set(item.id, item);
     const info: ItemInfo = { ...meta, kind, eventIds: [eventId] };
     this.info.set(item.id, info);
     this.byEvent.set(eventId, item);
@@ -415,8 +510,46 @@ export class TimelineBuilder {
     return { item, meta };
   }
 
+  /** Tells an item of one of its failures: its list, its mark and the run's list. */
+  private record(itemId: string, failure: FailureRecord, history = true) {
+    const item = this.itemById.get(itemId);
+    const meta = this.info.get(itemId);
+    if (!item || !meta) return;
+    (meta.failures ??= []).push(failure);
+    (item.marks ??= []).push({ id: failure.id, at: failure.at, tone: failure.tone, exact: failure.exact, label: failureSummary(failure) });
+    if (history) this.failureList.push({ itemId, failure });
+  }
+
+  /** The failure an event tells of, and the one `ActivityTaskStarted` keeps of the attempt before. */
+  private failures(event: HistoryEvent, t: number): void {
+    const a = event.attributes;
+    const id = event.eventId;
+    const itemId = this.itemOfEvent.get(id);
+    if (!itemId) return;
+    const tone = FAILURE_EVENTS[event.eventType];
+    if (tone) {
+      const scheduled = num(a["scheduledEventId"]);
+      const attempt = scheduled === null ? null : (this.startedAttempt.get(scheduled) ?? null);
+      this.record(itemId, failureRecord({ id: `f${id}`, eventId: id, at: t, exact: true, tone, attempt }, obj(a["failure"]), at(a, "timeoutType")));
+    } else if (event.eventType === "ActivityTaskStarted") {
+      const last = obj(a["lastFailure"]);
+      if (Object.keys(last).length === 0) return;
+      const attempt = num(a["attempt"]);
+      const timedOut = Object.keys(obj(last["timeoutFailureInfo"])).length > 0;
+      this.record(itemId, failureRecord({ id: `f${id}`, eventId: id, at: t, exact: false, tone: timedOut ? "warning" : "danger", attempt: attempt && attempt > 1 ? attempt - 1 : null }, last));
+    } else if (event.eventType === "WorkflowExecutionUpdateCompleted") {
+      const failure = obj(obj(a["outcome"])["failure"]);
+      if (Object.keys(failure).length > 0) this.record(itemId, failureRecord({ id: `f${id}`, eventId: id, at: t, exact: true, tone: "danger" }, failure));
+    }
+  }
+
   /** The next event of the history, in order. */
   add(event: HistoryEvent): void {
+    this.event(event);
+    this.failures(event, eventMs(event));
+  }
+
+  private event(event: HistoryEvent): void {
     const t = eventMs(event);
     this.last = t;
     const a = event.attributes;
@@ -632,6 +765,7 @@ export class TimelineBuilder {
    */
   view(now?: number, pending: readonly Record<string, unknown>[] = []): TimelineData {
     const clock = now ?? this.last;
+    const pendingFailures: FailureRef[] = [];
     const pendingById = new Map<string, Record<string, unknown>>();
     for (const p of pending) pendingById.set(text(p["activityId"]), p);
     for (const open of this.activities.values()) {
@@ -643,6 +777,9 @@ export class TimelineBuilder {
       meta.state = open.state;
       delete meta.attempt;
       delete meta.failure;
+      // The pending activity's own failure is read again each time: drop the one read before.
+      if (meta.failures) meta.failures = meta.failures.filter((f) => !f.id.startsWith("p"));
+      if (item.marks) item.marks = item.marks.filter((m) => !m.id.startsWith("p"));
       if (open.maximumAttempts) meta.maximumAttempts = open.maximumAttempts;
       else delete meta.maximumAttempts;
       const p = pendingById.get(open.activityId);
@@ -653,6 +790,13 @@ export class TimelineBuilder {
         if (pmax) meta.maximumAttempts = pmax;
         const failure = failureOf(p["lastFailure"]);
         if (failure) meta.failure = failure;
+        const complete = timeMs(p["lastAttemptCompleteTime"]);
+        const at = complete ?? timeMs(p["lastStartedTime"]);
+        if (failure && at !== null) {
+          const timedOut = Object.keys(obj(obj(p["lastFailure"])["timeoutFailureInfo"])).length > 0;
+          pendingFailures.push({ itemId: item.id, failure: failureRecord({ id: `p${meta.firstEventId}`, eventId: meta.firstEventId, at, exact: complete !== null, tone: timedOut ? "warning" : "danger", attempt: attempt > 1 ? attempt - 1 : null }, obj(p["lastFailure"])) });
+          this.record(item.id, pendingFailures[pendingFailures.length - 1]!.failure, false);
+        }
         if (attempt > 1 || failure) {
           item.shape = "hatched";
           item.status = "warning";
@@ -664,7 +808,8 @@ export class TimelineBuilder {
       }
     }
     for (const item of this.open) this.caption(item, this.info.get(item.id)!, clock);
-    return { lanes: this.lanes, items: this.items, info: this.info, counts: this.counts, itemOfEvent: this.itemOfEvent };
+    const failures = pendingFailures.length === 0 ? this.failureList : [...this.failureList, ...pendingFailures].sort((x, y) => x.failure.at - y.failure.at);
+    return { lanes: this.lanes, items: this.items, info: this.info, counts: this.counts, itemOfEvent: this.itemOfEvent, failures };
   }
 }
 
