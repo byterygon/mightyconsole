@@ -17,8 +17,9 @@
 //!   processes of `docker.containers.top` (batch 4).
 //! - [`files`]: `docker.containers.files.*`, a container's files read only through its archive
 //!   (batch 4c).
-//! - [`events`]: `docker.events`, the host's events that keep the lists live, and
-//!   `docker.compose.projects` from the containers' labels.
+//! - [`events`]: `docker.events`, the host's events that keep the lists live.
+//! - [`compose`]: `docker.compose.*`, the Compose projects (from the containers' labels and the
+//!   ones the server remembers), Down, Clean up and Forget (TSK-245).
 //! - [`stream`]: the `jsonl` forwarding the logs and the events share.
 //!
 //! When an SSH session ends by itself (the host closed it, keepalives went unanswered), the
@@ -26,6 +27,7 @@
 //! again. Releasing the handle closes the session. A local socket and TCP hold nothing open
 //! between requests: a request that cannot reach the Engine fails on its own.
 
+pub mod compose;
 pub mod containers;
 pub mod engine;
 pub mod events;
@@ -599,7 +601,7 @@ pub fn mount(router: &ambidex::Router, hub: &Arc<Hub>) -> Result<(), ambidex::Re
     router.mount(DockerApi(Arc::clone(hub)))?;
     router.mount(DockerHostApi(Arc::clone(hub)))?;
     router.mount(containers::DockerContainersApi(Arc::clone(hub)))?;
-    router.mount(events::DockerComposeApi(Arc::clone(hub)))?;
+    router.mount(compose::DockerComposeApi(Arc::clone(hub)))?;
     router.mount(stats::DockerStatsApi(Arc::clone(hub)))?;
     router.mount(files::DockerFilesApi(Arc::clone(hub)))?;
     router.mount(resources::DockerImagesApi(Arc::clone(hub)))?;

@@ -169,6 +169,9 @@ pub struct Hub {
     notes: crate::audit::AuditNotes,
     /// The audit log's events that are not a call's entries (`terminal.start`); set at start.
     events: OnceLock<crate::audit::EventLog>,
+    /// The server's store, for what a tool keeps of its own (Docker's remembered Compose
+    /// projects); set at start, unset in the codegen router.
+    store: OnceLock<Arc<crate::store::Store>>,
 }
 
 /// A live handle as a tool sees it.
@@ -306,7 +309,18 @@ impl Hub {
             sessions: net_route::SessionPool::new(),
             notes: crate::audit::AuditNotes::default(),
             events: OnceLock::new(),
+            store: OnceLock::new(),
         }
+    }
+
+    /// Sets the server's store (once, at start).
+    pub fn set_store(&self, store: Arc<crate::store::Store>) {
+        let _ = self.store.set(store);
+    }
+
+    /// The server's store; `None` in the codegen router.
+    pub fn store(&self) -> Option<Arc<crate::store::Store>> {
+        self.store.get().cloned()
     }
 
     /// Where a tool leaves its call's audit detail ([`crate::audit::AuditNotes`]).

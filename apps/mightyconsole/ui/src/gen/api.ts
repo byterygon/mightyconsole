@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:e50672221db2a74838b7a58d57c5af97be26b782d3df06ef249c92167931b8da";
+export const SCHEMA_HASH = "sha256:360a172b5ac3ff362843e7681a9c866e01980060b147039dad46d0a5d2d6b81c";
 
 // ---- Types
 
@@ -570,6 +570,54 @@ targetKind: string, };
 export type ChangePasswordInput = { current: string, new: string, };
 
 /**
+ * Why an item is the project's.
+ */
+export type CleanupBy = "label" | "container" | "remembered";
+
+/**
+ * How many of the project's items its running containers use: counted, not listed.
+ */
+export type CleanupInUse = { volumes: number, images: number, networks: number, };
+
+/**
+ * One thing Clean up would remove, or keeps.
+ */
+export type CleanupItem = { 
+/**
+ * A container's or network's id, a volume's name, an image's id.
+ */
+id: string, 
+/**
+ * A container's, volume's or network's name; an image's first tag (empty when it has none).
+ */
+name: string, size?: number, 
+/**
+ * A container's status line (`Exited (0) 2 days ago`).
+ */
+status?: string, 
+/**
+ * An image's tags.
+ */
+tags: Array<string>, 
+/**
+ * A volume without a name of its own, an image without a tag.
+ */
+anonymous: boolean, by: CleanupBy, 
+/**
+ * Containers outside the clean up that use it: it is kept, and cannot be ticked.
+ */
+keptBy: Array<string>, };
+
+/**
+ * `docker.compose.cleanupPreview`: what Clean up would remove, each kind by name.
+ */
+export type CleanupPlan = { containers: Array<CleanupItem>, volumes: Array<CleanupItem>, networks: Array<CleanupItem>, images: Array<CleanupItem>, inUse: CleanupInUse, 
+/**
+ * The project's containers that are not stopped (running, restarting, paused).
+ */
+running: number, };
+
+/**
  * Error codes, spec §10. Serialized as the variant name so TypeScript can narrow on
  * `e.code === "ApprovalRequired"`.
  */
@@ -599,6 +647,54 @@ export type CodecInfo = { id: CodecId, label: string, needsSchema: boolean, canE
  */
 export type CodecSelector = Auto | CodecId;
 
+export type ComposeCleanupInput = { connId: string, project: string, 
+/**
+ * The ids, names and image ids of the preview that stay ticked.
+ */
+containers: Array<string>, volumes: Array<string>, networks: Array<string>, images: Array<string>, };
+
+export type ComposeCleanupOutput = { containers: Array<ComposeItemResult>, volumes: Array<ComposeItemResult>, networks: Array<ComposeItemResult>, images: Array<ComposeItemResult>, 
+/**
+ * The sizes of what was removed, added up (an image's shared layers counted with it).
+ */
+freed: number, };
+
+export type ComposeDownOutput = { containers: Array<ComposeItemResult>, networks: Array<ComposeItemResult>, 
+/**
+ * The project's volumes, which Down keeps.
+ */
+volumesKept: Array<string>, 
+/**
+ * Where the project came from, as remembered before anything was removed.
+ */
+workingDir?: string, configFiles?: string, };
+
+/**
+ * What happened to one container, volume, network or image.
+ */
+export type ComposeItemResult = { 
+/**
+ * A container's or network's id, a volume's name, an image's id.
+ */
+id: string, 
+/**
+ * A container's, volume's or network's name; an image's first tag (empty when it has none).
+ */
+name: string, 
+/**
+ * Bytes, when known.
+ */
+size?: number, 
+/**
+ * Why it was not removed: Docker's reason, or why it is not the project's to remove; absent
+ * when it was removed.
+ */
+error?: string, 
+/**
+ * Containers that use it, when that is why it stayed.
+ */
+usedBy: Array<string>, };
+
 /**
  * What the Composer sends for a key or a value (spec §5.7).
  */
@@ -623,7 +719,27 @@ export type ComposeProject = { project: string, workingDir?: string,
 /**
  * The compose files, comma-separated as Compose writes them.
  */
-configFiles?: string, services: Array<ComposeService>, };
+configFiles?: string, 
+/**
+ * The env files, comma-separated as Compose writes them.
+ */
+envFiles?: string, 
+/**
+ * Empty for a project that is down.
+ */
+services: Array<ComposeService>, 
+/**
+ * No container carries the project's label any more: known from what the server remembered
+ * (DOC-21 Open question 118).
+ */
+down: boolean, 
+/**
+ * When the server last saw the project's containers (Unix ms), and how many containers and
+ * services it had then; absent when it does not remember the project.
+ */
+lastSeenMs?: number, lastContainers?: number, lastServices?: number, };
+
+export type ComposeProjectInput = { connId: string, project: string, };
 
 /**
  * A Compose service and its containers.
@@ -1991,21 +2107,7 @@ error?: string, id: number, host: string, port: number, rack?: string, };
 
 export type KafkaBrokerInput = { connId: string, brokerId: number, };
 
-export type KafkaCheckInput = { connId: string, subject: string, schema: string, schemaType: SchemaType, references?: Array<SchemaReference> | null, 
-/**
- * The version to check against: a number or `"latest"` (the default).
- */
-against?: SchemaVersion | null, };
-
-export type KafkaCheckOutput = { compatible: boolean, 
-/**
- * Why not (the registry's verbose messages).
- */
-messages: Array<string>, };
-
 export type KafkaClusterInfo = { clusterId: string, controllerId: number, brokers: Array<KafkaBrokerDetail>, };
-
-export type KafkaCompatibilityOutput = { level: string, };
 
 export type KafkaCompression = "none" | "gzip" | "snappy" | "lz4" | "zstd";
 
@@ -2190,24 +2292,6 @@ timestampUs: number,
  */
 size: number, schemaRef?: string, };
 
-export type KafkaRegisterInput = { connId: string, subject: string, schema: string, schemaType: SchemaType, references?: Array<SchemaReference> | null, normalize?: boolean | null, };
-
-export type KafkaRegisterOutput = { id: number, version: number, };
-
-export type KafkaRegistryInfo = { url: string, 
-/**
- * The global compatibility level (BACKWARD, FULL_TRANSITIVE, NONE, ...).
- */
-compatibility?: string, 
-/**
- * READWRITE, READONLY or IMPORT.
- */
-mode: string, };
-
-export type KafkaRegistryInput = { connId: string, };
-
-export type KafkaRegistrySchema = { id: number, subject?: string, version?: number, schemaType: SchemaType, schema: string, references: Array<SchemaReference>, };
-
 export type KafkaResetOffsetsInput = { connId: string, groupId: string, topic: string, 
 /**
  * Every partition of the topic when absent.
@@ -2241,40 +2325,6 @@ next?: string,
 error?: string, };
 
 export type KafkaResetTo = "earliest" | "latest" | "offset" | "time" | "shiftBy";
-
-export type KafkaSchemaInput = { connId: string, 
-/**
- * With `version`; or `id` alone.
- */
-subject?: string | null, 
-/**
- * A number or `"latest"`.
- */
-version?: SchemaVersion | null, id?: number | null, };
-
-export type KafkaSetCompatibilityInput = { connId: string, 
-/**
- * `null`: the global level.
- */
-subject?: string | null, level: string, };
-
-export type KafkaSubjectInput = { connId: string, subject: string, };
-
-export type KafkaSubjectSummary = { subject: string, latestVersion?: number, schemaType?: SchemaType, 
-/**
- * The subject's own level; absent when it follows the global one.
- */
-compatibility?: string, 
-/**
- * Why the subject's latest version could not be read.
- */
-error?: string, };
-
-export type KafkaSubjectTopic = { topic: string, 
-/**
- * `key` or `value`; absent when the name does not say (TopicRecordName, RecordName).
- */
-part?: string, strategy: NamingStrategy, };
 
 export type KafkaTestOutput = { clusterId: string, brokers: Array<KafkaBroker>, };
 
@@ -2827,11 +2877,6 @@ retentionSecs?: number, description: string, ownerEmail: string, isGlobal: boole
  * The namespace the profile opened first.
  */
 isDefault: boolean, };
-
-/**
- * A Kafka subject naming strategy (spec §5.3).
- */
-export type NamingStrategy = "TopicNameStrategy" | "RecordNameStrategy" | "TopicRecordNameStrategy";
 
 /**
  * The JetStream account of the connection (spec §6.3, Server).
@@ -4891,15 +4936,6 @@ wireFormat?: WireFormat | null, };
 export type SchemaRef = { "registry": RegistryRef } | { "local": string };
 
 /**
- * A reference from a schema to another subject's version.
- */
-export type SchemaReference = { 
-/**
- * The import path (Protobuf), the full name (Avro) or the `$ref` (JSON Schema).
- */
-name: string, subject: string, version: number, };
-
-/**
  * A local schema in use on a connection.
  */
 export type SchemaStatus = { id: string, 
@@ -5267,16 +5303,6 @@ export type StateTask = { id: string, name: string, error?: string, interrupts: 
  * A subgraph task's own state (when asked for subgraphs).
  */
 state?: JsonValue, result?: JsonValue, };
-
-export type StatsWatchInput = { connId: string, streamId: string, 
-/**
- * Only this Compose project's containers; the whole host when absent.
- */
-project?: string | null, 
-/**
- * Only containers whose name holds this text (any case), applied before the cap.
- */
-name?: string | null, };
 
 /**
  * Why a run returned before its program ended.
@@ -6274,6 +6300,10 @@ export interface Procedures {
   readonly "audit.list": ProcedureDef<"query", AuditListInput, AuditListOutput, ToolError>;
   readonly "audit.status": ProcedureDef<"query", Empty, AuditStatusOutput, ToolError>;
   readonly "audit.verify": ProcedureDef<"query", Empty, AuditVerifyOutput, ToolError>;
+  readonly "docker.compose.cleanup": ProcedureDef<"mutation", ComposeCleanupInput, ComposeCleanupOutput, ToolError>;
+  readonly "docker.compose.cleanupPreview": ProcedureDef<"query", ComposeProjectInput, CleanupPlan, ToolError>;
+  readonly "docker.compose.down": ProcedureDef<"mutation", ComposeProjectInput, ComposeDownOutput, ToolError>;
+  readonly "docker.compose.forget": ProcedureDef<"mutation", ComposeProjectInput, Empty, ToolError>;
   readonly "docker.compose.projects": ProcedureDef<"query", DockerConnIdInput, Array<ComposeProject>, ToolError>;
   readonly "docker.connect": ProcedureDef<"mutation", DockerConnectInput, DockerConnectOutput, ToolError>;
   readonly "docker.containers.exec": ProcedureDef<"stream", ContainersExecInput, ContainersExecSummary, ToolError>;
@@ -6300,7 +6330,6 @@ export interface Procedures {
   readonly "docker.networks.inspect": ProcedureDef<"query", NetworkIdInput, InspectOutput, ToolError>;
   readonly "docker.networks.list": ProcedureDef<"query", NetworksListInput, Array<NetworkRow>, ToolError>;
   readonly "docker.networks.remove": ProcedureDef<"mutation", NetworksRemoveInput, Array<ContainerActionResult>, ToolError>;
-  readonly "docker.stats.watch": ProcedureDef<"stream", StatsWatchInput, Empty, ToolError>;
   readonly "docker.test": ProcedureDef<"mutation", ToolTestInput, Empty, ToolError>;
   readonly "docker.volumes.inspect": ProcedureDef<"query", VolumeNameInput, InspectOutput, ToolError>;
   readonly "docker.volumes.list": ProcedureDef<"query", VolumesListInput, VolumesListOutput, ToolError>;
@@ -6342,14 +6371,6 @@ export interface Procedures {
   readonly "kafka.groups.resetOffsets": ProcedureDef<"mutation", KafkaResetOffsetsInput, Array<KafkaResetRow>, ToolError>;
   readonly "kafka.messages.get": ProcedureDef<"query", KafkaGetMessageInput, MessageRecord, ToolError>;
   readonly "kafka.produce": ProcedureDef<"mutation", KafkaProduceInput, KafkaProduceOutput, ToolError>;
-  readonly "kafka.registry.check": ProcedureDef<"query", KafkaCheckInput, KafkaCheckOutput, ToolError>;
-  readonly "kafka.registry.info": ProcedureDef<"query", KafkaRegistryInput, KafkaRegistryInfo, ToolError>;
-  readonly "kafka.registry.register": ProcedureDef<"mutation", KafkaRegisterInput, KafkaRegisterOutput, ToolError>;
-  readonly "kafka.registry.schema": ProcedureDef<"query", KafkaSchemaInput, KafkaRegistrySchema, ToolError>;
-  readonly "kafka.registry.setCompatibility": ProcedureDef<"mutation", KafkaSetCompatibilityInput, KafkaCompatibilityOutput, ToolError>;
-  readonly "kafka.registry.subjects": ProcedureDef<"query", KafkaRegistryInput, Array<KafkaSubjectSummary>, ToolError>;
-  readonly "kafka.registry.topicsForSubject": ProcedureDef<"query", KafkaSubjectInput, Array<KafkaSubjectTopic>, ToolError>;
-  readonly "kafka.registry.versions": ProcedureDef<"query", KafkaSubjectInput, Array<number>, ToolError>;
   readonly "kafka.schemas.test": ProcedureDef<"query", MappingTestInput, MappingTestOutput, ToolError>;
   readonly "kafka.test": ProcedureDef<"mutation", ToolTestInput, KafkaTestOutput, ToolError>;
   readonly "kafka.topics.create": ProcedureDef<"mutation", KafkaCreateTopicInput, KafkaTopicSummary, ToolError>;
@@ -6618,6 +6639,10 @@ export interface Api {
   };
   readonly docker: {
     readonly compose: {
+      readonly cleanup: Procedures["docker.compose.cleanup"];
+      readonly cleanupPreview: Procedures["docker.compose.cleanupPreview"];
+      readonly down: Procedures["docker.compose.down"];
+      readonly forget: Procedures["docker.compose.forget"];
       readonly projects: Procedures["docker.compose.projects"];
     };
     readonly connect: Procedures["docker.connect"];
@@ -6654,9 +6679,6 @@ export interface Api {
       readonly inspect: Procedures["docker.networks.inspect"];
       readonly list: Procedures["docker.networks.list"];
       readonly remove: Procedures["docker.networks.remove"];
-    };
-    readonly stats: {
-      readonly watch: Procedures["docker.stats.watch"];
     };
     readonly test: Procedures["docker.test"];
     readonly volumes: {
@@ -6731,16 +6753,6 @@ export interface Api {
       readonly get: Procedures["kafka.messages.get"];
     };
     readonly produce: Procedures["kafka.produce"];
-    readonly registry: {
-      readonly check: Procedures["kafka.registry.check"];
-      readonly info: Procedures["kafka.registry.info"];
-      readonly register: Procedures["kafka.registry.register"];
-      readonly schema: Procedures["kafka.registry.schema"];
-      readonly setCompatibility: Procedures["kafka.registry.setCompatibility"];
-      readonly subjects: Procedures["kafka.registry.subjects"];
-      readonly topicsForSubject: Procedures["kafka.registry.topicsForSubject"];
-      readonly versions: Procedures["kafka.registry.versions"];
-    };
     readonly schemas: {
       readonly test: Procedures["kafka.schemas.test"];
     };
@@ -7510,6 +7522,46 @@ export const procedures: Api = {
   },
   docker: {
     compose: {
+      cleanup: {
+        name: "docker.compose.cleanup",
+        kind: "mutation",
+        perm: "docker.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 300000,
+      },
+      cleanupPreview: {
+        name: "docker.compose.cleanupPreview",
+        kind: "query",
+        perm: "docker.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
+        timeoutMaxMs: 300000,
+      },
+      down: {
+        name: "docker.compose.down",
+        kind: "mutation",
+        perm: "docker.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 300000,
+      },
+      forget: {
+        name: "docker.compose.forget",
+        kind: "mutation",
+        perm: "docker.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       projects: {
         name: "docker.compose.projects",
         kind: "query",
@@ -7779,18 +7831,6 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 120000,
         timeoutMaxMs: 300000,
-      },
-    },
-    stats: {
-      watch: {
-        name: "docker.stats.watch",
-        kind: "stream",
-        perm: "docker.read",
-        risk: "Read",
-        agent: "hidden",
-        deprecated: false,
-        timeoutDefaultMs: 30000,
-        timeoutMaxMs: 43200000,
       },
     },
     test: {
@@ -8234,88 +8274,6 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
-    },
-    registry: {
-      check: {
-        name: "kafka.registry.check",
-        kind: "query",
-        perm: "kafka.read",
-        risk: "Read",
-        agent: "hidden",
-        deprecated: false,
-        timeoutDefaultMs: 30000,
-        timeoutMaxMs: 300000,
-      },
-      info: {
-        name: "kafka.registry.info",
-        kind: "query",
-        perm: "kafka.read",
-        risk: "Read",
-        agent: "hidden",
-        deprecated: false,
-        timeoutDefaultMs: 30000,
-        timeoutMaxMs: 300000,
-      },
-      register: {
-        name: "kafka.registry.register",
-        kind: "mutation",
-        perm: "kafka.write",
-        risk: "Write",
-        agent: "hidden",
-        deprecated: false,
-        timeoutDefaultMs: 30000,
-        timeoutMaxMs: 300000,
-      },
-      schema: {
-        name: "kafka.registry.schema",
-        kind: "query",
-        perm: "kafka.read",
-        risk: "Read",
-        agent: "hidden",
-        deprecated: false,
-        timeoutDefaultMs: 30000,
-        timeoutMaxMs: 300000,
-      },
-      setCompatibility: {
-        name: "kafka.registry.setCompatibility",
-        kind: "mutation",
-        perm: "kafka.write",
-        risk: "Write",
-        agent: "hidden",
-        deprecated: false,
-        timeoutDefaultMs: 30000,
-        timeoutMaxMs: 300000,
-      },
-      subjects: {
-        name: "kafka.registry.subjects",
-        kind: "query",
-        perm: "kafka.read",
-        risk: "Read",
-        agent: "hidden",
-        deprecated: false,
-        timeoutDefaultMs: 30000,
-        timeoutMaxMs: 300000,
-      },
-      topicsForSubject: {
-        name: "kafka.registry.topicsForSubject",
-        kind: "query",
-        perm: "kafka.read",
-        risk: "Read",
-        agent: "hidden",
-        deprecated: false,
-        timeoutDefaultMs: 30000,
-        timeoutMaxMs: 300000,
-      },
-      versions: {
-        name: "kafka.registry.versions",
-        kind: "query",
-        perm: "kafka.read",
-        risk: "Read",
-        agent: "hidden",
-        deprecated: false,
-        timeoutDefaultMs: 30000,
-        timeoutMaxMs: 300000,
-      },
     },
     schemas: {
       test: {

@@ -1055,6 +1055,8 @@ impl ProfileService {
                 .delete_row(table::PROFILES, SecretOwner::profile(id), |write| {
                     crate::store::workspaces::unassign_connection_in(write, id, now)
                         .map_err(|e| WriteError::Store(e.0))?;
+                    crate::store::compose::forget_connection_in(write, id)
+                        .map_err(|e| WriteError::Store(e.0))?;
                     Self::delete_line_in(write, &tree::Thing::Connection { id: id.to_owned() })?;
                     Ok(())
                 })?;

@@ -1,11 +1,11 @@
-//! `docker.events` and `docker.compose.projects` (Mightyconsole spec §10.6): the host's events
-//! as a `jsonl` stream, which keeps the lists live without polling, and the Compose projects
-//! read from the containers' `com.docker.compose.*` labels.
+//! `docker.events` (Mightyconsole spec §10.6): the host's events as a `jsonl` stream, which keeps
+//! the lists live without polling; and the Compose projects read from the containers'
+//! `com.docker.compose.*` labels, which [`super::compose`] lists.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ambidex::{BinarySink, Ctx, rpc};
+use ambidex::{BinarySink, Ctx};
 use hyper::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -13,10 +13,11 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 
 use super::containers::{
-    CONFIG_FILES_LABEL, ContainerRow, WORKING_DIR_LABEL, container_ref, docker_since, list,
+    CONFIG_FILES_LABEL, ContainerRow, ENV_FILE_LABEL, WORKING_DIR_LABEL, container_ref,
+    docker_since,
 };
 use super::stream::{LineSplitter, Lines, pump};
-use super::{DockerClient, DockerConnIdInput, TOOL};
+use super::{DockerClient, TOOL};
 use crate::core::{Empty, Hub, ToolError, ToolResult};
 
 /// The kinds of objects whose events the lists use.
@@ -165,18 +166,38 @@ pub struct ComposeProject {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub config_files: Option<String>,
+    /// The env files, comma-separated as Compose writes them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub env_files: Option<String>,
+    /// Empty for a project that is down.
     pub services: Vec<ComposeService>,
+    /// No container carries the project's label any more: known from what the server remembered
+    /// (DOC-21 Open question 118).
+    pub down: bool,
+    /// When the server last saw the project's containers (Unix ms), and how many containers and
+    /// services it had then; absent when it does not remember the project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_seen_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_containers: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_services: Option<u32>,
 }
 
-/// The projects of `rows`, by name, their services by name.
-/// A project's working dir, config files and containers by service, while grouping.
+/// A project's working dir, files and containers by service, while grouping.
 #[derive(Default)]
 struct ProjectAcc {
     working_dir: Option<String>,
     config_files: Option<String>,
+    env_files: Option<String>,
     services: BTreeMap<String, Vec<String>>,
 }
 
+/// The projects of `rows`, by name, their services by name.
 pub fn projects(rows: &[ContainerRow]) -> Vec<ComposeProject> {
     let mut by_project: BTreeMap<&str, ProjectAcc> = BTreeMap::new();
     for row in rows {
@@ -192,6 +213,10 @@ pub fn projects(rows: &[ContainerRow]) -> Vec<ComposeProject> {
             .config_files
             .take()
             .or_else(|| row.labels.get(CONFIG_FILES_LABEL).cloned());
+        entry.env_files = entry
+            .env_files
+            .take()
+            .or_else(|| row.labels.get(ENV_FILE_LABEL).cloned());
         entry
             .services
             .entry(row.service.clone().unwrap_or_default())
@@ -204,6 +229,11 @@ pub fn projects(rows: &[ContainerRow]) -> Vec<ComposeProject> {
             project: project.to_owned(),
             working_dir: acc.working_dir,
             config_files: acc.config_files,
+            env_files: acc.env_files,
+            down: false,
+            last_seen_ms: None,
+            last_containers: None,
+            last_services: None,
             services: acc
                 .services
                 .into_iter()
@@ -273,24 +303,6 @@ pub async fn run(
     )
     .await?;
     Ok(Empty {})
-}
-
-pub struct DockerComposeApi(pub Arc<Hub>);
-
-#[rpc::router(namespace = "docker.compose")]
-impl DockerComposeApi {
-    /// The Compose projects of the host's containers, stopped ones too.
-    #[rpc::query(perm = "docker.read", risk = Risk::Read)]
-    async fn projects(
-        &self,
-        ctx: Ctx,
-        input: DockerConnIdInput,
-    ) -> ToolResult<Vec<ComposeProject>> {
-        let handle = self
-            .0
-            .get::<DockerClient>(&ctx.session().id, TOOL, &input.conn_id)?;
-        Ok(projects(&list(&handle.value, true).await?))
-    }
 }
 
 #[cfg(test)]
