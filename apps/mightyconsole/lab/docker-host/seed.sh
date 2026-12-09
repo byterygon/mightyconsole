@@ -1,9 +1,11 @@
 #!/bin/sh
-# Seeds the Docker host (TSK-81): the Compose project shop, a stopped container, a TTY container,
+# Seeds the Docker host (TSK-81): the Compose projects shop and drop (TSK-245), a stopped container, a TTY container,
 # named volumes and user networks (lab-scratch and lab-scratch-net unused). Idempotent.
 set -e
 BUSYBOX=busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
 docker compose -f /lab/shop.yaml up -d
+# Down and Clean up remove this one (TSK-245); each seed brings it back.
+docker compose -p drop -f /lab/drop.yaml up -d
 docker network inspect lab-net >/dev/null 2>&1 || docker network create lab-net >/dev/null
 docker volume inspect lab-cache >/dev/null 2>&1 || docker volume create lab-cache >/dev/null
 # Unused, for the acceptance walk to remove; each seed brings them back.
@@ -18,4 +20,4 @@ else
   # Kept from an earlier run of the lab (its volume): running again, as the checks expect.
   docker start tty >/dev/null
 fi
-echo "docker-host: project shop, containers stopped and tty, volumes lab-cache and lab-scratch, networks lab-net and lab-scratch-net"
+echo "docker-host: projects shop and drop, containers stopped and tty, volumes lab-cache and lab-scratch, networks lab-net and lab-scratch-net"

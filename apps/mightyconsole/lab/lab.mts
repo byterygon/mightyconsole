@@ -200,7 +200,7 @@ export function imagePins(): { compose: string[]; lock: string[]; problems: stri
   const images = [...composeText.matchAll(/^\s+image:\s*(\S+)\s*$/gm)].map((m) => m[1]!);
   const dockerfiles = ["tools/Dockerfile", "langgraph/Dockerfile", "docker-host/Dockerfile", "routes/Dockerfile"].map((f) => readFileSync(join(LAB, f), "utf8"));
   const bases = dockerfiles.flatMap((d) => [...d.matchAll(/^FROM\s+(\S+)/gm)].map((m) => m[1]!));
-  const inner = [...readFileSync(join(LAB, "k8s", "10-lab.yaml"), "utf8").matchAll(/image:\s*(\S+)/g), ...readFileSync(join(LAB, "docker-host", "shop.yaml"), "utf8").matchAll(/image:\s*(\S+)/g)].map((m) => m[1]!);
+  const inner = [...readFileSync(join(LAB, "k8s", "10-lab.yaml"), "utf8").matchAll(/image:\s*(\S+)/g), ...readFileSync(join(LAB, "docker-host", "shop.yaml"), "utf8").matchAll(/image:\s*(\S+)/g), ...readFileSync(join(LAB, "docker-host", "drop.yaml"), "utf8").matchAll(/image:\s*(\S+)/g)].map((m) => m[1]!);
   const lock = readFileSync(join(LAB, "images.lock"), "utf8")
     .split("\n")
     .map((l) => l.trim())

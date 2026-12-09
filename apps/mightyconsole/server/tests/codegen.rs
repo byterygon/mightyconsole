@@ -344,6 +344,45 @@ fn the_procedures_of_the_spec() {
             ),
         ),
         // Docker over SSH (TSK-81, spec §10.6): connect waits for SSH, the login and the ping.
+        // Compose Down and Clean up (TSK-245, DOC-21 OQ 115, 116): Destructive, docker.destroy;
+        // the preview is a Read of its own; Forget is a Write.
+        (
+            "docker.compose.cleanup",
+            Mutation,
+            "docker.destroy",
+            Risk::Destructive,
+            (
+                Some(Duration::from_secs(300)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        (
+            "docker.compose.cleanupPreview",
+            Query,
+            "docker.read",
+            Risk::Read,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        (
+            "docker.compose.down",
+            Mutation,
+            "docker.destroy",
+            Risk::Destructive,
+            (
+                Some(Duration::from_secs(300)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        (
+            "docker.compose.forget",
+            Mutation,
+            "docker.write",
+            Risk::Write,
+            defaults,
+        ),
         (
             "docker.compose.projects",
             Query,

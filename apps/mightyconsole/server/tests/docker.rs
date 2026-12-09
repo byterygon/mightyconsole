@@ -1548,7 +1548,19 @@ async fn images_volumes_and_networks_show_what_uses_them_and_refusals_come_back_
 /// uses, nor anything outside the project, whatever the client names.
 #[tokio::test]
 async fn compose_down_and_clean_up_check_the_typed_name_and_stay_in_the_project() {
-    let (_t, lab, mut tab) = setup().await;
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let _t = start_with(
+        None,
+        mightyconsole_server::StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+            ..mightyconsole_server::StartOptions::default()
+        },
+    )
+    .await;
+    let lab = lab().await;
+    let browser = _t.browser().await;
+    let mut tab = _t.tab(&browser).await;
+    tab.subscribe_events(1).await;
     tab.call(
         2,
         "docker.connect",
@@ -1638,6 +1650,19 @@ async fn compose_down_and_clean_up_check_the_typed_name_and_stay_in_the_project(
         !paths.iter().any(|p| p.starts_with("/v1.47/volumes/")),
         "Down keeps the volumes: {paths:?}"
     );
+    // Recorded as a destroy with the names it removed (DOC-21 Open question 119).
+    let done = log
+        .entries()
+        .into_iter()
+        .find(|e| {
+            e.action.name == "docker.compose.down" && e.outcome == security_types::Outcome::Success
+        })
+        .expect("Down's completion");
+    assert_eq!(done.risk, security_types::Risk::Destructive);
+    let detail = serde_json::to_value(&done.detail).unwrap();
+    assert_eq!(detail["project"], "shop", "{detail}");
+    assert_eq!(detail["containers"], "shop-web-1", "{detail}");
+    assert_eq!(detail["networks"], "shop_default", "{detail}");
 
     // The stand-in host still runs shop-web-1, which mounts shop_data: Clean up keeps it and
     // only counts it; `spare` is the host's own.

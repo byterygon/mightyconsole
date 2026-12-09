@@ -1472,3 +1472,122 @@ async fn lab_tcp_a_cut_connection_ends_its_stream_only() {
     let names = container_names(&mut tab, 4, &conn_id).await;
     assert!(names.iter().any(|n| n == "tty"), "{names:?}");
 }
+
+/// Compose Down and Clean up against a real Engine (TSK-245; DOC-21 Open questions 115, 118):
+/// Docker's label filters, the stop and remove queries, and the remembered project after Down.
+/// Brings the lab's `drop` project down and cleans it up: run `lab seed docker` first (the
+/// acceptance checklist does), which brings it back.
+#[tokio::test]
+async fn lab_compose_down_then_clean_up_of_the_drop_project() {
+    let (_t, mut tab) = setup().await;
+    let trusted = presented_key(&mut tab, 2).await;
+    tab.call(
+        3,
+        "docker.connect",
+        json!({ "profile": profile(json!({ "hostKey": trusted })) }),
+    )
+    .await;
+    let conn_id = tab.result(3).await["connId"].as_str().unwrap().to_owned();
+    let project = |list: &Value, name: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["project"] == name)
+            .cloned()
+    };
+
+    tab.call(4, "docker.compose.projects", json!({ "connId": conn_id }))
+        .await;
+    let drop = project(&tab.result(4).await, "drop")
+        .expect("the drop project: run `lab seed docker` first");
+    assert_eq!(drop["down"], false);
+    assert_eq!(drop["services"][0]["containers"], json!(["drop-app-1"]));
+
+    tab.confirmed(
+        5,
+        "docker.compose.down",
+        json!({ "connId": conn_id, "project": "drop" }),
+    )
+    .await;
+    let out = tab.result(5).await;
+    assert_eq!(
+        out["containers"],
+        json!([{ "id": out["containers"][0]["id"], "name": "drop-app-1", "usedBy": [] }]),
+        "{out}"
+    );
+    assert_eq!(out["networks"][0]["name"], "drop_net", "{out}");
+    assert!(out["networks"][0].get("error").is_none(), "{out}");
+    assert_eq!(out["volumesKept"], json!(["drop_data"]));
+    assert_eq!(out["workingDir"], "/lab");
+
+    // Down: no container left, remembered with its files.
+    tab.call(6, "docker.compose.projects", json!({ "connId": conn_id }))
+        .await;
+    let drop = project(&tab.result(6).await, "drop").expect("remembered after Down");
+    assert_eq!(drop["down"], true, "{drop}");
+    assert_eq!(drop["configFiles"], "/lab/drop.yaml");
+    assert_eq!(drop["lastContainers"], 1);
+
+    // Clean up: the volume goes; busybox stays, shop and tty run on it.
+    tab.call(
+        7,
+        "docker.compose.cleanupPreview",
+        json!({ "connId": conn_id, "project": "drop" }),
+    )
+    .await;
+    let plan = tab.result(7).await;
+    assert_eq!(plan["running"], 0);
+    assert_eq!(plan["containers"], json!([]));
+    assert_eq!(plan["volumes"][0]["name"], "drop_data", "{plan}");
+    assert_eq!(plan["volumes"][0]["keptBy"], json!([]));
+    let busybox = &plan["images"][0];
+    assert_eq!(busybox["by"], "remembered", "{plan}");
+    assert!(
+        busybox["keptBy"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("tty")),
+        "{plan}"
+    );
+    tab.confirmed(
+        8,
+        "docker.compose.cleanup",
+        json!({ "connId": conn_id, "project": "drop", "containers": [], "volumes": ["drop_data"],
+                "networks": [], "images": [busybox["id"]] }),
+    )
+    .await;
+    let out = tab.result(8).await;
+    assert_eq!(
+        out["volumes"],
+        json!([{ "id": "drop_data", "name": "drop_data", "usedBy": [] }])
+    );
+    assert!(
+        out["images"][0]["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("kept: "),
+        "{out}"
+    );
+    tab.call(9, "docker.volumes.list", json!({ "connId": conn_id }))
+        .await;
+    let volumes = tab.result(9).await;
+    assert!(
+        !volumes["volumes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == "drop_data"),
+        "{volumes}"
+    );
+
+    tab.call(
+        10,
+        "docker.compose.forget",
+        json!({ "connId": conn_id, "project": "drop" }),
+    )
+    .await;
+    tab.result(10).await;
+    tab.call(11, "docker.compose.projects", json!({ "connId": conn_id }))
+        .await;
+    assert!(project(&tab.result(11).await, "drop").is_none());
+}

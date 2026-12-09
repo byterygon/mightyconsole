@@ -138,27 +138,32 @@ impl Store {
     }
 
     /// Records what was seen of the projects of the connection `profile` at `now_ms`, in one
-    /// transaction; nothing is written when nothing changed ([`merge`]).
+    /// write transaction (read, merge and write together, so a list and Down racing never drop
+    /// what the other added); nothing is written when nothing changed ([`merge`]).
     pub fn remember_compose(
         &self,
         profile: &str,
         seen: &[RememberedProject],
         now_ms: u64,
     ) -> Result<(), StoreError> {
-        let known = self.compose_projects(profile)?;
-        let changes: Vec<RememberedProject> = seen
-            .iter()
-            .filter_map(|s| merge(known.iter().find(|k| k.project == s.project), s, now_ms))
-            .collect();
-        if changes.is_empty() {
-            return Ok(());
-        }
         let write = self.db.begin_write().map_err(err)?;
-        {
+        let changed = {
             let mut table = write.open_table(COMPOSE_PROJECTS).map_err(err)?;
-            for row in &changes {
+            let mut changes = Vec::new();
+            for s in seen {
+                let k = key(profile, &s.project);
+                let before: Option<RememberedProject> = table
+                    .get(k.as_str())
+                    .map_err(err)?
+                    .map(|v| read_json(v.value(), "a remembered Compose project"))
+                    .transpose()?;
+                if let Some(row) = merge(before.as_ref(), s, now_ms) {
+                    changes.push((k, row));
+                }
+            }
+            for (k, row) in &changes {
                 table
-                    .insert(key(profile, &row.project).as_str(), json(row)?.as_slice())
+                    .insert(k.as_str(), json(row)?.as_slice())
                     .map_err(err)?;
             }
             let (from, to) = prefix(profile);
@@ -174,8 +179,13 @@ impl Store {
                     table.remove(k.as_str()).map_err(err)?;
                 }
             }
+            !changes.is_empty()
+        };
+        if changed {
+            write.commit().map_err(err)
+        } else {
+            write.abort().map_err(err)
         }
-        write.commit().map_err(err)
     }
 
     /// Forgets a project of the connection `profile`; `false` when it was not remembered.

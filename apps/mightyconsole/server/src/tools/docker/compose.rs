@@ -211,7 +211,12 @@ pub fn label_filter(project: &str) -> String {
 pub fn observe(rows: &[ContainerRow]) -> Vec<RememberedProject> {
     let mut by: BTreeMap<&str, (RememberedProject, HashSet<&str>)> = BTreeMap::new();
     for row in rows {
-        let Some(project) = row.project.as_deref() else {
+        // Only a name Compose makes: anything else could never be forgotten or confirmed.
+        let Some(project) = row
+            .project
+            .as_deref()
+            .filter(|p| project_name("project", p).is_ok())
+        else {
             continue;
         };
         let (r, services) = by.entry(project).or_insert_with(|| {
@@ -646,6 +651,25 @@ fn result_of(item: &CleanupItem, error: Option<String>) -> ComposeItemResult {
     }
 }
 
+/// The items whose id may go into a path; each other one gets a refusal in `results`.
+fn sendable<'a>(
+    items: Vec<&'a CleanupItem>,
+    results: &mut Vec<ComposeItemResult>,
+    ok: impl Fn(&str) -> bool,
+) -> Vec<&'a CleanupItem> {
+    let (go, not): (Vec<_>, Vec<_>) = items.into_iter().partition(|i| ok(&i.id));
+    results.extend(not.into_iter().map(|i| {
+        result_of(
+            i,
+            Some(format!(
+                "{} is not a name this server sends to Docker",
+                i.id
+            )),
+        )
+    }));
+    go
+}
+
 /// Removes `items` with `DELETE <path(id)>`, all at once; one result each.
 async fn remove_each(
     client: &DockerClient,
@@ -967,10 +991,9 @@ impl DockerComposeApi {
 
         // Stopped containers first: a volume, network or image they use goes after them.
         let (go, mut container_results) = pick(project, &planned.containers, &input.containers);
-        let go: Vec<&CleanupItem> = go
-            .into_iter()
-            .filter(|i| i.id.bytes().all(|b| b.is_ascii_hexdigit()))
-            .collect();
+        let go = sendable(go, &mut container_results, |id| {
+            !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit())
+        });
         container_results.extend(
             remove_each(
                 &client,
@@ -982,18 +1005,16 @@ impl DockerComposeApi {
         );
 
         let (go, mut volume_results) = pick(project, &planned.volumes, &input.volumes);
-        let go: Vec<&CleanupItem> = go
-            .into_iter()
-            .filter(|i| name_ref("volumes", &i.id, "volume").is_ok())
-            .collect();
+        let go = sendable(go, &mut volume_results, |id| {
+            name_ref("volumes", id, "volume").is_ok()
+        });
         volume_results
             .extend(remove_each(&client, &go, |name| format!("/volumes/{name}"), "volume").await);
 
         let (go, mut network_results) = pick(project, &planned.networks, &input.networks);
-        let go: Vec<&CleanupItem> = go
-            .into_iter()
-            .filter(|i| name_ref("networks", &i.id, "network").is_ok())
-            .collect();
+        let go = sendable(go, &mut network_results, |id| {
+            name_ref("networks", id, "network").is_ok()
+        });
         network_results
             .extend(remove_each(&client, &go, |id| format!("/networks/{id}"), "network").await);
 
