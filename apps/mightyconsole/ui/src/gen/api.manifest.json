@@ -10564,6 +10564,14 @@
         "name": {
           "type": "string"
         },
+        "pauseUntilUs": {
+          "description": "Paused until this time, microseconds since the epoch. Read only: the create and edit\nforms do not send it, `nats.js.consumers.pause` sets it (DOC-21 OQ 140).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "replay": {
           "$ref": "#/$defs/NatsReplayPolicy"
         },
@@ -10679,6 +10687,15 @@
           "minimum": 0,
           "type": "integer"
         },
+        "pauseRemainingMs": {
+          "description": "While paused: the time left, in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "paused": {
           "type": "boolean"
         },
@@ -10722,6 +10739,31 @@
         "connId",
         "stream",
         "consumer"
+      ],
+      "type": "object"
+    },
+    "NatsConsumerPauseInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "consumer": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        },
+        "untilUs": {
+          "description": "When delivery starts again, microseconds since the epoch; in the future.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connId",
+        "stream",
+        "consumer",
+        "untilUs"
       ],
       "type": "object"
     },
@@ -26023,6 +26065,48 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsConsumerPauseInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.consumers.pause",
+      "output": {
+        "$ref": "#/$defs/NatsConsumerInfo"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsConsumerInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.consumers.resume",
+      "output": {
+        "$ref": "#/$defs/NatsConsumerInfo"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsBrowseInput"
       },
       "kind": "stream",
@@ -28557,5 +28641,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:7945724ec456713c4e3682de42adea394571f1da71cb958e868aefa4d48c45ad"
+  "schema_hash": "sha256:f25990b2fdbdb31bd8c3845fd7f4b2bea5a7b9b829094a7af86dcf8d79acb952"
 }

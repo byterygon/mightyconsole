@@ -17,8 +17,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useTabView } from "@/app/tab-view";
 import { DeadLettersView } from "./monitor/DeadLetters";
 import { Delete } from "@/lib/icons";
+import { Pause, Play } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
-import { DeleteConsumerDialog, useAction } from "./JetStreamDialogs";
+import { DeleteConsumerDialog, PauseDialog, useAction } from "./JetStreamDialogs";
 import { consumerKind } from "./StreamTab";
 import { formatAgo, formatCount, formatDuration, formatUs } from "./format";
 import { Trans, useTranslation } from "react-i18next";
@@ -115,6 +116,7 @@ export const CONSUMER_VIEWS = ["info", "deadLetters"] as const;
 export function ConsumerTab({ tab, profile, connId, client, active, useTabActions, note, openTab, navigate }: TabProps) {
   const { t } = useTranslation("nats");
   const deleteGate = useGateFor("nats.js.consumers.delete", t(($) => $.refusal.deleteConsumer), profile);
+  const pauseGate = useGateFor("nats.js.consumers.pause", t(($) => $.refusal.pauseConsumer), profile);
   const stream = text(tab.params["stream"]);
   const name = text(tab.params["consumer"]);
   const notify = useContext(NoticeContext);
@@ -128,6 +130,8 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const [gone, setGone] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const action = useAction(note);
+  const pauseAction = useAction(note);
+  const [pausing, setPausing] = useState(false);
   const generation = useRef(0);
 
   // `quiet`: the auto refresh (the figures stay on failure, which is thrown).
@@ -160,6 +164,20 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
     pause: auto.togglePause,
   });
 
+  const resume = () =>
+    void pauseAction.run(
+      async () => setInfo(await client.nats.js.consumers.resume({ connId: connId ?? "", stream, consumer: name })),
+      () => notify({ title: t(($) => $.consumer.resumedToast, { name }), type: "success" }),
+    );
+  const pauseUntil = (untilUs: number) =>
+    void pauseAction.run(
+      async () => setInfo(await client.nats.js.consumers.pause({ connId: connId ?? "", stream, consumer: name, untilUs })),
+      () => {
+        setPausing(false);
+        notify({ title: t(($) => $.consumer.pausedToast, { name, time: formatUs(untilUs) }), type: "success" });
+      },
+    );
+
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const c = info?.config;
   const subtitle = c
@@ -187,7 +205,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
             ) : null}
             {info?.paused ? (
               <Badge appearance="tint" variant="warning">
-                {t(($) => $.consumer.pausedOnServer)}
+                {info.pauseRemainingMs !== undefined ? t(($) => $.consumer.pausedLeft, { left: formatDuration(info.pauseRemainingMs) }) : t(($) => $.consumer.pausedOnServer)}
               </Badge>
             ) : null}
           </>
@@ -196,6 +214,22 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
         actions={
           <>
             <AutoRefreshControl auto={auto} />
+            <Gated refusal={pauseGate}>
+              {info?.paused ? (
+                <>
+                  <Button appearance="primary" onClick={resume} disabled={gone || pauseAction.busy}>
+                    <Icon icon={Play} /> {t(($) => $.action.resume)}
+                  </Button>
+                  <Button appearance="secondary" onClick={() => setPausing(true)} disabled={gone}>
+                    {t(($) => $.action.changeEnd)}
+                  </Button>
+                </>
+              ) : (
+                <Button appearance="secondary" onClick={() => setPausing(true)} disabled={!info || gone}>
+                  <Icon icon={Pause} /> {t(($) => $.action.pause)}
+                </Button>
+              )}
+            </Gated>
             <Gated refusal={deleteGate}>
               <Button appearance="secondary" onClick={() => setDeleting(true)} disabled={!info || gone}>
                 <Icon icon={Delete} /> {t(($) => $.action.delete)}
@@ -232,6 +266,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
                     <Fact term={t(($) => $.term.maxAckPending)}>{c.maxAckPending !== undefined ? formatCount(c.maxAckPending) : t(($) => $.value.serverDefault)}</Fact>
                     <Fact term={t(($) => $.term.replay)}>{c.replay}</Fact>
                     {c.deliverSubject ? <Fact term={t(($) => $.field.deliverSubject)}>{[c.deliverSubject, c.deliverGroup ? t(($) => $.consumer.group, { group: c.deliverGroup }) : null, info.pushBound ? t(($) => $.consumer.listens) : t(($) => $.consumer.noListener)].filter(Boolean).join(" · ")}</Fact> : null}
+                    {c.pauseUntilUs !== undefined && info.paused ? <Fact term={t(($) => $.consumer.pausedUntil)}>{formatUs(c.pauseUntilUs)}</Fact> : null}
                     {c.inactiveThresholdMs !== undefined ? <Fact term={t(($) => $.field.inactiveThreshold)}>{formatDuration(c.inactiveThresholdMs)}</Fact> : null}
                   </DescriptionList>
                   <DescriptionList aria-label={t(($) => $.consumer.sequences)} className="min-w-panel-xs flex-1">
@@ -250,6 +285,19 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
           <DeadLettersView client={client} note={note} connId={connId} profile={profile} stream={stream} consumer={name} streamConfig={streamConfig} reload={reloads} onCount={setDeadCount} />
         </TabsContent>
       </Tabs>
+      <PauseDialog
+        open={pausing}
+        onOpenChange={(o) => {
+          setPausing(o);
+          pauseAction.clear();
+        }}
+        stream={stream}
+        name={name}
+        push={c?.deliverSubject !== undefined}
+        busy={pauseAction.busy}
+        error={pauseAction.error}
+        onPause={pauseUntil}
+      />
       <DeleteConsumerDialog
         open={deleting}
         onOpenChange={(o) => {

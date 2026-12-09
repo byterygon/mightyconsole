@@ -3127,6 +3127,7 @@ export default interface Resources {
   },
   "nats": {
     "action": {
+      "changeEnd": "Change the end…",
       "delete": "Delete…",
       "deleteBucket": "Delete bucket…",
       "deleteBucketConfirm": "Delete bucket",
@@ -3146,7 +3147,9 @@ export default interface Resources {
         "services": "Discover the services",
         "streams": "Show the JetStream streams",
         "subscribe": "Subscribe to subjects"
-      }
+      },
+      "pause": "Pause…",
+      "resume": "Resume"
     },
     "auth": {
       "creds": "Credentials file (.creds)",
@@ -3234,10 +3237,14 @@ export default interface Resources {
       "noListener": "no client listens",
       "of": "Consumer of {{stream}}",
       "pair": "stream {{stream}} · consumer {{consumer}}",
+      "pausedLeft": "paused, {{left}} left",
       "pausedOnServer": "paused on the server",
+      "pausedToast": "Paused {{name}} until {{time}}",
+      "pausedUntil": "Paused until",
       "policyWait": "{{policy}}, wait {{wait}}",
       "position": "Where it is in the stream",
       "positionLabel": "Acknowledged up to stream sequence {{acked}}, delivered up to {{delivered}}, of {{first}} to {{last}}",
+      "resumedToast": "Resumed {{name}}",
       "sequences": "Sequences",
       "state": "State",
       "views": "Consumer views",
@@ -3774,6 +3781,23 @@ export default interface Resources {
       "title": "New object store",
       "ttlDescription": "Objects older than this go, such as 30d."
     },
+    "pause": {
+      "confirm": "Pause until {{time}}",
+      "custom": "A time",
+      "date": "Date",
+      "h1": "1 hour",
+      "h24": "24 hours",
+      "keeps": "Its place, its settings and the messages awaiting ack stay. An edit keeps the pause.",
+      "m15": "15 min",
+      "past": "Pick a time after now. A time already gone does not pause: the server takes it as not paused.",
+      "preview": "Until {{time}}, {{left}} from now",
+      "pull": "A reader's fetch ends with 408 Request Timeout and gets nothing. Its next fetch after the end gets messages; a fetch left open during the pause does not.",
+      "push": "A push consumer stops sending. After Resume, the waiting messages go out when the next message arrives on {{stream}}; when the pause ends by itself they go out at once.",
+      "time": "Time",
+      "title": "Pause {{name}}",
+      "until": "Until",
+      "while": "While it is paused"
+    },
     "publish": {
       "from": "from <code>{{source}}</code>",
       "historyCount": "History ({{n}})",
@@ -3834,6 +3858,7 @@ export default interface Resources {
       "deleteObject": "Deleting an object",
       "deleteOriginals": "Deleting the original messages",
       "deleteStream": "Deleting a stream",
+      "pauseConsumer": "Pausing a consumer",
       "publish": "Publishing a message",
       "purgeKey": "Purging a key",
       "purgeStream": "Purging a stream",

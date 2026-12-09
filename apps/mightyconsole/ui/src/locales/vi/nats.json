@@ -1,5 +1,6 @@
 {
   "action": {
+    "changeEnd": "Đổi lúc kết thúc…",
     "delete": "Xoá…",
     "deleteBucket": "Xoá bucket…",
     "deleteBucketConfirm": "Xoá bucket",
@@ -19,7 +20,9 @@
       "services": "Tìm các service",
       "streams": "Xem các JetStream stream",
       "subscribe": "Đăng ký subject"
-    }
+    },
+    "pause": "Tạm dừng…",
+    "resume": "Tiếp tục"
   },
   "auth": {
     "creds": "Tệp thông tin đăng nhập (.creds)",
@@ -107,10 +110,14 @@
     "noListener": "không client nào nghe",
     "of": "Consumer của {{stream}}",
     "pair": "stream {{stream}} · consumer {{consumer}}",
+    "pausedLeft": "đang tạm dừng, còn {{left}}",
     "pausedOnServer": "đang tạm dừng trên máy chủ",
+    "pausedToast": "Đã tạm dừng {{name}} tới {{time}}",
+    "pausedUntil": "Tạm dừng tới",
     "policyWait": "{{policy}}, chờ {{wait}}",
     "position": "Vị trí trong stream",
     "positionLabel": "Đã ack tới stream sequence {{acked}}, đã phát tới {{delivered}}, trong khoảng {{first}} đến {{last}}",
+    "resumedToast": "Đã tiếp tục {{name}}",
     "sequences": "Các sequence",
     "state": "Trạng thái",
     "views": "Các màn hình của consumer",
@@ -653,6 +660,23 @@
     "title": "Object store mới",
     "ttlDescription": "Object cũ hơn mức này bị gỡ, ví dụ 30d."
   },
+  "pause": {
+    "confirm": "Tạm dừng tới {{time}}",
+    "custom": "Chọn giờ",
+    "date": "Ngày",
+    "h1": "1 giờ",
+    "h24": "24 giờ",
+    "keeps": "Vị trí, cài đặt và các message chờ ack vẫn giữ nguyên. Sửa consumer không làm mất tạm dừng.",
+    "m15": "15 phút",
+    "past": "Hãy chọn giờ sau bây giờ. Giờ đã qua thì không tạm dừng: máy chủ coi là không tạm dừng.",
+    "preview": "Tới {{time}}, {{left}} nữa",
+    "pull": "Lượt fetch của reader kết thúc với 408 Request Timeout và không nhận gì. Lượt fetch tiếp theo sau khi hết tạm dừng sẽ nhận message; lượt fetch còn mở trong lúc tạm dừng thì không.",
+    "push": "Consumer push ngừng gửi. Sau khi bấm Tiếp tục, các message đang đợi chỉ được gửi khi có message mới vào {{stream}}; nếu tạm dừng tự hết hạn thì chúng được gửi ngay.",
+    "time": "Giờ",
+    "title": "Tạm dừng {{name}}",
+    "until": "Tới lúc",
+    "while": "Trong lúc tạm dừng"
+  },
   "publish": {
     "from": "từ <code>{{source}}</code>",
     "historyCount": "Lịch sử ({{n}})",
@@ -713,6 +737,7 @@
     "deleteObject": "Xoá object",
     "deleteOriginals": "Xoá message gốc",
     "deleteStream": "Xoá stream",
+    "pauseConsumer": "Tạm dừng consumer",
     "publish": "Publish một message",
     "purgeKey": "Purge key",
     "purgeStream": "Purge stream",

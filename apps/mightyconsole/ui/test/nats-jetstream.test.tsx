@@ -17,7 +17,7 @@ import { COLUMNS } from "@/messaging/columns";
 import { natsTool } from "@/tools/nats";
 import { CONSUMER_REFRESH_MS, ConsumerTab, positionOf } from "@/tools/nats/ConsumerTab";
 import { EMPTY_CONSUMER, consumerConfigOf, consumerErrors } from "@/tools/nats/ConsumerSheet";
-import { purgeCount } from "@/tools/nats/JetStreamDialogs";
+import { pauseUntilUs, purgeCount } from "@/tools/nats/JetStreamDialogs";
 import { browseStart, consumerlessNote, DEFAULT_BROWSE } from "@/tools/nats/StreamMessages";
 import { StreamTab, consumerKind, discardLine } from "@/tools/nats/StreamTab";
 import { StreamsTab } from "@/tools/nats/StreamsTab";
@@ -26,7 +26,7 @@ import { EMPTY_STREAM, FIXED_AFTER_CREATE, configOf, draftOf, exactSize, parseCo
 import { isBackingStream, natsTreeData, resetTreeData } from "@/tools/nats/tree-data";
 import type { TabProps } from "@/tools/types";
 import { messageCall, messageTable } from "./support/messages";
-import { axeViolations, byRole, byText, cleanup, click, render, type, waitFor } from "./support/render";
+import { axeViolations, byRole, byText, cleanup, click, dialogWith, render, type, waitFor } from "./support/render";
 
 afterEach(() => {
   cleanup();
@@ -371,6 +371,39 @@ describe("Consumer (spec §6.3)", () => {
     await waitFor(() => byText("Delete consumer billing of ORDERS on edge-nats?") !== null, "the confirmation");
     await click(byRole("button", "Delete consumer"));
     await waitFor(() => byText("billing was deleted.") !== null, "the deleted state");
+  });
+
+  test("pausing: a preset or a time after now, never one already gone", () => {
+    const now = new Date(2026, 11, 9, 10, 0).getTime();
+    expect(pauseUntilUs("h1", now, "", "")).toBe((now + 3_600_000) * 1000);
+    expect(pauseUntilUs("m15", now, "", "")).toBe((now + 900_000) * 1000);
+    expect(pauseUntilUs("custom", now, "2026-12-09", "18:00")).toBe(new Date(2026, 11, 9, 18, 0).getTime() * 1000);
+    expect(pauseUntilUs("custom", now, "2026-12-09", "09:30")).toBeNull();
+    expect(pauseUntilUs("custom", now, "2026-12-09", "10:00")).toBeNull();
+    expect(pauseUntilUs("custom", now, "2026-12-09", "")).toBeNull();
+  });
+
+  test("Pause asks for an end and sends it; a paused consumer shows the time left and Resume", async () => {
+    let current = consumer();
+    const pause = vi.fn(async (i: { untilUs: number }) => (current = consumer({ paused: true, pauseRemainingMs: 3_600_000, config: { ...consumer().config, pauseUntilUs: i.untilUs } })));
+    const resume = vi.fn(async () => (current = consumer()));
+    const c = { nats: { js: { consumers: { info: vi.fn(async () => current), pause, resume }, streams: { info: vi.fn(async () => info()) } } } };
+    render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
+    await waitFor(() => (byRole("button", "Pause…") as HTMLButtonElement | null)?.disabled === false, "the button");
+    const before = Date.now() * 1000;
+    await click(byRole("button", "Pause…"));
+    await waitFor(() => dialogWith("While it is paused") !== null, "the dialog");
+    expect(byText(/A reader's fetch ends with 408/)).not.toBeNull();
+    await click(byRole("button", /^Pause until/));
+    await waitFor(() => pause.mock.calls.length === 1, "the call");
+    const sent = pause.mock.calls[0]![0] as { connId: string; stream: string; consumer: string; untilUs: number };
+    expect(sent).toMatchObject({ connId: "conn-1", stream: "ORDERS", consumer: "billing" });
+    expect(sent.untilUs - before).toBeGreaterThan(3_599_000_000);
+    await waitFor(() => byText("paused, 1h left") !== null, "the time left");
+    await click(byRole("button", "Resume"));
+    await waitFor(() => resume.mock.calls.length === 1, "the resume");
+    expect(resume).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", consumer: "billing" });
+    await waitFor(() => byRole("button", "Pause…") !== null, "Pause again");
   });
 
   test("an unfiltered consumer's position is a bar", async () => {

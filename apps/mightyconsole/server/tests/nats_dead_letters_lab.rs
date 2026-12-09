@@ -18,7 +18,7 @@ use crate::support::*;
 
 const PAYLOAD: &str = "dead-letter-payload";
 
-async fn raw_jetstream() -> async_nats::jetstream::Context {
+pub(crate) async fn raw_jetstream() -> async_nats::jetstream::Context {
     let c = creds();
     let nc = async_nats::ConnectOptions::with_user_and_password(
         s(&c["user"]).into(),

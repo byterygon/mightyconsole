@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:7945724ec456713c4e3682de42adea394571f1da71cb958e868aefa4d48c45ad";
+export const SCHEMA_HASH = "sha256:f25990b2fdbdb31bd8c3845fd7f4b2bea5a7b9b829094a7af86dcf8d79acb952";
 
 // ---- Types
 
@@ -3083,7 +3083,12 @@ deliverGroup?: string, inactiveThresholdMs?: number, headersOnly: boolean,
 /**
  * The stream's replica count when absent.
  */
-replicas?: number, };
+replicas?: number, 
+/**
+ * Paused until this time, microseconds since the epoch. Read only: the create and edit
+ * forms do not send it, `nats.js.consumers.pause` sets it (DOC-21 OQ 140).
+ */
+pauseUntilUs?: number, };
 
 export type NatsConsumerCreateInput = { connId: string, stream: string, config: NatsConsumerConfig, };
 
@@ -3114,9 +3119,19 @@ numWaiting: number,
 /**
  * Push: a client listens on the deliver subject.
  */
-pushBound: boolean, paused: boolean, cluster?: NatsClusterInfo, };
+pushBound: boolean, paused: boolean, 
+/**
+ * While paused: the time left, in milliseconds.
+ */
+pauseRemainingMs?: number, cluster?: NatsClusterInfo, };
 
 export type NatsConsumerInput = { connId: string, stream: string, consumer: string, };
+
+export type NatsConsumerPauseInput = { connId: string, stream: string, consumer: string, 
+/**
+ * When delivery starts again, microseconds since the epoch; in the future.
+ */
+untilUs: number, };
 
 export type NatsDeadLetter = { streamSeq: number, reason: NatsDeadLetterReason, 
 /**
@@ -6537,6 +6552,8 @@ export interface Procedures {
   readonly "nats.js.consumers.delete": ProcedureDef<"mutation", NatsConsumerInput, Empty, ToolError>;
   readonly "nats.js.consumers.info": ProcedureDef<"query", NatsConsumerInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.list": ProcedureDef<"query", NatsStreamInput, Array<NatsConsumerInfo>, ToolError>;
+  readonly "nats.js.consumers.pause": ProcedureDef<"mutation", NatsConsumerPauseInput, NatsConsumerInfo, ToolError>;
+  readonly "nats.js.consumers.resume": ProcedureDef<"mutation", NatsConsumerInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.streams.browse": ProcedureDef<"stream", NatsBrowseInput, TailSummary, ToolError>;
   readonly "nats.js.streams.create": ProcedureDef<"mutation", NatsStreamConfigInput, NatsStreamInfo, ToolError>;
   readonly "nats.js.streams.delete": ProcedureDef<"mutation", NatsStreamInput, Empty, ToolError>;
@@ -6968,6 +6985,8 @@ export interface Api {
         readonly delete: Procedures["nats.js.consumers.delete"];
         readonly info: Procedures["nats.js.consumers.info"];
         readonly list: Procedures["nats.js.consumers.list"];
+        readonly pause: Procedures["nats.js.consumers.pause"];
+        readonly resume: Procedures["nats.js.consumers.resume"];
       };
       readonly streams: {
         readonly browse: Procedures["nats.js.streams.browse"];
@@ -9182,6 +9201,26 @@ export const procedures: Api = {
           kind: "query",
           perm: "nats.read",
           risk: "Read",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        pause: {
+          name: "nats.js.consumers.pause",
+          kind: "mutation",
+          perm: "nats.write",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        resume: {
+          name: "nats.js.consumers.resume",
+          kind: "mutation",
+          perm: "nats.write",
+          risk: "Write",
           agent: "hidden",
           deprecated: false,
           timeoutDefaultMs: 30000,
