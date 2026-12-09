@@ -86,6 +86,12 @@ describe("Activities list", () => {
     await waitFor(() => byText("sa-2") !== null, "page 2 again");
     expect(list.mock.calls.map(([i]) => i.nextPageToken)).toEqual(["t2"]);
     expect(byText("Page 2")).not.toBeNull();
+    // Refresh stays on it (TSK-247).
+    list.mockClear();
+    await click(byRole("button", "Refresh"));
+    await settle();
+    expect(list.mock.calls.map(([i]) => i.nextPageToken)).toEqual(["t2"]);
+    expect(byText("Page 2")).not.toBeNull();
   });
 
   test("lists standalone activities with their count; a row opens its tab", async () => {

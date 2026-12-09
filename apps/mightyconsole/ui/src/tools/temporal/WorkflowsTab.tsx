@@ -82,7 +82,7 @@ export function WorkflowsTab(props: TabProps) {
   const [attributes, setAttributes] = useState<readonly SearchAttribute[]>([]);
   // Values of the rows loaded so far in this tab, per attribute, for the query's suggestions.
   const seen = useRef(new Map<string, Set<string>>());
-  const { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, goPage, table } = useTokenPages<WorkflowRow>({
+  const { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, refresh, goPage, table } = useTokenPages<WorkflowRow>({
     tab,
     connId,
     namespace,
@@ -152,7 +152,6 @@ export function WorkflowsTab(props: TabProps) {
     if (q === query) void load(namespace, q);
     else show(namespace, q);
   };
-  const refresh = () => void load(namespace, query);
   useTabActions({ primary: run, refresh });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
@@ -296,7 +295,7 @@ export function WorkflowsTab(props: TabProps) {
         namespace={namespace}
         suggestions={{ types: [...new Set(rows.map((w) => w.workflowType))], queues: [...new Set(rows.map((w) => w.taskQueue))] }}
         note={note}
-        onStarted={refresh}
+        onStarted={() => void load(namespace, query)}
         onOpenWorkflow={(workflowId, runId) => go({ kind: "temporal.workflow", params: { namespace, workflowId, runId }, title: workflowId })}
       />
       <form

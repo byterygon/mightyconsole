@@ -57,7 +57,7 @@ export function ActivitiesTab(props: TabProps) {
   const { t } = useTranslation("temporal");
   const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns) => i18n.t(($) => $.nav.inNamespace, { ns: "temporal", what: i18n.t(($) => $.nav.activities, { ns: "temporal" }), namespace: ns }));
   const [namespaces, setNamespaces] = useState<NamespaceSummary[]>([]);
-  const { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, goPage, table } = useTokenPages<ActivityRow>({
+  const { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, refresh, goPage, table } = useTokenPages<ActivityRow>({
     tab: props.tab,
     connId,
     namespace,
@@ -95,7 +95,6 @@ export function ActivitiesTab(props: TabProps) {
     if (q === query) void load(namespace, q);
     else show(namespace, q);
   };
-  const refresh = () => void load(namespace, query);
   useTabActions({ primary: run, refresh });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
@@ -172,7 +171,7 @@ export function ActivitiesTab(props: TabProps) {
         namespace={namespace}
         suggestions={{ types: [...new Set(rows.map((a) => a.activityType))], queues: [...new Set(rows.map((a) => a.taskQueue))] }}
         note={note}
-        onStarted={refresh}
+        onStarted={() => void load(namespace, query)}
         onOpenActivity={(activityId, runId) => go({ kind: "temporal.activity", params: { namespace, activityId, runId }, title: activityId })}
       />
       <form
