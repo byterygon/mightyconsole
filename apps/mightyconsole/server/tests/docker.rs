@@ -412,6 +412,21 @@ fn engine(api: &str, method: &hyper::Method, path: &str) -> Response<Full<Bytes>
             .collect::<String>()
             .into_bytes(),
         ),
+        // One-shot stats of shop-web-1 for docker.stats.watch: each read adds a second of CPU
+        // over 4 s of the host's (8 CPUs), 2 kB received.
+        (&Method::GET, "/v1.47/containers/aaa1/stats") => {
+            static READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = READS.fetch_add(1, Ordering::SeqCst);
+            json_response(json!({
+                "read": format!("2026-11-20T07:00:{:02}Z", 2 * n),
+                "cpu_stats": { "cpu_usage": { "total_usage": 1_000_000_000 * n },
+                               "system_cpu_usage": 4_000_000_000u64 * n, "online_cpus": 8 },
+                "precpu_stats": { "cpu_usage": { "total_usage": 0 } },
+                "memory_stats": { "usage": 3_145_728, "limit": 536_870_912, "stats": { "inactive_file": 1_048_576 } },
+                "networks": { "eth0": { "rx_bytes": 2000 * n, "tx_bytes": 0 } },
+                "pids_stats": { "current": 3 },
+            }))
+        }
         (&Method::GET, "/v1.47/events") => bytes_response(
             [
                 json!({ "Type": "container", "Action": "start", "Actor": { "ID": "aaa1", "Attributes": { "name": "shop-web-1" } }, "timeNano": 1_795_161_601_000_000_000u64 }),
@@ -1143,6 +1158,66 @@ async fn stats_come_as_samples_and_a_stopped_container_has_none() {
     .await;
     let err = tab.error(4, Code::FailedPrecondition).await;
     assert_eq!(details(&err)["kind"], "Conflict");
+}
+
+#[tokio::test]
+async fn the_stats_watch_reads_every_running_container_of_its_scope() {
+    let (_t, lab, mut tab) = setup().await;
+    tab.call(
+        2,
+        "docker.connect",
+        json!({ "profile": lab.profile(json!({})) }),
+    )
+    .await;
+    let conn_id = tab.result(2).await["connId"].as_str().unwrap().to_owned();
+    tab.call(
+        3,
+        "docker.stats.watch",
+        json!({ "connId": conn_id, "streamId": "watch-1", "project": "shop" }),
+    )
+    .await;
+    // The rows come first, the numbers with the second reading (2 s later).
+    let first = lines(&tab.chunk(3).await).remove(0);
+    assert_eq!(first["cpus"], 8);
+    assert_eq!(first["containers"][0]["name"], "shop-web-1");
+    assert!(first["containers"][0].get("sample").is_none(), "{first}");
+    tab.credit(3, 1).await;
+    let second = lines(&tab.chunk(3).await).remove(0);
+    let sample = &second["containers"][0]["sample"];
+    // A second of CPU over 4 s of 8 CPUs: 200 % (100 % is one CPU); 2 kB in 2 s.
+    assert_eq!(sample["cpuPercent"], 200.0, "{second}");
+    assert_eq!(sample["memoryUsed"], 2_097_152);
+    assert_eq!(sample["memoryLimit"], 536_870_912);
+    assert_eq!(sample["rxRate"], 1000.0);
+    // The project's scope: no other container, and its label asked of Docker.
+    assert_eq!(
+        (second["running"].as_u64(), second["notRunning"].as_u64()),
+        (Some(1), Some(0))
+    );
+    assert!(
+        lab.seen
+            .paths
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.starts_with("/v1.47/containers/json?all=1&filters=")
+                && p.contains("com.docker.compose.project%3Dshop"))
+    );
+    tab.cancel(3).await;
+    tab.error(3, Code::Cancelled).await;
+
+    // The whole host: the stopped one is named, not read.
+    tab.call(
+        4,
+        "docker.stats.watch",
+        json!({ "connId": conn_id, "streamId": "watch-2" }),
+    )
+    .await;
+    let host = lines(&tab.chunk(4).await).remove(0);
+    assert_eq!(host["notRunningNames"], json!(["stopped"]));
+    assert_eq!(host["containers"].as_array().unwrap().len(), 1);
+    tab.cancel(4).await;
+    tab.error(4, Code::Cancelled).await;
 }
 
 #[tokio::test]

@@ -56,7 +56,7 @@ const FILL = { ok: "bg-accent-compound", warn: "bg-warning", bad: "bg-danger" } 
 const PCT = { ok: "text-fg-muted", warn: "text-warning-fg", bad: "text-danger-fg" } as const;
 
 /** Usage against a limit: a track and the percent, the tone by how near the limit it is. */
-function UsageMeter({ pct, label }: { pct: number; label: string }) {
+export function UsageMeter({ pct, label }: { pct: number; label: string }) {
   const tone = toneOf(pct);
   return (
     <Meter.Root value={Math.min(pct, 100)} aria-label={label} className="flex w-field items-center gap-inline-sm">

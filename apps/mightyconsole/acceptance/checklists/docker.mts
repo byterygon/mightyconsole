@@ -7,49 +7,33 @@
 // the images, volumes and networks (test/docker-resources.test.tsx), batch 4 the approved extras
 // (test/docker-host.test.tsx: disk usage and events on the Host page, Processes, the tree's
 // counts; test/docker-project.test.tsx: a Compose project's logs merged; test/docker-files.test.tsx:
-// the read-only Files). Run `pnpm --filter @byterygon/mightyconsole acceptance docker --lab-up --strict`.
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+// the read-only Files); TSK-244 the Stats of every container (test/docker-stats.test.tsx). Run `pnpm --filter @byterygon/mightyconsole acceptance docker --lab-up --strict`.
 import { type BrowserContext, type Checklist, browser, cargo, command, manual, vitest, confirmDestroy } from "../checklist.mts";
 
-const GENERATED = process.env["MIGHTYCONSOLE_LAB_GENERATED"] ?? join(dirname(fileURLToPath(import.meta.url)), "..", "..", "lab", ".generated");
-
-/** In the sheet titled `title`: the control labelled `label`. */
-const inSheet = (title: string, label: string) =>
-  `(() => { const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.querySelector("h2")?.textContent.trim() === ${JSON.stringify(title)}); const l = d && [...d.querySelectorAll("label")].find((x) => x.textContent.replace(/\\s+/g, " ").trim() === ${JSON.stringify(label)}); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
-const sheetButton = (title: string, label: string) =>
-  `(() => { const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.querySelector("h2")?.textContent.trim() === ${JSON.stringify(title)}); return d && [...d.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === ${JSON.stringify(label)}); })()`;
-
-/**
- * Adds the lab's Docker host as the profile `lab`: its login as the SSH host `lab` (TSK-144: New
- * SSH host… in the profile sheet, the private key read from the lab's generated files, never
- * logged), trusts its key on first use and waits for the resource tree.
- */
+/** Adds the lab's Docker host as the profile `lab` (plain TCP, the lab's port 2375) and waits for the resource tree. */
 async function labTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" | "until" | "run" | "shot">): Promise<void> {
-  const docker = (lab?.["docker"] ?? null) as { host: string; port: number; user: string; keyFile: string } | null;
+  const docker = (lab?.["docker"] ?? null) as { tcp: { plain: string } } | null;
   if (!docker) throw new Error("the lab's docker credentials are missing (run `lab up docker`)");
   await until(`__mc.button("Docker")`, "the tool rail");
   await run(`__mc.click(__mc.button("Docker"))`);
   await until(`__mc.has("No Docker connections yet") || __mc.item("lab")`, "the Docker connection list");
   if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
+    // Since TSK-213 the sheet has no SSH transport of its own (an SSH host is a node of the tree):
+    // the lab's Engine over plain TCP from this server, the warning accepted.
+    const [host, port] = docker.tcp.plain.split(":");
+    const inDialog = (selector: string, label: string) => `[...document.querySelectorAll("[role=dialog] ${selector}")].find((el) => el.textContent.trim() === ${JSON.stringify(label)})`;
     await run(`__mc.click(__mc.button("Add connection"))`);
-    await until(`__mc.field("Name") && __mc.button("New SSH host…")`, "the profile sheet");
+    await until(`__mc.field("Name") && ${inDialog("button, [role=radio]", "TCP")}`, "the profile sheet");
     await run(`__mc.type(__mc.field("Name"), "lab")`);
-    // The login is an SSH host (DOC-23 §4.3): made over the profile sheet, chosen on Save host.
-    await run(`__mc.click(__mc.button("New SSH host…"))`);
-    await until(inSheet("New SSH host", "Username"), "the SSH host editor");
-    const key = readFileSync(join(GENERATED, docker.keyFile), "utf8");
-    for (const [label, value] of [["Name", "lab"], ["Host", docker.host], ["Port", String(docker.port)], ["Username", docker.user]] as const) {
-      await run(`__mc.type(${inSheet("New SSH host", label)}, ${JSON.stringify(value)})`);
-    }
-    // "Private key" also names a radio of Authentication: the key's text area by its tag.
-    await run(`__mc.type([...document.querySelectorAll("[role=dialog] textarea")].pop(), ${JSON.stringify(key)})`);
-    await shot("SSH host editor");
-    await run(`__mc.click(${sheetButton("New SSH host", "Save host")})`);
-    await until(`!${inSheet("New SSH host", "Username")} && __mc.has("Also used by")`, "the host chosen in the profile sheet");
+    await run(`__mc.click(${inDialog("button, [role=radio]", "TCP")})`);
+    await until(`__mc.field("Host")`, "the TCP fields");
+    await run(`__mc.type(__mc.field("Host"), ${JSON.stringify(host)})`);
+    await run(`__mc.type(__mc.field("Port"), ${JSON.stringify(port)})`);
+    await run(`__mc.click(document.querySelector("[role=dialog] [role=switch][aria-checked=true]"))`);
+    await until(`__mc.has(${JSON.stringify(`I understand, and I accept this for ${host}`)})`, "the unencrypted warning");
+    await run(`__mc.click([...document.querySelectorAll("[role=dialog] [role=checkbox]")].pop())`);
     await shot("profile sheet");
-    await run(`__mc.click([...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent.trim() === "Save"))`);
+    await run(`__mc.click(${inDialog("button", "Save")})`);
     try {
       await until(`__mc.item("lab")`, "the saved profile", 8_000);
     } catch (e) {
@@ -363,6 +347,30 @@ export default {
           await run(`__mc.click(${entry("etc")})`);
           await until(`${here} === "etc" && ${entry("passwd")}`, "a stopped container's /etc");
           await shot("files, stopped container");
+        }),
+      ],
+    },
+    {
+      id: "stats",
+      text: "(TSK-244, DOC-21 Open question 114) Stats of every running container, numbers now without history: a Stats node under the host and a Stats view in a Compose project's tab; one frame every 2 s from docker.stats.watch, CPU as docker stats reads it, at most 50 containers, the busiest first; the host's table grouped by project with each group's sums and a total.",
+      lab: true,
+      checks: [
+        cargo("the_stats_watch_reads_every_running_container_of_its_scope"),
+        lab("lab_stats_of_the_host_and_of_a_project"),
+        vitest("test/docker-stats.test.tsx"),
+        browser("the host's Stats grouped by project, then the shop project's Stats", async ({ page, origin, lab: credentials, until, run, shot }) => {
+          const row = (text: string) => `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) table[aria-label='Stats'] tr")].find((r) => r.textContent.trim().startsWith(${JSON.stringify(text)}))`;
+          await page.navigate(`${origin}/`);
+          await labTree({ lab: credentials, until, run, shot });
+          await run(`__mc.dblclick(__mc.item("Stats"))`);
+          await until(`location.pathname === "/docker/lab/stats" && ${row("shop")} && ${row("Total")}`, "the host's stats with the shop group and the total");
+          await until(`/\\d %/.test(${row("shop-web-1")}.textContent)`, "shop-web-1's numbers");
+          await shot("host stats");
+          await run(`__mc.dblclick(__mc.item("shop"))`);
+          await until(`location.pathname.startsWith("/docker/lab/projects/shop/")`, "the shop project's tab");
+          await run(`__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Stats" && t.offsetParent !== null))`);
+          await until(`location.pathname === "/docker/lab/projects/shop/stats" && ${row("shop-web-1")} && ${row("Total")} && [...document.querySelectorAll("[role=tabpanel]:not([hidden]) th")].some((th) => th.textContent.trim() === "Service")`, "the project's stats with the Service column");
+          await shot("project stats");
         }),
       ],
     },

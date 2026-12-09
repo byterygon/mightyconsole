@@ -540,6 +540,13 @@ fn the_procedures_of_the_spec() {
                 Some(Duration::from_secs(300)),
             ),
         ),
+        (
+            "docker.stats.watch",
+            Stream,
+            "docker.read",
+            Risk::Read,
+            live,
+        ),
         ("docker.test", Mutation, "docker.read", Risk::Read, defaults),
         (
             "docker.volumes.inspect",

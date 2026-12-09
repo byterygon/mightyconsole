@@ -9,7 +9,8 @@
 //!   negotiated from `/_ping` (at least 1.41).
 //! - `docker.connect`, `docker.disconnect`, `docker.host.info` (batch 1).
 //! - [`containers`]: `docker.containers.*`, the list, inspect, start, stop, restart, remove and
-//!   the logs stream (batch 2b); [`stats`] and [`exec`] (batch 2c).
+//!   the logs stream (batch 2b); [`stats`] and [`exec`] (batch 2c); `docker.stats.watch`, every
+//!   container's stats of the host or of a Compose project (TSK-244).
 //! - [`resources`]: `docker.images.*`, `docker.volumes.*`, `docker.networks.*`: the lists with
 //!   what uses each item, inspect and remove (batch 3).
 //! - [`system`]: `docker.host.df` (disk usage), `docker.host.counts` (the tree's counts) and the
@@ -599,6 +600,7 @@ pub fn mount(router: &ambidex::Router, hub: &Arc<Hub>) -> Result<(), ambidex::Re
     router.mount(DockerHostApi(Arc::clone(hub)))?;
     router.mount(containers::DockerContainersApi(Arc::clone(hub)))?;
     router.mount(events::DockerComposeApi(Arc::clone(hub)))?;
+    router.mount(stats::DockerStatsApi(Arc::clone(hub)))?;
     router.mount(files::DockerFilesApi(Arc::clone(hub)))?;
     router.mount(resources::DockerImagesApi(Arc::clone(hub)))?;
     router.mount(resources::DockerVolumesApi(Arc::clone(hub)))?;

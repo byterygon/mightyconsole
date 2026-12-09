@@ -79,8 +79,8 @@ describe("helpers", () => {
 
   test("the tree's nodes and the routes /images, /volumes, /networks", () => {
     const nodes = dockerTool.sidebarTree({ profile: { id: "p", name: "build-host" } as ProfileRecord, connId: "none-yet" });
-    expect(nodes.map((n) => n.label)).toEqual(["Containers", "Images", "Volumes", "Networks", "Host"]);
-    expect(nodes[2]!.open).toMatchObject({ kind: "docker.volumes" });
+    expect(nodes.map((n) => n.label)).toEqual(["Stats", "Containers", "Images", "Volumes", "Networks", "Host"]);
+    expect(nodes[3]!.open).toMatchObject({ kind: "docker.volumes" });
     for (const kind of ["docker.images", "docker.volumes", "docker.networks"]) expect(dockerTool.tabKinds[kind]!.href!({})).toEqual({ path: kind.split(".")[1] });
   });
 });

@@ -6,14 +6,15 @@
 // Overview, Logs and Inspect; the tree groups the containers by Compose project (spec §10.4).
 // Batch 2c: the container's Stats and Terminal (exec). Batch 3: Images, Volumes and Networks, each
 // a list with Inspect (a sheet) and Remove. Batch 4: the tree's counts, the Host page's disk usage
-// and events, a container's Processes.
+// and events, a container's Processes. TSK-244: Stats of every container, the host's (a tree node)
+// and a Compose project's (its tab's third view).
 import type { AnyRoute } from "@tanstack/react-router";
 import { Icon } from "@/components/ui/icon";
 import { type SiblingContext, type SiblingList, levelRoute, path, placeRoute, str } from "@/app/router";
 import { viewOf } from "@/app/tab-view";
 import { i18n } from "@/i18n/i18n";
 import type { ContainerRow } from "@/gen/api";
-import { BoxMultiple, Cube, Globe, HardDrive, Image, Server, Stack } from "@/lib/icons";
+import { BoxMultiple, Cube, Globe, HardDrive, Image, Server, Stack, TableSimple } from "@/lib/icons";
 import type { ResourceNode, ToolModule } from "../types";
 import { CONTAINER_VIEWS, ContainerTab } from "./ContainerTab";
 import { ContainersTab } from "./ContainersTab";
@@ -25,6 +26,7 @@ import { NetworksTab } from "./NetworksTab";
 import { trustHostKey as trustOnHost } from "@/profiles/ssh-hosts";
 import { hostOf, isPlainTcp, profile, targetOf } from "./profile";
 import { PROJECT_VIEWS, ProjectTab } from "./ProjectTab";
+import { StatsTab } from "./StatsWatch";
 import { dockerTreeData, treeContainersOf, treeCountsOf } from "./tree-data";
 import { VolumesTab } from "./VolumesTab";
 
@@ -39,6 +41,7 @@ const VIEW_LABELS: Record<(typeof CONTAINER_VIEWS)[number], () => string> = {
 const PROJECT_VIEW_LABELS: Record<(typeof PROJECT_VIEWS)[number], () => string> = {
   logs: () => i18n.t(($) => $.view.logs, { ns: "docker" }),
   containers: () => i18n.t(($) => $.view.containers, { ns: "docker" }),
+  stats: () => i18n.t(($) => $.view.stats, { ns: "docker" }),
 };
 
 /** A container's tree node: it opens the container's Overview. */
@@ -114,6 +117,12 @@ export const dockerTool: ToolModule = {
     const up = rows?.filter((r) => r.state === "running").length ?? 0;
     return [
       {
+        id: `${p.id}/stats`,
+        label: i18n.t(($) => $.view.stats, { ns: "docker" }),
+        icon: <Icon icon={TableSimple} />,
+        open: { kind: "docker.stats", params: {}, title: i18n.t(($) => $.watch.tabTitle, { ns: "docker", profile: p.name }) },
+      },
+      {
         id: `${p.id}/containers`,
         label: i18n.t(($) => $.nav.containers, { ns: "docker" }),
         icon: <Icon icon={BoxMultiple} />,
@@ -151,7 +160,7 @@ export const dockerTool: ToolModule = {
     ];
   },
   sidebarData: dockerTreeData,
-  // DOC-21 §3.7: /docker/<profile>/containers, …/containers/<name>/<view>,
+  // DOC-21 §3.7: /docker/<profile>/stats, …/containers, …/containers/<name>/<view>,
   // …/projects/<project>/<view>, …/images, …/volumes, …/networks, …/host.
   // The tree that follows the tab (DOC-21 §3.2.1): a container wherever the tree draws it (under
   // its Compose project or not; the shell finds it), a project under Containers.
@@ -164,6 +173,8 @@ export const dockerTool: ToolModule = {
         return [`${p.id}/containers`, `${p.id}/projects/${name("project")}`];
       case "docker.containers":
         return [`${p.id}/containers`];
+      case "docker.stats":
+        return [`${p.id}/stats`];
       case "docker.images":
         return [`${p.id}/images`];
       case "docker.volumes":
@@ -177,6 +188,11 @@ export const dockerTool: ToolModule = {
     }
   },
   tabKinds: {
+    "docker.stats": {
+      title: () => i18n.t(($) => $.view.stats, { ns: "docker" }),
+      Component: StatsTab,
+      href: () => ({ path: "stats" }),
+    },
     "docker.containers": {
       title: () => i18n.t(($) => $.nav.containers, { ns: "docker" }),
       Component: ContainersTab,
@@ -214,6 +230,7 @@ export const dockerTool: ToolModule = {
     },
   },
   routes: (parent: AnyRoute) => [
+    placeRoute(parent, "stats", () => i18n.t(($) => $.view.stats, { ns: "docker" }), () => ({ kind: "docker.stats", params: {} })),
     placeRoute(parent, "containers", () => i18n.t(($) => $.nav.containers, { ns: "docker" }), () => ({ kind: "docker.containers", params: {} }), {
       children: (containers) => [
         levelRoute(

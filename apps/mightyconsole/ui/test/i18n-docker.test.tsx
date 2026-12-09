@@ -126,7 +126,7 @@ describe("Docker in Vietnamese", () => {
   test("the tree, the tab titles and the formats follow the language", async () => {
     await useLanguage("vi");
     expect(dockerTool.tabKinds["docker.volumes"]!.title({})).toBe("Volume");
-    expect(dockerTool.sidebarTree({ profile: record(), connId: "none" }).map((n) => n.label)).toEqual(["Container", "Image", "Volume", "Network", "Host"]);
+    expect(dockerTool.sidebarTree({ profile: record(), connId: "none" }).map((n) => n.label)).toEqual(["Số liệu", "Container", "Image", "Volume", "Network", "Host"]);
     expect(stateLabel("running")).toBe("Đang chạy");
     expect(spanWords(7_200_000)).toBe("2 giờ");
     expect(formatBytes(1500)).toBe("1,5 kB");
