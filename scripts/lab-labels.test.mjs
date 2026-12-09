@@ -62,6 +62,23 @@ test("the table matches the checklists and the workflow", () => {
   for (const id of grouped) assert.match(step, new RegExp(`[ |]${id}[|)]`), `workflow: ${id}`);
 });
 
+test("NATS runs beside its group's other checklists, which use no NATS (TSK-250)", () => {
+  // The Acceptance step starts the NATS checklist in the background: it counts the server's
+  // STREAM.LIST requests and lists its streams, so nothing else may use NATS meanwhile. A checklist
+  // with every tool (foundation, no lab field) has no place beside it either.
+  const labs = checklistLabs();
+  const yml = readFileSync(fileURLToPath(new URL("../.github/workflows/mightyconsole-lab.yml", import.meta.url)), "utf8");
+  const step = yml.slice(yml.indexOf("- name: Acceptance"), yml.indexOf("- name: net-route through"));
+  assert.match(step, /acceptance\.mts nats --only "\$NATS_ONLY" > "\$nats_log" 2>&1 &/);
+  assert.match(step, /wait "\$nats_pid"/);
+  for (const group of GROUPS.filter((g) => g.checklists.includes("nats"))) {
+    for (const id of group.checklists.filter((c) => c !== "nats")) {
+      assert.ok(labs[id], `${group.id}: ${id} has no lab field (every tool), so it cannot run beside NATS`);
+      assert.ok(!labs[id].includes("nats"), `${group.id}: ${id} uses NATS and cannot run beside the NATS checklist`);
+    }
+  }
+});
+
 const groups = (tools) => labGroups(tools).map(({ id, tools, lists, routes }) => [id, tools, lists, routes].join(" / "));
 
 test("a full run is three jobs: foundation brings up every tool and runs the routes tests (TSK-234)", () => {

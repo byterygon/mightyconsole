@@ -276,12 +276,36 @@ jobs:
           KAFKA_ONLY: ${{ steps.checklists.outputs.kafka }}
         run: |
           status=0
+          # TSK-250: NATS runs beside the other checklists, not after them. It was half of this
+          # job's Acceptance (about 340 s of 640) on a runner using about 2 of its 4 vCPUs, and
+          # it shares no lab tool with the checklists of its group (messaging and kafka use the
+          # kafka profile, k8s its own; NATS's registry walk uses a registry of its own), so neither
+          # side sees the other's streams, topics or polls (scripts/lab-labels.test.mjs checks this).
+          # Each run has its own server, browser and evidence folder. Its output is printed after
+          # the others' and kept with the evidence (nats-console.log).
+          nats_pid=""
+          nats_log=apps/mightyconsole/acceptance/evidence/nats-console.log
+          if [ -n "$NATS_ONLY" ]; then
+            mkdir -p apps/mightyconsole/acceptance/evidence
+            node apps/mightyconsole/acceptance/acceptance.mts nats --only "$NATS_ONLY" > "$nats_log" 2>&1 &
+            nats_pid=$!
+          fi
+          # k8s and kafka first, messaging after them: messaging's checks are the CPU-heavy ones
+          # (its browser-check and packages/ui's vitest), and NATS's second half (the Monitor's
+          # ticks and windows) mostly waits, so they share the runner better that way round.
+          if [ -n "$K8S_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts k8s --only "$K8S_ONLY" || status=$?; fi
+          if [ -n "$KAFKA_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts kafka --only "$KAFKA_ONLY" || status=$?; fi
           if [ -n "$LISTS" ]; then node apps/mightyconsole/acceptance/acceptance.mts $LISTS || status=$?; fi
           if [ -n "$MORE" ]; then node apps/mightyconsole/acceptance/acceptance.mts temporal-more || status=$?; fi
           if [ -n "$DETAIL" ]; then node apps/mightyconsole/acceptance/acceptance.mts temporal-detail --only "$DETAIL" || status=$?; fi
-          if [ -n "$NATS_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts nats --only "$NATS_ONLY" || status=$?; fi
-          if [ -n "$K8S_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts k8s --only "$K8S_ONLY" || status=$?; fi
-          if [ -n "$KAFKA_ONLY" ]; then node apps/mightyconsole/acceptance/acceptance.mts kafka --only "$KAFKA_ONLY" || status=$?; fi
+          if [ -n "$nats_pid" ]; then
+            nats_status=0
+            wait "$nats_pid" || nats_status=$?
+            echo "::group::NATS checklist (ran beside the others, exit $nats_status)"
+            cat "$nats_log"
+            echo "::endgroup::"
+            if [ "$nats_status" != 0 ]; then grep '^acceptance:' "$nats_log" || true; status=$nats_status; fi
+          fi
           cat apps/mightyconsole/acceptance/evidence/*/summary.md >> "$GITHUB_STEP_SUMMARY"
           exit $status
       # TSK-115, TSK-147 (approved by Uy Son 2026-11-26): after the checklists, and whether or not

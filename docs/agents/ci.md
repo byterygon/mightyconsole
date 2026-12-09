@@ -69,7 +69,11 @@ checklists need; a scoped run starts only the jobs it needs, and a tool no check
 (`lab:docker`, `lab:routes`) goes to the foundation job. "Mightyconsole lab" sums them up and leaves
 the lab-pass marker only when every tool ran and all three passed. Each job uploads its evidence as
 `mightyconsole-acceptance-evidence-<group>`. A new checklist goes into one group of GROUPS and into
-the "Checklists to run" step (a test checks both).
+the "Checklists to run" step (a test checks both). In the NATS, messaging, Kafka and Kubernetes
+job the NATS checklist runs beside the other three rather than before them (TSK-250: it was half of
+the job's Acceptance on a half-idle runner); its output follows theirs in the log and is kept as
+`nats-console.log` in the evidence. That holds only while no other checklist of its group uses NATS
+(their `lab: [...]` fields; a test in `scripts/lab-labels.test.mjs` checks it).
 
 The lab's Rust cache (TSK-148) is saved by the "Lab cache" workflow (`lab-cache.yml`), not by the
 lab job: on main (pushes that change Rust, Cargo or crate files), daily and by hand it runs
