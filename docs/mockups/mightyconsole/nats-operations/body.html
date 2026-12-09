@@ -1,0 +1,55 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-263 · DOC-21 §6.7, Open questions 140 to 145 and 148 to 150</p>
+    <h1>NATS operations: pause, edit, publish to a stream, delete a message, TTLs, settings, priority groups, cluster, buckets</h1>
+    <p class="lead">Uy Son asked on 2026-12-09 for mockups of the NATS tasks TSK-252 to TSK-261 before they are built. DOC-21 §6.7 lists what NATS can do that Mightyconsole does not yet, with a default for each choice. This draws those defaults on the running app's screens, and corrects them where the lab showed the server behaves otherwise (section L). The consumer's Info view is the approved TSK-226 layout, used as it is. TSK-260 (NATS 2.12 and 2.14 features) needs its spec first and is its own mockup. Theme, density and language apply to every frame; frame links take <code>?solo=&lt;id&gt;&amp;theme=&amp;density=&amp;lang=en|vi</code>.</p>
+    <div class="who-key"><span><b>Bob Nguyen</b> operator on edge-nats: <code>nats.read</code>, <code>nats.write</code></span><span><b>Vera Ito</b> viewer: <code>nats.read</code></span><span><b>Alice Martin</b> admin: also <code>nats.destroy</code></span></div>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="lab" aria-labelledby="h-lab">
+    <div class="part-head">
+      <p class="eyebrow">L · What the lab showed</p>
+      <h2 class="s" id="h-lab">NATS 2.12.15 (the lab's pinned image), one server and a cluster of three, on 2026-12-09, through the JetStream API</h2>
+    </div>
+    <ol class="choices">
+      <li><b>Pause.</b> A <code>pause_until</code> in the past is accepted and means not paused. While paused a pull fetch ends with 408; a new fetch after Resume gets messages at once, a fetch left open during the pause does not. A push consumer resumed by Resume sent the waiting messages only when a new message arrived (none in 20 s otherwise); a pause that ended by itself sent them at its end. An update without <code>pause_until</code> keeps the pause.</li>
+      <li><b>Edit a consumer.</b> Refused with 10012: deliver policy and start, ack policy, replay policy, max waiting, pull to push; 10086: a rate limit on a pull consumer; 10116: backoff with as many waits as Max deliver or more. Accepted, keeping delivered and the ack floor: ack wait, max deliver, max ack pending, description, filter subjects, backoff, metadata, sample frequency, max batch, max expires, inactive threshold, headers only, storage, replicas, priority policy and groups.</li>
+      <li><b>Publish to a stream.</b> The ack is <code>{stream, seq}</code>, with <code>duplicate: true</code> for a Nats-Msg-Id seen in the window. Refusals: 10071 wrong last sequence (its text names the stream's last sequence, also for the per-subject check), 10060 expected stream does not match, 10166 per-message TTL is disabled, 10165 invalid per-message TTL. A subject no stream takes: no responders.</li>
+      <li><b>Delete one message.</b> Deny-delete refuses (10057), sealed refuses (10109); a mirror accepts and keeps mirroring. Already deleted: 10043; past the end: 10057 "stream store EOF". Deleting a message awaiting ack takes it out of the consumer's Awaiting ack.</li>
+      <li><b>TTLs.</b> Message TTL cannot be turned off once on (10052), can be turned on later. A TTL is at least 1 s; <code>never</code> is valid. Subject delete marker TTL is at least 1 s. A KV bucket without per-key TTL refuses a TTL (10166); an expired key leaves a delete marker.</li>
+      <li><b>Stream settings.</b> Metadata, subject transform, republish, placement and consumer limits update; first sequence on update is accepted and ignored; storage and retention to or from work-queue are refused (10052). A consumer above the stream's consumer limit is refused with 10121 "exceeds system limit of 500".</li>
+      <li><b>Priority groups.</b> Pull only (10178 for push). The first pull of the group is pinned (Nats-Pin-Id); others get 408 until the pin times out. After Unpin nobody is pinned until the next pull. An unknown group is 10160. Policy and groups change on edit.</li>
+      <li><b>Cluster.</b> Stepdown moves the leader of a stream or a consumer; on one server every cluster call is 10010. On an R1 stream stepdown answers success and changes nothing. <b>Peer remove on an R1 stream answered success and the stream came back on another server empty: 5 messages lost.</b> On R3 with no spare server it answered 10075 "peer remap failed" and still removed the peer: 2 of 3 left.</li>
+      <li><b>Buckets.</b> KV and object buckets update description, history, TTL, max bytes, max value size and replicas; storage is refused. A sealed object store still reads; put and delete are refused (10109); it cannot be unsealed (10052); its TTL can still change and it can be deleted. Watch reports puts and deletes. Links are a client convention, not checked.</li>
+    </ol>
+  </section>
+
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head">
+      <p class="eyebrow">Q · Open questions</p>
+      <h2 class="s" id="h-questions">DOC-21 §19, each drawn with its default; the lab's corrections are in the questions. Uy Son approved the mockup and every default as drawn on 2026-12-09.</h2>
+    </div>
+    <ol class="choices" start="140">
+      <li><b>Pausing a consumer</b> (TSK-252). Presets and a time, never in the past; Resume asks nothing; <code>nats.write</code>, Write. The push behaviour after Resume is said in the dialog. <span class="tagq">c-pause</span> <span class="tagq">c-pause-time</span> <span class="tagq">c-paused</span></li>
+      <li><b>What an edit may change</b> (TSK-253). The lab's list: max waiting is read only too, storage is editable. <span class="tagq">c-edit</span> <span class="tagq">c-edit-invalid</span></li>
+      <li><b>Publishing to a stream</b> (TSK-254). A third mode, <i>Publish to stream</i>, that shows the ack; headers stay plain rows; duplicates in amber, refusals with the server's reason in words. <span class="tagq">p-ack</span> <span class="tagq">p-dup</span> <span class="tagq">p-refused</span></li>
+      <li><b>Deleting one stream message</b> (TSK-255). A plain delete, <code>nats.destroy</code>, a confirmation naming stream and sequence. Off on deny-delete and sealed streams (server limits) and on mirrors (a choice: the server allows it). <span class="tagq">s-msg-menu</span> <span class="tagq">s-msg-delete</span> <span class="tagq">s-msg-locked</span></li>
+      <li><b>TTLs</b> (TSK-256). Message TTL warns that it cannot be turned off before Save; the Publish TTL field and the KV Put TTL field show only where the stream or bucket allows it, otherwise off with the reason. <span class="tagq">s-edit-ttl</span> <span class="tagq">p-ttl</span> <span class="tagq">k-put-ttl</span> <span class="tagq">k-put-nottl</span></li>
+      <li><b>Cluster operations</b> (TSK-259, security). Stepdown: <code>nats.write</code>, Write, confirmation. Peer remove: <code>nats.destroy</code>, Destructive, typed name, a warning when no server can take the peer's place. Both off on R1, with the data-loss reason from the lab. <span class="tagq">s-info</span> <span class="tagq">s-stepdown</span> <span class="tagq">s-peer-remove</span> <span class="tagq">s-r1</span></li>
+    </ol>
+    <ol class="choices" start="148">
+      <li><b>The stream's hidden settings</b> (TSK-257). An Advanced section in the stream form, closed by default; Info lists those that are set; first sequence read only after create. <span class="tagq">s-edit-ttl</span> <span class="tagq">s-info</span></li>
+      <li><b>Priority groups and Unpin</b> (TSK-258). Pull only; the groups under the consumer's bar with who holds the pin; Unpin is a Write with a short confirmation. <span class="tagq">g-info</span> <span class="tagq">g-unpin</span> <span class="tagq">g-form</span></li>
+      <li><b>Buckets</b> (TSK-261). Edit bucket with storage read only and per-key TTL one way; object metadata edited in the pane; links in the list; Watch as a live list; Seal is Destructive with the typed name, and a sealed store still ages out. <span class="tagq">k-edit</span> <span class="tagq">o-object</span> <span class="tagq">o-link</span> <span class="tagq">o-watch</span> <span class="tagq">o-seal</span> <span class="tagq">o-sealed</span></li>
+    </ol>
+  </section>
+</div>
