@@ -82,7 +82,8 @@ export function useAutoRefresh(options: {
   }, [data]);
 
   const tick = useCallback(() => {
-    if (busy.current) return;
+    // The browser's own hidden page (another window or browser tab) asks for nothing either.
+    if (busy.current || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
     busy.current = true;
     latest.current.run().then(
       () => setFailure(null),
@@ -91,7 +92,15 @@ export function useAutoRefresh(options: {
       busy.current = false;
     });
   }, []);
+  const running = active && enabled && ms > 0 && !paused;
   useActiveInterval(tick, ms, active, enabled && ms > 0 && !paused);
+  // The page shown again after being hidden catches up at once.
+  useEffect(() => {
+    if (!running) return undefined;
+    const shown = () => document.visibilityState !== "hidden" && tick();
+    document.addEventListener("visibilitychange", shown);
+    return () => document.removeEventListener("visibilitychange", shown);
+  }, [running, tick]);
 
   const setMs = useCallback(
     (next: number) => {

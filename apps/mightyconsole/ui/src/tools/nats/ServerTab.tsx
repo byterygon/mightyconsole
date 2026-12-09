@@ -3,6 +3,7 @@
 // client's connection, and the JetStream account's usage against its limits as bars. With
 // JetStream off, the screen says so; the JetStream groups of the tree say it too.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DescriptionList } from "@/components/ui/description-list";
@@ -19,31 +20,37 @@ import { Fact, Usage } from "./parts";
 
 export { formatSize };
 
-export function ServerTab({ profile, connId, client, useTabActions, note, openTab }: TabProps) {
+export function ServerTab({ profile, connId, client, active, useTabActions, note, openTab }: TabProps) {
   const { t } = useTranslation("nats");
   const [info, setInfo] = useState<NatsServerInfoOutput | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
   const generation = useRef(0);
 
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no skeleton, the figures stay on failure, which is thrown).
+  const load = useCallback(async (quiet = false) => {
     if (connId === null) return;
-    const mine = ++generation.current;
-    setLoading(true);
-    setError(null);
+    const mine = quiet ? generation.current : ++generation.current;
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const out = await client.nats.server.info({ connId });
       if (mine === generation.current) setInfo(out);
     } catch (e) {
-      if (mine === generation.current) setError(note(e));
+      if (mine !== generation.current) return;
+      if (quiet) throw e;
+      setError(note(e));
     } finally {
-      if (mine === generation.current) setLoading(false);
+      if (!quiet && mine === generation.current) setLoading(false);
     }
   }, [client, connId, note]);
   useEffect(() => {
     void load();
   }, [load]);
   useTabActions({ refresh: () => void load() });
+  const auto = useAutoRefresh({ kind: "nats.server", defaultMs: 0, active, enabled: connId !== null && !loading && info !== null, data: info, run: () => load(true), note });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
@@ -69,6 +76,7 @@ export function ServerTab({ profile, connId, client, useTabActions, note, openTa
         subtitle={subtitle}
         actions={
           <>
+            <AutoRefreshControl auto={auto} />
             <Button appearance="subtle" onClick={() => openTab({ kind: "nats.monitor", params: {}, title: monitorTitle() })}>
               <Icon icon={TableSimple} /> {monitorTitle()}
             </Button>

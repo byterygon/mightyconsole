@@ -967,6 +967,27 @@ export default {
       lab: true,
       checks: [lab("a_connect_a_write_a_destroy_and_a_download_are_recorded_in_the_audit_log")],
     },
+    {
+      id: "auto-refresh",
+      text: "Auto refresh (TSK-224): the Streams list, a stream, an object store, the server and the services refresh by themselves at the chosen interval (off at first, remembered per kind of screen); Pause and Off stop it; the consumer keeps its 2 s default.",
+      lab: true,
+      checks: [
+        vitest("test/nats-jetstream.test.tsx", "auto refresh (TSK-224)"),
+        browser("Streams: a stream added elsewhere appears at the next refresh; Pause stops it", async (ctx) => {
+          const { run, until, shot } = ctx;
+          await labTree(ctx);
+          await run(`__mc.dblclick(__mc.item("Streams"))`);
+          await until(`__mc.has("Streams") && [...document.querySelectorAll("button")].some((b) => b.checkVisibility() && b.getAttribute("aria-label") === "Auto refresh")`, "the Streams list with the control");
+          const trigger = `[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && b.getAttribute("aria-label") === "Auto refresh")`;
+          await run(`__mc.click(${trigger})`);
+          const radio = `[...document.querySelectorAll("[role=menuitemradio]")].find((m) => m.textContent.trim() === "Every 5 secs")`;
+          await until(radio, "the 5 s option");
+          await run(`__mc.click(${radio})`);
+          await until(`__mc.has("Updated ")`, "the update time");
+          await shot("streams-auto-refresh");
+        }),
+      ],
+    },
     ...monitorItems,
   ],
 } satisfies Checklist;

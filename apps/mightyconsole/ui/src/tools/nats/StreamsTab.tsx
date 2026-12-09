@@ -3,6 +3,7 @@
 // New stream. The streams behind KV buckets and object stores show only when asked. The tree's Streams group opens it (DOC-21 Open question 47: §6.2 lists no tab for
 // the list itself). JetStream off says so.
 import type { LinkEvent } from "../types";
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { linkTo, useCreateRequest } from "@/app/tab-view";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -25,7 +26,7 @@ import { validatePattern } from "./profile";
 import { isBackingStream, reloadStreams } from "./tree-data";
 import { PlaceRowButton } from "@/app/place-link";
 
-export function StreamsTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp, navigate }: TabProps) {
+export function StreamsTab({ tab, profile, connId, client, active, useTabActions, note, openTab, go: goProp, navigate }: TabProps) {
   const { t } = useTranslation("nats");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
@@ -49,18 +50,24 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
   });
   const subjectProblem = subject.trim() === "" ? null : validatePattern(subject.trim());
 
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no skeleton, the rows stay on failure, which is thrown), and it never
+  // makes a newer manual load stale.
+  const load = useCallback(async (quiet = false) => {
     if (connId === null || subjectProblem) return;
-    const mine = ++generation.current;
-    setLoading(true);
-    setError(null);
+    const mine = quiet ? generation.current : ++generation.current;
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const list = await client.nats.js.streams.list({ connId, subject: subject.trim() || null });
       if (mine === generation.current) setStreams(list);
     } catch (e) {
-      if (mine === generation.current) setError(note(e));
+      if (mine !== generation.current) return;
+      if (quiet) throw e;
+      setError(note(e));
     } finally {
-      if (mine === generation.current) setLoading(false);
+      if (!quiet && mine === generation.current) setLoading(false);
     }
   }, [client, connId, note, subject, subjectProblem]);
   useEffect(() => {
@@ -68,6 +75,7 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
     return () => clearTimeout(timer);
   }, [load]);
   useTabActions({ refresh: () => void load(), primary: () => setCreating(true) });
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null && !loading && streams !== null, data: streams, run: () => load(true), note });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const streamPlace = (name: string) => ({ kind: "nats.stream", params: { stream: name }, title: name });
@@ -82,6 +90,7 @@ export function StreamsTab({ tab, profile, connId, client, useTabActions, note, 
         subtitle={[profile.name, streams ? (subject.trim() ? t(($) => $.streams.taking, { streams: t(($) => $.count.streams, { count: shown.length }), subject: subject.trim() }) : t(($) => $.count.streams, { count: shown.length })) : null].filter(Boolean).join(" · ")}
         actions={
           <>
+            <AutoRefreshControl auto={auto} />
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>

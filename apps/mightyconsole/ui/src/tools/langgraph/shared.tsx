@@ -11,7 +11,11 @@ import type * as api from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import type { DescribedError } from "../types";
 
-/** A query run when its inputs change, with its loading and error states and a reload. */
+/**
+ * A query run when its inputs change, with its loading and error states and a reload. `refresh` is
+ * the auto refresh's quiet reload (TSK-224): no loading or error state, the data stays, a failure is
+ * thrown, and it does not make a newer load stale (an answer older than a started load is dropped).
+ */
 export function useLoad<T>(load: (() => Promise<T>) | null, deps: readonly unknown[], note: (e: unknown) => DescribedError) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
@@ -34,11 +38,18 @@ export function useLoad<T>(load: (() => Promise<T>) | null, deps: readonly unkno
       if (mine === seq.current) setLoading(false);
     }
   }, [note]);
+  const refresh = useCallback(async () => {
+    const run = latest.current;
+    if (!run) return;
+    const mine = seq.current;
+    const value = await run();
+    if (mine === seq.current) setData(value);
+  }, []);
   useEffect(() => {
     if (load) void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller's deps stand for `load`
   }, deps);
-  return { data, error, loading, reload, setData };
+  return { data, error, loading, reload, refresh, setData };
 }
 
 /** JSON text → value, or the parser's message. Empty text is `undefined`. */

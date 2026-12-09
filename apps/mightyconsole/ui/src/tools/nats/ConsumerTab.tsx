@@ -2,7 +2,7 @@
 // pending, redelivered and waiting pulls large; where the consumer is in the stream, as one bar of its
 // messages (acknowledged, delivered and not acknowledged, not yet delivered: DOC-21 Open question
 // 45 (o)) or, with a filter, as the server's counts; the configuration and the last delivered and ack floor sequences
-// (stream and consumer) below. Refreshes every 2 s while the tab is shown; Pause refresh holds it.
+// (stream and consumer) below. Refreshes every 2 s by default (the shared auto refresh control) while the tab is shown.
 // A second view, Dead letters (DOC-28 §3.7, TSK-192), lists the messages it gave up on.
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -11,12 +11,12 @@ import { DescriptionList } from "@/components/ui/description-list";
 import { Icon } from "@/components/ui/icon";
 import { CopyButton, NoticeContext, Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
-import { useActiveInterval } from "@/app/while-active";
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import type { NatsConsumerInfo, NatsStreamConfig, NatsStreamState } from "@/gen/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useTabView } from "@/app/tab-view";
 import { DeadLettersView } from "./monitor/DeadLetters";
-import { Delete, Pause, Play } from "@/lib/icons";
+import { Delete } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { DeleteConsumerDialog, useAction } from "./JetStreamDialogs";
 import { consumerKind } from "./StreamTab";
@@ -125,15 +125,15 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const [deadCount, setDeadCount] = useState<number | null>(null);
   const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<DescribedError | null>(null);
-  const [paused, setPaused] = useState(false);
   const [gone, setGone] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const action = useAction(note);
   const generation = useRef(0);
 
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (the figures stay on failure, which is thrown).
+  const load = useCallback(async (quiet = false) => {
     if (connId === null || stream === "" || name === "") return;
-    const mine = ++generation.current;
+    const mine = quiet ? generation.current : ++generation.current;
     try {
       const [c, s] = await Promise.all([client.nats.js.consumers.info({ connId, stream, consumer: name }), client.nats.js.streams.info({ connId, stream })]);
       if (mine !== generation.current) return;
@@ -142,21 +142,22 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
       setStreamConfig(s.config);
       setError(null);
     } catch (e) {
-      if (mine === generation.current) setError(note(e));
+      if (mine !== generation.current) return;
+      if (quiet) throw e;
+      setError(note(e));
     }
   }, [client, connId, stream, name, note]);
   useEffect(() => {
     void load();
   }, [load]);
-  // While shown (TSK-107): a hidden tab stops, and asks once at once when shown again.
-  const refreshing = active && !paused && !gone && error === null;
-  useActiveInterval(() => void load(), CONSUMER_REFRESH_MS, active, !paused && !gone && error === null);
+  // Polled every 2 s before the shared control: that stays the default (TSK-107, TSK-224).
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: CONSUMER_REFRESH_MS, active, enabled: !gone && info !== null, data: info, run: () => load(true), note });
   useTabActions({
     refresh: () => {
       void load();
       setReloads((n) => n + 1);
     },
-    pause: () => setPaused((p) => !p),
+    pause: auto.togglePause,
   });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
@@ -194,14 +195,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
         subtitle={subtitle}
         actions={
           <>
-            {refreshing ? (
-              <Badge appearance="tint" variant="info">
-                {t(($) => $.consumer.refreshing)}
-              </Badge>
-            ) : null}
-            <Button appearance="subtle" onClick={() => setPaused((p) => !p)} disabled={gone}>
-              <Icon icon={paused ? Play : Pause} /> {paused ? t(($) => $.consumer.resumeRefresh) : t(($) => $.consumer.pauseRefresh)}
-            </Button>
+            <AutoRefreshControl auto={auto} />
             <Gated refusal={deleteGate}>
               <Button appearance="secondary" onClick={() => setDeleting(true)} disabled={!info || gone}>
                 <Icon icon={Delete} /> {t(($) => $.action.delete)}

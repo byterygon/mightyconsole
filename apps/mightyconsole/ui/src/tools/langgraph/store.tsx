@@ -2,6 +2,7 @@
 // TSK-96): the namespaces as a tree with item counts, the items of the selected namespace (key,
 // value preview, updated, size) with a semantic query and a filter, the item in a side pane (Edit,
 // Delete; Copy is the JSON view's toolbar), Put item in a sheet. "Store not available on this server" when it has none.
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { useEffect, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { JsonView } from "@/app/json-view";
@@ -68,7 +69,7 @@ export function namespaceTree(namespaces: readonly (readonly string[])[], counts
 /** An item's size as compact JSON. */
 const itemSize = (item: api.StoreItem) => new TextEncoder().encode(JSON.stringify(item.value) ?? "").length;
 
-export function StoreTab({ profile, connId, client, useTabActions, note }: TabProps) {
+export function StoreTab({ tab, profile, connId, client, active, useTabActions, note }: TabProps) {
   const { t, i18n } = useTranslation("langgraph");
   const deleteGate = useGateFor("langgraph.store.delete", t(($) => $.refusal.deleteItem), profile);
   const toast = useToast();
@@ -110,6 +111,17 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
     if (filter.ok) setApplied({ query: query.trim() || null, filter: (filter.value ?? null) as api.JsonValue | null });
   };
   useTabActions({ refresh: reload, primary: search });
+  const auto = useAutoRefresh({
+    kind: tab.kind,
+    defaultMs: 0,
+    active,
+    enabled: connId !== null && !items.loading && items.data !== null,
+    data: items.data,
+    run: async () => {
+      await Promise.all([namespaces.refresh(), counting.refresh(), items.refresh()]);
+    },
+    note,
+  });
 
   const put = async () => {
     if (!connId || !putting) return;
@@ -156,6 +168,7 @@ export function StoreTab({ profile, connId, client, useTabActions, note }: TabPr
         }
         actions={
           <>
+            <AutoRefreshControl auto={auto} />
             <Button appearance="subtle" loading={items.loading} onClick={reload}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
             </Button>

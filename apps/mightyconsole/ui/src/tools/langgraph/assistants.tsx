@@ -1,5 +1,6 @@
 // Assistants (grouped by graph) and an assistant's Graph, Schemas, Config and Versions (spec §11.2,
 // §11.2.1; the Graph's node pane and Versions are TSK-96).
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import type { LinkEvent } from "../types";
 import { linkTo } from "@/app/tab-view";
 import { useEffect, useMemo, useState } from "react";
@@ -32,11 +33,12 @@ import { shortId, useLoad } from "./shared";
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** Every assistant, grouped by graph id, with a graph and a text filter; a row opens the assistant. */
-export function AssistantsTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function AssistantsTab({ tab, navigate, profile, connId, client, active, useTabActions, note, openTab, go: goProp }: TabProps) {
   const { t } = useTranslation("langgraph");
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
-  const { data, error, loading, reload } = useLoad(connId ? () => client.langgraph.assistants.search({ connId, graphId: null, metadata: null, limit: 1000, offset: null }) : null, [connId], note);
+  const { data, error, loading, reload, refresh } = useLoad(connId ? () => client.langgraph.assistants.search({ connId, graphId: null, metadata: null, limit: 1000, offset: null }) : null, [connId], note);
   useTabActions({ refresh: () => void reload() });
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null && !loading && data !== null, data, run: refresh, note });
   const [graphFilter, setGraphFilter] = useState<string>(ANY_GRAPH);
   const [query, setQuery] = useState("");
   const sort = useTableSort<api.Assistant>({ tab, navigate }, "assistants", {
@@ -66,9 +68,12 @@ export function AssistantsTab({ tab, navigate, profile, connId, client, useTabAc
         title={t(($) => $.nav.assistants)}
         subtitle={[profile.name, data ? t(($) => $.assistants.summary, { assistants: t(($) => $.count.assistant, { count: data.length }), graphs: t(($) => $.count.graph, { count: graphs.length }) }) : null].filter(Boolean).join(" · ")}
         actions={
-          <Button appearance="subtle" loading={loading} onClick={() => void reload()}>
-            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
-          </Button>
+          <>
+            <AutoRefreshControl auto={auto} />
+            <Button appearance="subtle" loading={loading} onClick={() => void reload()}>
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
+            </Button>
+          </>
         }
       />
       <PageBar aria-label={t(($) => $.assistants.filters)}>

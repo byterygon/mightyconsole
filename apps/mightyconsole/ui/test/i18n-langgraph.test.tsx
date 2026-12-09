@@ -93,7 +93,7 @@ const SCREENS: [string, (f: Fake) => ReactNode, string, (((f: Fake) => void) | u
     "header button",
     undefined,
     async () => {
-      await click($("header [aria-haspopup=menu]")!);
+      await click(all("header [aria-haspopup=menu]").at(-1)!);
       await waitFor(() => all("[role=menuitem]").length > 0, "the menu");
       await click(all("[role=menuitem]").at(-1)!);
       await dialog("alertdialog");

@@ -1,6 +1,6 @@
 // `k8s.top { context, namespace? }` (DOC-21 Open question 88, mockups t-top and t-none): `kubectl
-// top` in a tab. CPU and memory of the nodes and pods now, from `k8s.metrics.top`, polled every 15 s
-// while the tab is shown (the Metrics API has no watch), Pause stops it. Meters compare a node with
+// top` in a tab. CPU and memory of the nodes and pods now, from `k8s.metrics.top`, asked again every 15 s
+// by default (the shared auto refresh control, TSK-224: the Metrics API has no watch). Meters compare a node with
 // its allocatable and a pod with its limits: amber from 75%, red from 90%. No history, no chart.
 // One namespace narrows the pods and leaves the nodes out (Open question 105). A Metrics API that
 // is missing or down gets its own state.
@@ -13,7 +13,7 @@ import { AccessPage, useGateFor } from "@/app/access-ui";
 import { CopyButton, LinkButton, Page, PageBar, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
-import { useActiveClock, useActiveInterval } from "@/app/while-active";
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,7 +24,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Stat, StatDescription, StatLabel, StatValue } from "@/components/ui/stat";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { K8sPodTop, K8sTopOutput, ToolError } from "@/gen/api";
-import { ArrowClockwise, Open, Pause, Play, PlugDisconnected } from "@/lib/icons";
+import { ArrowClockwise, Open, PlugDisconnected } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { TabProps } from "../types";
 import { useContextConn } from "./contexts";
@@ -88,27 +88,25 @@ export function TopTab({ tab, profile, connId: profileConn, client, note, active
   const connId = conn.connId;
   const [top, setTop] = useState<K8sTopOutput | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [at, setAt] = useState<number | null>(null);
-  const [paused, setPaused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [find, setFind] = useState("");
   const [containers, setContainers] = useState(false);
   const [namespaces, setNamespaces] = useState<string[]>([]);
   const refusal = useGateFor("k8s.metrics.top", t(($) => $.top.what), profile, { namespace: namespace || undefined, context });
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
-  const now = useActiveClock(active, !paused);
 
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no spinner, the usage stays on failure, which is thrown).
+  const load = useCallback(async (quiet = false) => {
     if (connId === null) return;
-    setBusy(true);
+    if (!quiet) setBusy(true);
     try {
       setTop(await client.k8s.metrics.top({ connId, namespace: namespace || null }));
       setError(null);
     } catch (e) {
+      if (quiet) throw e;
       setError(e);
     } finally {
-      setAt(Date.now());
-      setBusy(false);
+      if (!quiet) setBusy(false);
     }
   }, [client, connId, namespace]);
 
@@ -116,7 +114,7 @@ export function TopTab({ tab, profile, connId: profileConn, client, note, active
     setTop(null);
     void load();
   }, [load]);
-  useActiveInterval(() => void load(), TOP_EVERY_MS, active, !paused && connId !== null);
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: TOP_EVERY_MS, active, enabled: connId !== null && top !== null && error === null, data: top, run: () => load(true), note });
 
   useEffect(() => {
     if (connId === null) return;
@@ -141,11 +139,7 @@ export function TopTab({ tab, profile, connId: profileConn, client, note, active
   ].join(" · ");
   const actions = (
     <>
-      {failure ? null : (
-        <Button appearance="subtle" onClick={() => setPaused((p) => !p)}>
-          <Icon icon={paused ? Play : Pause} /> {paused ? t(($) => $.action.resume, { ns: "common" }) : t(($) => $.action.pause, { ns: "common" })}
-        </Button>
-      )}
+      {failure ? null : <AutoRefreshControl auto={auto} />}
       <Button appearance="subtle" onClick={() => void load()} loading={busy}>
         <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
       </Button>
@@ -154,7 +148,6 @@ export function TopTab({ tab, profile, connId: profileConn, client, note, active
   const header = (
     <PageHeader
       title={t(($) => $.top.title)}
-      adornment={failure ? undefined : <Badge appearance="tint" variant={paused ? "warning" : "success"}>{paused ? t(($) => $.top.paused) : t(($) => $.top.live)}</Badge>}
       subtitle={subtitle}
       actions={actions}
     />
@@ -193,7 +186,6 @@ export function TopTab({ tab, profile, connId: profileConn, client, note, active
   const nodes = top?.nodes ?? null;
   const sum = (values: (number | null)[]) => values.reduce<number>((s, v) => s + (v ?? 0), 0);
   const near = (top?.pods ?? []).filter((p) => Math.max(percentOf(p.memoryBytes, p.memoryLimitBytes) ?? 0, percentOf(p.cpuMillis, p.cpuLimitMillis) ?? 0) >= 90);
-  const nextIn = at === null || paused ? null : Math.max(0, Math.ceil((at + TOP_EVERY_MS - now) / 1000));
   const nsOptions = ["", ...[...new Set([namespace, ...namespaces])].filter(Boolean).sort()];
   const usage = (used: number | null, of: number | null, label: string) => {
     const pct = percentOf(used, of);
@@ -244,11 +236,6 @@ export function TopTab({ tab, profile, connId: profileConn, client, note, active
           <Checkbox checked={containers} onCheckedChange={(c) => setContainers(c === true)} /> {t(($) => $.top.containers)}
         </label>
         <span className="flex-1" />
-        {at !== null && top ? (
-          <span className="text-body-1 text-fg-muted">
-            {nextIn === null ? t(($) => $.top.sampledAt, { time: new Date(at).toLocaleTimeString() }) : t(($) => $.top.sampledNext, { time: new Date(at).toLocaleTimeString(), seconds: nextIn })}
-          </span>
-        ) : null}
       </PageBar>
       <PageRegion className="overflow-auto">
         {error ? (
