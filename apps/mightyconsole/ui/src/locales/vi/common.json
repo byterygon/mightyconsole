@@ -20,6 +20,18 @@
     "stop": "Dừng",
     "validate": "Kiểm tra"
   },
+  "autoRefresh": {
+    "every": "Mỗi {{interval}}",
+    "failed": "Không cập nhật được, đang hiện lúc {{time}}",
+    "hint": "Không dưới 5 giây. Tab bị ẩn thì dừng.",
+    "menu": "Tự làm mới",
+    "off": "Tắt làm mới",
+    "pause": "Tạm dừng tự làm mới",
+    "pausedLabel": "Đã tạm dừng",
+    "resume": "Tiếp tục tự làm mới",
+    "title": "Làm mới mỗi",
+    "updated": "Cập nhật lúc {{time}}"
+  },
   "crashed": {
     "advice": "Thử lại hoặc tải lại trang; nếu vẫn lỗi, hãy báo lại thông báo này.",
     "title": "{{what}} đã dừng vì lỗi"

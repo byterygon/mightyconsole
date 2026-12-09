@@ -4,6 +4,7 @@
 // next run, the policies and the counts. Tabs: Runs (the workflows it started and the times it did
 // not run, paged by token), Upcoming (the next 20 times from the server), Spec and action, JSON. The
 // side: the next five times, the action and the note.
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { linkTo } from "@/app/tab-view";
 import { recall, remember } from "@/app/step-memory";
 import type { LinkEvent } from "../types";
@@ -114,11 +115,14 @@ function useRuns(client: TabProps["client"], connId: string | null, namespace: s
   const [error, setError] = useState<DescribedError | null>(null);
   const generation = useRef(0);
   const load = useCallback(
-    async (at: number, token: string | null, restoring = false): Promise<void> => {
+    // `quiet`: the auto refresh of the page shown (no spinner, the runs stay on failure, which is thrown).
+    async (at: number, token: string | null, restoring = false, quiet = false): Promise<void> => {
       if (connId === null) return;
-      const mine = ++generation.current;
-      setLoading(true);
-      setError(null);
+      const mine = quiet ? generation.current : ++generation.current;
+      if (!quiet) {
+        setLoading(true);
+        setError(null);
+      }
       try {
         const o = await whenBusy(() => client.temporal.schedules.runs({ connId, namespace, scheduleId, pageSize: RUNS_PAGE, nextPageToken: token }), note, () => mine !== generation.current);
         if (mine !== generation.current) return;
@@ -134,9 +138,10 @@ function useRuns(client: TabProps["client"], connId: string | null, namespace: s
         if (mine !== generation.current) return;
         // A remembered token the server no longer takes.
         if (restoring && at > 0) return load(0, null);
+        if (quiet) throw e;
         setError(note(e));
       } finally {
-        if (mine === generation.current) setLoading(false);
+        if (!quiet && mine === generation.current) setLoading(false);
       }
     },
     [client, connId, namespace, scheduleId, note],
@@ -160,10 +165,11 @@ function useRuns(client: TabProps["client"], connId: string | null, namespace: s
     next: () => out?.nextPageToken && void load(page + 1, out.nextPageToken),
     first: () => void load(0, null),
     reload: () => void load(page, tokens[page] ?? null),
+    reloadQuiet: () => load(page, tokens[page] ?? null, false, true),
   };
 }
 
-export function ScheduleTab({ tab, profile, connId, client, useTabActions, note, openTab, go: goProp }: TabProps) {
+export function ScheduleTab({ tab, profile, connId, client, active, useTabActions, note, openTab, go: goProp }: TabProps) {
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
 
   const namespace = text(tab.params["namespace"]) || "default";
@@ -193,11 +199,14 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
   const generation = useRef(0);
   const runs = useRuns(client, connId, namespace, scheduleId, tab, note);
 
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no skeleton, the detail stays on failure, which is thrown).
+  const load = useCallback(async (quiet = false) => {
     if (connId === null) return;
-    const mine = ++generation.current;
-    setLoading(true);
-    setError(null);
+    const mine = quiet ? generation.current : ++generation.current;
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const d = await whenBusy(() => client.temporal.schedules.describe({ connId, namespace, scheduleId }), note, () => mine !== generation.current);
       if (mine !== generation.current) return;
@@ -213,9 +222,11 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
         },
       );
     } catch (e) {
-      if (mine === generation.current) setError(note(e));
+      if (mine !== generation.current) return;
+      if (quiet) throw e;
+      setError(note(e));
     } finally {
-      if (mine === generation.current) setLoading(false);
+      if (!quiet && mine === generation.current) setLoading(false);
     }
   }, [client, connId, namespace, scheduleId, note]);
 
@@ -227,6 +238,18 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
     runs.reload();
   };
   useTabActions({ refresh });
+  // The detail and the page of runs shown, again; not while Trigger now, Pause or Unpause is being followed.
+  const auto = useAutoRefresh({
+    kind: tab.kind,
+    defaultMs: 0,
+    active,
+    enabled: connId !== null && !deleted && following === null && !loading && !runs.loading,
+    data: detail,
+    run: async () => {
+      await Promise.all([load(true), runs.reloadQuiet()]);
+    },
+    note,
+  });
   // Temporal takes a trigger, a pause or an unpause as a signal to the schedule's workflow, which
   // counts the run or flips the state a moment later (and the run reaches visibility later still),
   // so one reload right after the action can show nothing new. Describe again until the schedule
@@ -306,6 +329,7 @@ export function ScheduleTab({ tab, profile, connId, client, useTabActions, note,
         }
         actions={
           <>
+            <AutoRefreshControl auto={auto} />
             <Button appearance="secondary" disabled={s === undefined} onClick={() => setDialog("trigger")}>
               <Icon icon={Play} /> {t(($) => $.scheduleTab.triggerNow)}
             </Button>

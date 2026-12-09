@@ -20,6 +20,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { CopyButton, NoticeContext, Page, PageFooter, PageHeader, PageRegion, Pager, gutterTable, LinkButton } from "@/app/page";
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { cn } from "@/lib/cn";
 import type { NamespaceSummary, SearchAttribute, WorkflowRow, WorkflowStatus } from "@/gen/api";
@@ -82,7 +83,7 @@ export function WorkflowsTab(props: TabProps) {
   const [attributes, setAttributes] = useState<readonly SearchAttribute[]>([]);
   // Values of the rows loaded so far in this tab, per attribute, for the query's suggestions.
   const seen = useRef(new Map<string, Set<string>>());
-  const { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, refresh, goPage, table } = useTokenPages<WorkflowRow>({
+  const { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, refresh, refreshQuiet, goPage, table } = useTokenPages<WorkflowRow>({
     tab,
     connId,
     namespace,
@@ -152,6 +153,7 @@ export function WorkflowsTab(props: TabProps) {
     if (q === query) void load(namespace, q);
     else show(namespace, q);
   };
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null, data: rows, run: refreshQuiet, note });
   useTabActions({ primary: run, refresh });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
@@ -270,6 +272,7 @@ export function WorkflowsTab(props: TabProps) {
         }
         actions={
           <>
+            <AutoRefreshControl auto={auto} />
             <Button appearance="subtle" onClick={refresh} aria-label={t(($) => $.list.refresh)} loading={loading && rows.length > 0}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.list.refresh)}
             </Button>

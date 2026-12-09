@@ -47,6 +47,9 @@ export function useTokenPages<Row>(options: {
   const [invalid, setInvalid] = useState<string | null>(null);
   // A response that arrives after a newer request started is dropped.
   const generation = useRef(0);
+  // A page is being fetched by hand; an auto refresh then waits for the next tick (TSK-223).
+  const busy = useRef(false);
+  const invalidNow = useRef(false);
   // Rows per page: the profile's setting, changed for this tab from the footer.
   const [pageSize, setPageSize] = useState(() => recall<Kept>(tab).pageSize ?? options.defaultPageSize);
   // A step of the mounted list (Back between two queries) brings its rows per page.
@@ -67,14 +70,21 @@ export function useTokenPages<Row>(options: {
     remember(step, { ...(recall<Kept>(step).page === target ? {} : { scrollTop: 0 }), namespace: ns, query: q, pageSize, page: target, tokens: tokens.current });
   };
 
-  /** Page 1 and the count, or the page a step was left on, with the tokens that led there. */
+  /**
+   * Page 1 and the count, or the page a step was left on, with the tokens that led there. A `quiet`
+   * load (auto refresh) shows no loading state, keeps the rows and the page when it fails, throws
+   * its error, and never makes a newer manual load stale.
+   */
   const load = useCallback(
-    async (ns: string, q: string, target = 1, seen: (string | null)[] = [null]): Promise<void> => {
+    async (ns: string, q: string, target = 1, seen: (string | null)[] = [null], quiet = false): Promise<void> => {
       if (connId === null) return;
-      const mine = ++generation.current;
-      setLoading(true);
-      setError(null);
-      setInvalid(null);
+      const mine = quiet ? generation.current : ++generation.current;
+      if (!quiet) {
+        busy.current = true;
+        setLoading(true);
+        setError(null);
+        setInvalid(null);
+      }
       try {
         const [result, total] = await Promise.all([
           latest.current.list({ connId, namespace: ns, query: q, pageSize, nextPageToken: seen[target - 1] ?? null }),
@@ -82,11 +92,12 @@ export function useTokenPages<Row>(options: {
         ]);
         if (mine !== generation.current) return;
         // Fewer rows than when the page was left: it is gone.
-        if (target > 1 && result.executions.length === 0) return load(ns, q);
+        if (target > 1 && result.executions.length === 0) return load(ns, q, 1, [null], quiet);
         shown(result, ns, q, target, seen.slice(0, target));
-        setCount(total);
+        if (!quiet || total !== null) setCount(total);
       } catch (e) {
         if (mine !== generation.current) return;
+        if (quiet) throw e;
         // A remembered token the server no longer takes.
         if (target > 1) return load(ns, q);
         const described = latest.current.note(e);
@@ -96,7 +107,10 @@ export function useTokenPages<Row>(options: {
         if (described.kind === "Invalid") setInvalid(described.title);
         else setError(described);
       } finally {
-        if (mine === generation.current) setLoading(false);
+        if (!quiet && mine === generation.current) {
+          busy.current = false;
+          setLoading(false);
+        }
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the callbacks are read from `latest`
@@ -107,6 +121,7 @@ export function useTokenPages<Row>(options: {
     const token = tokens.current[target - 1];
     if (connId === null || target < 1 || token === undefined) return;
     const mine = generation.current;
+    busy.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -118,6 +133,7 @@ export function useTokenPages<Row>(options: {
     } catch (e) {
       if (mine === generation.current) setError(latest.current.note(e));
     } finally {
+      busy.current = false;
       if (mine === generation.current) setLoading(false);
     }
   };
@@ -129,6 +145,16 @@ export function useTokenPages<Row>(options: {
     void load(namespace, query, same ? kept.page : 1, same ? kept.tokens : undefined);
   };
 
+  /**
+   * The auto refresh: the page the step shows, read again quietly. It waits while a page is being
+   * fetched by hand or the query is invalid, and throws when the server fails (the rows stay).
+   */
+  const refreshQuiet = async (): Promise<void> => {
+    const kept = recall<Kept>(latest.current.tab);
+    if (busy.current || invalidNow.current || kept.namespace !== namespace || kept.query !== query || kept.pageSize !== pageSize) return;
+    await load(namespace, query, kept.page ?? 1, kept.tokens, true);
+  };
+
   // Also when the connection, the namespace, the shown query or the rows per page change: after Back
   // that is the page the step was left on.
   useEffect(() => {
@@ -136,6 +162,7 @@ export function useTokenPages<Row>(options: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` changes with pageSize
   }, [load, namespace, query]);
 
+  invalidNow.current = invalid !== null;
   const table = useStepScroll(tab, rows);
-  return { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, refresh, goPage, table };
+  return { rows, count, next, loading, page, pageSize, setPageSize, error, invalid, load, refresh, refreshQuiet, goPage, table };
 }

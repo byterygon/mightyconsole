@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
 import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
@@ -41,21 +42,25 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
   const [error, setError] = useState<DescribedError | null>(null);
   const generation = useRef(0);
 
-  const load = useCallback(async () => {
+  // `quiet`: the auto refresh (no skeleton, the rows stay on failure, which is thrown), and it never
+  // makes a newer manual load stale.
+  const load = useCallback(async (quiet = false) => {
     if (connId === null) return;
-    const mine = ++generation.current;
-    setLoading(true);
-    setError(null);
+    const mine = quiet ? generation.current : ++generation.current;
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const list = await client.temporal.schedules.list({ connId, namespace, query: null });
       if (mine === generation.current) setRows(list);
     } catch (e) {
-      if (mine === generation.current) {
-        setRows([]);
-        setError(note(e));
-      }
+      if (mine !== generation.current) return;
+      if (quiet) throw e;
+      setRows([]);
+      setError(note(e));
     } finally {
-      if (mine === generation.current) setLoading(false);
+      if (!quiet && mine === generation.current) setLoading(false);
     }
   }, [client, connId, namespace, note]);
 
@@ -63,6 +68,7 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
     void load();
   }, [load]);
   useTabActions({ refresh: () => void load() });
+  const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null && !loading, data: rows, run: () => load(true), note });
 
   return (
     <Page>
@@ -71,6 +77,7 @@ export function SchedulesTab({ tab, profile, connId, client, active, useTabActio
         subtitle={t(($) => $.schedules.subtitle, { profile: profile.name, namespace, count: rows.length })}
         actions={
           <>
+            <AutoRefreshControl auto={auto} />
             <Button appearance="subtle" onClick={() => void load()}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.schedules.refresh)}
             </Button>

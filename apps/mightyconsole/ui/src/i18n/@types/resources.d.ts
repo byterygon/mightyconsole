@@ -513,6 +513,18 @@ export default interface Resources {
       "stop": "Stop",
       "validate": "Validate"
     },
+    "autoRefresh": {
+      "every": "Every {{interval}}",
+      "failed": "Could not update, showing {{time}}",
+      "hint": "Never under 5 s. A hidden tab stops asking.",
+      "menu": "Auto refresh",
+      "off": "Refresh off",
+      "pause": "Pause auto refresh",
+      "pausedLabel": "Paused",
+      "resume": "Resume auto refresh",
+      "title": "Refresh every",
+      "updated": "Updated {{time}}"
+    },
     "crashed": {
       "advice": "Try again, or reload the page; if it comes back, report this message.",
       "title": "{{what}} stopped with an error"
@@ -6811,7 +6823,7 @@ export default interface Resources {
       "failed": "Could not read {{queues}}.",
       "filter": "Filter by identity or build",
       "filters": "Filters",
-      "footer": "From the pollers of each task queue (DescribeTaskQueue), refreshed every 10 s while this tab is shown. A worker idle for 2 minutes turns amber; the server forgets it after 5.",
+      "footer": "From the pollers of each task queue (DescribeTaskQueue), refreshed by itself at the interval chosen above while this tab is shown. A worker idle for 2 minutes turns amber; the server forgets it after 5.",
       "group": "Group by task queue",
       "identity": "Identity",
       "idle": "idle",
