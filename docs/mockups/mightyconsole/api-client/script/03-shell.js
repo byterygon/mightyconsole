@@ -49,7 +49,7 @@
   const ep = (d, m, p, o = {}) => prow(d, p.replace(/\{(\w+)\}/g, '<span class="pp">{$1}</span>'), { m, mono: true, ...o });
   const req = (d, name, o = {}) => prow(d, name, { icon: o.icon ?? "document", ...o });
   // sel: the selected row's id; open: the tags shown open; mark: v8 marks on rows (after a sync)
-  function tree({ sel = "card", open = ["payments"], e = "staging", synced = false, marks = false, connected = true, badge = false } = {}) {
+  function tree({ sel = "card", open = ["payments"], e = "staging", synced = false, marks = false, connected = true, badge = false, first = false } = {}) {
     if (!connected) return [prow(0, API, { chev: "closed", mark: "off", tag: badge ? `<span class="nbadge" title="${at(t("The spec changed: 5 breaking changes"))}">5</span>` : "" }), prow(0, "users-service", { chev: "closed", mark: "off" }), prow(0, "legacy-billing", { chev: "closed", mark: "off", tag: `<span title="${at(t("Unencrypted"))}">${ic("lock-closed", "sm warnc")}</span>` })].join("");
     const flag = (f) => (marks && f === "n" ? bdg("info sm", t("new")) : marks && f === "c" ? bdg("warn sm", t("changed")) : marks && f === "m" ? bdg("neu sm", t("moved")) : f === "d" ? `<span class="dep">${t("deprecated")}</span>` : "");
     const rows = [
@@ -60,6 +60,11 @@
       ep(2, "POST", "/payments", { sel: false, meta: '<span class="muted">2</span>' }),
       prow(1, t("Recent"), { chev: "closed", icon: "history" }),
     ];
+    if (first) {
+      rows.splice(2, 4, prow(1, t("Reading the spec…"), { icon: "arrow-clockwise", sel: true }));
+      rows.push(prow(0, "users-service", { chev: "closed", mark: "off" }), prow(0, "legacy-billing", { chev: "closed", mark: "off", tag: `<span title="${at(t("Unencrypted"))}">${ic("lock-closed", "sm warnc")}</span>` }));
+      return rows.join("");
+    }
     for (const [tag, eps] of TAGS) {
       if (!marks && eps.every((x) => x[4] === "n")) continue;
       const isOpen = open.includes(tag);

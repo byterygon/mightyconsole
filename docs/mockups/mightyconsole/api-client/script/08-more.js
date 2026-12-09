@@ -82,14 +82,14 @@
 
   // ---------- The drift report (3.17.9): counts only, no values, no names ----------
   function driftPage() {
-    const r = (m, p, st, path, kind, n, last) => `<tr><td>${mth(m)} <span class="mono" style="font-size: 12px">${p}</span></td><td>${st}</td><td class="mono" style="font-size: 12px">${path}</td><td>${kind}</td><td class="r">${n}</td><td class="muted">${last}</td></tr>`;
-    return `<div class="pg"><div class="pg-head"><div class="pg-titles"><h2 class="pg-title">${t("Drift report")} · ${API}</h2><p class="pg-sub">${t("Where responses differed from spec v7, from everyone's sends. Counts only: never a value, never who sent it.")}</p></div><div class="pg-actions"><button class="b subtle">${ic("copy")}${t("Copy report")}</button><button class="b subtle">${ic("delete")}${t("Clear")}</button></div></div>
+    const r = (m, p, st, path, kind, n, first, last) => `<tr><td>${mth(m)} <span class="mono" style="font-size: 12px">${p}</span></td><td>${st}</td><td class="mono" style="font-size: 12px">${path}</td><td>${kind}</td><td class="r">${n}</td><td class="muted">${first}</td><td class="muted">${last}</td></tr>`;
+    return `<div class="pg"><div class="pg-head"><div class="pg-titles"><h2 class="pg-title">${t("Drift report")} · ${API}</h2><p class="pg-sub">${t("Where responses differed from spec v7, from everyone's sends. Counts only: never a value, never who sent it.")}</p></div><div class="pg-actions"><button class="b subtle">${ic("copy")}${t("Copy report")}</button></div></div>
       ${`<div style="padding: var(--by-space-stack-md) var(--by-space-inset-lg) 0">${al("warn", "warning", t("12 responses had {x} where the spec does not allow null", { x: '<span class="mono">email: null</span>' }), t("GET /users/{id}, status 200, since 2 Dec."))}</div>`}
-      <div class="pg-region"><div class="tbl-wrap"><table class="mg"><thead><tr><th>${t("Endpoint")}</th><th>${t("Status")}</th><th>${t("JSON path")}</th><th>${t("Difference")}</th><th class="r sorted">${t("Count")}</th><th>${t("Last seen")}</th></tr></thead><tbody>
-      ${r("GET", "/users/{id}", "200", "$.email", t("null not allowed"), 12, t("{a} ago", { a: "8 min" }))}
-      ${r("GET", "/users/{id}", "200", "$.role", t("not in the enum"), 3, t("{a} ago", { a: "8 min" }))}
-      ${r("POST", "/refunds", "502", "—", t("status not declared"), 2, t("yesterday"))}
-      ${r("GET", "/payments", "200", "$.items[].fee", t("property not allowed"), 41, t("{a} ago", { a: "1 h" }))}
+      <div class="pg-region"><div class="tbl-wrap"><table class="mg"><thead><tr><th>${t("Endpoint")}</th><th>${t("Status")}</th><th>${t("JSON path")}</th><th>${t("Difference")}</th><th class="r sorted">${t("Count")}</th><th>${t("First seen")}</th><th>${t("Last seen")}</th></tr></thead><tbody>
+      ${r("GET", "/users/{id}", "200", "$.email", t("null not allowed"), 12, "2 Dec", t("{a} ago", { a: "8 min" }))}
+      ${r("GET", "/users/{id}", "200", "$.role", t("not in the enum"), 3, "8 Dec", t("{a} ago", { a: "8 min" }))}
+      ${r("POST", "/refunds", "502", "—", t("status not declared"), 2, "8 Dec", t("yesterday"))}
+      ${r("GET", "/payments", "200", "$.items[].fee", t("property not allowed"), 41, "1 Dec", t("{a} ago", { a: "1 h" }))}
       </tbody></table></div><div class="pg-foot"><span>${t("A new spec version starts a new count. Editors of the API can clear it.")}</span></div></div></div>`;
   }
 

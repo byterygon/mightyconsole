@@ -40,6 +40,7 @@
 .mc .rp-head .nm { font-size: var(--by-text-subtitle-2-size); font-weight: var(--by-font-weight-semibold); white-space: nowrap; }
 .mc .rp-head .crumb { color: var(--by-color-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .mc .ubar { display: flex; align-items: stretch; gap: var(--by-space-inline-sm); padding: var(--by-space-stack-md) var(--by-space-inset-lg) 0; }
+.mc .ureason { display: flex; align-items: center; gap: 6px; justify-content: flex-end; padding: 4px var(--by-space-inset-lg) 0; font-size: var(--by-font-size-caption, 12px); color: var(--by-color-fg-muted); }
 .mc .ubar .msel { display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid var(--by-color-border-default); border-radius: var(--by-radius-md); background: var(--by-color-bg-surface); height: var(--by-size-control-lg); }
 .mc .ubar .msel .mth { font-size: 13px; min-width: 40px; }
 .mc .ubar .url { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0; height: var(--by-size-control-lg); padding: 0 10px; border: 1px solid var(--by-color-border-default); border-bottom-color: var(--by-color-border-control-bottom); border-radius: var(--by-radius-md); background: var(--by-color-bg-surface); font-family: var(--by-font-mono); font-size: 13px; white-space: nowrap; overflow: hidden; }

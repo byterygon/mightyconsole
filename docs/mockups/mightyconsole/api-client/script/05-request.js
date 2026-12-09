@@ -16,7 +16,7 @@
     return `<div class="ubar">
       <div class="msel" role="combobox" aria-label="${t("Method")}">${mth(m)}${ic("chevron-down", "sm")}</div>
       <div class="url" role="textbox" aria-label="${t("URL")}"><span class="base" title="${at(t("The base URL of {e}, set by the API's editors. Requests reach only this address and below it."))}">${unenc ? ic("warning", "sm warnc") : ic("lock-closed", "sm")}${base}</span>${shown}${q ? `<span class="q">${q}</span>` : ""}</div>
-      ${btn}</div>`;
+      ${btn}</div>${write && user === "bob" ? `<div class="ureason">${ic("lock-closed", "sm")}${need("api.write", "viewer")}</div>` : ""}`;
   }
   function rqHead({ name = "Card payment, 10 EUR", m = "POST", path = "/payments", tag = "payments", saved = true, user = "carol", extra = "", readOnly = false, owner = "" } = {}) {
     const actions = readOnly
@@ -118,8 +118,10 @@
     return `<div class="tp">
       ${field(t("Type"), `<div class="anchor">${sel(mode === "inherit" ? t("Inherit from the API") + " · Bearer (bearerAuth)" : t("Bearer token"), menu ? "focus" : "")}${menu ? types() : ""}</div>`, t("Inherit is the default: request → folder → API."))}
       <div class="field"><label>${t("Used when you send to {e}", { e: t(env(e).name) })}</label><div class="tbar">${used}${inf(t("At send: your own value if you set one, else the API's, else none. The value is added by the server; it never comes back to the browser."))}</div></div>
-      ${field(t("Your token for {e}", { e: t(env(e).name) }), mine ? wo(t("Set"), t("by you on 9 Dec")) : wo(t("Not set"), t("the API's token is used")), t("Write-only: only you set it, and nobody can read it back, you included."))}
-      ${field(t("The API's token for {e}", { e: t(env(e).name) }), `<div class="wo">${ic("lock-closed")}<span><b>${t("Set")}</b> · ${t("by {u}, an editor of the API", { u: P.alice.n })}</span></div>`)}
+      ${login ? field(t("Your login for {e}", { e: t(env(e).name) }), `<div class="wo">${ic("lock-closed")}<span><b>${t("Set")}</b> · ${t("your username and password, by you on 2 Dec")}</span><span class="flex"></span><button class="b sm">${t("Replace…")}</button></div>`, t("Write-only: only you set it, and nobody can read it back, you included."))
+        : field(t("Your token for {e}", { e: t(env(e).name) }), mine ? wo(t("Set"), t("by you on 9 Dec")) : wo(t("Not set"), t("the API's token is used")), t("Write-only: only you set it, and nobody can read it back, you included."))}
+      ${login ? field(t("The API's token for {e}", { e: t(env(e).name) }), `<div class="wo">${ic("flash")}<span>${t("From a login request")} · ${mth("POST")} <span class="mono">/auth/login</span></span></div>`)
+        : field(t("The API's token for {e}", { e: t(env(e).name) }), `<div class="wo">${ic("lock-closed")}<span><b>${t("Set")}</b> · ${t("by {u}, an editor of the API", { u: P.alice.n })}</span></div>`)}
     </div>`;
   }
 

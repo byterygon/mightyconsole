@@ -186,7 +186,7 @@
     () => pg("overview", overviewPage({ user: "alice" }), { user: "alice", overlay: loginSheet(), paneOpts: { sel: "overview" } }),
     [["Login", "<p>§3.17.1, OQ 35: before a send when the token is missing or expires within 30 s, and once after a 401. In memory per person, API and environment; every login is a send in the audit log.</p>"]]);
   add("safety", "e-mine", "Auth · a login token in use, shown by where it comes from",
-    () => rq({ tab: "Auth", login: true }),
+    () => rq({ tab: "Auth", login: true, cred: "login" }),
     [["Status", "<p><i>Token from login, refreshed 2 min ago</i>, as §3.17.1 words it.</p>"]]);
   add("safety", "e-setup", "Variables missing · the set-up list, and Send says what blocks it",
     () => rq({ tab: "Variables", setup: true, missing: true, send: "blocked", resp: "unknownvar" }),
@@ -211,7 +211,7 @@
   add("states", "st-viewer-share", "Bob, viewer · Publish as sample off", () => rq({ tab: "Body", user: "bob", resp: "none" }, { user: "bob", overlay: shareMenu("bob") }), [["Samples", "<p>OQ 11: publishing needs <code>api.write</code>; copying does not.</p>"]]);
   add("states", "st-noaccess", "Finn · no access to the API", () => frame({ user: "finn", tab: "overview", tabs: ["overview"], page: statePage("noaccess"), paneOpts: { connected: false }, state: "Disconnected" }), [["Refusal", "<p>The DOC-27 words, with Copy access request.</p>"]]);
   add("states", "st-loading", "Loading", () => frame({ page: statePage("loading") }), [["Loading", "<p>Skeletons while <code>api.connect</code> and the request load.</p>"]]);
-  add("states", "st-firstsync", "No spec yet · the first sync", () => pg("overview", statePage("firstsync"), { paneOpts: { sel: "overview" } }), [["First", "<p>Right after adding the API.</p>"]]);
+  add("states", "st-firstsync", "No spec yet · the first sync", () => pg("overview", statePage("firstsync"), { tabs: ["overview"], paneOpts: { first: true } }), [["First", "<p>Right after adding the API.</p>"]]);
   add("states", "st-syncfail", "Sync failed · the old copy is kept", () => pg("overview", overviewPage({ failed: true, servers: false }), { paneOpts: { sel: "overview" } }), [["Failure", "<p>§3.4: unreachable, refused, not a spec, over a limit: the current copy stays, with when it was taken.</p>"]]);
   add("states", "st-servers", "The spec lists new servers · Alice may add one as an environment", () => pg("overview", overviewPage({ servers: true, user: "alice" }), { user: "alice", paneOpts: { sel: "overview" } }), [["Never adopted", "<p>§3.4, §3.9.2: editors see the action; others see the same line as information.</p>"]]);
   add("states", "st-unreachable", "Errors · the target did not answer", () => rq({ tab: "Body", resp: "unreachable" }), [["Where", "<p>The path drawn with the failing hop.</p>"]]);
