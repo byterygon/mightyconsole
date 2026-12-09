@@ -6823,7 +6823,7 @@ export default interface Resources {
       "failed": "Could not read {{queues}}.",
       "filter": "Filter by identity or build",
       "filters": "Filters",
-      "footer": "From the pollers of each task queue (DescribeTaskQueue), refreshed every 10 s while this tab is shown. A worker idle for 2 minutes turns amber; the server forgets it after 5.",
+      "footer": "From the pollers of each task queue (DescribeTaskQueue), refreshed by itself at the interval chosen above while this tab is shown. A worker idle for 2 minutes turns amber; the server forgets it after 5.",
       "group": "Group by task queue",
       "identity": "Identity",
       "idle": "idle",

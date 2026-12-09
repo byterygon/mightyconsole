@@ -1383,7 +1383,7 @@
     "failed": "Không đọc được {{queues}}.",
     "filter": "Lọc theo identity hoặc build",
     "filters": "Bộ lọc",
-    "footer": "Lấy từ các poller của mỗi task queue (DescribeTaskQueue), làm mới mỗi 10 s khi tab này đang hiện. Worker nhàn rỗi 2 phút chuyển màu vàng; sau 5 phút máy chủ quên nó.",
+    "footer": "Lấy từ các poller của mỗi task queue (DescribeTaskQueue), tự làm mới theo chu kỳ chọn ở trên khi tab này đang hiện. Worker nhàn rỗi 2 phút chuyển màu vàng; sau 5 phút máy chủ quên nó.",
     "group": "Nhóm theo task queue",
     "identity": "Identity",
     "idle": "nhàn rỗi",
