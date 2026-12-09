@@ -12,8 +12,10 @@ worker on task queue `lab-encrypted` encrypts its payloads with the lab's AES-GC
 workflow; `hold` heartbeats until it is cancelled, for the cancel test. Large payloads (TSK-92): `large-1`
 has an input of about 1.5 MiB (12,480 inventory lines) kept in the history itself (started by a
 client without External Storage), under Temporal's 2 MiB limit. Long histories (TSK-109): the
-`LongHistory` runs of LONG_PLANS on task queue `lab-long`, started by `lab seed temporal`, near
-Temporal's own limits of a run (51,200 events, 50 MiB)."""
+`LongHistory` runs of LONG_PLANS on task queue `lab-long`, near Temporal's own limits of a run
+(51,200 events, 50 MiB): started by this worker as it starts (TSK-242: they build for minutes, so
+they start before the other services are healthy) and by `lab seed temporal`, which waits for
+them; once built, a run is not started again (REJECT_DUPLICATE), so seeding again keeps it."""
 
 import asyncio
 import dataclasses
@@ -21,12 +23,12 @@ from datetime import timedelta
 
 from temporalio import activity, workflow
 from temporalio.client import Client, Schedule, ScheduleActionStartWorkflow, ScheduleIntervalSpec, ScheduleSpec
-from temporalio.common import ActivityIDReusePolicy, RetryPolicy, SearchAttributeKey, SearchAttributePair, TypedSearchAttributes
+from temporalio.common import ActivityIDReusePolicy, RetryPolicy, SearchAttributeKey, SearchAttributePair, TypedSearchAttributes, WorkflowIDReusePolicy
 from temporalio.contrib.aws.s3driver import S3StorageDriver
 from temporalio.converter import DataConverter, ExternalStorage
 from temporalio.exceptions import ApplicationError, ChildWorkflowError, TemporalError
 from temporalio.service import RPCError
-from temporalio.worker import Worker
+from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 
 with workflow.unsafe.imports_passed_through():
     from . import protos
@@ -225,6 +227,18 @@ class LongHistory:
         return {"lines": line, "events": info.get_current_history_length(), "bytes": info.get_current_history_size()}
 
 
+async def start_long_histories(client: Client) -> None:
+    """Starts the runs of LONG_PLANS that are not there yet. A run already started, running or
+    built, is left as it is: with the default policy a closed run's id would start a new run,
+    and seeding again would build the history again (TSK-242: 80 to 150 s on CI)."""
+    for workflow_id, plan in LONG_PLANS.items():
+        try:
+            await client.start_workflow(LongHistory.run, plan, id=workflow_id, task_queue=LONG_QUEUE, id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE)
+        except Exception as e:  # noqa: BLE001 - already started on an earlier start or seed
+            if "already" not in str(e).lower():
+                raise
+
+
 def big_text(seed: str, size: int = 300 * 1024) -> str:
     line = f"{seed} " + "x" * 100 + "\n"
     return (line * (size // len(line) + 1))[:size]
@@ -330,9 +344,13 @@ async def main() -> None:
     codec = lab_codec()
     encrypted_client = await Client.connect("temporal:7233", namespace="lab", data_converter=dataclasses.replace(converter, payload_codec=LabEncryption(base64.b64decode(codec["key"]))))
     encrypted_worker = Worker(encrypted_client, task_queue=codec["taskQueue"], workflows=[Encrypted])
-    # Long histories on their own task queue, so building them does not hold up the samples.
-    long_worker = Worker(client, task_queue=LONG_QUEUE, workflows=[LongHistory], activities=[echo_line])
+    # Long histories on their own task queue, so building them does not hold up the samples. Without
+    # the workflow sandbox (TSK-242): LongHistory imports nothing and reads no clock, and the
+    # sandbox's cost on each of its tens of thousands of activations is CPU the lab's 4 vCPUs share.
+    long_worker = Worker(client, task_queue=LONG_QUEUE, workflows=[LongHistory], activities=[echo_line], workflow_runner=UnsandboxedWorkflowRunner())
     async with worker, encrypted_worker, long_worker:
+        # First: they take minutes to build, the samples a moment.
+        await start_long_histories(client)
         try:
             await encrypted_client.start_workflow(Encrypted.run, {"card": "4111111111111111", "amount": 42, "name": "Ana"}, id="encrypted-1", task_queue=codec["taskQueue"])
         except Exception as e:  # noqa: BLE001 - already started on an earlier start

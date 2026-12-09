@@ -14,7 +14,7 @@
 // identity provider for sign-in, TSK-136), and routes (squid, Dante and targets on an internal
 // network, for net-route: TSK-115); none means all.
 // Through pnpm: `pnpm --filter @byterygon/mightyconsole lab up nats`. Needs Docker with compose.
-import { type SpawnSyncOptions, spawnSync } from "node:child_process";
+import { type SpawnSyncOptions, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
@@ -58,10 +58,31 @@ function generate(): void {
   compose(["run", "--rm", "--no-deps", "tools", "generate"]);
 }
 
-function seed(tools: readonly Tool[]): void {
-  // Temporal: the worker starts its samples; the seed starts the long histories (TSK-109) and waits for them.
+/** `docker compose` in the background: resolves when it exits with 0, rejects otherwise. */
+function composeInBackground(args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("docker", ["compose", "-f", join(LAB, "compose.yaml"), ...args], { cwd: LAB, env, stdio: "inherit" });
+    child.once("error", reject);
+    child.once("exit", (code, signal) => (code === 0 ? resolve() : reject(new Error(`docker compose ${args.join(" ")} exited with ${code ?? signal}`))));
+  });
+}
+
+async function seed(tools: readonly Tool[]): Promise<void> {
+  // Temporal: the worker starts its samples and the long histories (TSK-109); the seed waits for
+  // them, minutes on CI. So the Python seeds run in the background while k3s and the Docker host
+  // are seeded here (TSK-242).
   const python = tools.filter((t) => t === "nats" || t === "kafka" || t === "temporal" || t === "langgraph");
-  if (python.length > 0) compose(["run", "--rm", "--no-deps", "tools", "seed", ...python]);
+  const pythonSeeds = python.length > 0 ? composeInBackground(["run", "--rm", "--no-deps", "tools", "seed", ...python]) : Promise.resolve();
+  // Its failure is reported after the seeds below, not left unhandled while they run.
+  pythonSeeds.catch(() => {});
+  try {
+    seedHere(tools);
+  } finally {
+    await pythonSeeds;
+  }
+}
+
+function seedHere(tools: readonly Tool[]): void {
   if (tools.includes("k8s")) {
     compose(["cp", "k3s:/output/kubeconfig.yaml", join(GENERATED, "kubeconfig")]);
     compose(["exec", "-T", "k3s", "kubectl", "apply", "-f", "/lab-seed/00-crd.yaml"]);
@@ -272,12 +293,12 @@ async function main(argv: string[]): Promise<number> {
       generate();
       compose([...profiles(tools), "build"]);
       compose([...profiles(tools), "up", "-d", "--wait", "--wait-timeout", "600"]);
-      seed(tools);
+      await seed(tools);
       console.log(`lab up: ${tools.join(", ")} running and seeded; credentials in ${join(GENERATED, "credentials.json")}`);
       return 0;
     }
     case "seed":
-      seed(parseTools(rest));
+      await seed(parseTools(rest));
       return 0;
     case "check":
       return check(parseTools(rest));
