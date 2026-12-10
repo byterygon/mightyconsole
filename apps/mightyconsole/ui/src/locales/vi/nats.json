@@ -117,8 +117,10 @@
     "policyWait": "{{policy}}, chờ {{wait}}",
     "position": "Vị trí trong stream",
     "positionLabel": "Đã ack tới stream sequence {{acked}}, đã phát tới {{delivered}}, trong khoảng {{first}} đến {{last}}",
+    "queueNote": "Không vẽ thanh: message đã ack rời stream này, nên phần không còn chờ không phải phần đã ack.",
     "resumedToast": "Đã tiếp tục {{name}}",
     "sequences": "Các sequence",
+    "startNote": "Không vẽ thanh: consumer này bắt đầu từ một message sau, nên các message trước đó không phải việc của nó.",
     "state": "Trạng thái",
     "views": "Các màn hình của consumer",
     "waitingPulls": "Lượt pull đang chờ"

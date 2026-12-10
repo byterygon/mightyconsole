@@ -12,7 +12,7 @@ import { Icon } from "@/components/ui/icon";
 import { CopyButton, NoticeContext, Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
-import type { NatsConsumerInfo, NatsStreamConfig, NatsStreamState } from "@/gen/api";
+import type { NatsConsumerInfo, NatsRetention, NatsStreamConfig, NatsStreamState } from "@/gen/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useTabView } from "@/app/tab-view";
 import { DeadLettersView } from "./monitor/DeadLetters";
@@ -47,10 +47,12 @@ export interface Position {
 /**
  * Where a consumer is in its stream, counted in messages: sequences have gaps after a delete or a
  * purge, so only the server's counts say what is left. null for a filtered consumer: nothing says
- * how many of the stream's messages its filter takes (DOC-21 Open question 45 (o)).
+ * how many of the stream's messages its filter takes (DOC-21 Open question 45 (o)); and for any
+ * consumer that does not start at the first message of a limits stream, where "not pending" is not
+ * "acknowledged" (Open question 112 (c)).
  */
-export function positionOf(state: Pick<NatsStreamState, "messages">, c: Pick<NatsConsumerInfo, "config" | "numPending" | "numAckPending">): Position | null {
-  if (c.config.filterSubjects.length > 0) return null;
+export function positionOf(state: Pick<NatsStreamState, "messages">, c: Pick<NatsConsumerInfo, "config" | "numPending" | "numAckPending">, retention: NatsRetention): Position | null {
+  if (c.config.filterSubjects.length > 0 || c.config.deliver !== "all" || retention !== "limits") return null;
   const total = state.messages;
   if (total === 0) return { acked: 100, delivered: 0, rest: 0 };
   // The consumer and the stream are two reads, so the counts can pass the total for a moment.
@@ -60,9 +62,9 @@ export function positionOf(state: Pick<NatsStreamState, "messages">, c: Pick<Nat
   return { acked: pct(total - rest - delivered), delivered: pct(delivered), rest: pct(rest) };
 }
 
-function PositionBar({ state, info }: { state: NatsStreamState; info: NatsConsumerInfo }) {
+function PositionBar({ state, info, retention }: { state: NatsStreamState; info: NatsConsumerInfo; retention: NatsRetention }) {
   const { t } = useTranslation("nats");
-  const p = positionOf(state, info);
+  const p = positionOf(state, info, retention);
   const label = t(($) => $.consumer.positionLabel, { acked: String(info.ackFloor.stream), delivered: String(info.delivered.stream), first: String(state.firstSequence), last: String(state.lastSequence) });
   return (
     <section aria-label={t(($) => $.consumer.position)} className="flex max-w-panel-xl flex-col gap-stack-sm">
@@ -95,7 +97,9 @@ function PositionBar({ state, info }: { state: NatsStreamState; info: NatsConsum
           </span>
         </div>
       ) : (
-        <p className="text-caption-1 text-fg-muted">{t(($) => $.consumer.filterNote)}</p>
+        <p className="text-caption-1 text-fg-muted">
+          {info.config.filterSubjects.length > 0 ? t(($) => $.consumer.filterNote) : retention !== "limits" ? t(($) => $.consumer.queueNote) : t(($) => $.consumer.startNote)}
+        </p>
       )}
     </section>
   );
@@ -249,7 +253,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
           <PageRegion className="gap-stack-lg overflow-auto px-inset-lg py-inset-md">
             {error ? <ErrorState error={error} onRetry={() => void load()} onRefresh={() => openTab({ kind: "nats.stream", params: { stream, view: "consumers" }, title: stream })} /> : null}
             {!info && !error ? <LoadingRows label={t(($) => $.consumer.loading)} /> : null}
-            {info && state && c ? (
+            {info && state && streamConfig && c ? (
               <>
                 <div className="flex flex-wrap gap-inline-xl" aria-label={t(($) => $.consumer.state)}>
                   <Big term={t(($) => $.field.pending)} value={info.numPending} />
@@ -257,7 +261,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
                   <Big term={t(($) => $.field.redelivered)} value={info.numRedelivered} />
                   <Big term={t(($) => $.consumer.waitingPulls)} value={info.numWaiting} />
                 </div>
-                <PositionBar state={state} info={info} />
+                <PositionBar state={state} info={info} retention={streamConfig.retention} />
                 <div className="flex flex-wrap gap-inline-xl">
                   <DescriptionList aria-label={t(($) => $.field.configuration)} className="min-w-panel-xs flex-1">
                     <Fact term={t(($) => $.field.deliver)}>{c.deliver === "byStartSequence" ? t(($) => $.consumer.fromSequence, { sequence: String(c.startSequence ?? 0) }) : c.deliver === "byStartTime" ? t(($) => $.consumer.fromTime, { time: formatUs(c.startTimeUs) }) : c.deliver}</Fact>

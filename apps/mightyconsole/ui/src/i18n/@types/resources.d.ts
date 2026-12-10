@@ -3244,8 +3244,10 @@ export default interface Resources {
       "policyWait": "{{policy}}, wait {{wait}}",
       "position": "Where it is in the stream",
       "positionLabel": "Acknowledged up to stream sequence {{acked}}, delivered up to {{delivered}}, of {{first}} to {{last}}",
+      "queueNote": "No bar: acknowledged messages leave this stream, so what is not pending is not what was acknowledged.",
       "resumedToast": "Resumed {{name}}",
       "sequences": "Sequences",
+      "startNote": "No bar: this consumer starts at a later message, so the ones before it are not its work.",
       "state": "State",
       "views": "Consumer views",
       "waitingPulls": "Waiting pulls"
