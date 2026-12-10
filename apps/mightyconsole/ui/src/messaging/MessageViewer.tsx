@@ -47,6 +47,8 @@ export const DEFAULT_MAX_BYTES = 128 * 1024 * 1024;
 /** An action on the selected message, the tool's own ("Reset group to here"). */
 export interface RowAction {
   label: string;
+  /** Why the action is off (shown as its title); absent when it is on. */
+  disabled?: string;
   run(message: MessageRow): void;
 }
 

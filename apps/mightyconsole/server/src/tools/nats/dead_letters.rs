@@ -32,7 +32,7 @@ use time::format_description::well_known::Rfc3339;
 use ts_rs::TS;
 
 use super::client::{NatsClient, publish_subject};
-use super::jetstream::{api, get_info, list_streams, name_of, stored_get};
+use super::jetstream::{delete_one, get_info, list_streams, name_of, stored_get};
 use super::monitor::poller::{CALLS_AT_ONCE, event_of, is_dead_letter};
 use super::{TOOL, handle};
 use crate::audit::Note;
@@ -327,14 +327,15 @@ fn now_ms(hub: &Hub) -> u64 {
 
 /// `MSG.DELETE` of a sequence already gone fails with "sequence N not found" (nats-server
 /// `JSStreamMsgDeleteFailedF`, 10043, seen on 2.12), a get with "no message found".
-fn is_message_gone(e: &ToolError) -> bool {
+/// One past the end answers 10057 "stream store EOF" (2.12), which is gone as well.
+pub(super) fn is_message_gone(e: &ToolError) -> bool {
     const MSG_DELETE_FAILED: &str = "10043";
+    const MSG_DELETE_REFUSED: &str = "10057";
     (e.kind == ToolErrorKind::NotFound && e.resource.as_deref() == Some("message"))
         || e.remote.as_ref().is_some_and(|r| {
-            r.code == MSG_DELETE_FAILED
-                && r.detail
-                    .as_deref()
-                    .is_some_and(|d| d.ends_with("not found"))
+            let detail = r.detail.as_deref().unwrap_or_default();
+            (r.code == MSG_DELETE_FAILED && detail.ends_with("not found"))
+                || (r.code == MSG_DELETE_REFUSED && detail.contains("EOF"))
         })
 }
 
@@ -623,14 +624,7 @@ impl NatsDeadLettersApi {
         let mut results = Vec::with_capacity(sequences.len());
         let mut deleted = 0usize;
         for &seq in &sequences {
-            let out: Result<serde_json::Value, ToolError> = api(
-                c,
-                "delete message",
-                format!("STREAM.MSG.DELETE.{name}"),
-                &serde_json::json!({ "seq": seq, "no_erase": true }),
-            )
-            .await;
-            let (outcome, error) = match out {
+            let (outcome, error) = match delete_one(c, &name, seq).await {
                 Ok(_) => {
                     deleted += 1;
                     (NatsDeleteOutcome::Deleted, None)

@@ -33,6 +33,7 @@
   "browse": {
     "consumerlessInterest": "Đọc không qua consumer nên không ack gì. Một message rời stream khi mọi consumer đã ack nó; Theo dõi hỏi lại mỗi nửa giây và có thể bỏ sót message được ack giữa hai lần hỏi.",
     "consumerlessWorkQueue": "Đọc không qua consumer nên không ack gì. Một message rời stream khi một worker ack nó; Theo dõi hỏi lại mỗi nửa giây và có thể bỏ sót message được ack giữa hai lần hỏi.",
+    "deleteMessage": "Xoá message…",
     "follow": "Theo dõi",
     "footerEnds": "Ordered consumer, không ack; kết thúc ở message cuối trừ khi bật Theo dõi.",
     "footerEndsNoConsumer": "Không consumer, không ack; kết thúc ở message cuối trừ khi bật Theo dõi.",
@@ -357,6 +358,13 @@
     "confirm": "Xoá consumer",
     "description": "Vị trí và các ack đang chờ sẽ mất; client của nó ngừng nhận message. Message của stream vẫn còn.",
     "title": "Xoá consumer {{name}} của {{stream}} trên {{profile}}?"
+  },
+  "deleteMessage": {
+    "confirm": "Xoá message",
+    "consumers": "Consumer chưa nhận nó sẽ bỏ qua; consumer đang chờ ack của nó không còn tính nó.",
+    "final": "Không thể hoàn tác. Dữ liệu không bị ghi đè (không có secure erase).",
+    "removed": "Message bị xoá khỏi mọi bản sao. Sequence của nó thành một khoảng trống: các message sau vẫn giữ sequence của mình.",
+    "title": "Xoá message {{sequence}} khỏi {{stream}} trên {{profile}}?"
   },
   "deleteStream": {
     "confirm": "Xoá stream",
@@ -896,9 +904,12 @@
     "what": "Purge những gì"
   },
   "readOnly": {
+    "denyDelete": "Stream không cho phép xoá message.",
     "denyPurge": "Stream không cho phép purge.",
+    "mirrorDelete": "Bản sao (mirror) của {{name}}: hãy xoá message ở stream gốc.",
     "mirrorEdit": "Bản sao (mirror) của {{name}}: cài đặt theo stream gốc (chưa sửa được mirror).",
     "mirrorPurge": "Bản sao (mirror) của {{name}}: hãy purge stream gốc.",
+    "sealedDelete": "Stream đã bị niêm phong: không xoá được message.",
     "sealedEdit": "Stream đã bị niêm phong: không thay đổi được gì.",
     "sealedPurge": "Stream đã bị niêm phong: không xoá được message."
   },
@@ -908,6 +919,7 @@
     "deleteBucket": "Xoá bucket",
     "deleteConsumer": "Xoá consumer",
     "deleteKey": "Xoá key",
+    "deleteMessage": "Xoá message",
     "deleteObject": "Xoá object",
     "deleteOriginals": "Xoá message gốc",
     "deleteStream": "Xoá stream",
@@ -998,6 +1010,7 @@
     "loading": "Đang tải stream",
     "loadingConsumers": "Đang tải các consumer",
     "maxMessage": "Message lớn nhất",
+    "messageDeleted": "Đã xoá message {{sequence}} của {{name}}",
     "messagesOn": "Message trên {{subject}}",
     "mirrorOfTitle": "Mirror của",
     "more": "Thêm: Xoá stream, Sao chép cấu hình dạng JSON",

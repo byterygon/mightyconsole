@@ -19,12 +19,12 @@ import { CONSUMER_REFRESH_MS, ConsumerTab, positionOf } from "@/tools/nats/Consu
 import { healthOf } from "@/tools/nats/ConsumerOverview";
 import type { ConsumerRow } from "@/tools/nats/monitor/model";
 import { EMPTY_CONSUMER, consumerConfigOf, consumerDraftOf, consumerErrors } from "@/tools/nats/ConsumerSheet";
-import { pauseUntilUs, purgeCount } from "@/tools/nats/JetStreamDialogs";
+import { DeleteMessageDialog, pauseUntilUs, purgeCount } from "@/tools/nats/JetStreamDialogs";
 import { browseStart, consumerlessNote, DEFAULT_BROWSE } from "@/tools/nats/StreamMessages";
 import { StreamTab, consumerKind, discardLine } from "@/tools/nats/StreamTab";
 import { StreamsTab } from "@/tools/nats/StreamsTab";
 import { profile as schema } from "@/tools/nats/profile";
-import { EMPTY_STREAM, FIXED_AFTER_CREATE, configOf, draftOf, exactSize, parseCount, parseSize, readOnlyReason, streamErrors } from "@/tools/nats/stream-form";
+import { EMPTY_STREAM, FIXED_AFTER_CREATE, configOf, deleteMessageReason, draftOf, exactSize, parseCount, parseSize, readOnlyReason, streamErrors } from "@/tools/nats/stream-form";
 import { isBackingStream, natsTreeData, resetTreeData } from "@/tools/nats/tree-data";
 import type { TabProps } from "@/tools/types";
 import { messageCall, messageTable } from "./support/messages";
@@ -158,6 +158,22 @@ describe("the stream form's model (spec §6.3)", () => {
     expect(readOnlyReason({ ...ORDERS, sealed: true }).edit).toMatch(/sealed/);
     expect(readOnlyReason({ ...ORDERS, mirror: { name: "ORIGIN" } }).purge).toMatch(/mirror of ORIGIN/);
     expect(readOnlyReason({ ...ORDERS, denyPurge: true }).purge).toMatch(/denies purge/);
+  });
+
+  test("one message cannot be deleted from a sealed, deny-delete or mirror stream, and says why (OQ 143)", () => {
+    expect(deleteMessageReason(ORDERS)).toBeNull();
+    expect(deleteMessageReason({ ...ORDERS, sealed: true })).toMatch(/sealed/);
+    expect(deleteMessageReason({ ...ORDERS, denyDelete: true })).toMatch(/denies deleting/);
+    expect(deleteMessageReason({ ...ORDERS, mirror: { name: "ORIGIN" } })).toMatch(/mirror of ORIGIN/);
+  });
+
+  test("the delete-message confirmation names the sequence and stream, asks for no typed name, and deletes", async () => {
+    const onDelete = vi.fn();
+    render(<DeleteMessageDialog open onOpenChange={() => {}} stream="ORDERS" sequence={2326619} profileName="edge-nats" busy={false} error={null} onDelete={onDelete} />);
+    await waitFor(() => dialogWith("Delete message 2,326,619 from ORDERS on edge-nats?") !== null, "the dialog");
+    expect(document.querySelector("input")).toBeNull();
+    await click(byRole("button", "Delete message"));
+    expect(onDelete).toHaveBeenCalledTimes(1);
   });
 });
 

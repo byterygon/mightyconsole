@@ -656,6 +656,34 @@ async fn streams_list_info_create_update_purge_and_delete() {
     .await;
     let err = tab.error(102, Code::InvalidArgument).await;
     assert_eq!(err.details.unwrap()["field"], "keep");
+    // Delete the first of the two left (OQ 143); the same sequence again is gone.
+    let info = call(
+        &mut tab,
+        110,
+        "nats.js.streams.info",
+        json!({ "connId": conn, "stream": name }),
+    )
+    .await;
+    let first = info["state"]["firstSequence"].as_u64().unwrap();
+    call(
+        &mut tab,
+        111,
+        "nats.js.streams.deleteMessage",
+        json!({ "connId": conn, "stream": name, "sequence": first }),
+    )
+    .await;
+    tab.confirmed(
+        112,
+        "nats.js.streams.deleteMessage",
+        json!({ "connId": conn, "stream": name, "sequence": first }),
+    )
+    .await;
+    let err = tab.error(112, Code::NotFound).await;
+    assert!(
+        err.message.contains("No message at sequence"),
+        "{}",
+        err.message
+    );
     let out = call(
         &mut tab,
         103,
@@ -663,7 +691,7 @@ async fn streams_list_info_create_update_purge_and_delete() {
         json!({ "connId": conn, "stream": name }),
     )
     .await;
-    assert_eq!(out["purged"], 2);
+    assert_eq!(out["purged"], 1);
 
     call(
         &mut tab,

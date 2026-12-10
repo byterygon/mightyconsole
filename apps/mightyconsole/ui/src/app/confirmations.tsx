@@ -41,6 +41,13 @@ export class ConfirmationGate {
   }
 }
 
+/**
+ * Destroy actions whose own dialog already names what goes (one message: stream and sequence,
+ * DOC-21 OQ 143), so the challenge is answered with its phrase without asking to type it. The
+ * server still issues and checks the challenge (DOC-25 §3.3.6).
+ */
+const ANSWERED_BY_DIALOG: ReadonlySet<string> = new Set(["nats.js.streams.deleteMessage"]);
+
 /** The approval id of an `ApprovalRequired` refusal, if `error` is one. */
 export function approvalIdOf(error: unknown): string | null {
   if (!(error instanceof RpcError) || error.code !== "ApprovalRequired") return null;
@@ -93,6 +100,8 @@ export function withConfirmations(client: MightyClient, gate: ConfirmationGate):
 interface Pending {
   approvalId: string;
   resolve(answer: boolean | "again"): void;
+  /** The challenge, when it was already read to see whether the dialog is needed. */
+  read?: Confirmation;
 }
 
 /**
@@ -172,13 +181,23 @@ export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHo
   useEffect(
     () =>
       gate.attach(
-        (approvalId) =>
-          new Promise<boolean | "again">((resolve) => {
+        async (approvalId) => {
+          const c = await client.app.confirmations.get({ approvalId }).catch(() => null);
+          if (c !== null && ANSWERED_BY_DIALOG.has(c.action)) {
+            try {
+              await client.app.confirmations.confirm({ approvalId, typed: c.phrase });
+              return true;
+            } catch {
+              // Lapsed or paused: the dialog below says so.
+            }
+          }
+          return new Promise<boolean | "again">((resolve) => {
             setPending((previous) => {
               previous?.resolve(false);
-              return { approvalId, resolve };
+              return { approvalId, resolve, ...(c ? { read: c } : {}) };
             });
-          }),
+          });
+        },
       ),
     [gate],
   );
@@ -190,7 +209,7 @@ export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHo
     setTyped(kept.current);
     setError(null);
     setExpired(false);
-    client.app.confirmations.get({ approvalId: pending.approvalId }).then(
+    (pending.read ? Promise.resolve(pending.read) : client.app.confirmations.get({ approvalId: pending.approvalId })).then(
       (c) => {
         if (live) setChallenge(c);
       },

@@ -63,6 +63,42 @@ function stub(calls: string[], options: { challenges?: Confirmation[]; confirmEr
   return { client: client as unknown as MightyClient, get };
 }
 
+describe("a destroy whose own dialog names what goes", () => {
+  test("deleteMessage is answered with its phrase, without a typed name, and sent again once", async () => {
+    const calls: string[] = [];
+    let confirmed = false;
+    const client = {
+      nats: {
+        js: {
+          streams: {
+            deleteMessage: async () => {
+              calls.push("deleteMessage");
+              if (!confirmed) throw refused();
+              return {};
+            },
+          },
+        },
+      },
+      app: {
+        confirmations: {
+          get: async () => ({ ...CHALLENGE, action: "nats.js.streams.deleteMessage", resourceKind: "message", resourceName: "7", phrase: "7" }),
+          confirm: async ({ typed }: { typed: string }) => {
+            calls.push(`confirm ${typed}`);
+            confirmed = true;
+            return {};
+          },
+        },
+      },
+    } as unknown as MightyClient;
+    const gate = new ConfirmationGate();
+    render(<ConfirmationHost gate={gate} client={client} />);
+    const wrapped = withConfirmations(client, gate);
+    await wrapped.nats.js.streams.deleteMessage({ connId: "c", stream: "ORDERS", sequence: 7 });
+    expect(calls).toEqual(["deleteMessage", "confirm 7", "deleteMessage"]);
+    expect(document.querySelector("input")).toBeNull();
+  });
+});
+
 describe("withConfirmations", () => {
   test("only Destructive procedures are wrapped; the rest keep their identity", () => {
     const { client, get } = stub([]);

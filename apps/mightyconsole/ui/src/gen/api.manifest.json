@@ -10898,6 +10898,27 @@
       ],
       "type": "object"
     },
+    "NatsDeleteMessageInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "sequence": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stream": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "stream",
+        "sequence"
+      ],
+      "type": "object"
+    },
     "NatsDeleteOriginalsInput": {
       "properties": {
         "connId": {
@@ -26613,6 +26634,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsDeleteMessageInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.streams.deleteMessage",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "nats.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsGetMessageInput"
       },
       "kind": "query",
@@ -29210,5 +29252,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:4ba785a5890a6418456c9e836d6c8fae4cadb753bd341167d45139bc5167f85f"
+  "schema_hash": "sha256:35b4cb4eefbfcb0c776fbb870ece9dd915ed3b3367fd532b0aa47dd6a0518a78"
 }
