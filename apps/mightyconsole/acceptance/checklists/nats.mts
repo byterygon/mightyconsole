@@ -514,6 +514,8 @@ export default {
         vitest("test/nats-jetstream.test.tsx", "pending, ack pending, redelivered and waiting"),
         vitest("test/nats-jetstream.test.tsx", "the position: acknowledged"),
         vitest("test/nats-jetstream.test.tsx", "an unfiltered consumer's position is a bar"),
+        vitest("test/nats-jetstream.test.tsx", "a filtered consumer's share is drawn against the messages its filter takes"),
+        vitest("test/nats-jetstream.test.tsx", "the health line: the Monitor's worst finding"),
         vitest("test/nats-jetstream.test.tsx", "the consumer form"),
         browser("the billing consumer, then create and delete one", async ({ page, origin, until, run, shot }) => {
           const name = `walk-${Date.now().toString(36)}`;
@@ -526,10 +528,10 @@ export default {
           await until(vbutton("billing"), "the consumers table");
           await shot("consumers of ORDERS");
           await run(`__mc.click(${vbutton("billing")})`);
-          await until(`__mc.has("Where it is in the stream") && __mc.has("Ack pending")`, "the consumer");
-          // Filtered (orders.eu.>, TSK-225): the server's counts, and no bar by sequence.
-          await until(`__mc.has("not delivered yet · 3 delivered, not acknowledged") && !document.querySelector("[role=tabpanel]:not([hidden]) [data-part=acked]")`, "billing's counts without a bar");
-          await shot("consumer billing, filtered: counts");
+          await until(`__mc.has("Awaiting ack") && __mc.has("Not delivered yet")`, "the consumer");
+          // Filtered (orders.eu.>, TSK-225, TSK-262): the bar is drawn against the messages its filter takes.
+          await until(`__mc.has("messages its filter takes") && document.querySelector("[role=tabpanel]:not([hidden]) [role=img][aria-label*=' acknowledged, ']")`, "billing's share of the messages its filter takes");
+          await shot("consumer billing, filtered: share");
           // The consumer opened in the same tab (TSK-105): Back returns to the stream.
           await run(`__mc.click([...document.querySelectorAll("[role=tabpanel]:not([hidden]) [role=toolbar][aria-label=Location] button")].find((b) => b.getAttribute("aria-label") === "Back"))`);
           await until(`__mc.has("1,051")`, "back to the stream");
@@ -544,9 +546,9 @@ export default {
           await run(`__mc.click(${vbutton("Create consumer")})`);
           await until(`__mc.has(${JSON.stringify(`Created consumer ${name}`)})`, "the created consumer");
           await run(`__mc.click(${vbutton("Open consumer")})`);
-          await until(`__mc.has("Where it is in the stream") && ${vbutton("Delete…")}`, "the new consumer");
+          await until(`__mc.has("Awaiting ack") && ${vbutton("Delete…")}`, "the new consumer");
           // The second filtered consumer of ORDERS takes its own third, nothing of billing's.
-          await until(`__mc.has("334 not delivered yet · 0 delivered") || __mc.has("333 not delivered yet · 0 delivered")`, "its pending messages");
+          await until(`__mc.has("All 334 messages its filter takes") || __mc.has("All 333 messages its filter takes")`, "its messages");
           await shot("a second filtered consumer of ORDERS");
           await run(`__mc.click(${vbutton("Delete…")})`);
           await until(`__mc.has(${JSON.stringify(`Delete consumer ${name} of ORDERS`)})`, "the confirmation");

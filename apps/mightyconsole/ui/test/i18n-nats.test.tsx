@@ -103,6 +103,7 @@ const SERVICE = { name: "echo", id: "x1", version: "1.0.0", metadata: {}, endpoi
 
 const CLIENT = {
   nats: {
+    monitor: { watch: () => ({ chunks: async function* () {}, result: new Promise<never>(() => undefined), cancel: () => undefined }), control: async () => ({}) },
     server: { info: async () => SERVER },
     js: {
       streams: { list: async () => [{ name: "ORDERS", subjects: ["orders.>"], messages: 1051, bytes: 1_700_000, consumers: 1, createdUs: now, storage: "file", retention: "limits", sealed: false }], info: async () => STREAM },

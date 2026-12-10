@@ -16,6 +16,8 @@ import { MemoryStorage } from "@/profiles/storage";
 import { COLUMNS } from "@/messaging/columns";
 import { natsTool } from "@/tools/nats";
 import { CONSUMER_REFRESH_MS, ConsumerTab, positionOf } from "@/tools/nats/ConsumerTab";
+import { healthOf } from "@/tools/nats/ConsumerOverview";
+import type { ConsumerRow } from "@/tools/nats/monitor/model";
 import { EMPTY_CONSUMER, consumerConfigOf, consumerErrors } from "@/tools/nats/ConsumerSheet";
 import { pauseUntilUs, purgeCount } from "@/tools/nats/JetStreamDialogs";
 import { browseStart, consumerlessNote, DEFAULT_BROWSE } from "@/tools/nats/StreamMessages";
@@ -351,17 +353,23 @@ describe("Stream (spec §6.3)", () => {
   });
 });
 
+// The Consumer tab's own watch of the Monitor: no samples in these tests, so its health line reads the one read.
+const monitor = { watch: vi.fn(() => ({ chunks: async function* () {}, result: new Promise<never>(() => undefined), cancel: vi.fn() })), control: vi.fn(async () => ({})) };
+
 describe("Consumer (spec §6.3)", () => {
   test("pending, ack pending, redelivered and waiting; the position bar; Pause auto refresh", async () => {
     const consumersInfo = vi.fn(async () => consumer());
-    const c = { nats: { js: { consumers: { info: consumersInfo, delete: vi.fn(async () => ({})) }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, js: { consumers: { info: consumersInfo, delete: vi.fn(async () => ({})) }, streams: { info: vi.fn(async () => info()) } } } };
     const p = props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" });
     const { container } = render(<ConsumerTab {...p} />);
     await waitFor(() => byText("4,812") !== null, "the state");
     expect(byText("37")).not.toBeNull();
     expect(byText(/Consumer of ORDERS · filter orders.paid · ack explicit · ack wait 30 s · max deliver 5/)).not.toBeNull();
-    expect(byText("4,812 not delivered yet · 37 delivered, not acknowledged")).not.toBeNull();
-    expect(byRole("img", /Acknowledged up to stream sequence/)).toBeNull();
+    // A filtered consumer without the filter's message count: the work left, exact, and why there is no share.
+    expect(byText(/Work left: 4,849 messages/)).not.toBeNull();
+    expect(byRole("img", /Work left: 37 awaiting ack, 4,812 not delivered yet/)).not.toBeNull();
+    // No samples from the Monitor: the health line reads this one read.
+    expect(byText("No problem in this read")).not.toBeNull();
     expect(byText("Every 2 secs")).not.toBeNull();
     await click(byRole("button", "Pause auto refresh"));
     expect(byRole("button", "Resume auto refresh")).not.toBeNull();
@@ -387,7 +395,7 @@ describe("Consumer (spec §6.3)", () => {
     let current = consumer();
     const pause = vi.fn(async (i: { untilUs: number }) => (current = consumer({ paused: true, pauseRemainingMs: 3_600_000, config: { ...consumer().config, pauseUntilUs: i.untilUs } })));
     const resume = vi.fn(async () => (current = consumer()));
-    const c = { nats: { js: { consumers: { info: vi.fn(async () => current), pause, resume }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => current), pause, resume }, streams: { info: vi.fn(async () => info()) } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => (byRole("button", "Pause…") as HTMLButtonElement | null)?.disabled === false, "the button");
     const before = Date.now() * 1000;
@@ -408,11 +416,32 @@ describe("Consumer (spec §6.3)", () => {
 
   test("an unfiltered consumer's position is a bar", async () => {
     const all = consumer({ config: { ...consumer().config, filterSubjects: [] } });
-    const c = { nats: { js: { consumers: { info: vi.fn(async () => all) }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => all) }, streams: { info: vi.fn(async () => info()) } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
-    await waitFor(() => byRole("img", /Acknowledged up to stream sequence 2281770/) !== null, "the bar");
-    const acked = byRole("img", /Acknowledged up to/)!.querySelector<HTMLElement>("[data-part=acked]")!.style.width;
-    expect(Number.parseFloat(acked)).toBeGreaterThan(99);
+    await waitFor(() => byRole("img", / acknowledged, .* awaiting ack, .* not delivered yet, of /) !== null, "the bar");
+    // The acknowledged part takes nearly all of it: its flex share is the part of the whole.
+    const acked = (byRole("img", / acknowledged, /)!.firstElementChild as HTMLElement).style.flexGrow;
+    expect(Number.parseFloat(acked)).toBeGreaterThan(0.99);
+  });
+
+  test("a filtered consumer's share is drawn against the messages its filter takes (Open question 136)", async () => {
+    const filtered = consumer({ config: { ...consumer().config, deliver: "all", filterSubjects: ["orders.eu.>"] }, numPending: 20, numAckPending: 5 });
+    const streamsInfo = vi.fn(async () => ({ ...info(), filteredMessages: 100 }));
+    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => filtered) }, streams: { info: streamsInfo } } } };
+    render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
+    await waitFor(() => byRole("img", /75 acknowledged, 5 awaiting ack, 20 not delivered yet, of 100/) !== null, "the share");
+    expect(streamsInfo).toHaveBeenCalledWith(expect.objectContaining({ subjectsFilter: ["orders.eu.>"] }));
+  });
+
+  test("the health line: the Monitor's worst finding, else what one read shows (Open question 137)", () => {
+    const quiet = consumer({ numPending: 0, numAckPending: 0, config: { ...consumer().config, maxAckPending: 10 } });
+    expect(healthOf(quiet, null)).toMatchObject({ tone: "ok", head: "oneRead" });
+    expect(healthOf({ ...quiet, numAckPending: 10 }, null)).toMatchObject({ tone: "critical", head: "stopped" });
+    expect(healthOf({ ...quiet, paused: true }, null)).toMatchObject({ tone: "neutral", head: "paused" });
+    const row = { findings: [{ rule: "backlogGrows", level: "warning", measure: "pending", value: 9, threshold: 6, limit: 4 }, { rule: "ackPending", level: "critical", measure: "ackPending", value: 10, limit: 10 }], paused: false, drain: { kind: "empty" } } as unknown as ConsumerRow;
+    // The worst first, the others named after it.
+    expect(healthOf(quiet, row)).toMatchObject({ tone: "critical", head: "stopped", also: ["Backlog grows"] });
+    expect(healthOf(quiet, { ...row, findings: [] })).toMatchObject({ tone: "ok", head: "keepingUp" });
   });
 
   test("the position: acknowledged, delivered and not acknowledged, the rest, counted in messages", () => {
@@ -422,6 +451,8 @@ describe("Consumer (spec §6.3)", () => {
     // A filtered consumer has no total of the messages it takes, so there is no bar to draw.
     expect(at(100, 0, 0, ["orders.paid"])).toBeNull();
     expect(at(100, 4, 0, ["orders.paid", "orders.created"])).toBeNull();
+    // With the messages the filter takes (Open question 136) the share is drawn against them, not the stream.
+    expect(positionOf({ messages: 100 }, { config: { ...consumer().config, filterSubjects: ["orders.paid"], deliver: "all" }, numPending: 20, numAckPending: 5 }, "limits", 50)).toEqual({ acked: 50, delivered: 10, rest: 40 });
     // Not pending is acknowledged only from the first message of a stream that keeps them (Open question 112 (c)).
     for (const deliver of ["new", "last", "lastPerSubject", "byStartSequence", "byStartTime"] as const) expect(at(10, 0, 0, [], deliver)).toBeNull();
     expect(at(7, 6, 1, [], "all", "workQueue")).toBeNull();

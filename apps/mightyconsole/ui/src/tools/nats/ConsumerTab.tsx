@@ -25,6 +25,9 @@ import { formatAgo, formatCount, formatDuration, formatUs } from "./format";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { Fact } from "./parts";
+import { ConsumerOverview } from "./ConsumerOverview";
+import { useConsumerRow } from "./monitor/useConsumerRow";
+export { positionOf, type Position } from "./consumer-position";
 import { reloadStreams } from "./tree-data";
 import { Gated, useGateFor } from "@/app/access-ui";
 
@@ -35,83 +38,6 @@ const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 export function consumerTitle(params: Record<string, unknown>): string {
   return text(params["consumer"]) || i18n.t(($) => $.term.consumerTitle, { ns: "nats" });
-}
-
-/** Shares of the messages the stream holds, in percent. */
-export interface Position {
-  acked: number;
-  delivered: number;
-  rest: number;
-}
-
-/**
- * Where a consumer is in its stream, counted in messages: sequences have gaps after a delete or a
- * purge, so only the server's counts say what is left. null for a filtered consumer: nothing says
- * how many of the stream's messages its filter takes (DOC-21 Open question 45 (o)); and for any
- * consumer that does not start at the first message of a limits stream, where "not pending" is not
- * "acknowledged" (Open question 112 (c)).
- */
-export function positionOf(state: Pick<NatsStreamState, "messages">, c: Pick<NatsConsumerInfo, "config" | "numPending" | "numAckPending">, retention: NatsRetention): Position | null {
-  if (c.config.filterSubjects.length > 0 || c.config.deliver !== "all" || retention !== "limits") return null;
-  const total = state.messages;
-  if (total === 0) return { acked: 100, delivered: 0, rest: 0 };
-  // The consumer and the stream are two reads, so the counts can pass the total for a moment.
-  const rest = Math.min(total, c.numPending);
-  const delivered = Math.min(total - rest, c.numAckPending);
-  const pct = (n: number) => (n / total) * 100;
-  return { acked: pct(total - rest - delivered), delivered: pct(delivered), rest: pct(rest) };
-}
-
-function PositionBar({ state, info, retention }: { state: NatsStreamState; info: NatsConsumerInfo; retention: NatsRetention }) {
-  const { t } = useTranslation("nats");
-  const p = positionOf(state, info, retention);
-  const label = t(($) => $.consumer.positionLabel, { acked: String(info.ackFloor.stream), delivered: String(info.delivered.stream), first: String(state.firstSequence), last: String(state.lastSequence) });
-  return (
-    <section aria-label={t(($) => $.consumer.position)} className="flex max-w-panel-xl flex-col gap-stack-sm">
-      <h3 className="text-body-1-strong text-fg">{t(($) => $.consumer.position)}</h3>
-      {p ? (
-        <div role="img" aria-label={label} className="flex h-inline-sm w-full overflow-hidden rounded-full bg-inset">
-          <span data-part="acked" className="h-full bg-accent-compound" style={{ width: `${p.acked}%` }} />
-          <span data-part="delivered" className="h-full bg-warning" style={{ width: `${p.delivered}%` }} />
-        </div>
-      ) : (
-        <p className="text-body-1 text-fg tabular-nums">{t(($) => $.consumer.counts, { pending: formatCount(info.numPending), ackPending: formatCount(info.numAckPending) })}</p>
-      )}
-      <div className="flex flex-wrap justify-between gap-inline-md text-caption-1 text-fg-muted tabular-nums">
-        <span>{t(($) => $.consumer.first, { sequence: String(state.firstSequence) })}</span>
-        <span>
-          {t(($) => $.consumer.floorAndDelivered, { floor: String(info.ackFloor.stream), delivered: String(info.delivered.stream) })}
-        </span>
-        <span>{t(($) => $.consumer.last, { sequence: String(state.lastSequence) })}</span>
-      </div>
-      {p ? (
-        <div className="flex flex-wrap gap-inline-lg text-caption-1 text-fg-muted">
-          <span className="flex items-center gap-inline-xs">
-            <span aria-hidden="true" className="size-icon-xs rounded-full bg-accent-compound" /> {t(($) => $.consumer.legendAcked)}
-          </span>
-          <span className="flex items-center gap-inline-xs">
-            <span aria-hidden="true" className="size-icon-xs rounded-full bg-warning" /> {t(($) => $.consumer.legendDelivered)}
-          </span>
-          <span className="flex items-center gap-inline-xs">
-            <span aria-hidden="true" className="size-icon-xs rounded-full bg-inset" /> {t(($) => $.consumer.legendRest)}
-          </span>
-        </div>
-      ) : (
-        <p className="text-caption-1 text-fg-muted">
-          {info.config.filterSubjects.length > 0 ? t(($) => $.consumer.filterNote) : retention !== "limits" ? t(($) => $.consumer.queueNote) : t(($) => $.consumer.startNote)}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function Big({ term, value }: { term: string; value: number }) {
-  return (
-    <div className="flex flex-col gap-stack-xs">
-      <span className="text-caption-1 text-fg-muted">{term}</span>
-      <span className="text-subtitle-1 tabular-nums text-fg">{formatCount(value)}</span>
-    </div>
-  );
 }
 
 /** The Consumer tab's views; Info's place is `overview` (routes.ts). */
@@ -137,6 +63,29 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const pauseAction = useAction(note);
   const [pausing, setPausing] = useState(false);
   const generation = useRef(0);
+  const { row } = useConsumerRow(client, connId, stream, name, active && !gone, note);
+  // A filtered consumer's share of the stream needs the messages its filter takes: read once a minute and on Refresh (Open question 136).
+  const filterKey = (info?.config.filterSubjects ?? []).join("\u0000");
+  const wantsCount = filterKey !== "" && info?.config.deliver === "all" && streamConfig?.retention === "limits";
+  const [filtered, setFiltered] = useState<number | null>(null);
+  useEffect(() => {
+    if (!wantsCount || connId === null) {
+      setFiltered(null);
+      return undefined;
+    }
+    let stale = false;
+    const read = () =>
+      client.nats.js.streams
+        .info({ connId, stream, subjectsFilter: filterKey.split("\u0000") })
+        .then((r) => !stale && setFiltered(r.filteredMessages ?? null))
+        .catch(() => !stale && setFiltered(null));
+    void read();
+    const timer = setInterval(() => void read(), 60_000);
+    return () => {
+      stale = true;
+      clearInterval(timer);
+    };
+  }, [client, connId, stream, wantsCount, filterKey, reloads]);
 
   // `quiet`: the auto refresh (the figures stay on failure, which is thrown).
   const load = useCallback(async (quiet = false) => {
@@ -255,13 +204,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
             {!info && !error ? <LoadingRows label={t(($) => $.consumer.loading)} /> : null}
             {info && state && streamConfig && c ? (
               <>
-                <div className="flex flex-wrap gap-inline-xl" aria-label={t(($) => $.consumer.state)}>
-                  <Big term={t(($) => $.field.pending)} value={info.numPending} />
-                  <Big term={t(($) => $.term.ackPending)} value={info.numAckPending} />
-                  <Big term={t(($) => $.field.redelivered)} value={info.numRedelivered} />
-                  <Big term={t(($) => $.consumer.waitingPulls)} value={info.numWaiting} />
-                </div>
-                <PositionBar state={state} info={info} retention={streamConfig.retention} />
+                <ConsumerOverview info={info} state={state} retention={streamConfig.retention} filtered={filtered} row={row} />
                 <div className="flex flex-wrap gap-inline-xl">
                   <DescriptionList aria-label={t(($) => $.field.configuration)} className="min-w-panel-xs flex-1">
                     <Fact term={t(($) => $.field.deliver)}>{c.deliver === "byStartSequence" ? t(($) => $.consumer.fromSequence, { sequence: String(c.startSequence ?? 0) }) : c.deliver === "byStartTime" ? t(($) => $.consumer.fromTime, { time: formatUs(c.startTimeUs) }) : c.deliver}</Fact>
@@ -274,8 +217,8 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
                     {c.inactiveThresholdMs !== undefined ? <Fact term={t(($) => $.field.inactiveThreshold)}>{formatDuration(c.inactiveThresholdMs)}</Fact> : null}
                   </DescriptionList>
                   <DescriptionList aria-label={t(($) => $.consumer.sequences)} className="min-w-panel-xs flex-1">
-                    <Fact term={t(($) => $.field.lastDelivered)}>{[t(($) => $.consumer.pair, { stream: String(info.delivered.stream), consumer: String(info.delivered.consumer) }), info.delivered.lastActiveUs ? formatAgo(info.delivered.lastActiveUs) : null].filter(Boolean).join(" · ")}</Fact>
-                    <Fact term={t(($) => $.term.ackFloor)}>{[t(($) => $.consumer.pair, { stream: String(info.ackFloor.stream), consumer: String(info.ackFloor.consumer) }), info.ackFloor.lastActiveUs ? formatAgo(info.ackFloor.lastActiveUs) : null].filter(Boolean).join(" · ")}</Fact>
+                    <Fact term={t(($) => $.cx.consumerSequence)}>{t(($) => $.cx.deliveredAndFloor, { delivered: String(info.delivered.consumer), floor: String(info.ackFloor.consumer) })}</Fact>
+                    <Fact term={t(($) => $.cx.streamSequences, { stream })}>{t(($) => $.cx.sequencesOf, { first: String(state.firstSequence), last: String(state.lastSequence) })}</Fact>
                     <Fact term={t(($) => $.field.created)}>{formatAgo(info.createdUs)}</Fact>
                     <Fact term={t(($) => $.field.replicas)}>{c.replicas !== undefined ? String(c.replicas) : t(($) => $.consumer.asStream)}</Fact>
                     {info.cluster?.leader ? <Fact term={t(($) => $.term.leaderTerm)}>{info.cluster.leader}</Fact> : null}
