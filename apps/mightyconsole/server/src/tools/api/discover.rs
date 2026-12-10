@@ -219,10 +219,10 @@ impl<F: Fetch> Walk<'_, F> {
         // The address of the link does not answer at all: neither do its other paths.
         let answer = answer?;
         // 3. The page names it.
-        if is_html(&answer) {
-            if let Some(found) = self.page(&base, &answer).await {
-                return Some(found);
-            }
+        if is_html(&answer)
+            && let Some(found) = self.page(&base, &answer).await
+        {
+            return Some(found);
         }
         // 4. The paths the frameworks use. Not for a picked definition: another spec is not it.
         if self.definition.is_some() {
