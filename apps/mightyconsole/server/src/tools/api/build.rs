@@ -433,8 +433,22 @@ pub fn form_urlencoded(fields: &[(String, String)]) -> Vec<u8> {
     out.finish().into_bytes()
 }
 
-/// A multipart body of text parts, and the boundary its `Content-Type` names.
-pub fn multipart(fields: &[(String, String)]) -> (Vec<u8>, String) {
+/// A part of a body as sent: bytes built here, or a file streamed from disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Piece {
+    Bytes(Vec<u8>),
+    File(super::uploads::Ready),
+}
+
+/// A part of a multipart body: text, or a file.
+pub enum Part<'a> {
+    Text(String, String),
+    File(String, &'a super::uploads::Ready),
+}
+
+/// A multipart body, and the boundary its `Content-Type` names. Names go in quotes with no
+/// quote, backslash or line end, so none can add a header to its part.
+pub fn multipart(parts: &[Part]) -> (Vec<Piece>, String) {
     let boundary = format!(
         "mightyconsole-{}",
         random_bytes::<12>()
@@ -443,16 +457,37 @@ pub fn multipart(fields: &[(String, String)]) -> (Vec<u8>, String) {
             .collect::<String>()
     );
     let mut out = Vec::new();
-    for (name, value) in fields {
-        let name = name.replace(['"', '\\'], "_");
-        out.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
-        out.extend_from_slice(
-            format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
-        );
-        out.extend_from_slice(value.as_bytes());
-        out.extend_from_slice(b"\r\n");
+    let mut text = Vec::new();
+    for part in parts {
+        text.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        match part {
+            Part::Text(name, value) => {
+                let name = super::uploads::safe_name(name);
+                text.extend_from_slice(
+                    format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+                );
+                text.extend_from_slice(value.as_bytes());
+            }
+            Part::File(name, file) => {
+                let (name, file_name) = (
+                    super::uploads::safe_name(name),
+                    super::uploads::safe_name(&file.name),
+                );
+                text.extend_from_slice(
+                    format!(
+                        "Content-Disposition: form-data; name=\"{name}\"; filename=\"{file_name}\"\r\nContent-Type: {}\r\n\r\n",
+                        file.media_type
+                    )
+                    .as_bytes(),
+                );
+                out.push(Piece::Bytes(std::mem::take(&mut text)));
+                out.push(Piece::File((*file).clone()));
+            }
+        }
+        text.extend_from_slice(b"\r\n");
     }
-    out.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    text.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    out.push(Piece::Bytes(text));
     (out, boundary)
 }
 
@@ -639,10 +674,26 @@ mod tests {
             form_urlencoded(&[("a".into(), "1 2".into()), ("b".into(), "&".into())]),
             b"a=1+2&b=%26"
         );
-        let (body, boundary) = multipart(&[("note".into(), "hi".into())]);
-        let text = String::from_utf8(body).unwrap();
-        assert!(text.starts_with(&format!("--{boundary}\r\n")));
-        assert!(text.contains("name=\"note\"\r\n\r\nhi\r\n"));
-        assert!(text.ends_with(&format!("--{boundary}--\r\n")));
+        let file = super::super::uploads::Ready {
+            path: "/nowhere".into(),
+            name: "a\".png\r\nX: y".into(),
+            media_type: "image/png".into(),
+            size: 3,
+        };
+        let (body, boundary) = multipart(&[
+            Part::Text("note".into(), "hi".into()),
+            Part::File("pic".into(), &file),
+        ]);
+        let [Piece::Bytes(head), Piece::File(sent), Piece::Bytes(tail)] = &body[..] else {
+            panic!("{body:?}");
+        };
+        assert_eq!(sent, &file);
+        let head = String::from_utf8(head.clone()).unwrap();
+        assert!(head.starts_with(&format!("--{boundary}\r\n")));
+        assert!(head.contains("name=\"note\"\r\n\r\nhi\r\n"));
+        assert!(head.ends_with(
+            "name=\"pic\"; filename=\"a_.png__X: y\"\r\nContent-Type: image/png\r\n\r\n"
+        ));
+        assert_eq!(tail, format!("\r\n--{boundary}--\r\n").as_bytes());
     }
 }

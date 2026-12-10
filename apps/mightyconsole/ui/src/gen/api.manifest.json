@@ -585,12 +585,33 @@
     "ApiBody": {
       "description": "The body as typed, for one media type.",
       "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiFileRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A binary body: the whole body is this file."
+        },
         "form": {
-          "description": "A form body (`application/x-www-form-urlencoded`, `multipart/form-data` text parts).",
+          "description": "A form body (`application/x-www-form-urlencoded`, `multipart/form-data` parts).",
           "items": {
             "$ref": "#/$defs/ApiFormField"
           },
           "type": "array"
+        },
+        "graphql": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiGraphql"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "mediaType": {
           "type": "string"
@@ -1158,6 +1179,31 @@
       ],
       "type": "object"
     },
+    "ApiFileRef": {
+      "description": "A file a body sends (DOC-30 OQ 27, OQ 68): the bytes stay on the server under `uploadId`\nwhile the request is open; a saved request keeps only the name and size.",
+      "properties": {
+        "fileName": {
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uploadId": {
+          "description": "From `api.uploads.finish`; dropped when the request is saved or kept in history.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "fileName",
+        "size"
+      ],
+      "type": "object"
+    },
     "ApiFit": {
       "description": "How a request fits the current spec.",
       "properties": {
@@ -1185,6 +1231,17 @@
     "ApiFormField": {
       "description": "A field of a form body.",
       "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiFileRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A file part of a `multipart/form-data` body; `value` is then not sent."
+        },
         "name": {
           "type": "string"
         },
@@ -1301,6 +1358,23 @@
       "required": [
         "from",
         "to"
+      ],
+      "type": "object"
+    },
+    "ApiGraphql": {
+      "description": "GraphQL over HTTP: sent as the JSON `{\"query\", \"variables\"}` (full GraphQL is M3).",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "variables": {
+          "description": "A JSON object as typed; empty for none.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query",
+        "variables"
       ],
       "type": "object"
     },
@@ -3420,6 +3494,156 @@
           "type": "string"
         }
       ]
+    },
+    "ApiUploadFinishInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "sha256": {
+          "default": null,
+          "description": "The file's SHA-256 in hex: checked when given.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uploadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "uploadId"
+      ],
+      "type": "object"
+    },
+    "ApiUploadFinishOutput": {
+      "description": "What a body names: `ApiFileRef`'s fields.",
+      "properties": {
+        "fileName": {
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uploadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "uploadId",
+        "fileName",
+        "size",
+        "mediaType"
+      ],
+      "type": "object"
+    },
+    "ApiUploadIdInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "uploadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "uploadId"
+      ],
+      "type": "object"
+    },
+    "ApiUploadPartInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "data": {
+          "description": "The part's bytes in base64, at most `partBytes`.",
+          "type": "string"
+        },
+        "index": {
+          "description": "0, 1, 2… in order.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uploadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "uploadId",
+        "index",
+        "data"
+      ],
+      "type": "object"
+    },
+    "ApiUploadPartOutput": {
+      "properties": {
+        "received": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "received"
+      ],
+      "type": "object"
+    },
+    "ApiUploadStartInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "mediaType": {
+          "default": null,
+          "description": "`application/octet-stream` when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connId",
+        "fileName",
+        "size"
+      ],
+      "type": "object"
+    },
+    "ApiUploadStartOutput": {
+      "properties": {
+        "partBytes": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uploadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "uploadId",
+        "partBytes"
+      ],
+      "type": "object"
     },
     "ApiVersion": {
       "description": "One kept version.",
@@ -27098,7 +27322,9 @@
         "request.headers.value",
         "request.params[in=header|cookie].value",
         "request.body.text",
-        "request.body.form.value"
+        "request.body.form.value",
+        "request.body.graphql.query",
+        "request.body.graphql.variables"
       ],
       "risk": "Read",
       "timeout_default_ms": 300000,
@@ -27124,7 +27350,9 @@
         "request.headers.value",
         "request.params[in=header|cookie].value",
         "request.body.text",
-        "request.body.form.value"
+        "request.body.form.value",
+        "request.body.graphql.query",
+        "request.body.graphql.variables"
       ],
       "risk": "Write",
       "timeout_default_ms": 300000,
@@ -27280,6 +27508,90 @@
       ],
       "risk": "Read",
       "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiUploadIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.uploads.abort",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiUploadFinishInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.uploads.finish",
+      "output": {
+        "$ref": "#/$defs/ApiUploadFinishOutput"
+      },
+      "perm": "api.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiUploadPartInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.uploads.part",
+      "output": {
+        "$ref": "#/$defs/ApiUploadPartOutput"
+      },
+      "perm": "api.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiUploadStartInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.uploads.start",
+      "output": {
+        "$ref": "#/$defs/ApiUploadStartOutput"
+      },
+      "perm": "api.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
     {
@@ -33734,5 +34046,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:c14aa8e72433d298336b1650eff84d7f4e3e0770f2e034ae9ffceb9e8675cd0f"
+  "schema_hash": "sha256:471c20eced1e502842868bf0799e665e5901580acf4f6acd6e495bd7edde6e21"
 }

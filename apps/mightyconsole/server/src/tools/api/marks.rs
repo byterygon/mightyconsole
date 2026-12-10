@@ -721,6 +721,8 @@ mod tests {
     fn post(text: &str) -> ApiItem {
         let mut item = request("POST /users", "/users", Vec::new());
         item.body = Some(ApiBody {
+            file: None,
+            graphql: None,
             media_type: "application/json; charset=utf-8".into(),
             text: text.into(),
             form: Vec::new(),
@@ -780,14 +782,18 @@ mod tests {
         );
         let mut item = post("");
         item.body = Some(ApiBody {
+            file: None,
+            graphql: None,
             media_type: "application/x-www-form-urlencoded".into(),
             text: String::new(),
             form: vec![
                 ApiFormField {
+                    file: None,
                     name: "a".into(),
                     value: "1".into(),
                 },
                 ApiFormField {
+                    file: None,
                     name: "b".into(),
                     value: "2".into(),
                 },

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:c14aa8e72433d298336b1650eff84d7f4e3e0770f2e034ae9ffceb9e8675cd0f";
+export const SCHEMA_HASH = "sha256:471c20eced1e502842868bf0799e665e5901580acf4f6acd6e495bd7edde6e21";
 
 // ---- Types
 
@@ -165,9 +165,13 @@ export type ApiBody = { mediaType: string,
  */
 text: string, 
 /**
- * A form body (`application/x-www-form-urlencoded`, `multipart/form-data` text parts).
+ * A form body (`application/x-www-form-urlencoded`, `multipart/form-data` parts).
  */
-form: Array<ApiFormField>, };
+form: Array<ApiFormField>, 
+/**
+ * A binary body: the whole body is this file.
+ */
+file?: ApiFileRef | null, graphql?: ApiGraphql | null, };
 
 export type ApiChangeCounts = { added: number, removed: number, moved: number, changed: number, };
 
@@ -312,6 +316,16 @@ status?: number,
 error?: string, };
 
 /**
+ * A file a body sends (DOC-30 OQ 27, OQ 68): the bytes stay on the server under `uploadId`
+ * while the request is open; a saved request keeps only the name and size.
+ */
+export type ApiFileRef = { 
+/**
+ * From `api.uploads.finish`; dropped when the request is saved or kept in history.
+ */
+uploadId?: string | null, fileName: string, size: number, };
+
+/**
  * How a request fits the current spec.
  */
 export type ApiFit = { match: ApiMatch, marks: Array<ApiMark>, 
@@ -323,7 +337,11 @@ more: boolean, };
 /**
  * A field of a form body.
  */
-export type ApiFormField = { name: string, value: string, };
+export type ApiFormField = { name: string, value: string, 
+/**
+ * A file part of a `multipart/form-data` body; `value` is then not sent.
+ */
+file?: ApiFileRef | null, };
 
 /**
  * The spec the add form's Test found.
@@ -349,6 +367,15 @@ servers: Array<ApiServer>, };
 export type ApiFoundVia = "link" | "query" | "page" | "config" | "inline" | "wellKnown";
 
 export type ApiFromTo = { from: string, to: string, };
+
+/**
+ * GraphQL over HTTP: sent as the JSON `{"query", "variables"}` (full GraphQL is M3).
+ */
+export type ApiGraphql = { query: string, 
+/**
+ * A JSON object as typed; empty for none.
+ */
+variables: string, };
 
 /**
  * A header the spec does not declare, or one a folder adds to what it holds.
@@ -873,6 +900,39 @@ chain: number, };
 export type ApiTried = { url: string, reason: ApiTriedReason, status?: number, detail?: string, };
 
 export type ApiTriedReason = "status" | "nothingNamed" | "notASpec" | "overLimit" | "unreachable";
+
+export type ApiUploadFinishInput = { connId: string, uploadId: string, 
+/**
+ * The file's SHA-256 in hex: checked when given.
+ */
+sha256?: string | null, };
+
+/**
+ * What a body names: `ApiFileRef`'s fields.
+ */
+export type ApiUploadFinishOutput = { uploadId: string, fileName: string, size: number, mediaType: string, };
+
+export type ApiUploadIdInput = { connId: string, uploadId: string, };
+
+export type ApiUploadPartInput = { connId: string, uploadId: string, 
+/**
+ * 0, 1, 2… in order.
+ */
+index: number, 
+/**
+ * The part's bytes in base64, at most `partBytes`.
+ */
+data: string, };
+
+export type ApiUploadPartOutput = { received: number, };
+
+export type ApiUploadStartInput = { connId: string, fileName: string, size: number, 
+/**
+ * `application/octet-stream` when left out.
+ */
+mediaType?: string | null, };
+
+export type ApiUploadStartOutput = { uploadId: string, partBytes: number, };
 
 /**
  * One kept version.
@@ -7469,6 +7529,10 @@ export interface Procedures {
   readonly "api.spec.sync": ProcedureDef<"mutation", ApiSyncInput, ApiSyncOutput, ToolError>;
   readonly "api.spec.versions": ProcedureDef<"query", ApiConnIdInput, ApiVersionsOutput, ToolError>;
   readonly "api.test": ProcedureDef<"mutation", ToolTestInput, ApiTestOutput, ToolError>;
+  readonly "api.uploads.abort": ProcedureDef<"mutation", ApiUploadIdInput, Empty, ToolError>;
+  readonly "api.uploads.finish": ProcedureDef<"mutation", ApiUploadFinishInput, ApiUploadFinishOutput, ToolError>;
+  readonly "api.uploads.part": ProcedureDef<"mutation", ApiUploadPartInput, ApiUploadPartOutput, ToolError>;
+  readonly "api.uploads.start": ProcedureDef<"mutation", ApiUploadStartInput, ApiUploadStartOutput, ToolError>;
   readonly "app.account.changePassword": ProcedureDef<"mutation", ChangePasswordInput, Empty, ToolError>;
   readonly "app.account.totp.begin": ProcedureDef<"mutation", Empty, TotpEnrolmentOutput, ToolError>;
   readonly "app.account.totp.confirm": ProcedureDef<"mutation", TotpConfirmInput, RecoveryCodes, ToolError>;
@@ -7872,6 +7936,12 @@ export interface Api {
       readonly versions: Procedures["api.spec.versions"];
     };
     readonly test: Procedures["api.test"];
+    readonly uploads: {
+      readonly abort: Procedures["api.uploads.abort"];
+      readonly finish: Procedures["api.uploads.finish"];
+      readonly part: Procedures["api.uploads.part"];
+      readonly start: Procedures["api.uploads.start"];
+    };
   };
   readonly app: {
     readonly account: {
@@ -8992,6 +9062,48 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 120000,
       timeoutMaxMs: 300000,
+    },
+    uploads: {
+      abort: {
+        name: "api.uploads.abort",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      finish: {
+        name: "api.uploads.finish",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      part: {
+        name: "api.uploads.part",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      start: {
+        name: "api.uploads.start",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
   },
   app: {

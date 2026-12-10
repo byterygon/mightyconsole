@@ -225,4 +225,48 @@ async fn a_spec_behind_a_jump_host_syncs_to_its_second_version() {
     let out = tab.result(10).await;
     assert_eq!(out["status"], 302, "{out}");
     assert_eq!(out["redirect"]["follow"], "/echo/moved", "{out}");
+
+    // A file uploaded in a part goes out as the body, streamed with its length.
+    tab.call(
+        11,
+        "api.uploads.start",
+        json!({ "connId": conn, "fileName": "lab.bin", "size": 8 }),
+    )
+    .await;
+    let upload = tab.result(11).await["uploadId"].clone();
+    tab.call(
+        12,
+        "api.uploads.part",
+        json!({ "connId": conn, "uploadId": upload, "index": 0, "data": BASE64.encode(b"lab\0file") }),
+    )
+    .await;
+    tab.result(12).await;
+    tab.call(
+        13,
+        "api.uploads.finish",
+        json!({ "connId": conn, "uploadId": upload }),
+    )
+    .await;
+    tab.result(13).await;
+    tab.call(
+        14,
+        "api.send.write",
+        json!({ "connId": conn, "environment": "lab",
+                "request": { "kind": "request", "name": "up", "method": "POST", "path": "/echo/up",
+                             "params": [], "headers": [], "auth": { "kind": "none" }, "variables": {},
+                             "body": { "mediaType": "", "text": "", "form": [],
+                                       "file": { "uploadId": upload, "fileName": "lab.bin", "size": 8 } } } }),
+    )
+    .await;
+    let out = tab.result(14).await;
+    let body = BASE64
+        .decode(out["body"]["base64"].as_str().unwrap())
+        .unwrap();
+    let echo: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(echo["method"], "POST", "{echo}");
+    assert_eq!(
+        BASE64.decode(echo["body"].as_str().unwrap()).unwrap(),
+        b"lab\0file",
+        "{echo}"
+    );
 }

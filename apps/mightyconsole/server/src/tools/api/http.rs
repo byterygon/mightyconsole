@@ -7,8 +7,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use http_body_util::{BodyExt as _, Full};
+use http_body_util::combinators::UnsyncBoxBody;
+use http_body_util::{BodyExt as _, Full, StreamBody};
 use hyper::Request;
+use hyper::body::Frame;
 use hyper_util::rt::TokioIo;
 use rustls::ClientConfig;
 use rustls::pki_types::ServerName;
@@ -17,6 +19,7 @@ use tower_service::Service as _;
 use url::Url;
 
 use super::TOOL;
+use super::build::Piece;
 use crate::core::outbound::{Conn, Connector};
 use crate::core::{ToolError, ToolErrorKind};
 
@@ -72,12 +75,77 @@ pub fn where_(url: &Url) -> String {
 trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin {}
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin> Stream for T {}
 
+/// A request body: built bytes, or a stream that reads files from disk as it goes.
+pub type SendBody = UnsyncBoxBody<Bytes, std::io::Error>;
+
+/// How much of a file one frame carries.
+const FILE_CHUNK: usize = 64 * 1024;
+
+/// The body of `pieces`: whole when it has no file, else streamed, each file opened when its
+/// turn comes and read no further than the size it was uploaded with.
+pub fn body(pieces: Vec<Piece>) -> SendBody {
+    if pieces.iter().all(|p| matches!(p, Piece::Bytes(_))) {
+        let bytes: Vec<u8> = pieces
+            .into_iter()
+            .flat_map(|p| match p {
+                Piece::Bytes(b) => b,
+                Piece::File(_) => Vec::new(),
+            })
+            .collect();
+        return Full::new(Bytes::from(bytes))
+            .map_err(|never| match never {})
+            .boxed_unsync();
+    }
+    type Open = Option<(tokio::fs::File, u64)>;
+    let frames = futures_util::stream::unfold(
+        (pieces.into_iter(), None::<(tokio::fs::File, u64)>),
+        |(mut rest, mut open): (std::vec::IntoIter<Piece>, Open)| async move {
+            use tokio::io::AsyncReadExt as _;
+            loop {
+                if let Some((file, left)) = open.as_mut() {
+                    if *left == 0 {
+                        open = None;
+                        continue;
+                    }
+                    let mut buf =
+                        vec![0; FILE_CHUNK.min(usize::try_from(*left).unwrap_or(FILE_CHUNK))];
+                    return match file.read(&mut buf).await {
+                        Ok(0) => Some((
+                            Err(std::io::Error::new(
+                                std::io::ErrorKind::UnexpectedEof,
+                                "a file is shorter than it was uploaded",
+                            )),
+                            (rest, None),
+                        )),
+                        Ok(n) => {
+                            buf.truncate(n);
+                            *left -= n as u64;
+                            Some((Ok(Frame::data(Bytes::from(buf))), (rest, open)))
+                        }
+                        Err(e) => Some((Err(e), (rest, None))),
+                    };
+                }
+                match rest.next()? {
+                    Piece::Bytes(b) => {
+                        return Some((Ok(Frame::data(Bytes::from(b))), (rest, None)));
+                    }
+                    Piece::File(f) => match tokio::fs::File::open(&f.path).await {
+                        Ok(file) => open = Some((file, f.size)),
+                        Err(e) => return Some((Err(e), (rest, None))),
+                    },
+                }
+            }
+        },
+    );
+    StreamBody::new(frames).boxed_unsync()
+}
+
 /// Sends `request` to `url` and reads the answer, all within `deadline`.
 pub async fn exchange(
     mut connector: Connector,
     tls: Option<Arc<ClientConfig>>,
     url: &Url,
-    request: Request<Full<Bytes>>,
+    request: Request<SendBody>,
     deadline: Duration,
 ) -> Result<Exchange, ToolError> {
     let started = Instant::now();

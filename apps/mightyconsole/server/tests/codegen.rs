@@ -410,6 +410,35 @@ fn the_procedures_of_the_spec() {
                 Some(Duration::from_secs(300)),
             ),
         ),
+        // Files for request bodies: write only (DOC-30 OQ 68).
+        (
+            "api.uploads.abort",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.uploads.finish",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.uploads.part",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.uploads.start",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            defaults,
+        ),
         // A built-in account's own password and second factor (DOC-25 §3.2.6, TSK-142).
         (
             "app.account.changePassword",
@@ -2330,6 +2359,8 @@ fn the_procedures_of_the_spec() {
                 "request.params[in=header|cookie].value",
                 "request.body.text",
                 "request.body.form.value",
+                "request.body.graphql.query",
+                "request.body.graphql.variables",
             ]
         );
     }

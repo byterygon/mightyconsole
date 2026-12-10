@@ -47,6 +47,7 @@ fn mine() -> Mine {
         prefs: super::super::prefs::Prefs::default(),
         schemes: BTreeMap::new(),
         variables: BTreeMap::new(),
+        files: BTreeMap::new(),
     }
 }
 
@@ -277,24 +278,34 @@ fn bodies_carry_their_media_type() {
         value: "text/plain".into(),
     });
     d.body = Some(ApiBody {
+        file: None,
+        graphql: None,
         media_type: "application/json".into(),
         text: r#"{"name":"{{user}}"}"#.into(),
         form: Vec::new(),
     });
     let built = build_request(&d, &env(), &mine()).unwrap();
-    assert_eq!(built.body, br#"{"name":"shared-user"}"#);
+    assert_eq!(
+        built.body,
+        [Piece::Bytes(br#"{"name":"shared-user"}"#.to_vec())]
+    );
     assert_eq!(header(&built, "content-type"), Some("application/json"));
     d.body = Some(ApiBody {
+        file: None,
+        graphql: None,
         media_type: "application/x-www-form-urlencoded".into(),
         text: String::new(),
         form: vec![ApiFormField {
+            file: None,
             name: "a".into(),
             value: "1 2".into(),
         }],
     });
     let built = build_request(&d, &env(), &mine()).unwrap();
-    assert_eq!(built.body, b"a=1+2");
+    assert_eq!(built.body, [Piece::Bytes(b"a=1+2".to_vec())]);
     d.body = Some(ApiBody {
+        file: None,
+        graphql: None,
         media_type: "text/plain".into(),
         text: "x".repeat(build::MAX_BODY + 1),
         form: Vec::new(),
@@ -303,6 +314,129 @@ fn bodies_carry_their_media_type() {
         build_request(&d, &env(), &mine()).err().unwrap().field,
         "request.body"
     );
+}
+
+#[test]
+fn files_and_graphql_bodies_are_built_and_a_gone_file_is_refused() {
+    use crate::tools::api::requests::{ApiFileRef, ApiGraphql};
+    use crate::tools::api::uploads::Ready;
+    let mut d = draft();
+    d.method = Some("POST".into());
+    d.endpoint = None;
+    d.path = Some("/users".into());
+    d.params.clear();
+    let mut mine = mine();
+    let pic = Ready {
+        path: "/uploads/u1".into(),
+        name: "pic.png".into(),
+        media_type: "image/png".into(),
+        size: 5 * 1024 * 1024,
+    };
+    mine.files.insert("u1".into(), pic.clone());
+    let file = |id: &str| ApiFileRef {
+        upload_id: Some(id.into()),
+        file_name: "pic.png".into(),
+        size: 0,
+    };
+
+    // A binary body is the file, with its media type; it does not count to the 1 MiB.
+    d.body = Some(ApiBody {
+        media_type: String::new(),
+        text: String::new(),
+        form: Vec::new(),
+        file: Some(file("u1")),
+        graphql: None,
+    });
+    let built = build_request(&d, &env(), &mine).unwrap();
+    assert_eq!(built.body, [Piece::File(pic.clone())]);
+    assert_eq!(header(&built, "content-type"), Some("image/png"));
+
+    // Multipart: text parts and a file part.
+    d.body = Some(ApiBody {
+        media_type: "multipart/form-data".into(),
+        text: String::new(),
+        form: vec![
+            ApiFormField {
+                name: "who".into(),
+                value: "{{user}}".into(),
+                file: None,
+            },
+            ApiFormField {
+                name: "pic".into(),
+                value: String::new(),
+                file: Some(file("u1")),
+            },
+        ],
+        file: None,
+        graphql: None,
+    });
+    let built = build_request(&d, &env(), &mine).unwrap();
+    let [Piece::Bytes(head), Piece::File(sent), Piece::Bytes(_)] = &built.body[..] else {
+        panic!("{:?}", built.body);
+    };
+    assert_eq!(sent, &pic);
+    let head = String::from_utf8_lossy(head);
+    assert!(head.contains("shared-user"), "{head}");
+    assert!(head.contains("filename=\"pic.png\""), "{head}");
+
+    // A file no longer on the server (or another session's) is refused where it is named.
+    d.body.as_mut().unwrap().form[1].file = Some(file("gone"));
+    assert_eq!(
+        build_request(&d, &env(), &mine).err().unwrap().field,
+        "request.body.form.1.file"
+    );
+
+    // GraphQL: the query and variables as JSON, variables resolved; not an object is refused.
+    d.body = Some(ApiBody {
+        media_type: String::new(),
+        text: String::new(),
+        form: Vec::new(),
+        file: None,
+        graphql: Some(ApiGraphql {
+            query: "query { user(name: \"{{user}}\") { id } }".into(),
+            variables: r#"{"n": "{{user}}"}"#.into(),
+        }),
+    });
+    let built = build_request(&d, &env(), &mine).unwrap();
+    let [Piece::Bytes(sent)] = &built.body[..] else {
+        panic!("{:?}", built.body);
+    };
+    let sent: Value = serde_json::from_slice(sent).unwrap();
+    assert_eq!(
+        sent,
+        json!({ "query": "query { user(name: \"shared-user\") { id } }", "variables": { "n": "shared-user" } })
+    );
+    assert_eq!(header(&built, "content-type"), Some("application/json"));
+    d.body.as_mut().unwrap().graphql.as_mut().unwrap().variables = "[1]".into();
+    assert_eq!(
+        build_request(&d, &env(), &mine).err().unwrap().field,
+        "request.body.graphql.variables"
+    );
+}
+
+#[test]
+fn a_saved_body_keeps_no_upload_id() {
+    use crate::tools::api::requests::ApiFileRef;
+    let f = ApiFileRef {
+        upload_id: Some("u1".into()),
+        file_name: "a.bin".into(),
+        size: 3,
+    };
+    let body = ApiBody {
+        media_type: "multipart/form-data".into(),
+        text: String::new(),
+        form: vec![ApiFormField {
+            name: "a".into(),
+            value: String::new(),
+            file: Some(f.clone()),
+        }],
+        file: Some(f),
+        graphql: None,
+    }
+    .without_uploads();
+    assert_eq!(body.file.unwrap().upload_id, None);
+    assert_eq!(body.form[0].file.as_ref().unwrap().upload_id, None);
+    assert_eq!(body.form[0].file.as_ref().unwrap().file_name, "a.bin");
 }
 
 #[test]

@@ -20,8 +20,6 @@ use std::time::{Duration, Instant};
 use ambidex::{Code, Ctx, RpcError, rpc};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use bytes::Bytes;
-use http_body_util::Full;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,7 +27,7 @@ use ts_rs::TS;
 use url::Url;
 
 use super::auth::{self, Applied, Place};
-use super::build::{self, Refused, Source, Variables};
+use super::build::{self, Piece, Refused, Source, Variables};
 use super::requests::{
     self, ApiHeaderValue, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, decode_all, mine_error,
 };
@@ -274,7 +272,7 @@ impl Drop for Flight {
     }
 }
 
-fn refused(e: Refused) -> ToolError {
+pub(super) fn refused(e: Refused) -> ToolError {
     ToolError::invalid(TOOL, &e.field, e.message)
 }
 
@@ -295,6 +293,8 @@ struct Mine {
     schemes: BTreeMap<String, String>,
     /// My secret variables for the environment.
     variables: BTreeMap<String, String>,
+    /// The files the draft names, by upload id: uploaded by this session on this connection.
+    files: BTreeMap<String, super::uploads::Ready>,
 }
 
 fn read_mine(
@@ -341,6 +341,7 @@ fn read_mine(
         prefs,
         schemes,
         variables,
+        files: BTreeMap::new(),
     })
 }
 
@@ -348,7 +349,7 @@ fn read_mine(
 struct Built {
     url: build::Target,
     headers: Vec<(String, String)>,
-    body: Vec<u8>,
+    body: Vec<Piece>,
     applied: Applied,
     replaced: Vec<String>,
     secrets: Vec<String>,
@@ -466,26 +467,78 @@ fn build_request(
         build::check_value(&at, &value)?;
         headers.push((h.name.clone(), value));
     }
-    let body = match &draft.body {
-        None => None,
-        Some(b) if !b.form.is_empty() => {
-            let fields: Vec<(String, String)> = b
-                .form
-                .iter()
-                .map(|f| (f.name.clone(), vars.resolve(&f.value)))
-                .collect();
-            Some(match build::essence(&b.media_type).as_str() {
-                "multipart/form-data" => {
-                    let (bytes, boundary) = build::multipart(&fields);
-                    (bytes, format!("multipart/form-data; boundary={boundary}"))
-                }
-                _ => (
-                    build::form_urlencoded(&fields),
-                    "application/x-www-form-urlencoded".to_owned(),
+    let file = |at: &str, f: &super::requests::ApiFileRef| {
+        f.upload_id
+            .as_deref()
+            .and_then(|id| mine.files.get(id))
+            .ok_or_else(|| Refused {
+                field: at.to_owned(),
+                message: format!(
+                    "{} is no longer on the server: choose it again",
+                    f.file_name
                 ),
             })
+    };
+    let body: Option<(Vec<Piece>, String)> = match &draft.body {
+        None => None,
+        Some(b) if b.graphql.is_some() => {
+            let g = b.graphql.as_ref().expect("checked");
+            let mut sent = serde_json::json!({ "query": vars.resolve(&g.query) });
+            let variables = vars.resolve(&g.variables);
+            if !variables.trim().is_empty() {
+                sent["variables"] = serde_json::from_str::<Value>(&variables)
+                    .ok()
+                    .filter(Value::is_object)
+                    .ok_or_else(|| Refused {
+                        field: "request.body.graphql.variables".into(),
+                        message: "a JSON object".into(),
+                    })?;
+            }
+            Some((
+                vec![Piece::Bytes(sent.to_string().into_bytes())],
+                "application/json".to_owned(),
+            ))
         }
-        Some(b) => Some((vars.resolve(&b.text).into_bytes(), b.media_type.clone())),
+        Some(b) if b.file.is_some() => {
+            let f = file("request.body.file", b.file.as_ref().expect("checked"))?;
+            let media = if b.media_type.trim().is_empty() {
+                f.media_type.clone()
+            } else {
+                b.media_type.clone()
+            };
+            Some((vec![Piece::File(f.clone())], media))
+        }
+        Some(b) if !b.form.is_empty() => match build::essence(&b.media_type).as_str() {
+            "multipart/form-data" => {
+                let mut parts = Vec::new();
+                for (n, f) in b.form.iter().enumerate() {
+                    parts.push(match &f.file {
+                        Some(r) => build::Part::File(
+                            f.name.clone(),
+                            file(&format!("request.body.form.{n}.file"), r)?,
+                        ),
+                        None => build::Part::Text(f.name.clone(), vars.resolve(&f.value)),
+                    });
+                }
+                let (pieces, boundary) = build::multipart(&parts);
+                Some((pieces, format!("multipart/form-data; boundary={boundary}")))
+            }
+            _ => {
+                let fields: Vec<(String, String)> = b
+                    .form
+                    .iter()
+                    .map(|f| (f.name.clone(), vars.resolve(&f.value)))
+                    .collect();
+                Some((
+                    vec![Piece::Bytes(build::form_urlencoded(&fields))],
+                    "application/x-www-form-urlencoded".to_owned(),
+                ))
+            }
+        },
+        Some(b) => Some((
+            vec![Piece::Bytes(vars.resolve(&b.text).into_bytes())],
+            b.media_type.clone(),
+        )),
     };
     if !vars.missing.is_empty() {
         return Err(Refused {
@@ -550,9 +603,17 @@ fn build_request(
             None => headers.push(("Cookie".into(), jar.join("; "))),
         }
     }
-    let mut body_bytes = Vec::new();
-    if let Some((bytes, media)) = body {
-        if bytes.len() > build::MAX_BODY {
+    let mut body_pieces = Vec::new();
+    if let Some((pieces, media)) = body {
+        // What is typed counts to the 1 MiB; files to their own limits (DOC-30 OQ 68).
+        let typed: usize = pieces
+            .iter()
+            .map(|p| match p {
+                Piece::Bytes(b) => b.len(),
+                Piece::File(_) => 0,
+            })
+            .sum();
+        if typed > build::MAX_BODY {
             return Err(Refused {
                 field: "request.body".into(),
                 message: format!("at most {} KiB", build::MAX_BODY / 1024),
@@ -563,7 +624,7 @@ fn build_request(
             build::check_value("request.body.mediaType", &media)?;
             headers.push(("Content-Type".into(), media));
         }
-        body_bytes = bytes;
+        body_pieces = pieces;
     }
     if !headers
         .iter()
@@ -596,7 +657,7 @@ fn build_request(
     Ok(Built {
         url,
         headers,
-        body: body_bytes,
+        body: body_pieces,
         applied,
         replaced,
         secrets,
@@ -624,6 +685,7 @@ fn host_header(url: &Url) -> String {
 
 async fn send(
     hub: &Arc<Hub>,
+    uploads: &super::uploads::Uploads,
     ctx: &Ctx,
     input: ApiSendInput,
     write: bool,
@@ -632,13 +694,14 @@ async fn send(
         ("tool", TOOL.to_owned()),
         ("environment", input.environment.clone()),
     ];
-    let out = send_noted(hub, ctx, input, write, &mut notes).await;
+    let out = send_noted(hub, uploads, ctx, input, write, &mut notes).await;
     hub.audit_notes().add(ctx, notes);
     out
 }
 
 async fn send_noted(
     hub: &Arc<Hub>,
+    uploads: &super::uploads::Uploads,
     ctx: &Ctx,
     input: ApiSendInput,
     write: bool,
@@ -680,6 +743,20 @@ async fn send_noted(
         );
         blocking(move || read_mine(&store, &profile_id, &user, &env)).await?
     };
+    let mut mine = mine;
+    let named = draft.body.iter().flat_map(|b| {
+        b.form
+            .iter()
+            .filter_map(|f| f.file.as_ref())
+            .chain(&b.file)
+            .filter_map(|f| f.upload_id.clone())
+    });
+    for id in named.collect::<Vec<_>>() {
+        // One gone is refused by the build, with the field it is in.
+        if let Ok(file) = uploads.ready(ctx, &input.conn_id, &id).await {
+            mine.files.insert(id, file);
+        }
+    }
     let mut built = build_request(&draft, &env, &mine).map_err(refused)?;
     // The jar's cookies first; the request's own and the credential's win (DOC-30 OQ 24).
     let jar = handle.value.cookies.pairs(&env.id, &built.url.url());
@@ -736,9 +813,29 @@ async fn send_noted(
         }
         request = request.header(name.as_str(), value);
     }
-    let bytes_out = built.body.len() as u64;
+    let bytes_out: u64 = built
+        .body
+        .iter()
+        .map(|p| match p {
+            Piece::Bytes(b) => b.len() as u64,
+            Piece::File(f) => f.size,
+        })
+        .sum();
+    let files: Vec<String> = built
+        .body
+        .iter()
+        .filter_map(|p| match p {
+            Piece::File(f) => Some(format!("{} ({} bytes)", f.name, f.size)),
+            Piece::Bytes(_) => None,
+        })
+        .collect();
+    if !files.is_empty() {
+        notes.push(("files", files.join(", ")));
+        // Streamed: the length is said, not chunked (many servers refuse chunked multipart).
+        request = request.header(hyper::header::CONTENT_LENGTH, bytes_out);
+    }
     let request = request
-        .body(Full::new(Bytes::from(built.body.clone())))
+        .body(super::http::body(built.body.clone()))
         .map_err(|e| ToolError::invalid(TOOL, "request", e.to_string()))?;
     let deadline = Duration::from_millis(
         input
@@ -887,7 +984,10 @@ async fn send_noted(
             credential: out.credential.clone(),
             has_response: false,
         },
-        request: draft,
+        request: ApiItemDraft {
+            body: draft.body.map(super::requests::ApiBody::without_uploads),
+            ..draft
+        },
         request_line: out.timeline.request_line.clone(),
         request_headers: super::history::kept_headers(&out.timeline.request_headers),
         response_headers: Vec::new(),
@@ -925,7 +1025,7 @@ async fn send_noted(
 }
 
 /// `api.send.*` and `api.response.read`.
-pub struct ApiSendApi(pub Arc<Hub>);
+pub struct ApiSendApi(pub Arc<Hub>, pub Arc<super::uploads::Uploads>);
 
 #[rpc::router(namespace = "api.send")]
 impl ApiSendApi {
@@ -939,12 +1039,14 @@ impl ApiSendApi {
             "request.params[in=header|cookie].value",
             "request.body.text",
             "request.body.form.value",
+            "request.body.graphql.query",
+            "request.body.graphql.variables",
         ],
         timeout_default = "5m",
         timeout_max = "6m",
     )]
     async fn read(&self, ctx: Ctx, input: ApiSendInput) -> ToolResult<ApiSendOutput> {
-        send(&self.0, &ctx, input, false).await
+        send(&self.0, &self.1, &ctx, input, false).await
     }
 
     /// Sends a `POST`, `PUT`, `PATCH` or `DELETE` (DOC-30 §3.9.3): no typed confirmation; a
@@ -957,12 +1059,14 @@ impl ApiSendApi {
             "request.params[in=header|cookie].value",
             "request.body.text",
             "request.body.form.value",
+            "request.body.graphql.query",
+            "request.body.graphql.variables",
         ],
         timeout_default = "5m",
         timeout_max = "6m",
     )]
     async fn write(&self, ctx: Ctx, input: ApiSendInput) -> ToolResult<ApiSendOutput> {
-        send(&self.0, &ctx, input, true).await
+        send(&self.0, &self.1, &ctx, input, true).await
     }
 }
 

@@ -10,7 +10,8 @@
 //!   read is a procedure marked `audit = "always"` (DOC-25 §3.5.2): the classification lives in
 //!   the procedure, the sink reads it from the router's table ([`SensitiveTable::fill`]) and has
 //!   no list of names. `audit.reads = "all"` keeps every call. The quiet calls (`term.write`,
-//!   `term.resize`, `nats.obj.uploadPart`: one per keystroke batch or 4 MiB part) stay out
+//!   `term.resize`, `nats.obj.uploadPart`, `api.uploads.part`: one per keystroke batch or 4 MiB
+//!   part) stay out
 //!   whatever the setting, because terminal input carries typed passwords and the upload that
 //!   started them is recorded; a refusal of one is still recorded.
 //! - [`EventLog`] writes the events that are not calls: sign-in, sign-out, a session ending, the
@@ -239,7 +240,12 @@ impl AuditNotes {
 }
 
 /// The calls that are never recorded unless refused (see the module docs).
-const QUIET: [&str; 3] = ["term.write", "term.resize", "nats.obj.uploadPart"];
+const QUIET: [&str; 4] = [
+    "term.write",
+    "term.resize",
+    "nats.obj.uploadPart",
+    "api.uploads.part",
+];
 
 /// What the router writes into: the filter in front of the log.
 pub struct McAuditSink {
@@ -1196,6 +1202,7 @@ mod tests {
             "term.write",
             "term.resize",
             "nats.obj.uploadPart",
+            "api.uploads.part",
         ] {
             sink.append(entry(name, Risk::Write)).await.unwrap();
         }
