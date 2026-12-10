@@ -516,6 +516,7 @@ export default {
         vitest("test/nats-jetstream.test.tsx", "an unfiltered consumer's position is a bar"),
         vitest("test/nats-jetstream.test.tsx", "a filtered consumer's share is drawn against the messages its filter takes"),
         vitest("test/nats-jetstream.test.tsx", "the health line: the Monitor's worst finding"),
+        vitest("test/nats-jetstream.test.tsx", "Consumers: the Health column is the Monitor's worst rule"),
         vitest("test/nats-jetstream.test.tsx", "the consumer form"),
         browser("the billing consumer, then create and delete one", async ({ page, origin, until, run, shot }) => {
           const name = `walk-${Date.now().toString(36)}`;

@@ -225,10 +225,13 @@ describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
   });
 });
 
+// The Consumer tab's own watch of the Monitor: no samples in these tests, so its health line reads the one read.
+const monitor = { watch: vi.fn(() => ({ chunks: async function* () {}, result: new Promise<never>(() => undefined), cancel: vi.fn() })), control: vi.fn(async () => ({})) };
+
 describe("Stream (spec §6.3)", () => {
   const client = (over: Record<string, unknown> = {}) => {
     const streams = { info: vi.fn(async () => info()), purge: vi.fn(async () => ({ purged: 512_000 })), delete: vi.fn(async () => ({})), update: vi.fn(async ({ config }: { config: NatsStreamConfig }) => info({}, config)), list: vi.fn(async () => []), browse: vi.fn(), getMessage: vi.fn(), ...over };
-    return { nats: { js: { streams, consumers: { list: vi.fn(async () => [consumer()]), create: vi.fn() } } }, messaging: { filter: { check: vi.fn(async () => ({ ok: true, errors: [] })) }, schemas: { inspect: vi.fn() } } };
+    return { nats: { monitor, js: { streams, consumers: { list: vi.fn(async () => [consumer()]), create: vi.fn() } } }, messaging: { filter: { check: vi.fn(async () => ({ ok: true, errors: [] })) }, schemas: { inspect: vi.fn() } } };
   };
 
   test("Info: counts, limits as bars, the configuration, the cluster and the busiest subjects", async () => {
@@ -340,11 +343,29 @@ describe("Stream (spec §6.3)", () => {
     expect(byText(/its settings follow the origin/)).not.toBeNull();
   });
 
+  test("Consumers: the Health column is the Monitor's worst rule for the consumer (Open question 138)", async () => {
+    const lines = [
+      { t: "begin", full: true, header: { tMs: 1, intervalMs: 10_000, source: "jetstream", version: 1 } },
+      { t: "consumer", stream: "ORDERS", name: "billing", level: "critical", findings: [{ rule: "ackPending", level: "critical", measure: "ackPending", value: 10, limit: 10 }], pending: 4812, ackPending: 10, maxAckPending: 10, redelivered: 0, waiting: 0, drain: { kind: "never" }, paused: false, deadLetters: 0, createdMs: 0, sampledMs: 1, series: [] },
+      { t: "end" },
+    ];
+    const bytes = new TextEncoder().encode(lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const watching = { watch: vi.fn(() => ({ chunks: async function* () { yield bytes; }, result: new Promise<never>(() => undefined), cancel: vi.fn() })), control: vi.fn(async () => ({})) };
+    const c = client();
+    c.nats.monitor = watching as unknown as typeof monitor;
+    await mountWithStore(<StreamTab {...props(c, "nats.stream", { stream: "ORDERS", section: "consumers" })} />);
+    await waitFor(() => byText("Delivery has stopped") !== null, "the worst rule, in words");
+    expect(watching.watch).toHaveBeenCalledWith(expect.objectContaining({ expanded: ["ORDERS"] }), expect.anything());
+  });
+
   test("Consumers: the table opens a consumer", async () => {
     const p = props(client(), "nats.stream", { stream: "ORDERS", section: "consumers" });
     await mountWithStore(<StreamTab {...p} />);
     await waitFor(() => byRole("button", "billing") !== null, "the table");
-    expect(byText("pull · durable")).not.toBeNull();
+    // The Kind column is gone (Open question 138): health, then the numbers under the Consumer's names.
+    expect(byText("pull · durable")).toBeNull();
+    expect(byText("No problem in this read")).not.toBeNull();
+    expect(byText("Pending")).not.toBeNull();
     expect(byText("4,812")).not.toBeNull();
     await click(byRole("button", "billing"));
     expect(p.openTab).toHaveBeenCalledWith({ kind: "nats.consumer", params: { stream: "ORDERS", consumer: "billing" }, title: "billing" });
@@ -352,9 +373,6 @@ describe("Stream (spec §6.3)", () => {
     expect(discardLine(info({}, { retention: "workQueue" }))).toMatch(/Work queue/);
   });
 });
-
-// The Consumer tab's own watch of the Monitor: no samples in these tests, so its health line reads the one read.
-const monitor = { watch: vi.fn(() => ({ chunks: async function* () {}, result: new Promise<never>(() => undefined), cancel: vi.fn() })), control: vi.fn(async () => ({})) };
 
 describe("Consumer (spec §6.3)", () => {
   test("pending, ack pending, redelivered and waiting; the position bar; Pause auto refresh", async () => {

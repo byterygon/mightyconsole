@@ -2,11 +2,11 @@
 // of the stream, with the stream expanded, and the one `ConsumerRow` of the consumer out of it. The
 // same rules and thresholds as the Monitor (the server's, never a second set); a hidden tab pauses
 // its watch. The watch has its own id, so it never pauses or changes the Monitor tab's.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { liveTimeout, type MightyClient } from "@/app/client";
 import * as api from "@/gen/api";
 import type { Line, MonitorState } from "./model";
-import { type ConsumerRow, EMPTY_STATE, Groups, applyGroup, consumerKey } from "./model";
+import { type ConsumerRow, EMPTY_STATE, Groups, applyGroup } from "./model";
 import { parseLines } from "../../docker/format";
 
 export interface ConsumerWatch {
@@ -16,7 +16,15 @@ export interface ConsumerWatch {
   sampledMs: number | null;
 }
 
+/** One consumer's row of the stream's watch. */
 export function useConsumerRow(client: MightyClient, connId: string | null, stream: string, consumer: string, active: boolean, onError: (e: unknown) => void): ConsumerWatch {
+  const rows = useStreamConsumers(client, connId, stream, active, onError);
+  const row = rows.get(consumer) ?? null;
+  return { row, sampledMs: row?.sampledMs ?? null };
+}
+
+/** The rows of every consumer of the stream, by name; empty until the first samples. */
+export function useStreamConsumers(client: MightyClient, connId: string | null, stream: string, active: boolean, onError: (e: unknown) => void): ReadonlyMap<string, ConsumerRow> {
   const [state, setState] = useState<MonitorState>(EMPTY_STATE);
   const watch = useRef<{ streamId: string; paused: boolean } | null>(null);
   const [ready, setReady] = useState(0);
@@ -66,6 +74,9 @@ export function useConsumerRow(client: MightyClient, connId: string | null, stre
     client.nats.monitor.control({ connId, streamId: w.streamId, paused: !active }).catch((e: unknown) => latest.current.onError(e));
   }, [client, connId, active, ready]);
 
-  const row = state.consumers.get(consumerKey(stream, consumer)) ?? null;
-  return { row, sampledMs: row?.sampledMs ?? null };
+  return useMemo(() => {
+    const out = new Map<string, ConsumerRow>();
+    for (const [key, row] of state.consumers) if (key.startsWith(`${stream}\u0000`)) out.set(row.name, row);
+    return out;
+  }, [state, stream]);
 }

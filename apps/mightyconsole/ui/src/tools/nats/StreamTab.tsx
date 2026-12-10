@@ -25,6 +25,7 @@ import { Add, ArrowClockwise, Copy, Delete, Edit, MoreHorizontal } from "@/lib/i
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
 import { ConsumerSheet } from "./ConsumerSheet";
+import { ConsumersView, consumerPlace } from "./ConsumersList";
 import { DeleteStreamDialog, PurgeDialog, useAction } from "./JetStreamDialogs";
 import { StreamMessages } from "./StreamMessages";
 import { subjectPlace, useViewDecoding } from "./SchemasTab";
@@ -173,66 +174,6 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
   );
 }
 
-/** A consumer of a stream. */
-const consumerPlace = (stream: string, consumer: string): TabPlace => ({ kind: "nats.consumer", params: { stream, consumer }, title: consumer });
-
-function ConsumersView({ stream, consumers, onOpen, onNew, disabled }: { stream: string; consumers: NatsConsumerInfo[] | null; onOpen(name: string, event?: LinkEvent): void; onNew(): void; disabled: boolean }) {
-  const { t } = useTranslation("nats");
-  if (consumers === null) return <LoadingRows label={t(($) => $.stream.loadingConsumers)} />;
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-inline-sm px-inset-lg py-inset-sm">
-        <span className="flex-1 text-body-1 text-fg-muted">
-          {t(($) => $.count.consumers, { count: consumers.length })}
-        </span>
-        <Button appearance="primary" onClick={onNew} disabled={disabled}>
-          <Icon icon={Add} /> {t(($) => $.stream.newConsumer)}
-        </Button>
-      </div>
-      {consumers.length === 0 ? (
-        <EmptyLine>{t(($) => $.stream.noConsumers)}</EmptyLine>
-      ) : (
-        <Table aria-label={t(($) => $.term.consumersTitle)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.consumers")}>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t(($) => $.field.name)}</TableHead>
-              <TableHead>{t(($) => $.stream.kind)}</TableHead>
-              <TableHead>{t(($) => $.stream.filter)}</TableHead>
-              <TableHead align="end">{t(($) => $.field.pending)}</TableHead>
-              <TableHead align="end">{t(($) => $.term.ackPending)}</TableHead>
-              <TableHead align="end">{t(($) => $.field.redelivered)}</TableHead>
-              <TableHead>{t(($) => $.field.lastDelivered)}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {consumers.map((c) => (
-              <TableRow key={c.name}>
-                <TableCell>
-                  <LinkButton className="font-mono" place={consumerPlace(stream, c.name)} onOpen={(e) => onOpen(c.name, e)}>
-                    {c.name}
-                  </LinkButton>
-                </TableCell>
-                <TableCell>{consumerKind(c)}</TableCell>
-                <TableCell className="font-mono">{c.config.filterSubjects.join(", ") || t(($) => $.value.all)}</TableCell>
-                <TableCell align="end" className="tabular-nums">
-                  {formatCount(c.numPending)}
-                </TableCell>
-                <TableCell align="end" className="tabular-nums">
-                  {formatCount(c.numAckPending)}
-                </TableCell>
-                <TableCell align="end" className="tabular-nums">
-                  {formatCount(c.numRedelivered)}
-                </TableCell>
-                <TableCell>{c.delivered.stream > 0 ? [t(($) => $.value.seq, { sequence: String(c.delivered.stream) }), c.delivered.lastActiveUs ? formatAgo(c.delivered.lastActiveUs) : null].filter(Boolean).join(" · ") : t(($) => $.stream.nothingYet)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-    </div>
-  );
-}
-
 type Dialog = "edit" | "purge" | "delete" | "consumer" | null;
 
 export function StreamTab({ tab, profile, connId, client, useTabActions, onLive, note, openTab, navigate, go: goProp, updateProfile, active }: TabProps) {
@@ -280,8 +221,12 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
   useEffect(() => {
     void load();
   }, [load]);
+  const [refreshes, setRefreshes] = useState(0);
   useTabActions({
-    refresh: () => void load(),
+    refresh: () => {
+      void load();
+      setRefreshes((n) => n + 1);
+    },
     primary: () => live.current.primary?.(),
     stop: () => live.current.stop?.(),
     pause: () => live.current.pause?.(),
@@ -342,7 +287,14 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
         actions={
           <>
             <AutoRefreshControl auto={auto} />
-            <Button appearance="subtle" onClick={() => void load()} loading={loading}>
+            <Button
+              appearance="subtle"
+              onClick={() => {
+                void load();
+                setRefreshes((n) => n + 1);
+              }}
+              loading={loading}
+            >
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
             <Button appearance="secondary" onClick={() => setDialog("edit")} disabled={!info || reasons.edit !== null} title={reasons.edit ?? undefined}>
@@ -410,6 +362,15 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
           </TabsContent>
           <TabsContent value="consumers" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <ConsumersView
+              tab={tab}
+              navigate={navigate}
+              client={client}
+              connId={connId}
+              active={active && section === "consumers"}
+              messages={info.state.messages}
+              retention={info.config.retention}
+              tick={refreshes}
+              onError={note}
               consumers={consumers}
               disabled={c?.sealed === true}
               onNew={() => setDialog("consumer")}
