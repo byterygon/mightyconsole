@@ -2,7 +2,7 @@
   <header class="intro">
     <p class="eyebrow">Mightyconsole mockup · TSK-239 · landing page</p>
     <h1>Mightyconsole landing page: message and final copy</h1>
-    <p class="lead">Uy Son asked on 2026-12-08 for a landing page to promote Mightyconsole, and answered the open points on 2026-12-10 (section 3). The page speaks to engineers first, with a lower section for team leads and security people; its one message is <i>one console, offline</i>; its one action is <i>View on GitHub</i>, with a build-from-source quick start, because no release is published yet. Every claim is something the app does today, taken from the tools' release notes (<code>apps/mightyconsole/release/notes</code>), never the API client, databases or a desktop build. The same page is drawn at desktop (1280 px) and phone (390 px) width; theme and language apply to both. Frame links take <code>?solo=desktop|phone&amp;theme=light|dark&amp;lang=en|vi</code>.</p>
+    <p class="lead">Uy Son asked on 2026-12-08 for a landing page to promote Mightyconsole, and answered the open points on 2026-12-10 (section 3); after the first draft, Uy Son asked for icons, a more creative look and more effects (same day). The page speaks to engineers first, with a lower section for team leads and security people; its one message is <i>one console, offline</i>; its one action is <i>View on GitHub</i>, with a build-from-source quick start, because no release is published yet. Every claim is something the app does today, taken from the tools' release notes (<code>apps/mightyconsole/release/notes</code>), never the API client, databases or a desktop build. The same page is drawn at desktop (1280 px) and phone (390 px) width; theme and language apply to both. The motion (drifting light, the window tilting into place, a live row arriving, flowing wires, floating badges) is decoration only: every element rests in its final state, and the reduced-motion setting turns it off. Frame links take <code>?solo=desktop|phone&amp;theme=light|dark&amp;lang=en|vi</code>.</p>
   </header>
 
   <div class="controls" role="group" aria-label="Frame settings">
@@ -36,7 +36,7 @@
     </div>
     <ol class="choices">
       <li><b>The hero picture.</b> Drawn here as a simple app window with made-up data. Default for the real page: a screenshot of the app against the lab (light and dark), cropped the same way.</li>
-      <li><b>Tool logos.</b> The tools are named in text only. The app shows their marks to identify each tool (Simple Icons, <code>marks/NOTICE.md</code>); a promotional page is another use, so they wait for the trademark check with the domain (TSK-271).</li>
+      <li><b>Tool logos.</b> Not used: every icon is a Fluent UI System Icon (MIT, vendored in <code>packages/ui/icons</code>), one per tool. The app shows the tools' own marks only to identify each tool, and <code>marks/NOTICE.md</code> records that the Linux Foundation (Kubernetes, NATS) asks for written permission for marketing material and Docker allows only its word mark. The trademark check of TSK-271 can revisit this.</li>
       <li><b>Once a release is published.</b> Default: the main button stays <i>View on GitHub</i>, and the quick start gets a first tab, <i>Download</i>, with the server file and the container, above <i>Build from source</i>; the note under the buttons goes.</li>
       <li><b>DBee.</b> The page does not mention databases: DBee's merge into Mightyconsole is not specified yet (DOC-20 §11). It gets a line when the first database feature ships.</li>
     </ol>

@@ -11,13 +11,14 @@
   "artifact": "none (mockups are kept in git, not published as artifacts)",
   "frameLinks": "?solo=desktop|phone&theme=light|dark&lang=en|vi",
   "fonts": "none",
-  "source": "parts written in git; the tokens are packages/design-tokens/generated/default/tokens.css, linked until approval",
-  "sha256": "955e38cf3cac44c1c937be382e33661dedb79a3d409712360ed7d479a95c7f05",
+  "source": "parts written in git; the tokens are packages/design-tokens/generated/default/tokens.css, linked until approval; script/00-icons.js is path data of Fluent UI System Icons (MIT) from packages/ui/icons/fluent",
+  "sha256": "edb5cc530be8172306ac463fc5aac757b0bef733b64a6768551fb49f346d62c2",
   "parts": [
     "head.html",
     "../../../../packages/design-tokens/generated/default/tokens.css",
     "landing.css",
     "body.html",
+    "script/00-icons.js",
     "script/01-copy.js",
     "script/02-page.js",
     "tail.html"
