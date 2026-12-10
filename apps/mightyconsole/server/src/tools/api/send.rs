@@ -867,7 +867,6 @@ impl ApiSendApi {
     #[rpc::mutation(
         perm = "api.write",
         risk = Risk::Write,
-        audit = "always",
         redact = [
             "request.headers.value",
             "request.params[in=header|cookie].value",
