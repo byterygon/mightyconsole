@@ -84,7 +84,7 @@ docker load -i mightyconsole-image.tar.gz                                       
 ```
 
 then run it as above. Or use the single-file builds attached to each release on the
-[Releases page](https://github.com/byterygon/platform/releases) (Linux x64 and arm64, macOS,
+[Releases page](https://github.com/byterygon/mightyconsole/releases) (Linux x64 and arm64, macOS,
 Windows; check them against `SHA256SUMS`). The server is one file with the UI built in:
 
 ```sh
