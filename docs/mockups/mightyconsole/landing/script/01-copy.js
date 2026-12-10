@@ -57,6 +57,7 @@ const COPY = {
     internet: "Internet",
     bandH: "Try it on your own network",
     footer: "Mightyconsole is made by Byterygon and licensed AGPL-3.0-only.",
+    trademarks: "Kubernetes and NATS are trademarks of The Linux Foundation. Apache Kafka and Kafka are trademarks of The Apache Software Foundation. Temporal is a trademark of Temporal Technologies, Inc. Docker and the Docker logo are trademarks or registered trademarks of Docker, Inc. LangGraph is a trademark of LangChain, Inc. Mightyconsole is not affiliated with or endorsed by any of them.",
     footerLinks: ["Source", "Licence", "Issues"],
   },
   vi: {
@@ -116,6 +117,7 @@ const COPY = {
     internet: "Internet",
     bandH: "Dùng thử trên mạng của bạn",
     footer: "Mightyconsole do Byterygon làm, cấp phép AGPL-3.0-only.",
+    trademarks: "Kubernetes và NATS là nhãn hiệu của The Linux Foundation. Apache Kafka và Kafka là nhãn hiệu của The Apache Software Foundation. Temporal là nhãn hiệu của Temporal Technologies, Inc. Docker và logo Docker là nhãn hiệu hoặc nhãn hiệu đã đăng ký của Docker, Inc. LangGraph là nhãn hiệu của LangChain, Inc. Mightyconsole không liên kết với các bên này và không được họ bảo trợ.",
     footerLinks: ["Mã nguồn", "Giấy phép", "Issues"],
   },
 };

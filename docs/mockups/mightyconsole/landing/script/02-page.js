@@ -1,7 +1,9 @@
 const REPO = "https://github.com/byterygon/mightyconsole";
-// Fluent icons for the tools: never the tools' own marks (marks/NOTICE.md: marketing use needs
-// the owners' written permission).
+// A tool shows its own mark when its owner's guidelines do not forbid that (MARKS), else this
+// Fluent icon. The tilted, fading window uses Fluent icons only: marks take no effects.
 const TOOL_ICON = { NATS: "stream", Kafka: "stack", Kubernetes: "cube", Temporal: "history", Docker: "box-multiple", LangGraph: "flash" };
+const toolArt = (n) => MARKS[n] ?? ICONS[TOOL_ICON[n]];
+const toolTile = (n) => `<span class="tool${MARKS[n] ? " mark" : ""}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${toolArt(n)}</svg></span>`;
 const SHARED_ICON = ["link", "document", "filter", "globe"];
 const TEAM_ICON = ["person", "shield", "checkmark-circle", "key", "folder"];
 const OFF_ICON = ["plug-disconnected", "server", "lock-closed", "hard-drive"];
@@ -35,9 +37,9 @@ const appWindow = (c) => `
 // the internet outside and cut off.
 function network(c, w) {
   const hub = [250, 200];
-  const nodes = Object.entries(TOOL_ICON).map(([name, ic], i) => {
+  const nodes = Object.keys(TOOL_ICON).map((name, i) => {
     const a = (-60 + i * 60) * (Math.PI / 180);
-    return { name, ic, x: hub[0] + Math.cos(a) * 150, y: hub[1] + Math.sin(a) * 140 };
+    return { name, x: hub[0] + Math.cos(a) * 150, y: hub[1] + Math.sin(a) * 140 };
   });
   return `<svg class="net" viewBox="0 0 560 400" role="img" aria-label="${c.zone}">
   <defs><linearGradient id="lp-hub-${w}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color: var(--by-color-brand-9)"/><stop offset="1" style="stop-color: var(--by-color-teal-9)"/></linearGradient></defs>
@@ -48,7 +50,7 @@ function network(c, w) {
   <circle class="hub" style="fill: url(#lp-hub-${w})" cx="${hub[0]}" cy="${hub[1]}" r="46"/>
   <g transform="translate(${hub[0] - 15} ${hub[1] - 15})" color="#fff"><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor">${ICONS.code}</svg></g>
   <text class="hl" x="${hub[0]}" y="${hub[1] + 68}">Mightyconsole</text>
-  ${nodes.map((n) => `<g><circle class="node" cx="${n.x}" cy="${n.y}" r="27"/><g class="ni" transform="translate(${n.x - 11} ${n.y - 11})"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">${ICONS[n.ic]}</svg></g><text class="nl" x="${n.x}" y="${n.y + 42}">${n.name}</text></g>`).join("")}
+  ${nodes.map((n) => `<g><circle class="node" cx="${n.x}" cy="${n.y}" r="27"/><g class="ni${MARKS[n.name] ? " mark" : ""}" transform="translate(${n.x - 11} ${n.y - 11})"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">${toolArt(n.name)}</svg></g><text class="nl" x="${n.x}" y="${n.y + 42}">${n.name}</text></g>`).join("")}
   <path class="cut" d="M480 200 C 500 200, 505 200, 520 200"/>
   <line class="x" x1="490" y1="190" x2="510" y2="210"/><line class="x" x1="510" y1="190" x2="490" y2="210"/>
   <g class="out" transform="translate(526 186)"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">${ICONS.globe}</svg></g>
@@ -81,7 +83,7 @@ function landing(c, w) {
 </div>
 <section class="s" id="${w}-tools"><div class="wrap">
   ${head(c.toolsKicker, c.toolsH, c.toolsP, "c")}
-  <div class="grid">${c.tools.map(([n, d], i) => `<div class="card rise" style="--i:${i}"><span class="tile">${icon(TOOL_ICON[n])}</span><h3>${n}</h3><p>${d}</p></div>`).join("")}</div>
+  <div class="grid">${c.tools.map(([n, d]) => `<div class="card">${toolTile(n)}<h3>${n}</h3><p>${d}</p></div>`).join("")}</div>
   <div class="s-head c" style="margin-top:72px;margin-bottom:28px"><h2>${c.sharedH}</h2></div>
   <div class="grid four">${c.shared.map(([n, d], i) => `<div class="mini rise" style="--i:${i}">${icon(SHARED_ICON[i])}<div><b>${n}</b><span>${d}</span></div></div>`).join("")}</div>
 </div></section>
@@ -109,7 +111,7 @@ function landing(c, w) {
 <div class="cta-band"><div class="wrap"><div class="cta-card"><h2>${c.bandH}</h2><p>${c.bandP}</p>
   <div class="ctas"><a class="btn primary" href="${REPO}">${c.github}${icon("arrow-right")}</a><a class="btn secondary" href="#${w}-start">${icon("play")}${c.quick}</a></div></div></div></div>
 <footer><div class="wrap"><a class="logo" href="#"><i>${icon("code")}</i>Mightyconsole</a><span>${c.footer}</span>
-  <span class="r">${c.footerLinks.map((l, i) => `<a href="${REPO}${["", "/blob/main/apps/mightyconsole/LICENSE", "/issues"][i]}">${l}</a>`).join("")}</span></div></footer>`;
+  <span class="r">${c.footerLinks.map((l, i) => `<a href="${REPO}${["", "/blob/main/apps/mightyconsole/LICENSE", "/issues"][i]}">${l}</a>`).join("")}</span><p class="tm">${c.trademarks}</p></div></footer>`;
 }
 
 const params = new URLSearchParams(location.search);
