@@ -8,14 +8,16 @@ import { LinkButton, gutterTable } from "@/app/page";
 import { EmptyLine, LoadingRows } from "@/app/states";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
 import { InfoHint } from "@/components/ui/info-hint";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { type Refusal, deniedItem } from "@/app/access-ui";
 import type { MightyClient } from "@/app/client";
 import type { NatsConsumerInfo, NatsRetention } from "@/gen/api";
 import { focusRing } from "@/lib/control";
 import { cn } from "@/lib/cn";
-import { Add } from "@/lib/icons";
+import { Add, Edit } from "@/lib/icons";
 import type { LinkEvent, TabPlace, TabProps } from "../types";
 import { TONE_ICON, TONE_TEXT, headOf, healthOf } from "./ConsumerOverview";
 import { positionOf } from "./consumer-position";
@@ -118,7 +120,7 @@ function Head({ label, term, hint, ...rest }: { label: string; term?: string; hi
   );
 }
 
-export function ConsumersView({ tab, navigate, client, connId, stream, active, consumers, messages, retention, tick, onOpen, onNew, disabled, onError }: Pick<TabProps, "tab"> & { navigate?: TabProps["navigate"] | undefined; client: MightyClient; connId: string | null; stream: string; active: boolean; consumers: NatsConsumerInfo[] | null; messages: number; retention: NatsRetention; tick: number; onOpen(name: string, event?: LinkEvent): void; onNew(): void; disabled: boolean; onError(e: unknown): void }) {
+export function ConsumersView({ tab, navigate, client, connId, stream, active, consumers, messages, retention, tick, onOpen, onNew, onEdit, editGate, disabled, onError }: Pick<TabProps, "tab"> & { navigate?: TabProps["navigate"] | undefined; client: MightyClient; connId: string | null; stream: string; active: boolean; consumers: NatsConsumerInfo[] | null; messages: number; retention: NatsRetention; tick: number; onOpen(name: string, event?: LinkEvent): void; onNew(): void; onEdit(consumer: NatsConsumerInfo): void; editGate: Refusal | null; disabled: boolean; onError(e: unknown): void }) {
   const { t } = useTranslation("nats");
   const rows = useStreamConsumers(client, connId, stream, active, onError);
   const filtered = useFilteredCounts(client, connId, stream, consumers, retention, tick);
@@ -170,6 +172,9 @@ export function ConsumersView({ tab, navigate, client, connId, stream, active, c
               <Head align="end" label={t(($) => $.field.redelivered)} term={t(($) => $.field.redelivered)} hint={t(($) => $.cx.hint.redel)} {...sort.head("redelivered")} />
               <Head label={t(($) => $.consumer.waitingPulls)} hint={t(($) => $.cx.hint.pulls)} />
               <Head label={t(($) => $.cx.list.lastDelivery)} {...sort.head("lastDelivery")} />
+              <TableHead>
+                <span className="sr-only">{t(($) => $.stream.rowActions)}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -207,6 +212,11 @@ export function ConsumersView({ tab, navigate, client, connId, stream, active, c
                     {c.config.deliverSubject !== undefined ? (c.pushBound ? t(($) => $.cx.list.pushListens) : t(($) => $.cx.list.pushNone)) : t(($) => $.cx.list.open, { n: formatCount(c.numWaiting) })}
                   </TableCell>
                   <TableCell>{c.delivered.stream > 0 && c.delivered.lastActiveUs ? formatAgo(c.delivered.lastActiveUs) : t(($) => $.stream.nothingYet)}</TableCell>
+                  <TableCell align="end">
+                    <IconButton appearance="subtle" aria-label={t(($) => $.consumerForm.editTitle, { name: c.name })} onClick={() => onEdit(c)} {...deniedItem(editGate)}>
+                      <Icon icon={Edit} />
+                    </IconButton>
+                  </TableCell>
                 </TableRow>
               );
             })}

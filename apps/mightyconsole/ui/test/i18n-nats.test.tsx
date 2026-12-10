@@ -136,13 +136,14 @@ const SCREENS: [string, () => ReactNode, string][] = [
   ["Publish", () => <PublishTab {...props(CLIENT, "nats.publish", { mode: "request" })} />, '[data-slot="composer"]'],
   ["the connection form", () => <ConnectionForm fields={{ ...schema.defaults().fields, auth: "userPassword", tls: { enabled: true } }} secrets={{}} storedSecrets={new Set()} errors={{}} onFields={noop} onSecrets={noop} />, "input"],
   ["the new stream sheet", () => <StreamSheet open onOpenChange={noop} profileName="lab" connId="conn-1" client={CLIENT as unknown as MightyClient} onSaved={noop} />, "#stream-form"],
+  ["the edit consumer sheet", () => <ConsumerSheet open onOpenChange={noop} stream="ORDERS" profileName="lab" connId="conn-1" client={CLIENT as unknown as MightyClient} consumer={{ ...CONSUMER, config: { ...CONSUMER.config, ackWaitMs: 1000, backoffMs: [1000, 10_000], metadata: { team: "payments", "_nats.ver": "2.12.15" } } }} />, "#consumer-form"],
   ["the new consumer sheet", () => <ConsumerSheet open onOpenChange={noop} stream="ORDERS" profileName="lab" connId="conn-1" client={CLIENT as unknown as MightyClient} onCreated={noop} />, "#consumer-form"],
 ];
 
 /** The fixtures' own names and values, NATS's words as its server sends them, and examples in empty fields. */
 const NATS_DATA = [
   // The fixtures' names and values.
-  "lab", "lab.echo", "ORDERS", "billing", "config", "files", "readme.txt", "feature.checkout", "orders.created", "orders.eu.created", "x1", "N1", "NCQ4XKZ", "nats-1", "nats-2", "eu", "go1.24", "mightyconsole", "nats", "connected", "nkey",
+  "lab", "lab.echo", "ORDERS", "billing", "team", "payments", "_nats.ver", "2.12.15", "orders.paid", "config", "files", "readme.txt", "feature.checkout", "orders.created", "orders.eu.created", "x1", "N1", "NCQ4XKZ", "nats-1", "nats-2", "eu", "go1.24", "mightyconsole", "nats", "connected", "nkey",
   // NATS's words as the server sends them (the glossary keeps them), and its protocol names.
   "NATS", "TLS", "TTL", "KV", "NUID", "ID", "PING", "S2", "file", "limits", "old", "all", "pull", "durable", "instant", "put",
   // Units, durations as NATS writes them, the English month of a pseudo (en) date.

@@ -28,6 +28,7 @@ use message_codecs::{DecodeOptions, Message, Target, TimestampKind};
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use time::OffsetDateTime;
 use ts_rs::TS;
 
@@ -497,6 +498,15 @@ pub struct NatsConsumerConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pause_until_us: Option<i64>,
+    /// The wait before each redelivery, in order; the last one repeats. Needs `maxDeliver` above
+    /// the number of steps (server error 10116). Empty: the ack wait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub backoff_ms: Option<Vec<u64>>,
+    /// Labels for people and tools. The server adds `_nats.*` keys: they are shown, never sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub metadata: Option<BTreeMap<String, String>>,
 }
 
 /// A consumer sequence and the stream sequence it stands for.
@@ -1048,6 +1058,13 @@ impl From<&consumer::Config> for NatsConsumerConfig {
             headers_only: c.headers_only,
             replicas: (c.num_replicas > 0).then(|| u32::try_from(c.num_replicas).unwrap_or(1)),
             pause_until_us: c.pause_until.and_then(us_opt),
+            backoff_ms: (!c.backoff.is_empty()).then(|| c.backoff.iter().map(|d| ms(*d)).collect()),
+            metadata: (!c.metadata.is_empty()).then(|| {
+                c.metadata
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect()
+            }),
         }
     }
 }
@@ -1166,6 +1183,27 @@ fn consumer_config(c: &NatsConsumerConfig) -> Result<consumer::Config, ToolError
         },
         headers_only: c.headers_only,
         num_replicas: c.replicas.map_or(0, |r| r as usize),
+        backoff: c
+            .backoff_ms
+            .iter()
+            .flatten()
+            .map(|m| match m {
+                0 => Err(ToolError::invalid(
+                    TOOL,
+                    "backoffMs",
+                    "each wait is more than 0",
+                )),
+                m => Ok(Duration::from_millis(*m)),
+            })
+            .collect::<Result<_, _>>()?,
+        // The server owns `_nats.*`: sending one back is refused or ignored.
+        metadata: c
+            .metadata
+            .iter()
+            .flatten()
+            .filter(|(k, _)| !k.starts_with("_nats."))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
         ..consumer::Config::default()
     };
     match filters.len() {
@@ -2093,7 +2131,37 @@ impl NatsConsumersApi {
             format!("CONSUMER.CREATE.{stream}.{name}"),
             &body,
         )
-        .await?;
+        .await
+        .map_err(consumer_field)?;
+        Ok(consumer_info(&info))
+    }
+
+    /// Changes a consumer in place (`action: update`, NATS 2.10+): delivered and the ack floor
+    /// stay. What the form does not model (pause, priority groups, batch limits, memory storage)
+    /// is kept as the server has it; a field NATS cannot change is sent as the form has it and
+    /// refused with that field marked (DOC-21 OQ 141).
+    #[rpc::mutation(perm = "nats.write", risk = Risk::Write)]
+    async fn update(
+        &self,
+        ctx: Ctx,
+        input: NatsConsumerCreateInput,
+    ) -> ToolResult<NatsConsumerInfo> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let stream = name_of("stream", "stream", &input.stream)?;
+        let mut config = consumer_config(&input.config)?;
+        let name = config.name.clone().unwrap_or_default();
+        let current = consumer_info_of(&h.value, &stream, &name).await?.config;
+        keep_unmodeled(&mut config, &current);
+        let body =
+            serde_json::json!({ "stream_name": stream, "config": config, "action": "update" });
+        let info: consumer::Info = api(
+            &h.value,
+            "update consumer",
+            format!("CONSUMER.CREATE.{stream}.{name}"),
+            &body,
+        )
+        .await
+        .map_err(consumer_field)?;
         Ok(consumer_info(&info))
     }
 
@@ -2151,6 +2219,78 @@ impl NatsConsumersApi {
         }
         Ok(Empty {})
     }
+}
+
+/// What the consumer forms do not model, taken from the consumer as it is: an edit would reset
+/// each of these to its default otherwise.
+fn keep_unmodeled(new: &mut consumer::Config, cur: &consumer::Config) {
+    new.rate_limit = cur.rate_limit;
+    new.sample_frequency = cur.sample_frequency;
+    new.flow_control = cur.flow_control;
+    new.idle_heartbeat = cur.idle_heartbeat;
+    new.max_batch = cur.max_batch;
+    new.max_bytes = cur.max_bytes;
+    new.max_expires = cur.max_expires;
+    new.memory_storage = cur.memory_storage;
+    new.priority_policy = cur.priority_policy.clone();
+    new.priority_groups = cur.priority_groups.clone();
+    new.priority_timeout = cur.priority_timeout;
+    new.pause_until = cur.pause_until;
+    // The edit form has no replicas, and shows the inactive threshold of an ephemeral consumer only.
+    if new.num_replicas == 0 {
+        new.num_replicas = cur.num_replicas;
+    }
+    if cur.durable_name.is_some() && new.inactive_threshold.is_zero() {
+        new.inactive_threshold = cur.inactive_threshold;
+    }
+}
+
+/// The consumer form's field a server refusal is about (it names the setting, not our field).
+/// More specific words come first.
+fn consumer_field_of(description: &str) -> Option<&'static str> {
+    let d = description.to_ascii_lowercase();
+    let rules: &[(&[&str], &str)] = &[
+        (&["max deliver"], "maxDeliver"),
+        (&["backoff"], "backoffMs"),
+        (&["deliver policy", "deliver_policy"], "deliver"),
+        (&["ack policy", "ack_policy"], "ackPolicy"),
+        (&["ack wait", "ack_wait"], "ackWaitMs"),
+        (&["max ack pending", "max_ack_pending"], "maxAckPending"),
+        (&["max waiting", "max_waiting"], "maxWaiting"),
+        (&["replay"], "replay"),
+        (&["deliver subject", "deliver_subject"], "deliverSubject"),
+        (&["filter", "subject"], "filterSubjects"),
+        (&["inactive"], "inactiveThresholdMs"),
+        (&["replica"], "replicas"),
+        (&["metadata"], "metadata"),
+        (&["description"], "description"),
+    ];
+    rules
+        .iter()
+        .find(|(words, _)| words.iter().any(|w| d.contains(w)))
+        .map(|(_, field)| *field)
+}
+
+/// A refused consumer change: `Invalid` with the consumer form's field, not a stream's. The server
+/// answers some refusals ("deliver policy can not be updated", 10012) as a plain API failure, so
+/// an answer with a server error code that names a field counts too.
+fn consumer_field(mut e: ToolError) -> ToolError {
+    let api_answer = e
+        .remote
+        .as_ref()
+        .is_some_and(|r| r.code.parse::<u32>().is_ok());
+    if e.kind == ToolErrorKind::Invalid || (e.kind == ToolErrorKind::Remote && api_answer) {
+        let text = e
+            .remote
+            .as_ref()
+            .and_then(|r| r.detail.as_deref())
+            .unwrap_or(&e.message);
+        e.field = consumer_field_of(text).map(str::to_owned);
+        if e.field.is_some() {
+            e.kind = ToolErrorKind::Invalid;
+        }
+    }
+    e
 }
 
 async fn consumer_info_of(
@@ -2365,6 +2505,8 @@ mod tests {
             headers_only: false,
             replicas: None,
             pause_until_us: None,
+            backoff_ms: Some(vec![1_000, 10_000]),
+            metadata: Some(BTreeMap::from([("team".into(), "payments".into())])),
         };
         let c = consumer_config(&f).unwrap();
         assert_eq!(c.durable_name.as_deref(), Some("billing"));
@@ -2381,6 +2523,21 @@ mod tests {
         assert_eq!(
             NatsConsumerConfig::from(&paused).pause_until_us,
             Some(1_800_000_000_000_000)
+        );
+        // The server's own `_nats.*` labels are shown, never sent back; a zero wait is refused.
+        let mut labels = f.clone();
+        labels
+            .metadata
+            .as_mut()
+            .unwrap()
+            .insert("_nats.ver".into(), "2.12.15".into());
+        let sent = consumer_config(&labels).unwrap();
+        assert_eq!(sent.metadata.keys().collect::<Vec<_>>(), ["team"]);
+        let mut zero = f.clone();
+        zero.backoff_ms = Some(vec![1_000, 0]);
+        assert_eq!(
+            consumer_config(&zero).unwrap_err().field.as_deref(),
+            Some("backoffMs")
         );
         let mut eph = f.clone();
         eph.durable = false;
@@ -2399,6 +2556,43 @@ mod tests {
             consumer_config(&bad).unwrap_err().field.as_deref(),
             Some("startSequence")
         );
+    }
+
+    #[test]
+    fn a_refused_edit_names_the_consumer_field() {
+        for (said, field) in [
+            ("deliver policy can not be updated", "deliver"),
+            ("ack policy can not be updated", "ackPolicy"),
+            ("replay policy can not be updated", "replay"),
+            ("max waiting can not be updated", "maxWaiting"),
+            (
+                "max deliver is required to be > length of backoff values",
+                "maxDeliver",
+            ),
+            (
+                "filter subject orders.> does not overlap the stream's subjects",
+                "filterSubjects",
+            ),
+        ] {
+            assert_eq!(consumer_field_of(said), Some(field), "{said}");
+        }
+        let refused = |kind, code: &str| {
+            let mut e = ToolError::new(kind, TOOL, "deliver policy can not be updated");
+            e.remote = Some(RemoteError {
+                code: code.into(),
+                name: None,
+                detail: Some(e.message.clone()),
+            });
+            consumer_field(e)
+        };
+        let e = refused(ToolErrorKind::Remote, "10012");
+        assert_eq!(
+            (e.kind, e.field.as_deref()),
+            (ToolErrorKind::Invalid, Some("deliver"))
+        );
+        // A timeout is not a refusal, whatever its text says.
+        let e = refused(ToolErrorKind::Remote, "timeout");
+        assert_eq!((e.kind, e.field), (ToolErrorKind::Remote, None));
     }
 
     #[test]

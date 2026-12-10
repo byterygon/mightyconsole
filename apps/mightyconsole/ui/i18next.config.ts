@@ -167,6 +167,8 @@ export default defineConfig({
       "nats:consumer.group",
       "nats:consumer.maxDeliver",
       "nats:consumer.pair",
+      "nats:consumerForm.backoff",
+      "nats:consumerForm.metadata",
       "nats:consumerForm.replayLine",
       "nats:copy.key",
       "nats:copy.replySubject",

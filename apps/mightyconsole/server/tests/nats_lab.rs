@@ -1396,6 +1396,127 @@ async fn publish_to_a_stream_shows_its_ack() {
     tab.error(7, Code::InvalidArgument).await;
 }
 
+#[tokio::test]
+async fn an_edited_consumer_keeps_its_place_its_pause_and_what_the_form_lacks() {
+    use async_nats::jetstream::consumer::pull;
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let name = format!("mc-edit-{}", std::process::id());
+    // Made outside the tool, with settings the form does not model: an edit must not reset them.
+    let js = crate::nats_dead_letters_lab::raw_jetstream().await;
+    js.get_stream("ORDERS")
+        .await
+        .unwrap()
+        .create_consumer(pull::Config {
+            durable_name: Some(name.clone()),
+            filter_subject: "orders.us.>".into(),
+            max_batch: 7,
+            max_expires: std::time::Duration::from_secs(30),
+            memory_storage: true,
+            inactive_threshold: std::time::Duration::from_secs(3600),
+            ..pull::Config::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(delivered(&js, &name).await, 1);
+    let target = json!({ "connId": conn, "stream": "ORDERS", "consumer": name });
+    let before = call(&mut tab, 3, "nats.js.consumers.info", target.clone()).await;
+    let floor = before["ackFloor"]["stream"].as_u64().unwrap();
+    assert!(floor > 0 && before["delivered"]["stream"].as_u64().unwrap() >= floor);
+
+    let update = |config: Value| json!({ "connId": conn, "stream": "ORDERS", "config": config });
+    let mut config = before["config"].clone();
+    config["maxDeliver"] = json!(5);
+    config["backoffMs"] = json!([1_000, 10_000]);
+    config["description"] = json!("billing reads this");
+    // `_nats.*` comes back from the server in the config and is never sent on.
+    let mut metadata = config["metadata"].as_object().cloned().unwrap_or_default();
+    metadata.insert("team".into(), json!("payments"));
+    config["metadata"] = Value::Object(metadata);
+    let after = call(
+        &mut tab,
+        4,
+        "nats.js.consumers.update",
+        update(config.clone()),
+    )
+    .await;
+    // With a backoff the server takes its first step as the ack wait.
+    assert_eq!(after["config"]["ackWaitMs"], 1_000, "{after}");
+    assert_eq!(after["config"]["maxDeliver"], 5);
+    assert_eq!(after["config"]["backoffMs"], json!([1_000, 10_000]));
+    assert_eq!(after["config"]["metadata"]["team"], "payments");
+    assert_eq!(after["delivered"], before["delivered"], "the place is kept");
+    assert_eq!(after["ackFloor"], before["ackFloor"]);
+    let raw = js
+        .get_stream("ORDERS")
+        .await
+        .unwrap()
+        .get_consumer::<pull::Config>(&name)
+        .await
+        .unwrap();
+    let kept = &raw.cached_info().config;
+    assert_eq!(kept.max_batch, 7, "what the form does not model is kept");
+    assert_eq!(kept.max_expires, std::time::Duration::from_secs(30));
+    assert!(kept.memory_storage);
+    assert_eq!(
+        kept.inactive_threshold,
+        std::time::Duration::from_secs(3600)
+    );
+
+    // An edit keeps the pause.
+    let until_us = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_micros() as i64
+        + 600_000_000;
+    let mut paused_target = target.clone();
+    paused_target["untilUs"] = json!(until_us);
+    call(&mut tab, 5, "nats.js.consumers.pause", paused_target).await;
+    config["maxAckPending"] = json!(50);
+    let edited = call(
+        &mut tab,
+        6,
+        "nats.js.consumers.update",
+        update(config.clone()),
+    )
+    .await;
+    assert_eq!(edited["config"]["maxAckPending"], 50);
+    assert_eq!(edited["paused"], true, "{edited}");
+    assert!((edited["config"]["pauseUntilUs"].as_i64().unwrap() - until_us).abs() < 1_000_000);
+
+    // What NATS cannot change is refused with that field marked; nothing changes.
+    for (field, key, value) in [
+        ("deliver", "deliver", json!("new")),
+        ("ackPolicy", "ackPolicy", json!("all")),
+        ("replay", "replay", json!("original")),
+        ("maxWaiting", "maxWaiting", json!(9)),
+    ] {
+        let mut bad = config.clone();
+        bad[key] = value;
+        tab.call(20, "nats.js.consumers.update", update(bad)).await;
+        let err = tab.error(20, Code::InvalidArgument).await;
+        assert_eq!(err.details.unwrap()["field"], field);
+    }
+    // Backoff needs a Max deliver above its steps (server error 10116).
+    let mut bad = config.clone();
+    bad["maxDeliver"] = json!(2);
+    bad["backoffMs"] = json!([1_000, 2_000, 3_000]);
+    tab.call(21, "nats.js.consumers.update", update(bad)).await;
+    let err = tab.error(21, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "maxDeliver");
+    let same = call(&mut tab, 22, "nats.js.consumers.info", target.clone()).await;
+    assert_eq!(same["config"]["maxAckPending"], 50);
+    assert_eq!(same["delivered"], before["delivered"]);
+
+    call(&mut tab, 23, "nats.js.consumers.delete", target.clone()).await;
+    // Edited while someone else deleted it.
+    tab.call(24, "nats.js.consumers.update", update(config))
+        .await;
+    let err = tab.error(24, Code::NotFound).await;
+    assert_eq!(err.details.unwrap()["resource"], "consumer");
+}
+
 // ---- Key-Value (batch 3a) ----------------------------------------------------------------------
 
 #[tokio::test]

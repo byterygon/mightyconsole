@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import type { NatsConsumerInfo, NatsStreamInfo } from "@/gen/api";
+import type { Refusal } from "@/app/access-ui";
 import { Add, ArrowClockwise, Copy, Delete, Edit, MoreHorizontal } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
@@ -174,12 +175,13 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
   );
 }
 
-type Dialog = "edit" | "purge" | "delete" | "consumer" | null;
+type Dialog = "edit" | "purge" | "delete" | "consumer" | "editConsumer" | null;
 
 export function StreamTab({ tab, profile, connId, client, useTabActions, onLive, note, openTab, navigate, go: goProp, updateProfile, active }: TabProps) {
   const { t } = useTranslation("nats");
   const purgeGate = useGateFor("nats.js.streams.purge", t(($) => $.refusal.purgeStream), profile);
   const deleteGate = useGateFor("nats.js.streams.delete", t(($) => $.refusal.deleteStream), profile);
+  const editConsumerGate = useGateFor("nats.js.consumers.update", t(($) => $.refusal.editConsumer), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const name = text(tab.params["stream"]);
   const place = useCallback((m: Parameters<typeof subjectPlace>[0]) => subjectPlace(m, name), [name]);
@@ -193,6 +195,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
   const [section, setSection] = useTabView({ tab, navigate }, STREAM_VIEWS, viewOf({ view: tab.params["section"] }, STREAM_VIEWS, "info"));
   const [subject, setSubject] = useState<{ value: string; key: number }>({ value: "", key: 0 });
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [editedConsumer, setEditedConsumer] = useState<NatsConsumerInfo | undefined>(undefined);
   const action = useAction(note);
   const generation = useRef(0);
   const live = useRef<{ primary?: () => void; stop?: () => void; pause?: () => void }>({});
@@ -374,6 +377,11 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               consumers={consumers}
               disabled={c?.sealed === true}
               onNew={() => setDialog("consumer")}
+              onEdit={(c) => {
+                setEditedConsumer(c);
+                setDialog("editConsumer");
+              }}
+              editGate={editConsumerGate}
               stream={name}
               onOpen={(consumer, event) => go(consumerPlace(name, consumer), event)}
             />
@@ -445,6 +453,19 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
                 },
               )
             }
+          />
+          <ConsumerSheet
+            open={dialog === "editConsumer"}
+            onOpenChange={(o) => setDialog(o ? "editConsumer" : null)}
+            stream={name}
+            profileName={profile.name}
+            connId={connId}
+            client={client}
+            consumer={editedConsumer}
+            onEdited={(saved) => {
+              notify({ title: t(($) => $.consumer.edited, { name: saved.name }), type: "success" });
+              void load();
+            }}
           />
           <ConsumerSheet
             open={dialog === "consumer"}
