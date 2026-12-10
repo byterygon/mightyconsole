@@ -35,7 +35,7 @@ import { formatAgo, formatCount, formatDuration, formatShortCount, formatSize, f
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { Fact, Usage } from "./parts";
-import { deleteMessageReason, readOnlyReason } from "./stream-form";
+import { SERVER_LABEL, deleteMessageReason, readOnlyReason } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 
@@ -70,6 +70,8 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
   const { t } = useTranslation("nats");
   const c = info.config;
   const s = info.state;
+  // The server writes `_nats.*` on every stream: only a person's labels are settings.
+  const labels = Object.entries(c.metadata ?? {}).filter(([key]) => !SERVER_LABEL.test(key));
   const age = s.firstUs !== undefined ? Date.now() - s.firstUs / 1000 : 0;
   const maxCount = info.subjectCounts[0]?.messages ?? 0;
   const yes = (b: boolean) => (b ? t(($) => $.value.yes) : t(($) => $.value.no));
@@ -110,6 +112,46 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
             <Fact term={t(($) => $.term.denyPurge)}>{yes(c.denyPurge)}</Fact>
             <Fact term={t(($) => $.field.created)}>{formatUs(info.createdUs)}</Fact>
           </DescriptionList>
+          <section aria-label={t(($) => $.stream.settings)} className="flex min-w-panel-xs flex-1 flex-col gap-stack-sm">
+            <h3 className="text-body-1-strong text-fg">{t(($) => $.stream.settings)}</h3>
+            <DescriptionList>
+              {labels.length > 0 ? (
+                <Fact term={t(($) => $.streamForm.metadata)}>
+                  <span className="font-mono">
+                    {labels
+                      .map(([k, v]) => `${k}=${v}`)
+                      .join(" · ")}
+                  </span>
+                </Fact>
+              ) : null}
+              {c.subjectTransform ? (
+                <Fact term={t(($) => $.streamForm.subjectTransform)}>
+                  <span className="font-mono">
+                    {c.subjectTransform.source || ">"} → {c.subjectTransform.destination}
+                  </span>
+                </Fact>
+              ) : null}
+              {c.republish ? (
+                <Fact term={t(($) => $.streamForm.republish)}>
+                  <span className="font-mono">
+                    {c.republish.source || ">"} → {c.republish.destination}
+                  </span>
+                  {c.republish.headersOnly ? ` · ${t(($) => $.stream.headersOnly)}` : ""}
+                </Fact>
+              ) : null}
+              {c.placement ? (
+                <Fact term={t(($) => $.streamForm.placement)}>
+                  {[c.placement.cluster ? t(($) => $.value.cluster, { name: c.placement!.cluster }) : "", c.placement.tags.join(", ")].filter(Boolean).join(" · ")}
+                </Fact>
+              ) : null}
+              {c.consumerInactiveThresholdMs !== undefined ? <Fact term={t(($) => $.streamForm.inactiveThreshold)}>{formatDuration(c.consumerInactiveThresholdMs)}</Fact> : null}
+              {c.consumerMaxAckPending !== undefined ? <Fact term={t(($) => $.streamForm.maxAckPending)}>{formatCount(c.consumerMaxAckPending)}</Fact> : null}
+              {(c.firstSequence ?? 0) > 1 ? <Fact term={t(($) => $.streamForm.firstSequence)}>{formatCount(c.firstSequence!)}</Fact> : null}
+              <Fact term={t(($) => $.streamForm.messageTtl)}>
+                {c.allowMessageTtl ? (c.subjectDeleteMarkerTtlMs !== undefined ? t(($) => $.streamForm.line.ttlMarker, { marker: formatDuration(c.subjectDeleteMarkerTtlMs!) }) : t(($) => $.streamForm.line.ttlOn)) : t(($) => $.streamForm.line.ttlOff)}
+              </Fact>
+            </DescriptionList>
+          </section>
         </div>
       </div>
       <aside aria-label={t(($) => $.stream.clusterAndSubjects)} className="flex w-panel-sm shrink-0 flex-col gap-stack-lg border-s border-border-subtle px-inset-lg py-inset-md">

@@ -11,7 +11,7 @@
 //! answers the server's own error the same way: `NotFound`, `Conflict` when a stream or consumer
 //! exists, `Invalid` with the field the server's description names, `Remote` otherwise.
 //! Updates are applied on top of the stream's current configuration, so settings this screen does
-//! not show (sources, republish, metadata, placement) are kept as they are.
+//! not show (sources, mirror, the first sequence) are kept as they are.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -99,6 +99,33 @@ pub struct NatsStreamSource {
     pub external_api: Option<String>,
 }
 
+/// Messages are stored under `destination` instead of the subject they arrived on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsSubjectTransform {
+    pub source: String,
+    pub destination: String,
+}
+
+/// Each stored message is also published on `destination`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsRepublish {
+    pub source: String,
+    pub destination: String,
+    pub headers_only: bool,
+}
+
+/// The cluster and server tags a stream is placed on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsPlacement {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cluster: Option<String>,
+    pub tags: Vec<String>,
+}
+
 /// A stream's configuration as the form edits it (spec §6.3, Stream form). Limits are absent
 /// when there is none. `sealed`, `mirror` and `sources` are read only: `update` keeps the
 /// server's values.
@@ -151,6 +178,31 @@ pub struct NatsStreamConfig {
     #[ts(optional)]
     pub subject_delete_marker_ttl_ms: Option<u64>,
     pub compression: NatsCompression,
+    /// Labels for people and tools. The server adds `_nats.*` keys: they are shown, never sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub metadata: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub subject_transform: Option<NatsSubjectTransform>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub republish: Option<NatsRepublish>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub placement: Option<NatsPlacement>,
+    /// The most inactive threshold a consumer of this stream may ask, and its default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub consumer_inactive_threshold_ms: Option<u64>,
+    /// The most max ack pending a consumer of this stream may ask, and its default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub consumer_max_ack_pending: Option<i64>,
+    /// Only when creating: the server accepts a change and ignores it (DOC-21 OQ 148).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub first_sequence: Option<u64>,
     pub sealed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -636,10 +688,17 @@ mod code {
 fn field_of(description: &str) -> Option<&'static str> {
     let d = description.to_ascii_lowercase();
     let rules: &[(&[&str], &str)] = &[
+        (&["transform"], "subjectTransform"),
+        (&["republish"], "republish"),
+        (&["metadata"], "metadata"),
+        (&["first seq"], "firstSequence"),
+        (&["inactive"], "consumerInactiveThresholdMs"),
+        (&["ack pending"], "consumerMaxAckPending"),
         (&["delete marker"], "subjectDeleteMarkerTtlMs"),
         (&["ttl"], "allowMessageTtl"),
         (&["subject"], "subjects"),
         (&["replica", "peer"], "replicas"),
+        (&["placement"], "placement"),
         (
             &["max bytes", "max_bytes", "storage resources", "bytes"],
             "maxBytes",
@@ -667,6 +726,15 @@ fn field_of(description: &str) -> Option<&'static str> {
         .iter()
         .find(|(words, _)| words.iter().any(|w| d.contains(w)))
         .map(|(_, field)| *field)
+}
+
+/// "No suitable peers for placement" reads as the replicas; when the form places the stream, it is
+/// the placement that cannot be met.
+fn refused_placement(mut e: ToolError, c: &NatsStreamConfig) -> ToolError {
+    if c.placement.is_some() && e.message.contains("placement") {
+        e.field = Some("placement".into());
+    }
+    e
 }
 
 fn api_error(what: &str, e: ApiError) -> ToolError {
@@ -827,6 +895,39 @@ impl From<&stream::Config> for NatsStreamConfig {
                 Some(Compression::S2) => NatsCompression::S2,
                 _ => NatsCompression::None,
             },
+            metadata: (!c.metadata.is_empty()).then(|| {
+                c.metadata
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect()
+            }),
+            subject_transform: c.subject_transform.as_ref().map(|t| NatsSubjectTransform {
+                source: t.source.clone(),
+                destination: t.destination.clone(),
+            }),
+            republish: c.republish.as_ref().map(|r| NatsRepublish {
+                source: r.source.clone(),
+                destination: r.destination.clone(),
+                headers_only: r.headers_only,
+            }),
+            placement: c
+                .placement
+                .as_ref()
+                .map(|p| NatsPlacement {
+                    cluster: p.cluster.clone().filter(|n| !n.is_empty()),
+                    tags: p.tags.clone(),
+                })
+                .filter(|p| p.cluster.is_some() || !p.tags.is_empty()),
+            consumer_inactive_threshold_ms: c
+                .consumer_limits
+                .as_ref()
+                .filter(|l| !l.inactive_threshold.is_zero())
+                .map(|l| ms(l.inactive_threshold)),
+            consumer_max_ack_pending: c
+                .consumer_limits
+                .as_ref()
+                .and_then(|l| limit(l.max_ack_pending)),
+            first_sequence: c.first_sequence.filter(|n| *n > 0),
             sealed: c.sealed,
             mirror: c.mirror.as_ref().map(source_of),
             sources: c.sources.iter().flatten().map(source_of).collect(),
@@ -949,7 +1050,8 @@ pub(super) fn positive<T: Into<i64> + Copy>(
 }
 
 /// Applies the form's values onto a stream configuration (a new one, or the server's current one
-/// for an update). The read-only parts (`sealed`, `mirror`, `sources`) are left as they are.
+/// for an update). The read-only parts (`sealed`, `mirror`, `sources`) are left as they are, and
+/// so is the first sequence, which only `create` sets.
 fn apply(target: &mut stream::Config, c: &NatsStreamConfig) -> Result<(), ToolError> {
     let subjects = c
         .subjects
@@ -1028,6 +1130,49 @@ fn apply(target: &mut stream::Config, c: &NatsStreamConfig) -> Result<(), ToolEr
         NatsCompression::None => Compression::None,
         NatsCompression::S2 => Compression::S2,
     });
+    // The server owns `_nats.*`: it writes them again.
+    target.metadata = c
+        .metadata
+        .iter()
+        .flatten()
+        .filter(|(k, _)| !k.starts_with("_nats."))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    target.subject_transform = c
+        .subject_transform
+        .as_ref()
+        .map(|t| stream::SubjectTransform {
+            source: t.source.trim().to_owned(),
+            destination: t.destination.trim().to_owned(),
+        });
+    target.republish = c.republish.as_ref().map(|r| stream::Republish {
+        source: r.source.trim().to_owned(),
+        destination: r.destination.trim().to_owned(),
+        headers_only: r.headers_only,
+    });
+    target.placement = c
+        .placement
+        .as_ref()
+        .map(|p| stream::Placement {
+            cluster: p
+                .cluster
+                .as_deref()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(str::to_owned),
+            tags: p.tags.clone(),
+        })
+        .filter(|p| p.cluster.is_some() || !p.tags.is_empty());
+    let inactive = positive_u(
+        "consumerInactiveThresholdMs",
+        c.consumer_inactive_threshold_ms,
+    )?;
+    let ack_pending = positive("consumerMaxAckPending", c.consumer_max_ack_pending)?;
+    target.consumer_limits =
+        (inactive.is_some() || ack_pending.is_some()).then(|| stream::ConsumerLimits {
+            inactive_threshold: Duration::from_millis(inactive.unwrap_or(0)),
+            max_ack_pending: ack_pending.unwrap_or(0),
+        });
     Ok(())
 }
 
@@ -1615,13 +1760,15 @@ impl NatsStreamsApi {
             ..stream::Config::default()
         };
         apply(&mut config, &input.config)?;
+        config.first_sequence = positive_u("firstSequence", input.config.first_sequence)?;
         let info: stream::Info = api(
             &h.value,
             "create stream",
             format!("STREAM.CREATE.{name}"),
             &config,
         )
-        .await?;
+        .await
+        .map_err(|e| refused_placement(e, &input.config))?;
         Ok(stream_info(&info, Vec::new()))
     }
 
@@ -1649,7 +1796,8 @@ impl NatsStreamsApi {
             format!("STREAM.UPDATE.{name}"),
             &config,
         )
-        .await?;
+        .await
+        .map_err(|e| refused_placement(e, &input.config))?;
         Ok(stream_info(&info, Vec::new()))
     }
 
@@ -2446,6 +2594,23 @@ mod tests {
             allow_message_ttl: true,
             subject_delete_marker_ttl_ms: Some(600_000),
             compression: NatsCompression::S2,
+            metadata: Some(BTreeMap::from([("team".into(), "orders".into())])),
+            subject_transform: Some(NatsSubjectTransform {
+                source: "orders.v1.>".into(),
+                destination: "orders.>".into(),
+            }),
+            republish: Some(NatsRepublish {
+                source: "orders.>".into(),
+                destination: "mirror.orders.>".into(),
+                headers_only: true,
+            }),
+            placement: Some(NatsPlacement {
+                cluster: Some("edge".into()),
+                tags: vec!["ssd".into()],
+            }),
+            consumer_inactive_threshold_ms: Some(3_600_000),
+            consumer_max_ack_pending: Some(1000),
+            first_sequence: None,
             sealed: false,
             mirror: None,
             sources: Vec::new(),
@@ -2481,6 +2646,49 @@ mod tests {
         f.subjects.clear();
         apply(&mut c, &f).unwrap();
         assert_eq!(c.sources.as_ref().unwrap()[0].name, "EU");
+    }
+
+    #[test]
+    fn hidden_settings_are_cleared_by_the_form_and_the_first_sequence_is_kept() {
+        let mut c = stream::Config {
+            first_sequence: Some(100),
+            ..stream::Config::default()
+        };
+        apply(&mut c, &form()).unwrap();
+        c.metadata.insert("_nats.ver".into(), "2.12.15".into());
+        assert_eq!(c.metadata.len(), 2);
+        let shown = NatsStreamConfig::from(&c);
+        // `_nats.*` is shown, never sent back.
+        apply(&mut c, &shown).unwrap();
+        assert_eq!(c.metadata.keys().collect::<Vec<_>>(), ["team"]);
+        let mut f = form();
+        f.metadata = None;
+        f.subject_transform = None;
+        f.republish = None;
+        f.placement = None;
+        f.consumer_inactive_threshold_ms = None;
+        f.consumer_max_ack_pending = None;
+        f.first_sequence = Some(7);
+        apply(&mut c, &f).unwrap();
+        assert!(c.metadata.is_empty());
+        assert_eq!(c.subject_transform, None);
+        assert_eq!(c.republish, None);
+        assert_eq!(c.placement, None);
+        assert_eq!(c.consumer_limits, None);
+        assert_eq!(c.first_sequence, Some(100));
+    }
+
+    #[test]
+    fn a_placement_refusal_marks_replicas_unless_the_form_places_the_stream() {
+        let said = "no suitable peers for placement";
+        assert_eq!(field_of(said), Some("replicas"));
+        let refused = |c: &NatsStreamConfig| {
+            refused_placement(ToolError::invalid(TOOL, "replicas", said), c).field
+        };
+        assert_eq!(refused(&form()).as_deref(), Some("placement"));
+        let mut f = form();
+        f.placement = None;
+        assert_eq!(refused(&f).as_deref(), Some("replicas"));
     }
 
     #[test]

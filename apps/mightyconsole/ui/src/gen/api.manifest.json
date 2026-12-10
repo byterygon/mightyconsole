@@ -12440,6 +12440,27 @@
       ],
       "type": "object"
     },
+    "NatsPlacement": {
+      "description": "The cluster and server tags a stream is placed on.",
+      "properties": {
+        "cluster": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tags"
+      ],
+      "type": "object"
+    },
     "NatsPublishInput": {
       "properties": {
         "connId": {
@@ -12620,6 +12641,26 @@
         "original"
       ],
       "type": "string"
+    },
+    "NatsRepublish": {
+      "description": "Each stored message is also published on `destination`.",
+      "properties": {
+        "destination": {
+          "type": "string"
+        },
+        "headersOnly": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "destination",
+        "headersOnly"
+      ],
+      "type": "object"
     },
     "NatsRequestInput": {
       "properties": {
@@ -13092,6 +13133,23 @@
         "compression": {
           "$ref": "#/$defs/NatsCompression"
         },
+        "consumerInactiveThresholdMs": {
+          "description": "The most inactive threshold a consumer of this stream may ask, and its default.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "consumerMaxAckPending": {
+          "description": "The most max ack pending a consumer of this stream may ask, and its default.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "denyDelete": {
           "type": "boolean"
         },
@@ -13113,6 +13171,15 @@
         },
         "duplicateWindowMs": {
           "description": "The server's default (2 minutes) when absent.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "firstSequence": {
+          "description": "Only when creating: the server accepts a change and ignores it (DOC-21 OQ 148).",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -13163,6 +13230,16 @@
             "null"
           ]
         },
+        "metadata": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Labels for people and tools. The server adds `_nats.*` keys: they are shown, never sent.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "mirror": {
           "anyOf": [
             {
@@ -13176,10 +13253,30 @@
         "name": {
           "type": "string"
         },
+        "placement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NatsPlacement"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "replicas": {
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "republish": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NatsRepublish"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "retention": {
           "$ref": "#/$defs/NatsRetention"
@@ -13203,6 +13300,16 @@
           "type": [
             "integer",
             "null"
+          ]
+        },
+        "subjectTransform": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NatsSubjectTransform"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "subjects": {
@@ -13609,6 +13716,22 @@
       "required": [
         "subject",
         "messages"
+      ],
+      "type": "object"
+    },
+    "NatsSubjectTransform": {
+      "description": "Messages are stored under `destination` instead of the subject they arrived on.",
+      "properties": {
+        "destination": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "destination"
       ],
       "type": "object"
     },
@@ -29252,5 +29375,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:35b4cb4eefbfcb0c776fbb870ece9dd915ed3b3367fd532b0aa47dd6a0518a78"
+  "schema_hash": "sha256:01414fdb933391a533469320d829a38dc3a467eec71b20d435c94bbb7f0c5a02"
 }

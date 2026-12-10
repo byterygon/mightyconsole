@@ -3608,3 +3608,150 @@ async fn edit_a_kv_bucket_and_an_object_store_seal_rename_link_and_watch() {
     )
     .await;
 }
+
+/// TSK-257: the settings the form used to hide go to the server, come back and can be cleared.
+#[tokio::test]
+async fn stream_hidden_settings_are_set_kept_and_cleared() {
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let (name, prefix) = scratch("hidden");
+    let subjects = vec![format!("{prefix}.>")];
+
+    let mut form = stream_form(&name, &subjects);
+    form["metadata"] = json!({ "team": "orders" });
+    form["subjectTransform"] =
+        json!({ "source": format!("{prefix}.v1.>"), "destination": format!("{prefix}.v2.>") });
+    form["republish"] = json!({ "source": format!("{prefix}.>"), "destination": format!("{prefix}-copy.>"), "headersOnly": true });
+    form["consumerInactiveThresholdMs"] = json!(3_600_000);
+    form["consumerMaxAckPending"] = json!(500);
+    form["firstSequence"] = json!(100);
+    let created = call(
+        &mut tab,
+        3,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": form }),
+    )
+    .await;
+    let config = &created["config"];
+    for key in [
+        "subjectTransform",
+        "republish",
+        "consumerInactiveThresholdMs",
+        "consumerMaxAckPending",
+        "firstSequence",
+    ] {
+        assert_eq!(config[key], form[key], "{key}: {created}");
+    }
+    assert_eq!(config["metadata"]["team"], "orders", "{created}");
+
+    // A consumer above the stream's limit is refused on its own field.
+    tab.call(
+        4,
+        "nats.js.consumers.create",
+        json!({ "connId": conn, "stream": name, "config": { "name": "greedy", "durable": true, "filterSubjects": [], "deliver": "all", "ackPolicy": "explicit", "ackWaitMs": 30000, "maxDeliver": 5, "maxAckPending": 1000, "replay": "instant", "headersOnly": false } }),
+    )
+    .await;
+    let err = tab.error(4, Code::InvalidArgument).await;
+    let details = err.details.unwrap();
+    assert_eq!(details["field"], "maxAckPending", "{details}");
+    let said = details["message"].as_str().unwrap_or(&err.message);
+    assert!(said.contains("exceeds system limit of 500"), "{said}");
+
+    tab.call(
+        9,
+        "nats.js.consumers.create",
+        json!({ "connId": conn, "stream": name, "config": { "name": "idle", "durable": true, "filterSubjects": [], "deliver": "all", "ackPolicy": "explicit", "ackWaitMs": 30000, "maxDeliver": 5, "inactiveThresholdMs": 7_200_000, "replay": "instant", "headersOnly": false } }),
+    )
+    .await;
+    let err = tab.error(9, Code::InvalidArgument).await;
+    let details = err.details.unwrap();
+    assert_eq!(details["field"], "inactiveThresholdMs", "{details}");
+    let said = details["message"].as_str().unwrap_or(&err.message);
+    assert!(said.contains("exceeds system limit of 1h0m0s"), "{said}");
+
+    // A first sequence on update is accepted and ignored; what the form drops is cleared.
+    let mut bare = stream_form(&name, &subjects);
+    bare["firstSequence"] = json!(7);
+    let updated = call(
+        &mut tab,
+        5,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": bare }),
+    )
+    .await;
+    let config = &updated["config"];
+    assert_eq!(config["firstSequence"], 100, "{updated}");
+    for key in [
+        "subjectTransform",
+        "republish",
+        "placement",
+        "consumerInactiveThresholdMs",
+        "consumerMaxAckPending",
+    ] {
+        assert!(config.get(key).is_none(), "{key}: {updated}");
+    }
+    assert!(config["metadata"].get("team").is_none(), "{updated}");
+
+    // One server without a cluster keeps a placement it does not act on; it can be taken away.
+    let mut placed = stream_form(&name, &subjects);
+    placed["placement"] = json!({ "cluster": "edge", "tags": ["ssd"] });
+    let updated = call(
+        &mut tab,
+        6,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": placed }),
+    )
+    .await;
+    assert_eq!(
+        updated["config"]["placement"], placed["placement"],
+        "{updated}"
+    );
+    let updated = call(
+        &mut tab,
+        8,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": stream_form(&name, &subjects) }),
+    )
+    .await;
+    assert!(updated["config"].get("placement").is_none(), "{updated}");
+
+    // An empty transform source too.
+    let mut every = stream_form(&name, &subjects);
+    every["subjectTransform"] = json!({ "source": "", "destination": format!("{prefix}.t.>") });
+    let updated = call(
+        &mut tab,
+        11,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": every }),
+    )
+    .await;
+    assert_eq!(
+        updated["config"]["subjectTransform"], every["subjectTransform"],
+        "{updated}"
+    );
+
+    // The form's empty source means every subject.
+    let mut all = stream_form(&name, &subjects);
+    all["republish"] =
+        json!({ "source": "", "destination": format!("{prefix}-all.>"), "headersOnly": false });
+    let updated = call(
+        &mut tab,
+        10,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": all }),
+    )
+    .await;
+    assert_eq!(
+        updated["config"]["republish"]["destination"], all["republish"]["destination"],
+        "{updated}"
+    );
+
+    call(
+        &mut tab,
+        7,
+        "nats.js.streams.delete",
+        json!({ "connId": conn, "stream": name }),
+    )
+    .await;
+}
