@@ -10,7 +10,7 @@ import { ServicesContext, type MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
 import { ProgressBus } from "@/app/progress";
 import { loadPersisted, StoreProvider } from "@/app/store";
-import type { NatsConsumerInfo, NatsStreamConfig, NatsStreamInfo, NatsStreamSummary, TailSummary } from "@/gen/api";
+import type { NatsConsumerInfo, NatsDeliverFrom, NatsRetention, NatsStreamConfig, NatsStreamInfo, NatsStreamSummary, TailSummary } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { MemoryStorage } from "@/profiles/storage";
 import { COLUMNS } from "@/messaging/columns";
@@ -416,11 +416,16 @@ describe("Consumer (spec §6.3)", () => {
   });
 
   test("the position: acknowledged, delivered and not acknowledged, the rest, counted in messages", () => {
-    const at = (messages: number, numPending: number, numAckPending: number, filterSubjects: string[] = []) => positionOf({ messages }, { config: { ...consumer().config, filterSubjects }, numPending, numAckPending });
+    const at = (messages: number, numPending: number, numAckPending: number, filterSubjects: string[] = [], deliver: NatsDeliverFrom = "all", retention: NatsRetention = "limits") =>
+      positionOf({ messages }, { config: { ...consumer().config, filterSubjects, deliver }, numPending, numAckPending }, retention);
     expect(at(100, 40, 10)).toEqual({ acked: 50, delivered: 10, rest: 40 });
     // A filtered consumer has no total of the messages it takes, so there is no bar to draw.
     expect(at(100, 0, 0, ["orders.paid"])).toBeNull();
     expect(at(100, 4, 0, ["orders.paid", "orders.created"])).toBeNull();
+    // Not pending is acknowledged only from the first message of a stream that keeps them (Open question 112 (c)).
+    for (const deliver of ["new", "last", "lastPerSubject", "byStartSequence", "byStartTime"] as const) expect(at(10, 0, 0, [], deliver)).toBeNull();
+    expect(at(7, 6, 1, [], "all", "workQueue")).toBeNull();
+    expect(at(7, 6, 1, [], "all", "interest")).toBeNull();
     // Nothing pending is nothing left.
     expect(at(100, 0, 0)).toEqual({ acked: 100, delivered: 0, rest: 0 });
     expect(at(0, 0, 0)).toEqual({ acked: 100, delivered: 0, rest: 0 });
