@@ -1,0 +1,203 @@
+//! The API client against the lab's `api` stand-in (DOC-30 §3.15, TSK-264): the spec found from
+//! each captured Swagger UI page, and a spec behind an SSH jump host synced to its second version.
+//! Needs `lab up routes`; run with
+//! `cargo test -p mightyconsole-server --features lab-tests --test integration api_lab`. The lab's
+//! files come from `lab/.generated` (or `MIGHTYCONSOLE_LAB_GENERATED`).
+#![cfg(feature = "lab-tests")]
+
+use std::path::PathBuf;
+
+use crate::support::*;
+use ambidex::Code;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpStream;
+
+/// The stand-in as this machine reaches it, and as the jump hosts do (lab/compose.yaml).
+const HERE: &str = "127.0.0.1";
+const INTERNAL: &str = "api.routes.internal";
+
+fn credentials() -> Value {
+    let dir = std::env::var_os("MIGHTYCONSOLE_LAB_GENERATED")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../lab/.generated"));
+    let text = std::fs::read_to_string(dir.join("credentials.json"))
+        .unwrap_or_else(|e| panic!("{e} (run `lab up routes`)"));
+    let mut lab: Value = serde_json::from_str(&text).unwrap();
+    let key = lab["routes"]["jumps"]["keyFile"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    lab["routes"]["jumps"]["key"] = json!(std::fs::read_to_string(dir.join(key)).unwrap());
+    lab
+}
+
+/// Moves the stand-in's spec to `version` (1 or 2).
+async fn set_version(version: u8) {
+    let mut tcp = TcpStream::connect((HERE, 8090)).await.unwrap();
+    let request = format!(
+        "POST /_lab/version HTTP/1.1\r\nhost: {HERE}\r\ncontent-length: 1\r\nconnection: close\r\n\r\n{version}"
+    );
+    tcp.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    tcp.read_to_string(&mut answer).await.unwrap();
+    assert!(
+        answer.starts_with("HTTP/1.0 200") || answer.starts_with("HTTP/1.1 200"),
+        "{answer}"
+    );
+}
+
+async fn admin_tab(t: &TestServer) -> Tab {
+    let admin = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .unwrap()
+        .principal_id();
+    t.tab(&t.browser_as(&admin, &[]).await).await
+}
+
+#[tokio::test]
+async fn each_captured_page_leads_to_its_spec() {
+    let t = start().await;
+    let mut tab = admin_tab(&t).await;
+    let test = |link: String| {
+        json!({ "draft": { "name": "Payments", "secrets": {},
+            "fields": { "spec": { "link": link }, "onServerHost": true,
+                "environments": [{ "id": "lab", "name": "lab", "baseUrl": format!("http://{HERE}:8090/v1") }] } } })
+    };
+    for (n, (port, page, spec, title)) in [
+        (8090, "/docs", "/openapi.json", "Payments API"),
+        (8090, "/swagger", "/swagger/v1/swagger.json", "Payments API"),
+        (8090, "/swagger-ui.html", "/v3/api-docs", "Payments API"),
+        // NestJS writes the document into its script.
+        (8091, "/docs", "/docs/swagger-ui-init.js", "Payments API"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = n as u32 + 1;
+        tab.call(id, "api.test", test(format!("http://{HERE}:{port}{page}")))
+            .await;
+        let out = tab.result(id).await;
+        assert_eq!(
+            out["spec"]["url"],
+            format!("http://{HERE}:{port}{spec}"),
+            "{page}: {out}"
+        );
+        assert_eq!(out["spec"]["title"], title, "{page}: {out}");
+    }
+    // Several documents: the API's settings pick one.
+    for (id, page, names) in [
+        (10, "/swagger", ["Payments v1", "Payments v2"]),
+        (
+            11,
+            "/swagger-ui.html",
+            ["payments-admin", "payments-public"],
+        ),
+    ] {
+        tab.call(id, "api.test", test(format!("http://{HERE}:8091{page}")))
+            .await;
+        let out = tab.result(id).await;
+        assert!(out["spec"].is_null(), "{page}: {out}");
+        let listed: Vec<&str> = out["definitions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(listed, names, "{page}: {out}");
+    }
+}
+
+#[tokio::test]
+async fn a_spec_behind_a_jump_host_syncs_to_its_second_version() {
+    let lab = credentials();
+    let jumps = &lab["routes"]["jumps"];
+    let t = start().await;
+    let mut tab = admin_tab(&t).await;
+    let (host, port) = jumps["jump1"].as_str().unwrap().rsplit_once(':').unwrap();
+    tab.call(
+        1,
+        "sshHosts.create",
+        json!({ "name": "jump1", "owner": { "kind": "personal" },
+                "fields": { "host": host, "port": port.parse::<u16>().unwrap(),
+                            "username": jumps["user"], "auth": "privateKey" },
+                "secrets": { "privateKey": jumps["key"] },
+                "line": { "from": { "kind": "server" }, "method": "tcp" } }),
+    )
+    .await;
+    let jump1 = tab.result(1).await;
+    // Its key trusted first, as the tree's Test does.
+    tab.call(
+        2,
+        "sshHosts.test",
+        json!({ "fields": jump1["fields"], "secrets": {}, "hostId": jump1["id"] }),
+    )
+    .await;
+    let key = tab
+        .error(2, Code::FailedPrecondition)
+        .await
+        .details
+        .unwrap()["hostKey"]
+        .clone();
+    let mut fields = jump1["fields"].clone();
+    fields["hostKey"] =
+        json!({ "algorithm": key["algorithm"], "fingerprintSha256": key["fingerprintSha256"] });
+    tab.call(
+        3,
+        "sshHosts.update",
+        json!({ "id": jump1["id"], "etag": jump1["etag"], "fields": fields }),
+    )
+    .await;
+    tab.result(3).await;
+
+    set_version(1).await;
+    // Reached from jump1: the stand-in's internal name, which only the jump hosts resolve.
+    tab.call(
+        4,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Payments", "owner": { "kind": "personal" },
+                "fields": { "spec": { "link": format!("http://{INTERNAL}:8090/docs") },
+                            "environments": [{ "id": "lab", "name": "lab", "baseUrl": format!("http://{INTERNAL}:8090/v1") }] },
+                "line": { "from": { "kind": "sshHost", "id": jump1["id"] }, "method": "sshChannel" } }),
+    )
+    .await;
+    let id = tab.result(4).await["id"].clone();
+    tab.call(5, "api.connect", json!({ "profileId": id })).await;
+    let conn = tab.result(5).await["connId"].clone();
+    tab.call(6, "api.spec.sync", json!({ "connId": conn, "force": true }))
+        .await;
+    let first = tab.result(6).await;
+    assert!(
+        first["outcome"] == "new" || first["outcome"] == "unchanged",
+        "{first}"
+    );
+    assert_eq!(first["version"], 1, "{first}");
+
+    set_version(2).await;
+    tab.call(7, "api.spec.sync", json!({ "connId": conn, "force": true }))
+        .await;
+    let second = tab.result(7).await;
+    assert_eq!(second["outcome"], "new", "{second}");
+    assert_eq!(second["version"], 2);
+    tab.call(
+        8,
+        "api.spec.changes",
+        json!({ "connId": conn, "from": 1, "to": 2 }),
+    )
+    .await;
+    let changes = tab.result(8).await;
+    let keys = |list: &str| -> Vec<String> {
+        changes[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(keys("added"), ["GET /users"], "{changes}");
+    assert_eq!(keys("removed"), ["GET /payments"], "{changes}");
+    set_version(1).await;
+}

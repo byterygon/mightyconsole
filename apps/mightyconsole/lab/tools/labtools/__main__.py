@@ -1,4 +1,4 @@
-"""python -m labtools <generate|seed|check|nats-echo|kafka-member|temporal-worker|temporal-codec> [args]"""
+"""python -m labtools <generate|seed|check|nats-echo|kafka-member|temporal-worker|temporal-codec|api-standin> [args]"""
 
 import asyncio
 import os
@@ -31,6 +31,10 @@ def main():
         from . import codec
 
         return codec.serve()
+    if command == "api-standin":
+        from . import api_standin
+
+        return api_standin.main()
     print(__doc__, file=sys.stderr)
     return 2
 

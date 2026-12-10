@@ -2,7 +2,7 @@
 
 What each framework serves at its documentation page, captured on 2026-12-10 from a small app of
 each (a "Payments API" with two endpoints). DOC-30 §3.2's discovery rules are tested against them
-(`server/tests/api_discovery.rs`), and the lab's `api` stand-in serves them. Only line endings
+(`server/tests/api_discovery.rs`), and the lab's `api` stand-in (`../api_standin.py`, the routes profile) serves them. Only line endings
 were normalised. No server here is run, and no script of a page is ever executed.
 
 | Files | Framework | Page |
