@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:ce71e86d0ce84391f17b8c74f8260a3d20f7e8a2e603486b75d8d0a77fbad32b";
+export const SCHEMA_HASH = "sha256:c14aa8e72433d298336b1650eff84d7f4e3e0770f2e034ae9ffceb9e8675cd0f";
 
 // ---- Types
 
@@ -370,9 +370,13 @@ export type ApiHistoryDetail = { entry: ApiHistoryEntry,
 /**
  * The request as it was written, its variables not filled.
  */
-request: ApiItemDraft, requestLine: string, requestHeaders: Array<ApiHeaderValue>, responseHeaders: Array<ApiHeaderValue>, 
+request: ApiItemDraft, requestLine: string, requestHeaders: Array<ApiHeaderValue>, 
 /**
- * The kept response body, base64.
+ * The kept response's headers; none when the response is not kept.
+ */
+responseHeaders: Array<ApiHeaderValue>, 
+/**
+ * The kept response's body, base64; none when it is not kept or was over 1 MiB.
  */
 bodyBase64?: string, };
 
@@ -389,9 +393,9 @@ at: number, environment: string, method: string,
  */
 url: string, endpoint?: string, status: number, reason: string, totalMs: number, bytesOut: number, bytesIn: number, credential: ApiCredentialUsed, 
 /**
- * Whether its response body is kept.
+ * Whether its response is kept.
  */
-hasBody: boolean, };
+hasResponse: boolean, };
 
 export type ApiHistoryGetInput = { connId: string, id: string, };
 

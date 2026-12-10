@@ -1356,7 +1356,7 @@
       "description": "A send as kept: the entry, the request to send again, and the exchange with credentials and\ncookie values masked.",
       "properties": {
         "bodyBase64": {
-          "description": "The kept response body, base64.",
+          "description": "The kept response's body, base64; none when it is not kept or was over 1 MiB.",
           "type": [
             "string",
             "null"
@@ -1379,6 +1379,7 @@
           "type": "string"
         },
         "responseHeaders": {
+          "description": "The kept response's headers; none when the response is not kept.",
           "items": {
             "$ref": "#/$defs/ApiHeaderValue"
           },
@@ -1425,9 +1426,9 @@
         "environment": {
           "type": "string"
         },
-        "hasBody": {
+        "hasResponse": {
           "default": false,
-          "description": "Whether its response body is kept.",
+          "description": "Whether its response is kept.",
           "type": "boolean"
         },
         "id": {
@@ -1467,7 +1468,7 @@
         "bytesOut",
         "bytesIn",
         "credential",
-        "hasBody"
+        "hasResponse"
       ],
       "type": "object"
     },
@@ -33733,5 +33734,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:ce71e86d0ce84391f17b8c74f8260a3d20f7e8a2e603486b75d8d0a77fbad32b"
+  "schema_hash": "sha256:c14aa8e72433d298336b1650eff84d7f4e3e0770f2e034ae9ffceb9e8675cd0f"
 }

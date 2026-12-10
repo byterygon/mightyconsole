@@ -1,7 +1,7 @@
 //! History (DOC-30 §3.16, OQ 23): each person's last 200 sends per API, the request as sent with
-//! credentials masked, its status, time and size, kept 30 days; the response body only when the
-//! person turned it on (`historyBodies` in my settings), at most 1 MiB, kept 7 days. Only the
-//! person reads, opens or clears them.
+//! credentials masked, its status, time and size, kept 30 days; the response (its headers, and
+//! its body up to 1 MiB) only when the person turned it on (`historyBodies` in my settings), with
+//! the send's secrets masked in it too, kept 7 days. Only the person reads, opens or clears them.
 
 use std::sync::Arc;
 
@@ -41,9 +41,9 @@ pub struct ApiHistoryEntry {
     pub bytes_out: u64,
     pub bytes_in: u64,
     pub credential: ApiCredentialUsed,
-    /// Whether its response body is kept.
+    /// Whether its response is kept.
     #[serde(default)]
-    pub has_body: bool,
+    pub has_response: bool,
 }
 
 /// A send as kept: the entry, the request to send again, and the exchange with credentials and
@@ -56,8 +56,9 @@ pub struct ApiHistoryDetail {
     pub request: ApiItemDraft,
     pub request_line: String,
     pub request_headers: Vec<ApiHeaderValue>,
+    /// The kept response's headers; none when the response is not kept.
     pub response_headers: Vec<ApiHeaderValue>,
-    /// The kept response body, base64.
+    /// The kept response's body, base64; none when it is not kept or was over 1 MiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub body_base64: Option<String>,
@@ -93,24 +94,69 @@ pub fn kept_headers(headers: &[ApiHeaderValue]) -> Vec<ApiHeaderValue> {
         .collect()
 }
 
-/// Keeps a send in its person's history; gives back whether it was kept. History never fails a
-/// send.
+/// `body` with every one of `hide` replaced by `•••`, the longest first.
+pub fn mask_bytes(body: &[u8], hide: &[String]) -> Vec<u8> {
+    let mut out = body.to_vec();
+    for secret in hide.iter().filter(|s| !s.is_empty()) {
+        let s = secret.as_bytes();
+        let mut next = Vec::with_capacity(out.len());
+        let mut at = 0;
+        while at < out.len() {
+            if out[at..].starts_with(s) {
+                next.extend_from_slice(MASK.as_bytes());
+                at += s.len();
+            } else {
+                next.push(out[at]);
+                at += 1;
+            }
+        }
+        out = next;
+    }
+    out
+}
+
+/// A kept response, as `api_history_responses` holds it.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct KeptResponse {
+    headers: Vec<ApiHeaderValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    body_base64: Option<String>,
+}
+
+/// Keeps a send in its person's history, with its response (headers, and a body) when given;
+/// both already masked. Gives back whether it was kept. History never fails a send.
 pub fn record(
     store: &Store,
     profile: &str,
     user: &str,
     mut detail: ApiHistoryDetail,
-    body: Option<&[u8]>,
+    response: Option<(Vec<ApiHeaderValue>, Option<Vec<u8>>)>,
 ) -> bool {
     let at = detail.entry.at;
     detail.entry.id = history_id(at, &random_id());
-    detail.entry.has_body = false;
+    detail.entry.has_response = false;
+    detail.response_headers = Vec::new();
     detail.body_base64 = None;
     let Ok(row) = serde_json::to_vec(&detail) else {
         return false;
     };
+    let response = response.and_then(|(headers, body)| {
+        serde_json::to_vec(&KeptResponse {
+            headers,
+            body_base64: body.map(|b| BASE64.encode(b)),
+        })
+        .ok()
+    });
     store
-        .add_api_history(profile, user, &detail.entry.id, &row, body, at)
+        .add_api_history(
+            profile,
+            user,
+            &detail.entry.id,
+            &row,
+            response.as_deref(),
+            at,
+        )
         .is_ok_and(|(kept, _)| kept)
 }
 
@@ -172,9 +218,9 @@ impl ApiHistoryApi {
                 .map_err(mine_error)?;
             let entries = rows
                 .into_iter()
-                .map(|(_, row, has_body)| {
+                .map(|(_, row, has_response)| {
                     let mut entry = decode(&row)?.entry;
-                    entry.has_body = has_body;
+                    entry.has_response = has_response;
                     Ok(entry)
                 })
                 .collect::<Result<_, MineError>>()
@@ -184,7 +230,7 @@ impl ApiHistoryApi {
         .await?)
     }
 
-    /// One send, with its kept body, to open or send again.
+    /// One send, with its kept response, to open or send again.
     #[rpc::query(perm = "api.read", risk = Risk::Read)]
     async fn get(&self, ctx: Ctx, input: ApiHistoryGetInput) -> ToolResult<ApiHistoryDetail> {
         let profile = conn(&self.0, &ctx, &input.conn_id)?
@@ -202,11 +248,15 @@ impl ApiHistoryApi {
                 .find(|(id, _, _)| *id == input.id)
                 .ok_or_else(|| mine_error(MineError::NotFound(format!("no send {}", input.id))))?;
             let mut detail = decode(&found.1).map_err(mine_error)?;
-            let body = store
-                .api_history_body(&profile, &user, &input.id, now)
-                .map_err(mine_error)?;
-            detail.entry.has_body = body.is_some();
-            detail.body_base64 = body.map(|b| BASE64.encode(b));
+            let response = store
+                .api_history_response(&profile, &user, &input.id, now)
+                .map_err(mine_error)?
+                .and_then(|r| serde_json::from_slice::<KeptResponse>(&r).ok());
+            detail.entry.has_response = response.is_some();
+            if let Some(r) = response {
+                detail.response_headers = r.headers;
+                detail.body_base64 = r.body_base64;
+            }
             Ok(detail)
         })
         .await?)
@@ -244,6 +294,24 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_body_has_the_sends_secrets_masked() {
+        let hide = ["Bearer tok-1".to_owned(), "tok-1".to_owned()];
+        assert_eq!(
+            mask_bytes(b"{\"auth\":\"Bearer tok-1\",\"t\":\"tok-1\"}", &hide),
+            "{\"auth\":\"•••\",\"t\":\"•••\"}".as_bytes()
+        );
+        assert_eq!(
+            mask_bytes(&[0xff, b't', b'o', b'k', b'-', b'1', 0], &hide),
+            {
+                let mut v = vec![0xff];
+                v.extend_from_slice("•••".as_bytes());
+                v.push(0);
+                v
+            }
+        );
+    }
 
     #[test]
     fn cookie_values_are_masked_and_their_names_kept() {

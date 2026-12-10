@@ -559,7 +559,7 @@ impl Store {
             write.open_table(api_mine::API_SAMPLES).map_err(err)?;
             write.open_table(api_mine::API_HISTORY).map_err(err)?;
             write
-                .open_table(api_mine::API_HISTORY_BODIES)
+                .open_table(api_mine::API_HISTORY_RESPONSES)
                 .map_err(err)?;
             write
                 .open_table(crate::secrets::table::SECRETS)
@@ -1156,7 +1156,7 @@ impl Store {
         "api_usage",
         "api_samples",
         "api_history",
-        "api_history_bodies",
+        "api_history_responses",
     ];
 
     /// Writes a consistent copy of the store to a new file `to` (DOC-25 §3.4.6): a new redb file
@@ -1205,7 +1205,7 @@ impl Store {
         copy_table(&read, &write, api_mine::API_USAGE)?;
         copy_table(&read, &write, api_mine::API_SAMPLES)?;
         copy_table(&read, &write, api_mine::API_HISTORY)?;
-        copy_table(&read, &write, api_mine::API_HISTORY_BODIES)?;
+        copy_table(&read, &write, api_mine::API_HISTORY_RESPONSES)?;
         write.commit().map_err(err)
     }
 }

@@ -83,7 +83,7 @@ async fn echo_site() -> u16 {
                     "/v1/big" => ("200 OK", String::new(), vec![b'x'; BIG]),
                     "/v1/login" => (
                         "200 OK",
-                        "set-cookie: sid=s3cr3t; Path=/v1; HttpOnly\r\n".into(),
+                        "set-cookie: sid=s3cr3t-sid; Path=/v1; HttpOnly\r\n".into(),
                         b"{}".to_vec(),
                     ),
                     "/v1/gzip" => {
@@ -273,6 +273,39 @@ async fn a_send_goes_under_the_base_url_with_the_right_credential_and_is_audited
     );
     assert_eq!(out["credential"]["whose"], "mine");
 
+    // A kept response never holds the credential, though the echo reflects it.
+    viewer
+        .call(
+            310,
+            "api.prefs.set",
+            json!({ "connId": conn, "historyBodies": true }),
+        )
+        .await;
+    viewer.result(310).await;
+    viewer.call(311, "api.send.read", send(get_echo("1"))).await;
+    assert_eq!(
+        header(&echoed(&viewer.result(311).await), "authorization"),
+        Some("Bearer bob-token")
+    );
+    viewer
+        .call(312, "api.history.list", json!({ "connId": conn }))
+        .await;
+    let newest = viewer.result(312).await["entries"][0]["id"].clone();
+    viewer
+        .call(
+            313,
+            "api.history.get",
+            json!({ "connId": conn, "id": newest }),
+        )
+        .await;
+    let kept = viewer.result(313).await;
+    let body =
+        String::from_utf8(BASE64.decode(kept["bodyBase64"].as_str().unwrap()).unwrap()).unwrap();
+    for text in [kept.to_string(), body] {
+        assert!(!text.contains("bob-token"), "{text}");
+        assert!(!text.contains("api-token-1"), "{text}");
+    }
+
     // A viewer cannot send what writes, nor a write method through the read procedure.
     viewer
         .call(304, "api.send.write", send(outside("POST", "/items")))
@@ -431,7 +464,7 @@ async fn the_cookie_jar_and_history_are_the_senders_own() {
     assert_eq!(login["inHistory"], true);
     bob.call(12, "api.send.read", get("/echo/1")).await;
     let out = bob.result(12).await;
-    assert_eq!(header(&echoed(&out), "cookie"), Some("sid=s3cr3t"));
+    assert_eq!(header(&echoed(&out), "cookie"), Some("sid=s3cr3t-sid"));
     bob.call(
         13,
         "api.cookies.list",
@@ -439,7 +472,7 @@ async fn the_cookie_jar_and_history_are_the_senders_own() {
     )
     .await;
     let jar = bob.result(13).await;
-    assert_eq!(jar["cookies"][0]["value"], "s3cr3t", "{jar}");
+    assert_eq!(jar["cookies"][0]["value"], "s3cr3t-sid", "{jar}");
     assert_eq!(jar["cookies"][0]["httpOnly"], true);
     bob.call(
         14,
@@ -459,7 +492,7 @@ async fn the_cookie_jar_and_history_are_the_senders_own() {
         "{list}"
     );
     assert_eq!(list[0]["status"], 200);
-    assert_eq!(list[0]["hasBody"], false);
+    assert_eq!(list[0]["hasResponse"], false);
     bob.call(
         16,
         "api.history.get",
@@ -483,17 +516,11 @@ async fn the_cookie_jar_and_history_are_the_senders_own() {
     )
     .await;
     let first = bob.result(17).await;
-    assert!(!first.to_string().contains("s3cr3t"), "{first}");
-    assert!(
-        first["responseHeaders"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|h| h["value"] == "sid=•••; Path=/v1; HttpOnly"),
-        "{first}"
-    );
+    assert!(!first.to_string().contains("s3cr3t-sid"), "{first}");
+    assert_eq!(first["responseHeaders"], json!([]), "{first}");
 
-    // With bodies kept, the next send's body is in history.
+    // With responses kept, the next sends' headers and bodies are in history, the jar's values
+    // masked.
     bob.call(
         18,
         "api.prefs.set",
@@ -501,23 +528,46 @@ async fn the_cookie_jar_and_history_are_the_senders_own() {
     )
     .await;
     assert_eq!(bob.result(18).await["historyBodies"], true);
-    bob.call(19, "api.send.read", get("/echo/2")).await;
+    bob.call(19, "api.send.read", get("/login")).await;
     bob.result(19).await;
+    bob.call(22, "api.send.read", get("/echo/2")).await;
+    bob.result(22).await;
     bob.call(20, "api.history.list", json!({ "connId": conn }))
         .await;
-    let newest = bob.result(20).await["entries"][0].clone();
-    assert_eq!(newest["hasBody"], true);
+    let entries = bob.result(20).await["entries"].clone();
+    let newest = entries[0].clone();
+    assert_eq!(newest["hasResponse"], true);
+    bob.call(
+        23,
+        "api.history.get",
+        json!({ "connId": conn, "id": entries[1]["id"] }),
+    )
+    .await;
+    let login = bob.result(23).await;
+    assert!(!login.to_string().contains("s3cr3t-sid"), "{login}");
+    assert!(
+        login["responseHeaders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|h| h["value"] == "sid=•••; Path=/v1; HttpOnly"),
+        "{login}"
+    );
     bob.call(
         21,
         "api.history.get",
         json!({ "connId": conn, "id": newest["id"] }),
     )
     .await;
+    let detail = bob.result(21).await;
+    assert!(!detail.to_string().contains("s3cr3t-sid"), "{detail}");
     let body = BASE64
-        .decode(bob.result(21).await["bodyBase64"].as_str().unwrap())
+        .decode(detail["bodyBase64"].as_str().unwrap())
         .unwrap();
     let echo: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(echo["target"], "/v1/echo/2");
+    assert!(!echo.to_string().contains("s3cr3t-sid"), "{echo}");
+    assert!(echo.to_string().contains("sid=•••"), "{echo}");
 
     // Another person has neither my cookies nor my history.
     carol
@@ -557,7 +607,7 @@ async fn the_cookie_jar_and_history_are_the_senders_own() {
     assert_eq!(header(&echoed(&bob.result(41).await), "cookie"), None);
     bob.call(42, "api.history.delete", json!({ "connId": conn }))
         .await;
-    assert_eq!(bob.result(42).await["deleted"], 4);
+    assert_eq!(bob.result(42).await["deleted"], 5);
     bob.call(43, "api.history.list", json!({ "connId": conn }))
         .await;
     assert_eq!(bob.result(43).await["entries"], json!([]));

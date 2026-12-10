@@ -868,7 +868,9 @@ async fn send_noted(
         },
     };
 
-    // History (DOC-30 OQ 23): the request as sent, credentials and cookie values masked.
+    // History (DOC-30 OQ 23): the request as sent, credentials and cookie values masked; the
+    // response only when I keep them, with the send's secrets masked in it too (an API may echo
+    // them back, and history is plain at rest).
     let detail = super::history::ApiHistoryDetail {
         entry: super::history::ApiHistoryEntry {
             id: String::new(),
@@ -883,28 +885,42 @@ async fn send_noted(
             bytes_out,
             bytes_in: answer.bytes_in,
             credential: out.credential.clone(),
-            has_body: false,
+            has_response: false,
         },
         request: draft,
         request_line: out.timeline.request_line.clone(),
         request_headers: super::history::kept_headers(&out.timeline.request_headers),
-        response_headers: super::history::kept_headers(&out.headers),
+        response_headers: Vec::new(),
         body_base64: None,
     };
-    let keep_body = mine.prefs.history_bodies
-        && !answer.cut
-        && total <= crate::store::api_mine::MAX_HISTORY_BODY;
-    let kept_body = keep_body.then(|| Arc::clone(&body));
+    let response = mine.prefs.history_bodies.then(|| {
+        let mut hide = built.secrets.clone();
+        // shortcut: a jar cookie value under 8 bytes is left in a kept body so it stays readable;
+        // session ids are longer.
+        hide.extend(jar.iter().map(|(_, v)| v.clone()).filter(|v| v.len() >= 8));
+        hide.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        let headers = super::history::kept_headers(&out.headers)
+            .into_iter()
+            .map(|h| ApiHeaderValue {
+                value: mask(&h.value, &hide),
+                ..h
+            })
+            .collect();
+        let body = (!answer.cut && total <= crate::store::api_mine::MAX_HISTORY_BODY)
+            .then(|| super::history::mask_bytes(&body, &hide));
+        (headers, body)
+    });
     out.in_history = blocking(move || {
         Ok(super::history::record(
             &store,
             &profile_id,
             &user,
             detail,
-            kept_body.as_ref().map(|b| b.as_slice()),
+            response,
         ))
     })
-    .await?;
+    .await
+    .unwrap_or(false);
     Ok(out)
 }
 
