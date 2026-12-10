@@ -1340,6 +1340,62 @@ async fn a_paused_consumer_delivers_nothing_and_resumes() {
     call(&mut tab, 9, "nats.js.consumers.delete", target).await;
 }
 
+#[tokio::test]
+async fn publish_to_a_stream_shows_its_ack() {
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let subject = format!("orders.us.ack-{}", std::process::id());
+    let id = format!("msg-{}", std::process::id());
+    let publish = |headers: Value| json!({ "connId": conn, "subject": subject, "headers": headers, "payload": { "codec": "utf8", "text": "hello" } });
+
+    let first = call(
+        &mut tab,
+        3,
+        "nats.js.publish",
+        publish(json!([{ "key": "Nats-Msg-Id", "value": id }])),
+    )
+    .await;
+    assert_eq!(first["stream"], "ORDERS", "{first}");
+    assert_eq!(first["duplicate"], false);
+    let seq = first["sequence"].as_u64().unwrap();
+    assert!(seq > 0 && first["bytes"] == 5, "{first}");
+
+    // The same Nats-Msg-Id inside the window: acked as a duplicate of the first.
+    let again = call(
+        &mut tab,
+        4,
+        "nats.js.publish",
+        publish(json!([{ "key": "Nats-Msg-Id", "value": id }])),
+    )
+    .await;
+    assert_eq!(again["duplicate"], true, "{again}");
+    assert_eq!(again["sequence"].as_u64(), Some(seq));
+
+    // A wrong expected last sequence is refused, with the reason.
+    tab.call(
+        5,
+        "nats.js.publish",
+        publish(json!([{ "key": "Nats-Expected-Last-Sequence", "value": "1" }])),
+    )
+    .await;
+    let err = tab.error(5, Code::Unavailable).await;
+    let d = err.details.unwrap();
+    assert_eq!(d["kind"], "Remote");
+    assert_eq!(d["remote"]["code"], "wrong_last_sequence", "{d}");
+
+    // No stream takes this subject.
+    tab.call(6, "nats.js.publish", json!({ "connId": conn, "subject": "nobody.takes.this", "payload": { "codec": "utf8", "text": "?" } })).await;
+    let err = tab.error(6, Code::Unavailable).await;
+    let d = err.details.unwrap();
+    assert_eq!(d["remote"]["code"], "no_responders", "{d}");
+    assert_eq!(d["message"], "No stream takes this subject");
+
+    // Wildcards do not publish.
+    tab.call(7, "nats.js.publish", json!({ "connId": conn, "subject": "orders.>", "payload": { "codec": "utf8", "text": "?" } })).await;
+    tab.error(7, Code::InvalidArgument).await;
+}
+
 // ---- Key-Value (batch 3a) ----------------------------------------------------------------------
 
 #[tokio::test]

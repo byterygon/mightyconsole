@@ -282,6 +282,40 @@ pub struct NatsPublishOutput {
     pub schema_ref: Option<String>,
 }
 
+/// `nats.js.publish`: a core publish that waits for the stream's ack (DOC-21 §6.7, OQ 142).
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsJsPublishInput {
+    pub conn_id: String,
+    pub subject: String,
+    /// `Nats-Msg-Id` and `Nats-Expected-*` are plain headers.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub headers: Option<Vec<HeaderInput>>,
+    pub payload: ComposePayload,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsJsPublishOutput {
+    /// The stream that stored the message.
+    pub stream: String,
+    /// Its sequence in that stream (the earlier one's, for a duplicate).
+    pub sequence: u64,
+    /// The server saw this `Nats-Msg-Id` in the stream's duplicate window and stored nothing.
+    pub duplicate: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub domain: Option<String>,
+    /// From the send to the ack.
+    pub elapsed_ms: f64,
+    /// Payload bytes sent.
+    pub bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub schema_ref: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NatsRequestInput {
@@ -366,6 +400,40 @@ fn publish_error(e: async_nats::PublishError, subject: &str) -> ToolError {
         }
         PublishErrorKind::Send => remote("publish", e),
     }
+}
+
+/// A JetStream publish that did not end in an ack, said in words (`Remote` with the code the UI
+/// can tell apart). A time-out may still have stored the message, so it is not retryable.
+fn js_publish_error(
+    e: async_nats::jetstream::context::PublishError,
+    timeout: std::time::Duration,
+) -> ToolError {
+    use async_nats::jetstream::context::PublishErrorKind as K;
+    let (code, text) = match e.kind() {
+        K::MaxPayloadExceeded => {
+            return ToolError::invalid(
+                TOOL,
+                "payload",
+                format!("the message is larger than the server's max payload: {e}"),
+            );
+        }
+        K::StreamNotFound => ("no_responders", "No stream takes this subject".to_owned()),
+        K::TimedOut => (
+            "timeout",
+            format!(
+                "No ack within {} ms: the message may have been stored",
+                timeout.as_millis()
+            ),
+        ),
+        K::WrongLastSequence => ("wrong_last_sequence", format!("Refused: {e}")),
+        K::WrongLastMessageId => ("wrong_last_message_id", format!("Refused: {e}")),
+        K::MaxAckPending | K::BrokenPipe | K::Other => ("refused", format!("Refused: {e}")),
+    };
+    ToolError::new(ToolErrorKind::Remote, TOOL, text).with_remote(RemoteError {
+        code: code.into(),
+        name: None,
+        detail: Some(e.to_string()),
+    })
 }
 
 fn request_error(
@@ -748,11 +816,61 @@ impl NatsCoreApi {
     }
 }
 
+/// `nats.js.publish`: publish to a stream and wait for its ack.
+pub struct NatsJsApi(pub Arc<Hub>);
+
+#[rpc::router(namespace = "nats.js")]
+impl NatsJsApi {
+    /// Publishes with JetStream's PubAck (stream, sequence, duplicate). A subject no stream takes
+    /// is `Remote` `no_responders`; the server's refusals (wrong last sequence, ...) say why.
+    #[rpc::mutation(perm = "nats.write", risk = Risk::Write, timeout_max = "5m")]
+    async fn publish(
+        &self,
+        ctx: Ctx,
+        input: NatsJsPublishInput,
+    ) -> ToolResult<NatsJsPublishOutput> {
+        let session = ctx.session().id.clone();
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let subject = publish_subject("subject", &input.subject)?;
+        let headers = header_map(input.headers.as_deref().unwrap_or_default())?;
+        let encoded = encode(&self.0, &session, &input.conn_id, &subject, &input.payload).await?;
+        let bytes = encoded.bytes.len() as u64;
+        let timeout = h.value.request_timeout;
+        let start = Instant::now();
+        let ack = tokio::select! {
+            biased;
+            () = h.token.cancelled() => return Err(ToolError::connection_gone(TOOL).into()),
+            ack = async {
+                h.value
+                    .jetstream
+                    .publish_with_headers(
+                        subject.clone(),
+                        headers.unwrap_or_default(),
+                        bytes::Bytes::from(encoded.bytes),
+                    )
+                    .await?
+                    .await
+            } => ack,
+        }
+        .map_err(|e| js_publish_error(e, timeout))?;
+        Ok(NatsJsPublishOutput {
+            stream: ack.stream,
+            sequence: ack.sequence,
+            duplicate: ack.duplicate,
+            domain: Some(ack.domain).filter(|d| !d.is_empty()),
+            elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
+            bytes,
+            schema_ref: encoded.schema_ref,
+        })
+    }
+}
+
 /// Mounts the `nats.*` procedures.
 pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(NatsApi(Arc::clone(hub)))?;
     router.mount(NatsServerApi(Arc::clone(hub)))?;
     router.mount(NatsCoreApi(Arc::clone(hub)))?;
+    router.mount(NatsJsApi(Arc::clone(hub)))?;
     jetstream::mount(router, hub)?;
     kv::mount(router, hub)?;
     router.mount(monitor::watch::NatsMonitorApi(Arc::clone(hub)))?;

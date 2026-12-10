@@ -1287,6 +1287,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "nats.js.publish",
+            Mutation,
+            "nats.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "nats.js.streams.browse",
             Stream,
             "nats.read",

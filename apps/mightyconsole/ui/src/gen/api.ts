@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:3ff150144f5c94e25285d36173617b5ebd084364d798850472f329bce69fc0a8";
+export const SCHEMA_HASH = "sha256:27859f2c6db5efd6b9ff4d3ba1d0fcf5cf450ee64e309a7b2b4d8203ef20a96e";
 
 // ---- Types
 
@@ -3199,6 +3199,37 @@ processingTimeNs: number, averageProcessingTimeNs: number, lastError?: string,
 data?: string, };
 
 export type NatsGetMessageInput = { connId: string, stream: string, sequence: number, decode?: DecodeOptions | null, };
+
+/**
+ * `nats.js.publish`: a core publish that waits for the stream's ack (DOC-21 §6.7, OQ 142).
+ */
+export type NatsJsPublishInput = { connId: string, subject: string, 
+/**
+ * `Nats-Msg-Id` and `Nats-Expected-*` are plain headers.
+ */
+headers?: Array<HeaderInput> | null, payload: ComposePayload, };
+
+export type NatsJsPublishOutput = { 
+/**
+ * The stream that stored the message.
+ */
+stream: string, 
+/**
+ * Its sequence in that stream (the earlier one's, for a duplicate).
+ */
+sequence: number, 
+/**
+ * The server saw this `Nats-Msg-Id` in the stream's duplicate window and stored nothing.
+ */
+duplicate: boolean, domain?: string, 
+/**
+ * From the send to the ack.
+ */
+elapsedMs: number, 
+/**
+ * Payload bytes sent.
+ */
+bytes: number, schemaRef?: string, };
 
 /**
  * A bucket's configuration and state (spec §6.5, `KvBucketInfo`).
@@ -6564,6 +6595,7 @@ export interface Procedures {
   readonly "nats.js.consumers.list": ProcedureDef<"query", NatsStreamInput, Array<NatsConsumerInfo>, ToolError>;
   readonly "nats.js.consumers.pause": ProcedureDef<"mutation", NatsConsumerPauseInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.resume": ProcedureDef<"mutation", NatsConsumerInput, NatsConsumerInfo, ToolError>;
+  readonly "nats.js.publish": ProcedureDef<"mutation", NatsJsPublishInput, NatsJsPublishOutput, ToolError>;
   readonly "nats.js.streams.browse": ProcedureDef<"stream", NatsBrowseInput, TailSummary, ToolError>;
   readonly "nats.js.streams.create": ProcedureDef<"mutation", NatsStreamConfigInput, NatsStreamInfo, ToolError>;
   readonly "nats.js.streams.delete": ProcedureDef<"mutation", NatsStreamInput, Empty, ToolError>;
@@ -6998,6 +7030,7 @@ export interface Api {
         readonly pause: Procedures["nats.js.consumers.pause"];
         readonly resume: Procedures["nats.js.consumers.resume"];
       };
+      readonly publish: Procedures["nats.js.publish"];
       readonly streams: {
         readonly browse: Procedures["nats.js.streams.browse"];
         readonly create: Procedures["nats.js.streams.create"];
@@ -9236,6 +9269,16 @@ export const procedures: Api = {
           timeoutDefaultMs: 30000,
           timeoutMaxMs: 300000,
         },
+      },
+      publish: {
+        name: "nats.js.publish",
+        kind: "mutation",
+        perm: "nats.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
       },
       streams: {
         browse: {

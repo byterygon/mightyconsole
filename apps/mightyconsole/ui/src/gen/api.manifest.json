@@ -11059,6 +11059,86 @@
       ],
       "type": "object"
     },
+    "NatsJsPublishInput": {
+      "description": "`nats.js.publish`: a core publish that waits for the stream's ack (DOC-21 §6.7, OQ 142).",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "headers": {
+          "default": null,
+          "description": "`Nats-Msg-Id` and `Nats-Expected-*` are plain headers.",
+          "items": {
+            "$ref": "#/$defs/HeaderInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/ComposePayload"
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "subject",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "NatsJsPublishOutput": {
+      "properties": {
+        "bytes": {
+          "description": "Payload bytes sent.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "domain": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "duplicate": {
+          "description": "The server saw this `Nats-Msg-Id` in the stream's duplicate window and stored nothing.",
+          "type": "boolean"
+        },
+        "elapsedMs": {
+          "description": "From the send to the ack.",
+          "format": "double",
+          "type": "number"
+        },
+        "schemaRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sequence": {
+          "description": "Its sequence in that stream (the earlier one's, for a duplicate).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stream": {
+          "description": "The stream that stored the message.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "stream",
+        "sequence",
+        "duplicate",
+        "elapsedMs",
+        "bytes"
+      ],
+      "type": "object"
+    },
     "NatsKvBucketInfo": {
       "description": "A bucket's configuration and state (spec §6.5, `KvBucketInfo`).",
       "properties": {
@@ -26127,6 +26207,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsJsPublishInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.publish",
+      "output": {
+        "$ref": "#/$defs/NatsJsPublishOutput"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsBrowseInput"
       },
       "kind": "stream",
@@ -28661,5 +28762,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:3ff150144f5c94e25285d36173617b5ebd084364d798850472f329bce69fc0a8"
+  "schema_hash": "sha256:27859f2c6db5efd6b9ff4d3ba1d0fcf5cf450ee64e309a7b2b4d8203ef20a96e"
 }
