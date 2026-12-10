@@ -15,7 +15,9 @@ import type { ProfileRecord } from "@/profiles/record";
 import { parseCount } from "./stream-form";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
-import { formatCount } from "./format";
+import { formatCount, formatDuration } from "./format";
+import { TtlField, TtlOff } from "./TtlField";
+import { EMPTY_TTL, type TtlDraft, ttlOf, ttlProblem } from "./ttl";
 
 const KEY = /^[-/_=A-Za-z0-9]+(\.[-/_=A-Za-z0-9]+)*$/;
 
@@ -36,21 +38,25 @@ export interface KvPutSheetProps {
   profile: ProfileRecord;
   connId: string;
   client: MightyClient;
+  /** The bucket allows a TTL per key (limit markers) and how long an expired key's delete marker stays. */
+  perKeyTtl?: { allowed: boolean; markerMs?: number | undefined };
   onPut(key: string, revision: number): void;
 }
 
-export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connId, client, onPut }: KvPutSheetProps) {
+export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connId, client, perKeyTtl, onPut }: KvPutSheetProps) {
   const { t } = useTranslation("nats");
   const [key, setKey] = useState("");
   const [expect, setExpect] = useState("");
   const [draft, setDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
-  const releaseGuard = useSheetGuard(open, { key, expect, draft });
+  const [ttl, setTtl] = useState<TtlDraft>(EMPTY_TTL);
+  const releaseGuard = useSheetGuard(open, { key, expect, draft, ttl });
   const [fieldError, setFieldError] = useState<{ field: string; message: string } | null>(null);
   useEffect(() => {
     if (!open) return;
     setKey(initial?.key ?? "");
     setExpect(initial?.revision !== undefined ? String(initial.revision) : "");
     setDraft(initial?.draft ?? EMPTY_DRAFT);
+    setTtl(EMPTY_TTL);
     setFieldError(null);
   }, [open, initial]);
   const encode = useCallback((payload: api.ComposePayload) => client.messaging.encode({ connId, target: { kind: "kvBucket", bucket }, part: "value", payload }), [client, connId, bucket]);
@@ -66,9 +72,11 @@ export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connI
       setFieldError({ field: "expectRevision", message: t(($) => $.invalid.revision) });
       throw new Error(t(($) => $.invalid.revision));
     }
+    const ttlText = perKeyTtl?.allowed ? ttlProblem(ttl) : null;
+    if (ttlText) throw new Error(ttlText);
     setFieldError(null);
     try {
-      const out = await client.nats.kv.put({ connId, bucket, key: key.trim(), payload: d.value, expectRevision: expectN });
+      const out = await client.nats.kv.put({ connId, bucket, key: key.trim(), payload: d.value, expectRevision: expectN, ttl: perKeyTtl?.allowed ? ttlOf(ttl) : null });
       releaseGuard();
       onPut(key.trim(), out.revision);
       return t(($) => $.kvPut.written, { key: key.trim(), revision: String(out.revision), bytes: formatCount(out.bytes) });
@@ -101,6 +109,11 @@ export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connI
                   <FieldDescription>{t(($) => $.kvPut.onlyIfDescription)}</FieldDescription>
                   {fieldError?.field === "expectRevision" ? <FieldError match>{fieldError.message}</FieldError> : null}
                 </Field>
+                {perKeyTtl?.allowed ? (
+                  <TtlField value={ttl} onChange={setTtl} description={perKeyTtl.markerMs !== undefined ? t(($) => $.kvPut.ttlDescription, { marker: formatDuration(perKeyTtl.markerMs) }) : t(($) => $.kvPut.ttlDescriptionNoMarker)} />
+                ) : perKeyTtl ? (
+                  <TtlOff reason={t(($) => $.kvPut.ttlOff, { bucket })} />
+                ) : null}
               </>
             }
             schemas={schemaChoices(profile)}

@@ -27,6 +27,10 @@ export interface StreamDraft {
   allowRollup: boolean;
   denyDelete: boolean;
   denyPurge: boolean;
+  /** Message TTL (NATS 2.11): the server refuses to turn it off once on. */
+  allowMessageTtl: boolean;
+  /** How long a delete marker stays when a TTL removes a subject's last message; empty: none. */
+  subjectDeleteMarkerTtl: string;
   compression: NatsCompression;
 }
 
@@ -55,6 +59,8 @@ export const EMPTY_STREAM: StreamDraft = {
   allowRollup: false,
   denyDelete: false,
   denyPurge: false,
+  allowMessageTtl: false,
+  subjectDeleteMarkerTtl: "",
   compression: "none",
 };
 
@@ -111,6 +117,8 @@ export function draftOf(c: NatsStreamConfig): StreamDraft {
     allowRollup: c.allowRollup,
     denyDelete: c.denyDelete,
     denyPurge: c.denyPurge,
+    allowMessageTtl: c.allowMessageTtl,
+    subjectDeleteMarkerTtl: duration(c.subjectDeleteMarkerTtlMs),
     compression: c.compression,
   };
 }
@@ -139,6 +147,10 @@ export function streamErrors(d: StreamDraft): Partial<Record<StreamField, string
     const ms = parseDuration(d[f]);
     if (ms === "invalid" || ms === 0) out[f] = i18n.t(($) => $.invalid.durationOrEmpty, { ns: "nats" });
   }
+  if (d.allowMessageTtl) {
+    const marker = parseDuration(d.subjectDeleteMarkerTtl);
+    if (marker === "invalid" || marker === 0 || (marker !== null && marker < 1000)) out.subjectDeleteMarkerTtl = i18n.t(($) => $.invalid.markerTtl, { ns: "nats" });
+  }
   const replicas = parseCount(d.replicas);
   if (replicas === null || Number.isNaN(replicas) || replicas < 1 || replicas > 5) out.replicas = i18n.t(($) => $.invalid.replicas, { ns: "nats" });
   return out;
@@ -163,6 +175,7 @@ export function configOf(d: StreamDraft, base?: NatsStreamConfig): NatsStreamCon
     allowRollup: d.allowRollup,
     denyDelete: d.denyDelete,
     denyPurge: d.denyPurge,
+    allowMessageTtl: d.allowMessageTtl,
     compression: d.compression,
     sealed: base?.sealed ?? false,
     sources: base?.sources ?? [],
@@ -178,6 +191,7 @@ export function configOf(d: StreamDraft, base?: NatsStreamConfig): NatsStreamCon
   set("maxMessagesPerSubject", n(parseCount(d.maxMessagesPerSubject)));
   set("maxConsumers", n(parseCount(d.maxConsumers)));
   set("duplicateWindowMs", ms(d.duplicateWindow));
+  set("subjectDeleteMarkerTtlMs", d.allowMessageTtl ? ms(d.subjectDeleteMarkerTtl) : undefined);
   set("mirror", base?.mirror);
   return out;
 }
@@ -185,7 +199,7 @@ export function configOf(d: StreamDraft, base?: NatsStreamConfig): NatsStreamCon
 /** The server's field names (`maxAgeMs`) as the form's (`maxAge`). */
 export function draftField(server: string | undefined): StreamField | null {
   if (!server) return null;
-  const map: Record<string, StreamField> = { maxAgeMs: "maxAge", duplicateWindowMs: "duplicateWindow" };
+  const map: Record<string, StreamField> = { maxAgeMs: "maxAge", duplicateWindowMs: "duplicateWindow", subjectDeleteMarkerTtlMs: "subjectDeleteMarkerTtl" };
   const f = map[server] ?? server;
   return f in EMPTY_STREAM ? (f as StreamField) : null;
 }

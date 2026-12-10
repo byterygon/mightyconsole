@@ -424,6 +424,7 @@
     "keyRequired": "Cần có key.",
     "labelName": "Mỗi nhãn cần một tên không bắt đầu bằng _nats.",
     "labelTwice": "Hai nhãn cùng tên {{name}}.",
+    "markerTtl": "Ít nhất 1 giây, như 10m.",
     "maxDeliverBackoff_one": "Phải lớn hơn {{count}} khoảng chờ của backoff.",
     "maxDeliverBackoff_other": "Phải lớn hơn {{count}} khoảng chờ của backoff.",
     "milliseconds": "Số nguyên mili giây, từ 1 đến {{max}}.",
@@ -446,6 +447,9 @@
     "subjectTailWildcard": "> phải đứng cuối.",
     "subjectWildcard": "Ký tự đại diện (* và >) chỉ dùng để đăng ký; hãy publish tới một subject đầy đủ.",
     "ttl": "Khoảng thời gian như 1h hoặc 7d, hoặc để trống.",
+    "ttlAtLeast": "Ít nhất 1 giây.",
+    "ttlTime": "Một khoảng thời gian như 30m hoặc 90s.",
+    "ttlWhole": "Số giây nguyên: NATS không giữ phần lẻ của giây.",
     "userRequired": "Cần có tên người dùng.",
     "valueSize": "Dung lượng như 1 MiB, hoặc để trống nếu không giới hạn."
   },
@@ -464,8 +468,10 @@
     "deleteKeyAction": "Xoá key…",
     "deleteTitle": "Xoá {{name}} khỏi {{bucket}} trên {{profile}}?",
     "diffLabel": "Revision {{from}} đến {{to}}",
+    "expires": "Hết hạn",
     "filterKeys": "Lọc key",
     "filterPlaceholder": "Lọc key, ví dụ feature.>",
+    "goes": "hết hạn {{when}}",
     "historyDepth": "lịch sử {{n}}",
     "historyFirst": "Lịch sử trước",
     "keyPane": "Chi tiết key {{key}}",
@@ -500,8 +506,13 @@
   "kvBucketForm": {
     "create": "Tạo bucket",
     "historyDescription": "Số revision giữ cho mỗi key, từ 1 đến 64.",
+    "markerTtl": "Giữ dấu xoá trong",
+    "markerTtlDescription": "Ít nhất 1 giây. Để trống: 10m.",
     "maxValueSize": "Dung lượng giá trị tối đa",
     "new": "Bucket mới",
+    "perKeyTtl": "Cho đặt TTL cho từng key",
+    "perKeyTtlDescription": "Khi đó Put có ô TTL cho từng key.",
+    "perKeyTtlOneWay": "Đã bật thì không tắt được. NATS từ chối tắt lại (đã kiểm tra trên lab).",
     "title": "KV bucket mới",
     "ttlDescription": "Entry cũ hơn mức này bị gỡ, ví dụ 24h."
   },
@@ -511,6 +522,9 @@
     "onlyIfDescription": "0: chỉ khi key chưa tồn tại.",
     "subtitle": "{{profile}} · một revision mới của key",
     "title": "Put một key vào {{bucket}}",
+    "ttlDescription": "Ít nhất 1 giây, hoặc Không bao giờ. Khi hết hạn, key coi như đã xoá và một dấu xoá được giữ {{marker}}.",
+    "ttlDescriptionNoMarker": "Ít nhất 1 giây, hoặc Không bao giờ. Khi hết hạn, key coi như đã xoá.",
+    "ttlOff": "{{bucket}} không cho đặt TTL cho từng key: NATS sẽ từ chối. Hãy tạo bucket với tuỳ chọn Cho đặt TTL cho từng key.",
     "written": "Đã put {{key}} ở revision {{revision}} ({{bytes}} byte)."
   },
   "monitor": {
@@ -790,6 +804,7 @@
     "mode": "Chế độ",
     "noAck": "Publish vào một stream để xem ack ở đây.",
     "noReply": "Gửi một request để xem trả lời đầu tiên ở đây.",
+    "noTtl": "{{stream}} không cho đặt TTL cho từng message, nên không có ô TTL.",
     "published": "Đã publish {{size}}",
     "reply": "Trả lời",
     "replyAndHistory": "Trả lời và lịch sử",
@@ -812,6 +827,7 @@
     "timeoutDescription": "Chờ trả lời đầu tiên.",
     "title": "Publish",
     "toStream": "Publish vào stream",
+    "ttlDescription": "Gửi dưới dạng Nats-TTL: ít nhất 1 giây, hoặc Không bao giờ. Chỉ hiện vì {{stream}} cho đặt TTL cho từng message.",
     "useAgain": "Dùng lại",
     "useAgainLabel": "Dùng lại: {{subject}} lúc {{time}}",
     "wholeSubject": "Một subject đầy đủ: ký tự đại diện chỉ dùng để đăng ký."
@@ -961,6 +977,8 @@
   "streamForm": {
     "allowDirect": "Cho phép direct get",
     "allowDirectDescription": "Bản sao nào cũng trả lời việc đọc một message (Tải toàn bộ payload dùng nó).",
+    "allowMessageTtl": "Cho đặt TTL cho từng message (Nats-TTL)",
+    "allowMessageTtlDescription": "Bên publish có thể đặt thời gian sống cho từng message.",
     "allowRollup": "Cho phép rollup",
     "allowRollupDescription": "Message có Nats-Rollup thay các message trước của subject.",
     "asJsonLabel": "Cấu hình stream dạng JSON",
@@ -992,13 +1010,19 @@
       "messages": "message {{value}}",
       "replicas_other": "{{n}} bản sao",
       "replication": "{{replicas}} · cửa sổ trùng lặp {{window}}",
-      "rollup": "rollup {{state}}"
+      "rollup": "rollup {{state}}",
+      "ttlMarker": "TTL message bật · dấu xoá {{marker}}",
+      "ttlOff": "TTL message tắt",
+      "ttlOn": "TTL message bật"
     },
+    "markerTtl": "TTL của dấu xoá subject",
+    "markerTtlDescription": "Khi TTL xoá message cuối của một subject, một dấu xoá được giữ trong khoảng này để người đang theo dõi thấy việc xoá. Ít nhất 1 giây; để trống: không có dấu.",
     "maxAge": "Tuổi tối đa",
     "maxAgeDescription": "Ví dụ 24h hoặc 7d.",
     "maxConsumers": "Số consumer tối đa",
     "maxMessages": "Số message tối đa",
     "maxMessageSize": "Dung lượng message tối đa",
+    "messageTtl": "TTL message",
     "newTitle": "Stream mới",
     "perSubject": "Mỗi subject",
     "perSubjectDescription": "Số message giữ cho mỗi subject.",
@@ -1011,6 +1035,8 @@
     "showForm": "Hiện biểu mẫu",
     "showJson": "Hiện dạng JSON",
     "sourcesKept": "Các source ({{names}}) được giữ nguyên.",
+    "ttlLocked": "NATS không cho tắt lại TTL message.",
+    "ttlOneWay": "Đã bật thì không tắt được. NATS từ chối tắt lại TTL message (đã kiểm tra trên lab).",
     "update": "Cập nhật stream"
   },
   "streams": {
@@ -1117,8 +1143,10 @@
     "ago": "{{duration}} trước",
     "d": "{{n}} ngày",
     "dH": "{{n}} ngày {{h}} giờ",
+    "expired": "đã hết hạn",
     "h": "{{n}} giờ",
     "hM": "{{n}} giờ {{m}} phút",
+    "in": "sau {{duration}}",
     "justNow": "vừa xong",
     "min": "{{n}} phút",
     "minS": "{{n}} phút {{s}} giây",
@@ -1138,6 +1166,13 @@
   "tree": {
     "connectFirst": "Hãy kết nối hồ sơ trước.",
     "subscribeTo": "Đăng ký…"
+  },
+  "ttl": {
+    "aTime": "Chọn giờ",
+    "label": "Xoá sau (TTL)",
+    "mode": "Kiểu TTL",
+    "never": "Không bao giờ",
+    "off": "Tắt"
   },
   "upload": {
     "action": "Tải lên",

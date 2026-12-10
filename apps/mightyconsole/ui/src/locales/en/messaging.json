@@ -83,7 +83,9 @@
       "raw": "Raw",
       "schema": "Schema",
       "value": "Value"
-    }
+    },
+    "ttlGoes": "Goes at {{time}}",
+    "ttlNever": "Never goes"
   },
   "explorer": {
     "profile": {

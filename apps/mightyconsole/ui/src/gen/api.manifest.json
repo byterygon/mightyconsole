@@ -11164,6 +11164,10 @@
     "NatsKvBucketInfo": {
       "description": "A bucket's configuration and state (spec §6.5, `KvBucketInfo`).",
       "properties": {
+        "allowTtl": {
+          "description": "A key may carry its own TTL (NATS 2.11): Put then offers one. Cannot be turned off again.",
+          "type": "boolean"
+        },
         "bucket": {
           "type": "string"
         },
@@ -11189,6 +11193,15 @@
           "description": "Revisions kept per key.",
           "format": "int64",
           "type": "integer"
+        },
+        "limitMarkersMs": {
+          "description": "How long the delete marker of an expired key stays.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "maxBytes": {
           "format": "int64",
@@ -11242,6 +11255,7 @@
         "storage",
         "replicas",
         "compression",
+        "allowTtl",
         "createdUs"
       ],
       "type": "object"
@@ -11292,6 +11306,16 @@
           "description": "Revisions kept per key, 1 to 64.",
           "format": "int64",
           "type": "integer"
+        },
+        "limitMarkersMs": {
+          "default": null,
+          "description": "Allows a TTL on each key, and how long the delete marker of an expired key stays (at least\n1 s): limit markers. Absent: no per-key TTL.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "maxBytes": {
           "default": null,
@@ -11428,6 +11452,14 @@
           "format": "int64",
           "type": "integer"
         },
+        "expiresUs": {
+          "description": "When the entry goes, from its `Nats-TTL`; absent when it carries none.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "key": {
           "type": "string"
         },
@@ -11541,6 +11573,35 @@
       ],
       "type": "object"
     },
+    "NatsKvPurgeInput": {
+      "properties": {
+        "bucket": {
+          "type": "string"
+        },
+        "connId": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "ttlMs": {
+          "default": null,
+          "description": "How long the purge marker stays (whole seconds, at least 1 s); only on a bucket with\nper-key TTL.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "bucket",
+        "key"
+      ],
+      "type": "object"
+    },
     "NatsKvPutInput": {
       "properties": {
         "bucket": {
@@ -11564,6 +11625,17 @@
         },
         "payload": {
           "$ref": "#/$defs/ComposePayload"
+        },
+        "ttl": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NatsTtl"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the key goes (`Nats-TTL`); only on a bucket with per-key TTL, else `Remote` 10166."
         }
       },
       "required": [
@@ -12837,6 +12909,10 @@
         "allowDirect": {
           "type": "boolean"
         },
+        "allowMessageTtl": {
+          "description": "Messages may carry their own `Nats-TTL` (NATS 2.11). The server refuses to turn it off\nagain (10052), so the form says so before it is turned on (DOC-21 OQ 144).",
+          "type": "boolean"
+        },
         "allowRollup": {
           "type": "boolean"
         },
@@ -12947,6 +13023,15 @@
         "storage": {
           "$ref": "#/$defs/NatsStorage"
         },
+        "subjectDeleteMarkerTtlMs": {
+          "description": "How long a delete marker stays when a TTL removes a subject's last message, at least 1 s;\nabsent: no marker.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "subjects": {
           "items": {
             "type": "string"
@@ -12966,6 +13051,7 @@
         "allowRollup",
         "denyDelete",
         "denyPurge",
+        "allowMessageTtl",
         "compression",
         "sealed",
         "sources"
@@ -13248,6 +13334,10 @@
     "NatsStreamSummary": {
       "description": "One line of the stream list (spec §6.5, `StreamSummary`).",
       "properties": {
+        "allowMessageTtl": {
+          "description": "Whether a message may carry `Nats-TTL`: the Publish tab shows its TTL field only then.",
+          "type": "boolean"
+        },
         "bytes": {
           "format": "uint64",
           "minimum": 0,
@@ -13308,7 +13398,8 @@
         "createdUs",
         "storage",
         "retention",
-        "sealed"
+        "sealed",
+        "allowMessageTtl"
       ],
       "type": "object"
     },
@@ -13430,6 +13521,42 @@
         "subjects"
       ],
       "type": "object"
+    },
+    "NatsTtl": {
+      "description": "The TTL of one write: after a time, or never (a key that outlives the bucket's TTL).",
+      "oneOf": [
+        {
+          "description": "Whole seconds, at least 1 s.",
+          "properties": {
+            "kind": {
+              "const": "after",
+              "type": "string"
+            },
+            "ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "ms"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "never",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "NetworkIdInput": {
       "properties": {
@@ -26616,7 +26743,7 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
-        "$ref": "#/$defs/NatsKvKeyInput"
+        "$ref": "#/$defs/NatsKvPurgeInput"
       },
       "kind": "mutation",
       "log_input": false,
@@ -28805,5 +28932,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:2949c50a2bb0fb4f7fe0531beadec6ac4b221335180958abdc233538c3d5a285"
+  "schema_hash": "sha256:4e7ebe51b12061abb2dda31458181116c9cb9c7f7711499994afb84b0867c43e"
 }

@@ -490,7 +490,7 @@ pub(crate) fn stream_form(name: &str, subjects: &[String]) -> Value {
         "name": name, "subjects": subjects, "storage": "memory", "retention": "limits",
         "discard": "old", "discardNewPerSubject": false, "maxMessages": 100, "replicas": 1,
         "allowDirect": true, "allowRollup": false, "denyDelete": false, "denyPurge": false,
-        "compression": "none", "sealed": false, "sources": []
+        "allowMessageTtl": false, "compression": "none", "sealed": false, "sources": []
     })
 }
 
@@ -1515,6 +1515,173 @@ async fn an_edited_consumer_keeps_its_place_its_pause_and_what_the_form_lacks() 
         .await;
     let err = tab.error(24, Code::NotFound).await;
     assert_eq!(err.details.unwrap()["resource"], "consumer");
+}
+
+#[tokio::test]
+async fn per_message_ttl_on_a_stream_and_per_key_ttl_in_a_bucket() {
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let (name, subject) = scratch("ttl");
+    let wild = format!("{subject}.>");
+
+    // A stream that allows message TTL, with a delete marker; the list says so for the Publish tab.
+    let mut form = stream_form(&name, std::slice::from_ref(&wild));
+    form["allowMessageTtl"] = json!(true);
+    form["subjectDeleteMarkerTtlMs"] = json!(60_000);
+    let created = call(
+        &mut tab,
+        3,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": form }),
+    )
+    .await;
+    assert_eq!(created["config"]["allowMessageTtl"], true, "{created}");
+    assert_eq!(created["config"]["subjectDeleteMarkerTtlMs"], 60_000);
+    let list = call(
+        &mut tab,
+        4,
+        "nats.js.streams.list",
+        json!({ "connId": conn, "subject": format!("{subject}.x") }),
+    )
+    .await;
+    assert_eq!(list[0]["allowMessageTtl"], true, "{list}");
+
+    // A marker under a second is refused before the server sees it.
+    let mut bad = form.clone();
+    bad["subjectDeleteMarkerTtlMs"] = json!(500);
+    tab.call(
+        5,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": bad }),
+    )
+    .await;
+    let err = tab.error(5, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "subjectDeleteMarkerTtlMs");
+
+    // Message TTL cannot be turned off again (10052), and the field the server names is the switch.
+    let mut off = form.clone();
+    off["allowMessageTtl"] = json!(false);
+    off["subjectDeleteMarkerTtlMs"] = Value::Null;
+    off.as_object_mut()
+        .unwrap()
+        .remove("subjectDeleteMarkerTtlMs");
+    tab.call(
+        6,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": off }),
+    )
+    .await;
+    let err = tab.error(6, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "allowMessageTtl");
+
+    // A message with Nats-TTL is stored; a stream without message TTL refuses it.
+    let ack = call(&mut tab, 7, "nats.js.publish", json!({ "connId": conn, "subject": format!("{subject}.a"), "headers": [{ "key": "Nats-TTL", "value": "30" }], "payload": { "codec": "utf8", "text": "x" } })).await;
+    assert_eq!(ack["stream"], name.as_str(), "{ack}");
+    let (plain, plain_subject) = scratch("ttlnot");
+    call(
+        &mut tab,
+        8,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": stream_form(&plain, &[format!("{plain_subject}.>")]) }),
+    )
+    .await;
+    tab.call(9, "nats.js.publish", json!({ "connId": conn, "subject": format!("{plain_subject}.a"), "headers": [{ "key": "Nats-TTL", "value": "30" }], "payload": { "codec": "utf8", "text": "x" } })).await;
+    tab.error(9, Code::Unavailable).await;
+
+    // A bucket with limit markers: put with a TTL (and never), the key's expiry in the list.
+    let bucket = format!("mc_labtest_ttl_{}", std::process::id());
+    let cfg = |markers: Value| json!({ "connId": conn, "config": { "bucket": bucket, "history": 1, "storage": "memory", "replicas": 1, "compression": false, "limitMarkersMs": markers } });
+    tab.call(10, "nats.kv.buckets.create", cfg(json!(500)))
+        .await;
+    let err = tab.error(10, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "limitMarkersMs");
+    let created = call(&mut tab, 11, "nats.kv.buckets.create", cfg(json!(10_000))).await;
+    assert_eq!(created["allowTtl"], true, "{created}");
+    assert_eq!(created["limitMarkersMs"], 10_000);
+    let put = |ttl: Value, key: &str| json!({ "connId": conn, "bucket": bucket, "key": key, "payload": { "codec": "utf8", "text": "v" }, "ttl": ttl, "expectRevision": 0 });
+    call(
+        &mut tab,
+        12,
+        "nats.kv.put",
+        put(json!({ "kind": "after", "ms": 1_800_000 }), "session.a"),
+    )
+    .await;
+    call(
+        &mut tab,
+        13,
+        "nats.kv.put",
+        put(json!({ "kind": "never" }), "session.b"),
+    )
+    .await;
+    tab.call(
+        14,
+        "nats.kv.put",
+        put(json!({ "kind": "after", "ms": 1500 }), "session.c"),
+    )
+    .await;
+    tab.error(14, Code::InvalidArgument).await;
+    // A create over an existing key is a conflict, with a TTL as without.
+    tab.call(
+        15,
+        "nats.kv.put",
+        put(json!({ "kind": "after", "ms": 60_000 }), "session.a"),
+    )
+    .await;
+    let err = tab.error(15, Code::FailedPrecondition).await;
+    assert_eq!(err.details.unwrap()["field"], "expectRevision");
+    let keys = call(
+        &mut tab,
+        16,
+        "nats.kv.keys",
+        json!({ "connId": conn, "bucket": bucket }),
+    )
+    .await;
+    let by = |k: &str| {
+        keys["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["key"] == k)
+            .unwrap()
+            .clone()
+    };
+    let (a, b) = (by("session.a"), by("session.b"));
+    let left = a["expiresUs"].as_i64().unwrap() - a["createdUs"].as_i64().unwrap();
+    assert_eq!(left, 1_800_000_000, "{a}");
+    assert!(b.get("expiresUs").is_none(), "never has no expiry: {b}");
+    // A purge with a TTL leaves a marker that goes.
+    call(
+        &mut tab,
+        17,
+        "nats.kv.purge",
+        json!({ "connId": conn, "bucket": bucket, "key": "session.a", "ttlMs": 5000 }),
+    )
+    .await;
+    // A bucket without it refuses a TTL on a key (10166).
+    let plain_bucket = format!("mc_labtest_nottl_{}", std::process::id());
+    call(&mut tab, 18, "nats.kv.buckets.create", json!({ "connId": conn, "config": { "bucket": plain_bucket, "history": 1, "storage": "memory", "replicas": 1, "compression": false } })).await;
+    tab.call(19, "nats.kv.put", json!({ "connId": conn, "bucket": plain_bucket, "key": "k", "payload": { "codec": "utf8", "text": "v" }, "ttl": { "kind": "after", "ms": 60_000 } })).await;
+    tab.error(19, Code::Unavailable).await;
+
+    for (id, b) in [(20, bucket.as_str()), (21, plain_bucket.as_str())] {
+        call(
+            &mut tab,
+            id,
+            "nats.kv.buckets.delete",
+            json!({ "connId": conn, "bucket": b }),
+        )
+        .await;
+    }
+    for (id, n) in [(22, name.as_str()), (23, plain.as_str())] {
+        call(
+            &mut tab,
+            id,
+            "nats.js.streams.delete",
+            json!({ "connId": conn, "stream": n }),
+        )
+        .await;
+    }
 }
 
 // ---- Key-Value (batch 3a) ----------------------------------------------------------------------

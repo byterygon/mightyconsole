@@ -96,6 +96,10 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
     d.compression === "s2" ? t(($) => $.value.s2Compression) : t(($) => $.value.noCompression),
   ].join(" · ");
 
+  // Message TTL cannot be turned off once on (DOC-21 OQ 144, checked in the lab: 10052).
+  const ttlLocked = editing && stream.allowMessageTtl;
+  const ttlLine = d.allowMessageTtl ? (d.subjectDeleteMarkerTtl ? t(($) => $.streamForm.line.ttlMarker, { marker: d.subjectDeleteMarkerTtl }) : t(($) => $.streamForm.line.ttlOn)) : t(($) => $.streamForm.line.ttlOff);
+
   const text = (f: StreamField, label: string, placeholder: string, description?: string) => (
     <Field invalid={errorOf(f) !== null}>
       <FieldLabel>{label}</FieldLabel>
@@ -218,6 +222,21 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                   {text("replicas", t(($) => $.field.replicas), "1", t(($) => $.streamForm.replicasDescription))}
                   {text("duplicateWindow", t(($) => $.streamForm.duplicateWindow), "2m", t(($) => $.streamForm.duplicateWindowDescription))}
                 </div>
+              </Fold>
+              <Fold title={t(($) => $.streamForm.messageTtl)} value={ttlLine}>
+                <Field invalid={errorOf("allowMessageTtl") !== null}>
+                  <FieldLabel>
+                    <Switch checked={d.allowMessageTtl} onCheckedChange={(allowMessageTtl) => set({ allowMessageTtl })} disabled={ttlLocked} /> {t(($) => $.streamForm.allowMessageTtl)} <Locked on={ttlLocked} />
+                  </FieldLabel>
+                  <FieldDescription>{ttlLocked ? t(($) => $.streamForm.ttlLocked) : t(($) => $.streamForm.allowMessageTtlDescription)}</FieldDescription>
+                  {d.allowMessageTtl && !ttlLocked ? (
+                    <Alert intent="warning" className="mt-stack-xs">
+                      <AlertDescription>{t(($) => $.streamForm.ttlOneWay)}</AlertDescription>
+                    </Alert>
+                  ) : null}
+                  {errorOf("allowMessageTtl") ? <FieldError match>{errorOf("allowMessageTtl")}</FieldError> : null}
+                </Field>
+                {d.allowMessageTtl ? text("subjectDeleteMarkerTtl", t(($) => $.streamForm.markerTtl), t(($) => $.value.none), t(($) => $.streamForm.markerTtlDescription)) : null}
               </Fold>
               <Fold title={t(($) => $.field.options)} value={optionsLine}>
                 <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">

@@ -42,9 +42,13 @@ export interface BucketDraft {
   storage: NatsStorage;
   replicas: string;
   compression: boolean;
+  /** A TTL on each key (limit markers, NATS 2.11): cannot be turned off once on. */
+  perKeyTtl: boolean;
+  /** How long an expired key's delete marker stays. */
+  markerTtl: string;
 }
 
-export const EMPTY_BUCKET: BucketDraft = { bucket: "", description: "", history: "1", ttl: "", maxValueSize: "", maxBytes: "", storage: "file", replicas: "1", compression: false };
+export const EMPTY_BUCKET: BucketDraft = { bucket: "", description: "", history: "1", ttl: "", maxValueSize: "", maxBytes: "", storage: "file", replicas: "1", compression: false, perKeyTtl: false, markerTtl: "" };
 
 const BUCKET = /^[A-Za-z0-9_-]+$/;
 
@@ -60,6 +64,10 @@ export function bucketErrors(d: BucketDraft): Partial<Record<keyof BucketDraft, 
     const n = parseSize(d[f]);
     if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.valueSize, { ns: "nats" });
   }
+  if (d.perKeyTtl) {
+    const marker = parseDuration(d.markerTtl);
+    if (marker === "invalid" || marker === 0 || (marker !== null && marker < 1000)) out.markerTtl = i18n.t(($) => $.invalid.markerTtl, { ns: "nats" });
+  }
   const r = parseCount(d.replicas);
   if (r === null || Number.isNaN(r) || r < 1 || r > 5) out.replicas = i18n.t(($) => $.invalid.replicas, { ns: "nats" });
   return out;
@@ -67,6 +75,7 @@ export function bucketErrors(d: BucketDraft): Partial<Record<keyof BucketDraft, 
 
 export function bucketConfigOf(d: BucketDraft): NatsKvConfig {
   const ttl = parseDuration(d.ttl);
+  const marker = parseDuration(d.markerTtl);
   const size = (t: string) => {
     const n = parseSize(t);
     return n === null || Number.isNaN(n) ? null : n;
@@ -81,6 +90,7 @@ export function bucketConfigOf(d: BucketDraft): NatsKvConfig {
     storage: d.storage,
     replicas: parseCount(d.replicas) ?? 1,
     compression: d.compression,
+    limitMarkersMs: d.perKeyTtl ? (typeof marker === "number" ? marker : 10 * 60_000) : null,
   };
 }
 
@@ -102,7 +112,7 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
     setServer(null);
   };
   const errors = bucketErrors(d);
-  const map: Record<string, keyof BucketDraft> = { ttlMs: "ttl" };
+  const map: Record<string, keyof BucketDraft> = { ttlMs: "ttl", limitMarkersMs: "markerTtl" };
   const errorOf = (f: keyof BucketDraft): string | null => (server && (map[server.field ?? ""] ?? server.field) === f ? server.title : tried ? (errors[f] ?? null) : null);
   const save = async () => {
     setTried(true);
@@ -173,6 +183,18 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
               </FieldLabel>
               <FieldDescription>{t(($) => $.streamForm.fileOnly)}</FieldDescription>
             </Field>
+            <Field>
+              <FieldLabel>
+                <Switch checked={d.perKeyTtl} onCheckedChange={(perKeyTtl) => set({ perKeyTtl })} /> {t(($) => $.kvBucketForm.perKeyTtl)}
+              </FieldLabel>
+              <FieldDescription>{t(($) => $.kvBucketForm.perKeyTtlDescription)}</FieldDescription>
+              {d.perKeyTtl ? (
+                <Alert intent="warning" className="mt-stack-xs">
+                  <AlertDescription>{t(($) => $.kvBucketForm.perKeyTtlOneWay)}</AlertDescription>
+                </Alert>
+              ) : null}
+            </Field>
+            {d.perKeyTtl ? text("markerTtl", t(($) => $.kvBucketForm.markerTtl), "10m", t(($) => $.kvBucketForm.markerTtlDescription)) : null}
           </form>
           {server ? (
             <Alert intent="danger" className="mt-stack-md">

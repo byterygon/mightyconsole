@@ -262,7 +262,8 @@ describe("Publish (spec §6.3)", () => {
     const ack = { stream: "ORDERS", sequence: 2326625, duplicate: false, elapsedMs: 4.2, bytes: 5 };
     let answer: () => Promise<typeof ack> = async () => ack;
     const publish = vi.fn(() => answer());
-    const p = props({ ...clientWith({}), nats: { core: {}, js: { publish } } }, "nats.publish", { mode: "stream", subject: "orders.paid" });
+    const list = vi.fn(async () => [{ name: "ORDERS", allowMessageTtl: false }]);
+    const p = props({ ...clientWith({}), nats: { core: {}, js: { publish, streams: { list } } } }, "nats.publish", { mode: "stream", subject: "orders.paid" });
     const { container } = render(<PublishTab {...p} />);
     await click(byRole("button", "Send"));
     await waitFor(() => byText(/Stored in ORDERS at sequence 2,?326,?625/) !== null, "the ack");
@@ -278,6 +279,23 @@ describe("Publish (spec §6.3)", () => {
     };
     await click(byRole("button", "Send"));
     await waitFor(() => byText("No stream takes this subject") !== null, "the refusal");
+  });
+
+  test("publish to stream: the TTL field only where the stream allows it, sent as Nats-TTL", async () => {
+    const ack = { stream: "SESSIONS", sequence: 88412, duplicate: false, elapsedMs: 3, bytes: 5 };
+    const publish = vi.fn(async () => ack);
+    const list = vi.fn(async ({ subject }: { subject: string }) => [subject.startsWith("sessions.") ? { name: "SESSIONS", allowMessageTtl: true } : { name: "ORDERS", allowMessageTtl: false }]);
+    const p = props({ ...clientWith({}), nats: { core: {}, js: { publish, streams: { list } } } }, "nats.publish", { mode: "stream", subject: "orders.paid" });
+    render(<PublishTab {...p} />);
+    await waitFor(() => byText("ORDERS does not allow per-message TTL, so there is no TTL field.") !== null, "the reason");
+    expect(document.querySelector("input[aria-label='Delete after (TTL)']")).toBeNull();
+    await type(byRole("textbox", "Subject") as HTMLInputElement, "sessions.u-1042");
+    await waitFor(() => document.querySelector("input[aria-label='Delete after (TTL)']") !== null, "the TTL field");
+    await type(document.querySelector("input[aria-label='Delete after (TTL)']") as HTMLInputElement, "30m");
+    await click(byRole("button", "Send"));
+    await waitFor(() => publish.mock.calls.length > 0, "the send");
+    const sent = publish.mock.calls[0] as unknown as [{ headers: { key: string; value: string }[] }];
+    expect(sent[0].headers).toContainEqual({ key: "Nats-TTL", value: "1800", encoding: "text" });
   });
 
   test("history keeps the last 20; reply text is pretty JSON or the bytes as text", () => {

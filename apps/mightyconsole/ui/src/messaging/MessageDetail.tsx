@@ -62,6 +62,22 @@ function ValueView({ text, codec, raw, label, empty, query }: { text: string | n
   return <HexView aria-label={label} bytes={raw ?? new Uint8Array()} className="min-h-0 flex-1" />;
 }
 
+/** `Nats-TTL` (seconds, `30m` or `never`) as when the message goes: "Goes at 18 Nov 2026, 02:30:04". */
+function ExpiryNote({ value, storedUs }: { value: string; storedUs: string }) {
+  const { t } = useTranslation("messaging");
+  const fmt = useFormat();
+  const secs = /^\d+$/.test(value) ? Number(value) : (ttlSeconds(value) ?? 0);
+  if (secs <= 0) return value === "never" ? <span className="text-caption-1 text-fg-muted">{t(($) => $.detail.ttlNever)}</span> : null;
+  return <span className="text-caption-1 text-fg-muted">{t(($) => $.detail.ttlGoes, { time: fmt.dateTime(new Date(Number(storedUs) / 1000 + secs * 1000)) })}</span>;
+}
+
+/** Whole seconds of a Go-style duration (`1h30m`), or null. */
+function ttlSeconds(text: string): number | null {
+  const parts = [...text.matchAll(/(\d+)([hms])/g)];
+  if (parts.length === 0 || parts.map((p) => p[0]).join("") !== text) return null;
+  return parts.reduce((sum, [, n, unit]) => sum + Number(n) * { h: 3600, m: 60, s: 1 }[unit as "h"], 0);
+}
+
 export interface MessageDetailProps {
   message: MessageRow;
   /** The system's words (./words.ts): the key's, the position's and the source's names. */
@@ -182,6 +198,7 @@ export function MessageDetail({ message: m, words, onCompose, onLoadFull, loadSc
                   <DescriptionListTerm>{name}</DescriptionListTerm>
                   <DescriptionListDetails>
                     <span className="font-mono">{value}</span> {encoding === "base64" ? <Badge appearance="tint" variant="neutral">base64</Badge> : null}
+                    {name === "Nats-TTL" ? <ExpiryNote value={value} storedUs={m.timestampUs} /> : null}
                   </DescriptionListDetails>
                 </DescriptionListItem>
               ))}

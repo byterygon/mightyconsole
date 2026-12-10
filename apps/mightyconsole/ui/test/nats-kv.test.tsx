@@ -60,7 +60,7 @@ async function mountWithStore(ui: React.ReactNode) {
   );
 }
 
-const CONFIG: NatsKvBucketInfo = { bucket: "config", values: 7, bytes: 546, history: 5, storage: "file", replicas: 1, compression: false, createdUs: Date.now() * 1000 };
+const CONFIG: NatsKvBucketInfo = { bucket: "config", values: 7, bytes: 546, history: 5, storage: "file", replicas: 1, compression: false, allowTtl: false, createdUs: Date.now() * 1000 };
 
 const KEYS: NatsKvKeysOutput = {
   keys: [
@@ -78,7 +78,11 @@ describe("the KV models", () => {
   test("bucket form, keys, values and the line diff", () => {
     expect(bucketErrors(EMPTY_BUCKET)).toHaveProperty("bucket");
     expect(Object.keys(bucketErrors({ ...EMPTY_BUCKET, bucket: "con.fig", history: "65", ttl: "soon" })).sort()).toEqual(["bucket", "history", "ttl"]);
-    expect(bucketConfigOf({ ...EMPTY_BUCKET, bucket: "config", history: "5", ttl: "1h", maxValueSize: "1 MiB" })).toEqual({ bucket: "config", description: null, history: 5, ttlMs: 3_600_000, maxValueSize: 1_048_576, maxBytes: null, storage: "file", replicas: 1, compression: false });
+    expect(bucketConfigOf({ ...EMPTY_BUCKET, bucket: "config", history: "5", ttl: "1h", maxValueSize: "1 MiB" })).toEqual({ bucket: "config", description: null, history: 5, ttlMs: 3_600_000, maxValueSize: 1_048_576, maxBytes: null, limitMarkersMs: null, storage: "file", replicas: 1, compression: false });
+    // A TTL on each key: the marker defaults to 10m, at least 1 s.
+    expect(bucketConfigOf({ ...EMPTY_BUCKET, bucket: "s", perKeyTtl: true }).limitMarkersMs).toBe(600_000);
+    expect(bucketConfigOf({ ...EMPTY_BUCKET, bucket: "s", perKeyTtl: true, markerTtl: "30s" }).limitMarkersMs).toBe(30_000);
+    expect(bucketErrors({ ...EMPTY_BUCKET, bucket: "s", perKeyTtl: true, markerTtl: "500ms" })).toHaveProperty("markerTtl");
     expect(validateKey("feature.checkout")).toBeNull();
     expect(validateKey(".x")).not.toBeNull();
     expect(validateKey("a b")).not.toBeNull();
