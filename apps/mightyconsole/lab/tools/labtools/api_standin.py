@@ -1,17 +1,22 @@
 """The lab's `api` stand-in (TSK-264, DOC-30 section 3.15): the Swagger UI pages captured in
 api_pages/, served as each framework serves them, and a Payments API spec that changes between
 two versions on request (POST /_lab/version with 1 or 2), to drive the API client's discovery and
-sync. Two ports, as two frameworks share a path (/docs, /swagger-ui.html, /swagger/index.js):
+sync. Under /echo and /v1/echo it answers sends (TSK-266, DOC-30 section 3.8): .../echo/... returns
+the request as JSON, .../echo/redirect a 302 to .../echo/moved, .../echo/slow?ms=N waits,
+.../echo/gzip a gzip body and .../echo/big 33 MiB, past the client's 32 MiB limit. Two ports, as two frameworks share a path (/docs, /swagger-ui.html, /swagger/index.js):
 
   8090  FastAPI (/docs), Swashbuckle with one document (/swagger), springdoc (/swagger-ui.html)
   8091  NestJS (/docs, its spec inline), Swashbuckle with two (/swagger), springdoc groups
 
 Both are on routes-internal as api.routes.internal, behind the lab's SSH jump hosts."""
 
+import base64
+import gzip
 import hashlib
 import json
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .common import log
@@ -88,6 +93,28 @@ SECOND = {
 }
 
 
+def echo(req, body):
+    """What /echo answers: (status, type, body, extra headers)."""
+    path, _, query = req.path.partition("?")
+    path = path.removeprefix("/v1")
+    if path == "/echo/redirect":
+        return 302, "text/plain", b"", [("Location", "moved")]
+    if path == "/echo/slow":
+        ms = dict(p.partition("=")[::2] for p in query.split("&") if p).get("ms", "1000")
+        time.sleep(min(int(ms) if ms.isdigit() else 1000, 60000) / 1000)
+    if path == "/echo/gzip":
+        return 200, JSON, gzip.compress(b'{"zipped":true}'), [("Content-Encoding", "gzip")]
+    if path == "/echo/big":
+        return 200, "application/octet-stream", b"x" * (33 << 20), []
+    seen = {
+        "method": req.command,
+        "target": req.path,
+        "headers": [[k, v] for k, v in req.headers.items()],
+        "body": base64.b64encode(body).decode(),
+    }
+    return 200, JSON, json.dumps(seen).encode(), []
+
+
 def handler(routes):
     class Handler(BaseHTTPRequestHandler):
         def answer(self, status, kind, body, extra=()):
@@ -100,8 +127,14 @@ def handler(routes):
             if self.command != "HEAD":
                 self.wfile.write(body)
 
+        def do_echo(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.answer(*echo(self, body))
+
         def do_GET(self):
             path = self.path.split("?", 1)[0]
+            if path.startswith(("/echo/", "/v1/echo/")):
+                return self.do_echo()
             if path == "/_lab/version":
                 return self.answer(200, JSON, json.dumps(VERSION).encode())
             found = routes.get(path)
@@ -120,6 +153,8 @@ def handler(routes):
         do_HEAD = do_GET
 
         def do_POST(self):
+            if self.path.startswith(("/echo/", "/v1/echo/")):
+                return self.do_echo()
             if self.path != "/_lab/version":
                 return self.answer(404, "text/plain", b"not found")
             asked = self.rfile.read(int(self.headers.get("Content-Length") or 0)).strip()
@@ -128,6 +163,8 @@ def handler(routes):
             VERSION["current"] = int(asked)
             log(f"api-standin: the spec is at version {asked.decode()}")
             self.answer(200, JSON, json.dumps(VERSION).encode())
+
+        do_PUT = do_PATCH = do_DELETE = do_OPTIONS = do_echo
 
         def log_message(self, *args):
             pass

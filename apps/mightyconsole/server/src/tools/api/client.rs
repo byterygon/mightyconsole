@@ -69,6 +69,30 @@ fn sensitive(text: &str, field: &str) -> Result<HeaderValue, ToolError> {
     Ok(value)
 }
 
+/// The TLS of `profile`: always verified, against its pinned CA or the system's roots. The
+/// system's trust store is needed only for https: a plain HTTP API on a machine without one
+/// still works.
+pub fn tls_config(profile: &ConnectApiProfile) -> Result<rustls::ClientConfig, ToolError> {
+    let https = profile
+        .spec
+        .iter()
+        .map(|s| s.link.as_str())
+        .chain(profile.environments.iter().map(|e| e.base_url.as_str()))
+        .any(|u| u.trim_start().starts_with("https:"));
+    if !https {
+        return Ok(plain_config());
+    }
+    client_config(&profile.tls.clone().unwrap_or_default()).map_err(|e| invalid(e.field, e.message))
+}
+
+/// The TCP side of `profile`'s connections: through `via` and the outbound policy, the server's
+/// own machine only when the API is marked so (DOC-30 OQ 2).
+pub fn connector(profile: &ConnectApiProfile, via: Via) -> Connector {
+    Connector::new(TOOL, Some(CONNECT_TIMEOUT))
+        .via(via)
+        .own_machine(profile.on_server_host)
+}
+
 impl SpecClient {
     /// The client of `profile`, connecting through `via`.
     pub fn new(profile: &ConnectApiProfile, via: Via) -> Result<SpecClient, ToolError> {
@@ -101,28 +125,11 @@ impl SpecClient {
             }
             None => None,
         };
-        // The system's trust store is needed only for https: a plain HTTP API on a machine
-        // without one still works.
-        let https = profile
-            .spec
-            .iter()
-            .map(|s| s.link.as_str())
-            .chain(profile.environments.iter().map(|e| e.base_url.as_str()))
-            .any(|u| u.trim_start().starts_with("https:"));
-        let tls = if https {
-            client_config(&profile.tls.clone().unwrap_or_default())
-                .map_err(|e| invalid(e.field, e.message))?
-        } else {
-            plain_config()
-        };
-        let tcp = Connector::new(TOOL, Some(CONNECT_TIMEOUT))
-            .via(via)
-            .own_machine(profile.on_server_host);
         let connector = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_tls_config(tls)
+            .with_tls_config(tls_config(profile)?)
             .https_or_http()
             .enable_http1()
-            .wrap_connector(tcp);
+            .wrap_connector(connector(profile, via));
         Ok(SpecClient {
             http: Client::builder(TokioExecutor::new()).build(connector),
             credential,

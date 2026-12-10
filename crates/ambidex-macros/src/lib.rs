@@ -249,10 +249,12 @@ fn take_procedure(method: &mut ImplItemFn, namespace: &str) -> syn::Result<Optio
             syn::bracketed!(content in value);
             let paths = Punctuated::<LitStr, Token![,]>::parse_terminated(&content)?;
             for path in &paths {
-                if !is_name_segment(&path.value(), true) {
+                if !is_redact_path(&path.value()) {
                     return Err(syn::Error::new(
                         path.span(),
-                        "redact paths are field names separated by `.`",
+                        "redact paths are field names separated by `.`, each optionally \
+                         followed by `[field=a|b]` to keep the array elements whose field is one \
+                         of the values",
                     ));
                 }
             }
@@ -534,6 +536,22 @@ fn is_name_segment(s: &str, dotted: bool) -> bool {
                 .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
     };
     if dotted { s.split('.').all(ok) } else { ok(s) }
+}
+
+/// `a.b[in=header|cookie].c`: names, each optionally with one filter on a sibling field.
+fn is_redact_path(s: &str) -> bool {
+    s.split('.').all(|seg| match seg.split_once('[') {
+        None => is_name_segment(seg, false),
+        Some((name, filter)) => {
+            let Some((field, values)) = filter.strip_suffix(']').and_then(|f| f.split_once('='))
+            else {
+                return false;
+            };
+            is_name_segment(name, false)
+                && is_name_segment(field, false)
+                && values.split('|').all(|v| is_name_segment(v, false))
+        }
+    })
 }
 
 fn meta_expr(p: &Procedure) -> TokenStream2 {

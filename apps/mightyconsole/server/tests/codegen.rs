@@ -311,6 +311,8 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             defaults,
         ),
+        // A large response body in parts (TSK-266).
+        ("api.response.read", Query, "api.read", Risk::Read, defaults),
         // Samples: publishing and deleting write what every reader sees (api.write); a copy
         // is a request of mine (api.read).
         (
@@ -335,6 +337,27 @@ fn the_procedures_of_the_spec() {
             "api.write",
             Risk::Write,
             defaults,
+        ),
+        // Sending (TSK-266): one procedure per risk, by method (DOC-30 §3.9.3).
+        (
+            "api.send.read",
+            Mutation,
+            "api.read",
+            Risk::Read,
+            (
+                Some(Duration::from_secs(300)),
+                Some(Duration::from_secs(360)),
+            ),
+        ),
+        (
+            "api.send.write",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            (
+                Some(Duration::from_secs(300)),
+                Some(Duration::from_secs(360)),
+            ),
         ),
         ("api.spec.changes", Query, "api.read", Risk::Read, defaults),
         ("api.spec.endpoint", Query, "api.read", Risk::Read, defaults),
@@ -2271,6 +2294,19 @@ fn the_procedures_of_the_spec() {
     assert_eq!(redact("app.account.totp.remove"), ["current"]);
     // My credentials for an API (DOC-30 §3.11).
     assert_eq!(redact("api.mine.secrets.set"), ["value"]);
+    // A send's header values, cookie values and body; method, environment, path and query stay
+    // (DOC-30 §3.9.4, OQ 5).
+    for send in ["api.send.read", "api.send.write"] {
+        assert_eq!(
+            redact(send),
+            [
+                "request.headers.value",
+                "request.params[in=header|cookie].value",
+                "request.body.text",
+                "request.body.form.value",
+            ]
+        );
+    }
     // No connect takes a secret (DOC-25 §3.4.7): the server opens the stored profile's.
     for tool in ["echo", "nats", "temporal", "docker", "langgraph"] {
         assert!(redact(&format!("{tool}.connect")).is_empty(), "{tool}");
@@ -2456,6 +2492,13 @@ fn every_procedure_that_carries_a_secret_has_a_budget() {
         }
     }
     assert_eq!(UNCOUNTED, ["term.write"]);
+    let mut sends: Vec<&str> = procedures
+        .iter()
+        .filter(|m| Budget::of(m) == Some(Budget::Send))
+        .map(|m| m.name.as_str())
+        .collect();
+    sends.sort_unstable();
+    assert_eq!(sends, ["api.send.read", "api.send.write"]);
 }
 
 /// The top-level input fields of a procedure in the manifest.

@@ -1,5 +1,6 @@
 //! The API client against the lab's `api` stand-in (DOC-30 §3.15, TSK-264): the spec found from
-//! each captured Swagger UI page, and a spec behind an SSH jump host synced to its second version.
+//! each captured Swagger UI page, a spec behind an SSH jump host synced to its second version, and a
+//! send through that jump host to the stand-in's echo (TSK-266).
 //! Needs `lab up routes`; run with
 //! `cargo test -p mightyconsole-server --features lab-tests --test integration api_lab`. The lab's
 //! files come from `lab/.generated` (or `MIGHTYCONSOLE_LAB_GENERATED`).
@@ -9,6 +10,8 @@ use std::path::PathBuf;
 
 use crate::support::*;
 use ambidex::Code;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
@@ -200,4 +203,26 @@ async fn a_spec_behind_a_jump_host_syncs_to_its_second_version() {
     assert_eq!(keys("added"), ["GET /users"], "{changes}");
     assert_eq!(keys("removed"), ["GET /payments"], "{changes}");
     set_version(1).await;
+
+    // A send through the jump host (TSK-266): the echo sees the exact target, and a redirect
+    // under the base comes back with the path to follow.
+    let request = |path: &str| {
+        json!({ "connId": conn, "environment": "lab",
+                "request": { "kind": "request", "name": "echo", "method": "GET", "path": path,
+                             "params": [{ "in": "query", "name": "q", "value": "a b", "sendAnyway": true }],
+                             "headers": [], "auth": { "kind": "none" }, "variables": {} } })
+    };
+    tab.call(9, "api.send.read", request("/echo/lab")).await;
+    let out = tab.result(9).await;
+    assert_eq!(out["status"], 200, "{out}");
+    let body = BASE64
+        .decode(out["body"]["base64"].as_str().unwrap())
+        .unwrap();
+    let echo: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(echo["target"], "/v1/echo/lab?q=a+b", "{echo}");
+    tab.call(10, "api.send.read", request("/echo/redirect"))
+        .await;
+    let out = tab.result(10).await;
+    assert_eq!(out["status"], 302, "{out}");
+    assert_eq!(out["redirect"]["follow"], "/echo/moved", "{out}");
 }

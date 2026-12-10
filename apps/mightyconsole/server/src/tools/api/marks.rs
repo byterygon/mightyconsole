@@ -306,7 +306,10 @@ fn body_schema<'a>(root: &'a Value, op: &Operation<'a>, item: &ApiItem) -> Optio
 }
 
 /// The endpoint `item` matches in `root`, with the key it was saved under when it moved.
-fn matched<'a>(root: &'a Value, item: &ApiItem) -> Option<(Operation<'a>, Option<String>)> {
+pub(super) fn matched<'a>(
+    root: &'a Value,
+    item: &ApiItem,
+) -> Option<(Operation<'a>, Option<String>)> {
     let key = item.endpoint.as_deref()?;
     if let Some(op) = operations(root).find(|o| o.key == key) {
         return Some((op, None));

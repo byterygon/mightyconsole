@@ -1,0 +1,382 @@
+//! Sending a request (DOC-30 §3.8, §3.9): built under the environment's base URL, the credential
+//! added by the server (mine, else the API's), Read and Write by method, protected environments,
+//! redirects not followed, large bodies in parts, gzip undone, and every send audited with
+//! identifiers only.
+
+use std::io::Write as _;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ambidex::Code;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpListener;
+
+use crate::support::*;
+
+const BIG: usize = 3 * 1024 * 1024 / 2;
+
+fn spec() -> Value {
+    json!({ "openapi": "3.0.3", "info": { "title": "Echo", "version": "1" },
+        "security": [{ "bearerAuth": [] }],
+        "components": { "securitySchemes": { "bearerAuth": { "type": "http", "scheme": "bearer" } } },
+        "paths": {
+            "/echo/{id}": { "get": { "operationId": "echo", "parameters": [
+                { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+                { "name": "q", "in": "query", "schema": { "type": "string" } }], "responses": {} } },
+            "/items": { "post": { "operationId": "addItem", "responses": {} } },
+        } })
+}
+
+/// Answers `/openapi.json` with the spec, `/v1/redirect` with a 302, `/v1/big` with a body over
+/// the inline size, `/v1/gzip` gzipped, and anything else with what it received as JSON.
+async fn echo_site() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut tcp, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut data = Vec::new();
+                let mut buf = [0u8; 8192];
+                let head_end = loop {
+                    if let Some(at) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break at + 4;
+                    }
+                    match tcp.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => data.extend_from_slice(&buf[..n]),
+                    }
+                };
+                let head = String::from_utf8_lossy(&data[..head_end]).into_owned();
+                let mut lines = head.split("\r\n");
+                let first: Vec<&str> = lines.next().unwrap_or_default().split(' ').collect();
+                let headers: Vec<(String, String)> = lines
+                    .filter_map(|l| l.split_once(": "))
+                    .map(|(k, v)| (k.to_ascii_lowercase(), v.to_owned()))
+                    .collect();
+                let length: usize = headers
+                    .iter()
+                    .find(|(k, _)| k == "content-length")
+                    .and_then(|(_, v)| v.parse().ok())
+                    .unwrap_or(0);
+                while data.len() < head_end + length {
+                    match tcp.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => data.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let body = String::from_utf8_lossy(&data[head_end..]).into_owned();
+                let (method, target) = (first[0], first.get(1).copied().unwrap_or_default());
+                let (status, extra, payload): (&str, String, Vec<u8>) = match target {
+                    "/openapi.json" => ("200 OK", String::new(), spec().to_string().into_bytes()),
+                    "/v1/redirect" => (
+                        "302 Found",
+                        "location: /v1/echo/2\r\n".into(),
+                        Vec::new(),
+                    ),
+                    "/v1/big" => ("200 OK", String::new(), vec![b'x'; BIG]),
+                    "/v1/gzip" => {
+                        let mut gz = flate2::write::GzEncoder::new(
+                            Vec::new(),
+                            flate2::Compression::default(),
+                        );
+                        gz.write_all(b"{\"zipped\":true}").unwrap();
+                        (
+                            "200 OK",
+                            "content-encoding: gzip\r\n".into(),
+                            gz.finish().unwrap(),
+                        )
+                    }
+                    _ => (
+                        "200 OK",
+                        String::new(),
+                        json!({ "method": method, "target": target,
+                            "headers": headers.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+                            "body": body })
+                        .to_string()
+                        .into_bytes(),
+                    ),
+                };
+                let head = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n{extra}content-length: {}\r\nconnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let _ = tcp.write_all(head.as_bytes()).await;
+                let _ = tcp.write_all(&payload).await;
+            });
+        }
+    });
+    port
+}
+
+async fn person(t: &TestServer, admin: &mut Tab, n: u32, user: &str, role: &str) -> Tab {
+    t.server
+        .store()
+        .record_oidc_user(user, user, user, None, &[], 1)
+        .unwrap();
+    admin
+        .call(
+            n,
+            "admin.users.setRoles",
+            json!({ "userId": user, "assignments": [{ "role": role }] }),
+        )
+        .await;
+    admin.result(n).await;
+    t.tab(&t.browser_as(user, &[]).await).await
+}
+
+fn get_echo(id: &str) -> Value {
+    json!({ "kind": "request", "name": "echo", "endpoint": "GET /echo/{}", "method": "GET",
+            "path": "/echo/{id}",
+            "params": [{ "in": "path", "name": "id", "value": id, "sendAnyway": false },
+                       { "in": "query", "name": "q", "value": "a b", "sendAnyway": false }],
+            "headers": [{ "name": "X-Note", "value": "{{note}}" }],
+            "auth": { "kind": "inherit" }, "variables": {} })
+}
+
+fn outside(method: &str, path: &str) -> Value {
+    json!({ "kind": "request", "name": "x", "method": method, "path": path, "params": [],
+            "headers": [], "auth": { "kind": "none" }, "variables": {},
+            "body": { "mediaType": "application/json", "text": "{\"n\":1}", "form": [] } })
+}
+
+fn echoed(out: &Value) -> Value {
+    let body = BASE64
+        .decode(out["body"]["base64"].as_str().unwrap())
+        .unwrap();
+    serde_json::from_slice(&body).unwrap()
+}
+
+fn header<'a>(echo: &'a Value, name: &str) -> Option<&'a str> {
+    echo["headers"]
+        .as_array()?
+        .iter()
+        .find(|h| h[0] == name)
+        .and_then(|h| h[1].as_str())
+}
+
+#[tokio::test]
+async fn a_send_goes_under_the_base_url_with_the_right_credential_and_is_audited() {
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        mightyconsole_server::StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+            ..mightyconsole_server::StartOptions::default()
+        },
+    )
+    .await;
+    let port = echo_site().await;
+    let admin_id = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .unwrap()
+        .principal_id();
+    let mut admin = t.tab(&t.browser_as(&admin_id, &[]).await).await;
+    let base = format!("http://127.0.0.1:{port}/v1");
+    admin
+        .call(
+            1,
+            "profiles.create",
+            json!({ "tool": "api", "name": "Echo", "owner": { "kind": "shared" }, "fields": {
+                "spec": { "link": format!("http://127.0.0.1:{port}/openapi.json") },
+                "environments": [
+                    { "id": "dev", "name": "dev", "baseUrl": base, "variables": { "note": "shared" } },
+                    { "id": "prod", "name": "production", "baseUrl": base, "protected": true }],
+                "onServerHost": true },
+                "secrets": { "environments.dev.schemes.bearerAuth": "api-token-1" } }),
+        )
+        .await;
+    let id = admin.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut viewer = person(&t, &mut admin, 2, "human:oidc:bob", "viewer").await;
+    let mut operator = person(&t, &mut admin, 3, "human:oidc:carol", "operator").await;
+
+    viewer
+        .call(10, "api.connect", json!({ "profileId": id }))
+        .await;
+    let conn = viewer.result(10).await["connId"].clone();
+    // Wait for the spec copy the connect started.
+    let mut n = 11;
+    loop {
+        viewer
+            .call(n, "api.spec.versions", json!({ "connId": conn }))
+            .await;
+        if viewer.result(n).await["current"] == 1 || n > 200 {
+            break;
+        }
+        n += 1;
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    // A viewer sends a GET of the spec: the API's token, variables resolved, the path value
+    // one segment.
+    let send = |request: Value| json!({ "connId": conn, "environment": "dev", "request": request });
+    viewer
+        .call(300, "api.send.read", send(get_echo("4 2")))
+        .await;
+    let out = viewer.result(300).await;
+    assert_eq!(out["status"], 200, "{out}");
+    let echo = echoed(&out);
+    assert_eq!(echo["method"], "GET");
+    assert_eq!(echo["target"], "/v1/echo/4%202?q=a+b");
+    assert_eq!(header(&echo, "authorization"), Some("Bearer api-token-1"));
+    assert_eq!(header(&echo, "x-note"), Some("shared"));
+    assert_eq!(
+        out["credential"],
+        json!({ "whose": "api", "scheme": "bearerAuth" })
+    );
+    assert_eq!(out["unencrypted"], true);
+    let timeline = out["timeline"].to_string();
+    // The whole header value is the secret the credential added, so all of it is masked.
+    assert!(
+        timeline.contains(r#"{"name":"Authorization","value":"•••"}"#),
+        "{timeline}"
+    );
+    assert!(!timeline.contains("api-token-1"));
+
+    // A dot value cannot climb out of the base path.
+    viewer
+        .call(301, "api.send.read", send(get_echo("..")))
+        .await;
+    assert_eq!(
+        echoed(&viewer.result(301).await)["target"],
+        "/v1/echo/%2E%2E?q=a+b"
+    );
+
+    // My own token wins over the API's.
+    viewer
+        .call(
+            302,
+            "api.mine.secrets.set",
+            json!({ "connId": conn, "field": "environments.dev.schemes.bearerAuth", "value": "bob-token" }),
+        )
+        .await;
+    viewer.result(302).await;
+    viewer.call(303, "api.send.read", send(get_echo("1"))).await;
+    let out = viewer.result(303).await;
+    assert_eq!(
+        header(&echoed(&out), "authorization"),
+        Some("Bearer bob-token")
+    );
+    assert_eq!(out["credential"]["whose"], "mine");
+
+    // A viewer cannot send what writes, nor a write method through the read procedure.
+    viewer
+        .call(304, "api.send.write", send(outside("POST", "/items")))
+        .await;
+    viewer.error(304, Code::PermissionDenied).await;
+    viewer
+        .call(305, "api.send.read", send(outside("POST", "/items")))
+        .await;
+    viewer.error(305, Code::InvalidArgument).await;
+    viewer
+        .call(306, "api.send.read", send(outside("TRACE", "/items")))
+        .await;
+    viewer.error(306, Code::InvalidArgument).await;
+    viewer
+        .call(307, "api.send.read", send(outside("GET", "/../admin")))
+        .await;
+    viewer.error(307, Code::InvalidArgument).await;
+    let mut unknown = get_echo("1");
+    unknown["headers"][0]["value"] = json!("{{nope}}");
+    viewer.call(308, "api.send.read", send(unknown)).await;
+    let refused = viewer.error(308, Code::InvalidArgument).await;
+    assert!(refused.message.contains("nope"), "{}", refused.message);
+
+    // Redirects are shown, not followed; a large body comes in parts; gzip is undone.
+    viewer
+        .call(309, "api.send.read", send(outside("GET", "/redirect")))
+        .await;
+    let out = viewer.result(309).await;
+    assert_eq!(out["status"], 302);
+    assert_eq!(
+        out["redirect"],
+        json!({ "location": "/v1/echo/2", "follow": "/echo/2" })
+    );
+    viewer
+        .call(310, "api.send.read", send(outside("GET", "/big")))
+        .await;
+    let out = viewer.result(310).await;
+    assert_eq!(out["body"]["bytes"], BIG);
+    let response = out["body"]["responseId"].clone();
+    let first = BASE64
+        .decode(out["body"]["base64"].as_str().unwrap())
+        .unwrap();
+    viewer
+        .call(
+            311,
+            "api.response.read",
+            json!({ "connId": conn, "responseId": response, "offset": first.len() }),
+        )
+        .await;
+    let part = viewer.result(311).await;
+    assert_eq!(part["end"], true);
+    let rest = BASE64.decode(part["base64"].as_str().unwrap()).unwrap();
+    assert_eq!(first.len() + rest.len(), BIG);
+    viewer
+        .call(312, "api.send.read", send(outside("GET", "/gzip")))
+        .await;
+    let out = viewer.result(312).await;
+    assert_eq!(out["body"]["decoded"], "gzip");
+    assert_eq!(echoed(&out), json!({ "zipped": true }));
+
+    // An operator writes; a protected environment needs the click.
+    operator
+        .call(400, "api.connect", json!({ "profileId": id }))
+        .await;
+    let oconn = operator.result(400).await["connId"].clone();
+    let post = |env: &str, confirmed: bool| {
+        json!({ "connId": oconn, "environment": env, "request": outside("POST", "/items"),
+                "protectedConfirmed": confirmed })
+    };
+    operator
+        .call(401, "api.send.write", post("dev", false))
+        .await;
+    let out = operator.result(401).await;
+    let echo = echoed(&out);
+    assert_eq!(
+        (echo["method"].as_str(), echo["body"].as_str()),
+        (Some("POST"), Some("{\"n\":1}"))
+    );
+    assert_eq!(header(&echo, "content-type"), Some("application/json"));
+    operator
+        .call(402, "api.send.write", post("prod", false))
+        .await;
+    let refused = operator.error(402, Code::InvalidArgument).await;
+    assert!(refused.message.contains("protected"), "{}", refused.message);
+    operator
+        .call(403, "api.send.write", post("prod", true))
+        .await;
+    assert_eq!(operator.result(403).await["status"], 200);
+
+    // Audited with identifiers only; the digest covers the redacted input.
+    let sends: Vec<Value> = log
+        .entries()
+        .iter()
+        .filter(|e| e.action.name.starts_with("api.send.") && e.is_completion())
+        .map(|e| serde_json::to_value(e).unwrap())
+        .collect();
+    let first = sends
+        .iter()
+        .find(|e| e["detail"]["endpoint"] == "GET /echo/{}")
+        .expect("the first send is audited");
+    assert_eq!(first["detail"]["method"], "GET");
+    assert_eq!(first["detail"]["environment"], "dev");
+    assert_eq!(first["detail"]["status"], "200");
+    assert_eq!(first["detail"]["credential"], "api");
+    let all = log
+        .entries()
+        .iter()
+        .map(|e| serde_json::to_string(e).unwrap())
+        .collect::<String>();
+    for secret in ["api-token-1", "bob-token", "{\\\"n\\\":1}"] {
+        assert!(!all.contains(secret), "{secret} is in the audit log");
+    }
+}
