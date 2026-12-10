@@ -16,7 +16,7 @@ import { type ConsumerRow, type Finding, type Level, RANK } from "./monitor/mode
 import { fixed, formatAgo, formatCount, formatDuration, fmt } from "./format";
 import { positionOf } from "./consumer-position";
 
-type Tone = Level | "neutral";
+export type Tone = Level | "neutral";
 interface Health {
   tone: Tone;
   /** Which words: the rule that decides it, or one read's. */
@@ -46,7 +46,7 @@ export function healthOf(info: NatsConsumerInfo, row: ConsumerRow | null): Healt
   return { tone: "ok", head: "oneRead", text: "", also: [] };
 }
 
-function headOf(f: Finding, push: boolean): Health["head"] {
+export function headOf(f: Finding, push: boolean): Health["head"] {
   switch (f.rule) {
     case "ackPending":
       return "stopped";
@@ -62,8 +62,8 @@ function headOf(f: Finding, push: boolean): Health["head"] {
   }
 }
 
-const TONE_ICON = { ok: CheckmarkCircle, warning: Warning, critical: ErrorCircle, neutral: Pause } as const;
-const TONE_TEXT: Record<Tone, string> = { ok: "text-success-fg", warning: "text-warning-fg", critical: "text-danger-fg", neutral: "text-fg-muted" };
+export const TONE_ICON = { ok: CheckmarkCircle, warning: Warning, critical: ErrorCircle, neutral: Pause } as const;
+export const TONE_TEXT: Record<Tone, string> = { ok: "text-success-fg", warning: "text-warning-fg", critical: "text-danger-fg", neutral: "text-fg-muted" };
 
 function HealthLine({ info, row }: { info: NatsConsumerInfo; row: ConsumerRow | null }) {
   const { t } = useTranslation("nats");
