@@ -290,7 +290,12 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
     const map: Record<string, ConsumerField> = { ackWaitMs: "ackWait", startTimeUs: "startTime", inactiveThresholdMs: "inactiveThreshold", backoffMs: "backoff" };
     return map[server] ?? server;
   };
-  const errorOf = (f: ConsumerField): string | null => (server?.field === f ? server.title : tried ? (errors[f] ?? null) : null);
+  // 10121: the stream's consumer limits (DOC-21 OQ 148), said in the screen's words.
+  const refusal = (title: string) => {
+    const limit = /exceeds system limit of (\S+)/.exec(title)?.[1];
+    return limit === undefined ? title : t(($) => $.invalid.aboveStreamLimit, { limit });
+  };
+  const errorOf = (f: ConsumerField): string | null => (server?.field === f ? refusal(server.title) : tried ? (errors[f] ?? null) : null);
   const save = async () => {
     setTried(true);
     if (Object.keys(errors).length > 0) return;

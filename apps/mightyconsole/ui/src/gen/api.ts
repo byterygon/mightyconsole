@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:35b4cb4eefbfcb0c776fbb870ece9dd915ed3b3367fd532b0aa47dd6a0518a78";
+export const SCHEMA_HASH = "sha256:01414fdb933391a533469320d829a38dc3a467eec71b20d435c94bbb7f0c5a02";
 
 // ---- Types
 
@@ -3518,6 +3518,11 @@ lag?: number,
  */
 activeMs: number, };
 
+/**
+ * The cluster and server tags a stream is placed on.
+ */
+export type NatsPlacement = { cluster?: string, tags: Array<string>, };
+
 export type NatsPublishInput = { connId: string, subject: string, 
 /**
  * The reply subject a responder answers to.
@@ -3564,6 +3569,11 @@ stream?: string,
 newSequence?: number, error?: string, };
 
 export type NatsReplayPolicy = "instant" | "original";
+
+/**
+ * Each stored message is also published on `destination`.
+ */
+export type NatsRepublish = { source: string, destination: string, headersOnly: boolean, };
 
 export type NatsRequestInput = { connId: string, subject: string, headers?: Array<HeaderInput> | null, payload: ComposePayload, 
 /**
@@ -3684,7 +3694,23 @@ allowMessageTtl: boolean,
  * How long a delete marker stays when a TTL removes a subject's last message, at least 1 s;
  * absent: no marker.
  */
-subjectDeleteMarkerTtlMs?: number, compression: NatsCompression, sealed: boolean, mirror?: NatsStreamSource, sources: Array<NatsStreamSource>, };
+subjectDeleteMarkerTtlMs?: number, compression: NatsCompression, 
+/**
+ * Labels for people and tools. The server adds `_nats.*` keys: they are shown, never sent.
+ */
+metadata?: { [key in string]: string }, subjectTransform?: NatsSubjectTransform, republish?: NatsRepublish, placement?: NatsPlacement, 
+/**
+ * The most inactive threshold a consumer of this stream may ask, and its default.
+ */
+consumerInactiveThresholdMs?: number, 
+/**
+ * The most max ack pending a consumer of this stream may ask, and its default.
+ */
+consumerMaxAckPending?: number, 
+/**
+ * Only when creating: the server accepts a change and ignores it (DOC-21 OQ 148).
+ */
+firstSequence?: number, sealed: boolean, mirror?: NatsStreamSource, sources: Array<NatsStreamSource>, };
 
 export type NatsStreamConfigInput = { connId: string, config: NatsStreamConfig, };
 
@@ -3762,6 +3788,11 @@ export type NatsStreamsListInput = { connId: string,
 subject?: string | null, };
 
 export type NatsSubjectCount = { subject: string, messages: number, };
+
+/**
+ * Messages are stored under `destination` instead of the subject they arrived on.
+ */
+export type NatsSubjectTransform = { source: string, destination: string, };
 
 export type NatsSubscribeInput = { connId: string, streamId: string, 
 /**

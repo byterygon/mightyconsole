@@ -10,6 +10,7 @@ import { JsonView } from "@/app/json-view";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
+import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
@@ -21,7 +22,7 @@ import type { NatsStreamConfig, NatsStreamInfo } from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
 import { Code, LockClosed, Save } from "@/lib/icons";
 import { SubjectsInput } from "./SubjectsInput";
-import { EMPTY_STREAM, FIXED_AFTER_CREATE, configOf, draftField, draftOf, streamErrors, type StreamDraft, type StreamField } from "./stream-form";
+import { EMPTY_STREAM, FIXED_AFTER_CREATE, SERVER_LABEL, configOf, draftField, draftOf, streamErrors, type StreamDraft, type StreamField } from "./stream-form";
 import { HintLabel } from "@/app/form-parts";
 import { useTranslation } from "react-i18next";
 
@@ -100,15 +101,40 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
   const ttlLocked = editing && stream.allowMessageTtl;
   const ttlLine = d.allowMessageTtl ? (d.subjectDeleteMarkerTtl ? t(($) => $.streamForm.line.ttlMarker, { marker: d.subjectDeleteMarkerTtl }) : t(($) => $.streamForm.line.ttlOn)) : t(($) => $.streamForm.line.ttlOff);
 
-  const text = (f: StreamField, label: string, placeholder: string, description?: string) => (
+  const serverLabels = Object.entries(stream?.metadata ?? {}).filter(([key]) => SERVER_LABEL.test(key));
+  const advanced: readonly [StreamField, boolean][] = [
+    ["metadata", d.metadata.length > 0],
+    ["transformDestination", d.transformDestination !== ""],
+    ["republishDestination", d.republishDestination !== ""],
+    ["placementCluster", d.placementCluster !== "" || d.placementTags.length > 0],
+    ["consumerInactiveThreshold", d.consumerInactiveThreshold !== ""],
+    ["consumerMaxAckPending", d.consumerMaxAckPending !== ""],
+    // The server's 1 for a stream made without one says nothing.
+    ["firstSequence", Number(d.firstSequence) > 1],
+  ];
+  const advancedNames: Partial<Record<StreamField, string>> = {
+    metadata: t(($) => $.streamForm.metadata),
+    transformDestination: t(($) => $.streamForm.subjectTransform),
+    republishDestination: t(($) => $.streamForm.republish),
+    placementCluster: t(($) => $.streamForm.placement),
+    consumerInactiveThreshold: t(($) => $.streamForm.inactiveThreshold),
+    consumerMaxAckPending: t(($) => $.streamForm.maxAckPending),
+    firstSequence: t(($) => $.streamForm.firstSequence),
+  };
+  const advancedLine = advanced.filter(([, on]) => on).map(([f]) => advancedNames[f]).join(" · ") || t(($) => $.connection.none);
+  const advancedWrong = advanced.some(([f]) => errorOf(f) !== null);
+
+  const text = (f: StreamField, label: string, placeholder: string, description?: string, readOnly = false) => (
     <Field invalid={errorOf(f) !== null}>
-      <FieldLabel>{label}</FieldLabel>
-      <Input value={d[f] as string} onValueChange={(v) => set({ [f]: v } as Partial<StreamDraft>)} placeholder={placeholder} autoComplete="off" spellCheck={false} className="font-mono" />
+      <FieldLabel>
+        {label} <Locked on={readOnly} />
+      </FieldLabel>
+      <Input value={d[f] as string} onValueChange={(v) => set({ [f]: v } as Partial<StreamDraft>)} placeholder={placeholder} readOnly={readOnly} autoComplete="off" spellCheck={false} className="font-mono" />
       {description ? <FieldDescription>{description}</FieldDescription> : null}
       {errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null}
     </Field>
   );
-  const toggle = (f: "allowDirect" | "allowRollup" | "denyDelete" | "denyPurge" | "discardNewPerSubject", label: string, description: string, disabled = false) => (
+  const toggle = (f: "allowDirect" | "allowRollup" | "denyDelete" | "denyPurge" | "discardNewPerSubject" | "republishHeadersOnly", label: string, description: string, disabled = false) => (
     <Field invalid={errorOf(f) !== null}>
       <FieldLabel>
         <Switch checked={d[f]} onCheckedChange={(v) => set({ [f]: v } as Partial<StreamDraft>)} disabled={disabled} /> {label}
@@ -252,6 +278,36 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                     </ToggleGroup>
                     <FieldDescription>{t(($) => $.streamForm.fileOnly)}</FieldDescription>
                   </Field>
+                </div>
+              </Fold>
+              <Fold title={t(($) => $.streamForm.advanced)} value={advancedLine} open={advancedWrong}>
+                <Field invalid={errorOf("metadata") !== null}>
+                  <FieldLabel>{t(($) => $.streamForm.metadata)}</FieldLabel>
+                  <KeyValueEditor aria-label={t(($) => $.streamForm.metadata)} value={d.metadata} onChange={(rows) => set({ metadata: rows.map(({ key, value }) => ({ key, value })) })} allowDuplicates={false} keyLabel={t(($) => $.consumerForm.labelName)} valueLabel={t(($) => $.consumerForm.labelValue)} addLabel={t(($) => $.consumerForm.addLabel)} />
+                  {serverLabels.map(([key, value]) => (
+                    <p key={key} className="text-caption-1 text-fg-muted">
+                      <span className="font-mono">
+                        {key}={value}
+                      </span>{" "}
+                      · {t(($) => $.consumerForm.setByServer)}
+                    </p>
+                  ))}
+                  {errorOf("metadata") ? <FieldError match>{errorOf("metadata")}</FieldError> : null}
+                </Field>
+                <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
+                  {text("transformSource", t(($) => $.streamForm.transformSource), ">")}
+                  {text("transformDestination", t(($) => $.streamForm.transformDestination), t(($) => $.value.none), t(($) => $.streamForm.transformDescription))}
+                  {text("republishSource", t(($) => $.streamForm.republishSource), ">")}
+                  {text("republishDestination", t(($) => $.streamForm.republishDestination), t(($) => $.value.none), t(($) => $.streamForm.republishDescription))}
+                  {toggle("republishHeadersOnly", t(($) => $.streamForm.headersOnly), t(($) => $.streamForm.headersOnlyDescription))}
+                  {text("placementCluster", t(($) => $.streamForm.placementCluster), t(($) => $.value.none))}
+                  <div className="col-span-2">
+                    <SubjectsInput label={t(($) => $.streamForm.placementTags)} value={d.placementTags} onChange={(placementTags) => set({ placementTags })} placeholder={t(($) => $.streamForm.tagPlaceholder)} />
+                  </div>
+                  {text("firstSequence", t(($) => $.streamForm.firstSequence), "1", fixed("firstSequence") ? t(($) => $.streamForm.firstSequenceFixed) : undefined, fixed("firstSequence"))}
+                  <span />
+                  {text("consumerInactiveThreshold", t(($) => $.streamForm.inactiveThreshold), t(($) => $.field.noLimit), t(($) => $.streamForm.inactiveThresholdDescription))}
+                  {text("consumerMaxAckPending", t(($) => $.streamForm.maxAckPending), t(($) => $.field.noLimit), t(($) => $.streamForm.maxAckPendingDescription))}
                 </div>
               </Fold>
               {editing && stream.sources.length > 0 ? (

@@ -131,7 +131,7 @@ describe("the stream form's model (spec §6.3)", () => {
     expect(parseSize("512mb")).toBe(512 * 1024 ** 2);
     expect(parseSize("lots")).toBeNaN();
     expect(parseCount("5,000,000")).toBe(5_000_000);
-    expect(FIXED_AFTER_CREATE).toEqual(["name", "storage", "retention"]);
+    expect(FIXED_AFTER_CREATE).toEqual(["name", "storage", "retention", "firstSequence"]);
   });
 
   test("names, subjects, limits and replicas are checked before sending", () => {
@@ -151,6 +151,24 @@ describe("the stream form's model (spec §6.3)", () => {
     expect(streamErrors({ ...base, subjectDeleteMarkerTtl: "500ms" })).toHaveProperty("subjectDeleteMarkerTtl");
     expect(streamErrors({ ...base, subjectDeleteMarkerTtl: "10m" })).toEqual({});
     expect(streamErrors({ ...base, allowMessageTtl: false, subjectDeleteMarkerTtl: "500ms" })).toEqual({});
+  });
+
+  test("the hidden settings round-trip, need a destination, and the server's labels are never sent", () => {
+    const set: NatsStreamConfig = {
+      ...ORDERS,
+      metadata: { team: "orders" },
+      subjectTransform: { source: "orders.v1.>", destination: "orders.>" },
+      republish: { source: "orders.>", destination: "mirror.orders.>", headersOnly: true },
+      placement: { cluster: "edge", tags: ["ssd"] },
+      consumerInactiveThresholdMs: 3_600_000,
+      consumerMaxAckPending: 1000,
+      firstSequence: 100,
+    };
+    expect(configOf(draftOf(set), set)).toEqual(set);
+    expect(configOf(draftOf({ ...set, metadata: { team: "orders", "_nats.ver": "2.12.15" } }), set).metadata).toEqual({ team: "orders" });
+    expect(configOf(draftOf(ORDERS), ORDERS)).not.toHaveProperty("placement");
+    const base = { ...EMPTY_STREAM, name: "S", subjects: ["s.>"] };
+    expect(Object.keys(streamErrors({ ...base, transformSource: "a.>", republishHeadersOnly: true, metadata: [{ key: "_nats.x", value: "1" }], consumerMaxAckPending: "-1" })).sort()).toEqual(["consumerMaxAckPending", "metadata", "republishDestination", "transformDestination"]);
   });
 
   test("sealed and mirror streams cannot be edited or purged, and say why", () => {

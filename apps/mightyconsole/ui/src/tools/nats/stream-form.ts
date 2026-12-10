@@ -32,12 +32,27 @@ export interface StreamDraft {
   /** How long a delete marker stays when a TTL removes a subject's last message; empty: none. */
   subjectDeleteMarkerTtl: string;
   compression: NatsCompression;
+  /** Labels a person sets; the server's own `_nats.*` ones are never in it. */
+  metadata: { key: string; value: string }[];
+  transformSource: string;
+  transformDestination: string;
+  republishSource: string;
+  republishDestination: string;
+  republishHeadersOnly: boolean;
+  placementCluster: string;
+  placementTags: string[];
+  consumerInactiveThreshold: string;
+  consumerMaxAckPending: string;
+  firstSequence: string;
 }
 
 export type StreamField = keyof StreamDraft;
 
 /** Fixed once the stream exists (nats-server refuses to change them). */
-export const FIXED_AFTER_CREATE: readonly StreamField[] = ["name", "storage", "retention"];
+export const FIXED_AFTER_CREATE: readonly StreamField[] = ["name", "storage", "retention", "firstSequence"];
+
+/** Metadata keys the server writes itself: shown, never sent. */
+export const SERVER_LABEL = /^_nats\./;
 
 export const EMPTY_STREAM: StreamDraft = {
   name: "",
@@ -62,6 +77,17 @@ export const EMPTY_STREAM: StreamDraft = {
   allowMessageTtl: false,
   subjectDeleteMarkerTtl: "",
   compression: "none",
+  metadata: [],
+  transformSource: "",
+  transformDestination: "",
+  republishSource: "",
+  republishDestination: "",
+  republishHeadersOnly: false,
+  placementCluster: "",
+  placementTags: [],
+  consumerInactiveThreshold: "",
+  consumerMaxAckPending: "",
+  firstSequence: "",
 };
 
 const UNITS: Record<string, number> = { b: 1, k: 1024, kb: 1024, kib: 1024, m: 1024 ** 2, mb: 1024 ** 2, mib: 1024 ** 2, g: 1024 ** 3, gb: 1024 ** 3, gib: 1024 ** 3, t: 1024 ** 4, tb: 1024 ** 4, tib: 1024 ** 4 };
@@ -120,6 +146,19 @@ export function draftOf(c: NatsStreamConfig): StreamDraft {
     allowMessageTtl: c.allowMessageTtl,
     subjectDeleteMarkerTtl: durationText(c.subjectDeleteMarkerTtlMs),
     compression: c.compression,
+    metadata: Object.entries(c.metadata ?? {})
+      .filter(([key]) => !SERVER_LABEL.test(key))
+      .map(([key, value]) => ({ key, value: value ?? "" })),
+    transformSource: c.subjectTransform?.source ?? "",
+    transformDestination: c.subjectTransform?.destination ?? "",
+    republishSource: c.republish?.source ?? "",
+    republishDestination: c.republish?.destination ?? "",
+    republishHeadersOnly: c.republish?.headersOnly ?? false,
+    placementCluster: c.placement?.cluster ?? "",
+    placementTags: [...(c.placement?.tags ?? [])],
+    consumerInactiveThreshold: durationText(c.consumerInactiveThresholdMs),
+    consumerMaxAckPending: count(c.consumerMaxAckPending),
+    firstSequence: count(c.firstSequence),
   };
 }
 
@@ -135,7 +174,7 @@ export function streamErrors(d: StreamDraft): Partial<Record<StreamField, string
     const bad = d.subjects.map((s) => [s, validatePattern(s)] as const).find(([, p]) => p);
     if (bad) out.subjects = `${bad[0]}: ${bad[1]}`;
   }
-  for (const f of ["maxMessages", "maxMessagesPerSubject", "maxConsumers"] as const) {
+  for (const f of ["maxMessages", "maxMessagesPerSubject", "maxConsumers", "consumerMaxAckPending", "firstSequence"] as const) {
     const n = parseCount(d[f]);
     if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.countOrNoLimit, { ns: "nats" });
   }
@@ -143,7 +182,7 @@ export function streamErrors(d: StreamDraft): Partial<Record<StreamField, string
     const n = parseSize(d[f]);
     if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.sizeOrNoLimit, { ns: "nats" });
   }
-  for (const f of ["maxAge", "duplicateWindow"] as const) {
+  for (const f of ["maxAge", "duplicateWindow", "consumerInactiveThreshold"] as const) {
     const ms = parseDuration(d[f]);
     if (ms === "invalid" || ms === 0) out[f] = i18n.t(($) => $.invalid.durationOrEmpty, { ns: "nats" });
   }
@@ -151,6 +190,12 @@ export function streamErrors(d: StreamDraft): Partial<Record<StreamField, string
     const marker = parseDuration(d.subjectDeleteMarkerTtl);
     if (marker === "invalid" || marker === 0 || (marker !== null && marker < 1000)) out.subjectDeleteMarkerTtl = i18n.t(($) => $.invalid.markerTtl, { ns: "nats" });
   }
+  const keys = d.metadata.map((r) => r.key.trim()).filter((k, i) => k !== "" || d.metadata[i]!.value !== "");
+  const twice = keys.find((k, i) => keys.indexOf(k) !== i);
+  if (keys.some((k) => k === "" || SERVER_LABEL.test(k))) out.metadata = i18n.t(($) => $.invalid.labelName, { ns: "nats" });
+  else if (twice !== undefined) out.metadata = i18n.t(($) => $.invalid.labelTwice, { ns: "nats", name: twice });
+  if (d.transformSource.trim() !== "" && d.transformDestination.trim() === "") out.transformDestination = i18n.t(($) => $.invalid.destination, { ns: "nats" });
+  if ((d.republishSource.trim() !== "" || d.republishHeadersOnly) && d.republishDestination.trim() === "") out.republishDestination = i18n.t(($) => $.invalid.destination, { ns: "nats" });
   const replicas = parseCount(d.replicas);
   if (replicas === null || Number.isNaN(replicas) || replicas < 1 || replicas > 5) out.replicas = i18n.t(($) => $.invalid.replicas, { ns: "nats" });
   return out;
@@ -192,6 +237,17 @@ export function configOf(d: StreamDraft, base?: NatsStreamConfig): NatsStreamCon
   set("maxConsumers", n(parseCount(d.maxConsumers)));
   set("duplicateWindowMs", ms(d.duplicateWindow));
   set("subjectDeleteMarkerTtlMs", d.allowMessageTtl ? ms(d.subjectDeleteMarkerTtl) : undefined);
+  const labels = d.metadata.filter((r) => r.key.trim() !== "");
+  set("metadata", labels.length > 0 ? Object.fromEntries(labels.map((r) => [r.key.trim(), r.value])) : undefined);
+  const transform = { source: d.transformSource.trim(), destination: d.transformDestination.trim() };
+  set("subjectTransform", transform.destination ? transform : undefined);
+  const republish = { source: d.republishSource.trim(), destination: d.republishDestination.trim(), headersOnly: d.republishHeadersOnly };
+  set("republish", republish.destination ? republish : undefined);
+  const cluster = d.placementCluster.trim();
+  set("placement", cluster || d.placementTags.length > 0 ? { ...(cluster ? { cluster } : {}), tags: d.placementTags } : undefined);
+  set("consumerInactiveThresholdMs", ms(d.consumerInactiveThreshold));
+  set("consumerMaxAckPending", n(parseCount(d.consumerMaxAckPending)));
+  set("firstSequence", n(parseCount(d.firstSequence)));
   set("mirror", base?.mirror);
   return out;
 }
@@ -199,7 +255,7 @@ export function configOf(d: StreamDraft, base?: NatsStreamConfig): NatsStreamCon
 /** The server's field names (`maxAgeMs`) as the form's (`maxAge`). */
 export function draftField(server: string | undefined): StreamField | null {
   if (!server) return null;
-  const map: Record<string, StreamField> = { maxAgeMs: "maxAge", duplicateWindowMs: "duplicateWindow", subjectDeleteMarkerTtlMs: "subjectDeleteMarkerTtl" };
+  const map: Record<string, StreamField> = { maxAgeMs: "maxAge", duplicateWindowMs: "duplicateWindow", subjectDeleteMarkerTtlMs: "subjectDeleteMarkerTtl", subjectTransform: "transformDestination", republish: "republishDestination", placement: "placementCluster", consumerInactiveThresholdMs: "consumerInactiveThreshold" };
   const f = map[server] ?? server;
   return f in EMPTY_STREAM ? (f as StreamField) : null;
 }
