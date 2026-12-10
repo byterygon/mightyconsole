@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:4ba785a5890a6418456c9e836d6c8fae4cadb753bd341167d45139bc5167f85f";
+export const SCHEMA_HASH = "sha256:35b4cb4eefbfcb0c776fbb870ece9dd915ed3b3367fd532b0aa47dd6a0518a78";
 
 // ---- Types
 
@@ -3177,6 +3177,8 @@ advisoriesLive: boolean,
 truncated: boolean, };
 
 export type NatsDeadLettersListInput = { connId: string, stream: string, consumer: string, };
+
+export type NatsDeleteMessageInput = { connId: string, stream: string, sequence: number, };
 
 export type NatsDeleteOriginalsInput = { connId: string, 
 /**
@@ -6688,6 +6690,7 @@ export interface Procedures {
   readonly "nats.js.streams.browse": ProcedureDef<"stream", NatsBrowseInput, TailSummary, ToolError>;
   readonly "nats.js.streams.create": ProcedureDef<"mutation", NatsStreamConfigInput, NatsStreamInfo, ToolError>;
   readonly "nats.js.streams.delete": ProcedureDef<"mutation", NatsStreamInput, Empty, ToolError>;
+  readonly "nats.js.streams.deleteMessage": ProcedureDef<"mutation", NatsDeleteMessageInput, Empty, ToolError>;
   readonly "nats.js.streams.getMessage": ProcedureDef<"query", NatsGetMessageInput, MessageRecord, ToolError>;
   readonly "nats.js.streams.info": ProcedureDef<"query", NatsStreamInfoInput, NatsStreamInfo, ToolError>;
   readonly "nats.js.streams.list": ProcedureDef<"query", NatsStreamsListInput, Array<NatsStreamSummary>, ToolError>;
@@ -7131,6 +7134,7 @@ export interface Api {
         readonly browse: Procedures["nats.js.streams.browse"];
         readonly create: Procedures["nats.js.streams.create"];
         readonly delete: Procedures["nats.js.streams.delete"];
+        readonly deleteMessage: Procedures["nats.js.streams.deleteMessage"];
         readonly getMessage: Procedures["nats.js.streams.getMessage"];
         readonly info: Procedures["nats.js.streams.info"];
         readonly list: Procedures["nats.js.streams.list"];
@@ -9415,6 +9419,16 @@ export const procedures: Api = {
         },
         delete: {
           name: "nats.js.streams.delete",
+          kind: "mutation",
+          perm: "nats.destroy",
+          risk: "Destructive",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        deleteMessage: {
+          name: "nats.js.streams.deleteMessage",
           kind: "mutation",
           perm: "nats.destroy",
           risk: "Destructive",
