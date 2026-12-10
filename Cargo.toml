@@ -25,7 +25,7 @@ members = [
 [workspace.package]
 edition = "2024"
 rust-version = "1.99"
-repository = "https://github.com/byterygon/platform"
+repository = "https://github.com/byterygon/mightyconsole"
 
 # Argon2id at DOC-25's parameters (19 MiB) takes seconds unoptimised, and every server test
 # start hashes the default administrator's password (TSK-142): optimise the hash in test builds.

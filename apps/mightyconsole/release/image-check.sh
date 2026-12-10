@@ -30,7 +30,7 @@ if [ -n "$archive" ]; then docker load -i "$archive"; else docker pull "$image";
 docker run --rm "$image" --version | tee /dev/stderr | grep -q "^mightyconsole-server $version " ||
   fail "--version does not say $version"
 [ "$(docker image inspect -f '{{.Config.User}}' "$image")" = "65532:65532" ] || fail "the image does not run as 65532"
-[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.source"}}' "$image")" = "https://github.com/byterygon/platform" ] || fail "no source label"
+[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.source"}}' "$image")" = "https://github.com/byterygon/mightyconsole" ] || fail "no source label"
 [ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.licenses"}}' "$image")" = "AGPL-3.0-only" ] || fail "no licenses label"
 [ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" = "$version" ] || fail "no version label"
 [ -n "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" ] || fail "no revision label"

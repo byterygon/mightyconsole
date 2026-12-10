@@ -23,7 +23,7 @@ revision=$3
 amd64=$4
 arm64=$5
 verify=${DEST_TLS_VERIFY:-true}
-source_url=https://github.com/byterygon/platform
+source_url=https://github.com/byterygon/mightyconsole
 fail() { echo "publish-image: $*" >&2; exit 1; }
 
 case "$version" in

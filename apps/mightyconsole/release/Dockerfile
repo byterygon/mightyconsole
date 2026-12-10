@@ -9,7 +9,7 @@ LABEL org.opencontainers.image.title="Mightyconsole" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
-      org.opencontainers.image.source="https://github.com/byterygon/platform" \
+      org.opencontainers.image.source="https://github.com/byterygon/mightyconsole" \
       org.opencontainers.image.description="Offline web console for NATS, Kafka, Kubernetes, Temporal, Docker and LangGraph. Everyone signs in; the default administrator's password is in /data/admin-password."
 COPY mightyconsole-server /mightyconsole-server
 COPY LICENSE README.md THIRD-PARTY-NOTICES.txt /usr/share/doc/mightyconsole/

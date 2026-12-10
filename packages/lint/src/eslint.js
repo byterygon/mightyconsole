@@ -26,7 +26,7 @@ import { findRawColors, nearestColors, parseCssColor } from "./colors.js";
 const CALLEES = ["cn", "cva", "clsx", "cx", "twMerge", "twJoin", "tv"];
 const ATTRIBUTES = ["className", "class"];
 const CLASS_VARIABLE = /(?:^|[a-z0-9])(?:Class|Classes|ClassName|ClassNames)$|^(?:class|classes|className|classNames)$/;
-const DOCS = "https://github.com/byterygon/platform/tree/main/packages/lint#rules";
+const DOCS = "https://github.com/byterygon/mightyconsole/tree/main/packages/lint#rules";
 
 /** @type {Record<RuleName, string>} */
 const DESCRIPTIONS = {

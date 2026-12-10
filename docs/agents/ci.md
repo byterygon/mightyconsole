@@ -106,7 +106,7 @@ For an agent, with the human's go-ahead for that merge (enqueuing is merging):
    runs (the lab is not a required check, so the queue does not wait for it).
 2. `gh pr merge <n>` adds the pull request to the queue; before its required checks pass it turns
    on auto-merge instead, which enqueues it once they do. Never `--admin` (it bypasses the queue).
-3. Where it is: `gh api graphql -f query='query($n:Int!){repository(owner:"byterygon",name:"platform"){pullRequest(number:$n){state mergeQueueEntry{position state}}}}' -F n=<n>`;
+3. Where it is: `gh api graphql -f query='query($n:Int!){repository(owner:"byterygon",name:"mightyconsole"){pullRequest(number:$n){state mergeQueueEntry{position state}}}}' -F n=<n>`;
    the queue's own CI run: `gh run list --workflow ci.yml --event merge_group`.
 4. Merged when `gh pr view <n> --json state -q .state` prints `MERGED`. Only then delete the head
    branch (deleting it earlier closes the pull request and takes it out of the queue).
