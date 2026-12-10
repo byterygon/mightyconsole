@@ -35,7 +35,7 @@ import { formatAgo, formatCount, formatDuration, formatShortCount, formatSize, f
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { Fact, Usage } from "./parts";
-import { deleteMessageReason, readOnlyReason } from "./stream-form";
+import { SERVER_LABEL, deleteMessageReason, readOnlyReason } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 
@@ -70,6 +70,8 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
   const { t } = useTranslation("nats");
   const c = info.config;
   const s = info.state;
+  // The server writes `_nats.*` on every stream: only a person's labels are settings.
+  const labels = Object.entries(c.metadata ?? {}).filter(([key]) => !SERVER_LABEL.test(key));
   const age = s.firstUs !== undefined ? Date.now() - s.firstUs / 1000 : 0;
   const maxCount = info.subjectCounts[0]?.messages ?? 0;
   const yes = (b: boolean) => (b ? t(($) => $.value.yes) : t(($) => $.value.no));
@@ -113,10 +115,10 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
           <section aria-label={t(($) => $.stream.settings)} className="flex min-w-panel-xs flex-1 flex-col gap-stack-sm">
             <h3 className="text-body-1-strong text-fg">{t(($) => $.stream.settings)}</h3>
             <DescriptionList>
-              {c.metadata ? (
+              {labels.length > 0 ? (
                 <Fact term={t(($) => $.streamForm.metadata)}>
                   <span className="font-mono">
-                    {Object.entries(c.metadata)
+                    {labels
                       .map(([k, v]) => `${k}=${v}`)
                       .join(" · ")}
                   </span>

@@ -3716,6 +3716,21 @@ async fn stream_hidden_settings_are_set_kept_and_cleared() {
     .await;
     assert!(updated["config"].get("placement").is_none(), "{updated}");
 
+    // An empty transform source too.
+    let mut every = stream_form(&name, &subjects);
+    every["subjectTransform"] = json!({ "source": "", "destination": format!("{prefix}.t.>") });
+    let updated = call(
+        &mut tab,
+        11,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": every }),
+    )
+    .await;
+    assert_eq!(
+        updated["config"]["subjectTransform"], every["subjectTransform"],
+        "{updated}"
+    );
+
     // The form's empty source means every subject.
     let mut all = stream_form(&name, &subjects);
     all["republish"] =

@@ -690,7 +690,6 @@ fn field_of(description: &str) -> Option<&'static str> {
     let rules: &[(&[&str], &str)] = &[
         (&["transform"], "subjectTransform"),
         (&["republish"], "republish"),
-        (&["placement"], "placement"),
         (&["metadata"], "metadata"),
         (&["first seq"], "firstSequence"),
         (&["inactive"], "consumerInactiveThresholdMs"),
@@ -699,6 +698,7 @@ fn field_of(description: &str) -> Option<&'static str> {
         (&["ttl"], "allowMessageTtl"),
         (&["subject"], "subjects"),
         (&["replica", "peer"], "replicas"),
+        (&["placement"], "placement"),
         (
             &["max bytes", "max_bytes", "storage resources", "bytes"],
             "maxBytes",
@@ -726,6 +726,15 @@ fn field_of(description: &str) -> Option<&'static str> {
         .iter()
         .find(|(words, _)| words.iter().any(|w| d.contains(w)))
         .map(|(_, field)| *field)
+}
+
+/// "No suitable peers for placement" reads as the replicas; when the form places the stream, it is
+/// the placement that cannot be met.
+fn refused_placement(mut e: ToolError, c: &NatsStreamConfig) -> ToolError {
+    if c.placement.is_some() && e.message.contains("placement") {
+        e.field = Some("placement".into());
+    }
+    e
 }
 
 fn api_error(what: &str, e: ApiError) -> ToolError {
@@ -1758,7 +1767,8 @@ impl NatsStreamsApi {
             format!("STREAM.CREATE.{name}"),
             &config,
         )
-        .await?;
+        .await
+        .map_err(|e| refused_placement(e, &input.config))?;
         Ok(stream_info(&info, Vec::new()))
     }
 
@@ -1786,7 +1796,8 @@ impl NatsStreamsApi {
             format!("STREAM.UPDATE.{name}"),
             &config,
         )
-        .await?;
+        .await
+        .map_err(|e| refused_placement(e, &input.config))?;
         Ok(stream_info(&info, Vec::new()))
     }
 
@@ -2665,6 +2676,19 @@ mod tests {
         assert_eq!(c.placement, None);
         assert_eq!(c.consumer_limits, None);
         assert_eq!(c.first_sequence, Some(100));
+    }
+
+    #[test]
+    fn a_placement_refusal_marks_replicas_unless_the_form_places_the_stream() {
+        let said = "no suitable peers for placement";
+        assert_eq!(field_of(said), Some("replicas"));
+        let refused = |c: &NatsStreamConfig| {
+            refused_placement(ToolError::invalid(TOOL, "replicas", said), c).field
+        };
+        assert_eq!(refused(&form()).as_deref(), Some("placement"));
+        let mut f = form();
+        f.placement = None;
+        assert_eq!(refused(&f).as_deref(), Some("replicas"));
     }
 
     #[test]
