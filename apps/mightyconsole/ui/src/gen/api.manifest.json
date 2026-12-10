@@ -1663,6 +1663,97 @@
         }
       ]
     },
+    "ApiMineFieldInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "field"
+      ],
+      "type": "object"
+    },
+    "ApiMineRemoveOutput": {
+      "properties": {
+        "removed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "removed"
+      ],
+      "type": "object"
+    },
+    "ApiMineSecret": {
+      "description": "One of my secrets: everything but its value.",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "setAt": {
+          "description": "Unix ms.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "version": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "field",
+        "version",
+        "setAt",
+        "size"
+      ],
+      "type": "object"
+    },
+    "ApiMineSecretSetInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "value": {
+          "description": "Never stored in plain text, logged or answered.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "field",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ApiMineSecretsOutput": {
+      "properties": {
+        "secrets": {
+          "items": {
+            "$ref": "#/$defs/ApiMineSecret"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "secrets"
+      ],
+      "type": "object"
+    },
     "ApiMoved": {
       "properties": {
         "from": {
@@ -2017,6 +2108,199 @@
         "verbs",
         "shortNames",
         "categories"
+      ],
+      "type": "object"
+    },
+    "ApiSample": {
+      "description": "A sample as kept.",
+      "properties": {
+        "author": {
+          "description": "The principal who published it.",
+          "type": "string"
+        },
+        "authorName": {
+          "description": "Their display name when they published it.",
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "publishedAt": {
+          "description": "Unix ms.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "request": {
+          "$ref": "#/$defs/ApiItem",
+          "description": "The copy of the request, as it was published."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "author",
+        "authorName",
+        "publishedAt",
+        "request"
+      ],
+      "type": "object"
+    },
+    "ApiSampleDetail": {
+      "properties": {
+        "fit": {
+          "$ref": "#/$defs/ApiFit"
+        },
+        "sample": {
+          "$ref": "#/$defs/ApiSample"
+        }
+      },
+      "required": [
+        "sample",
+        "fit"
+      ],
+      "type": "object"
+    },
+    "ApiSampleIdInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "id"
+      ],
+      "type": "object"
+    },
+    "ApiSamplePublishInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "requestId": {
+          "description": "One of my requests.",
+          "type": "string"
+        },
+        "sampleId": {
+          "default": null,
+          "description": "A sample of mine to replace; a new sample when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "requestId",
+        "name",
+        "description"
+      ],
+      "type": "object"
+    },
+    "ApiSamplePublishOutput": {
+      "properties": {
+        "leftOut": {
+          "description": "The headers left out, as the request named them (the notice).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sample": {
+          "$ref": "#/$defs/ApiSample"
+        }
+      },
+      "required": [
+        "sample",
+        "leftOut"
+      ],
+      "type": "object"
+    },
+    "ApiSampleSummary": {
+      "description": "A sample in a list: no values.",
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "authorName": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fit": {
+          "$ref": "#/$defs/ApiFit"
+        },
+        "id": {
+          "type": "string"
+        },
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "publishedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "author",
+        "authorName",
+        "publishedAt",
+        "fit"
+      ],
+      "type": "object"
+    },
+    "ApiSamplesListOutput": {
+      "properties": {
+        "samples": {
+          "items": {
+            "$ref": "#/$defs/ApiSampleSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "samples"
       ],
       "type": "object"
     },
@@ -17439,6 +17723,12 @@
     },
     "ProfileUpdateOutput": {
       "properties": {
+        "peopleAffected": {
+          "description": "How many people lost their own credentials for an API with them (DOC-30 §3.9.2).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "profile": {
           "$ref": "#/$defs/ProfileView"
         },
@@ -17452,7 +17742,8 @@
       },
       "required": [
         "profile",
-        "removedSecrets"
+        "removedSecrets",
+        "peopleAffected"
       ],
       "type": "object"
     },
@@ -25496,6 +25787,71 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiMineFieldInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.mine.secrets.remove",
+      "output": {
+        "$ref": "#/$defs/ApiMineRemoveOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiMineSecretSetInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.mine.secrets.set",
+      "output": {
+        "$ref": "#/$defs/ApiMineSecret"
+      },
+      "perm": "api.read",
+      "redact": [
+        "value"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.mine.secrets.status",
+      "output": {
+        "$ref": "#/$defs/ApiMineSecretsOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiConnIdInput"
       },
       "kind": "query",
@@ -25636,6 +25992,111 @@
       "redact": [
         "request"
       ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSampleIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.samples.copy",
+      "output": {
+        "$ref": "#/$defs/ApiItem"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSampleIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.samples.delete",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSampleIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.samples.get",
+      "output": {
+        "$ref": "#/$defs/ApiSampleDetail"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.samples.list",
+      "output": {
+        "$ref": "#/$defs/ApiSamplesListOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSamplePublishInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.samples.publish",
+      "output": {
+        "$ref": "#/$defs/ApiSamplePublishOutput"
+      },
+      "perm": "api.write",
+      "redact": [],
       "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
@@ -32244,5 +32705,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:f8c3380a0df8280da78673f4c9db63101cb4d59b0212c8319b7fdb57ac470d7c"
+  "schema_hash": "sha256:ee5d416aef87168b30df2ea600f9c90519685792a26365cdb85081573be0c342"
 }

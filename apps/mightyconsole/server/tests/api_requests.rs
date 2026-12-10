@@ -1,10 +1,11 @@
-//! My requests, folders and settings of an API (DOC-30 §3.1, §3.10): a viewer keeps their own,
-//! nobody else reaches them by id, and they go with the API.
+//! My requests, folders, settings and credentials of an API, and its samples (DOC-30 §3.1, §3.6,
+//! §3.10): a viewer keeps their own, nobody else reaches them by id, and they go with the API.
 
 use ambidex::Code;
 use serde_json::{Value, json};
 
 use crate::support::*;
+use mightyconsole_server::secrets::{Owner, OwnerKind};
 
 fn admin_id(t: &TestServer) -> String {
     t.server
@@ -16,6 +17,10 @@ fn admin_id(t: &TestServer) -> String {
 }
 
 async fn viewer(t: &TestServer, admin: &mut Tab, n: u32, user: &str) -> Tab {
+    person(t, admin, n, user, "viewer").await
+}
+
+async fn person(t: &TestServer, admin: &mut Tab, n: u32, user: &str, role: &str) -> Tab {
     t.server
         .store()
         .record_oidc_user(user, user, user, None, &[], 1)
@@ -24,7 +29,7 @@ async fn viewer(t: &TestServer, admin: &mut Tab, n: u32, user: &str) -> Tab {
         .call(
             n,
             "admin.users.setRoles",
-            json!({ "userId": user, "assignments": [{ "role": "viewer" }] }),
+            json!({ "userId": user, "assignments": [{ "role": role }] }),
         )
         .await;
     admin.result(n).await;
@@ -347,4 +352,297 @@ async fn my_requests_are_matched_again_after_each_sync_and_attached_by_hand() {
     )
     .await;
     a.error(10, Code::InvalidArgument).await;
+}
+
+/// The fields of `user`'s own secrets for the API `profile`, as stored.
+fn person_fields(t: &TestServer, profile: &str, user: &str) -> Vec<String> {
+    let owner = Owner::new(OwnerKind::ApiPerson, format!("{profile}/{user}"));
+    let entries = t.server.store().secret_entries(Some(&owner)).unwrap();
+    entries.into_iter().map(|e| e.field).collect()
+}
+
+#[tokio::test]
+async fn my_credentials_are_write_only_and_follow_the_api() {
+    let t = start().await;
+    let admin = admin_id(&t);
+    let mut a = t.tab(&t.browser_as(&admin, &[]).await).await;
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Shop", "owner": { "kind": "shared" }, "fields": {
+            "environments": [
+                { "id": "prod", "name": "production", "baseUrl": "https://shop.example" },
+                { "id": "staging", "name": "staging", "baseUrl": "https://staging.shop.example" }] } }),
+    )
+    .await;
+    let made = a.result(1).await;
+    let id = made["id"].as_str().unwrap().to_owned();
+    let mut alice = viewer(&t, &mut a, 2, "human:oidc:alice").await;
+    let mut bob = viewer(&t, &mut a, 3, "human:oidc:bob").await;
+    let mut conns = Vec::new();
+    for tab in [&mut alice, &mut bob] {
+        tab.call(1, "api.connect", json!({ "profileId": id })).await;
+        conns.push(tab.result(1).await["connId"].clone());
+    }
+    let (ca, cb) = (conns[0].clone(), conns[1].clone());
+    let set = |conn: &Value, field: &str, value: &str| json!({ "connId": conn, "field": field, "value": value });
+
+    // A viewer sets their own; the answer and the status never hold the value.
+    alice
+        .call(
+            2,
+            "api.mine.secrets.set",
+            set(
+                &ca,
+                "environments.staging.schemes.bearerAuth",
+                "tok-alice-1",
+            ),
+        )
+        .await;
+    let one = alice.result(2).await;
+    assert_eq!(one["field"], "environments.staging.schemes.bearerAuth");
+    assert!(!one.to_string().contains("tok-alice-1"));
+    alice
+        .call(
+            3,
+            "api.mine.secrets.set",
+            set(&ca, "environments.prod.variables.token", "tok-alice-2"),
+        )
+        .await;
+    alice.result(3).await;
+    for (n, field) in [
+        (4, "environments.dev.variables.token"),
+        (5, "spec.secret"),
+        (6, "environments.prod.token"),
+    ] {
+        alice
+            .call(n, "api.mine.secrets.set", set(&ca, field, "x"))
+            .await;
+        alice.error(n, Code::InvalidArgument).await;
+    }
+    bob.call(
+        2,
+        "api.mine.secrets.set",
+        set(&cb, "environments.prod.schemes.bearerAuth", "tok-bob"),
+    )
+    .await;
+    bob.result(2).await;
+    bob.call(3, "api.mine.secrets.status", json!({ "connId": cb }))
+        .await;
+    let theirs = bob.result(3).await;
+    assert_eq!(
+        theirs["secrets"].as_array().unwrap().len(),
+        1,
+        "bob sees only his own"
+    );
+    assert!(!theirs.to_string().contains("tok-"));
+    alice
+        .call(
+            7,
+            "api.mine.secrets.remove",
+            json!({ "connId": ca, "field": "environments.prod.variables.token" }),
+        )
+        .await;
+    assert_eq!(alice.result(7).await["removed"], true);
+    alice
+        .call(
+            8,
+            "api.mine.secrets.set",
+            set(&ca, "environments.prod.variables.token", "tok-alice-3"),
+        )
+        .await;
+    alice.result(8).await;
+
+    // Staging's base URL changes: alice's staging credential goes, and the answer counts her.
+    a.call(4, "profiles.get", json!({ "id": id })).await;
+    let current = a.result(4).await;
+    a.call(
+        5,
+        "profiles.update",
+        json!({ "id": id, "etag": current["etag"], "fields": {
+            "environments": [
+                { "id": "prod", "name": "production", "baseUrl": "https://shop.example" },
+                { "id": "staging", "name": "staging", "baseUrl": "https://staging2.shop.example" }] } }),
+    )
+    .await;
+    assert_eq!(a.result(5).await["peopleAffected"], 1);
+    assert_eq!(
+        person_fields(&t, &id, "human:oidc:alice"),
+        ["environments.prod.variables.token"]
+    );
+    assert_eq!(
+        person_fields(&t, &id, "human:oidc:bob"),
+        ["environments.prod.schemes.bearerAuth"]
+    );
+
+    // Deleted with the API.
+    a.confirmed(6, "profiles.delete", json!({ "id": id, "name": "Shop" }))
+        .await;
+    a.result(6).await;
+    for user in ["human:oidc:alice", "human:oidc:bob"] {
+        assert!(person_fields(&t, &id, user).is_empty(), "{user}");
+    }
+
+    // An API moved another way: every person's credentials go.
+    a.call(
+        7,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Moved", "owner": { "kind": "personal" }, "fields": {
+            "environments": [{ "id": "dev", "name": "dev", "baseUrl": "https://dev.example" }] } }),
+    )
+    .await;
+    let moved = a.result(7).await["id"].as_str().unwrap().to_owned();
+    a.call(8, "api.connect", json!({ "profileId": moved }))
+        .await;
+    let conn = a.result(8).await["connId"].clone();
+    a.call(
+        9,
+        "api.mine.secrets.set",
+        set(&conn, "environments.dev.schemes.b", "tok-admin"),
+    )
+    .await;
+    a.result(9).await;
+    assert_eq!(person_fields(&t, &moved, &admin).len(), 1);
+    a.call(
+        10,
+        "admin.workspaces.create",
+        json!({ "name": "Payments", "admins": [admin] }),
+    )
+    .await;
+    let ws = json!({ "kind": "workspace", "id": a.result(10).await["id"] });
+    let direct = json!({ "from": { "kind": "server" }, "method": "tcp" });
+    a.call(
+        11,
+        "proxies.create",
+        json!({ "name": "P", "owner": ws,
+                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": 1, "tls": false },
+                "line": direct }),
+    )
+    .await;
+    let proxy = a.result(11).await["id"].clone();
+    a.call(
+        12,
+        "profiles.move",
+        json!({ "id": moved, "owner": ws,
+                "line": { "from": { "kind": "proxy", "id": proxy }, "method": "connect" } }),
+    )
+    .await;
+    a.result(12).await;
+    assert!(person_fields(&t, &moved, &admin).is_empty());
+}
+
+#[tokio::test]
+async fn samples_hold_no_token_and_only_their_author_or_an_editor_deletes_them() {
+    let t = start().await;
+    let mut a = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Shop", "owner": { "kind": "shared" }, "fields": {
+            "environments": [{ "id": "staging", "name": "staging", "baseUrl": "https://staging.shop.example" }] } }),
+    )
+    .await;
+    let id = a.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut alice = viewer(&t, &mut a, 2, "human:oidc:alice").await;
+    let mut bob = person(&t, &mut a, 3, "human:oidc:bob", "operator").await;
+    let mut carol = person(&t, &mut a, 4, "human:oidc:carol", "operator").await;
+    let mut conns = Vec::new();
+    for tab in [&mut a, &mut alice, &mut bob, &mut carol] {
+        tab.call(90, "api.connect", json!({ "profileId": id }))
+            .await;
+        conns.push(tab.result(90).await["connId"].clone());
+    }
+    let [ca, cl, cb, cc] = <[Value; 4]>::try_from(conns).unwrap();
+
+    let mut mine = request("Get one", None);
+    mine["headers"] = json!([{ "name": "authorization", "value": "Bearer tok-bob" },
+                             { "name": "X-Team", "value": "a" }]);
+    mine["params"].as_array_mut().unwrap().push(
+        json!({ "in": "header", "name": "X-API-Key", "value": "k-bob", "sendAnyway": false }),
+    );
+    bob.call(
+        1,
+        "api.requests.save",
+        json!({ "connId": cb, "request": mine.clone() }),
+    )
+    .await;
+    let rid = bob.result(1).await["id"].clone();
+    let publish = |conn: &Value, rid: &Value, sample: Option<&Value>| {
+        json!({ "connId": conn, "requestId": rid, "sampleId": sample,
+                "name": "One user", "description": "Reads one user" })
+    };
+
+    // A viewer may not publish (api.write); an operator publishes without the token headers.
+    alice
+        .call(
+            1,
+            "api.requests.save",
+            json!({ "connId": cl, "request": mine }),
+        )
+        .await;
+    let alice_rid = alice.result(1).await["id"].clone();
+    alice
+        .call(2, "api.samples.publish", publish(&cl, &alice_rid, None))
+        .await;
+    alice.error(2, Code::PermissionDenied).await;
+    bob.call(2, "api.samples.publish", publish(&cb, &rid, None))
+        .await;
+    let published = bob.result(2).await;
+    assert_eq!(published["leftOut"], json!(["authorization", "X-API-Key"]));
+    assert_eq!(published["sample"]["authorName"], "human:oidc:bob");
+    let text = published.to_string();
+    assert!(!text.contains("tok-bob") && !text.contains("k-bob"));
+    let sid = published["sample"]["id"].clone();
+
+    // Everyone who sees the API lists it and copies it into their own requests.
+    alice
+        .call(3, "api.samples.list", json!({ "connId": cl }))
+        .await;
+    let list = alice.result(3).await;
+    assert_eq!(list["samples"].as_array().unwrap().len(), 1);
+    assert_eq!(list["samples"][0]["fit"]["match"]["state"], "notInSpec");
+    alice
+        .call(4, "api.samples.copy", json!({ "connId": cl, "id": sid }))
+        .await;
+    let copy = alice.result(4).await;
+    assert_eq!(copy["name"], "One user (copy)");
+    assert_eq!(copy["headers"], json!([{ "name": "X-Team", "value": "a" }]));
+
+    // Only the author publishes it again; another operator neither replaces nor deletes it.
+    carol
+        .call(
+            1,
+            "api.requests.save",
+            json!({ "connId": cc, "request": request("x", None) }),
+        )
+        .await;
+    let carol_rid = carol.result(1).await["id"].clone();
+    carol
+        .call(
+            2,
+            "api.samples.publish",
+            publish(&cc, &carol_rid, Some(&sid)),
+        )
+        .await;
+    carol.error(2, Code::PermissionDenied).await;
+    carol
+        .call(3, "api.samples.delete", json!({ "connId": cc, "id": sid }))
+        .await;
+    carol.error(3, Code::PermissionDenied).await;
+    bob.call(3, "api.samples.publish", publish(&cb, &rid, Some(&sid)))
+        .await;
+    assert_eq!(bob.result(3).await["sample"]["id"], sid);
+
+    // An editor of the API deletes it; the copy made stays.
+    a.call(91, "api.samples.delete", json!({ "connId": ca, "id": sid }))
+        .await;
+    a.result(91).await;
+    alice
+        .call(5, "api.samples.list", json!({ "connId": cl }))
+        .await;
+    assert_eq!(alice.result(5).await["samples"], json!([]));
+    alice
+        .call(6, "api.requests.list", json!({ "connId": cl }))
+        .await;
+    assert_eq!(alice.result(6).await["items"].as_array().unwrap().len(), 2);
 }

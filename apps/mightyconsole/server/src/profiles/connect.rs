@@ -924,6 +924,14 @@ impl StoredProfiles for ProfileService {
             .map_err(|e| tool_error("messaging", e))
     }
 
+    fn may_edit(&self, p: &Principal, profile_id: &str) -> Result<bool, ToolError> {
+        match self.get(p, profile_id) {
+            Ok((_, access)) => Ok(access.may_edit()),
+            Err(super::ProfileError::NotFound) => Ok(false),
+            Err(e) => Err(tool_error("api", e)),
+        }
+    }
+
     fn test_registry(
         &self,
         p: &Principal,

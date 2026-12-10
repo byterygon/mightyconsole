@@ -288,7 +288,32 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
                 json!({ "profileId": profile }),
             )
             .await;
-            answers.push(answer(&mut tab, id).await);
+            let connected = answer(&mut tab, id).await;
+            answers.push(connected.clone());
+            // A person's own credentials for the API (DOC-30 §3.9.2), on the success and the
+            // error path.
+            let conn =
+                serde_json::from_str::<Value>(&connected).unwrap_or(Value::Null)["connId"].clone();
+            if spec.tool == "api" && conn.is_string() {
+                for field in [
+                    "environments.dev.schemes.bearerAuth",
+                    "environments.nowhere.variables.x",
+                ] {
+                    id += 1;
+                    let value = seeds.for_field(field);
+                    tab.call(
+                        id,
+                        "api.mine.secrets.set",
+                        json!({ "connId": conn, "field": field, "value": value }),
+                    )
+                    .await;
+                    answers.push(answer(&mut tab, id).await);
+                }
+                id += 1;
+                tab.call(id, "api.mine.secrets.status", json!({ "connId": conn }))
+                    .await;
+                answers.push(answer(&mut tab, id).await);
+            }
             if let Some(field) = spec.secrets.first() {
                 id += 1;
                 let value = seeds.for_field(field);

@@ -13,10 +13,12 @@ pub mod client;
 pub mod discover;
 pub mod document;
 pub mod marks;
+pub mod mine_secrets;
 pub mod page;
 pub mod prefs;
 pub mod read;
 pub mod requests;
+pub mod samples;
 mod swagger2;
 pub mod sync;
 

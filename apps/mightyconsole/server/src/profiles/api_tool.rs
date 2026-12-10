@@ -344,6 +344,28 @@ pub(super) fn remove_in(
     Ok(removed)
 }
 
+/// Removes every person's own secrets for the API `profile` (DOC-30 §3.9.2) for which `gone`
+/// holds, in a write transaction; how many people lost at least one.
+pub(super) fn remove_people_in(
+    write: &redb::WriteTransaction,
+    profile: &str,
+    mut gone: impl FnMut(&str) -> bool,
+) -> Result<u32, crate::secrets::SecretError> {
+    use crate::secrets::{Owner, OwnerKind, table};
+    let people = {
+        let (secrets, _) = table::open_tables(write)?;
+        table::owners_in(&secrets, OwnerKind::ApiPerson, &format!("{profile}/"))?
+    };
+    let mut affected = 0;
+    for id in people {
+        let owner = Owner::new(OwnerKind::ApiPerson, id);
+        if !remove_in(write, &owner, &mut gone)?.is_empty() {
+            affected += 1;
+        }
+    }
+    Ok(affected)
+}
+
 /// The environments as an administrator sees another user's: where they are, not their
 /// variables (DOC-25 §3.4.2).
 pub fn environments_view(fields: &Value) -> Value {

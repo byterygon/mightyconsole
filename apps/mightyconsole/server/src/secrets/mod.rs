@@ -84,6 +84,8 @@ pub enum OwnerKind {
     Link,
     /// A connection-tree line's secret command variables (DOC-29), by the line's key.
     Line,
+    /// A person's own credentials for an API (DOC-30 §3.1), by `<profile>/<user>`.
+    ApiPerson,
 }
 
 impl OwnerKind {
@@ -96,6 +98,7 @@ impl OwnerKind {
             OwnerKind::Proxy => "proxy",
             OwnerKind::Link => "link",
             OwnerKind::Line => "line",
+            OwnerKind::ApiPerson => "apiPerson",
         }
     }
 
@@ -108,6 +111,7 @@ impl OwnerKind {
             "proxy" => Some(OwnerKind::Proxy),
             "link" => Some(OwnerKind::Link),
             "line" => Some(OwnerKind::Line),
+            "apiPerson" => Some(OwnerKind::ApiPerson),
             _ => None,
         }
     }
@@ -536,6 +540,22 @@ mod tests {
 
     fn vault(keys: Vec<Kek>) -> Vault {
         Vault::new(Keyring::new(keys).unwrap(), "default")
+    }
+
+    #[test]
+    fn every_owner_kind_reads_back_from_its_name() {
+        for kind in [
+            OwnerKind::Profile,
+            OwnerKind::Route,
+            OwnerKind::Account,
+            OwnerKind::SshHost,
+            OwnerKind::Proxy,
+            OwnerKind::Link,
+            OwnerKind::Line,
+            OwnerKind::ApiPerson,
+        ] {
+            assert_eq!(OwnerKind::parse(kind.as_str()), Some(kind));
+        }
     }
 
     #[test]

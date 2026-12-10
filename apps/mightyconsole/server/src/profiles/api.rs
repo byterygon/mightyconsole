@@ -317,6 +317,8 @@ pub struct ProfileUpdateOutput {
     /// Secrets removed because a target field changed and they were not set again (DOC-25
     /// §3.4.8).
     pub removed_secrets: Vec<String>,
+    /// How many people lost their own credentials for an API with them (DOC-30 §3.9.2).
+    pub people_affected: u32,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -631,7 +633,7 @@ impl ProfilesApi {
                 extras: input.extras,
                 line: input.line.as_ref().map(LineInput::spec),
             };
-            let (profile, removed) = s.update(
+            let (profile, removed, people_affected) = s.update(
                 &p,
                 &input.id,
                 etag,
@@ -643,6 +645,7 @@ impl ProfilesApi {
             Ok(ProfileUpdateOutput {
                 profile: view(&s, profile, access)?,
                 removed_secrets: removed,
+                people_affected,
             })
         })
         .await?;

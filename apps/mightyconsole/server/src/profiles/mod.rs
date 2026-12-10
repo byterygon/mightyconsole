@@ -869,8 +869,9 @@ impl ProfileService {
         Ok(stored)
     }
 
-    /// `profiles.update`: the parts given, at `etag`. Returns the profile and the secrets that
-    /// were removed because their target changed (§3.4.8).
+    /// `profiles.update`: the parts given, at `etag`. Returns the profile, the secrets that
+    /// were removed because their target changed (§3.4.8), and how many people lost their own
+    /// credentials for an API with them (DOC-30 §3.9.2).
     pub fn update(
         &self,
         p: &Principal,
@@ -879,7 +880,7 @@ impl ProfileService {
         draft: Draft,
         secrets: BTreeMap<String, String>,
         now_ms: u64,
-    ) -> Result<(StoredProfile, Vec<String>), ProfileError> {
+    ) -> Result<(StoredProfile, Vec<String>, u32), ProfileError> {
         let (current, access) = self.get(p, id)?;
         if !access.may_edit() {
             return Err(ProfileError::Forbidden(
@@ -966,6 +967,7 @@ impl ProfileService {
         next.updated_at = now_text(now_ms);
         next.updated_by = p.id.clone();
         let mut removed = Vec::new();
+        let mut people = 0;
         let owner = next.owner.clone();
         let mut refused = None;
         let stored = self
@@ -989,12 +991,13 @@ impl ProfileService {
                         &SecretOwner::profile(&stored.id),
                         |f| unbound.covers(f) && !set(f),
                     )?);
+                    people = api_tool::remove_people_in(write, &stored.id, |f| unbound.covers(f))?;
                 }
                 Ok(())
             })
             .map_err(|e| refused.take().unwrap_or_else(|| e.into()))?;
         self.changed(&stored);
-        Ok((stored, removed))
+        Ok((stored, removed, people))
     }
 
     /// `profiles.duplicate`: a copy named `name`, owned by the caller (personal) or shared like
@@ -1090,6 +1093,7 @@ impl ProfileService {
                     // And every person's requests and settings for it.
                     crate::store::api_mine::forget_in(write, id)
                         .map_err(|e| WriteError::Store(e.0))?;
+                    api_tool::remove_people_in(write, id, |_| true)?;
                     Self::delete_line_in(write, &tree::Thing::Connection { id: id.to_owned() })?;
                     Ok(())
                 })?;
@@ -1383,6 +1387,7 @@ impl ProfileService {
                     }
                     if unbind_api {
                         api_tool::remove_in(write, &SecretOwner::profile(id), |_| true)?;
+                        api_tool::remove_people_in(write, id, |_| true)?;
                     }
                     Ok(())
                 })

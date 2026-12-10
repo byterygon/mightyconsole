@@ -263,7 +263,29 @@ fn the_procedures_of_the_spec() {
         // The API client (DOC-30 §3.11, TSK-264). Test runs a whole discovery (up to 16 fetches).
         ("api.connect", Mutation, "api.read", Risk::Read, defaults),
         ("api.disconnect", Mutation, "api.read", Risk::Read, defaults),
-        // My requests and settings (TSK-265): Write calls on my own rows, with api.read.
+        // My requests, settings and credentials (TSK-265): Write calls on my own rows and
+        // secrets, with api.read.
+        (
+            "api.mine.secrets.remove",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.mine.secrets.set",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.mine.secrets.status",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
         ("api.prefs.get", Query, "api.read", Risk::Read, defaults),
         ("api.prefs.set", Mutation, "api.read", Risk::Write, defaults),
         (
@@ -286,6 +308,31 @@ fn the_procedures_of_the_spec() {
             "api.requests.save",
             Mutation,
             "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        // Samples: publishing and deleting write what every reader sees (api.write); a copy
+        // is a request of mine (api.read).
+        (
+            "api.samples.copy",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.samples.delete",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            defaults,
+        ),
+        ("api.samples.get", Query, "api.read", Risk::Read, defaults),
+        ("api.samples.list", Query, "api.read", Risk::Read, defaults),
+        (
+            "api.samples.publish",
+            Mutation,
+            "api.write",
             Risk::Write,
             defaults,
         ),
@@ -2222,6 +2269,8 @@ fn the_procedures_of_the_spec() {
     assert_eq!(redact("app.account.changePassword"), ["current", "new"]);
     assert_eq!(redact("app.account.totp.confirm"), ["code"]);
     assert_eq!(redact("app.account.totp.remove"), ["current"]);
+    // My credentials for an API (DOC-30 §3.11).
+    assert_eq!(redact("api.mine.secrets.set"), ["value"]);
     // No connect takes a secret (DOC-25 §3.4.7): the server opens the stored profile's.
     for tool in ["echo", "nats", "temporal", "docker", "langgraph"] {
         assert!(redact(&format!("{tool}.connect")).is_empty(), "{tool}");
