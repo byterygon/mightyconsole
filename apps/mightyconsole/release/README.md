@@ -90,7 +90,7 @@ accept or trust the certificate. To avoid the warning, give your own certificate
   (the image has no shell, so no `cat`):
 
   ```sh
-  docker cp mightyconsole:/data/admin-password -
+  docker cp mightyconsole:/data/admin-password - | tar -xO     # docker cp - writes a tar
   ```
 
   Sign in as `admin` with it. You must choose a new password first; the file is then deleted.

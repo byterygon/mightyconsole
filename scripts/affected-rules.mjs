@@ -145,6 +145,8 @@ export const NO_TARGETS = [
   "**/*.md",
   // TSK-185: design mockups and their build; node docs/mockups/build.mjs --check runs by hand.
   "docs/mockups/**",
+  // TSK-238: the root README's screenshots; no job reads them.
+  "docs/images/**",
   // TSK-240: DBee's acceptance and budget scripts, run by hand; no job reads them.
   "apps/dbee/acceptance/**",
   "LICENSE-*",
