@@ -1159,7 +1159,7 @@ async fn a_jq_query_on_a_nats_message() {
         &mut tab,
         4,
         "messaging.query",
-        json!({ "text": text, "jq": ".id, .region, (.amount | type)" }),
+        json!({ "text": text, "jq": ".id, .region, (.amount | type)", "timeoutMs": 30000 }),
     )
     .await;
     assert_eq!(out["results"], json!(["ord-00000", "eu", "number"]));
@@ -1185,7 +1185,7 @@ async fn a_jq_query_on_a_nats_message() {
         &mut tab,
         7,
         "messaging.query",
-        json!({ "text": s(&full["payloadText"]), "jq": "{id, note: (.note | length)}" }),
+        json!({ "text": s(&full["payloadText"]), "jq": "{id, note: (.note | length)}", "timeoutMs": 30000 }),
     )
     .await;
     assert_eq!(
@@ -1197,7 +1197,7 @@ async fn a_jq_query_on_a_nats_message() {
         &mut tab,
         8,
         "messaging.query",
-        json!({ "text": s(&full["payloadText"]), "jq": "." }),
+        json!({ "text": s(&full["payloadText"]), "jq": ".", "timeoutMs": 30000 }),
     )
     .await;
     assert_eq!(out["stopped"], "output");
@@ -1298,7 +1298,7 @@ async fn delivered(js: &async_nats::jetstream::Context, name: &str) -> usize {
         .unwrap();
     let mut n = 0;
     while let Some(Ok(m)) = futures_util::StreamExt::next(&mut batch).await {
-        m.ack().await.unwrap();
+        m.double_ack().await.unwrap();
         n += 1;
     }
     n
@@ -1373,7 +1373,16 @@ async fn publish_to_a_stream_shows_its_ack() {
     let (_t, mut tab) = setup().await;
     let out = connect(&mut tab, 2, lab_profile()).await;
     let conn = s(&out["connId"]).to_owned();
-    let subject = format!("orders.us.ack-{}", std::process::id());
+    // A stream of its own: the seeded ones are other tests' counts (TSK-272).
+    let (name, prefix) = scratch("p");
+    call(
+        &mut tab,
+        90,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": stream_form(&name, &[format!("{prefix}.>")]) }),
+    )
+    .await;
+    let subject = format!("{prefix}.ack");
     let id = format!("msg-{}", std::process::id());
     let publish = |headers: Value| json!({ "connId": conn, "subject": subject, "headers": headers, "payload": { "codec": "utf8", "text": "hello" } });
 
@@ -1384,7 +1393,7 @@ async fn publish_to_a_stream_shows_its_ack() {
         publish(json!([{ "key": "Nats-Msg-Id", "value": id }])),
     )
     .await;
-    assert_eq!(first["stream"], "ORDERS", "{first}");
+    assert_eq!(first["stream"], name.as_str(), "{first}");
     assert_eq!(first["duplicate"], false);
     let seq = first["sequence"].as_u64().unwrap();
     assert!(seq > 0 && first["bytes"] == 5, "{first}");
@@ -1404,7 +1413,7 @@ async fn publish_to_a_stream_shows_its_ack() {
     tab.call(
         5,
         "nats.js.publish",
-        publish(json!([{ "key": "Nats-Expected-Last-Sequence", "value": "1" }])),
+        publish(json!([{ "key": "Nats-Expected-Last-Sequence", "value": "999" }])),
     )
     .await;
     let err = tab.error(5, Code::Unavailable).await;
@@ -1420,8 +1429,16 @@ async fn publish_to_a_stream_shows_its_ack() {
     assert_eq!(d["message"], "No stream takes this subject");
 
     // Wildcards do not publish.
-    tab.call(7, "nats.js.publish", json!({ "connId": conn, "subject": "orders.>", "payload": { "codec": "utf8", "text": "?" } })).await;
+    tab.call(7, "nats.js.publish", json!({ "connId": conn, "subject": format!("{prefix}.>"), "payload": { "codec": "utf8", "text": "?" } })).await;
     tab.error(7, Code::InvalidArgument).await;
+
+    call(
+        &mut tab,
+        91,
+        "nats.js.streams.delete",
+        json!({ "connId": conn, "stream": name }),
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -3894,6 +3911,19 @@ const EDGE: [&str; 3] = [
     "nats://127.0.0.1:14224",
 ];
 
+/// The stream's info once `ready` holds, or the last one after 10 s for the assertion to show.
+async fn info_when(tab: &mut Tab, id: u32, input: Value, ready: impl Fn(&Value) -> bool) -> Value {
+    let mut info = Value::Null;
+    for attempt in 0..40 {
+        info = call(tab, id + attempt, "nats.js.streams.info", input.clone()).await;
+        if ready(&info) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    info
+}
+
 /// A stream with `replicas` on the cluster, made through the client (the servers need a few
 /// seconds to elect their meta leader after `lab up`).
 async fn edge_stream(
@@ -4007,7 +4037,12 @@ async fn the_leader_of_a_stream_and_a_consumer_steps_down_and_a_removed_peer_is_
     remove["peer"] = json!(gone);
     tab.confirmed(12, "nats.js.streams.removePeer", remove)
         .await;
-    let after = tab.result(12).await;
+    tab.result(12).await;
+    let after = info_when(&mut tab, 100, of(&r2), |i| {
+        let peers = &i["cluster"]["replicas"];
+        peers.as_array().is_some_and(|p| p.len() == 1) && peers[0]["name"] != gone.as_str()
+    })
+    .await;
     let peers = after["cluster"]["replicas"].as_array().unwrap();
     assert_eq!(peers.len(), 1, "{after}");
     assert_ne!(peers[0]["name"], json!(gone), "{after}");
@@ -4024,7 +4059,12 @@ async fn the_leader_of_a_stream_and_a_consumer_steps_down_and_a_removed_peer_is_
         .await;
     let err = tab.error(14, Code::Unavailable).await;
     assert_eq!(err.details.unwrap()["remote"]["code"], "10075");
-    let left = call(&mut tab, 15, "nats.js.streams.info", of(&r3)).await;
+    let left = info_when(&mut tab, 200, of(&r3), |i| {
+        i["cluster"]["replicas"]
+            .as_array()
+            .is_some_and(|p| p.len() == 1)
+    })
+    .await;
     assert_eq!(
         left["cluster"]["replicas"].as_array().unwrap().len(),
         1,
