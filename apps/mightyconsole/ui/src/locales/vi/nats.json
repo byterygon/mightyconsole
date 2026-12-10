@@ -511,7 +511,7 @@
     "maxValueSize": "Dung lượng giá trị tối đa",
     "new": "Bucket mới",
     "perKeyTtl": "Cho đặt TTL cho từng key",
-    "perKeyTtlDescription": "Khi đó Put có ô TTL. Khi key hết hạn, một dấu xoá được giữ để người đang theo dõi thấy việc xoá.",
+    "perKeyTtlDescription": "Khi đó Put có ô TTL cho từng key.",
     "perKeyTtlOneWay": "Đã bật thì không tắt được. NATS từ chối tắt lại (đã kiểm tra trên lab).",
     "title": "KV bucket mới",
     "ttlDescription": "Entry cũ hơn mức này bị gỡ, ví dụ 24h."
@@ -978,7 +978,7 @@
     "allowDirect": "Cho phép direct get",
     "allowDirectDescription": "Bản sao nào cũng trả lời việc đọc một message (Tải toàn bộ payload dùng nó).",
     "allowMessageTtl": "Cho đặt TTL cho từng message (Nats-TTL)",
-    "allowMessageTtlDescription": "Bên publish có thể đặt thời gian sống cho từng message. Message không có TTL theo giới hạn của stream.",
+    "allowMessageTtlDescription": "Bên publish có thể đặt thời gian sống cho từng message.",
     "allowRollup": "Cho phép rollup",
     "allowRollupDescription": "Message có Nats-Rollup thay các message trước của subject.",
     "asJsonLabel": "Cấu hình stream dạng JSON",

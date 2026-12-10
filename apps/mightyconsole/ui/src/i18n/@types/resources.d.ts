@@ -2940,7 +2940,9 @@ export default interface Resources {
         "raw": "Raw",
         "schema": "Schema",
         "value": "Value"
-      }
+      },
+      "ttlGoes": "Goes at {{time}}",
+      "ttlNever": "Never goes"
     },
     "explorer": {
       "profile": {
@@ -3548,6 +3550,7 @@ export default interface Resources {
       "keyRequired": "A key is required.",
       "labelName": "Each label needs a name that does not start with _nats.",
       "labelTwice": "Two labels are named {{name}}.",
+      "markerTtl": "At least 1 s, such as 10m.",
       "maxDeliverBackoff": "Must be more than the {{count}} wait of the backoff." | "Must be more than the {{count}} waits of the backoff.",
       "milliseconds": "A whole number of milliseconds, 1 to {{max}}.",
       "nameCharacters": "No spaces and none of . * > / \\",
@@ -3569,6 +3572,9 @@ export default interface Resources {
       "subjectTailWildcard": "> comes last.",
       "subjectWildcard": "Wildcards (* and >) only subscribe; publish to a whole subject.",
       "ttl": "A duration such as 1h or 7d, or empty for none.",
+      "ttlAtLeast": "At least 1 s.",
+      "ttlTime": "A time such as 30m or 90s.",
+      "ttlWhole": "Whole seconds: NATS keeps no fractions of a second.",
       "userRequired": "A user name is required.",
       "valueSize": "A size such as 1 MiB, or empty for no limit."
     },
@@ -3587,8 +3593,10 @@ export default interface Resources {
       "deleteTitle": "Delete {{name}} from {{bucket}} on {{profile}}?",
       "deletedValue": "(deleted)",
       "diffLabel": "Revision {{from}} to {{to}}",
+      "expires": "Expires",
       "filterKeys": "Filter keys",
       "filterPlaceholder": "Filter keys, e.g. feature.>",
+      "goes": "goes {{when}}",
       "historyDepth": "history {{n}}",
       "historyFirst": "History first",
       "keyPane": "Key {{key}}",
@@ -3623,8 +3631,13 @@ export default interface Resources {
     "kvBucketForm": {
       "create": "Create bucket",
       "historyDescription": "Revisions kept per key, 1 to 64.",
+      "markerTtl": "Delete marker kept for",
+      "markerTtlDescription": "At least 1 s. Empty: 10m.",
       "maxValueSize": "Max value size",
       "new": "New bucket",
+      "perKeyTtl": "Allow a TTL on each key",
+      "perKeyTtlDescription": "Put then offers a TTL for each key.",
+      "perKeyTtlOneWay": "Once on, it cannot be turned off. NATS refuses to turn it off again (checked in the lab).",
       "title": "New KV bucket",
       "ttlDescription": "Entries older than this go, such as 24h."
     },
@@ -3634,6 +3647,9 @@ export default interface Resources {
       "onlyIfDescription": "0: only if the key does not exist.",
       "subtitle": "{{profile}} · a new revision of the key",
       "title": "Put a key in {{bucket}}",
+      "ttlDescription": "At least 1 s, or Never. When it passes, the key reads as deleted and a delete marker stays for {{marker}}.",
+      "ttlDescriptionNoMarker": "At least 1 s, or Never. When it passes, the key reads as deleted.",
+      "ttlOff": "{{bucket}} does not allow a TTL per key: NATS would refuse it. Create the bucket with Allow a TTL on each key.",
       "written": "Put {{key}} at revision {{revision}} ({{bytes}} bytes)."
     },
     "monitor": {
@@ -3907,6 +3923,7 @@ export default interface Resources {
       "mode": "Mode",
       "noAck": "Publish to a stream to see its ack here.",
       "noReply": "Send a request to see the first reply here.",
+      "noTtl": "{{stream}} does not allow per-message TTL, so there is no TTL field.",
       "published": "{{size}} published",
       "reply": "Reply",
       "replyAndHistory": "Reply and history",
@@ -3929,6 +3946,7 @@ export default interface Resources {
       "timeoutDescription": "Waits for the first reply.",
       "title": "Publish",
       "toStream": "Publish to stream",
+      "ttlDescription": "Sent as Nats-TTL: at least 1 s, or Never. Shown only because {{stream}} allows per-message TTL.",
       "useAgain": "Use again",
       "useAgainLabel": "Use again: {{subject}} at {{time}}",
       "wholeSubject": "A whole subject: wildcards only subscribe."
@@ -4078,6 +4096,8 @@ export default interface Resources {
     "streamForm": {
       "allowDirect": "Allow direct get",
       "allowDirectDescription": "Any replica answers reads of one message (Load full payload uses it).",
+      "allowMessageTtl": "Allow a TTL on each message (Nats-TTL)",
+      "allowMessageTtlDescription": "A publisher may set how long one message lives.",
       "allowRollup": "Allow rollup",
       "allowRollupDescription": "A message with Nats-Rollup replaces the subject's earlier ones.",
       "asJsonLabel": "Stream configuration as JSON",
@@ -4109,13 +4129,19 @@ export default interface Resources {
         "messages": "messages {{value}}",
         "replicas": "{{n}} replica" | "{{n}} replicas",
         "replication": "{{replicas}} · duplicate window {{window}}",
-        "rollup": "rollup {{state}}"
+        "rollup": "rollup {{state}}",
+        "ttlMarker": "message TTL on · marker {{marker}}",
+        "ttlOff": "message TTL off",
+        "ttlOn": "message TTL on"
       },
+      "markerTtl": "Subject delete marker TTL",
+      "markerTtlDescription": "When a TTL removes a subject's last message, a delete marker stays this long, so watchers see the delete. At least 1 s; empty: no marker.",
       "maxAge": "Max age",
       "maxAgeDescription": "Such as 24h or 7d.",
       "maxConsumers": "Max consumers",
       "maxMessageSize": "Max message size",
       "maxMessages": "Max messages",
+      "messageTtl": "Message TTL",
       "newTitle": "New stream",
       "perSubject": "Per subject",
       "perSubjectDescription": "Messages kept per subject.",
@@ -4128,6 +4154,8 @@ export default interface Resources {
       "showForm": "Show the form",
       "showJson": "Show as JSON",
       "sourcesKept": "Sources ({{names}}) are kept as they are.",
+      "ttlLocked": "NATS does not let message TTL be turned off again.",
+      "ttlOneWay": "Once on, it cannot be turned off. NATS refuses to turn message TTL off again (checked in the lab).",
       "update": "Update stream"
     },
     "streams": {
@@ -4234,8 +4262,10 @@ export default interface Resources {
       "ago": "{{duration}} ago",
       "d": "{{n}}d",
       "dH": "{{n}}d {{h}}h",
+      "expired": "expired",
       "h": "{{n}}h",
       "hM": "{{n}}h {{m}}m",
+      "in": "in {{duration}}",
       "justNow": "just now",
       "min": "{{n}} min",
       "minS": "{{n}} min {{s}} s",
@@ -4255,6 +4285,13 @@ export default interface Resources {
     "tree": {
       "connectFirst": "Connect the profile first.",
       "subscribeTo": "Subscribe to…"
+    },
+    "ttl": {
+      "aTime": "A time",
+      "label": "Delete after (TTL)",
+      "mode": "TTL kind",
+      "never": "Never",
+      "off": "Off"
     },
     "upload": {
       "action": "Upload",

@@ -528,7 +528,7 @@
     "maxValueSize": "Max value size",
     "new": "New bucket",
     "perKeyTtl": "Allow a TTL on each key",
-    "perKeyTtlDescription": "Put then offers a TTL. When a key expires a delete marker stays, so watchers see the delete.",
+    "perKeyTtlDescription": "Put then offers a TTL for each key.",
     "perKeyTtlOneWay": "Once on, it cannot be turned off. NATS refuses to turn it off again (checked in the lab).",
     "title": "New KV bucket",
     "ttlDescription": "Entries older than this go, such as 24h."
@@ -999,7 +999,7 @@
     "allowDirect": "Allow direct get",
     "allowDirectDescription": "Any replica answers reads of one message (Load full payload uses it).",
     "allowMessageTtl": "Allow a TTL on each message (Nats-TTL)",
-    "allowMessageTtlDescription": "A publisher may set how long one message lives. Messages without one follow the stream's limits.",
+    "allowMessageTtlDescription": "A publisher may set how long one message lives.",
     "allowRollup": "Allow rollup",
     "allowRollupDescription": "A message with Nats-Rollup replaces the subject's earlier ones.",
     "asJsonLabel": "Stream configuration as JSON",
