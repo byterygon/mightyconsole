@@ -9,6 +9,7 @@ import { Chart } from "@/components/ui/chart";
 import { Icon } from "@/components/ui/icon";
 import { InfoHint } from "@/components/ui/info-hint";
 import { cn } from "@/lib/cn";
+import { focusRing } from "@/lib/control";
 import { CheckmarkCircle, ErrorCircle, Pause, Warning } from "@/lib/icons";
 import type { NatsConsumerInfo, NatsRetention, NatsStreamState } from "@/gen/api";
 import { findingText, ruleName } from "./monitor/MonitorTab";
@@ -65,7 +66,7 @@ export function headOf(f: Finding, push: boolean): Health["head"] {
 export const TONE_ICON = { ok: CheckmarkCircle, warning: Warning, critical: ErrorCircle, neutral: Pause } as const;
 export const TONE_TEXT: Record<Tone, string> = { ok: "text-success-fg", warning: "text-warning-fg", critical: "text-danger-fg", neutral: "text-fg-muted" };
 
-function HealthLine({ info, row }: { info: NatsConsumerInfo; row: ConsumerRow | null }) {
+function HealthLine({ info, row, onRules }: { info: NatsConsumerInfo; row: ConsumerRow | null; onRules: (() => void) | undefined }) {
   const { t } = useTranslation("nats");
   const h = healthOf(info, row);
   const head = t(($) => $.cx.head[h.head]);
@@ -79,6 +80,11 @@ function HealthLine({ info, row }: { info: NatsConsumerInfo; row: ConsumerRow | 
         {h.also.length > 0 ? <span className="text-fg-muted"> · {t(($) => $.cx.also, { rules: h.also.join(", ") })}</span> : null}
       </span>
       <span className="text-caption-1 text-fg-muted">{row ? t(($) => $.cx.fromMonitor, { time: fmt().time(new Date(row.sampledMs)) }) : t(($) => $.cx.fromRead)}</span>
+      {onRules ? (
+        <button type="button" className={cn("rounded-sm text-caption-1 text-fg-link hover:underline", focusRing)} onClick={onRules}>
+          {t(($) => $.monitor.rulesLink)}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -98,7 +104,7 @@ function Num({ tone, label, hint, value, sub, term, bad }: { tone: string; label
   );
 }
 
-export function ConsumerOverview({ info, state, retention, filtered, row }: { info: NatsConsumerInfo; state: NatsStreamState; retention: NatsRetention; filtered: number | null; row: ConsumerRow | null }) {
+export function ConsumerOverview({ info, state, retention, filtered, row, onRules }: { info: NatsConsumerInfo; state: NatsStreamState; retention: NatsRetention; filtered: number | null; row: ConsumerRow | null; onRules?: () => void }) {
   const { t } = useTranslation("nats");
   const c = info.config;
   const none = c.ackPolicy === "none";
@@ -117,7 +123,7 @@ export function ConsumerOverview({ info, state, retention, filtered, row }: { in
   const pushOn = c.deliverSubject !== undefined;
   return (
     <div className="flex flex-col gap-stack-lg">
-      <HealthLine info={info} row={row} />
+      <HealthLine info={info} row={row} onRules={onRules} />
       <div className="flex flex-wrap gap-inline-xl">
         <section aria-label={t(($) => $.consumer.position)} className="flex min-w-panel-md flex-1 flex-col gap-stack-sm">
           {p && total !== null ? (

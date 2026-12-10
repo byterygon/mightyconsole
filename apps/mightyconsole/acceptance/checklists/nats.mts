@@ -944,7 +944,7 @@ export default {
             await until(vbutton("billing"), "the consumers table");
             await shot("stream ORDERS, consumers, vi");
             await run(`__mc.click(${vbutton("billing")})`);
-            await until(`__mc.has("Vị trí trong stream") && __mc.has("Lượt pull đang chờ") && __mc.has("chưa phát · 3 đã phát, chưa ack")`, "the consumer");
+            await until(`__mc.has("Lượt pull đang chờ") && __mc.has("Chờ ack") && __mc.has("Chưa phát") && __mc.has("Quy tắc tình trạng")`, "the consumer");
             await shot("consumer billing, vi");
             await run(`__mc.dblclick(__mc.item("config"))`);
             await until(vbutton("feature.checkout") + ` && __mc.has("Lịch sử")`, "the bucket's keys");

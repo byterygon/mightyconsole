@@ -26,6 +26,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { Fact } from "./parts";
 import { ConsumerOverview } from "./ConsumerOverview";
+import { HealthRulesSheet } from "./monitor/HealthRulesSheet";
 import { useConsumerRow } from "./monitor/useConsumerRow";
 export { positionOf, type Position } from "./consumer-position";
 import { reloadStreams } from "./tree-data";
@@ -43,7 +44,7 @@ export function consumerTitle(params: Record<string, unknown>): string {
 /** The Consumer tab's views; Info's place is `overview` (routes.ts). */
 export const CONSUMER_VIEWS = ["info", "deadLetters"] as const;
 
-export function ConsumerTab({ tab, profile, connId, client, active, useTabActions, note, openTab, navigate }: TabProps) {
+export function ConsumerTab({ tab, profile, connId, client, active, useTabActions, note, openTab, navigate, updateProfile }: TabProps) {
   const { t } = useTranslation("nats");
   const deleteGate = useGateFor("nats.js.consumers.delete", t(($) => $.refusal.deleteConsumer), profile);
   const pauseGate = useGateFor("nats.js.consumers.pause", t(($) => $.refusal.pauseConsumer), profile);
@@ -65,6 +66,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const [pausing, setPausing] = useState(false);
   const [editing, setEditing] = useState(false);
   const generation = useRef(0);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const { row } = useConsumerRow(client, connId, stream, name, active && !gone, note);
   // A filtered consumer's share of the stream needs the messages its filter takes: read once a minute and on Refresh (Open question 136).
   const filterKey = (info?.config.filterSubjects ?? []).join("\u0000");
@@ -211,7 +213,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
             {!info && !error ? <LoadingRows label={t(($) => $.consumer.loading)} /> : null}
             {info && state && streamConfig && c ? (
               <>
-                <ConsumerOverview info={info} state={state} retention={streamConfig.retention} filtered={filtered} row={row} />
+                <ConsumerOverview info={info} state={state} retention={streamConfig.retention} filtered={filtered} row={row} onRules={() => setRulesOpen(true)} />
                 <div className="flex flex-wrap gap-inline-xl">
                   <DescriptionList aria-label={t(($) => $.field.configuration)} className="min-w-panel-xs flex-1">
                     <Fact term={t(($) => $.field.deliver)}>{c.deliver === "byStartSequence" ? t(($) => $.consumer.fromSequence, { sequence: String(c.startSequence ?? 0) }) : c.deliver === "byStartTime" ? t(($) => $.consumer.fromTime, { time: formatUs(c.startTimeUs) }) : c.deliver}</Fact>
@@ -254,6 +256,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
           }}
         />
       ) : null}
+      <HealthRulesSheet open={rulesOpen} onOpenChange={setRulesOpen} stream={stream} consumers={[name]} existing={new Set([stream])} profile={profile} updateProfile={updateProfile} note={note} />
       <PauseDialog
         open={pausing}
         onOpenChange={(o) => {

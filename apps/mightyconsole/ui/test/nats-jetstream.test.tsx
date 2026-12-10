@@ -412,6 +412,14 @@ describe("Consumer (spec §6.3)", () => {
     await waitFor(() => byText("billing was deleted.") !== null, "the deleted state");
   });
 
+  test("the health line's Health rules link opens the stream's rules sheet", async () => {
+    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => consumer()) }, streams: { info: vi.fn(async () => info()) } } } };
+    render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
+    await waitFor(() => byRole("button", "Health rules…") !== null, "the link");
+    await click(byRole("button", "Health rules…"));
+    await waitFor(() => byRole("dialog") !== null, "the rules sheet");
+  });
+
   test("pausing: a preset or a time after now, never one already gone", () => {
     const now = new Date(2026, 11, 9, 10, 0).getTime();
     expect(pauseUntilUs("h1", now, "", "")).toBe((now + 3_600_000) * 1000);
