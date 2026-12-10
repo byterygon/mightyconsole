@@ -297,6 +297,7 @@ pub(super) fn mine_error(e: MineError) -> ToolError {
         MineError::Conflict(why) | MineError::Full(why) => {
             ToolError::new(ToolErrorKind::Conflict, TOOL, why)
         }
+        MineError::Forbidden(why) => ToolError::new(ToolErrorKind::Forbidden, TOOL, why),
         MineError::Invalid { field, message } => ToolError::invalid(TOOL, &field, message),
         MineError::Store(e) => ToolError::new(
             ToolErrorKind::Remote,
@@ -642,7 +643,10 @@ pub fn attach(
 }
 
 /// The current spec copy of `profile`, `None` before its first sync.
-fn current_spec(store: &Store, profile: &str) -> Result<Option<std::sync::Arc<Value>>, ToolError> {
+pub(super) fn current_spec(
+    store: &Store,
+    profile: &str,
+) -> Result<Option<std::sync::Arc<Value>>, ToolError> {
     let row = store.api_spec(profile).map_err(store_error)?;
     match row.and_then(|r| r.current) {
         Some(version) => document_of(store, profile, version).map(Some),

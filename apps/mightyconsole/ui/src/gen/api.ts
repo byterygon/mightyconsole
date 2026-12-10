@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:f8c3380a0df8280da78673f4c9db63101cb4d59b0212c8319b7fdb57ac470d7c";
+export const SCHEMA_HASH = "sha256:ee5d416aef87168b30df2ea600f9c90519685792a26365cdb85081573be0c342";
 
 // ---- Types
 
@@ -423,6 +423,27 @@ was?: string, };
 
 export type ApiMatchState = "attached" | "moved" | "notInSpec";
 
+export type ApiMineFieldInput = { connId: string, field: string, };
+
+export type ApiMineRemoveOutput = { removed: boolean, };
+
+/**
+ * One of my secrets: everything but its value.
+ */
+export type ApiMineSecret = { field: string, version: number, 
+/**
+ * Unix ms.
+ */
+setAt: number, size: number, };
+
+export type ApiMineSecretSetInput = { connId: string, field: string, 
+/**
+ * Never stored in plain text, logged or answered.
+ */
+value: string, };
+
+export type ApiMineSecretsOutput = { secrets: Array<ApiMineSecret>, };
+
 export type ApiMoved = { operationId: string, 
 /**
  * The endpoint key before.
@@ -516,6 +537,54 @@ group: string, version: string, kind: string,
  * The plural the URL uses (`pods`, `deployments`).
  */
 plural: string, namespaced: boolean, verbs: Array<string>, shortNames: Array<string>, categories: Array<string>, };
+
+/**
+ * A sample as kept.
+ */
+export type ApiSample = { id: string, name: string, description: string, 
+/**
+ * The principal who published it.
+ */
+author: string, 
+/**
+ * Their display name when they published it.
+ */
+authorName: string, 
+/**
+ * Unix ms.
+ */
+publishedAt: number, 
+/**
+ * The copy of the request, as it was published.
+ */
+request: ApiItem, };
+
+export type ApiSampleDetail = { sample: ApiSample, fit: ApiFit, };
+
+export type ApiSampleIdInput = { connId: string, id: string, };
+
+export type ApiSamplePublishInput = { connId: string, 
+/**
+ * One of my requests.
+ */
+requestId: string, 
+/**
+ * A sample of mine to replace; a new sample when left out.
+ */
+sampleId?: string | null, name: string, description: string, };
+
+export type ApiSamplePublishOutput = { sample: ApiSample, 
+/**
+ * The headers left out, as the request named them (the notice).
+ */
+leftOut: Array<string>, };
+
+/**
+ * A sample in a list: no values.
+ */
+export type ApiSampleSummary = { id: string, name: string, description: string, author: string, authorName: string, publishedAt: number, endpoint?: string, method?: string, path?: string, fit: ApiFit, };
+
+export type ApiSamplesListOutput = { samples: Array<ApiSampleSummary>, };
 
 /**
  * One schema (or any internal reference).
@@ -4848,7 +4917,11 @@ export type ProfileUpdateOutput = { profile: ProfileView,
  * Secrets removed because a target field changed and they were not set again (DOC-25
  * §3.4.8).
  */
-removedSecrets: Array<string>, };
+removedSecrets: Array<string>, 
+/**
+ * How many people lost their own credentials for an API with them (DOC-30 §3.9.2).
+ */
+peopleAffected: number, };
 
 /**
  * A stored profile as the caller may see it (DOC-21 §4.2 without `secrets`).
@@ -7158,6 +7231,9 @@ export interface Procedures {
   readonly "admin.workspaces.update": ProcedureDef<"mutation", WorkspaceUpdateInput, WorkspaceView, ToolError>;
   readonly "api.connect": ProcedureDef<"mutation", ApiConnectInput, ApiConnectOutput, ToolError>;
   readonly "api.disconnect": ProcedureDef<"mutation", ApiConnIdInput, Empty, ToolError>;
+  readonly "api.mine.secrets.remove": ProcedureDef<"mutation", ApiMineFieldInput, ApiMineRemoveOutput, ToolError>;
+  readonly "api.mine.secrets.set": ProcedureDef<"mutation", ApiMineSecretSetInput, ApiMineSecret, ToolError>;
+  readonly "api.mine.secrets.status": ProcedureDef<"query", ApiConnIdInput, ApiMineSecretsOutput, ToolError>;
   readonly "api.prefs.get": ProcedureDef<"query", ApiConnIdInput, ApiPrefsOutput, ToolError>;
   readonly "api.prefs.set": ProcedureDef<"mutation", ApiPrefsSetInput, ApiPrefsOutput, ToolError>;
   readonly "api.requests.attach": ProcedureDef<"mutation", ApiRequestAttachInput, ApiRequestDetail, ToolError>;
@@ -7165,6 +7241,11 @@ export interface Procedures {
   readonly "api.requests.get": ProcedureDef<"query", ApiRequestIdInput, ApiRequestDetail, ToolError>;
   readonly "api.requests.list": ProcedureDef<"query", ApiConnIdInput, ApiRequestsListOutput, ToolError>;
   readonly "api.requests.save": ProcedureDef<"mutation", ApiRequestSaveInput, ApiItem, ToolError>;
+  readonly "api.samples.copy": ProcedureDef<"mutation", ApiSampleIdInput, ApiItem, ToolError>;
+  readonly "api.samples.delete": ProcedureDef<"mutation", ApiSampleIdInput, Empty, ToolError>;
+  readonly "api.samples.get": ProcedureDef<"query", ApiSampleIdInput, ApiSampleDetail, ToolError>;
+  readonly "api.samples.list": ProcedureDef<"query", ApiConnIdInput, ApiSamplesListOutput, ToolError>;
+  readonly "api.samples.publish": ProcedureDef<"mutation", ApiSamplePublishInput, ApiSamplePublishOutput, ToolError>;
   readonly "api.spec.changes": ProcedureDef<"query", ApiChangesInput, ApiChanges, ToolError>;
   readonly "api.spec.endpoint": ProcedureDef<"query", ApiEndpointInput, ApiEndpointDetail, ToolError>;
   readonly "api.spec.index": ProcedureDef<"query", ApiIndexInput, ApiIndexPage, ToolError>;
@@ -7524,6 +7605,13 @@ export interface Api {
   readonly api: {
     readonly connect: Procedures["api.connect"];
     readonly disconnect: Procedures["api.disconnect"];
+    readonly mine: {
+      readonly secrets: {
+        readonly remove: Procedures["api.mine.secrets.remove"];
+        readonly set: Procedures["api.mine.secrets.set"];
+        readonly status: Procedures["api.mine.secrets.status"];
+      };
+    };
     readonly prefs: {
       readonly get: Procedures["api.prefs.get"];
       readonly set: Procedures["api.prefs.set"];
@@ -7534,6 +7622,13 @@ export interface Api {
       readonly get: Procedures["api.requests.get"];
       readonly list: Procedures["api.requests.list"];
       readonly save: Procedures["api.requests.save"];
+    };
+    readonly samples: {
+      readonly copy: Procedures["api.samples.copy"];
+      readonly delete: Procedures["api.samples.delete"];
+      readonly get: Procedures["api.samples.get"];
+      readonly list: Procedures["api.samples.list"];
+      readonly publish: Procedures["api.samples.publish"];
     };
     readonly spec: {
       readonly changes: Procedures["api.spec.changes"];
@@ -8335,6 +8430,40 @@ export const procedures: Api = {
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
     },
+    mine: {
+      secrets: {
+        remove: {
+          name: "api.mine.secrets.remove",
+          kind: "mutation",
+          perm: "api.read",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        set: {
+          name: "api.mine.secrets.set",
+          kind: "mutation",
+          perm: "api.read",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        status: {
+          name: "api.mine.secrets.status",
+          kind: "query",
+          perm: "api.read",
+          risk: "Read",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+      },
+    },
     prefs: {
       get: {
         name: "api.prefs.get",
@@ -8402,6 +8531,58 @@ export const procedures: Api = {
         name: "api.requests.save",
         kind: "mutation",
         perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    samples: {
+      copy: {
+        name: "api.samples.copy",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      delete: {
+        name: "api.samples.delete",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      get: {
+        name: "api.samples.get",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "api.samples.list",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      publish: {
+        name: "api.samples.publish",
+        kind: "mutation",
+        perm: "api.write",
         risk: "Write",
         agent: "hidden",
         deprecated: false,

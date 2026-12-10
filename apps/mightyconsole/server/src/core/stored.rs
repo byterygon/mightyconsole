@@ -61,6 +61,10 @@ pub trait StoredProfiles: Send + Sync {
     /// the stored profile `profile_id`, which `p` may use; `None` when it has none.
     fn registry(&self, p: &Principal, profile_id: &str) -> Result<Option<Value>, ToolError>;
 
+    /// Whether `p` may edit the stored profile `profile_id` (an editor of an API deletes its
+    /// samples, DOC-30 §3.6).
+    fn may_edit(&self, p: &Principal, profile_id: &str) -> Result<bool, ToolError>;
+
     /// The Schema Registry of a draft of `tool`, filled as [`StoredProfiles::test`] fills it.
     fn test_registry(
         &self,
@@ -175,6 +179,18 @@ impl Hub {
             .get()
             .and_then(std::sync::Weak::upgrade)
             .ok_or_else(|| no_store(tool))
+    }
+
+    /// Whether the caller may edit the stored profile `profile_id`.
+    pub async fn may_edit_profile(
+        &self,
+        ctx: &Ctx,
+        tool: &'static str,
+        profile_id: String,
+    ) -> Result<bool, ToolError> {
+        let store = self.stored_profiles(tool)?;
+        let p = ctx.principal().clone();
+        blocking(tool, move || store.may_edit(&p, &profile_id)).await
     }
 
     /// The stored profile a `<tool>.connect` names, built into the tool's connect profile, with

@@ -363,6 +363,27 @@ pub(crate) fn fields_in(
     Ok(out)
 }
 
+/// The ids of the owners of `kind` whose id starts with `id_prefix`, in a transaction the caller
+/// holds.
+pub(crate) fn owners_in(
+    table: &impl redb::ReadableTable<&'static str, &'static [u8]>,
+    kind: OwnerKind,
+    id_prefix: &str,
+) -> Result<std::collections::BTreeSet<String>, SecretError> {
+    let prefix = format!("{}{SEP}{id_prefix}", kind.as_str());
+    let mut out = std::collections::BTreeSet::new();
+    for row in table.range(prefix.as_str()..).map_err(store_err)? {
+        let (key, _) = row.map_err(store_err)?;
+        let Some(rest) = key.value().strip_prefix(&prefix) else {
+            break;
+        };
+        if let Some((id, _)) = rest.split_once(SEP) {
+            out.insert(format!("{id_prefix}{id}"));
+        }
+    }
+    Ok(out)
+}
+
 /// Removes one entry in a transaction the caller holds.
 pub(crate) fn remove_in(
     table: &mut redb::Table<'_, &'static str, &'static [u8]>,

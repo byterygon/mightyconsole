@@ -1,7 +1,9 @@
 //! Each person's own rows of the API client (DOC-30 §3.1, §3.12): `api_requests`, my requests and
 //! folders, keyed `<profile>\x1f<user>\x1f<id>`; `api_prefs`, my settings for an API, keyed
 //! `<profile>\x1f<user>`; and `api_usage`, the bytes each person keeps over every API, keyed by
-//! the user (DOC-30 §3.9.5). Values are JSON; this module reads none of them, the tool does.
+//! the user (DOC-30 §3.9.5); `api_samples`, the samples of an API (§3.6), keyed
+//! `<profile>\x1f<author>\x1f<id>` so their bytes count to their author. Values are JSON; this
+//! module reads none of them, the tool does.
 //!
 //! The profile leads the keys so an API's rows go with it in one range (`forget_in`). Every
 //! change is one transaction that checks the limits and moves the person's usage with it.
@@ -16,9 +18,12 @@ use super::{Store, err};
 pub(crate) const API_REQUESTS: TableDefinition<&str, &[u8]> = TableDefinition::new("api_requests");
 pub(crate) const API_PREFS: TableDefinition<&str, &[u8]> = TableDefinition::new("api_prefs");
 pub(crate) const API_USAGE: TableDefinition<&str, u64> = TableDefinition::new("api_usage");
+pub(crate) const API_SAMPLES: TableDefinition<&str, &[u8]> = TableDefinition::new("api_samples");
 
 /// Requests and folders per person and API.
 pub const MAX_ITEMS: usize = 500;
+/// Samples per API.
+pub const MAX_SAMPLES: usize = 1000;
 /// One request, folder or settings row, as JSON.
 pub const MAX_ROW: usize = 1024 * 1024;
 /// What one person keeps over every API: requests, settings and samples.
@@ -35,6 +40,8 @@ pub enum MineError {
     Conflict(String),
     /// Over a limit: delete one first.
     Full(String),
+    /// Not the caller's to change.
+    Forbidden(String),
     /// A value the tool refused.
     Invalid {
         field: String,
@@ -85,6 +92,26 @@ fn read_items(
             break;
         };
         out.insert(id.to_owned(), value.value().to_vec());
+    }
+    Ok(out)
+}
+
+/// The samples of one API, by id: their author and their JSON.
+pub type Samples = BTreeMap<String, (String, Vec<u8>)>;
+
+fn read_samples(
+    table: &impl ReadableTable<&'static str, &'static [u8]>,
+    prefix: &str,
+) -> Result<Samples, MineError> {
+    let mut out = Samples::new();
+    for row in table.range(prefix..).map_err(store_err)? {
+        let (key, value) = row.map_err(store_err)?;
+        let Some(rest) = key.value().strip_prefix(prefix) else {
+            break;
+        };
+        if let Some((author, id)) = rest.split_once(SEP) {
+            out.insert(id.to_owned(), (author.to_owned(), value.value().to_vec()));
+        }
     }
     Ok(out)
 }
@@ -219,6 +246,67 @@ impl Store {
         Ok(out)
     }
 
+    /// The samples of `profile`.
+    pub fn api_samples(&self, profile: &str) -> Result<Samples, MineError> {
+        let read = self.db.begin_read().map_err(store_err)?;
+        let table = read.open_table(API_SAMPLES).map_err(store_err)?;
+        read_samples(&table, &format!("{}{SEP}", checked(profile)?))
+    }
+
+    /// Changes the samples of `profile` in one transaction, as [`Store::change_api_items`]: each
+    /// sample's bytes count to its author. Refused past [`MAX_SAMPLES`] or [`MAX_ROW`], or when
+    /// an author grows past [`MAX_USAGE`].
+    pub fn change_api_samples<T>(
+        &self,
+        profile: &str,
+        change: impl FnOnce(&mut Samples) -> Result<T, MineError>,
+    ) -> Result<T, MineError> {
+        let prefix = format!("{}{SEP}", checked(profile)?);
+        let write = self.db.begin_write().map_err(store_err)?;
+        let out = {
+            let mut table = write.open_table(API_SAMPLES).map_err(store_err)?;
+            let before = read_samples(&table, &prefix)?;
+            let mut after = before.clone();
+            let out = change(&mut after)?;
+            if after.len() > MAX_SAMPLES && after.len() > before.len() {
+                return Err(MineError::Full(format!(
+                    "this API keeps {MAX_SAMPLES} samples: delete one first"
+                )));
+            }
+            let key = |id: &str, author: &str| format!("{prefix}{author}{SEP}{id}");
+            let mut sizes: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+            for (id, row) in &after {
+                checked(id)?;
+                checked(&row.0)?;
+                if row.1.len() > MAX_ROW && before.get(id) != Some(row) {
+                    return Err(MineError::Full(format!(
+                        "a sample is at most {} MiB",
+                        MAX_ROW / (1024 * 1024)
+                    )));
+                }
+                sizes.entry(&row.0).or_default().1 += row.1.len() as u64;
+            }
+            for (id, row) in &before {
+                sizes.entry(&row.0).or_default().0 += row.1.len() as u64;
+                if after.get(id) != Some(row) {
+                    table.remove(key(id, &row.0).as_str()).map_err(store_err)?;
+                }
+            }
+            for (id, row) in after.iter().filter(|(id, r)| before.get(*id) != Some(*r)) {
+                table
+                    .insert(key(id, &row.0).as_str(), row.1.as_slice())
+                    .map_err(store_err)?;
+            }
+            let mut usage = write.open_table(API_USAGE).map_err(store_err)?;
+            for (author, (was, now)) in sizes {
+                move_usage(&mut usage, author, was, now)?;
+            }
+            out
+        };
+        write.commit().map_err(store_err)?;
+        Ok(out)
+    }
+
     /// The bytes `user` keeps over every API.
     pub fn api_usage(&self, user: &str) -> Result<u64, StoreError> {
         let read = self.db.begin_read().map_err(err)?;
@@ -232,7 +320,7 @@ impl Store {
 pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result<(), StoreError> {
     let prefix = format!("{profile}{SEP}");
     let mut freed: BTreeMap<String, u64> = BTreeMap::new();
-    for table in [API_REQUESTS, API_PREFS] {
+    for table in [API_REQUESTS, API_PREFS, API_SAMPLES] {
         let mut table = write.open_table(table).map_err(err)?;
         let mut keys = Vec::new();
         for row in table.range(prefix.as_str()..).map_err(err)? {

@@ -212,7 +212,7 @@ fn decode(bytes: Option<Vec<u8>>) -> Result<Prefs, MineError> {
 }
 
 /// The environments of the API `profile`, as the store has it now.
-fn envs_of(store: &crate::store::Store, profile: &str) -> Result<Vec<Env>, ToolError> {
+pub(super) fn envs_of(store: &crate::store::Store, profile: &str) -> Result<Vec<Env>, ToolError> {
     let record = store
         .profile(profile)
         .map_err(|e| {
