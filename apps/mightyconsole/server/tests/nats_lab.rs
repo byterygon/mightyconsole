@@ -3755,3 +3755,134 @@ async fn stream_hidden_settings_are_set_kept_and_cleared() {
     )
     .await;
 }
+
+/// One pull of a priority group: the status the server answers with, or the pin id of the message.
+async fn group_pull(nc: &async_nats::Client, stream: &str, name: &str, group: &str) -> String {
+    use futures_util::StreamExt as _;
+    let inbox = nc.new_inbox();
+    let mut replies = nc.subscribe(inbox.clone()).await.unwrap();
+    let body = json!({ "batch": 1, "expires": 1_000_000_000_u64, "group": group });
+    nc.publish_with_reply(
+        format!("$JS.API.CONSUMER.MSG.NEXT.{stream}.{name}"),
+        inbox,
+        body.to_string().into(),
+    )
+    .await
+    .unwrap();
+    let reply = tokio::time::timeout(std::time::Duration::from_secs(5), replies.next())
+        .await
+        .expect("the pull is answered")
+        .unwrap();
+    match reply.status {
+        Some(status) => status.as_u16().to_string(),
+        None => reply
+            .headers
+            .and_then(|h| h.get("Nats-Pin-Id").map(|v| v.as_str().to_owned()))
+            .expect("a pinned message carries its pin id"),
+    }
+}
+
+#[tokio::test]
+async fn a_pinned_client_keeps_a_group_until_unpin_moves_the_pin() {
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let (stream, subject) = scratch("PIN");
+    let c = creds();
+    let nc = async_nats::ConnectOptions::with_user_and_password(
+        s(&c["user"]).into(),
+        s(&c["password"]).into(),
+    )
+    .connect(s(&c["url"]))
+    .await
+    .unwrap();
+    let js = async_nats::jetstream::new(nc.clone());
+    js.create_stream(async_nats::jetstream::stream::Config {
+        name: stream.clone(),
+        subjects: vec![subject.clone()],
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    for _ in 0..5 {
+        js.publish(subject.clone(), "job".into())
+            .await
+            .unwrap()
+            .await
+            .unwrap();
+    }
+    let name = "workers";
+    let config = json!({
+        "name": name, "durable": true, "filterSubjects": [], "deliver": "all",
+        "ackPolicy": "explicit", "ackWaitMs": 30000, "replay": "instant", "headersOnly": false,
+        "priorityPolicy": "pinnedClient", "priorityGroups": ["jobs"], "priorityTimeoutMs": 60000
+    });
+    let made = call(
+        &mut tab,
+        3,
+        "nats.js.consumers.create",
+        json!({ "connId": conn, "stream": stream, "config": config }),
+    )
+    .await;
+    assert_eq!(made["config"]["priorityPolicy"], "pinnedClient", "{made}");
+    assert_eq!(made["config"]["priorityGroups"], json!(["jobs"]));
+    assert_eq!(made["config"]["priorityTimeoutMs"], 60000);
+    assert_eq!(made["priorityGroups"], json!([{ "group": "jobs" }]));
+
+    let first = group_pull(&nc, &stream, name, "jobs").await;
+    let target = json!({ "connId": conn, "stream": stream, "consumer": name });
+    let info = call(&mut tab, 4, "nats.js.consumers.info", target.clone()).await;
+    assert_eq!(info["priorityGroups"][0]["pinnedClientId"], first, "{info}");
+    assert!(info["priorityGroups"][0]["pinnedSinceUs"].as_i64().unwrap() > 0);
+    // Another pull of the group waits while the first client holds the pin.
+    assert_eq!(group_pull(&nc, &stream, name, "jobs").await, "408");
+
+    let mut unpin = target.clone();
+    unpin["group"] = json!("nope");
+    tab.call(5, "nats.js.consumers.unpin", unpin.clone()).await;
+    tab.error(5, Code::InvalidArgument).await;
+    unpin["group"] = json!("jobs");
+    let after = call(&mut tab, 6, "nats.js.consumers.unpin", unpin).await;
+    assert_eq!(
+        after["priorityGroups"],
+        json!([{ "group": "jobs" }]),
+        "{after}"
+    );
+    let second = group_pull(&nc, &stream, name, "jobs").await;
+    assert_ne!(second, first, "the pin moved to the next pull");
+    let info = call(&mut tab, 7, "nats.js.consumers.info", target.clone()).await;
+    assert_eq!(info["priorityGroups"][0]["pinnedClientId"], second);
+
+    // The server keeps one pin per consumer, whatever the group, and reports the first group
+    // only: the screens say so (DOC-21 Open question 155). A change here changes their words.
+    let update = |config: &Value| json!({ "connId": conn, "stream": stream, "config": config });
+    let mut config = made["config"].clone();
+    config["priorityGroups"] = json!(["jobs", "batch"]);
+    let two = call(&mut tab, 8, "nats.js.consumers.update", update(&config)).await;
+    assert_eq!(two["config"]["priorityGroups"], json!(["jobs", "batch"]));
+    assert_eq!(two["priorityGroups"].as_array().unwrap().len(), 1, "{two}");
+    assert_eq!(group_pull(&nc, &stream, name, "batch").await, "408");
+
+    // An edit sends what the form says: no policy takes the groups away.
+    let map = config.as_object_mut().unwrap();
+    for key in ["priorityPolicy", "priorityGroups", "priorityTimeoutMs"] {
+        map.remove(key);
+    }
+    let none = call(&mut tab, 9, "nats.js.consumers.update", update(&config)).await;
+    assert!(none["config"]["priorityPolicy"].is_null(), "{none}");
+    assert!(none["priorityGroups"].is_null(), "{none}");
+
+    let mut push = made["config"].clone();
+    push["name"] = json!("pushed");
+    push["deliverSubject"] = json!(format!("{subject}.deliver"));
+    tab.call(
+        10,
+        "nats.js.consumers.create",
+        json!({ "connId": conn, "stream": stream, "config": push }),
+    )
+    .await;
+    let err = tab.error(10, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "priorityPolicy");
+
+    js.delete_stream(&stream).await.unwrap();
+}

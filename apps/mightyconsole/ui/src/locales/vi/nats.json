@@ -442,6 +442,9 @@
     "nkeySeed": "NKey seed của người dùng bắt đầu bằng SU và dài 58 ký tự.",
     "objectNameRequired": "Cần có tên.",
     "oneSubject": "Nêu ít nhất một subject.",
+    "priorityGroupName": "Tối đa 16 chữ cái, chữ số và - _ / =.",
+    "priorityGroupsRequired": "Thêm ít nhất một nhóm.",
+    "priorityTimeout": "Khoảng thời gian lớn hơn 0, ví dụ 2m.",
     "replicas": "Từ 1 đến 5.",
     "revision": "Số revision, 0, hoặc để trống.",
     "secretRequired": "Bắt buộc với kiểu xác thực này.",
@@ -842,6 +845,33 @@
     "until": "Tới lúc",
     "while": "Trong lúc tạm dừng"
   },
+  "priority": {
+    "groupPlaceholder": "Thêm nhóm",
+    "groups": "Nhóm",
+    "groupsDescription": "Reader ghi tên nhóm trong mỗi lượt pull.",
+    "nobody": "chưa ai được ghim: lượt pull tiếp theo của nhóm sẽ nhận ghim",
+    "none": "Không",
+    "noneDescription": "Mọi lượt pull nhận message như hiện nay.",
+    "noOwnPin": "không có ghim riêng: NATS giữ một ghim cho mỗi consumer",
+    "overflow": "Overflow",
+    "overflowDescription": "Một lượt pull có thể chỉ xin message khi có nhiều message đợi (min pending, min ack pending): reader phụ chỉ giúp khi tải cao.",
+    "pinnedClient": "Client được ghim",
+    "pinnedDescription": "Mỗi lúc chỉ một client nhận message; các client khác đợi cho tới khi nó ngừng pull quá thời hạn ghim.",
+    "pinnedHint": "Mỗi lúc chỉ một client nhận message; các client khác đợi. Client được ghim ngừng pull quá thời hạn ghim thì mất ghim, và lượt pull tiếp theo nhận ghim. NATS giữ một ghim cho mỗi consumer, không phải mỗi nhóm một ghim.",
+    "pinnedTo": "ghim cho client {{id}}",
+    "prioritized": "Prioritized",
+    "prioritizedDescription": "Được đặt ngoài màn hình này (NATS 2.12). Lưu vẫn giữ nguyên.",
+    "since": "từ {{time}}",
+    "summaryPinned": "client được ghim · hết ghim sau {{time}}",
+    "timeout": "Thời hạn ghim",
+    "timeoutDescription": "Client được ghim im lặng quá lâu như vậy thì mất ghim.",
+    "title": "Nhóm ưu tiên",
+    "unpin": "Bỏ ghim…",
+    "unpinBody": "Client {{id}} mất ghim. Không ai được ghim cho tới lượt pull tiếp theo, lượt đó nhận ghim: có thể vẫn là client cũ.",
+    "unpinConfirm": "Bỏ ghim",
+    "unpinnedToast": "Đã bỏ ghim nhóm {{group}} của {{name}}",
+    "unpinTitle": "Bỏ ghim nhóm {{group}} của {{name}}?"
+  },
   "publish": {
     "ack": "Ack",
     "ackAndHistory": "Ack và lịch sử",
@@ -935,7 +965,8 @@
     "purgeStream": "Purge stream",
     "redeliver": "Gửi lại message",
     "request": "Gửi một request",
-    "sealBucket": "Niêm phong object store"
+    "sealBucket": "Niêm phong object store",
+    "unpinConsumer": "Bỏ ghim client"
   },
   "routes": {
     "allBuckets": "Tất cả bucket…",

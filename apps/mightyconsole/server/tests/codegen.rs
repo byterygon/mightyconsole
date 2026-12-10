@@ -1309,6 +1309,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "nats.js.consumers.unpin",
+            Mutation,
+            "nats.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "nats.js.consumers.update",
             Mutation,
             "nats.write",

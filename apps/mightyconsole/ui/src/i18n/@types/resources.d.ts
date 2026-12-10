@@ -3642,6 +3642,9 @@ export default interface Resources {
       "nkeySeed": "A user nkey seed starts with SU and is 58 characters long.",
       "objectNameRequired": "A name is required.",
       "oneSubject": "Name at least one subject.",
+      "priorityGroupName": "Up to 16 letters, digits and - _ / =.",
+      "priorityGroupsRequired": "Add at least one group.",
+      "priorityTimeout": "A duration above 0, like 2m.",
       "replicas": "1 to 5.",
       "revision": "A revision number, 0, or empty.",
       "secretRequired": "Required for this authentication.",
@@ -4036,6 +4039,33 @@ export default interface Resources {
       "until": "Until",
       "while": "While it is paused"
     },
+    "priority": {
+      "groupPlaceholder": "Add a group",
+      "groups": "Groups",
+      "groupsDescription": "Readers name their group in each pull.",
+      "noOwnPin": "no pin of its own: NATS keeps one per consumer",
+      "nobody": "nobody pinned: the next pull of the group gets the pin",
+      "none": "None",
+      "noneDescription": "Every pull gets messages as today.",
+      "overflow": "Overflow",
+      "overflowDescription": "A pull can ask to get messages only when many wait (min pending, min ack pending): extra readers help only under load.",
+      "pinnedClient": "Pinned client",
+      "pinnedDescription": "One client at a time gets the messages; the others wait until it stops pulling for the pin timeout.",
+      "pinnedHint": "One client at a time gets the messages; the others wait. A pinned client that stops pulling for the pin timeout loses the pin, and the next pull takes it. NATS keeps one pin per consumer, not one per group.",
+      "pinnedTo": "pinned to client {{id}}",
+      "prioritized": "Prioritized",
+      "prioritizedDescription": "Set outside this screen (NATS 2.12). Saving keeps it.",
+      "since": "since {{time}}",
+      "summaryPinned": "pinned client · pin timeout {{time}}",
+      "timeout": "Pin timeout",
+      "timeoutDescription": "A pinned client silent this long loses the pin.",
+      "title": "Priority groups",
+      "unpin": "Unpin…",
+      "unpinBody": "Client {{id}} loses the pin. Nobody is pinned until the next pull, which takes it: possibly the same client.",
+      "unpinConfirm": "Unpin",
+      "unpinTitle": "Unpin group {{group}} of {{name}}?",
+      "unpinnedToast": "Unpinned group {{group}} of {{name}}"
+    },
     "publish": {
       "ack": "Ack",
       "ackAndHistory": "Ack and history",
@@ -4129,7 +4159,8 @@ export default interface Resources {
       "purgeStream": "Purging a stream",
       "redeliver": "Delivering messages again",
       "request": "Sending a request",
-      "sealBucket": "Sealing an object store"
+      "sealBucket": "Sealing an object store",
+      "unpinConsumer": "Unpinning a client"
     },
     "routes": {
       "allBuckets": "All buckets…",

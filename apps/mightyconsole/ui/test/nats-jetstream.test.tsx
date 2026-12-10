@@ -625,6 +625,46 @@ describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
   });
 });
 
+describe("priority groups (TSK-258, DOC-21 Open questions 149 and 155)", () => {
+  const pinned = consumer({
+    config: { ...consumer().config, priorityPolicy: "pinnedClient", priorityGroups: ["jobs", "batch"], priorityTimeoutMs: 120_000 },
+    priorityGroups: [{ group: "jobs", pinnedClientId: "wUF7y346", pinnedSinceUs: 1_794_000_000_000_000 }],
+  });
+
+  test("the form: pull only, a group per policy, and the groups go to the form and back", () => {
+    const d = consumerDraftOf(pinned.config);
+    expect(d).toMatchObject({ priorityPolicy: "pinnedClient", priorityGroups: ["jobs", "batch"], priorityTimeout: "2m" });
+    expect(consumerConfigOf(d)).toEqual(pinned.config);
+    expect(consumerErrors({ ...d, priorityGroups: [] })).toHaveProperty("priorityGroups");
+    expect(consumerErrors({ ...d, priorityTimeout: "soon" })).toHaveProperty("priorityTimeout");
+    const overflow = consumerConfigOf({ ...d, priorityPolicy: "overflow" });
+    expect(overflow.priorityPolicy).toBe("overflow");
+    expect(overflow).not.toHaveProperty("priorityTimeoutMs");
+    for (const off of [{ ...d, priorityPolicy: "none" as const }, { ...d, kind: "push" as const, deliverSubject: "d.x" }]) {
+      const sent = consumerConfigOf(off);
+      expect(sent).not.toHaveProperty("priorityPolicy");
+      expect(sent).not.toHaveProperty("priorityGroups");
+    }
+  });
+
+  test("the tab shows who holds the pin, and Unpin asks first, then sends the group", async () => {
+    let current = pinned;
+    const unpin = vi.fn(async () => (current = consumer({ ...pinned, priorityGroups: [{ group: "jobs" }] })));
+    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => current), unpin }, streams: { info: vi.fn(async () => info()) } } } };
+    render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
+    await waitFor(() => byText("pinned to client wUF7y346") !== null, "the pin");
+    expect(byText("no pin of its own: NATS keeps one per consumer")).not.toBeNull();
+    await click(byRole("button", "Unpin…"));
+    await waitFor(() => dialogWith("loses the pin") !== null, "the dialog");
+    expect(unpin).not.toHaveBeenCalled();
+    await click(byRole("button", "Unpin"));
+    await waitFor(() => unpin.mock.calls.length === 1, "the call");
+    expect(unpin).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", consumer: "billing", group: "jobs" });
+    await waitFor(() => byText("nobody pinned: the next pull of the group gets the pin") !== null, "nobody pinned");
+    expect(byRole("button", "Unpin…")).toBeNull();
+  });
+});
+
 describe("the tree (spec §6.2)", () => {
   test("Streams lists each stream with its consumers once loaded", async () => {
     const client = {
