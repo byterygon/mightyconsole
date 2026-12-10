@@ -24,6 +24,10 @@ Other commands: `lab seed [tool...]` (idempotent), `lab images check`, `lab imag
 | idp | `dex`: Dex v2.46.1 over TLS with its own CA (`.generated/idp/ca.pem`), in-memory storage (TSK-136) | 5556 | issuer `https://localhost:5556/dex`; client `mightyconsole` (secret in `.generated/idp/client-secret`; redirect URIs for `https://mc.test`, `https://localhost:17443` and `https://localhost:7443`); users alice (`mc-admins`, `ops`), bob and dan (`mc-viewers`), carol (no group), passwords in `credentials.json` |
 | routes | `routes-squid` (squid: HTTP CONNECT, Basic auth, CONNECT to port 25 refused), `routes-socks` (Dante SOCKS5, user and password), `routes-jump1` and `routes-jump2` (OpenSSH jump hosts: users `lab` with the lab's keys and `nofwd` that may not forward; jump2 only on the internal network; host keys made at start), and on the network `routes-internal` (`internal: true`, nothing published) `routes-echo` and `routes-nats` (TSK-115, net-route) | 3128 plain, 3129 TLS (CA in `.generated/routes/ca.pem`, name `localhost`), 1080, 2223 (jump1) | targets reached only through a proxy or a jump host: `echo.routes.internal:7` (says `HELLO routes-echo`, then echoes), `echo.routes.internal:8080` (an HTTP page), `nats.routes.internal:4222`; logins in `credentials.json` under `routes`; the proxies reach each other as `routes-squid:3128` and `routes-socks:1080`, the jump hosts are `jump1.routes.internal:22` and `jump2.routes.internal:22` there (`credentials.json` under `routes.jumps`); `cargo test -p net-route --features lab-tests --test lab` runs against it |
 
+Tests never write into the seeded data (no publish, delete or purge there): several assert its
+exact counts, and the lab is not reseeded between runs. A test that writes creates its own stream,
+topic or bucket and removes it.
+
 Credentials, keys and certificates are generated at `lab up` into `.generated/` (git-ignored),
 with an index in `.generated/credentials.json`; integration tests read them from there. Images
 are pinned by digest in `compose.yaml` and listed in `images.lock`; the three built images pin
