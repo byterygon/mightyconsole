@@ -14,7 +14,7 @@ FROM ubuntu@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d
 ARG DEBIAN_FRONTEND=noninteractive
 
 # Links the ghcr.io package to the repository (its access follows the repository's).
-LABEL org.opencontainers.image.source=https://github.com/byterygon/platform \
+LABEL org.opencontainers.image.source=https://github.com/byterygon/mightyconsole \
       org.opencontainers.image.description="Byterygon platform CI image (Linux x64)" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 
