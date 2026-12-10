@@ -231,6 +231,12 @@ pub struct NatsStreamInfo {
     pub sources: Vec<NatsSourceState>,
     /// The busiest subjects, at most 20, when `subjectCounts` was asked; empty otherwise.
     pub subject_counts: Vec<NatsSubjectCount>,
+    /// The messages on the subjects `subjectsFilter` names, each subject once (DOC-21 Open
+    /// question 136). Absent when none was asked, or when the server pages its answer or a read
+    /// failed: the screen then draws no share of the stream.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub filtered_messages: Option<u64>,
 }
 
 /// One line of the stream list (spec §6.5, `StreamSummary`).
@@ -274,6 +280,10 @@ pub struct NatsStreamInfoInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub subject_counts: Option<bool>,
+    /// Also count the messages on these subjects (a consumer's filter; wildcards allowed).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub subjects_filter: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -839,6 +849,7 @@ fn stream_info(i: &stream::Info, subject_counts: Vec<NatsSubjectCount>) -> NatsS
         mirror: i.mirror.as_ref().map(source_state),
         sources: i.sources.iter().map(source_state).collect(),
         subject_counts,
+        filtered_messages: None,
     }
 }
 
@@ -1318,6 +1329,9 @@ struct SubjectsState {
 #[derive(Deserialize)]
 struct SubjectsInfo {
     state: SubjectsState,
+    /// How many subjects match; more than the answer holds when the server pages it.
+    #[serde(default)]
+    total: u64,
 }
 
 #[derive(Deserialize)]
@@ -1432,6 +1446,29 @@ async fn subject_counts(c: &NatsClient, name: &str) -> Result<Vec<NatsSubjectCou
     Ok(counts)
 }
 
+/// The messages on the subjects that match any of `filters`, each subject counted once. `None`
+/// when the server pages an answer (the screen reads one page) or a read fails: a share built on
+/// part of the subjects would be wrong.
+async fn filtered_messages(c: &NatsClient, name: &str, filters: &[String]) -> Option<u64> {
+    let mut seen: HashMap<String, u64> = HashMap::new();
+    for f in filters {
+        let info: SubjectsInfo = api(
+            c,
+            "stream subjects",
+            format!("STREAM.INFO.{name}"),
+            &serde_json::json!({ "subjects_filter": f }),
+        )
+        .await
+        .ok()?;
+        let page = info.state.subjects.unwrap_or_default();
+        if info.total > page.len() as u64 {
+            return None;
+        }
+        seen.extend(page);
+    }
+    Some(seen.values().sum())
+}
+
 /// `nats.js.streams.*`.
 pub struct NatsStreamsApi(pub Arc<Hub>);
 
@@ -1472,7 +1509,12 @@ impl NatsStreamsApi {
         } else {
             Vec::new()
         };
-        Ok(stream_info(&info, counts))
+        let mut out = stream_info(&info, counts);
+        out.filtered_messages = match input.subjects_filter.as_deref() {
+            Some(f) if !f.is_empty() => filtered_messages(&h.value, &name, f).await,
+            _ => None,
+        };
+        Ok(out)
     }
 
     /// Creates a stream; `Conflict` on `name` when one by that name exists.

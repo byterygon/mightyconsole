@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:f25990b2fdbdb31bd8c3845fd7f4b2bea5a7b9b829094a7af86dcf8d79acb952";
+export const SCHEMA_HASH = "sha256:3ff150144f5c94e25285d36173617b5ebd084364d798850472f329bce69fc0a8";
 
 // ---- Types
 
@@ -3583,13 +3583,23 @@ export type NatsStreamInfo = { config: NatsStreamConfig, createdUs: number, stat
 /**
  * The busiest subjects, at most 20, when `subjectCounts` was asked; empty otherwise.
  */
-subjectCounts: Array<NatsSubjectCount>, };
+subjectCounts: Array<NatsSubjectCount>, 
+/**
+ * The messages on the subjects `subjectsFilter` names, each subject once (DOC-21 Open
+ * question 136). Absent when none was asked, or when the server pages its answer or a read
+ * failed: the screen then draws no share of the stream.
+ */
+filteredMessages?: number, };
 
 export type NatsStreamInfoInput = { connId: string, stream: string, 
 /**
  * Also count the messages per subject (the busiest 20).
  */
-subjectCounts?: boolean | null, };
+subjectCounts?: boolean | null, 
+/**
+ * Also count the messages on these subjects (a consumer's filter; wildcards allowed).
+ */
+subjectsFilter?: Array<string> | null, };
 
 export type NatsStreamInput = { connId: string, stream: string, };
 

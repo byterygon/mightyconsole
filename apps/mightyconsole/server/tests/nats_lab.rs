@@ -528,6 +528,24 @@ async fn streams_list_info_create_update_purge_and_delete() {
     let counts = info["subjectCounts"].as_array().unwrap();
     assert_eq!(counts[0]["subject"], "orders.eu.created", "{info}");
     assert_eq!(counts[0]["messages"], 334);
+    // A consumer's filters: the messages on their subjects, each subject once (Open question 136).
+    let one = call(
+        &mut tab,
+        900,
+        "nats.js.streams.info",
+        json!({ "connId": conn, "stream": "ORDERS", "subjectsFilter": ["orders.eu.created", "orders.eu.created"] }),
+    )
+    .await;
+    assert_eq!(one["filteredMessages"], 334, "{one}");
+    let all = call(
+        &mut tab,
+        901,
+        "nats.js.streams.info",
+        json!({ "connId": conn, "stream": "ORDERS", "subjectsFilter": ["orders.>"] }),
+    )
+    .await;
+    assert_eq!(all["filteredMessages"], 1051, "{all}");
+    assert!(info.get("filteredMessages").is_none(), "none asked: {info}");
 
     let (name, prefix) = scratch("a");
     let subjects = vec![format!("{prefix}.>")];
