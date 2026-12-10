@@ -144,7 +144,7 @@
     ["11:06:15", "web Error Get \"https://registry-1.docker.io/v2/\": dial tcp: lookup registry-1.docker.io: no such host", true],
     ["11:06:15", "Error response from daemon: Get \"https://registry-1.docker.io/v2/\": dial tcp: lookup registry-1.docker.io: no such host", true],
   ];
-  const CMD = `docker compose --project-name shop --project-directory /srv/shop --file /srv/shop/compose.yaml up --detach`;
+  const CMD = `docker --host unix:///var/run/docker.sock compose --project-name shop --project-directory /srv/shop --file /srv/shop/compose.yaml up --detach --no-build`;
   function upPage(o = {}) {
     const lines = o.fail ? UP_FAIL : UP_LINES;
     const log = `<div class="logv" role="log">${lines.map(([ts, tx, err]) => `<div class="ln${err ? " err" : ""}"><span class="ts">${ts}</span><span class="tx">${tx}</span></div>`).join("")}${o.fail ? "" : `<div class="ln"><span class="ts"></span><span class="tx muted">▍</span></div>`}</div>`;

@@ -161,7 +161,7 @@
       "item": "Up…",
       "lastLine": "Dòng cuối của Compose: {{line}}",
       "lead": "Chạy docker compose trên {{host}} qua SSH, với tư cách",
-      "marked": "Các giá trị được tô đến từ label; mỗi giá trị được đặt trong nháy đơn.",
+      "marked": "Các giá trị được tô đến từ label và đường dẫn socket của kết nối; mỗi giá trị được đặt trong nháy đơn.",
       "noOutput": "Compose không in gì.",
       "notChecked": "chưa kiểm tra",
       "notExited": "Không có mã thoát sau {{duration}}",
@@ -182,6 +182,8 @@
       "pull": "Pull image trước",
       "running": "Đang Up",
       "runningFor": "Đang chạy {{duration}}",
+      "socketBad": "Đường dẫn socket của kết nối bị từ chối",
+      "socketFrom": "lấy từ kết nối, không phải từ label",
       "startedAt": "bắt đầu lúc {{time}}",
       "stoppedWaiting": "Đã thôi chờ Up của {{project}}; lệnh vẫn chạy trên host",
       "stopWaiting": "Thôi chờ",
@@ -194,6 +196,7 @@
         "compose": "Up cần plugin Compose trên host, dạng docker compose. Hãy cài ở đó (docker-compose-plugin), hoặc chạy project ở nơi đã tạo ra nó.",
         "exec": "Docker chỉ dùng được qua kênh socket. Up cần một đăng nhập được chạy lệnh; Mightyconsole không thử cách khác.",
         "files": "Project này được chạy từ máy khác (DOCKER_HOST hoặc một CI runner), nên các tệp compose không có trên {{host}}. Hãy Up nó từ máy đó.",
+        "socket": "Up chạy docker --host trên đường dẫn socket của kết nối, nên Mightyconsole chỉ đưa nó cho shell của host khi đó là đường dẫn tuyệt đối thông thường, không có dấu xuống dòng, dấu nháy, dấu gạch chéo ngược hay bước .. nào. Hãy sửa đường dẫn socket của kết nối. Chưa có lệnh nào được chạy.",
         "values": "Mightyconsole chỉ đưa giá trị label cho shell của host khi mỗi giá trị là đường dẫn tuyệt đối thông thường, không có dấu xuống dòng, dấu nháy hay dấu gạch chéo ngược, và tên là tên project Compose hợp lệ. Chưa có lệnh nào được chạy."
       }
     },

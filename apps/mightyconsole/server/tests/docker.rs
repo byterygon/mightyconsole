@@ -129,7 +129,7 @@ impl server::Handler for Host {
         let command = String::from_utf8_lossy(data).into_owned();
         self.seen.commands.lock().unwrap().push(command.clone());
         // An Up that goes on for a while: a line at once, the end a second later.
-        if command.ends_with(" up --detach --remove-orphans") {
+        if command.ends_with(" up --detach --no-build --remove-orphans") {
             session.channel_success(channel)?;
             let host = session.handle();
             tokio::spawn(async move {
@@ -149,7 +149,7 @@ impl server::Handler for Host {
             let files = command.matches("if test -f ").count();
             let found = "ok 120 1795161601\n".repeat(files);
             (format!("welcome\nmightyconsole-exec\n{found}"), "")
-        } else if command.starts_with("docker compose ") {
+        } else if command.starts_with("docker --host ") {
             (
                 String::new(),
                 " Container shop-web-1  Recreate\n Container shop-web-1  Started\n",
@@ -1812,7 +1812,7 @@ async fn compose_up_checks_the_labels_runs_as_the_login_and_records_start_and_en
         .collect::<String>();
     assert_eq!(
         command,
-        "docker compose --project-name 'shop' --project-directory '/srv/shop' --file '/srv/shop/compose.yaml' up --detach"
+        "docker --host 'unix:///var/run/docker.sock' compose --project-name 'shop' --project-directory '/srv/shop' --file '/srv/shop/compose.yaml' up --detach --no-build"
     );
     let marked = check["command"]
         .as_array()
@@ -1823,7 +1823,12 @@ async fn compose_up_checks_the_labels_runs_as_the_login_and_records_start_and_en
         .collect::<Vec<_>>();
     assert_eq!(
         marked,
-        ["'shop'", "'/srv/shop'", "'/srv/shop/compose.yaml'"]
+        [
+            "'unix:///var/run/docker.sock'",
+            "'shop'",
+            "'/srv/shop'",
+            "'/srv/shop/compose.yaml'"
+        ]
     );
     let checks = commands();
     assert_eq!(checks.len(), 2, "{checks:?}");

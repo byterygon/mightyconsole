@@ -178,7 +178,7 @@ describe("Compose Up", () => {
     await waitFor(() => byText("shop-web-1") !== null, "the project's containers");
     await click(byRole("button", /^Compose/));
     await click(byRole("menuitem", "Up…"));
-    await waitFor(() => upDialog()?.textContent?.includes("docker compose --project-name") === true, "Up's checks");
+    await waitFor(() => upDialog()?.textContent?.includes("compose --project-name") === true, "Up's checks");
     const dialog = upDialog()!;
     expect(calls(fake, "docker.compose.upCheck")).toEqual([{ connId, project: "shop" }]);
     expect(dialog.textContent).toContain("The labels give a valid project name, working dir and files");
@@ -186,11 +186,11 @@ describe("Compose Up", () => {
     expect(dialog.textContent).toContain("Docker Compose 2.32.1 is on build-host");
     expect(dialog.textContent).toContain("The files are on build-host");
     const marked = [...dialog.querySelectorAll("mark[data-from-label]")].map((m) => m.textContent);
-    expect(marked).toEqual(["'shop'", "'/srv/shop'", "'/srv/shop/compose.yaml'"]);
+    expect(marked).toEqual(["'unix:///var/run/docker.sock'", "'shop'", "'/srv/shop'", "'/srv/shop/compose.yaml'"]);
     expect(await axeViolations(dialog)).toEqual([]);
 
     await click(byRole("checkbox", "Pull images first"));
-    const command = "docker compose --project-name 'shop' --project-directory '/srv/shop' --file '/srv/shop/compose.yaml' up --detach --pull always";
+    const command = "docker --host 'unix:///var/run/docker.sock' compose --project-name 'shop' --project-directory '/srv/shop' --file '/srv/shop/compose.yaml' up --detach --no-build --pull always";
     await waitFor(() => dialog.querySelector("code")?.textContent === command, "the option in the command");
     await click(byRole("button", "Up shop"));
     await waitFor(() => calls(fake, "docker.compose.up").length === 1, "Up's call");
@@ -234,6 +234,22 @@ describe("Compose Up", () => {
     expect(dialog.querySelector("code")).toBeNull();
     expect(byRole("button", "Up shop")!.hasAttribute("disabled")).toBe(true);
     expect(await axeViolations(dialog)).toEqual([]);
+  });
+
+  test("the connection's socket path the server refuses: said as the connection's, not a label's", async () => {
+    const { fake, connId } = await connected();
+    fake.server.upCheck = { project: "shop", source: "labels", login: "deploy@build-host.lan:22", workingDir: "/srv/shop", configFiles: "/srv/shop/compose.yaml", failed: { check: "values", field: "socket", problem: "quote" }, command: [] };
+    render(<ProjectTab {...props(fake, connId)} />);
+    await waitFor(() => byText("shop-web-1") !== null, "the project's containers");
+    await click(byRole("button", /^Compose/));
+    await click(byRole("menuitem", "Up…"));
+    await waitFor(() => upDialog()?.textContent?.includes("Up is not offered for shop") === true, "the refusal");
+    const dialog = upDialog()!;
+    expect(dialog.textContent).toContain("The connection's socket path is refused");
+    expect(dialog.textContent).toContain("from the connection, not a label");
+    expect(dialog.textContent).toContain("Edit the connection's socket path. Nothing was run.");
+    expect(dialog.textContent).not.toContain("A label holds");
+    expect(byRole("button", "Up shop")!.hasAttribute("disabled")).toBe(true);
   });
 
   test.each([

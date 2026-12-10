@@ -1,8 +1,8 @@
-// Compose Up (TSK-246; DOC-21 Open questions 116, 117, 119; mockup docs/mockups/mightyconsole/
+// Compose Up (TSK-246, TSK-274; DOC-21 Open questions 116, 117, 119, 154; mockup docs/mockups/mightyconsole/
 // docker-compose, frames c-up, c-up-run, u-socket, u-noexec, u-nocli, u-nofile, u-label,
-// st-up-fail). Up runs `docker compose … up --detach` on the host over SSH, as the profile's
-// login, with values the server reads from the project's labels (or saved before Down) and checks
-// before anything runs. The dialog shows what `docker.compose.upCheck` found: the values, the four
+// st-up-fail). Up runs `docker --host 'unix://<socket>' compose … up --detach --no-build` on the
+// host over SSH, as the profile's login, with values the server reads from the project's labels
+// (or saved before Down) and the connection's socket path, all checked before anything runs. The dialog shows what `docker.compose.upCheck` found: the values, the four
 // checks (the first that failed stops the rest) and the exact command with the values marked;
 // then `docker.compose.up` streams Compose's own output. Closing the tab or Stop waiting only
 // stops showing it: the command goes on on the host, and its end is in the audit log.
@@ -115,7 +115,8 @@ export function upSpan(ms: number): string {
   return ms < 60_000 ? `${fixed(ms / 1000, 1)} s` : spanWords(ms);
 }
 
-const fieldName: Record<"project" | "workingDir" | "configFiles" | "envFiles", string> = {
+const fieldName: Record<"socket" | "project" | "workingDir" | "configFiles" | "envFiles", string> = {
+  socket: "socket path",
   project: "project",
   workingDir: "working_dir",
   configFiles: "config_files",
@@ -149,7 +150,7 @@ function whyText(failure: UpFailure, host: string): string {
   const ns = "docker" as const;
   switch (failure.check) {
     case "values":
-      return i18n.t(($) => $.compose.up.why.values, { ns });
+      return failure.field === "socket" ? i18n.t(($) => $.compose.up.why.socket, { ns }) : i18n.t(($) => $.compose.up.why.values, { ns });
     case "exec":
       return i18n.t(($) => $.compose.up.why.exec, { ns });
     case "compose":
@@ -196,8 +197,8 @@ function Checks({ check, host }: { check: ComposeUpCheck; host: string }) {
     <ul aria-label={t(($) => $.compose.up.checks)} className="flex flex-col gap-stack-xs rounded-md border border-border-subtle px-inset-md py-stack-sm">
       <CheckRow
         state={state(0)}
-        text={f?.check === "values" ? t(($) => $.compose.up.valuesBad, { problem: problemText(f), field: fieldName[f.field], project: check.project }) : t(($) => $.compose.up.valuesOk)}
-        detail={check.source === "remembered" ? t(($) => $.compose.up.fromRemembered) : t(($) => $.compose.up.fromLabels)}
+        text={f?.check === "values" ? (f.field === "socket" ? t(($) => $.compose.up.socketBad) : t(($) => $.compose.up.valuesBad, { problem: problemText(f), field: fieldName[f.field], project: check.project })) : t(($) => $.compose.up.valuesOk)}
+        detail={f?.check === "values" && f.field === "socket" ? t(($) => $.compose.up.socketFrom) : check.source === "remembered" ? t(($) => $.compose.up.fromRemembered) : t(($) => $.compose.up.fromLabels)}
       />
       <CheckRow
         state={state(1)}
