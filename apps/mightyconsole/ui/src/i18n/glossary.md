@@ -14,7 +14,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 - NATS: message, subject, stream, consumer, bucket, entry, revision, sequence, core NATS, JetStream, KV, Key-Value,
   Object Store, object, chunk, digest, mirror, source, publish, request, reply, queue group, service, endpoint,
   ack, purge, put, watch, replay, pull, push, durable, dead letter, retention, discard, rollup, direct get, deny delete,
-  deny purge, lame duck, NKey seed, domain, cluster, leader, metadata, TTL, RTT, schema registry, mapping
+  deny purge, lame duck, NKey seed, domain, cluster, leader, metadata, backoff, TTL, RTT, schema registry, mapping
 - Docker: container, image, volume, network, compose, project, service, repository, tag, driver, entrypoint, label, mount,
   Engine, dangling, Force, prune, pull, build, exec, cgroups, named pipe
 - Kubernetes: context, namespace

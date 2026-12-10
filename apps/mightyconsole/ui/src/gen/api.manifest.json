@@ -10494,6 +10494,18 @@
           "minimum": 0,
           "type": "integer"
         },
+        "backoffMs": {
+          "description": "The wait before each redelivery, in order; the last one repeats. Needs `maxDeliver` above\nthe number of steps (server error 10116). Empty: the ack wait.",
+          "items": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "deliver": {
           "$ref": "#/$defs/NatsDeliverFrom"
         },
@@ -10558,6 +10570,16 @@
           "format": "int64",
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "metadata": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Labels for people and tools. The server adds `_nats.*` keys: they are shown, never sent.",
+          "type": [
+            "object",
             "null"
           ]
         },
@@ -26207,6 +26229,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsConsumerCreateInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.consumers.update",
+      "output": {
+        "$ref": "#/$defs/NatsConsumerInfo"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsJsPublishInput"
       },
       "kind": "mutation",
@@ -28762,5 +28805,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:27859f2c6db5efd6b9ff4d3ba1d0fcf5cf450ee64e309a7b2b4d8203ef20a96e"
+  "schema_hash": "sha256:2949c50a2bb0fb4f7fe0531beadec6ac4b221335180958abdc233538c3d5a285"
 }

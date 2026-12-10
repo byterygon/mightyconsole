@@ -16,9 +16,9 @@ import type { NatsConsumerInfo, NatsRetention, NatsStreamConfig, NatsStreamState
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useTabView } from "@/app/tab-view";
 import { DeadLettersView } from "./monitor/DeadLetters";
-import { Delete } from "@/lib/icons";
-import { Pause, Play } from "@/lib/icons";
+import { Delete, Edit, Pause, Play } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
+import { ConsumerSheet } from "./ConsumerSheet";
 import { DeleteConsumerDialog, PauseDialog, useAction } from "./JetStreamDialogs";
 import { consumerKind } from "./StreamTab";
 import { formatAgo, formatCount, formatDuration, formatUs } from "./format";
@@ -47,6 +47,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const { t } = useTranslation("nats");
   const deleteGate = useGateFor("nats.js.consumers.delete", t(($) => $.refusal.deleteConsumer), profile);
   const pauseGate = useGateFor("nats.js.consumers.pause", t(($) => $.refusal.pauseConsumer), profile);
+  const editGate = useGateFor("nats.js.consumers.update", t(($) => $.refusal.editConsumer), profile);
   const stream = text(tab.params["stream"]);
   const name = text(tab.params["consumer"]);
   const notify = useContext(NoticeContext);
@@ -62,6 +63,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const action = useAction(note);
   const pauseAction = useAction(note);
   const [pausing, setPausing] = useState(false);
+  const [editing, setEditing] = useState(false);
   const generation = useRef(0);
   const { row } = useConsumerRow(client, connId, stream, name, active && !gone, note);
   // A filtered consumer's share of the stream needs the messages its filter takes: read once a minute and on Refresh (Open question 136).
@@ -183,6 +185,11 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
                 </Button>
               )}
             </Gated>
+            <Gated refusal={editGate}>
+              <Button appearance="secondary" onClick={() => setEditing(true)} disabled={!info || gone}>
+                <Icon icon={Edit} /> {t(($) => $.action.edit)}
+              </Button>
+            </Gated>
             <Gated refusal={deleteGate}>
               <Button appearance="secondary" onClick={() => setDeleting(true)} disabled={!info || gone}>
                 <Icon icon={Delete} /> {t(($) => $.action.delete)}
@@ -232,6 +239,21 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
           <DeadLettersView client={client} note={note} connId={connId} profile={profile} stream={stream} consumer={name} streamConfig={streamConfig} reload={reloads} onCount={setDeadCount} />
         </TabsContent>
       </Tabs>
+      {info ? (
+        <ConsumerSheet
+          open={editing}
+          onOpenChange={setEditing}
+          stream={stream}
+          profileName={profile.name}
+          connId={connId}
+          client={client}
+          consumer={info}
+          onEdited={(saved) => {
+            setInfo(saved);
+            notify({ title: t(($) => $.consumer.edited, { name }), type: "success" });
+          }}
+        />
+      ) : null}
       <PauseDialog
         open={pausing}
         onOpenChange={(o) => {

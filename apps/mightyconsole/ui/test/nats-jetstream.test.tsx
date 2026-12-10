@@ -18,7 +18,7 @@ import { natsTool } from "@/tools/nats";
 import { CONSUMER_REFRESH_MS, ConsumerTab, positionOf } from "@/tools/nats/ConsumerTab";
 import { healthOf } from "@/tools/nats/ConsumerOverview";
 import type { ConsumerRow } from "@/tools/nats/monitor/model";
-import { EMPTY_CONSUMER, consumerConfigOf, consumerErrors } from "@/tools/nats/ConsumerSheet";
+import { EMPTY_CONSUMER, consumerConfigOf, consumerDraftOf, consumerErrors } from "@/tools/nats/ConsumerSheet";
 import { pauseUntilUs, purgeCount } from "@/tools/nats/JetStreamDialogs";
 import { browseStart, consumerlessNote, DEFAULT_BROWSE } from "@/tools/nats/StreamMessages";
 import { StreamTab, consumerKind, discardLine } from "@/tools/nats/StreamTab";
@@ -491,6 +491,82 @@ describe("Consumer (spec §6.3)", () => {
     expect(consumerErrors({ ...EMPTY_CONSUMER, name: "x", deliver: "byStartSequence" })).toHaveProperty("startSequence");
     const c = consumerConfigOf({ ...EMPTY_CONSUMER, name: "billing", filterSubjects: ["orders.eu.>"], maxDeliver: "5", durable: false, inactiveThreshold: "10m" });
     expect(c).toEqual({ name: "billing", durable: false, filterSubjects: ["orders.eu.>"], deliver: "all", ackPolicy: "explicit", ackWaitMs: 30_000, maxDeliver: 5, replay: "instant", headersOnly: false, inactiveThresholdMs: 600_000 });
+  });
+});
+
+describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
+  const withBackoff = consumer({
+    config: { ...consumer().config, backoffMs: [1_000, 10_000], ackWaitMs: 1_000, metadata: { team: "payments", "_nats.ver": "2.12.15" } },
+  });
+
+  test("a consumer goes to the form and back unchanged; the server's own labels stay out", () => {
+    const d = consumerDraftOf(withBackoff.config);
+    expect(d).toMatchObject({ backoff: ["1s", "10s"], metadata: [{ key: "team", value: "payments" }], maxDeliver: "5", kind: "pull" });
+    const { metadata, ...rest } = withBackoff.config;
+    expect(consumerConfigOf(d)).toEqual({ ...rest, metadata: { team: "payments" } });
+  });
+
+  test("backoff needs a Max deliver above its steps and a duration above 0; labels need a name", () => {
+    const d = consumerDraftOf(withBackoff.config);
+    expect(consumerErrors(d)).toEqual({});
+    expect(consumerErrors({ ...d, maxDeliver: "2" })).toHaveProperty("maxDeliver");
+    expect(consumerErrors({ ...d, maxDeliver: "" })).toEqual({});
+    expect(consumerErrors({ ...d, backoff: ["1s", "0s"] })).toHaveProperty("backoff");
+    expect(consumerErrors({ ...d, backoff: ["soon"] })).toHaveProperty("backoff");
+    expect(consumerErrors({ ...d, metadata: [{ key: "", value: "x" }] })).toHaveProperty("metadata");
+    expect(consumerErrors({ ...d, metadata: [{ key: "_nats.ver", value: "x" }] })).toHaveProperty("metadata");
+    expect(consumerErrors({ ...d, metadata: [{ key: "a", value: "1" }, { key: "a", value: "2" }] })).toHaveProperty("metadata");
+  });
+
+  test("Edit opens the sheet filled, locks what NATS cannot change, and sends the update", async () => {
+    let current = withBackoff;
+    const update = vi.fn(async (i: { config: NatsConsumerInfo["config"] }) => (current = consumer({ config: { ...i.config, metadata: { ...i.config.metadata, "_nats.ver": "2.12.15" } } })));
+    const c = { nats: { js: { consumers: { info: vi.fn(async () => current), update }, streams: { info: vi.fn(async () => info()) } } } };
+    render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
+    await waitFor(() => (byRole("button", "Edit…") as HTMLButtonElement | null)?.disabled === false, "the button");
+    await click(byRole("button", "Edit…"));
+    await waitFor(() => byRole("dialog", /Edit consumer billing/) !== null, "the sheet");
+    const sheet = byRole("dialog", /Edit consumer billing/)!;
+    expect(sheet.textContent).toContain("Keeps its place: delivered up to 2281807 and acknowledged up to 2281770");
+    // The name, the delivery start and the ack policy are read only with a lock; Max deliver is not.
+    expect((byRole("textbox", /^Name\*?$/, sheet) as HTMLInputElement).readOnly).toBe(true);
+    expect(sheet.querySelectorAll('[aria-label="Fixed on an existing consumer"]').length).toBeGreaterThan(4);
+    expect((byRole("textbox", "Max deliver", sheet) as HTMLInputElement).readOnly).toBe(false);
+    expect((byRole("button", /^Save changes/, sheet) as HTMLButtonElement).disabled).toBe(true);
+    expect(sheet.textContent).toContain("0 changes");
+    // Max deliver 2 is not above the two waits: the field says so and nothing is sent.
+    await type(byRole("textbox", "Max deliver", sheet) as HTMLInputElement, "2");
+    await click(byRole("button", /^Save changes/, sheet));
+    await waitFor(() => sheet.textContent!.includes("Must be more than the 2 waits"), "the check");
+    expect(update).not.toHaveBeenCalled();
+    await type(byRole("textbox", "Max deliver", sheet) as HTMLInputElement, "8");
+    await click(byRole("button", /^Add a wait/, sheet));
+    // Max deliver and the backoff changed.
+    expect(sheet.textContent).toContain("2 changes");
+    await click(byRole("button", /^Save changes/, sheet));
+    await waitFor(() => update.mock.calls.length === 1, "the update");
+    const sent = (update.mock.calls[0]![0] as { connId: string; stream: string; config: NatsConsumerInfo["config"] });
+    expect(sent).toMatchObject({ connId: "conn-1", stream: "ORDERS" });
+    expect(sent.config).toMatchObject({ name: "billing", durable: true, deliver: "all", ackPolicy: "explicit", replay: "instant", maxDeliver: 8, backoffMs: [1_000, 10_000, 10_000], metadata: { team: "payments" } });
+    expect(sent.config.metadata).not.toHaveProperty("_nats.ver");
+    await waitFor(() => byRole("dialog", /Edit consumer billing/) === null, "the sheet closes");
+  });
+
+  test("a field the server refuses is marked and the sheet stays open", async () => {
+    const update = vi.fn(async () => {
+      throw new RpcError("InvalidArgument", "max deliver is required to be > length of backoff values", { details: { kind: "Invalid", system: "nats", message: "max deliver is required to be > length of backoff values", field: "maxDeliver", retryable: false } });
+    });
+    const c = { nats: { js: { consumers: { info: vi.fn(async () => withBackoff), update }, streams: { info: vi.fn(async () => info()) } } } };
+    render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
+    await waitFor(() => (byRole("button", "Edit…") as HTMLButtonElement | null)?.disabled === false, "the button");
+    await click(byRole("button", "Edit…"));
+    await waitFor(() => byRole("dialog", /Edit consumer billing/) !== null, "the sheet");
+    const sheet = byRole("dialog", /Edit consumer billing/)!;
+    await type(byRole("textbox", "Description", sheet) as HTMLInputElement, "billing reads this");
+    await click(byRole("button", /^Save changes/, sheet));
+    await waitFor(() => update.mock.calls.length === 1, "the update");
+    await waitFor(() => sheet.textContent!.includes("max deliver is required to be > length of backoff values"), "the server's words");
+    expect(byRole("dialog", /Edit consumer billing/)).not.toBeNull();
   });
 });
 

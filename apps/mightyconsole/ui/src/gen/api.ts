@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:27859f2c6db5efd6b9ff4d3ba1d0fcf5cf450ee64e309a7b2b4d8203ef20a96e";
+export const SCHEMA_HASH = "sha256:2949c50a2bb0fb4f7fe0531beadec6ac4b221335180958abdc233538c3d5a285";
 
 // ---- Types
 
@@ -3088,7 +3088,16 @@ replicas?: number,
  * Paused until this time, microseconds since the epoch. Read only: the create and edit
  * forms do not send it, `nats.js.consumers.pause` sets it (DOC-21 OQ 140).
  */
-pauseUntilUs?: number, };
+pauseUntilUs?: number, 
+/**
+ * The wait before each redelivery, in order; the last one repeats. Needs `maxDeliver` above
+ * the number of steps (server error 10116). Empty: the ack wait.
+ */
+backoffMs?: Array<number>, 
+/**
+ * Labels for people and tools. The server adds `_nats.*` keys: they are shown, never sent.
+ */
+metadata?: { [key in string]: string }, };
 
 export type NatsConsumerCreateInput = { connId: string, stream: string, config: NatsConsumerConfig, };
 
@@ -6595,6 +6604,7 @@ export interface Procedures {
   readonly "nats.js.consumers.list": ProcedureDef<"query", NatsStreamInput, Array<NatsConsumerInfo>, ToolError>;
   readonly "nats.js.consumers.pause": ProcedureDef<"mutation", NatsConsumerPauseInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.resume": ProcedureDef<"mutation", NatsConsumerInput, NatsConsumerInfo, ToolError>;
+  readonly "nats.js.consumers.update": ProcedureDef<"mutation", NatsConsumerCreateInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.publish": ProcedureDef<"mutation", NatsJsPublishInput, NatsJsPublishOutput, ToolError>;
   readonly "nats.js.streams.browse": ProcedureDef<"stream", NatsBrowseInput, TailSummary, ToolError>;
   readonly "nats.js.streams.create": ProcedureDef<"mutation", NatsStreamConfigInput, NatsStreamInfo, ToolError>;
@@ -7029,6 +7039,7 @@ export interface Api {
         readonly list: Procedures["nats.js.consumers.list"];
         readonly pause: Procedures["nats.js.consumers.pause"];
         readonly resume: Procedures["nats.js.consumers.resume"];
+        readonly update: Procedures["nats.js.consumers.update"];
       };
       readonly publish: Procedures["nats.js.publish"];
       readonly streams: {
@@ -9261,6 +9272,16 @@ export const procedures: Api = {
         },
         resume: {
           name: "nats.js.consumers.resume",
+          kind: "mutation",
+          perm: "nats.write",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        update: {
+          name: "nats.js.consumers.update",
           kind: "mutation",
           perm: "nats.write",
           risk: "Write",
