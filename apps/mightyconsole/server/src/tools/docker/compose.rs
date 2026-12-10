@@ -1096,7 +1096,8 @@ impl DockerComposeApi {
         super::compose_up::up_check(&self.0, &ctx, &input.conn_id, &input.project).await
     }
 
-    /// `docker compose up --detach` on the host as the SSH login, after the checks again, with
+    /// `docker --host … compose up --detach --no-build` on the host as the SSH login, after the
+    /// checks again, with
     /// its output as `jsonl` lines ([`super::compose_up::ComposeUpLine`]). The command goes on
     /// when the call ends; the server waits for it at most 30 minutes (Open question 119).
     #[rpc::stream(

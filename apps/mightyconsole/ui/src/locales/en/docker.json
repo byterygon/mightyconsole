@@ -173,7 +173,7 @@
       "item": "Up…",
       "lastLine": "Compose's last line: {{line}}",
       "lead": "Runs docker compose on {{host}} over SSH, as",
-      "marked": "Highlighted values come from labels; each is passed single-quoted.",
+      "marked": "Highlighted values come from the labels and the connection's socket path; each is passed single-quoted.",
       "noOutput": "Compose wrote nothing.",
       "notChecked": "not checked",
       "notExited": "No exit code after {{duration}}",
@@ -194,6 +194,8 @@
       "pull": "Pull images first",
       "running": "Up running",
       "runningFor": "Running for {{duration}}",
+      "socketBad": "The connection's socket path is refused",
+      "socketFrom": "from the connection, not a label",
       "startedAt": "started at {{time}}",
       "stoppedWaiting": "Stopped waiting for Up of {{project}}; the command goes on on the host",
       "stopWaiting": "Stop waiting",
@@ -206,6 +208,7 @@
         "compose": "Up needs the Compose plugin on the host, as docker compose. Install it there (docker-compose-plugin), or start the project where it was made.",
         "exec": "Docker works through the socket channel only. Up needs a login that may run commands; Mightyconsole does not try another way.",
         "files": "This project was started from another machine (DOCKER_HOST or a CI runner), so its compose files are not on {{host}}. Up it from there.",
+        "socket": "Up runs docker --host on the connection's socket path, so Mightyconsole passes it to the host's shell only as a plain absolute path with no line break, quote, backslash or .. step. Edit the connection's socket path. Nothing was run.",
         "values": "Mightyconsole passes label values to the host's shell only when each is a plain absolute path with no line break, quote or backslash, and the name is a valid Compose project name. Nothing was run."
       }
     },

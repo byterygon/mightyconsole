@@ -49,7 +49,7 @@
     () => frame({ tab: "shop", page: downPage(), paneOpts: { sel: "shop", down: true }, overlay: upDlg() }),
     [["Checks first", "<p>In order, stopping at the first that fails: the label values are acceptable (no command needed); the SSH login may run a command; <code>docker compose version</code> answers; the files exist on the host. Only then is Up offered.</p>"],
      ["Untrusted values", "<p>The project name, working dir and files come from labels that anyone who can start a container on the host can set. They are never typed; each is checked and passed single-quoted, and the command is shown as it will run, with those values marked.</p>"],
-     ["Options", "<p>Two, off by default: <i>Pull images first</i> (<code>--pull always</code>) and <i>Remove containers of services no longer in the files</i> (<code>--remove-orphans</code>). Env files named by the labels are passed as they are; build and profiles are not offered (OQ 117).</p>"],
+     ["Options", "<p>Two, off by default: <i>Pull images first</i> (<code>--pull always</code>) and <i>Remove containers of services no longer in the files</i> (<code>--remove-orphans</code>). Env files named by the labels are passed as they are; profiles are not offered, and <code>--no-build</code> is always there: a service whose image is not on the host is not built (OQ 117, 154).</p>"],
      ["Audit", "<p>Start and end of the command, with host, login, project and the command line, as Kubernetes exec (OQ 80).</p>"]]);
   add("compose", "c-up-run", "Up running · Compose's own output, streamed",
     () => frame({ tab: "shop", page: upPage(), paneOpts: { sel: "shop", down: true } }),

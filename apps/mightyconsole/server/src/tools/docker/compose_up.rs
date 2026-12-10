@@ -2,14 +2,16 @@
 //! TSK-246; mockup `docs/mockups/mightyconsole/docker-compose`, frames c-up, c-up-run, u-socket,
 //! u-noexec, u-nocli, u-nofile, u-label, st-up-fail).
 //!
-//! Up runs `docker compose … up --detach` on the host, over the connection's SSH session, as the
-//! profile's login; a socket or TCP connection reaches only the Docker API and has no Up. The
+//! Up runs `docker --host 'unix://<socket>' compose … up --detach --no-build` on the host, over
+//! the connection's SSH session, as the profile's login, on the engine the screen shows (the
+//! profile's socket path, whatever the login's Docker context; Open question 154 (a), (b)); a
+//! socket or TCP connection reaches only the Docker API and has no Up. The
 //! values come from the labels of the project's containers, or from what the server remembered
 //! of a project that is Down (Open question 118), and anyone who can start a container on the
 //! host can set those labels. So:
 //!
-//! - every value is checked before any command runs ([`check_values`]): a valid Compose project
-//!   name; absolute paths without a line break (or another control character), a single quote, a
+//! - every value, and the profile's socket path, is checked before any command runs
+//!   ([`check_values`]): a valid Compose project name; absolute paths without a line break (or another control character), a single quote, a
 //!   backslash or a `..` step. Each goes into the command single-quoted, and one function builds the command
 //!   for the check and for the run ([`command`]);
 //! - then the host, stopping at the first check that fails: the login may run a command and
@@ -113,10 +115,12 @@ pub struct ComposeUpInput {
     pub stream_id: String,
 }
 
-/// A value Up takes from the labels.
+/// A value Up puts in the command: one taken from the labels, or the connection's socket path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum UpField {
+    /// The socket path of the connection (its profile), not a label.
+    Socket,
     Project,
     WorkingDir,
     ConfigFiles,
@@ -197,11 +201,13 @@ pub struct UpFile {
     pub modified_ms: Option<u64>,
 }
 
-/// A piece of the command: fixed text, or a value from the labels (quoted, as it runs).
+/// A piece of the command: fixed text, or a checked value (quoted, as it runs).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandPart {
     pub text: String,
+    /// A checked value, marked in the dialog: a label's, or the connection's socket path
+    /// (`'unix://<path>'`).
     pub from_label: bool,
 }
 
@@ -275,9 +281,12 @@ pub struct ComposeUpSummary {
 
 // ---- The values -------------------------------------------------------------------------------
 
-/// What the labels (or the remembered entry) say: each field's distinct non-empty values.
+/// What the labels (or the remembered entry) say: each field's distinct non-empty values; and
+/// the connection's socket path.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RawValues {
+    /// The profile's socket path on the host, never a label.
+    pub socket: String,
     pub project: String,
     pub working_dir: Vec<String>,
     pub config_files: Vec<String>,
@@ -295,6 +304,7 @@ impl RawValues {
                 .collect()
         };
         RawValues {
+            socket: String::new(),
             project: project.to_owned(),
             working_dir: distinct(WORKING_DIR_LABEL),
             config_files: distinct(CONFIG_FILES_LABEL),
@@ -306,6 +316,7 @@ impl RawValues {
     pub fn of_remembered(r: &crate::store::compose::RememberedProject) -> RawValues {
         let one = |v: &Option<String>| v.iter().filter(|v| !v.is_empty()).cloned().collect();
         RawValues {
+            socket: String::new(),
             project: r.project.clone(),
             working_dir: one(&r.working_dir),
             config_files: one(&r.config_files),
@@ -317,6 +328,7 @@ impl RawValues {
 /// Checked values, ready to be quoted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpValues {
+    pub socket: String,
     pub project: String,
     pub working_dir: String,
     pub config_files: Vec<String>,
@@ -364,6 +376,9 @@ fn paths(field: UpField, list: &str) -> Result<Vec<String>, (UpField, UpProblem)
 
 /// Checks every value before anything runs (DOC-21 Open question 117).
 pub fn check_values(raw: &RawValues) -> Result<UpValues, (UpField, UpProblem)> {
+    if let Some(problem) = path_problem(&raw.socket) {
+        return Err((UpField::Socket, problem));
+    }
     let project = project_name("project", &raw.project)
         .map_err(|_| {
             let too_long = raw.project.len() > MAX_PROJECT_CHARS;
@@ -390,6 +405,7 @@ pub fn check_values(raw: &RawValues) -> Result<UpValues, (UpField, UpProblem)> {
         _ => paths(UpField::EnvFiles, one(UpField::EnvFiles, &raw.env_files)?)?,
     };
     let values = UpValues {
+        socket: raw.socket.clone(),
         project,
         working_dir: working_dir.to_owned(),
         config_files,
@@ -401,7 +417,7 @@ pub fn check_values(raw: &RawValues) -> Result<UpValues, (UpField, UpProblem)> {
     Ok(values)
 }
 
-/// The command Up runs (Open question 117), in parts: fixed text and quoted values.
+/// The command Up runs (Open questions 117 and 154), in parts: fixed text and quoted values.
 pub fn command(v: &UpValues, pull: bool, remove_orphans: bool) -> Vec<CommandPart> {
     let mut parts = Vec::new();
     let fixed = |parts: &mut Vec<CommandPart>, text: &str| match parts.last_mut() {
@@ -417,7 +433,9 @@ pub fn command(v: &UpValues, pull: bool, remove_orphans: bool) -> Vec<CommandPar
             from_label: true,
         });
     };
-    fixed(&mut parts, "docker compose --project-name ");
+    fixed(&mut parts, "docker --host ");
+    value(&mut parts, &format!("unix://{}", v.socket));
+    fixed(&mut parts, " compose --project-name ");
     value(&mut parts, &v.project);
     fixed(&mut parts, " --project-directory ");
     value(&mut parts, &v.working_dir);
@@ -429,7 +447,7 @@ pub fn command(v: &UpValues, pull: bool, remove_orphans: bool) -> Vec<CommandPar
         fixed(&mut parts, " --env-file ");
         value(&mut parts, file);
     }
-    fixed(&mut parts, " up --detach");
+    fixed(&mut parts, " up --detach --no-build");
     if pull {
         fixed(&mut parts, PULL_FLAG);
     }
@@ -734,7 +752,8 @@ async fn check(
     conn_id: &str,
     project: &str,
 ) -> Result<(ComposeUpCheck, Option<UpValues>), ToolError> {
-    let (source, raw) = read_values(hub, ctx, client, conn_id, project).await?;
+    let (source, mut raw) = read_values(hub, ctx, client, conn_id, project).await?;
+    raw.socket.clone_from(&ssh.socket_path);
     let mut out = ComposeUpCheck {
         project: project.to_owned(),
         source,
@@ -1040,6 +1059,7 @@ mod tests {
             }
         };
         RawValues {
+            socket: "/var/run/docker.sock".into(),
             project: "shop".into(),
             working_dir: v(wd),
             config_files: v(files),
@@ -1058,9 +1078,9 @@ mod tests {
         let parts = command(&v, false, false);
         assert_eq!(
             line(&parts),
-            "docker compose --project-name 'shop' --project-directory '/srv/shop' --file \
-             '/srv/shop/compose.yaml' --file '/srv/shop/compose.prod.yaml' --env-file \
-             '/srv/shop/.env' up --detach"
+            "docker --host 'unix:///var/run/docker.sock' compose --project-name 'shop' \
+             --project-directory '/srv/shop' --file '/srv/shop/compose.yaml' --file \
+             '/srv/shop/compose.prod.yaml' --env-file '/srv/shop/.env' up --detach --no-build"
         );
         let marked: Vec<&str> = parts
             .iter()
@@ -1070,6 +1090,7 @@ mod tests {
         assert_eq!(
             marked,
             [
+                "'unix:///var/run/docker.sock'",
                 "'shop'",
                 "'/srv/shop'",
                 "'/srv/shop/compose.yaml'",
@@ -1078,7 +1099,8 @@ mod tests {
             ]
         );
         assert!(
-            line(&command(&v, true, true)).ends_with(" up --detach --pull always --remove-orphans")
+            line(&command(&v, true, true))
+                .ends_with(" up --detach --no-build --pull always --remove-orphans")
         );
         // A path with spaces, `$` and `;` is one word, never a second command.
         let v = check_values(&raw("/srv/a b;$(x)", "/srv/a b;$(x)/c.yml", "")).unwrap();
@@ -1142,6 +1164,19 @@ mod tests {
         let mut r = raw("/srv/shop", ok, "");
         r.working_dir.push("/srv/other".into());
         assert_eq!(refused(r), (WorkingDir, Differ));
+        // The socket path comes from the profile and is checked first, as the labels are.
+        for (socket, problem) in [
+            ("/run/d'ocker.sock", Quote),
+            ("/run/docker\\.sock", Quote),
+            ("/run/docker.sock\n/tmp/x", LineBreak),
+            ("/run/../docker.sock", DotDot),
+            ("run/docker.sock", Relative),
+            ("", Relative),
+        ] {
+            let mut r = raw("srv/shop", ok, "");
+            r.socket = socket.into();
+            assert_eq!(refused(r), (Socket, problem), "{socket:?}");
+        }
     }
 
     type Answer = Result<Ran, ToolError>;

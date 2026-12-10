@@ -1637,7 +1637,7 @@ async fn lab_compose_up_brings_the_drop_project_back_as_the_login() {
         .collect::<String>();
     assert_eq!(
         command,
-        "docker compose --project-name 'drop' --project-directory '/lab' --file '/lab/drop.yaml' up --detach"
+        "docker --host 'unix:///var/run/docker.sock' compose --project-name 'drop' --project-directory '/lab' --file '/lab/drop.yaml' up --detach --no-build"
     );
 
     tab.call(

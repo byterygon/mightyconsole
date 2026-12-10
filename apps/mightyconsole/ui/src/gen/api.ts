@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:7f70b8e0777b5d0efd08d2d3af7716d535afafb43f50333d43fd12c449382c69";
+export const SCHEMA_HASH = "sha256:b7a6bbfdd374b43719387e6c9cadef298438b794bab552ed48ef751108758a9a";
 
 // ---- Types
 
@@ -725,9 +725,14 @@ export type CodecInfo = { id: CodecId, label: string, needsSchema: boolean, canE
 export type CodecSelector = Auto | CodecId;
 
 /**
- * A piece of the command: fixed text, or a value from the labels (quoted, as it runs).
+ * A piece of the command: fixed text, or a checked value (quoted, as it runs).
  */
-export type CommandPart = { text: string, fromLabel: boolean, };
+export type CommandPart = { text: string, 
+/**
+ * A checked value, marked in the dialog: a label's, or the connection's socket path
+ * (`'unix://<path>'`).
+ */
+fromLabel: boolean, };
 
 export type ComposeCleanupInput = { connId: string, project: string, 
 /**
@@ -6184,9 +6189,9 @@ export type UpEnd = "exited" | "stoppedWaiting" | "sessionEnded";
 export type UpFailure = { "check": "values", field: UpField, problem: UpProblem, } | { "check": "exec", refused: boolean, said?: string, } | { "check": "compose", exitCode?: number, said: string, } | { "check": "files", file: string, };
 
 /**
- * A value Up takes from the labels.
+ * A value Up puts in the command: one taken from the labels, or the connection's socket path.
  */
-export type UpField = "project" | "workingDir" | "configFiles" | "envFiles";
+export type UpField = "socket" | "project" | "workingDir" | "configFiles" | "envFiles";
 
 /**
  * The first compose file, as the host's `stat` describes it.

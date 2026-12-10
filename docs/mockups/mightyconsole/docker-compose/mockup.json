@@ -2,7 +2,8 @@
   "id": "docker-compose",
   "title": "Docker: stats of every container for the host and for a Compose project; Compose up, down and clean up",
   "tasks": [
-    "TSK-216"
+    "TSK-216",
+    "TSK-274"
   ],
   "specs": [
     "DOC-21",
@@ -15,7 +16,7 @@
   "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact&lang=en|vi",
   "fonts": "none",
   "source": "parts written in git; the shell, page.css, monitor.css, icons, dark tokens, helpers and tail are the NATS monitor mockup's parts, k8s.css the Kubernetes mockup's, used in place",
-  "sha256": "09c8a16d669482ea7f67467780414263678c345d92b5a25261e2be6533e27e04",
+  "sha256": "9cf3f99c45cbab882ab5cfd6023a628015624efdd3986ea4bfe09e61579f488b",
   "parts": [
     "head.html",
     "tokens.snapshot.css",

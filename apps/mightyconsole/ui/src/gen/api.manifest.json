@@ -2502,9 +2502,10 @@
       "description": "`\"auto\"` or a codec id."
     },
     "CommandPart": {
-      "description": "A piece of the command: fixed text, or a value from the labels (quoted, as it runs).",
+      "description": "A piece of the command: fixed text, or a checked value (quoted, as it runs).",
       "properties": {
         "fromLabel": {
+          "description": "A checked value, marked in the dialog: a label's, or the connection's socket path\n(`'unix://<path>'`).",
           "type": "boolean"
         },
         "text": {
@@ -21466,14 +21467,23 @@
       ]
     },
     "UpField": {
-      "description": "A value Up takes from the labels.",
-      "enum": [
-        "project",
-        "workingDir",
-        "configFiles",
-        "envFiles"
-      ],
-      "type": "string"
+      "description": "A value Up puts in the command: one taken from the labels, or the connection's socket path.",
+      "oneOf": [
+        {
+          "enum": [
+            "project",
+            "workingDir",
+            "configFiles",
+            "envFiles"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "socket",
+          "description": "The socket path of the connection (its profile), not a label.",
+          "type": "string"
+        }
+      ]
     },
     "UpFile": {
       "description": "The first compose file, as the host's `stat` describes it.",
@@ -30397,5 +30407,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:7f70b8e0777b5d0efd08d2d3af7716d535afafb43f50333d43fd12c449382c69"
+  "schema_hash": "sha256:b7a6bbfdd374b43719387e6c9cadef298438b794bab552ed48ef751108758a9a"
 }

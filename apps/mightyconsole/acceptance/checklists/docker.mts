@@ -483,7 +483,7 @@ export default {
     },
     {
       id: "compose-up",
-      text: "(TSK-246, DOC-21 Open questions 116, 117, 119) Compose Up runs docker compose up --detach on the host over SSH as the profile's login, only with docker.compose.up (admin). Every label value is checked before any command (a Compose project name; absolute paths without a line break, quote or .. step) and passed single-quoted; the host's checks (a login that may run commands, Compose 2, the files) come first, and the dialog shows the exact command with the label values marked. The output streams and is not kept; the command goes on when the tab closes, and the audit records its start and end with the connection, login, project, command line and exit code.",
+      text: "(TSK-246, TSK-274, DOC-21 Open questions 116, 117, 119, 154) Compose Up runs docker --host 'unix://<the connection's socket path>' compose … up --detach --no-build on the host over SSH as the profile's login, only with docker.compose.up (admin). Every label value and the socket path are checked before any command (a Compose project name; absolute paths without a line break, quote or .. step) and passed single-quoted; the host's checks (a login that may run commands, Compose 2, the files) come first, and the dialog shows the exact command with those values marked. The output streams and is not kept; the command goes on when the tab closes, and the audit records its start and end with the connection, login, project, command line and exit code.",
       lab: true,
       checks: [
         cargo("compose_up_checks_the_labels_runs_as_the_login_and_records_start_and_end"),
@@ -504,7 +504,7 @@ export default {
           await run(`__mc.click([...document.querySelectorAll("header button")].find((b) => b.textContent.trim().startsWith("Compose")))`);
           await until(menuItem("Up…"), "Up…");
           await run(`__mc.click(${menuItem("Up…")})`);
-          await until(`__mc.has("Up drop on lab-ssh?") && __mc.has("may run a command") && __mc.has("The files are on lab-ssh") && document.querySelectorAll("[role=dialog] mark[data-from-label]").length === 3`, "Up's checks and the marked command", 30_000);
+          await until(`__mc.has("Up drop on lab-ssh?") && __mc.has("may run a command") && __mc.has("The files are on lab-ssh") && document.querySelectorAll("[role=dialog] mark[data-from-label]").length === 4`, "Up's checks and the marked command", 30_000);
           await shot("up dialog");
           await run(`__mc.click(${dialogButton("Up drop")})`);
           await until(`__mc.has("Up drop: done in")`, "Up's end", 120_000);
