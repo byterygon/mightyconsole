@@ -28,6 +28,7 @@
 //! The procedures are in [`api`]; [`StoreOwners`] tells the Authorizer whose a profile is.
 
 pub mod api;
+pub mod api_tool;
 pub mod connect;
 pub mod docker;
 pub mod lines;
@@ -307,15 +308,20 @@ fn check_record(spec: &ToolSpec, fields: &Value, extras: &Value) -> Result<(), P
 /// An empty value is left out.
 fn check_secrets(
     spec: &ToolSpec,
+    fields: &Value,
     secrets: BTreeMap<String, String>,
 ) -> Result<Vec<(String, Secret)>, ProfileError> {
     let mut out = Vec::new();
     for (field, value) in secrets {
-        if !spec.is_secret(&field) {
+        let api = spec.tool == api_tool::TOOL;
+        if !spec.is_secret(&field) && !(api && api_tool::is_secret(&field)) {
             return Err(invalid(
                 &format!("secrets.{field}"),
                 format!("{} profiles have no secret {field:?}", spec.tool),
             ));
+        }
+        if api {
+            api_tool::check_secret(fields, &field)?;
         }
         if value.is_empty() {
             continue;
@@ -760,6 +766,9 @@ impl ProfileService {
             .extras
             .unwrap_or_else(|| Value::Object(Default::default()));
         check_record(spec, &fields, &extras)?;
+        if tool == api_tool::TOOL {
+            api_tool::check_fields(&mut fields)?;
+        }
         if tool == "docker" {
             docker::check_fields(
                 &p.id,
@@ -782,7 +791,7 @@ impl ProfileService {
                 ),
             ));
         }
-        let secrets = check_secrets(spec, secrets)?;
+        let secrets = check_secrets(spec, &fields, secrets)?;
         let now = now_text(now_ms);
         let profile = StoredProfile {
             id: new_id(now_ms),
@@ -894,6 +903,9 @@ impl ProfileService {
         }
         let line = draft.line;
         check_record(spec, &next.fields, &next.extras)?;
+        if next.tool == api_tool::TOOL {
+            api_tool::check_fields(&mut next.fields)?;
+        }
         if next.tool == "docker" {
             docker::check_fields(
                 &p.id,
@@ -912,7 +924,7 @@ impl ProfileService {
         }
         self.check_link(&next.owner, &next.fields, None)?;
         routes::refuse_route(&next.fields)?;
-        let secrets = check_secrets(spec, secrets)?;
+        let secrets = check_secrets(spec, &next.fields, secrets)?;
         let thing = tree::Thing::Connection { id: id.to_owned() };
         let stored_line = self.line_of(&thing)?;
         let planned = match &line {
@@ -940,6 +952,13 @@ impl ProfileService {
         if own_changed {
             unbind_all = spec.secrets.to_vec();
         }
+        // An API's secrets of an environment follow its base URL (DOC-30 §3.9.2).
+        let other_way = own_changed
+            || spec::at(&current.fields, spec::ROUTE_FIELD)
+                != spec::at(&next.fields, spec::ROUTE_FIELD);
+        let api_unbound = (next.tool == api_tool::TOOL)
+            .then(|| api_tool::Unbound::of(&current.fields, &next.fields, other_way))
+            .filter(|u| !u.is_nothing());
         let unbind: Vec<&str> = unbind_all
             .into_iter()
             .filter(|f| !secrets.iter().any(|(set, _)| set == f))
@@ -963,6 +982,14 @@ impl ProfileService {
                     &p.id,
                     now_ms,
                 )?;
+                if let Some(unbound) = &api_unbound {
+                    let set = |f: &str| secrets.iter().any(|(s, _)| s == f);
+                    removed.extend(api_tool::remove_in(
+                        write,
+                        &SecretOwner::profile(&stored.id),
+                        |f| unbound.covers(f) && !set(f),
+                    )?);
+                }
                 Ok(())
             })
             .map_err(|e| refused.take().unwrap_or_else(|| e.into()))?;
@@ -1093,7 +1120,11 @@ impl ProfileService {
             ));
         }
         let spec = Self::spec(&profile.tool)?;
-        let mut checked = check_secrets(spec, BTreeMap::from([(field.to_owned(), value)]))?;
+        let mut checked = check_secrets(
+            spec,
+            &profile.fields,
+            BTreeMap::from([(field.to_owned(), value)]),
+        )?;
         let Some((field, value)) = checked.pop() else {
             return Err(invalid("value", "empty: remove the secret instead"));
         };
@@ -1284,6 +1315,16 @@ impl ProfileService {
         self.may_move(p, &current.owner, &to, access)?;
         let thing = tree::Thing::Connection { id: id.to_owned() };
         let planned = self.moved_line(p, &thing, line, &self.tree()?)?;
+        // An API taking another way loses every secret (DOC-30 §3.9.2).
+        let unbind_api = current.tool == api_tool::TOOL
+            && match &planned {
+                Some(l) => lines::own_line_changed(
+                    self.line_of(&thing)?.as_ref(),
+                    lines::legacy_line(&current.tool, id, &current.fields).as_ref(),
+                    &l.fields,
+                ),
+                None => false,
+            };
         let mut next = current.clone();
         next.owner = to.clone();
         if let Some(fields) = next.fields.as_object_mut()
@@ -1333,6 +1374,9 @@ impl ProfileService {
                         .map_err(|e| WriteError::Store(e.0))?;
                     if let Some(planned) = planned {
                         self.write_line_in(write, &p.id, &to, planned, &mut refused, now_ms)?;
+                    }
+                    if unbind_api {
+                        api_tool::remove_in(write, &SecretOwner::profile(id), |_| true)?;
                     }
                     Ok(())
                 })

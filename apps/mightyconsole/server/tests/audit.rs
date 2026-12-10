@@ -242,6 +242,8 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
         marked,
         [
             // Reading the log is itself recorded (DOC-25 §3.5.7, TSK-140).
+            "api.connect",
+            "api.test",
             "audit.get",
             "audit.list",
             // It runs commands on the host as the login (DOC-21 Open question 116, TSK-246).

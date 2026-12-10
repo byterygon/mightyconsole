@@ -1,0 +1,483 @@
+//! The profile of the `api` tool (DOC-30 §3.1): an API's spec link, its environments and how its
+//! servers are reached. Its secrets have names of their own (`environments.<id>.schemes.<scheme>`,
+//! one per environment and security scheme) and are bound to their environment's address, so
+//! their rules are here and not in the table of [`super::spec`] (DOC-30 §3.9.2).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use url::Url;
+
+use super::{ProfileError, invalid, spec};
+
+pub const TOOL: &str = "api";
+/// "On this server's machine": a base URL or spec link may reach loopback (DOC-30 OQ 2).
+pub const HOST_FIELD: &str = "onServerHost";
+
+const MAX_ENVIRONMENTS: usize = 50;
+/// Shared variables of one environment (DOC-30 §3.7).
+const MAX_VARIABLES: usize = 200;
+const MAX_VARIABLE_BYTES: usize = 64 * 1024;
+const MAX_URL: usize = 2048;
+const MAX_NAME: usize = 128;
+
+/// An API's `fields`. A field it does not know is refused, so that a value typed for a secret
+/// never lands in the record.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Fields {
+    /// None for a plain HTTP API.
+    #[serde(default)]
+    spec: Option<Spec>,
+    #[serde(default)]
+    environments: Vec<Environment>,
+    #[serde(default)]
+    #[allow(dead_code, reason = "only its shape is checked here")]
+    tls: Option<Tls>,
+    #[serde(default)]
+    #[allow(dead_code, reason = "only its shape is checked here")]
+    on_server_host: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Spec {
+    /// A Swagger UI page or the spec itself.
+    link: String,
+    /// How the link is fetched; its value is the secret `spec.secret`.
+    #[serde(default)]
+    credential: Credential,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    header_name: Option<String>,
+    /// The definition picked when the page lists several.
+    #[serde(default)]
+    definition: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Credential {
+    #[default]
+    None,
+    Basic,
+    Header,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Environment {
+    id: String,
+    name: String,
+    base_url: String,
+    /// Shared by everyone who uses the API, and not secret.
+    #[serde(default)]
+    variables: BTreeMap<String, String>,
+    #[serde(default)]
+    color: Option<String>,
+    /// A Write send needs a click (DOC-30 §3.17.2).
+    #[serde(default)]
+    #[allow(dead_code, reason = "read by the send procedures")]
+    protected: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(dead_code, reason = "checked when it is used; here only its shape")]
+struct Tls {
+    #[serde(default)]
+    ca_pem: Option<String>,
+    #[serde(default)]
+    server_name: Option<String>,
+    #[serde(default)]
+    client_cert_pem: Option<String>,
+}
+
+fn parse(fields: &Value) -> Result<Fields, ProfileError> {
+    serde_json::from_value(fields.clone()).map_err(|e| invalid("fields", e.to_string()))
+}
+
+/// An address a person gives: HTTP, without a login in it (it would be stored in the clear).
+fn check_url(field: &str, text: &str) -> Result<(), ProfileError> {
+    let url = Url::parse(text.trim())
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+        .ok_or_else(|| invalid(field, "an http:// or https:// address"))?;
+    if text.len() > MAX_URL {
+        return Err(invalid(field, format!("at most {MAX_URL} characters")));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(invalid(
+            field,
+            "put the login in the credential, not in the address",
+        ));
+    }
+    Ok(())
+}
+
+fn check_text(field: &str, text: &str) -> Result<(), ProfileError> {
+    if text.trim().is_empty() || text.chars().count() > MAX_NAME {
+        return Err(invalid(field, format!("1 to {MAX_NAME} characters")));
+    }
+    if text.chars().any(char::is_control) {
+        return Err(invalid(field, "no control characters"));
+    }
+    Ok(())
+}
+
+fn is_id(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn is_variable(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    name.len() <= 64
+        && bytes
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
+/// One way to write "not set": a switch left off, an empty TLS text and the credential `none`
+/// are dropped, so that comparing two records ([`Unbound::of`], the groups of [`spec`]) sees
+/// only real changes.
+fn normalise(fields: &mut Value) {
+    let Some(record) = fields.as_object_mut() else {
+        return;
+    };
+    if record.get(HOST_FIELD) == Some(&Value::Bool(false)) {
+        record.remove(HOST_FIELD);
+    }
+    if let Some(tls) = record.get_mut("tls").and_then(Value::as_object_mut) {
+        tls.retain(|_, v| !(v.is_null() || v.as_str().is_some_and(|t| t.trim().is_empty())));
+        if tls.is_empty() {
+            record.remove("tls");
+        }
+    }
+    if let Some(spec) = record.get_mut("spec").and_then(Value::as_object_mut)
+        && spec.get("credential") == Some(&json!("none"))
+    {
+        spec.remove("credential");
+    }
+}
+
+/// The record's rules, after writing it the one way ([`normalise`]).
+pub fn check_fields(fields: &mut Value) -> Result<(), ProfileError> {
+    normalise(fields);
+    let fields = parse(fields)?;
+    if let Some(spec) = &fields.spec {
+        check_url("fields.spec.link", &spec.link)?;
+        match spec.credential {
+            Credential::None => {}
+            Credential::Basic => check_text(
+                "fields.spec.username",
+                spec.username.as_deref().unwrap_or_default(),
+            )?,
+            Credential::Header => {
+                let name = spec.header_name.as_deref().unwrap_or_default();
+                if hyper::header::HeaderName::from_bytes(name.as_bytes()).is_err() {
+                    return Err(invalid("fields.spec.headerName", "a header's name"));
+                }
+            }
+        }
+        if let Some(definition) = &spec.definition {
+            check_text("fields.spec.definition", definition)?;
+        }
+    }
+    let count = fields.environments.len();
+    if count == 0 || count > MAX_ENVIRONMENTS {
+        return Err(invalid(
+            "fields.environments",
+            format!("1 to {MAX_ENVIRONMENTS} environments"),
+        ));
+    }
+    let mut ids = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    for (n, env) in fields.environments.iter().enumerate() {
+        let at = |field: &str| format!("fields.environments.{n}.{field}");
+        if !is_id(&env.id) || !ids.insert(&env.id) {
+            return Err(invalid(
+                &at("id"),
+                "letters, digits, - and _, once in the API",
+            ));
+        }
+        check_text(&at("name"), &env.name)?;
+        if !names.insert(env.name.trim()) {
+            return Err(invalid(&at("name"), "another environment has this name"));
+        }
+        check_url(&at("baseUrl"), &env.base_url)?;
+        let url = Url::parse(env.base_url.trim()).ok();
+        if url.is_some_and(|u| u.query().is_some() || u.fragment().is_some()) {
+            return Err(invalid(&at("baseUrl"), "no ? or # in a base URL"));
+        }
+        super::check_color(&env.color)?;
+        if env.variables.len() > MAX_VARIABLES {
+            return Err(invalid(
+                &at("variables"),
+                format!("at most {MAX_VARIABLES} variables"),
+            ));
+        }
+        for (name, value) in &env.variables {
+            if !is_variable(name) || value.len() > MAX_VARIABLE_BYTES {
+                return Err(invalid(
+                    &at("variables"),
+                    "a name is a letter or _ and up to 63 letters, digits, _ . -; a value at most 64 KiB",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The environment and the scheme of `environments.<id>.schemes.<scheme>`. A scheme's name is
+/// the spec author's: any text, so the first separators decide.
+fn scheme_of(field: &str) -> Option<(&str, &str)> {
+    let (id, scheme) = field
+        .strip_prefix("environments.")?
+        .split_once(".schemes.")?;
+    (is_id(id)
+        && !scheme.is_empty()
+        && scheme.chars().count() <= MAX_NAME
+        && !scheme.chars().any(char::is_control))
+    .then_some((id, scheme))
+}
+
+/// Whether `field` names a secret of an environment.
+pub fn is_secret(field: &str) -> bool {
+    scheme_of(field).is_some()
+}
+
+/// Refuses a secret of an environment the API does not have.
+pub fn check_secret(fields: &Value, field: &str) -> Result<(), ProfileError> {
+    let Some((id, _)) = scheme_of(field) else {
+        return Ok(());
+    };
+    if base_urls(fields).contains_key(id) {
+        return Ok(());
+    }
+    Err(invalid(
+        &format!("secrets.{field}"),
+        format!("this API has no environment {id:?}"),
+    ))
+}
+
+fn base_urls(fields: &Value) -> BTreeMap<&str, &Value> {
+    fields["environments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| Some((e["id"].as_str()?, &e["baseUrl"])))
+        .collect()
+}
+
+/// Which secrets of environments a change removes: the API's own and every person's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unbound {
+    /// How the API is reached changed: every one.
+    All,
+    /// These environments' address changed, or they are gone.
+    Environments(BTreeSet<String>),
+}
+
+impl Unbound {
+    /// What changing `before` to `after` removes. `other_way`: its Reached from changed.
+    pub fn of(before: &Value, after: &Value, other_way: bool) -> Unbound {
+        let moved = |path: &str| spec::at(before, path) != spec::at(after, path);
+        if other_way
+            || ["tls.caPem", "tls.serverName", HOST_FIELD]
+                .into_iter()
+                .any(moved)
+        {
+            return Unbound::All;
+        }
+        let now = base_urls(after);
+        Unbound::Environments(
+            base_urls(before)
+                .into_iter()
+                .filter(|(id, url)| now.get(id) != Some(url))
+                .map(|(id, _)| id.to_owned())
+                .collect(),
+        )
+    }
+
+    pub fn is_nothing(&self) -> bool {
+        matches!(self, Unbound::Environments(ids) if ids.is_empty())
+    }
+
+    /// Whether the secret `field` goes: `environments.<id>.…`, the API's scheme secrets and a
+    /// person's scheme secrets and variables alike.
+    pub fn covers(&self, field: &str) -> bool {
+        let Some((id, _)) = field
+            .strip_prefix("environments.")
+            .and_then(|rest| rest.split_once('.'))
+        else {
+            return false;
+        };
+        match self {
+            Unbound::All => true,
+            Unbound::Environments(ids) => ids.contains(id),
+        }
+    }
+}
+
+/// Removes the secrets of `owner` for which `gone` holds, in a write transaction; the fields
+/// removed.
+pub(super) fn remove_in(
+    write: &redb::WriteTransaction,
+    owner: &crate::secrets::Owner,
+    mut gone: impl FnMut(&str) -> bool,
+) -> Result<Vec<String>, crate::secrets::SecretError> {
+    use crate::secrets::table;
+    let (mut secrets, _) = table::open_tables(write)?;
+    let mut removed = Vec::new();
+    for field in table::fields_in(&secrets, owner)? {
+        if gone(&field) && table::remove_in(&mut secrets, owner, &field)? {
+            removed.push(field);
+        }
+    }
+    Ok(removed)
+}
+
+/// The environments as an administrator sees another user's: where they are, not their
+/// variables (DOC-25 §3.4.2).
+pub fn environments_view(fields: &Value) -> Value {
+    let all = fields["environments"].as_array().into_iter().flatten();
+    all.map(|e| json!({ "id": e["id"], "name": e["name"], "baseUrl": e["baseUrl"] }))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fields() -> Value {
+        json!({
+            "spec": { "link": "https://a.example/docs", "credential": "basic", "username": "u" },
+            "environments": [
+                { "id": "dev", "name": "dev", "baseUrl": "https://dev.example/api", "variables": { "a.b": "1" } },
+                { "id": "prod", "name": "production", "baseUrl": "https://a.example/api", "color": "red", "protected": true },
+            ],
+            "tls": { "serverName": "a.example" },
+        })
+    }
+
+    #[test]
+    fn the_record_is_checked() {
+        check_fields(&mut fields()).unwrap();
+        let mut plain = json!({
+            "environments": [{ "id": "a", "name": "a", "baseUrl": "http://h:1" }],
+            "onServerHost": false,
+            "tls": { "caPem": "" },
+            "spec": { "link": "http://h:1/docs", "credential": "none" },
+        });
+        check_fields(&mut plain).expect("a plain HTTP API");
+        assert_eq!(
+            plain,
+            json!({
+                "environments": [{ "id": "a", "name": "a", "baseUrl": "http://h:1" }],
+                "spec": { "link": "http://h:1/docs" },
+            }),
+            "written the one way"
+        );
+        let broken: [(&str, Value, &str); 10] = [
+            ("/spec/link", json!("ftp://a"), "spec.link"),
+            (
+                "/spec/link",
+                json!("https://u:p@a.example/docs"),
+                "spec.link",
+            ),
+            ("/spec/username", json!(""), "spec.username"),
+            ("/environments", json!([]), "environments"),
+            ("/environments/1/id", json!("dev"), "environments.1.id"),
+            ("/environments/1/id", json!("a.b"), "environments.1.id"),
+            ("/environments/1/name", json!("dev"), "environments.1.name"),
+            (
+                "/environments/0/baseUrl",
+                json!("https://a/?x=1"),
+                "environments.0.baseUrl",
+            ),
+            (
+                "/environments/0/variables",
+                json!({ "1a": "" }),
+                "environments.0.variables",
+            ),
+            // A value for a secret has no place in the record.
+            (
+                "/environments/0/variables",
+                json!({ "a": { "token": "t" } }),
+                "fields",
+            ),
+        ];
+        for (path, value, field) in broken {
+            let mut record = fields();
+            *record.pointer_mut(path).unwrap() = value.clone();
+            match check_fields(&mut record) {
+                Err(ProfileError::Invalid { field: got, .. }) => {
+                    assert!(got.contains(field), "{path} {value}: {got}")
+                }
+                other => panic!("{path} {value}: {other:?}"),
+            }
+        }
+        let mut extra = fields();
+        extra["environments"][0]["token"] = json!("t");
+        assert!(check_fields(&mut extra).is_err());
+    }
+
+    #[test]
+    fn a_scheme_secret_names_its_environment() {
+        assert!(is_secret("environments.dev.schemes.bearerAuth"));
+        assert!(is_secret("environments.dev.schemes.My key.v2"));
+        for field in [
+            "environments.dev.schemes.",
+            "environments..schemes.a",
+            "environments.a.b.schemes.c",
+            "environments.dev.variables.a",
+            "environments.dev.schemes.a\u{1f}b",
+            "spec.secret",
+        ] {
+            assert!(!is_secret(field), "{field:?}");
+        }
+        check_secret(&fields(), "environments.dev.schemes.a").unwrap();
+        check_secret(&fields(), "spec.secret").unwrap();
+        assert!(check_secret(&fields(), "environments.gone.schemes.a").is_err());
+    }
+
+    #[test]
+    fn a_changed_address_takes_its_environments_secrets_only() {
+        let before = fields();
+        let dev = "environments.dev.schemes.a";
+        let prod = "environments.prod.schemes.a";
+        let covers = |after: &Value, other_way| {
+            let unbound = Unbound::of(&before, after, other_way);
+            (
+                unbound.covers(dev),
+                unbound.covers(prod),
+                unbound.is_nothing(),
+            )
+        };
+        assert_eq!(covers(&before, false), (false, false, true));
+        let mut after = before.clone();
+        // A name, a colour, a variable or the spec link is not where requests go.
+        after["environments"][0]["name"] = json!("development");
+        after["spec"]["link"] = json!("https://b.example");
+        assert_eq!(covers(&after, false), (false, false, true));
+        after["environments"][0]["baseUrl"] = json!("https://evil.example/api");
+        assert_eq!(covers(&after, false), (true, false, false));
+        after["environments"].as_array_mut().unwrap().remove(0);
+        assert_eq!(covers(&after, false), (true, false, false));
+        assert_eq!(covers(&before, true), (true, true, false));
+        for (path, value) in [("tls", json!({ "caPem": "x" })), (HOST_FIELD, json!(true))] {
+            let mut after = before.clone();
+            after[path] = value;
+            assert_eq!(covers(&after, false), (true, true, false), "{path}");
+        }
+        // A person's own variables go with them.
+        assert!(Unbound::All.covers("environments.dev.variables.token"));
+        assert!(!Unbound::All.covers("spec.secret"), "that is the table's");
+    }
+}

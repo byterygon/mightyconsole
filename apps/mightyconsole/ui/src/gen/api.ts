@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:9083bfd576b4c990dab67cf4808476ada9de04347c166519fc2bb2b348c3ff2d";
+export const SCHEMA_HASH = "sha256:68495fb0992849c1ef08dc64e92302427d22772f64582c00d611b5b77aaf12e2";
 
 // ---- Types
 
@@ -129,6 +129,57 @@ export type AdminView = {
  */
 id: string, displayName: string, sinceMs?: number, by?: Person, };
 
+export type ApiConnIdInput = { connId: string, };
+
+export type ApiConnectInput = { 
+/**
+ * The stored API to open: the server opens its secrets; the browser never sends one.
+ */
+profileId: string, };
+
+export type ApiConnectOutput = { connId: string, };
+
+/**
+ * One of the specs a page lists.
+ */
+export type ApiDefinition = { name: string, url: string, };
+
+/**
+ * Whether an environment's base URL answers.
+ */
+export type ApiEnvironmentCheck = { id: string, 
+/**
+ * The HTTP status it answered (any status is an answer).
+ */
+status?: number, 
+/**
+ * Why there was no answer.
+ */
+error?: string, };
+
+/**
+ * The spec the add form's Test found.
+ */
+export type ApiFound = { 
+/**
+ * What a sync fetches.
+ */
+url: string, via: ApiFoundVia, definition?: string, title: string, version: string, 
+/**
+ * The version the document was written in (`3.1.0`, `2.0`).
+ */
+openapi: string, endpoints: number, tags: number, 
+/**
+ * The servers it lists, resolved against its URL with their variables at their defaults:
+ * what the form proposes as environments.
+ */
+servers: Array<ApiServer>, };
+
+/**
+ * How the spec was found.
+ */
+export type ApiFoundVia = "link" | "query" | "page" | "config" | "inline" | "wellKnown";
+
 /**
  * A resource type, as discovery lists it (the preferred version of each group).
  */
@@ -141,6 +192,32 @@ group: string, version: string, kind: string,
  * The plural the URL uses (`pods`, `deployments`).
  */
 plural: string, namespaced: boolean, verbs: Array<string>, shortNames: Array<string>, categories: Array<string>, };
+
+/**
+ * A server the spec lists: information only, never adopted (DOC-30 §3.9.2).
+ */
+export type ApiServer = { url: string, description?: string, };
+
+export type ApiTestOutput = { 
+/**
+ * None for a plain HTTP API, or when nothing was found.
+ */
+spec?: ApiFound, 
+/**
+ * The page lists several and none is picked: the person picks one (`spec.definition`).
+ */
+definitions: Array<ApiDefinition>, 
+/**
+ * What was tried and did not give the spec, in order.
+ */
+tried: Array<ApiTried>, fetches: number, elapsedMs: number, environments: Array<ApiEnvironmentCheck>, };
+
+/**
+ * An address the discovery tried that did not give the spec.
+ */
+export type ApiTried = { url: string, reason: ApiTriedReason, status?: number, detail?: string, };
+
+export type ApiTriedReason = "status" | "nothingNamed" | "notASpec" | "overLimit" | "unreachable";
 
 /**
  * Pushed on `app.events` (spec §2.7). One subscription per page.
@@ -3144,19 +3221,7 @@ backoffMs?: Array<number>,
 /**
  * Labels for people and tools. The server adds `_nats.*` keys: they are shown, never sent.
  */
-metadata?: { [key in string]: string }, 
-/**
- * Pull only. Absent: no priority groups.
- */
-priorityPolicy?: NatsPriorityPolicy, 
-/**
- * The groups a pull names; at least one with a policy.
- */
-priorityGroups?: Array<string>, 
-/**
- * Pinned client: how long it may go without pulling. Absent: the server's 2 minutes.
- */
-priorityTimeoutMs?: number, };
+metadata?: { [key in string]: string }, };
 
 export type NatsConsumerCreateInput = { connId: string, stream: string, config: NatsConsumerConfig, };
 
@@ -3191,11 +3256,7 @@ pushBound: boolean, paused: boolean,
 /**
  * While paused: the time left, in milliseconds.
  */
-pauseRemainingMs?: number, 
-/**
- * NATS 2.12 reports the first group only: it keeps one pin per consumer.
- */
-priorityGroups?: Array<NatsPriorityGroup>, cluster?: NatsClusterInfo, };
+pauseRemainingMs?: number, cluster?: NatsClusterInfo, };
 
 export type NatsConsumerInput = { connId: string, stream: string, consumer: string, };
 
@@ -3204,12 +3265,6 @@ export type NatsConsumerPauseInput = { connId: string, stream: string, consumer:
  * When delivery starts again, microseconds since the epoch; in the future.
  */
 untilUs: number, };
-
-export type NatsConsumerUnpinInput = { connId: string, stream: string, consumer: string, 
-/**
- * One of the consumer's priority groups.
- */
-group: string, };
 
 export type NatsDeadLetter = { streamSeq: number, reason: NatsDeadLetterReason, 
 /**
@@ -3592,20 +3647,6 @@ activeMs: number, };
  */
 export type NatsPlacement = { cluster?: string, tags: Array<string>, };
 
-/**
- * A priority group's state, as the server reports it.
- */
-export type NatsPriorityGroup = { group: string, 
-/**
- * The `Nats-Pin-Id` of the pinned client; absent while nobody is pinned.
- */
-pinnedClientId?: string, pinnedSinceUs?: number, };
-
-/**
- * How a pull consumer shares its messages between the pulls of a priority group (NATS 2.11+).
- */
-export type NatsPriorityPolicy = "overflow" | "pinnedClient" | "prioritized";
-
 export type NatsPublishInput = { connId: string, subject: string, 
 /**
  * The reply subject a responder answers to.
@@ -3832,12 +3873,6 @@ export type NatsStreamPurgeInput = { connId: string, stream: string, subject?: s
 
 export type NatsStreamPurgeOutput = { purged: number, };
 
-export type NatsStreamRemovePeerInput = { connId: string, stream: string, 
-/**
- * A server of the stream's cluster, as `cluster.leader` and `cluster.replicas` name it.
- */
-peer: string, };
-
 /**
  * A stream this one mirrors or sources from (read only here: spec §6.6, "later").
  */
@@ -3856,12 +3891,6 @@ firstUs?: number, lastSequence: number, lastUs?: number, consumers: number, subj
  * Messages deleted inside the range (interior gaps).
  */
 deleted: number, };
-
-export type NatsStreamStepDownInput = { connId: string, stream: string, 
-/**
- * The server that should lead next; absent: any current replica.
- */
-preferred?: string, };
 
 /**
  * One line of the stream list (spec §6.5, `StreamSummary`).
@@ -6035,7 +6064,7 @@ export type ToolErrorKind = "Connect" | "Auth" | "Tls" | "HostKey" | "Forbidden"
  */
 export type ToolInfo = { 
 /**
- * The tool's namespace: `echo`, `nats`, `kafka`, `k8s`, `temporal`, `docker`, `langgraph`.
+ * The tool's namespace: `echo`, `nats`, `kafka`, `k8s`, `temporal`, `docker`, `langgraph`, `api`.
  */
 id: string, 
 /**
@@ -6676,6 +6705,9 @@ export interface Procedures {
   readonly "admin.workspaces.delete": ProcedureDef<"mutation", WorkspaceDeleteInput, Empty, ToolError>;
   readonly "admin.workspaces.list": ProcedureDef<"query", Empty, WorkspacesOutput, ToolError>;
   readonly "admin.workspaces.update": ProcedureDef<"mutation", WorkspaceUpdateInput, WorkspaceView, ToolError>;
+  readonly "api.connect": ProcedureDef<"mutation", ApiConnectInput, ApiConnectOutput, ToolError>;
+  readonly "api.disconnect": ProcedureDef<"mutation", ApiConnIdInput, Empty, ToolError>;
+  readonly "api.test": ProcedureDef<"mutation", ToolTestInput, ApiTestOutput, ToolError>;
   readonly "app.account.changePassword": ProcedureDef<"mutation", ChangePasswordInput, Empty, ToolError>;
   readonly "app.account.totp.begin": ProcedureDef<"mutation", Empty, TotpEnrolmentOutput, ToolError>;
   readonly "app.account.totp.confirm": ProcedureDef<"mutation", TotpConfirmInput, RecoveryCodes, ToolError>;
@@ -6843,8 +6875,6 @@ export interface Procedures {
   readonly "nats.js.consumers.list": ProcedureDef<"query", NatsStreamInput, Array<NatsConsumerInfo>, ToolError>;
   readonly "nats.js.consumers.pause": ProcedureDef<"mutation", NatsConsumerPauseInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.resume": ProcedureDef<"mutation", NatsConsumerInput, NatsConsumerInfo, ToolError>;
-  readonly "nats.js.consumers.stepDown": ProcedureDef<"mutation", NatsConsumerInput, NatsConsumerInfo, ToolError>;
-  readonly "nats.js.consumers.unpin": ProcedureDef<"mutation", NatsConsumerUnpinInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.update": ProcedureDef<"mutation", NatsConsumerCreateInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.publish": ProcedureDef<"mutation", NatsJsPublishInput, NatsJsPublishOutput, ToolError>;
   readonly "nats.js.streams.browse": ProcedureDef<"stream", NatsBrowseInput, TailSummary, ToolError>;
@@ -6855,8 +6885,6 @@ export interface Procedures {
   readonly "nats.js.streams.info": ProcedureDef<"query", NatsStreamInfoInput, NatsStreamInfo, ToolError>;
   readonly "nats.js.streams.list": ProcedureDef<"query", NatsStreamsListInput, Array<NatsStreamSummary>, ToolError>;
   readonly "nats.js.streams.purge": ProcedureDef<"mutation", NatsStreamPurgeInput, NatsStreamPurgeOutput, ToolError>;
-  readonly "nats.js.streams.removePeer": ProcedureDef<"mutation", NatsStreamRemovePeerInput, NatsStreamInfo, ToolError>;
-  readonly "nats.js.streams.stepDown": ProcedureDef<"mutation", NatsStreamStepDownInput, NatsStreamInfo, ToolError>;
   readonly "nats.js.streams.update": ProcedureDef<"mutation", NatsStreamConfigInput, NatsStreamInfo, ToolError>;
   readonly "nats.kv.buckets.create": ProcedureDef<"mutation", NatsKvCreateInput, NatsKvBucketInfo, ToolError>;
   readonly "nats.kv.buckets.delete": ProcedureDef<"mutation", NatsKvBucketInput, Empty, ToolError>;
@@ -7024,6 +7052,11 @@ export interface Api {
       readonly list: Procedures["admin.workspaces.list"];
       readonly update: Procedures["admin.workspaces.update"];
     };
+  };
+  readonly api: {
+    readonly connect: Procedures["api.connect"];
+    readonly disconnect: Procedures["api.disconnect"];
+    readonly test: Procedures["api.test"];
   };
   readonly app: {
     readonly account: {
@@ -7291,8 +7324,6 @@ export interface Api {
         readonly list: Procedures["nats.js.consumers.list"];
         readonly pause: Procedures["nats.js.consumers.pause"];
         readonly resume: Procedures["nats.js.consumers.resume"];
-        readonly stepDown: Procedures["nats.js.consumers.stepDown"];
-        readonly unpin: Procedures["nats.js.consumers.unpin"];
         readonly update: Procedures["nats.js.consumers.update"];
       };
       readonly publish: Procedures["nats.js.publish"];
@@ -7305,8 +7336,6 @@ export interface Api {
         readonly info: Procedures["nats.js.streams.info"];
         readonly list: Procedures["nats.js.streams.list"];
         readonly purge: Procedures["nats.js.streams.purge"];
-        readonly removePeer: Procedures["nats.js.streams.removePeer"];
-        readonly stepDown: Procedures["nats.js.streams.stepDown"];
         readonly update: Procedures["nats.js.streams.update"];
       };
     };
@@ -7792,6 +7821,38 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+    },
+  },
+  api: {
+    connect: {
+      name: "api.connect",
+      kind: "mutation",
+      perm: "api.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    disconnect: {
+      name: "api.disconnect",
+      kind: "mutation",
+      perm: "api.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    test: {
+      name: "api.test",
+      kind: "mutation",
+      perm: "api.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 120000,
+      timeoutMaxMs: 300000,
     },
   },
   app: {
@@ -9563,26 +9624,6 @@ export const procedures: Api = {
           timeoutDefaultMs: 30000,
           timeoutMaxMs: 300000,
         },
-        stepDown: {
-          name: "nats.js.consumers.stepDown",
-          kind: "mutation",
-          perm: "nats.write",
-          risk: "Write",
-          agent: "hidden",
-          deprecated: false,
-          timeoutDefaultMs: 30000,
-          timeoutMaxMs: 300000,
-        },
-        unpin: {
-          name: "nats.js.consumers.unpin",
-          kind: "mutation",
-          perm: "nats.write",
-          risk: "Write",
-          agent: "hidden",
-          deprecated: false,
-          timeoutDefaultMs: 30000,
-          timeoutMaxMs: 300000,
-        },
         update: {
           name: "nats.js.consumers.update",
           kind: "mutation",
@@ -9680,26 +9721,6 @@ export const procedures: Api = {
           kind: "mutation",
           perm: "nats.destroy",
           risk: "Destructive",
-          agent: "hidden",
-          deprecated: false,
-          timeoutDefaultMs: 30000,
-          timeoutMaxMs: 300000,
-        },
-        removePeer: {
-          name: "nats.js.streams.removePeer",
-          kind: "mutation",
-          perm: "nats.destroy",
-          risk: "Destructive",
-          agent: "hidden",
-          deprecated: false,
-          timeoutDefaultMs: 30000,
-          timeoutMaxMs: 300000,
-        },
-        stepDown: {
-          name: "nats.js.streams.stepDown",
-          kind: "mutation",
-          perm: "nats.write",
-          risk: "Write",
           agent: "hidden",
           deprecated: false,
           timeoutDefaultMs: 30000,

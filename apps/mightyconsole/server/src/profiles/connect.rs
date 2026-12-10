@@ -97,11 +97,53 @@ pub fn connect_profile(tool: &str, view: &View<'_>) -> Result<Value, ProfileErro
         "docker" => Ok(docker(view)),
         "langgraph" => Ok(langgraph(view)),
         "k8s" => Ok(k8s(view)),
+        "api" => Ok(api(view)),
         other => Err(ProfileError::Invalid {
             field: "tool".into(),
             message: format!("{other} has no connect profile"),
         }),
     }
+}
+
+/// An API (DOC-30 §3.1): what fetching its spec and reaching its environments needs. The
+/// secrets of its environments are not in it: they go with a send.
+fn api(v: &View<'_>) -> Value {
+    let link = v.field("spec");
+    let spec = if link.is_object() {
+        let credential = match text(&link["credential"]) {
+            c @ ("basic" | "header") => c,
+            _ => "none",
+        };
+        json!({
+            "link": text(&link["link"]).trim(),
+            "credential": credential,
+            "username": trimmed(&link["username"]),
+            "headerName": trimmed(&link["headerName"]),
+            "definition": non_empty(&link["definition"]),
+            "secret": if credential == "none" { Value::Null } else { v.secret("spec.secret") },
+        })
+    } else {
+        Value::Null
+    };
+    let environments: Vec<Value> = v
+        .field("environments")
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| json!({ "id": e["id"], "name": e["name"], "baseUrl": text(&e["baseUrl"]).trim() }))
+        .collect();
+    json!({
+        "name": v.name,
+        "spec": spec,
+        "environments": environments,
+        "tls": {
+            "caPem": non_empty(v.field("tls.caPem")),
+            "serverName": non_empty(v.field("tls.serverName")),
+            "clientCertPem": non_empty(v.field("tls.clientCertPem")),
+            "clientKeyPem": v.secret("tls.clientKeyPem"),
+        },
+        "onServerHost": v.field(super::api_tool::HOST_FIELD) == &Value::Bool(true),
+    })
 }
 
 fn echo(v: &View<'_>) -> Value {
@@ -653,9 +695,13 @@ impl ProfileService {
             field: "tool".into(),
             message: format!("no tool {tool:?} keeps profiles"),
         })?;
+        let mut draft = draft;
         let line = draft.line.clone();
         let extras = draft.extras.unwrap_or_else(|| json!({}));
         check_record(spec, &draft.fields, &extras)?;
+        if tool == super::api_tool::TOOL {
+            super::api_tool::check_fields(&mut draft.fields)?;
+        }
         if tool == "docker" {
             super::docker::refuse_ssh_shape(&draft.fields)?;
         }
@@ -672,7 +718,9 @@ impl ProfileService {
         self.may_use_host_by(p, spec, &draft.fields, way_from.as_ref(), way_method)?;
         let login = login_fields(tool, &draft.fields, way_from.as_ref(), way_method);
         let mut secrets: BTreeMap<String, Secret> =
-            check_secrets(spec, draft.secrets)?.into_iter().collect();
+            check_secrets(spec, &draft.fields, draft.secrets)?
+                .into_iter()
+                .collect();
         let mut target = crate::authz::targets::browser(tool);
         let mut id = None;
         let mut host = None;

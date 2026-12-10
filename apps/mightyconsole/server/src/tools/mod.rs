@@ -71,6 +71,11 @@ pub fn infos() -> Vec<ToolInfo> {
             version: "hyper 1.12".into(),
         },
         ToolInfo {
+            id: api::TOOL.into(),
+            // HTTP through hyper (DOC-30 §3.8.2).
+            version: "hyper 1.12".into(),
+        },
+        ToolInfo {
             id: temporal::TOOL.into(),
             version: env!("CARGO_PKG_VERSION").into(),
         },
@@ -86,6 +91,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     docker::mount(router, hub)?;
     k8s::mount(router, hub)?;
     langgraph::mount(router, hub)?;
+    router.mount(api::ApiApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalNamespacesApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalWorkflowsApi(Arc::clone(hub)))?;

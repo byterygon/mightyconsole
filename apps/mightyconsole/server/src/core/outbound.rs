@@ -368,6 +368,51 @@ pub async fn connect_tcp(
     timeout: Option<Duration>,
 ) -> Result<TcpStream, ToolError> {
     let addrs = resolve(system, host, port).await?;
+    connect_addrs(system, host, port, addrs, timeout).await
+}
+
+/// Whether `ip` is this machine itself: loopback, or the unspecified address that some systems
+/// route to it.
+pub fn is_own_machine(ip: IpAddr) -> bool {
+    let ip = canonical(ip);
+    ip.is_loopback() || ip.is_unspecified()
+}
+
+/// [`connect_tcp`] that refuses this machine's own addresses (an API not marked "On this
+/// server's machine", DOC-30 OQ 2). The addresses checked are the ones connected to, so a name
+/// cannot resolve elsewhere for the check and to loopback for the connection.
+async fn connect_tcp_away(
+    system: &str,
+    host: &str,
+    port: u16,
+    timeout: Option<Duration>,
+) -> Result<TcpStream, ToolError> {
+    let found = resolve(system, host, port).await?;
+    let away: Vec<SocketAddr> = found
+        .iter()
+        .copied()
+        .filter(|a| !is_own_machine(a.ip()))
+        .collect();
+    if away.is_empty() {
+        return Err(ToolError::new(
+            ToolErrorKind::Forbidden,
+            system,
+            format!(
+                "{host} is this server's own machine: only an API marked \"On this server's \
+                 machine\" reaches it, and saving that mark needs profiles.hostAccess"
+            ),
+        ));
+    }
+    connect_addrs(system, host, port, away, timeout).await
+}
+
+async fn connect_addrs(
+    system: &str,
+    host: &str,
+    port: u16,
+    addrs: Vec<SocketAddr>,
+    timeout: Option<Duration>,
+) -> Result<TcpStream, ToolError> {
     let display = if host.contains(':') {
         format!("[{host}]:{port}")
     } else {
@@ -447,6 +492,8 @@ pub struct Connector {
     system: &'static str,
     timeout: Option<Duration>,
     via: Via,
+    /// Whether a Direct connection may reach this machine itself (loopback).
+    own_machine: bool,
 }
 
 impl Connector {
@@ -455,7 +502,15 @@ impl Connector {
             system,
             timeout,
             via: Via::Direct,
+            own_machine: true,
         }
+    }
+
+    /// Whether a Direct connection may reach this machine itself (default yes). Behind a line,
+    /// loopback is the hop's machine, not this one, and the line's own rules apply.
+    pub fn own_machine(mut self, allowed: bool) -> Connector {
+        self.own_machine = allowed;
+        self
     }
 
     /// Connects through `via` (the profile's route) instead of Direct.
@@ -557,7 +612,12 @@ impl tower_service::Service<Uri> for Connector {
     }
 
     fn call(&mut self, uri: Uri) -> Self::Future {
-        let (system, timeout, via) = (self.system, self.timeout, self.via.clone());
+        let (system, timeout, via, own_machine) = (
+            self.system,
+            self.timeout,
+            self.via.clone(),
+            self.own_machine,
+        );
         Box::pin(async move {
             let host = uri.host().ok_or("the URL has no host")?.to_owned();
             let host = host.trim_matches(['[', ']']).to_owned();
@@ -566,7 +626,11 @@ impl tower_service::Service<Uri> for Connector {
                 _ => 80,
             });
             match via.routed() {
-                None => connect_tcp(system, &host, port, timeout)
+                None if own_machine => connect_tcp(system, &host, port, timeout)
+                    .await
+                    .map(|tcp| TokioIo::new(Conn::Tcp(tcp)))
+                    .map_err(|e| BoxError::from(e.message)),
+                None => connect_tcp_away(system, &host, port, timeout)
                     .await
                     .map(|tcp| TokioIo::new(Conn::Tcp(tcp)))
                     .map_err(|e| BoxError::from(e.message)),
@@ -769,5 +833,26 @@ mod tests {
             addr,
             vec![SocketAddr::new(Ipv4Addr::LOCALHOST.into(), 4222)]
         );
+    }
+
+    #[tokio::test]
+    async fn an_api_not_marked_never_reaches_this_machine() {
+        for host in [
+            "localhost",
+            "127.0.0.1",
+            "127.1.2.3",
+            "::1",
+            "::ffff:127.0.0.1",
+        ] {
+            let err = connect_tcp_away("api", host, 9, None).await.unwrap_err();
+            assert_eq!(err.kind, ToolErrorKind::Forbidden, "{host}");
+            assert!(
+                err.message.contains("own machine"),
+                "{host}: {}",
+                err.message
+            );
+        }
+        assert!(!is_own_machine(ip("10.0.0.1")));
+        assert!(is_own_machine(ip("0.0.0.0")));
     }
 }

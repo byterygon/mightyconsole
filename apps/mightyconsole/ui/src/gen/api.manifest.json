@@ -477,6 +477,176 @@
       ],
       "type": "object"
     },
+    "ApiConnIdInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "ApiConnectInput": {
+      "properties": {
+        "profileId": {
+          "description": "The stored API to open: the server opens its secrets; the browser never sends one.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profileId"
+      ],
+      "type": "object"
+    },
+    "ApiConnectOutput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "ApiDefinition": {
+      "description": "One of the specs a page lists.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "type": "object"
+    },
+    "ApiEnvironmentCheck": {
+      "description": "Whether an environment's base URL answers.",
+      "properties": {
+        "error": {
+          "description": "Why there was no answer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "description": "The HTTP status it answered (any status is an answer).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "ApiFound": {
+      "description": "The spec the add form's Test found.",
+      "properties": {
+        "definition": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endpoints": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openapi": {
+          "description": "The version the document was written in (`3.1.0`, `2.0`).",
+          "type": "string"
+        },
+        "servers": {
+          "description": "The servers it lists, resolved against its URL with their variables at their defaults:\nwhat the form proposes as environments.",
+          "items": {
+            "$ref": "#/$defs/ApiServer"
+          },
+          "type": "array"
+        },
+        "tags": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "description": "What a sync fetches.",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "via": {
+          "$ref": "#/$defs/ApiFoundVia"
+        }
+      },
+      "required": [
+        "url",
+        "via",
+        "title",
+        "version",
+        "openapi",
+        "endpoints",
+        "tags",
+        "servers"
+      ],
+      "type": "object"
+    },
+    "ApiFoundVia": {
+      "description": "How the spec was found.",
+      "oneOf": [
+        {
+          "const": "link",
+          "description": "The link is the spec.",
+          "type": "string"
+        },
+        {
+          "const": "query",
+          "description": "`url=` or `configUrl=` in the link.",
+          "type": "string"
+        },
+        {
+          "const": "page",
+          "description": "Named by the page or its scripts.",
+          "type": "string"
+        },
+        {
+          "const": "config",
+          "description": "Named by a configuration the page or the link points to (springdoc's `swagger-config`).",
+          "type": "string"
+        },
+        {
+          "const": "inline",
+          "description": "Written in one of the page's scripts.",
+          "type": "string"
+        },
+        {
+          "const": "wellKnown",
+          "description": "At a path a framework uses.",
+          "type": "string"
+        }
+      ]
+    },
     "ApiResource": {
       "description": "A resource type, as discovery lists it (the preferred version of each group).",
       "properties": {
@@ -527,6 +697,138 @@
         "categories"
       ],
       "type": "object"
+    },
+    "ApiServer": {
+      "description": "A server the spec lists: information only, never adopted (DOC-30 §3.9.2).",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "ApiTestOutput": {
+      "properties": {
+        "definitions": {
+          "description": "The page lists several and none is picked: the person picks one (`spec.definition`).",
+          "items": {
+            "$ref": "#/$defs/ApiDefinition"
+          },
+          "type": "array"
+        },
+        "elapsedMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "environments": {
+          "items": {
+            "$ref": "#/$defs/ApiEnvironmentCheck"
+          },
+          "type": "array"
+        },
+        "fetches": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiFound"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "None for a plain HTTP API, or when nothing was found."
+        },
+        "tried": {
+          "description": "What was tried and did not give the spec, in order.",
+          "items": {
+            "$ref": "#/$defs/ApiTried"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "definitions",
+        "tried",
+        "fetches",
+        "elapsedMs",
+        "environments"
+      ],
+      "type": "object"
+    },
+    "ApiTried": {
+      "description": "An address the discovery tried that did not give the spec.",
+      "properties": {
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/ApiTriedReason"
+        },
+        "status": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ApiTriedReason": {
+      "oneOf": [
+        {
+          "enum": [
+            "overLimit"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "status",
+          "description": "It answered `status`.",
+          "type": "string"
+        },
+        {
+          "const": "nothingNamed",
+          "description": "An HTML page that names no spec, nor do its scripts.",
+          "type": "string"
+        },
+        {
+          "const": "notASpec",
+          "description": "An answer that is not an OpenAPI document this server reads.",
+          "type": "string"
+        },
+        {
+          "const": "unreachable",
+          "description": "No answer: refused, not resolved, not allowed, TLS.",
+          "type": "string"
+        }
+      ]
     },
     "AppEvent": {
       "description": "Pushed on `app.events` (spec §2.7). One subscription per page.",
@@ -10757,36 +11059,6 @@
             "null"
           ]
         },
-        "priorityGroups": {
-          "description": "The groups a pull names; at least one with a policy.",
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "priorityPolicy": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/NatsPriorityPolicy"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Pull only. Absent: no priority groups."
-        },
-        "priorityTimeoutMs": {
-          "description": "Pinned client: how long it may go without pulling. Absent: the server's 2 minutes.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
         "replay": {
           "$ref": "#/$defs/NatsReplayPolicy"
         },
@@ -10914,16 +11186,6 @@
         "paused": {
           "type": "boolean"
         },
-        "priorityGroups": {
-          "description": "NATS 2.12 reports the first group only: it keeps one pin per consumer.",
-          "items": {
-            "$ref": "#/$defs/NatsPriorityGroup"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
         "pushBound": {
           "description": "Push: a client listens on the deliver subject.",
           "type": "boolean"
@@ -10989,30 +11251,6 @@
         "stream",
         "consumer",
         "untilUs"
-      ],
-      "type": "object"
-    },
-    "NatsConsumerUnpinInput": {
-      "properties": {
-        "connId": {
-          "type": "string"
-        },
-        "consumer": {
-          "type": "string"
-        },
-        "group": {
-          "description": "One of the consumer's priority groups.",
-          "type": "string"
-        },
-        "stream": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "connId",
-        "stream",
-        "consumer",
-        "group"
       ],
       "type": "object"
     },
@@ -12688,52 +12926,6 @@
       ],
       "type": "object"
     },
-    "NatsPriorityGroup": {
-      "description": "A priority group's state, as the server reports it.",
-      "properties": {
-        "group": {
-          "type": "string"
-        },
-        "pinnedClientId": {
-          "description": "The `Nats-Pin-Id` of the pinned client; absent while nobody is pinned.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pinnedSinceUs": {
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "group"
-      ],
-      "type": "object"
-    },
-    "NatsPriorityPolicy": {
-      "description": "How a pull consumer shares its messages between the pulls of a priority group (NATS 2.11+).",
-      "oneOf": [
-        {
-          "const": "overflow",
-          "description": "A pull can ask for messages only when many wait.",
-          "type": "string"
-        },
-        {
-          "const": "pinnedClient",
-          "description": "One pull client gets the messages; the others wait for its pin.",
-          "type": "string"
-        },
-        {
-          "const": "prioritized",
-          "description": "NATS 2.12+. The forms do not offer it; a consumer that has it keeps it.",
-          "type": "string"
-        }
-      ]
-    },
     "NatsPublishInput": {
       "properties": {
         "connId": {
@@ -13794,26 +13986,6 @@
       ],
       "type": "object"
     },
-    "NatsStreamRemovePeerInput": {
-      "properties": {
-        "connId": {
-          "type": "string"
-        },
-        "peer": {
-          "description": "A server of the stream's cluster, as `cluster.leader` and `cluster.replicas` name it.",
-          "type": "string"
-        },
-        "stream": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "connId",
-        "stream",
-        "peer"
-      ],
-      "type": "object"
-    },
     "NatsStreamSource": {
       "description": "A stream this one mirrors or sources from (read only here: spec §6.6, \"later\").",
       "properties": {
@@ -13901,29 +14073,6 @@
         "consumers",
         "subjects",
         "deleted"
-      ],
-      "type": "object"
-    },
-    "NatsStreamStepDownInput": {
-      "properties": {
-        "connId": {
-          "type": "string"
-        },
-        "preferred": {
-          "default": null,
-          "description": "The server that should lead next; absent: any current replica.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "stream": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "connId",
-        "stream"
       ],
       "type": "object"
     },
@@ -20926,7 +21075,7 @@
       "description": "A tool built into the server.",
       "properties": {
         "id": {
-          "description": "The tool's namespace: `echo`, `nats`, `kafka`, `k8s`, `temporal`, `docker`, `langgraph`.",
+          "description": "The tool's namespace: `echo`, `nats`, `kafka`, `k8s`, `temporal`, `docker`, `langgraph`, `api`.",
           "type": "string"
         },
         "version": {
@@ -23573,6 +23722,74 @@
       "redact": [],
       "risk": "Write",
       "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnectInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.connect",
+      "output": {
+        "$ref": "#/$defs/ApiConnectOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.disconnect",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ToolTestInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.test",
+      "output": {
+        "$ref": "#/$defs/ApiTestOutput"
+      },
+      "perm": "api.read",
+      "redact": [
+        "draft.secrets",
+        "draft.line.env.value"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 120000,
       "timeout_max_ms": 300000
     },
     {
@@ -27220,48 +27437,6 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
-        "$ref": "#/$defs/NatsConsumerInput"
-      },
-      "kind": "mutation",
-      "log_input": false,
-      "name": "nats.js.consumers.stepDown",
-      "output": {
-        "$ref": "#/$defs/NatsConsumerInfo"
-      },
-      "perm": "nats.write",
-      "redact": [],
-      "risk": "Write",
-      "timeout_default_ms": 30000,
-      "timeout_max_ms": 300000
-    },
-    {
-      "agent": "hidden",
-      "deprecated": false,
-      "error": {
-        "$ref": "#/$defs/ToolError"
-      },
-      "input": {
-        "$ref": "#/$defs/NatsConsumerUnpinInput"
-      },
-      "kind": "mutation",
-      "log_input": false,
-      "name": "nats.js.consumers.unpin",
-      "output": {
-        "$ref": "#/$defs/NatsConsumerInfo"
-      },
-      "perm": "nats.write",
-      "redact": [],
-      "risk": "Write",
-      "timeout_default_ms": 30000,
-      "timeout_max_ms": 300000
-    },
-    {
-      "agent": "hidden",
-      "deprecated": false,
-      "error": {
-        "$ref": "#/$defs/ToolError"
-      },
-      "input": {
         "$ref": "#/$defs/NatsConsumerCreateInput"
       },
       "kind": "mutation",
@@ -27465,48 +27640,6 @@
       "perm": "nats.destroy",
       "redact": [],
       "risk": "Destructive",
-      "timeout_default_ms": 30000,
-      "timeout_max_ms": 300000
-    },
-    {
-      "agent": "hidden",
-      "deprecated": false,
-      "error": {
-        "$ref": "#/$defs/ToolError"
-      },
-      "input": {
-        "$ref": "#/$defs/NatsStreamRemovePeerInput"
-      },
-      "kind": "mutation",
-      "log_input": false,
-      "name": "nats.js.streams.removePeer",
-      "output": {
-        "$ref": "#/$defs/NatsStreamInfo"
-      },
-      "perm": "nats.destroy",
-      "redact": [],
-      "risk": "Destructive",
-      "timeout_default_ms": 30000,
-      "timeout_max_ms": 300000
-    },
-    {
-      "agent": "hidden",
-      "deprecated": false,
-      "error": {
-        "$ref": "#/$defs/ToolError"
-      },
-      "input": {
-        "$ref": "#/$defs/NatsStreamStepDownInput"
-      },
-      "kind": "mutation",
-      "log_input": false,
-      "name": "nats.js.streams.stepDown",
-      "output": {
-        "$ref": "#/$defs/NatsStreamInfo"
-      },
-      "perm": "nats.write",
-      "redact": [],
-      "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -30027,5 +30160,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:9083bfd576b4c990dab67cf4808476ada9de04347c166519fc2bb2b348c3ff2d"
+  "schema_hash": "sha256:68495fb0992849c1ef08dc64e92302427d22772f64582c00d611b5b77aaf12e2"
 }

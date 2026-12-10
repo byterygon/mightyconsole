@@ -120,6 +120,12 @@ fn drafts(tool: &str) -> Vec<Value> {
                         "sasl": { "mechanism": "SCRAM-SHA-512", "username": "u" } })
             })
             .into(),
+        "api" => vec![
+            json!({ "spec": { "link": format!("http://{closed}/docs"), "credential": "basic", "username": "u" },
+                    "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://{closed}") }] }),
+            json!({ "spec": { "link": format!("https://{closed}/docs"), "credential": "header", "headerName": "X-Seed" },
+                    "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("https://{closed}") }] }),
+        ],
         _ => unreachable!(),
     }
 }
@@ -223,11 +229,16 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
         seeds.record(&browser.csrf);
         let mut tab = t.tab(&browser).await;
         for (n, fields) in drafts(spec.tool).into_iter().enumerate() {
-            let secrets: BTreeMap<String, String> = spec
+            let mut secrets: BTreeMap<String, String> = spec
                 .secrets
                 .iter()
                 .map(|f| ((*f).to_owned(), seeds.for_field(f)))
                 .collect();
+            // An API's environment has secrets of its own (DOC-30 §3.9.2).
+            if spec.tool == "api" {
+                let field = "environments.dev.schemes.bearerAuth";
+                secrets.insert(field.to_owned(), seeds.for_field(field));
+            }
             id += 1;
             tab.call(
                 id,

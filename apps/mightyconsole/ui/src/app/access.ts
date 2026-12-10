@@ -22,7 +22,7 @@ export interface Place {
 }
 
 /** The tools, as the server's `catalogue::TOOLS` lists them: on a workspace's connection only their own permissions (and `term.write` on their terminals) come from the workspace. */
-const TOOL_IDS = new Set(["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "echo"]);
+const TOOL_IDS = new Set(["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "api", "echo"]);
 
 /** Whether a workspace decides `perm` on its connections (`catalogue::belongs_to`); every other permission comes from the tenant roles there too. */
 export function isToolPerm(perm: string): boolean {

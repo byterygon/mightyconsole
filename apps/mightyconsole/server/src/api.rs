@@ -51,7 +51,7 @@ pub struct AppState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolInfo {
-    /// The tool's namespace: `echo`, `nats`, `kafka`, `k8s`, `temporal`, `docker`, `langgraph`.
+    /// The tool's namespace: `echo`, `nats`, `kafka`, `k8s`, `temporal`, `docker`, `langgraph`, `api`.
     pub id: String,
     /// The version of the tool's main library, or of the server for built-in samples.
     pub version: String,
