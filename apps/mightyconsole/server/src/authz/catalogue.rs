@@ -42,16 +42,23 @@ pub const WORKSPACES_MANAGE: &str = "workspaces.manage";
 pub const HOOK_ONLY: [&str; 1] = [WORKSPACES_MANAGE];
 
 /// Every tool, built or planned. Each has `<tool>.read`, `<tool>.write` and `<tool>.destroy`
-/// (the sample tool `echo` has no destroy).
-pub const TOOLS: [&str; 7] = [
+/// (the sample tool `echo` and the API client, which has no Destructive procedure (DOC-30
+/// §3.9.3), have no destroy).
+pub const TOOLS: [&str; 8] = [
     "nats",
     "kafka",
     "k8s",
     "temporal",
     "docker",
     "langgraph",
+    "api",
     "echo",
 ];
+
+/// Whether `tool` has `<tool>.destroy`.
+fn has_destroy(tool: &str) -> bool {
+    !matches!(tool, "echo" | "api")
+}
 
 /// Tools whose targets have namespaces: the target of a call that names one is
 /// `<profile>/ns:<namespace>` (Kubernetes adds its context, TSK-82).
@@ -141,7 +148,7 @@ pub fn belongs_to(perm: &str, tool: &str) -> bool {
 
 fn tool_permissions(tool: &str) -> Vec<String> {
     let mut perms = vec![format!("{tool}.read"), format!("{tool}.write")];
-    if tool != "echo" {
+    if has_destroy(tool) {
         perms.push(format!("{tool}.destroy"));
     }
     perms.extend(
@@ -208,7 +215,7 @@ pub fn built_in(role: &str) -> Option<BTreeSet<String>> {
         if rank >= 2 {
             perms.insert(format!("{tool}.write"));
         }
-        if rank >= 3 && tool != "echo" {
+        if rank >= 3 && has_destroy(tool) {
             perms.insert(format!("{tool}.destroy"));
         }
     }

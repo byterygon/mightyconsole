@@ -260,6 +260,19 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             defaults,
         ),
+        // The API client (DOC-30 §3.11, TSK-264). Test runs a whole discovery (up to 16 fetches).
+        ("api.connect", Mutation, "api.read", Risk::Read, defaults),
+        ("api.disconnect", Mutation, "api.read", Risk::Read, defaults),
+        (
+            "api.test",
+            Mutation,
+            "api.read",
+            Risk::Read,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
         // A built-in account's own password and second factor (DOC-25 §3.2.6, TSK-142).
         (
             "app.account.changePassword",
@@ -2248,6 +2261,7 @@ fn every_secret_field_goes_through_the_secret_store() {
                 json!({ "auth": "privateKey" }),
                 json!({ "auth": "password" }),
             ],
+            "api" => vec![json!({ "spec": { "link": "https://a/docs", "credential": "basic" } })],
             _ => vec![json!({})],
         }
     };
@@ -2329,6 +2343,7 @@ fn every_procedure_that_carries_a_secret_has_a_budget() {
     assert_eq!(
         tests,
         [
+            "api.test",
             "docker.test",
             "echo.test",
             "k8s.test",

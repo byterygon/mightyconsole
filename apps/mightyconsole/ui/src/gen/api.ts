@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:9083bfd576b4c990dab67cf4808476ada9de04347c166519fc2bb2b348c3ff2d";
+export const SCHEMA_HASH = "sha256:7f70b8e0777b5d0efd08d2d3af7716d535afafb43f50333d43fd12c449382c69";
 
 // ---- Types
 
@@ -129,6 +129,57 @@ export type AdminView = {
  */
 id: string, displayName: string, sinceMs?: number, by?: Person, };
 
+export type ApiConnIdInput = { connId: string, };
+
+export type ApiConnectInput = { 
+/**
+ * The stored API to open: the server opens its secrets; the browser never sends one.
+ */
+profileId: string, };
+
+export type ApiConnectOutput = { connId: string, };
+
+/**
+ * One of the specs a page lists.
+ */
+export type ApiDefinition = { name: string, url: string, };
+
+/**
+ * Whether an environment's base URL answers.
+ */
+export type ApiEnvironmentCheck = { id: string, 
+/**
+ * The HTTP status it answered (any status is an answer).
+ */
+status?: number, 
+/**
+ * Why there was no answer.
+ */
+error?: string, };
+
+/**
+ * The spec the add form's Test found.
+ */
+export type ApiFound = { 
+/**
+ * What a sync fetches.
+ */
+url: string, via: ApiFoundVia, definition?: string, title: string, version: string, 
+/**
+ * The version the document was written in (`3.1.0`, `2.0`).
+ */
+openapi: string, endpoints: number, tags: number, 
+/**
+ * The servers it lists, resolved against its URL with their variables at their defaults:
+ * what the form proposes as environments.
+ */
+servers: Array<ApiServer>, };
+
+/**
+ * How the spec was found.
+ */
+export type ApiFoundVia = "link" | "query" | "page" | "config" | "inline" | "wellKnown";
+
 /**
  * A resource type, as discovery lists it (the preferred version of each group).
  */
@@ -141,6 +192,32 @@ group: string, version: string, kind: string,
  * The plural the URL uses (`pods`, `deployments`).
  */
 plural: string, namespaced: boolean, verbs: Array<string>, shortNames: Array<string>, categories: Array<string>, };
+
+/**
+ * A server the spec lists: information only, never adopted (DOC-30 §3.9.2).
+ */
+export type ApiServer = { url: string, description?: string, };
+
+export type ApiTestOutput = { 
+/**
+ * None for a plain HTTP API, or when nothing was found.
+ */
+spec?: ApiFound, 
+/**
+ * The page lists several and none is picked: the person picks one (`spec.definition`).
+ */
+definitions: Array<ApiDefinition>, 
+/**
+ * What was tried and did not give the spec, in order.
+ */
+tried: Array<ApiTried>, fetches: number, elapsedMs: number, environments: Array<ApiEnvironmentCheck>, };
+
+/**
+ * An address the discovery tried that did not give the spec.
+ */
+export type ApiTried = { url: string, reason: ApiTriedReason, status?: number, detail?: string, };
+
+export type ApiTriedReason = "status" | "nothingNamed" | "notASpec" | "overLimit" | "unreachable";
 
 /**
  * Pushed on `app.events` (spec §2.7). One subscription per page.
@@ -6035,7 +6112,7 @@ export type ToolErrorKind = "Connect" | "Auth" | "Tls" | "HostKey" | "Forbidden"
  */
 export type ToolInfo = { 
 /**
- * The tool's namespace: `echo`, `nats`, `kafka`, `k8s`, `temporal`, `docker`, `langgraph`.
+ * The tool's namespace: `echo`, `nats`, `kafka`, `k8s`, `temporal`, `docker`, `langgraph`, `api`.
  */
 id: string, 
 /**
@@ -6676,6 +6753,9 @@ export interface Procedures {
   readonly "admin.workspaces.delete": ProcedureDef<"mutation", WorkspaceDeleteInput, Empty, ToolError>;
   readonly "admin.workspaces.list": ProcedureDef<"query", Empty, WorkspacesOutput, ToolError>;
   readonly "admin.workspaces.update": ProcedureDef<"mutation", WorkspaceUpdateInput, WorkspaceView, ToolError>;
+  readonly "api.connect": ProcedureDef<"mutation", ApiConnectInput, ApiConnectOutput, ToolError>;
+  readonly "api.disconnect": ProcedureDef<"mutation", ApiConnIdInput, Empty, ToolError>;
+  readonly "api.test": ProcedureDef<"mutation", ToolTestInput, ApiTestOutput, ToolError>;
   readonly "app.account.changePassword": ProcedureDef<"mutation", ChangePasswordInput, Empty, ToolError>;
   readonly "app.account.totp.begin": ProcedureDef<"mutation", Empty, TotpEnrolmentOutput, ToolError>;
   readonly "app.account.totp.confirm": ProcedureDef<"mutation", TotpConfirmInput, RecoveryCodes, ToolError>;
@@ -7024,6 +7104,11 @@ export interface Api {
       readonly list: Procedures["admin.workspaces.list"];
       readonly update: Procedures["admin.workspaces.update"];
     };
+  };
+  readonly api: {
+    readonly connect: Procedures["api.connect"];
+    readonly disconnect: Procedures["api.disconnect"];
+    readonly test: Procedures["api.test"];
   };
   readonly app: {
     readonly account: {
@@ -7792,6 +7877,38 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+    },
+  },
+  api: {
+    connect: {
+      name: "api.connect",
+      kind: "mutation",
+      perm: "api.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    disconnect: {
+      name: "api.disconnect",
+      kind: "mutation",
+      perm: "api.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    test: {
+      name: "api.test",
+      kind: "mutation",
+      perm: "api.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 120000,
+      timeoutMaxMs: 300000,
     },
   },
   app: {

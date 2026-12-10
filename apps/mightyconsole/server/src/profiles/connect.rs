@@ -97,11 +97,53 @@ pub fn connect_profile(tool: &str, view: &View<'_>) -> Result<Value, ProfileErro
         "docker" => Ok(docker(view)),
         "langgraph" => Ok(langgraph(view)),
         "k8s" => Ok(k8s(view)),
+        "api" => Ok(api(view)),
         other => Err(ProfileError::Invalid {
             field: "tool".into(),
             message: format!("{other} has no connect profile"),
         }),
     }
+}
+
+/// An API (DOC-30 §3.1): what fetching its spec and reaching its environments needs. The
+/// secrets of its environments are not in it: they go with a send.
+fn api(v: &View<'_>) -> Value {
+    let link = v.field("spec");
+    let spec = if link.is_object() {
+        let credential = match text(&link["credential"]) {
+            c @ ("basic" | "header") => c,
+            _ => "none",
+        };
+        json!({
+            "link": text(&link["link"]).trim(),
+            "credential": credential,
+            "username": trimmed(&link["username"]),
+            "headerName": trimmed(&link["headerName"]),
+            "definition": non_empty(&link["definition"]),
+            "secret": if credential == "none" { Value::Null } else { v.secret("spec.secret") },
+        })
+    } else {
+        Value::Null
+    };
+    let environments: Vec<Value> = v
+        .field("environments")
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| json!({ "id": e["id"], "name": e["name"], "baseUrl": text(&e["baseUrl"]).trim() }))
+        .collect();
+    json!({
+        "name": v.name,
+        "spec": spec,
+        "environments": environments,
+        "tls": {
+            "caPem": non_empty(v.field("tls.caPem")),
+            "serverName": non_empty(v.field("tls.serverName")),
+            "clientCertPem": non_empty(v.field("tls.clientCertPem")),
+            "clientKeyPem": v.secret("tls.clientKeyPem"),
+        },
+        "onServerHost": v.field(super::api_tool::HOST_FIELD) == &Value::Bool(true),
+    })
 }
 
 fn echo(v: &View<'_>) -> Value {
@@ -653,9 +695,13 @@ impl ProfileService {
             field: "tool".into(),
             message: format!("no tool {tool:?} keeps profiles"),
         })?;
+        let mut draft = draft;
         let line = draft.line.clone();
         let extras = draft.extras.unwrap_or_else(|| json!({}));
         check_record(spec, &draft.fields, &extras)?;
+        if tool == super::api_tool::TOOL {
+            super::api_tool::check_fields(&mut draft.fields)?;
+        }
         if tool == "docker" {
             super::docker::refuse_ssh_shape(&draft.fields)?;
         }
@@ -672,12 +718,14 @@ impl ProfileService {
         self.may_use_host_by(p, spec, &draft.fields, way_from.as_ref(), way_method)?;
         let login = login_fields(tool, &draft.fields, way_from.as_ref(), way_method);
         let mut secrets: BTreeMap<String, Secret> =
-            check_secrets(spec, draft.secrets)?.into_iter().collect();
+            check_secrets(spec, &draft.fields, draft.secrets)?
+                .into_iter()
+                .collect();
         let mut target = crate::authz::targets::browser(tool);
         let mut id = None;
         let mut host = None;
         let mut route_owner = None;
-        let mut merge_from: Option<(String, Vec<&str>)> = None;
+        let mut merge_from: Option<(String, Vec<&str>, Option<super::api_tool::Unbound>)> = None;
         let mut stored_row = None;
         if let Some(based_on) = based_on {
             let (stored, access) = self.get(p, based_on)?;
@@ -714,7 +762,14 @@ impl ProfileService {
             route_owner = Some(stored.owner.clone());
             if access.may_edit() {
                 let unbound = spec.secrets_to_unbind(&stored.fields, &draft.fields);
-                merge_from = Some((based_on.to_owned(), unbound));
+                // An API's environment secrets follow their base URL (DOC-30 §3.9.2), though no
+                // connect profile carries them yet: the rule holds before sends use them.
+                let other_way = spec::at(&stored.fields, spec::ROUTE_FIELD)
+                    != spec::at(&draft.fields, spec::ROUTE_FIELD);
+                let api = (tool == super::api_tool::TOOL).then(|| {
+                    super::api_tool::Unbound::of(&stored.fields, &draft.fields, other_way)
+                });
+                merge_from = Some((based_on.to_owned(), unbound, api));
             }
             id = Some(stored.id.clone());
             stored_row = Some(stored);
@@ -778,9 +833,10 @@ impl ProfileService {
                 }
             }
         };
-        if let Some((based_on, unbound)) = merge_from {
+        if let Some((based_on, unbound, api)) = merge_from {
             for (field, value) in self.open_secrets(&based_on)? {
-                if !unbound.contains(&field.as_str()) {
+                let moved = api.as_ref().is_some_and(|u| u.covers(&field));
+                if !unbound.contains(&field.as_str()) && !moved {
                     secrets.entry(field).or_insert(value);
                 }
             }

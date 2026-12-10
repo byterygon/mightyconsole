@@ -42,7 +42,7 @@ pub struct HostAccess {
 /// The target field of every profile (DOC-23).
 pub const ROUTE_FIELD: &str = "routeId";
 
-pub const SPECS: [ToolSpec; 7] = [
+pub const SPECS: [ToolSpec; 8] = [
     ToolSpec {
         tool: "echo",
         version: 1,
@@ -210,6 +210,29 @@ pub const SPECS: [ToolSpec; 7] = [
         }],
         host_access: &[],
     },
+    // DOC-30 §3.9.2. The secrets of its environments (`environments.<id>.schemes.<scheme>`) have
+    // names of their own and are bound to their environment's base URL: [`super::api_tool`].
+    // Here the two the table can say: the spec link's credential goes with the link and the way
+    // it is fetched, and every secret with how the API is reached.
+    ToolSpec {
+        tool: "api",
+        version: 1,
+        secrets: &["spec.secret", "tls.clientKeyPem"],
+        groups: &[
+            TargetGroup {
+                targets: &["spec.link", "spec.credential"],
+                secrets: &["spec.secret"],
+            },
+            TargetGroup {
+                targets: &["tls.caPem", "tls.serverName", "onServerHost"],
+                secrets: &["spec.secret", "tls.clientKeyPem"],
+            },
+        ],
+        host_access: &[HostAccess {
+            path: "onServerHost",
+            value: Some("true"),
+        }],
+    },
 ];
 
 /// A saved SSH host (DOC-23 §4.3, §8.1), checked as a profile is: its secrets are the login's,
@@ -308,6 +331,12 @@ impl ToolSpec {
             if !value.is_null() {
                 out.insert((*path).to_owned(), value.clone());
             }
+        }
+        if self.tool == super::api_tool::TOOL {
+            out.insert(
+                "environments".to_owned(),
+                super::api_tool::environments_view(fields),
+            );
         }
         Value::Object(out)
     }

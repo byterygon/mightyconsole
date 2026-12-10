@@ -32,6 +32,11 @@ export const TARGET_GROUPS: Readonly<Record<string, readonly TargetGroup[]>> = {
   k8s: [{ targets: [], secrets: ["kubeconfig"] }],
   docker: [{ targets: ["transport", "sshHostId", "host", "port", "socketPath", "tls.enabled", "tls.caPem", "tls.serverName"], secrets: ["tls.clientKeyPem"] }],
   langgraph: [{ targets: ["url", "tls.caPem", "tls.serverName"], secrets: ["apiKey", "headerValues", "tls.clientKeyPem"] }],
+  // An environment's own secrets follow its base URL (`server/src/profiles/api_tool.rs`).
+  api: [
+    { targets: ["spec.link", "spec.credential"], secrets: ["spec.secret"] },
+    { targets: ["tls.caPem", "tls.serverName", "onServerHost"], secrets: ["spec.secret", "tls.clientKeyPem"] },
+  ],
 };
 
 function at(value: unknown, path: string): unknown {

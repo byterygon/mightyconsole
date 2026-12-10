@@ -22,7 +22,7 @@ import { COLUMNS, columnText, copyId, idFromName, matrixOf, permLabel, roleDescr
 import { Failure, useLoad } from "./parts";
 import { InfoHint } from "@/components/ui/info-hint";
 
-const TOOL_LABELS: Record<string, string> = { ...Object.fromEntries(TOOLS.map((t) => [t.id, t.label])), k8s: "Kubernetes", kafka: "Kafka" };
+const TOOL_LABELS: Record<string, string> = { ...Object.fromEntries(TOOLS.map((t) => [t.id, t.label])), k8s: "Kubernetes", kafka: "Kafka", api: "API" };
 const toolLabel = (id: string) => TOOL_LABELS[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
 
 export function RolesPane({ client }: { client: MightyClient }) {
