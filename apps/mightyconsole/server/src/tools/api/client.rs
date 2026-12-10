@@ -27,7 +27,7 @@ use super::discover::{ACCEPT as SPEC_ACCEPT, Answer, Fetch, FetchError, MAX_REDI
 use super::{ApiCredential, ConnectApiProfile, TOOL};
 use crate::core::outbound::Connector;
 use crate::core::route::Via;
-use crate::core::tls::{TlsOptions, client_config, plain_config};
+use crate::core::tls::{client_config, plain_config};
 use crate::core::{ToolError, ToolErrorKind};
 
 /// Time to open a connection (§3.8.3).
@@ -110,7 +110,7 @@ impl SpecClient {
             .chain(profile.environments.iter().map(|e| e.base_url.as_str()))
             .any(|u| u.trim_start().starts_with("https:"));
         let tls = if https {
-            client_config(&profile.tls.clone().unwrap_or_else(TlsOptions::default))
+            client_config(&profile.tls.clone().unwrap_or_default())
                 .map_err(|e| invalid(e.field, e.message))?
         } else {
             plain_config()

@@ -725,7 +725,7 @@ impl ProfileService {
         let mut id = None;
         let mut host = None;
         let mut route_owner = None;
-        let mut merge_from: Option<(String, Vec<&str>)> = None;
+        let mut merge_from: Option<(String, Vec<&str>, Option<super::api_tool::Unbound>)> = None;
         let mut stored_row = None;
         if let Some(based_on) = based_on {
             let (stored, access) = self.get(p, based_on)?;
@@ -762,7 +762,14 @@ impl ProfileService {
             route_owner = Some(stored.owner.clone());
             if access.may_edit() {
                 let unbound = spec.secrets_to_unbind(&stored.fields, &draft.fields);
-                merge_from = Some((based_on.to_owned(), unbound));
+                // An API's environment secrets follow their base URL (DOC-30 §3.9.2), though no
+                // connect profile carries them yet: the rule holds before sends use them.
+                let other_way = spec::at(&stored.fields, spec::ROUTE_FIELD)
+                    != spec::at(&draft.fields, spec::ROUTE_FIELD);
+                let api = (tool == super::api_tool::TOOL).then(|| {
+                    super::api_tool::Unbound::of(&stored.fields, &draft.fields, other_way)
+                });
+                merge_from = Some((based_on.to_owned(), unbound, api));
             }
             id = Some(stored.id.clone());
             stored_row = Some(stored);
@@ -826,9 +833,10 @@ impl ProfileService {
                 }
             }
         };
-        if let Some((based_on, unbound)) = merge_from {
+        if let Some((based_on, unbound, api)) = merge_from {
             for (field, value) in self.open_secrets(&based_on)? {
-                if !unbound.contains(&field.as_str()) {
+                let moved = api.as_ref().is_some_and(|u| u.covers(&field));
+                if !unbound.contains(&field.as_str()) && !moved {
                     secrets.entry(field).or_insert(value);
                 }
             }
