@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:02db9998eb1a405340ef540f756b31b46f2ae5ad0100e5c304d9150b57100b4f";
+export const SCHEMA_HASH = "sha256:f8c3380a0df8280da78673f4c9db63101cb4d59b0212c8319b7fdb57ac470d7c";
 
 // ---- Types
 
@@ -138,6 +138,25 @@ export type ApiAttempt = { at: number, by: string, outcome: string, error?: stri
 export type ApiAuthChoice = { "kind": "inherit" } | { "kind": "none" } | { "kind": "scheme", scheme: string, };
 
 /**
+ * The types a request was saved against (DOC-30 §3.5): set by the server at each save from the
+ * current spec, never by the client.
+ */
+export type ApiBasis = { 
+/**
+ * The endpoint's `operationId` then: how a moved endpoint is found again.
+ */
+operationId?: string, 
+/**
+ * `<in>:<name>` to the parameter's type.
+ */
+fields: { [key in string]: string }, 
+/**
+ * The body's properties (`/user/name`, an array's items as `*`, form fields `/<name>`) to
+ * their type, for the media type the request had.
+ */
+body: { [key in string]: string }, };
+
+/**
  * The body as typed, for one media type.
  */
 export type ApiBody = { mediaType: string, 
@@ -249,6 +268,15 @@ status?: number,
 error?: string, };
 
 /**
+ * How a request fits the current spec.
+ */
+export type ApiFit = { match: ApiMatch, marks: Array<ApiMark>, 
+/**
+ * More marks than listed.
+ */
+more: boolean, };
+
+/**
  * A field of a form body.
  */
 export type ApiFormField = { name: string, value: string, };
@@ -314,6 +342,10 @@ authFrom?: string, headers: Array<ApiHeaderValue>, variables: { [key in string]:
  */
 export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, 
 /**
+ * The types it was saved against, set by the server (DOC-30 §3.5).
+ */
+basis?: ApiBasis, 
+/**
  * Changes at every save: a save naming another refuses (another tab saved first).
  */
 etag: string, 
@@ -348,7 +380,48 @@ export type ApiItemKind = "request" | "folder";
 /**
  * One of my requests or folders in a list: no values.
  */
-export type ApiItemSummary = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, updatedAt: number, };
+export type ApiItemSummary = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, updatedAt: number, 
+/**
+ * How it fits the current spec.
+ */
+fit: ApiFit, };
+
+/**
+ * A field of a request that does not fit the current spec as it did.
+ */
+export type ApiMark = { 
+/**
+ * `<in>:<name>` for a parameter, `body:<path>` for a JSON body property (`body:/user/name`,
+ * `body:` the body itself), `form:<name>` for a form field.
+ */
+field: string, kind: ApiMarkKind, 
+/**
+ * A new field the spec requires.
+ */
+required: boolean, 
+/**
+ * What the spec expects now, for Retyped.
+ */
+expected?: string, 
+/**
+ * A new path parameter in the place of a removed one: its old name, whose value one click
+ * copies across.
+ */
+was?: string, };
+
+export type ApiMarkKind = "new" | "removed" | "retyped" | "mediaType" | "uncheckable";
+
+export type ApiMatch = { state: ApiMatchState, 
+/**
+ * The endpoint it is attached to now.
+ */
+key?: string, 
+/**
+ * For a moved one: the key it was saved under.
+ */
+was?: string, };
+
+export type ApiMatchState = "attached" | "moved" | "notInSpec";
 
 export type ApiMoved = { operationId: string, 
 /**
@@ -409,7 +482,17 @@ recent: Array<string>, };
  */
 export type ApiPrefsSetInput = { connId: string, activeEnvironment?: string | null, variables?: { [key in string]: { [key in string]: string } } | null, seenVersion?: number | null, favourites?: Array<string> | null, recent?: Array<string> | null, };
 
-export type ApiRequestDetail = { request: ApiItem, inherited: ApiInherited, };
+export type ApiRequestAttachInput = { connId: string, id: string, 
+/**
+ * An endpoint key of the current spec.
+ */
+key: string, };
+
+export type ApiRequestDetail = { request: ApiItem, inherited: ApiInherited, 
+/**
+ * How it fits the current spec, with its marks.
+ */
+fit: ApiFit, };
 
 export type ApiRequestIdInput = { connId: string, id: string, };
 
@@ -7077,6 +7160,7 @@ export interface Procedures {
   readonly "api.disconnect": ProcedureDef<"mutation", ApiConnIdInput, Empty, ToolError>;
   readonly "api.prefs.get": ProcedureDef<"query", ApiConnIdInput, ApiPrefsOutput, ToolError>;
   readonly "api.prefs.set": ProcedureDef<"mutation", ApiPrefsSetInput, ApiPrefsOutput, ToolError>;
+  readonly "api.requests.attach": ProcedureDef<"mutation", ApiRequestAttachInput, ApiRequestDetail, ToolError>;
   readonly "api.requests.delete": ProcedureDef<"mutation", ApiRequestIdInput, Empty, ToolError>;
   readonly "api.requests.get": ProcedureDef<"query", ApiRequestIdInput, ApiRequestDetail, ToolError>;
   readonly "api.requests.list": ProcedureDef<"query", ApiConnIdInput, ApiRequestsListOutput, ToolError>;
@@ -7445,6 +7529,7 @@ export interface Api {
       readonly set: Procedures["api.prefs.set"];
     };
     readonly requests: {
+      readonly attach: Procedures["api.requests.attach"];
       readonly delete: Procedures["api.requests.delete"];
       readonly get: Procedures["api.requests.get"];
       readonly list: Procedures["api.requests.list"];
@@ -8273,6 +8358,16 @@ export const procedures: Api = {
       },
     },
     requests: {
+      attach: {
+        name: "api.requests.attach",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       delete: {
         name: "api.requests.delete",
         kind: "mutation",

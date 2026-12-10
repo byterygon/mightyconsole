@@ -12,6 +12,7 @@ pub mod changes;
 pub mod client;
 pub mod discover;
 pub mod document;
+pub mod marks;
 pub mod page;
 pub mod prefs;
 pub mod read;

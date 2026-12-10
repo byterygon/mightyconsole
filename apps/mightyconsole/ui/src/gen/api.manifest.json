@@ -549,6 +549,39 @@
         }
       ]
     },
+    "ApiBasis": {
+      "description": "The types a request was saved against (DOC-30 §3.5): set by the server at each save from the\ncurrent spec, never by the client.",
+      "properties": {
+        "body": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "The body's properties (`/user/name`, an array's items as `*`, form fields `/<name>`) to\ntheir type, for the media type the request had.",
+          "type": "object"
+        },
+        "fields": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "`<in>:<name>` to the parameter's type.",
+          "type": "object"
+        },
+        "operationId": {
+          "description": "The endpoint's `operationId` then: how a moved endpoint is found again.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "fields",
+        "body"
+      ],
+      "type": "object"
+    },
     "ApiBody": {
       "description": "The body as typed, for one media type.",
       "properties": {
@@ -946,6 +979,30 @@
       ],
       "type": "object"
     },
+    "ApiFit": {
+      "description": "How a request fits the current spec.",
+      "properties": {
+        "marks": {
+          "items": {
+            "$ref": "#/$defs/ApiMark"
+          },
+          "type": "array"
+        },
+        "match": {
+          "$ref": "#/$defs/ApiMatch"
+        },
+        "more": {
+          "description": "More marks than listed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "match",
+        "marks",
+        "more"
+      ],
+      "type": "object"
+    },
     "ApiFormField": {
       "description": "A field of a form body.",
       "properties": {
@@ -1222,6 +1279,17 @@
             "kind": "inherit"
           }
         },
+        "basis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiBasis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The types it was saved against, set by the server (DOC-30 §3.5)."
+        },
         "body": {
           "anyOf": [
             {
@@ -1440,6 +1508,10 @@
             "null"
           ]
         },
+        "fit": {
+          "$ref": "#/$defs/ApiFit",
+          "description": "How it fits the current spec."
+        },
         "id": {
           "type": "string"
         },
@@ -1477,9 +1549,119 @@
         "id",
         "kind",
         "name",
-        "updatedAt"
+        "updatedAt",
+        "fit"
       ],
       "type": "object"
+    },
+    "ApiMark": {
+      "description": "A field of a request that does not fit the current spec as it did.",
+      "properties": {
+        "expected": {
+          "description": "What the spec expects now, for Retyped.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "field": {
+          "description": "`<in>:<name>` for a parameter, `body:<path>` for a JSON body property (`body:/user/name`,\n`body:` the body itself), `form:<name>` for a form field.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiMarkKind"
+        },
+        "required": {
+          "description": "A new field the spec requires.",
+          "type": "boolean"
+        },
+        "was": {
+          "description": "A new path parameter in the place of a removed one: its old name, whose value one click\ncopies across.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "field",
+        "kind",
+        "required"
+      ],
+      "type": "object"
+    },
+    "ApiMarkKind": {
+      "oneOf": [
+        {
+          "const": "new",
+          "description": "New in the spec: an empty row (or a property to insert), nothing sent.",
+          "type": "string"
+        },
+        {
+          "const": "removed",
+          "description": "Not in the spec any more: kept, sent only with Send anyway.",
+          "type": "string"
+        },
+        {
+          "const": "retyped",
+          "description": "The spec now expects another type (`expected`): kept and sent, with the mark.",
+          "type": "string"
+        },
+        {
+          "const": "mediaType",
+          "description": "The endpoint no longer accepts the body's media type.",
+          "type": "string"
+        },
+        {
+          "const": "uncheckable",
+          "description": "Under `oneOf`, `anyOf` or a discriminator: checked as a whole.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApiMatch": {
+      "properties": {
+        "key": {
+          "description": "The endpoint it is attached to now.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/ApiMatchState"
+        },
+        "was": {
+          "description": "For a moved one: the key it was saved under.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "ApiMatchState": {
+      "oneOf": [
+        {
+          "const": "attached",
+          "description": "Its endpoint key is in the spec.",
+          "type": "string"
+        },
+        {
+          "const": "moved",
+          "description": "Found again by its `operationId` under another key.",
+          "type": "string"
+        },
+        {
+          "const": "notInSpec",
+          "description": "Kept as typed and sendable as a request outside the spec.",
+          "type": "string"
+        }
+      ]
     },
     "ApiMoved": {
       "properties": {
@@ -1695,8 +1877,32 @@
       ],
       "type": "object"
     },
+    "ApiRequestAttachInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "description": "An endpoint key of the current spec.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "id",
+        "key"
+      ],
+      "type": "object"
+    },
     "ApiRequestDetail": {
       "properties": {
+        "fit": {
+          "$ref": "#/$defs/ApiFit",
+          "description": "How it fits the current spec, with its marks."
+        },
         "inherited": {
           "$ref": "#/$defs/ApiInherited"
         },
@@ -1706,7 +1912,8 @@
       },
       "required": [
         "request",
-        "inherited"
+        "inherited",
+        "fit"
       ],
       "type": "object"
     },
@@ -25333,6 +25540,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiRequestAttachInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.requests.attach",
+      "output": {
+        "$ref": "#/$defs/ApiRequestDetail"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiRequestIdInput"
       },
       "kind": "mutation",
@@ -32016,5 +32244,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:02db9998eb1a405340ef540f756b31b46f2ae5ad0100e5c304d9150b57100b4f"
+  "schema_hash": "sha256:f8c3380a0df8280da78673f4c9db63101cb4d59b0212c8319b7fdb57ac470d7c"
 }
