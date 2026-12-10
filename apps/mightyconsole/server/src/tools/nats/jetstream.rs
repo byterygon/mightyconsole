@@ -479,6 +479,26 @@ pub struct NatsGetMessageInput {
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct NatsStreamStepDownInput {
+    pub conn_id: String,
+    pub stream: String,
+    /// The server that should lead next; absent: any current replica.
+    #[serde(default)]
+    #[ts(optional)]
+    pub preferred: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsStreamRemovePeerInput {
+    pub conn_id: String,
+    pub stream: String,
+    /// A server of the stream's cluster, as `cluster.leader` and `cluster.replicas` name it.
+    pub peer: String,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct NatsDeleteMessageInput {
     pub conn_id: String,
     pub stream: String,
@@ -1647,6 +1667,46 @@ pub(super) async fn delete_one(c: &NatsClient, stream: &str, seq: u64) -> Result
     Ok(())
 }
 
+/// The leader of a stream or consumer that has other replicas; an error when it has none (one
+/// replica, or one server): a cluster action there changes nothing, or loses messages.
+fn needs_replicas(
+    cluster: Option<&stream::ClusterInfo>,
+    what: &str,
+    action: &str,
+) -> Result<String, ToolError> {
+    match cluster {
+        Some(c) if !c.replicas.is_empty() => Ok(c.leader.clone().unwrap_or_default()),
+        _ => Err(ToolError::invalid(
+            TOOL,
+            what,
+            format!("cannot {action} a {what} that has one replica: there is no other server"),
+        )),
+    }
+}
+
+/// Reads the stream until `done` holds or 3 s have passed: an election or a peer change takes
+/// a moment to show, and mid-election the server answers "temporarily unavailable" (kept
+/// quiet while an earlier read is at hand).
+async fn settled(
+    c: &NatsClient,
+    name: &str,
+    done: impl Fn(&stream::Info) -> bool,
+) -> Result<stream::Info, ToolError> {
+    let mut last: Result<stream::Info, ToolError> = get_info(c, name).await;
+    for _ in 0..30 {
+        if last.as_ref().is_ok_and(&done) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        match get_info(c, name).await {
+            Ok(i) => last = Ok(i),
+            Err(e) if last.is_err() => last = Err(e),
+            Err(_) => {}
+        }
+    }
+    last
+}
+
 #[derive(Deserialize)]
 struct Success {
     #[serde(default)]
@@ -1948,6 +2008,74 @@ impl NatsStreamsApi {
                 }
             })?;
         Ok(Empty {})
+    }
+
+    /// Makes another replica the stream's leader (DOC-21 OQ 145). A stream on one replica has
+    /// none to move to: the server answers success and changes nothing, so it is refused here.
+    /// The answer is the stream once the election has settled (up to 3 s).
+    #[rpc::mutation(name = "stepDown", perm = "nats.write", risk = Risk::Write)]
+    async fn step_down(
+        &self,
+        ctx: Ctx,
+        input: NatsStreamStepDownInput,
+    ) -> ToolResult<NatsStreamInfo> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let name = name_of("stream", "stream", &input.stream)?;
+        let before = get_info(&h.value, &name).await?;
+        let leader = needs_replicas(before.cluster.as_ref(), "stream", "move the leader of")?;
+        let body = match input.preferred.as_deref().map(str::trim) {
+            Some(p) if !p.is_empty() => serde_json::json!({ "placement": { "preferred": p } }),
+            _ => serde_json::json!({}),
+        };
+        let _: Success = api(
+            &h.value,
+            "step down the stream leader",
+            format!("STREAM.LEADER.STEPDOWN.{name}"),
+            &body,
+        )
+        .await?;
+        let info = settled(&h.value, &name, |i| {
+            i.cluster
+                .as_ref()
+                .and_then(|c| c.leader.as_deref())
+                .is_some_and(|l| l != leader)
+        })
+        .await?;
+        Ok(stream_info(&info, Vec::new()))
+    }
+
+    /// Takes a server out of the stream's peers (DOC-21 OQ 145). On one replica the server
+    /// answers success and the stream returns on another server with no messages, so that is
+    /// refused here. With no spare server the server answers 10075 and removes the peer anyway:
+    /// the screen reads the stream again after any answer.
+    #[rpc::mutation(name = "removePeer", perm = "nats.destroy", risk = Risk::Destructive)]
+    async fn remove_peer(
+        &self,
+        ctx: Ctx,
+        input: NatsStreamRemovePeerInput,
+    ) -> ToolResult<NatsStreamInfo> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let name = name_of("stream", "stream", &input.stream)?;
+        let peer = input.peer.trim();
+        if peer.is_empty() {
+            return Err(ToolError::invalid(TOOL, "peer", "the name of a server").into());
+        }
+        let before = get_info(&h.value, &name).await?;
+        needs_replicas(before.cluster.as_ref(), "stream", "remove a peer of")?;
+        let _: Success = api(
+            &h.value,
+            "remove the peer",
+            format!("STREAM.PEER.REMOVE.{name}"),
+            &serde_json::json!({ "peer": peer }),
+        )
+        .await?;
+        let info = settled(&h.value, &name, |i| {
+            i.cluster.as_ref().is_some_and(|c| {
+                c.leader.as_deref() != Some(peer) && c.replicas.iter().all(|p| p.name != peer)
+            })
+        })
+        .await?;
+        Ok(stream_info(&info, Vec::new()))
     }
 
     /// Deletes a stream with its messages and consumers.
@@ -2503,6 +2631,46 @@ impl NatsConsumersApi {
         Ok(consumer_info(
             &consumer_info_of(&h.value, &stream, &name).await?,
         ))
+    }
+
+    /// Makes another replica the consumer's leader (DOC-21 OQ 145); refused when it has one
+    /// replica, as for a stream. The answer is the consumer once the election has settled.
+    #[rpc::mutation(name = "stepDown", perm = "nats.write", risk = Risk::Write)]
+    async fn step_down(&self, ctx: Ctx, input: NatsConsumerInput) -> ToolResult<NatsConsumerInfo> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let stream = name_of("stream", "stream", &input.stream)?;
+        let name = name_of("consumer", "consumer", &input.consumer)?;
+        let before = consumer_info_of(&h.value, &stream, &name).await?;
+        let leader = needs_replicas(before.cluster.as_ref(), "consumer", "move the leader of")?;
+        let _: Success = api(
+            &h.value,
+            "step down the consumer leader",
+            format!("CONSUMER.LEADER.STEPDOWN.{stream}.{name}"),
+            &serde_json::json!({}),
+        )
+        .await?;
+        // The server answers "temporarily unavailable" while the new leader is elected.
+        let mut last: Result<consumer::Info, ToolError> =
+            consumer_info_of(&h.value, &stream, &name).await;
+        for _ in 0..30 {
+            let moved = last.as_ref().is_ok_and(|i| {
+                i.cluster
+                    .as_ref()
+                    .and_then(|c| c.leader.as_deref())
+                    .is_some_and(|l| l != leader)
+            });
+            if moved {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            match consumer_info_of(&h.value, &stream, &name).await {
+                Ok(i) => last = Ok(i),
+                Err(e) if last.is_err() => last = Err(e),
+                Err(_) => {}
+            }
+        }
+        let info = last?;
+        Ok(consumer_info(&info))
     }
 
     /// Delivers again at once (a push consumer sends what waits when the next message arrives).

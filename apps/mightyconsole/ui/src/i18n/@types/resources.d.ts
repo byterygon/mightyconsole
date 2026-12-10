@@ -3256,6 +3256,31 @@ export default interface Resources {
       "time": "Time",
       "title": "Browse"
     },
+    "clusterOps": {
+      "consumerStepBody": "The consumer's replicas elect a new leader. Deliveries and acks wait a moment during the election; clients retry on their own.",
+      "consumerStepTitle": "Move the leader of {{name}} away from {{leader}}?",
+      "consumerStepped": "{{name}} is led by {{leader}} now",
+      "copiedPeer": "Copied {{name}}",
+      "copyPeer": "Copy peer name",
+      "noSpare": "Cluster {{cluster}} has {{servers}} servers and {{name}} keeps {{replicas}} replicas. {{name}} will run on {{left}} of {{replicas}} until a server is added. The server may answer \"peer remap failed\" and still remove the peer: the tab reads the stream again whatever the answer.",
+      "noSpareTitle": "No server can take its place",
+      "peerActions": "Actions for {{name}}",
+      "prefer": "Prefer",
+      "preferAny": "Any current replica",
+      "preferHint": "Or name one: {{names}}.",
+      "removeAction": "Remove from the stream…",
+      "removeBody": "{{peer}} drops its copy of {{name}}. The messages stay on the other replicas. This cannot be undone; adding the peer back copies the stream again.",
+      "removeConfirm": "Remove {{peer}}",
+      "removeOne": "Removing its only peer loses every message: in the lab an R1 stream came back empty on another server (5 messages to 0). Raise the replicas first.",
+      "removeTitle": "Remove {{peer}} from {{name}} on {{profile}}?",
+      "removed": "Removed {{peer}} from {{name}}",
+      "stepBody": "The replicas elect a new leader among {{others}}. Publishes and acks wait a moment during the election; clients retry on their own.",
+      "stepConfirm": "Step down",
+      "stepDown": "Step down leader…",
+      "stepDownOne": "One replica: there is no other server to lead it.",
+      "stepTitle": "Move the leader of {{name}} away from {{leader}}?",
+      "stepped": "{{name}} is led by {{leader}} now"
+    },
     "connection": {
       "authentication": "Authentication",
       "ca": "CA certificate (PEM)",
@@ -4158,8 +4183,10 @@ export default interface Resources {
       "purgeKey": "Purging a key",
       "purgeStream": "Purging a stream",
       "redeliver": "Delivering messages again",
+      "removePeer": "Removing a peer",
       "request": "Sending a request",
       "sealBucket": "Sealing an object store",
+      "stepDownLeader": "Moving a leader",
       "unpinConsumer": "Unpinning a client"
     },
     "routes": {

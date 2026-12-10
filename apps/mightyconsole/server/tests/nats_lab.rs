@@ -3886,3 +3886,153 @@ async fn a_pinned_client_keeps_a_group_until_unpin_moves_the_pin() {
 
     js.delete_stream(&stream).await.unwrap();
 }
+
+/// The lab's three-server cluster `edge` (`lab up nats`): host ports 14222 to 14224, user `lab`.
+const EDGE: [&str; 3] = [
+    "nats://127.0.0.1:14222",
+    "nats://127.0.0.1:14223",
+    "nats://127.0.0.1:14224",
+];
+
+/// A stream with `replicas` on the cluster, made through the client (the servers need a few
+/// seconds to elect their meta leader after `lab up`).
+async fn edge_stream(
+    js: &async_nats::jetstream::Context,
+    name: &str,
+    subject: &str,
+    replicas: usize,
+) {
+    for attempt in 0..30 {
+        match js
+            .create_stream(async_nats::jetstream::stream::Config {
+                name: name.into(),
+                subjects: vec![subject.into()],
+                num_replicas: replicas,
+                storage: async_nats::jetstream::stream::StorageType::Memory,
+                ..Default::default()
+            })
+            .await
+        {
+            Ok(_) => break,
+            Err(e) if attempt == 29 => panic!("the cluster has no stream leader: {e}"),
+            Err(_) => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
+        }
+    }
+    for _ in 0..5 {
+        js.publish(subject.to_owned(), "m".into())
+            .await
+            .unwrap()
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_leader_of_a_stream_and_a_consumer_steps_down_and_a_removed_peer_is_replaced() {
+    let (_t, mut tab) = setup().await;
+    let profile = json!({
+        "name": "edge", "servers": EDGE, "auth": "userPassword", "user": "lab", "password": "lab"
+    });
+    let out = connect(&mut tab, 2, profile).await;
+    let conn = s(&out["connId"]).to_owned();
+    let nc = async_nats::ConnectOptions::with_user_and_password("lab".into(), "lab".into())
+        .connect(EDGE[0])
+        .await
+        .unwrap();
+    let js = async_nats::jetstream::new(nc);
+    let (r3, subject) = scratch("EDGE3");
+    edge_stream(&js, &r3, &subject, 3).await;
+    let of = |stream: &str| json!({ "connId": conn, "stream": stream });
+    let leader = |info: &Value| s(&info["cluster"]["leader"]).to_owned();
+
+    // Stepdown moves the leader to another current replica, for a stream and for a consumer.
+    let before = call(&mut tab, 3, "nats.js.streams.info", of(&r3)).await;
+    assert_eq!(before["cluster"]["name"], "edge", "{before}");
+    assert_eq!(before["cluster"]["replicas"].as_array().unwrap().len(), 2);
+    let moved = call(&mut tab, 4, "nats.js.streams.stepDown", of(&r3)).await;
+    assert_ne!(leader(&moved), leader(&before), "{moved}");
+    assert_eq!(moved["state"]["messages"], 5);
+
+    // A named server leads next.
+    let wanted = moved["cluster"]["replicas"][0]["name"].clone();
+    let mut named = of(&r3);
+    named["preferred"] = wanted.clone();
+    let named = call(&mut tab, 5, "nats.js.streams.stepDown", named).await;
+    assert_eq!(named["cluster"]["leader"], wanted, "{named}");
+
+    let mut consumer = of(&r3);
+    consumer["config"] = json!({
+        "name": "readers", "durable": true, "filterSubjects": [], "deliver": "all",
+        "ackPolicy": "explicit", "ackWaitMs": 30000, "replay": "instant", "headersOnly": false,
+        "replicas": 3
+    });
+    let made = call(&mut tab, 6, "nats.js.consumers.create", consumer).await;
+    let mut target = of(&r3);
+    target["consumer"] = json!("readers");
+    // A new consumer answers once its own group has elected a leader.
+    let stream = js.get_stream(&r3).await.unwrap();
+    for _ in 0..40 {
+        if stream
+            .consumer_info("readers")
+            .await
+            .is_ok_and(|i| i.cluster.is_some_and(|c| c.leader.is_some()))
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    let moved = call(&mut tab, 7, "nats.js.consumers.stepDown", target.clone()).await;
+    assert_ne!(leader(&moved), leader(&made), "{moved}");
+
+    // On one replica there is nowhere to go: stepdown does nothing and peer remove loses the
+    // messages (DOC-21 Open question 145), so both are refused before they are sent.
+    let (r1, subject1) = scratch("EDGE1");
+    edge_stream(&js, &r1, &subject1, 1).await;
+    tab.call(8, "nats.js.streams.stepDown", of(&r1)).await;
+    tab.error(8, Code::InvalidArgument).await;
+    let mut remove = of(&r1);
+    remove["peer"] = json!("nats-c1");
+    tab.confirmed(9, "nats.js.streams.removePeer", remove).await;
+    tab.error(9, Code::InvalidArgument).await;
+    let still = call(&mut tab, 10, "nats.js.streams.info", of(&r1)).await;
+    assert_eq!(still["state"]["messages"], 5, "{still}");
+
+    // Two replicas on three servers: the removed peer is replaced by the third server, with
+    // every message.
+    let (r2, subject2) = scratch("EDGE2");
+    edge_stream(&js, &r2, &subject2, 2).await;
+    let before = call(&mut tab, 11, "nats.js.streams.info", of(&r2)).await;
+    let gone = s(&before["cluster"]["replicas"][0]["name"]).to_owned();
+    let mut remove = of(&r2);
+    remove["peer"] = json!(gone);
+    tab.confirmed(12, "nats.js.streams.removePeer", remove)
+        .await;
+    let after = tab.result(12).await;
+    let peers = after["cluster"]["replicas"].as_array().unwrap();
+    assert_eq!(peers.len(), 1, "{after}");
+    assert_ne!(peers[0]["name"], json!(gone), "{after}");
+    assert_ne!(leader(&after), gone, "{after}");
+    assert_eq!(after["state"]["messages"], 5, "{after}");
+
+    // Three replicas on three servers: no server can take its place. The server answers
+    // "peer remap failed" and removes the peer anyway (lab, NATS 2.12.15): the stream runs on 2.
+    let current = call(&mut tab, 13, "nats.js.streams.info", of(&r3)).await;
+    let victim = s(&current["cluster"]["replicas"][0]["name"]).to_owned();
+    let mut remove = of(&r3);
+    remove["peer"] = json!(victim);
+    tab.confirmed(14, "nats.js.streams.removePeer", remove)
+        .await;
+    let err = tab.error(14, Code::Unavailable).await;
+    assert_eq!(err.details.unwrap()["remote"]["code"], "10075");
+    let left = call(&mut tab, 15, "nats.js.streams.info", of(&r3)).await;
+    assert_eq!(
+        left["cluster"]["replicas"].as_array().unwrap().len(),
+        1,
+        "{left}"
+    );
+    assert_eq!(left["state"]["messages"], 5);
+
+    for name in [&r1, &r2, &r3] {
+        js.delete_stream(name).await.unwrap();
+    }
+}

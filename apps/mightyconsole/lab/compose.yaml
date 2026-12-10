@@ -35,6 +35,28 @@ services:
       retries: 30
     profiles: [nats, all]
 
+  # A cluster of three JetStream servers, for the cluster actions of a stream and a consumer
+  # (TSK-259). Host ports 14222 to 14224; the user and password are `lab`.
+  nats-c1: &nats-cluster
+    image: nats:2.12-alpine@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6
+    command: ["-c", "/nats.conf"]
+    volumes: ["./nats-cluster/nats.conf:/nats.conf:ro"]
+    environment: { SERVER_NAME: nats-c1 }
+    ports: ["127.0.0.1:14222:4222"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 2s
+      retries: 30
+    profiles: [nats, all]
+  nats-c2:
+    <<: *nats-cluster
+    environment: { SERVER_NAME: nats-c2 }
+    ports: ["127.0.0.1:14223:4222"]
+  nats-c3:
+    <<: *nats-cluster
+    environment: { SERVER_NAME: nats-c3 }
+    ports: ["127.0.0.1:14224:4222"]
+
   # Token and `.creds` (operator mode) authentication, each on a server of its own (TSK-85).
   nats-token:
     image: nats:2.12-alpine@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6

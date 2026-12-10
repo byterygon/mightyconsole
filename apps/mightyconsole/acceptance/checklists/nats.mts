@@ -522,6 +522,12 @@ export default {
         lab("a_pinned_client_keeps_a_group_until_unpin_moves_the_pin"),
         vitest("test/nats-jetstream.test.tsx", "the tab shows who holds the pin, and Unpin asks first"),
         vitest("test/nats-jetstream.test.tsx", "the form: pull only, a group per policy"),
+        // TSK-259: leader stepdown and peer remove (needs the lab's three-server cluster `edge`).
+        lab("the_leader_of_a_stream_and_a_consumer_steps_down_and_a_removed_peer_is_replaced"),
+        vitest("test/nats-jetstream.test.tsx", "Step down names the leader, offers the current replicas, and sends the one preferred"),
+        vitest("test/nats-jetstream.test.tsx", "Remove peer asks for the stream's name, warns when no server can take the place, and reads the stream again after an error"),
+        vitest("test/nats-jetstream.test.tsx", "on one replica both are off with the reason; on one server there is no cluster part"),
+        vitest("test/nats-jetstream.test.tsx", "a consumer: Step down asks first, then moves its leader"),
         browser("the billing consumer, then create and delete one", async ({ page, origin, until, run, shot }) => {
           const name = `walk-${Date.now().toString(36)}`;
           await page.navigate(`${origin}/`);

@@ -665,6 +665,84 @@ describe("priority groups (TSK-258, DOC-21 Open questions 149 and 155)", () => {
   });
 });
 
+describe("cluster actions (TSK-259, DOC-21 Open question 145)", () => {
+  const stream = (over: Record<string, unknown> = {}) => {
+    const streams = { info: vi.fn(async () => info()), stepDown: vi.fn(async () => info({ cluster: { name: "eu", leader: "nats-3", replicas: [{ name: "nats-1", current: true, offline: false, activeMs: 1 }, { name: "nats-2", current: true, offline: false, activeMs: 1 }] } })), removePeer: vi.fn(async () => info()), list: vi.fn(async () => []), ...over };
+    return { nats: { monitor, server: { info: vi.fn(async () => ({ server: { connectUrls: ["a:4222", "b:4222", "c:4222"] } })) }, js: { streams, consumers: { list: vi.fn(async () => [consumer()]) } } }, messaging: { filter: { check: vi.fn(async () => ({ ok: true, errors: [] })) }, schemas: { inspect: vi.fn() } } };
+  };
+  const one = (): NatsStreamInfo => info({ cluster: { name: "eu", leader: "nats-2", replicas: [] } }, { replicas: 1 });
+
+  test("Step down names the leader, offers the current replicas, and sends the one preferred", async () => {
+    const c = stream();
+    await mountWithStore(<StreamTab {...props(c, "nats.stream", { stream: "ORDERS" })} />);
+    await waitFor(() => byRole("button", "Step down leader…") !== null, "the button");
+    await click(byRole("button", "Step down leader…"));
+    await waitFor(() => dialogWith("Move the leader of ORDERS away from nats-2?") !== null, "the dialog");
+    expect(c.nats.js.streams.stepDown).not.toHaveBeenCalled();
+    await click(byRole("combobox", "Prefer"));
+    await click(byRole("option", "nats-3"));
+    await click(byRole("button", "Step down"));
+    await waitFor(() => c.nats.js.streams.stepDown.mock.calls.length === 1, "the call");
+    expect(c.nats.js.streams.stepDown).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", preferred: "nats-3" });
+    await waitFor(() => byText("nats-3") !== null && dialogWith("Move the leader") === null, "the new leader");
+  });
+
+  test("Remove peer asks for the stream's name, warns when no server can take the place, and reads the stream again after an error", async () => {
+    const removePeer = vi.fn(async () => {
+      throw Object.assign(new Error("peer remap failed"), { code: "Unavailable" });
+    });
+    const c = stream({ removePeer });
+    await mountWithStore(<StreamTab {...props(c, "nats.stream", { stream: "ORDERS" })} />);
+    await waitFor(() => byRole("button", "Actions for nats-3") !== null, "the peer menu");
+    await click(byRole("button", "Actions for nats-3"));
+    await click(byRole("menuitem", "Remove from the stream…"));
+    await waitFor(() => byRole("alertdialog") !== null, "the dialog");
+    expect(byText("No server can take its place")).not.toBeNull();
+    const remove = () => byRole("button", "Remove nats-3") as HTMLButtonElement;
+    expect(remove().disabled).toBe(true);
+    await type(byRole("textbox", "Type ORDERS to confirm") as HTMLInputElement, "ORDERS");
+    const reads = c.nats.js.streams.info.mock.calls.length;
+    await click(remove());
+    await waitFor(() => removePeer.mock.calls.length === 1, "the call");
+    expect(removePeer).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", peer: "nats-3" });
+    await waitFor(() => c.nats.js.streams.info.mock.calls.length > reads, "the stream read again");
+    expect(byRole("alertdialog")).not.toBeNull();
+  });
+
+  test("on one replica both are off with the reason; on one server there is no cluster part", async () => {
+    const c = stream({ info: vi.fn(async () => one()) });
+    await mountWithStore(<StreamTab {...props(c, "nats.stream", { stream: "ORDERS" })} />);
+    await waitFor(() => byRole("button", "Step down leader…") !== null, "the button");
+    const step = byRole("button", "Step down leader…") as HTMLButtonElement;
+    expect(step.disabled).toBe(true);
+    expect(step.title).toBe("One replica: there is no other server to lead it.");
+    await click(byRole("button", "Actions for nats-2"));
+    const item = byRole("menuitem", "Remove from the stream…");
+    expect(item?.getAttribute("aria-disabled")).toBe("true");
+    expect(item?.title).toMatch(/loses every message/);
+    cleanup();
+    const alone = stream({ info: vi.fn(async () => Object.fromEntries(Object.entries(info()).filter(([key]) => key !== "cluster"))) });
+    await mountWithStore(<StreamTab {...props(alone, "nats.stream", { stream: "ORDERS" })} />);
+    await waitFor(() => byText("1,284,507") !== null, "the stream");
+    expect(byRole("button", "Step down leader…")).toBeNull();
+  });
+
+  test("a consumer: Step down asks first, then moves its leader", async () => {
+    const led = (leader: string) => consumer({ cluster: { name: "eu", leader, replicas: [{ name: "nats-1", current: true, offline: false, activeMs: 1 }, { name: "nats-3", current: true, offline: false, activeMs: 1 }] } });
+    let current = led("nats-2");
+    const stepDown = vi.fn(async () => (current = led("nats-3")));
+    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => current), stepDown }, streams: { info: vi.fn(async () => info()) } } } };
+    await mountWithStore(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
+    await waitFor(() => byRole("button", "Step down leader…") !== null, "the button");
+    await click(byRole("button", "Step down leader…"));
+    await waitFor(() => dialogWith("Move the leader of billing away from nats-2?") !== null, "the dialog");
+    expect(stepDown).not.toHaveBeenCalled();
+    await click(byRole("button", "Step down"));
+    await waitFor(() => stepDown.mock.calls.length === 1, "the call");
+    expect(stepDown).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", consumer: "billing" });
+  });
+});
+
 describe("the tree (spec §6.2)", () => {
   test("Streams lists each stream with its consumers once loaded", async () => {
     const client = {

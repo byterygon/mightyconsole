@@ -52,6 +52,31 @@
     "time": "Thời điểm",
     "title": "Duyệt"
   },
+  "clusterOps": {
+    "consumerStepBody": "Các bản sao của consumer bầu leader mới. Việc gửi và ack chờ một lúc trong khi bầu; client tự thử lại.",
+    "consumerStepped": "{{name}} giờ do {{leader}} làm leader",
+    "consumerStepTitle": "Chuyển leader của {{name}} khỏi {{leader}}?",
+    "copiedPeer": "Đã chép {{name}}",
+    "copyPeer": "Chép tên peer",
+    "noSpare": "Cluster {{cluster}} có {{servers}} máy chủ và {{name}} giữ {{replicas}} bản sao. {{name}} sẽ chạy với {{left}}/{{replicas}} cho tới khi thêm máy chủ. Máy chủ có thể trả lời \"peer remap failed\" mà vẫn gỡ peer: tab đọc lại stream dù câu trả lời là gì.",
+    "noSpareTitle": "Không có máy chủ nào thay chỗ",
+    "peerActions": "Thao tác với {{name}}",
+    "prefer": "Ưu tiên",
+    "preferAny": "Bản sao nào đã bắt kịp",
+    "preferHint": "Hoặc chọn một: {{names}}.",
+    "removeAction": "Gỡ khỏi stream…",
+    "removeBody": "{{peer}} bỏ bản sao {{name}} của nó. Message vẫn còn trên các bản sao khác. Không hoàn tác được; thêm lại peer sẽ chép lại stream.",
+    "removeConfirm": "Gỡ {{peer}}",
+    "removed": "Đã gỡ {{peer}} khỏi {{name}}",
+    "removeOne": "Gỡ peer duy nhất sẽ mất mọi message: trên lab một stream R1 hiện lại ở máy chủ khác mà trống rỗng (5 message còn 0). Hãy tăng số bản sao trước.",
+    "removeTitle": "Gỡ {{peer}} khỏi {{name}} trên {{profile}}?",
+    "stepBody": "Các bản sao bầu leader mới giữa {{others}}. Publish và ack chờ một lúc trong khi bầu; client tự thử lại.",
+    "stepConfirm": "Đổi leader",
+    "stepDown": "Đổi leader…",
+    "stepDownOne": "Một bản sao: không có máy chủ nào khác làm leader.",
+    "stepped": "{{name}} giờ do {{leader}} làm leader",
+    "stepTitle": "Chuyển leader của {{name}} khỏi {{leader}}?"
+  },
   "connection": {
     "authentication": "Xác thực",
     "ca": "Chứng chỉ CA (PEM)",
@@ -964,8 +989,10 @@
     "purgeKey": "Purge key",
     "purgeStream": "Purge stream",
     "redeliver": "Gửi lại message",
+    "removePeer": "Gỡ peer",
     "request": "Gửi một request",
     "sealBucket": "Niêm phong object store",
+    "stepDownLeader": "Chuyển leader",
     "unpinConsumer": "Bỏ ghim client"
   },
   "routes": {

@@ -43,10 +43,11 @@ export class ConfirmationGate {
 
 /**
  * Destroy actions whose own dialog already names what goes (one message: stream and sequence,
- * DOC-21 OQ 143), so the challenge is answered with its phrase without asking to type it. The
- * server still issues and checks the challenge (DOC-25 §3.3.6).
+ * DOC-21 OQ 143; removing a peer: the dialog asks for the stream's name, OQ 145), so the challenge
+ * is answered with its phrase without asking to type it again. The server still issues and
+ * checks the challenge (DOC-25 §3.3.6).
  */
-const ANSWERED_BY_DIALOG: ReadonlySet<string> = new Set(["nats.js.streams.deleteMessage"]);
+const ANSWERED_BY_DIALOG: ReadonlySet<string> = new Set(["nats.js.streams.deleteMessage", "nats.js.streams.removePeer"]);
 
 /** The approval id of an `ApprovalRequired` refusal, if `error` is one. */
 export function approvalIdOf(error: unknown): string | null {

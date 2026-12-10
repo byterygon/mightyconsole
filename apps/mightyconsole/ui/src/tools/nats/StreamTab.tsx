@@ -26,6 +26,7 @@ import { Add, ArrowClockwise, Copy, Delete, Edit, MoreHorizontal } from "@/lib/i
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
 import { ConsumerSheet } from "./ConsumerSheet";
+import { ClusterPart, RemovePeerDialog, StepDownDialog, type ClusterPartProps } from "./ClusterPart";
 import { ConsumersView, consumerPlace } from "./ConsumersList";
 import { DeleteMessageDialog, DeleteStreamDialog, PurgeDialog, useAction } from "./JetStreamDialogs";
 import { StreamMessages } from "./StreamMessages";
@@ -66,7 +67,7 @@ export function discardLine(info: NatsStreamInfo): string {
   return c.discard === "old" ? i18n.t(($) => $.discardLine.old, { ns: "nats" }) : i18n.t(($) => $.discardLine.new, { ns: "nats" });
 }
 
-function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject: string): void }) {
+function InfoView({ info, onSubject, cluster }: { info: NatsStreamInfo; onSubject(subject: string): void; cluster: Omit<ClusterPartProps, "info"> }) {
   const { t } = useTranslation("nats");
   const c = info.config;
   const s = info.state;
@@ -157,25 +158,7 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
       <aside aria-label={t(($) => $.stream.clusterAndSubjects)} className="flex w-panel-sm shrink-0 flex-col gap-stack-lg border-s border-border-subtle px-inset-lg py-inset-md">
         <section className="flex flex-col gap-stack-sm">
           <h3 className="text-body-1-strong text-fg">{t(($) => $.term.clusterTitle)}</h3>
-          {info.cluster ? (
-            <DescriptionList>
-              {info.cluster.leader ? (
-                <Fact term={info.cluster.leader}>
-                  <Badge appearance="tint" variant="success">
-                    {t(($) => $.term.leader)}
-                  </Badge>
-                </Fact>
-              ) : null}
-              {info.cluster.replicas.map((p) => (
-                <Fact key={p.name} term={p.name}>
-                  {p.offline ? t(($) => $.stream.offline) : p.current ? t(($) => $.stream.current) : t(($) => $.stream.catchingUp)}
-                  {p.lag !== undefined ? ` · ${t(($) => $.value.lag, { n: formatCount(p.lag) })}` : ""}
-                </Fact>
-              ))}
-            </DescriptionList>
-          ) : (
-            <p className="text-body-1 text-fg-muted">{t(($) => $.stream.singleServer)}</p>
-          )}
+          <ClusterPart info={info} {...cluster} />
           {info.cluster?.name ? <p className="text-caption-1 text-fg-muted">{t(($) => $.value.cluster, { name: info.cluster.name })}</p> : null}
         </section>
         {info.mirror || info.sources.length > 0 ? (
@@ -217,7 +200,7 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
   );
 }
 
-type Dialog = "edit" | "purge" | "delete" | "message" | "consumer" | "editConsumer" | null;
+type Dialog = "edit" | "purge" | "delete" | "message" | "consumer" | "editConsumer" | "stepDown" | "removePeer" | null;
 
 export function StreamTab({ tab, profile, connId, client, useTabActions, onLive, note, openTab, navigate, go: goProp, updateProfile, active }: TabProps) {
   const { t } = useTranslation("nats");
@@ -225,6 +208,8 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
   const deleteGate = useGateFor("nats.js.streams.delete", t(($) => $.refusal.deleteStream), profile);
   const editConsumerGate = useGateFor("nats.js.consumers.update", t(($) => $.refusal.editConsumer), profile);
   const deleteMessageGate = useGateFor("nats.js.streams.deleteMessage", t(($) => $.refusal.deleteMessage), profile);
+  const stepDownGate = useGateFor("nats.js.streams.stepDown", t(($) => $.refusal.stepDownLeader), profile);
+  const removePeerGate = useGateFor("nats.js.streams.removePeer", t(($) => $.refusal.removePeer), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const name = text(tab.params["stream"]);
   const place = useCallback((m: Parameters<typeof subjectPlace>[0]) => subjectPlace(m, name), [name]);
@@ -240,6 +225,9 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
   const [dialog, setDialog] = useState<Dialog>(null);
   const [editedConsumer, setEditedConsumer] = useState<NatsConsumerInfo | undefined>(undefined);
   const [messageToDelete, setMessageToDelete] = useState(0);
+  // The peer to remove, and how many servers the cluster has when the server said.
+  const [peer, setPeer] = useState("");
+  const [servers, setServers] = useState<number | null>(null);
   const action = useAction(note);
   const generation = useRef(0);
   const live = useRef<{ primary?: () => void; stop?: () => void; pause?: () => void }>({});
@@ -301,6 +289,24 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
     } catch {
       notify({ title: t(($) => $.stream.clipboardRefused), type: "warning" });
     }
+  };
+  const copyPeer = async (peerName: string) => {
+    try {
+      await navigator.clipboard.writeText(peerName);
+      notify({ title: t(($) => $.clusterOps.copiedPeer, { name: peerName }), type: "success" });
+    } catch {
+      notify({ title: t(($) => $.stream.clipboardRefused), type: "warning" });
+    }
+  };
+  const removePeerOf = (peerName: string) => {
+    setPeer(peerName);
+    setServers(null);
+    setDialog("removePeer");
+    // The cluster's size says whether a server can take the peer's place; without it the dialog does not warn.
+    client.nats.server
+      .info({ connId: connId ?? "" })
+      .then((out) => setServers(out.server.connectUrls.length > 0 ? out.server.connectUrls.length : null))
+      .catch(() => undefined);
   };
   const showSubject = (s: string) => {
     setSubject((x) => ({ value: s, key: x.key + 1 }));
@@ -386,7 +392,17 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
             </TabsTrigger>
           </TabsList>
           <TabsContent value="info" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
-            <InfoView info={info} onSubject={showSubject} />
+            <InfoView
+              info={info}
+              onSubject={showSubject}
+              cluster={{
+                stepGate: stepDownGate,
+                removeGate: removePeerGate,
+                onStepDown: () => setDialog("stepDown"),
+                onRemove: removePeerOf,
+                onCopy: (peerName) => void copyPeer(peerName),
+              }}
+            />
           </TabsContent>
           <TabsContent value="messages" keepMounted className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <StreamMessages
@@ -475,6 +491,55 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
                   void load();
                   void reloadStreams(connId, client);
                 },
+              )
+            }
+          />
+          <StepDownDialog
+            open={dialog === "stepDown"}
+            onOpenChange={(o) => {
+              setDialog(o ? "stepDown" : null);
+              action.clear();
+            }}
+            info={info}
+            busy={action.busy}
+            error={action.error}
+            onStepDown={(preferred) =>
+              void action.run(
+                async () => {
+                  const moved = await client.nats.js.streams.stepDown({ connId, stream: name, ...(preferred ? { preferred } : {}) });
+                  setInfo((i) => (i ? { ...moved, subjectCounts: i.subjectCounts } : moved));
+                  notify({ title: t(($) => $.clusterOps.stepped, { name, leader: moved.cluster?.leader ?? "" }), type: "success" });
+                },
+                () => setDialog(null),
+              )
+            }
+          />
+          <RemovePeerDialog
+            open={dialog === "removePeer"}
+            onOpenChange={(o) => {
+              setDialog(o ? "removePeer" : null);
+              action.clear();
+            }}
+            info={info}
+            peer={peer}
+            servers={servers}
+            profileName={profile.name}
+            busy={action.busy}
+            error={action.error}
+            onRemove={() =>
+              void action.run(
+                async () => {
+                  try {
+                    const out = await client.nats.js.streams.removePeer({ connId, stream: name, peer });
+                    setInfo((i) => (i ? { ...out, subjectCounts: i.subjectCounts } : out));
+                    notify({ title: t(($) => $.clusterOps.removed, { peer, name }), type: "success" });
+                  } catch (e) {
+                    // The server can answer an error and still have removed the peer (10075): read the stream again.
+                    void load();
+                    throw e;
+                  }
+                },
+                () => setDialog(null),
               )
             }
           />
