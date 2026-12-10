@@ -1,6 +1,7 @@
 // Create or edit a consumer (§6.4 "Consumer: create (Sheet)", §6.5 pull or push): the name, durable
 // or ephemeral, the filter subjects, where delivery starts, the ack policy and wait, the limits, the
-// backoff and the metadata, and for a push consumer the deliver subject and queue group. An edit
+// backoff and the metadata, for a pull consumer the priority groups (TSK-258), and for a push
+// consumer the deliver subject and queue group. An edit
 // (TSK-253, Open question 141) keeps the consumer's place; what NATS cannot change on an existing
 // consumer is read only with a lock. The server's error marks its field.
 import { useSheetGuard } from "@/app/leave-guard";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
@@ -18,7 +20,7 @@ import type { MightyClient } from "@/app/client";
 import { formatDurationText, parseDuration } from "@/app/duration";
 import { IconButton } from "@/components/ui/icon-button";
 import { Fold, HintLabel, Required } from "@/app/form-parts";
-import type { NatsAckPolicy, NatsConsumerConfig, NatsConsumerInfo, NatsDeliverFrom, NatsReplayPolicy } from "@/gen/api";
+import type { NatsAckPolicy, NatsConsumerConfig, NatsConsumerInfo, NatsDeliverFrom, NatsPriorityPolicy, NatsReplayPolicy } from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
 import { Add, Dismiss, LockClosed, Save } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
@@ -50,6 +52,9 @@ export interface ConsumerDraft {
   backoff: string[];
   /** The labels a person sets; the server's own `_nats.*` ones are never in it. */
   metadata: { key: string; value: string }[];
+  priorityPolicy: NatsPriorityPolicy | "none";
+  priorityGroups: string[];
+  priorityTimeout: string;
 }
 
 export type ConsumerField = keyof ConsumerDraft;
@@ -75,6 +80,9 @@ export const EMPTY_CONSUMER: ConsumerDraft = {
   headersOnly: false,
   backoff: [],
   metadata: [],
+  priorityPolicy: "none",
+  priorityGroups: [],
+  priorityTimeout: "",
 };
 
 /** What NATS cannot change on an existing consumer (DOC-21 Open question 141, checked in the lab). */
@@ -114,6 +122,9 @@ export function consumerDraftOf(c: NatsConsumerConfig): ConsumerDraft {
     metadata: Object.entries(c.metadata ?? {})
       .filter(([key]) => !SERVER_LABEL.test(key))
       .map(([key, value]) => ({ key, value })),
+    priorityPolicy: c.priorityPolicy ?? "none",
+    priorityGroups: c.priorityGroups ?? [],
+    priorityTimeout: c.priorityTimeoutMs === undefined ? "" : formatDurationText(c.priorityTimeoutMs),
   };
 }
 
@@ -149,6 +160,9 @@ function ackLabel(policy: NatsAckPolicy): string {
 }
 
 const NAME = /^[^\s.*>/\\]+$/;
+/** NATS's rule for a priority group's name (server error 10162). */
+const GROUP = /^[\w=/-]{1,16}$/;
+const groupError = (name: string) => (GROUP.test(name) ? null : i18n.t(($) => $.invalid.priorityGroupName, { ns: "nats" }));
 
 export function consumerErrors(d: ConsumerDraft): Partial<Record<ConsumerField, string>> {
   const out: Partial<Record<ConsumerField, string>> = {};
@@ -180,6 +194,11 @@ export function consumerErrors(d: ConsumerDraft): Partial<Record<ConsumerField, 
   // NATS refuses a backoff longer than Max deliver allows (server error 10116); a message is delivered once, then once after each wait.
   const max = parseCount(d.maxDeliver);
   if (!out.maxDeliver && d.backoff.length > 0 && max !== null && max <= d.backoff.length) out.maxDeliver = i18n.t(($) => $.invalid.maxDeliverBackoff, { ns: "nats", count: d.backoff.length });
+  if (d.kind === "pull" && d.priorityPolicy !== "none" && d.priorityGroups.length === 0) out.priorityGroups = i18n.t(($) => $.invalid.priorityGroupsRequired, { ns: "nats" });
+  if (d.kind === "pull" && d.priorityPolicy === "pinnedClient") {
+    const t = parseDuration(d.priorityTimeout);
+    if (t === "invalid" || t === 0) out.priorityTimeout = i18n.t(($) => $.invalid.priorityTimeout, { ns: "nats" });
+  }
   const keys = d.metadata.map((r) => r.key.trim());
   const twice = keys.find((k, i) => k !== "" && keys.indexOf(k) !== i);
   if (keys.some((k) => k === "" || SERVER_LABEL.test(k))) out.metadata = i18n.t(($) => $.invalid.labelName, { ns: "nats" });
@@ -216,6 +235,11 @@ export function consumerConfigOf(d: ConsumerDraft): NatsConsumerConfig {
   set("maxDeliver", n(d.maxDeliver));
   set("maxAckPending", n(d.maxAckPending));
   if (d.kind === "pull") set("maxWaiting", n(d.maxWaiting));
+  if (d.kind === "pull" && d.priorityPolicy !== "none") {
+    set("priorityPolicy", d.priorityPolicy);
+    if (d.priorityGroups.length > 0) out.priorityGroups = d.priorityGroups;
+    if (d.priorityPolicy === "pinnedClient") set("priorityTimeoutMs", ms(d.priorityTimeout));
+  }
   if (d.kind === "push") {
     set("deliverSubject", d.deliverSubject.trim() || undefined);
     set("deliverGroup", d.deliverGroup.trim() || undefined);
@@ -287,7 +311,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
   const errors = consumerErrors(d);
   const fieldOf = (server: string | undefined): string | null => {
     if (!server) return null;
-    const map: Record<string, ConsumerField> = { ackWaitMs: "ackWait", startTimeUs: "startTime", inactiveThresholdMs: "inactiveThreshold", backoffMs: "backoff" };
+    const map: Record<string, ConsumerField> = { ackWaitMs: "ackWait", startTimeUs: "startTime", inactiveThresholdMs: "inactiveThreshold", backoffMs: "backoff", priorityTimeoutMs: "priorityTimeout" };
     return map[server] ?? server;
   };
   // 10121: the stream's consumer limits (DOC-21 OQ 148), said in the screen's words.
@@ -338,6 +362,21 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
       {errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null}
     </Field>
   );
+  const policyLabel = {
+    none: t(($) => $.priority.none),
+    overflow: t(($) => $.priority.overflow),
+    pinnedClient: t(($) => $.priority.pinnedClient),
+    prioritized: t(($) => $.priority.prioritized),
+  };
+  const policyDescription = {
+    none: t(($) => $.priority.noneDescription),
+    overflow: t(($) => $.priority.overflowDescription),
+    pinnedClient: t(($) => $.priority.pinnedDescription),
+    prioritized: t(($) => $.priority.prioritizedDescription),
+  };
+  // Prioritized is not offered; a consumer that has it keeps it.
+  const policies: ConsumerDraft["priorityPolicy"][] = ["none", "overflow", "pinnedClient", ...(consumer?.config.priorityPolicy === "prioritized" ? (["prioritized"] as const) : [])];
+  const groupsLine = d.priorityPolicy === "none" ? policyLabel.none : [policyLabel[d.priorityPolicy], d.priorityGroups.join(", ")].filter(Boolean).join(" · ");
   const ackWait = d.ackWait || "30s";
   const ackLine = d.ackPolicy === "none" ? t(($) => $.consumer.noAcks) : d.maxDeliver ? t(($) => $.consumerForm.ackLineMax, { policy: d.ackPolicy, wait: ackWait, max: d.maxDeliver }) : t(($) => $.consumerForm.ackLine, { policy: d.ackPolicy, wait: ackWait });
   const to = d.deliverSubject || "…";
@@ -482,6 +521,32 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                 {!d.durable ? text("inactiveThreshold", t(($) => $.field.inactiveThreshold), formatDurationText(300_000), t(($) => $.consumerForm.inactiveDescription)) : null}
               </div>
             </Fold>
+            {d.kind === "pull" ? (
+              <Fold title={t(($) => $.priority.title)} value={groupsLine} open={d.priorityPolicy !== "none"}>
+                <RadioGroup aria-label={t(($) => $.priority.title)} value={d.priorityPolicy} onValueChange={(v) => set({ priorityPolicy: v as ConsumerDraft["priorityPolicy"] })} className="flex flex-col gap-stack-sm">
+                  {policies.map((p) => (
+                    <label key={p} className="flex items-start gap-inline-sm text-body-1">
+                      <RadioGroupItem value={p} />
+                      <span>
+                        {policyLabel[p]}
+                        <span className="block text-caption-1 text-fg-muted">{policyDescription[p]}</span>
+                      </span>
+                    </label>
+                  ))}
+                </RadioGroup>
+                {errorOf("priorityPolicy") ? <p className="text-caption-1 text-danger-fg">{errorOf("priorityPolicy")}</p> : null}
+                {d.priorityPolicy !== "none" ? (
+                  <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
+                    <div className="flex flex-col gap-stack-xs">
+                      <SubjectsInput label={t(($) => $.priority.groups)} value={d.priorityGroups} onChange={(priorityGroups) => set({ priorityGroups })} placeholder={t(($) => $.priority.groupPlaceholder)} validate={groupError} />
+                      <p className="text-caption-1 text-fg-muted">{t(($) => $.priority.groupsDescription)}</p>
+                      {errorOf("priorityGroups") ? <p className="text-caption-1 text-danger-fg">{errorOf("priorityGroups")}</p> : null}
+                    </div>
+                    {d.priorityPolicy === "pinnedClient" ? text("priorityTimeout", t(($) => $.priority.timeout), "2m", t(($) => $.priority.timeoutDescription), { mono: true }) : null}
+                  </div>
+                ) : null}
+              </Fold>
+            ) : null}
             <Fold title={t(($) => $.field.options)} value={d.headersOnly ? t(($) => $.consumerForm.replayLineHeaders, { replay: d.replay }) : t(($) => $.consumerForm.replayLine, { replay: d.replay })}>
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
                 <Field>

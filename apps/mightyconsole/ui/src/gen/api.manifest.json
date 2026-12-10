@@ -10757,6 +10757,36 @@
             "null"
           ]
         },
+        "priorityGroups": {
+          "description": "The groups a pull names; at least one with a policy.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "priorityPolicy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NatsPriorityPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Pull only. Absent: no priority groups."
+        },
+        "priorityTimeoutMs": {
+          "description": "Pinned client: how long it may go without pulling. Absent: the server's 2 minutes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "replay": {
           "$ref": "#/$defs/NatsReplayPolicy"
         },
@@ -10884,6 +10914,16 @@
         "paused": {
           "type": "boolean"
         },
+        "priorityGroups": {
+          "description": "NATS 2.12 reports the first group only: it keeps one pin per consumer.",
+          "items": {
+            "$ref": "#/$defs/NatsPriorityGroup"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "pushBound": {
           "description": "Push: a client listens on the deliver subject.",
           "type": "boolean"
@@ -10949,6 +10989,30 @@
         "stream",
         "consumer",
         "untilUs"
+      ],
+      "type": "object"
+    },
+    "NatsConsumerUnpinInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "consumer": {
+          "type": "string"
+        },
+        "group": {
+          "description": "One of the consumer's priority groups.",
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "stream",
+        "consumer",
+        "group"
       ],
       "type": "object"
     },
@@ -12623,6 +12687,52 @@
         "tags"
       ],
       "type": "object"
+    },
+    "NatsPriorityGroup": {
+      "description": "A priority group's state, as the server reports it.",
+      "properties": {
+        "group": {
+          "type": "string"
+        },
+        "pinnedClientId": {
+          "description": "The `Nats-Pin-Id` of the pinned client; absent while nobody is pinned.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pinnedSinceUs": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "group"
+      ],
+      "type": "object"
+    },
+    "NatsPriorityPolicy": {
+      "description": "How a pull consumer shares its messages between the pulls of a priority group (NATS 2.11+).",
+      "oneOf": [
+        {
+          "const": "overflow",
+          "description": "A pull can ask for messages only when many wait.",
+          "type": "string"
+        },
+        {
+          "const": "pinnedClient",
+          "description": "One pull client gets the messages; the others wait for its pin.",
+          "type": "string"
+        },
+        {
+          "const": "prioritized",
+          "description": "NATS 2.12+. The forms do not offer it; a consumer that has it keeps it.",
+          "type": "string"
+        }
+      ]
     },
     "NatsPublishInput": {
       "properties": {
@@ -27067,6 +27177,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsConsumerUnpinInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.consumers.unpin",
+      "output": {
+        "$ref": "#/$defs/NatsConsumerInfo"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsConsumerCreateInput"
       },
       "kind": "mutation",
@@ -29790,5 +29921,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:a59c5c980f625e996dd4c2229001159671f2fb98ad1b18fa873568fe8c3cb9b4"
+  "schema_hash": "sha256:707bd878827a7a5badb28994d2bb675b62cfe49180630c2385db1c88c682cde2"
 }

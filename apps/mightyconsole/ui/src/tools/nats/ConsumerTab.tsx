@@ -19,7 +19,8 @@ import { DeadLettersView } from "./monitor/DeadLetters";
 import { Delete, Edit, Pause, Play } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { ConsumerSheet } from "./ConsumerSheet";
-import { DeleteConsumerDialog, PauseDialog, useAction } from "./JetStreamDialogs";
+import { ConfirmDialog, DeleteConsumerDialog, PauseDialog, useAction } from "./JetStreamDialogs";
+import { PriorityGroups } from "./PriorityGroups";
 import { consumerKind } from "./StreamTab";
 import { formatAgo, formatCount, formatDuration, formatUs } from "./format";
 import { Trans, useTranslation } from "react-i18next";
@@ -49,6 +50,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const deleteGate = useGateFor("nats.js.consumers.delete", t(($) => $.refusal.deleteConsumer), profile);
   const pauseGate = useGateFor("nats.js.consumers.pause", t(($) => $.refusal.pauseConsumer), profile);
   const editGate = useGateFor("nats.js.consumers.update", t(($) => $.refusal.editConsumer), profile);
+  const unpinGate = useGateFor("nats.js.consumers.unpin", t(($) => $.refusal.unpinConsumer), profile);
   const stream = text(tab.params["stream"]);
   const name = text(tab.params["consumer"]);
   const notify = useContext(NoticeContext);
@@ -64,6 +66,9 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const action = useAction(note);
   const pauseAction = useAction(note);
   const [pausing, setPausing] = useState(false);
+  // The group and its pinned client as they were when Unpin was pressed.
+  const [unpinning, setUnpinning] = useState<{ group: string; client: string } | null>(null);
+  const unpinAction = useAction(note);
   const [editing, setEditing] = useState(false);
   const generation = useRef(0);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -134,6 +139,18 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
         notify({ title: t(($) => $.consumer.pausedToast, { name, time: formatUs(untilUs) }), type: "success" });
       },
     );
+
+  const unpin = () => {
+    if (unpinning === null) return;
+    const { group } = unpinning;
+    void unpinAction.run(
+      async () => setInfo(await client.nats.js.consumers.unpin({ connId: connId ?? "", stream, consumer: name, group })),
+      () => {
+        setUnpinning(null);
+        notify({ title: t(($) => $.priority.unpinnedToast, { group, name }), type: "success" });
+      },
+    );
+  };
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const c = info?.config;
@@ -214,6 +231,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
             {info && state && streamConfig && c ? (
               <>
                 <ConsumerOverview info={info} state={state} retention={streamConfig.retention} filtered={filtered} row={row} onRules={() => setRulesOpen(true)} />
+                {c.priorityPolicy ? <PriorityGroups info={info} gate={unpinGate} disabled={gone} onUnpin={setUnpinning} /> : null}
                 <div className="flex flex-wrap gap-inline-xl">
                   <DescriptionList aria-label={t(($) => $.field.configuration)} className="min-w-panel-xs flex-1">
                     <Fact term={t(($) => $.field.deliver)}>{c.deliver === "byStartSequence" ? t(($) => $.consumer.fromSequence, { sequence: String(c.startSequence ?? 0) }) : c.deliver === "byStartTime" ? t(($) => $.consumer.fromTime, { time: formatUs(c.startTimeUs) }) : c.deliver}</Fact>
@@ -269,6 +287,21 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
         busy={pauseAction.busy}
         error={pauseAction.error}
         onPause={pauseUntil}
+      />
+      <ConfirmDialog
+        open={unpinning !== null}
+        onOpenChange={(o) => {
+          if (!o) setUnpinning(null);
+          unpinAction.clear();
+        }}
+        title={t(($) => $.priority.unpinTitle, { group: unpinning?.group ?? "", name })}
+        description={t(($) => $.priority.unpinBody, { id: unpinning?.client ?? "" })}
+        confirm={t(($) => $.priority.unpinConfirm)}
+        danger={false}
+        disabled={false}
+        busy={unpinAction.busy}
+        error={unpinAction.error}
+        onConfirm={unpin}
       />
       <DeleteConsumerDialog
         open={deleting}

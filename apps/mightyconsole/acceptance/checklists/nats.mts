@@ -518,6 +518,10 @@ export default {
         vitest("test/nats-jetstream.test.tsx", "the health line: the Monitor's worst finding"),
         vitest("test/nats-jetstream.test.tsx", "Consumers: the Health column is the Monitor's worst rule"),
         vitest("test/nats-jetstream.test.tsx", "the consumer form"),
+        // TSK-258: priority groups and Unpin.
+        lab("a_pinned_client_keeps_a_group_until_unpin_moves_the_pin"),
+        vitest("test/nats-jetstream.test.tsx", "the tab shows who holds the pin, and Unpin asks first"),
+        vitest("test/nats-jetstream.test.tsx", "the form: pull only, a group per policy"),
         browser("the billing consumer, then create and delete one", async ({ page, origin, until, run, shot }) => {
           const name = `walk-${Date.now().toString(36)}`;
           await page.navigate(`${origin}/`);

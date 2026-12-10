@@ -18,7 +18,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ambidex::{BinarySink, Ctx, RegistryError, Router, rpc};
-use async_nats::jetstream::consumer::{self, AckPolicy, DeliverPolicy, ReplayPolicy};
+use async_nats::jetstream::consumer::{
+    self, AckPolicy, DeliverPolicy, PriorityPolicy, ReplayPolicy,
+};
 use async_nats::jetstream::stream::{
     self, Compression, DiscardPolicy, RetentionPolicy, StorageType,
 };
@@ -514,6 +516,32 @@ pub enum NatsReplayPolicy {
     Original,
 }
 
+/// How a pull consumer shares its messages between the pulls of a priority group (NATS 2.11+).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum NatsPriorityPolicy {
+    /// A pull can ask for messages only when many wait.
+    Overflow,
+    /// One pull client gets the messages; the others wait for its pin.
+    PinnedClient,
+    /// NATS 2.12+. The forms do not offer it; a consumer that has it keeps it.
+    Prioritized,
+}
+
+/// A priority group's state, as the server reports it.
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsPriorityGroup {
+    pub group: String,
+    /// The `Nats-Pin-Id` of the pinned client; absent while nobody is pinned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pinned_client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pinned_since_us: Option<i64>,
+}
+
 /// A consumer's configuration (spec §6.3, Consumer). A push consumer has a `deliverSubject`;
 /// without one it is a pull consumer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
@@ -579,6 +607,18 @@ pub struct NatsConsumerConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub metadata: Option<BTreeMap<String, String>>,
+    /// Pull only. Absent: no priority groups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub priority_policy: Option<NatsPriorityPolicy>,
+    /// The groups a pull names; at least one with a policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub priority_groups: Option<Vec<String>>,
+    /// Pinned client: how long it may go without pulling. Absent: the server's 2 minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub priority_timeout_ms: Option<u64>,
 }
 
 /// A consumer sequence and the stream sequence it stands for.
@@ -618,6 +658,10 @@ pub struct NatsConsumerInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pause_remaining_ms: Option<u64>,
+    /// NATS 2.12 reports the first group only: it keeps one pin per consumer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub priority_groups: Option<Vec<NatsPriorityGroup>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub cluster: Option<NatsClusterInfo>,
@@ -629,6 +673,16 @@ pub struct NatsConsumerInput {
     pub conn_id: String,
     pub stream: String,
     pub consumer: String,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsConsumerUnpinInput {
+    pub conn_id: String,
+    pub stream: String,
+    pub consumer: String,
+    /// One of the consumer's priority groups.
+    pub group: String,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -1247,6 +1301,14 @@ impl From<&consumer::Config> for NatsConsumerConfig {
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect()
             }),
+            priority_policy: match c.priority_policy {
+                PriorityPolicy::Overflow => Some(NatsPriorityPolicy::Overflow),
+                PriorityPolicy::PinnedClient => Some(NatsPriorityPolicy::PinnedClient),
+                PriorityPolicy::Prioritized => Some(NatsPriorityPolicy::Prioritized),
+                PriorityPolicy::None => None,
+            },
+            priority_groups: (!c.priority_groups.is_empty()).then(|| c.priority_groups.clone()),
+            priority_timeout_ms: (!c.priority_timeout.is_zero()).then(|| ms(c.priority_timeout)),
         }
     }
 }
@@ -1271,6 +1333,16 @@ fn consumer_info(i: &consumer::Info) -> NatsConsumerInfo {
         push_bound: i.push_bound,
         paused: i.paused,
         pause_remaining_ms: i.pause_remaining.map(ms).filter(|_| i.paused),
+        priority_groups: (!i.priority_groups.is_empty()).then(|| {
+            i.priority_groups
+                .iter()
+                .map(|g| NatsPriorityGroup {
+                    group: g.group.clone(),
+                    pinned_client_id: g.pinned_client_id.clone(),
+                    pinned_since_us: g.pinned_ts.map(us),
+                })
+                .collect()
+        }),
         cluster: i.cluster.as_ref().map(cluster_of),
     }
 }
@@ -1386,6 +1458,14 @@ fn consumer_config(c: &NatsConsumerConfig) -> Result<consumer::Config, ToolError
             .filter(|(k, _)| !k.starts_with("_nats."))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect(),
+        priority_policy: match c.priority_policy {
+            Some(NatsPriorityPolicy::Overflow) => PriorityPolicy::Overflow,
+            Some(NatsPriorityPolicy::PinnedClient) => PriorityPolicy::PinnedClient,
+            Some(NatsPriorityPolicy::Prioritized) => PriorityPolicy::Prioritized,
+            None => PriorityPolicy::None,
+        },
+        priority_groups: c.priority_groups.clone().unwrap_or_default(),
+        priority_timeout: Duration::from_millis(c.priority_timeout_ms.unwrap_or(0)),
         ..consumer::Config::default()
     };
     match filters.len() {
@@ -2359,7 +2439,7 @@ impl NatsConsumersApi {
     }
 
     /// Changes a consumer in place (`action: update`, NATS 2.10+): delivered and the ack floor
-    /// stay. What the form does not model (pause, priority groups, batch limits, memory storage)
+    /// stay. What the form does not model (pause, batch limits, memory storage)
     /// is kept as the server has it; a field NATS cannot change is sent as the form has it and
     /// refused with that field marked (DOC-21 OQ 141).
     #[rpc::mutation(perm = "nats.write", risk = Risk::Write)]
@@ -2401,6 +2481,25 @@ impl NatsConsumersApi {
             );
         }
         pause_request(&h.value, &stream, &name, Some(until)).await?;
+        Ok(consumer_info(
+            &consumer_info_of(&h.value, &stream, &name).await?,
+        ))
+    }
+
+    /// Releases the pinned client (NATS 2.11+): the next pull of a group gets the pin. The
+    /// server keeps one pin per consumer, so naming any of its groups releases it.
+    #[rpc::mutation(perm = "nats.write", risk = Risk::Write)]
+    async fn unpin(&self, ctx: Ctx, input: NatsConsumerUnpinInput) -> ToolResult<NatsConsumerInfo> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let stream = name_of("stream", "stream", &input.stream)?;
+        let name = name_of("consumer", "consumer", &input.consumer)?;
+        let _: serde::de::IgnoredAny = api(
+            &h.value,
+            "unpin consumer",
+            format!("CONSUMER.UNPIN.{stream}.{name}"),
+            &serde_json::json!({ "group": input.group }),
+        )
+        .await?;
         Ok(consumer_info(
             &consumer_info_of(&h.value, &stream, &name).await?,
         ))
@@ -2454,9 +2553,6 @@ fn keep_unmodeled(new: &mut consumer::Config, cur: &consumer::Config) {
     new.max_bytes = cur.max_bytes;
     new.max_expires = cur.max_expires;
     new.memory_storage = cur.memory_storage;
-    new.priority_policy = cur.priority_policy.clone();
-    new.priority_groups = cur.priority_groups.clone();
-    new.priority_timeout = cur.priority_timeout;
     new.pause_until = cur.pause_until;
     // The edit form has no replicas, and shows the inactive threshold of an ephemeral consumer only.
     if new.num_replicas == 0 {
@@ -2472,6 +2568,18 @@ fn keep_unmodeled(new: &mut consumer::Config, cur: &consumer::Config) {
 fn consumer_field_of(description: &str) -> Option<&'static str> {
     let d = description.to_ascii_lowercase();
     let rules: &[(&[&str], &str)] = &[
+        // 10159, 10161, 10162 and 10196 name the groups; 10197 the timeout; 10178 (push) the policy.
+        (
+            &[
+                "at least one prioritygroup",
+                "priority group name",
+                "group name cannot",
+                "have priority groups",
+            ],
+            "priorityGroups",
+        ),
+        (&["pinnedttl"], "priorityTimeoutMs"),
+        (&["priority"], "priorityPolicy"),
         (&["max deliver"], "maxDeliver"),
         (&["backoff"], "backoffMs"),
         (&["deliver policy", "deliver_policy"], "deliver"),
@@ -2795,8 +2903,12 @@ mod tests {
             pause_until_us: None,
             backoff_ms: Some(vec![1_000, 10_000]),
             metadata: Some(BTreeMap::from([("team".into(), "payments".into())])),
+            priority_policy: Some(NatsPriorityPolicy::PinnedClient),
+            priority_groups: Some(vec!["jobs".into()]),
+            priority_timeout_ms: Some(120_000),
         };
         let c = consumer_config(&f).unwrap();
+        assert_eq!(c.priority_policy, PriorityPolicy::PinnedClient);
         assert_eq!(c.durable_name.as_deref(), Some("billing"));
         assert_eq!(c.filter_subject, "orders.eu.>");
         assert_eq!(
@@ -2860,6 +2972,28 @@ mod tests {
             (
                 "filter subject orders.> does not overlap the stream's subjects",
                 "filterSubjects",
+            ),
+            // NATS 2.12.15's words for 10159, 10161, 10162, 10178, 10196 and 10197.
+            (
+                "Setting PriorityPolicy requires at least one PriorityGroup to be set",
+                "priorityGroups",
+            ),
+            ("Group name cannot be an empty string", "priorityGroups"),
+            (
+                "Valid priority group name must match A-Z, a-z, 0-9, -_/=)+ and may not exceed 16 characters",
+                "priorityGroups",
+            ),
+            (
+                "priority groups can not be used with push consumers",
+                "priorityPolicy",
+            ),
+            (
+                "consumer can not have priority groups when policy is none",
+                "priorityGroups",
+            ),
+            (
+                "PinnedTTL cannot be set when PriorityPolicy is none",
+                "priorityTimeoutMs",
             ),
         ] {
             assert_eq!(consumer_field_of(said), Some(field), "{said}");

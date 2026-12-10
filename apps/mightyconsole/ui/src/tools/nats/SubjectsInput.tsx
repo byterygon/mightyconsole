@@ -20,9 +20,11 @@ export interface SubjectsInputProps {
   suggestions?: readonly string[];
   disabled?: boolean;
   placeholder?: string;
+  /** Why an entry cannot be added, or null; a subject pattern by default. */
+  validate?(entry: string): string | null;
 }
 
-export function SubjectsInput({ label, value, onChange, suggestions = [], disabled = false, placeholder }: SubjectsInputProps) {
+export function SubjectsInput({ label, value, onChange, suggestions = [], disabled = false, placeholder, validate = validatePattern }: SubjectsInputProps) {
   const { t } = useTranslation("nats");
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function SubjectsInput({ label, value, onChange, suggestions = [], disabl
   const add = (raw: string) => {
     const subject = raw.trim();
     if (subject === "") return;
-    const p = validatePattern(subject);
+    const p = validate(subject);
     if (p) {
       setProblem(`${subject}: ${p}`);
       return;

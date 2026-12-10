@@ -207,6 +207,9 @@ export default defineConfig({
       "nats:value.seq",
       "nats:value.storageReplicas",
       "nats:value.ttl",
+      // NATS's own policy names (DOC-21 Open question 149), as the mockup keeps them.
+      "nats:priority.overflow",
+      "nats:priority.prioritized",
       // Connection terms that stay English (glossary: host, passphrase, host key, proxy, SSH).
       "network:proxy.host",
       "network:proxy.fallbackName",

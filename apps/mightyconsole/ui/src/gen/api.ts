@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:a59c5c980f625e996dd4c2229001159671f2fb98ad1b18fa873568fe8c3cb9b4";
+export const SCHEMA_HASH = "sha256:707bd878827a7a5badb28994d2bb675b62cfe49180630c2385db1c88c682cde2";
 
 // ---- Types
 
@@ -3144,7 +3144,19 @@ backoffMs?: Array<number>,
 /**
  * Labels for people and tools. The server adds `_nats.*` keys: they are shown, never sent.
  */
-metadata?: { [key in string]: string }, };
+metadata?: { [key in string]: string }, 
+/**
+ * Pull only. Absent: no priority groups.
+ */
+priorityPolicy?: NatsPriorityPolicy, 
+/**
+ * The groups a pull names; at least one with a policy.
+ */
+priorityGroups?: Array<string>, 
+/**
+ * Pinned client: how long it may go without pulling. Absent: the server's 2 minutes.
+ */
+priorityTimeoutMs?: number, };
 
 export type NatsConsumerCreateInput = { connId: string, stream: string, config: NatsConsumerConfig, };
 
@@ -3179,7 +3191,11 @@ pushBound: boolean, paused: boolean,
 /**
  * While paused: the time left, in milliseconds.
  */
-pauseRemainingMs?: number, cluster?: NatsClusterInfo, };
+pauseRemainingMs?: number, 
+/**
+ * NATS 2.12 reports the first group only: it keeps one pin per consumer.
+ */
+priorityGroups?: Array<NatsPriorityGroup>, cluster?: NatsClusterInfo, };
 
 export type NatsConsumerInput = { connId: string, stream: string, consumer: string, };
 
@@ -3188,6 +3204,12 @@ export type NatsConsumerPauseInput = { connId: string, stream: string, consumer:
  * When delivery starts again, microseconds since the epoch; in the future.
  */
 untilUs: number, };
+
+export type NatsConsumerUnpinInput = { connId: string, stream: string, consumer: string, 
+/**
+ * One of the consumer's priority groups.
+ */
+group: string, };
 
 export type NatsDeadLetter = { streamSeq: number, reason: NatsDeadLetterReason, 
 /**
@@ -3569,6 +3591,20 @@ activeMs: number, };
  * The cluster and server tags a stream is placed on.
  */
 export type NatsPlacement = { cluster?: string, tags: Array<string>, };
+
+/**
+ * A priority group's state, as the server reports it.
+ */
+export type NatsPriorityGroup = { group: string, 
+/**
+ * The `Nats-Pin-Id` of the pinned client; absent while nobody is pinned.
+ */
+pinnedClientId?: string, pinnedSinceUs?: number, };
+
+/**
+ * How a pull consumer shares its messages between the pulls of a priority group (NATS 2.11+).
+ */
+export type NatsPriorityPolicy = "overflow" | "pinnedClient" | "prioritized";
 
 export type NatsPublishInput = { connId: string, subject: string, 
 /**
@@ -6795,6 +6831,7 @@ export interface Procedures {
   readonly "nats.js.consumers.list": ProcedureDef<"query", NatsStreamInput, Array<NatsConsumerInfo>, ToolError>;
   readonly "nats.js.consumers.pause": ProcedureDef<"mutation", NatsConsumerPauseInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.resume": ProcedureDef<"mutation", NatsConsumerInput, NatsConsumerInfo, ToolError>;
+  readonly "nats.js.consumers.unpin": ProcedureDef<"mutation", NatsConsumerUnpinInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.update": ProcedureDef<"mutation", NatsConsumerCreateInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.publish": ProcedureDef<"mutation", NatsJsPublishInput, NatsJsPublishOutput, ToolError>;
   readonly "nats.js.streams.browse": ProcedureDef<"stream", NatsBrowseInput, TailSummary, ToolError>;
@@ -7239,6 +7276,7 @@ export interface Api {
         readonly list: Procedures["nats.js.consumers.list"];
         readonly pause: Procedures["nats.js.consumers.pause"];
         readonly resume: Procedures["nats.js.consumers.resume"];
+        readonly unpin: Procedures["nats.js.consumers.unpin"];
         readonly update: Procedures["nats.js.consumers.update"];
       };
       readonly publish: Procedures["nats.js.publish"];
@@ -9499,6 +9537,16 @@ export const procedures: Api = {
         },
         resume: {
           name: "nats.js.consumers.resume",
+          kind: "mutation",
+          perm: "nats.write",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        unpin: {
+          name: "nats.js.consumers.unpin",
           kind: "mutation",
           perm: "nats.write",
           risk: "Write",
