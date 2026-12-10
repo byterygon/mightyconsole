@@ -8,6 +8,7 @@ import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useSheetGuard } from "@/app/leave-guard";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DescriptionList } from "@/components/ui/description-list";
@@ -26,10 +27,14 @@ import { CopyButton, NoticeContext, Page, PageBar, PageHeader, gutterTable } fro
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
-import { ArrowClockwise, ArrowDownload, ArrowUpload, Delete, Dismiss, MoreHorizontal } from "@/lib/icons";
+import { ArrowClockwise, ArrowDownload, ArrowUpload, Delete, Dismiss, Edit, Eye, Link, LockClosed, MoreHorizontal } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { DescribedError, TabProps } from "../types";
 import { ConfirmDialog, useAction } from "./JetStreamDialogs";
+import { LinkDialog, MetadataSheet, validateObjectName } from "./ObjectEdit";
+import { ObjectStoreSheet } from "./ObjectBuckets";
+import { ObjectWatchView } from "./ObjectWatch";
+import { bucketPlace, useViewDecoding } from "./SchemasTab";
 import { formatAgo, formatCount, formatDuration, formatSize, formatUs } from "./format";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
@@ -52,13 +57,7 @@ export function shortDigest(digest: string | undefined): string {
   return algo ? `${algo} ${short}` : short;
 }
 
-/** Why an object name cannot be used, or null. */
-export function validateObjectName(name: string): string | null {
-  if (name.trim() === "") return i18n.t(($) => $.invalid.objectNameRequired, { ns: "nats" });
-  if (name.trim() !== name) return i18n.t(($) => $.invalid.edgeSpaces, { ns: "nats" });
-  if ([...name].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) return i18n.t(($) => $.invalid.controlCharacters, { ns: "nats" });
-  return null;
-}
+export { validateObjectName };
 
 function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, existing, onUploaded }: { open: boolean; onOpenChange(open: boolean): void; bucket: string; profile: ProfileRecord; connId: string; client: MightyClient; existing: ReadonlySet<string>; onUploaded(info: api.NatsObjectInfo): void }) {
   const { t } = useTranslation("nats");
@@ -197,11 +196,14 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
   );
 }
 
-function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }: { bucket: string; object: api.NatsObjectInfo; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; onDeleted(): void }) {
+function ObjectPane({ bucket, object, profile, connId, client, note, sealed, onDeleted, onEdited, onLink }: { bucket: string; object: api.NatsObjectInfo; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; sealed: boolean; onDeleted(): void; onEdited(info: api.NatsObjectInfo): void; onLink(): void }) {
   const { t } = useTranslation("nats");
   const deleteObjectGate = useGateFor("nats.obj.delete", t(($) => $.refusal.deleteObject), profile);
   const notify = useContext(NoticeContext);
+  const updateGate = useGateFor("nats.obj.updateMetadata", t(($) => $.refusal.editObject), profile);
+  const linkGate = useGateFor("nats.obj.addLink", t(($) => $.refusal.addLink), profile);
   const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [received, setReceived] = useState<number | null>(null);
   const [downloadError, setDownloadError] = useState<DescribedError | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -243,8 +245,20 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
             <Icon icon={Dismiss} /> {t(($) => $.object.cancelDownload)}
           </Button>
         )}
+        <Gated refusal={updateGate}>
+          <Button size="small" appearance="secondary" onClick={() => setEditing(true)} disabled={sealed} title={sealed ? t(($) => $.object.sealedTitle, { bucket }) : undefined}>
+            <Icon icon={Edit} /> {t(($) => $.metadata.edit)}
+          </Button>
+        </Gated>
+        {link === undefined ? (
+          <Gated refusal={linkGate}>
+            <Button size="small" appearance="subtle" onClick={onLink} disabled={sealed} title={sealed ? t(($) => $.object.sealedTitle, { bucket }) : undefined}>
+              <Icon icon={Link} /> {t(($) => $.link.addToIt)}
+            </Button>
+          </Gated>
+        ) : null}
         <Gated refusal={deleteObjectGate}>
-          <Button size="small" appearance="subtle" onClick={() => setDeleting(true)} disabled={received !== null}>
+          <Button size="small" appearance="subtle" onClick={() => setDeleting(true)} disabled={received !== null || sealed}>
             <Icon icon={Delete} /> {t(($) => $.action.delete)}
           </Button>
         </Gated>
@@ -296,6 +310,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
           </Table>
         </section>
       ) : null}
+      <MetadataSheet open={editing} onOpenChange={setEditing} bucket={bucket} object={object} profileName={profile.name} connId={connId} client={client} onSaved={onEdited} />
       <ConfirmDialog
         open={deleting}
         onOpenChange={(o) => {
@@ -325,10 +340,15 @@ function ObjectPane({ bucket, object, profile, connId, client, note, onDeleted }
   );
 }
 
-export function ObjectTab({ tab, navigate, profile, connId, client, active, useTabActions, note, openTab }: TabProps) {
+export function ObjectTab({ tab, navigate, profile, connId, client, active, useTabActions, onLive, note, openTab, updateProfile }: TabProps) {
   const { t } = useTranslation("nats");
   const deleteBucketGate = useGateFor("nats.obj.buckets.delete", t(($) => $.refusal.deleteBucket), profile);
+  const editBucketGate = useGateFor("nats.obj.buckets.update", t(($) => $.refusal.editBucket), profile);
+  const sealGate = useGateFor("nats.obj.buckets.seal", t(($) => $.refusal.sealBucket), profile);
+  const linkGate = useGateFor("nats.obj.addLink", t(($) => $.refusal.addLink), profile);
   const bucket = text(tab.params["bucket"]);
+  const place = useCallback(() => bucketPlace(bucket), [bucket]);
+  const decoding = useViewDecoding({ client, connId, profile, updateProfile, openTab }, place);
   const notify = useContext(NoticeContext);
   const [info, setInfo] = useState<api.NatsObjBucketInfo | null>(null);
   const [list, setList] = useState<api.NatsObjListOutput | null>(null);
@@ -338,6 +358,10 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
   const [selected, setSelected] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [watching, setWatching] = useState(false);
+  const [sealing, setSealing] = useState(false);
+  const [linking, setLinking] = useState<{ target: string | null } | null>(null);
   const [typed, setTyped] = useState("");
   const action = useAction(note);
   const generation = useRef(0);
@@ -411,14 +435,28 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
-            <Button appearance="primary" onClick={() => setUploading(true)} disabled={!info || info.sealed}>
+            <Button appearance="primary" onClick={() => setUploading(true)} disabled={!info || info.sealed || watching}>
               <Icon icon={ArrowUpload} /> {t(($) => $.upload.action)}
             </Button>
+            <Button appearance={watching ? "secondary" : "subtle"} aria-pressed={watching} onClick={() => setWatching((w) => !w)} disabled={!info}>
+              <Icon icon={Eye} /> {t(($) => $.term.watchTitle)}
+            </Button>
+            <Gated refusal={editBucketGate}>
+              <Button appearance="secondary" onClick={() => setEditing(true)} disabled={!info || info.sealed} title={info?.sealed ? t(($) => $.object.sealedTitle, { bucket }) : undefined}>
+                <Icon icon={Edit} /> {t(($) => $.kv.editBucket)}
+              </Button>
+            </Gated>
             <DropdownMenu>
               <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.moreDeleteBucket)} disabled={!info} />}>
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <DropdownMenuItem {...deniedItem(linkGate)} disabled={info?.sealed ?? false} onClick={() => setLinking({ target: null })}>
+                  <Icon icon={Link} /> {t(($) => $.link.addMenu)}
+                </DropdownMenuItem>
+                <DropdownMenuItem {...deniedItem(sealGate)} disabled={info?.sealed ?? false} onClick={() => { setTyped(""); setSealing(true); }}>
+                  <Icon icon={LockClosed} /> {t(($) => $.object.sealMenu)}
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   {...deniedItem(deleteBucketGate)}
                   onClick={() => {
@@ -439,7 +477,19 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
         </div>
       ) : null}
       {info && info.description ? <p className="px-inset-lg text-body-1 text-fg-muted">{info.description}</p> : null}
-      {info ? (
+      {info?.sealed ? (
+        <div className="px-inset-lg">
+          <Alert intent="warning">
+            <AlertDescription>{t(($) => $.object.sealedNote, { ttl: info.ttlMs !== undefined ? formatDuration(info.ttlMs) : t(($) => $.value.none) })}</AlertDescription>
+          </Alert>
+        </div>
+      ) : null}
+      {info && watching ? (
+        <div className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+          <ObjectWatchView active={active} bucket={bucket} decoding={decoding} connId={connId} client={client} note={note} onLive={onLive} />
+        </div>
+      ) : null}
+      {info && !watching ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <PageBar aria-label={t(($) => $.object.filterBar)}>
             <SearchInput aria-label={t(($) => $.object.filter)} value={filter} onValueChange={setFilter} placeholder={t(($) => $.object.filterPlaceholder)} className="max-w-panel-md flex-1 font-mono" />
@@ -494,6 +544,12 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
             {current ? (
               <ObjectPane
                 key={`${current.name}:${current.nuid}`}
+                sealed={info.sealed}
+                onEdited={(o) => {
+                  setSelected(o.name);
+                  void load();
+                }}
+                onLink={() => setLinking({ target: current.name })}
                 bucket={bucket}
                 object={current}
                 profile={profile}
@@ -523,6 +579,68 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
           void load();
         }}
       />
+      <ObjectStoreSheet
+        open={editing}
+        onOpenChange={setEditing}
+        edit={info}
+        profileName={profile.name}
+        connId={connId}
+        client={client}
+        onCreated={(updated) => {
+          notify({ title: t(($) => $.object.updatedStore, { bucket: updated.bucket }), type: "success" });
+          void load();
+          void reloadStreams(connId, client);
+        }}
+      />
+      <LinkDialog
+        open={linking !== null}
+        onOpenChange={(o) => !o && setLinking(null)}
+        bucket={bucket}
+        target={linking?.target ?? null}
+        connId={connId}
+        client={client}
+        note={note}
+        onAdded={(o) => {
+          notify({ title: t(($) => $.link.added, { name: o.name }), type: "success" });
+          setSelected(o.name);
+          void load();
+        }}
+      />
+      <ConfirmDialog
+        open={sealing}
+        onOpenChange={(o) => {
+          setSealing(o);
+          action.clear();
+        }}
+        title={t(($) => $.object.sealTitle, { bucket, profile: profile.name })}
+        description={t(($) => $.object.sealDescription)}
+        confirm={t(($) => $.object.sealConfirm, { bucket })}
+        disabled={typed !== bucket}
+        busy={action.busy}
+        error={action.error}
+        onConfirm={() =>
+          void action.run(
+            async () => {
+              await client.nats.obj.buckets.seal({ connId, bucket });
+              notify({ title: t(($) => $.object.sealed, { bucket }), type: "success" });
+            },
+            () => {
+              setSealing(false);
+              void load();
+            },
+          )
+        }
+      >
+        <ul className="list-disc ps-inset-lg text-body-1 text-fg-muted">
+          <li>{t(($) => $.object.sealEffectRead)}</li>
+          <li>{t(($) => $.object.sealEffectOneWay)}</li>
+          <li>{t(($) => $.object.sealEffectTtl)}</li>
+        </ul>
+        <Field>
+          <FieldLabel>{t(($) => $.toast.typeToConfirm, { name: bucket })}</FieldLabel>
+          <Input value={typed} onValueChange={setTyped} className="font-mono" autoComplete="off" spellCheck={false} placeholder={bucket} />
+        </Field>
+      </ConfirmDialog>
       <ConfirmDialog
         open={deleting}
         onOpenChange={(o) => {

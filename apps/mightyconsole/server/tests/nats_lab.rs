@@ -3305,3 +3305,278 @@ async fn a_stored_profile_connects_with_its_secrets_and_a_draft_is_tested_once()
     let err = tab.error(17, Code::InvalidArgument).await;
     assert_eq!(err.details.unwrap()["field"], "password");
 }
+
+#[tokio::test]
+async fn edit_a_kv_bucket_and_an_object_store_seal_rename_link_and_watch() {
+    use base64::Engine as _;
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let pid = std::process::id();
+
+    // A KV bucket: history, TTL and description change; the storage does not; a TTL on each key
+    // turns on and not off again.
+    let kv = format!("mc_labtest_edit_{pid}");
+    let kv_form = |history: u64, marker: Value| {
+        let mut f = json!({ "bucket": kv, "description": "first", "history": history, "storage": "memory", "replicas": 1, "compression": false, "ttlMs": 3_600_000 });
+        if !marker.is_null() {
+            f["limitMarkersMs"] = marker;
+        }
+        f
+    };
+    call(
+        &mut tab,
+        3,
+        "nats.kv.buckets.create",
+        json!({ "connId": conn, "config": kv_form(2, Value::Null) }),
+    )
+    .await;
+    let mut form = kv_form(5, Value::Null);
+    form["description"] = json!("second");
+    form["ttlMs"] = Value::Null;
+    let updated = call(
+        &mut tab,
+        4,
+        "nats.kv.buckets.update",
+        json!({ "connId": conn, "config": form }),
+    )
+    .await;
+    assert_eq!(updated["history"], 5, "{updated}");
+    assert_eq!(updated["description"], "second");
+    assert!(updated["ttlMs"].is_null(), "{updated}");
+    let mut other = form.clone();
+    other["storage"] = json!("file");
+    tab.call(
+        5,
+        "nats.kv.buckets.update",
+        json!({ "connId": conn, "config": other }),
+    )
+    .await;
+    let err = tab.error(5, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "storage");
+    let mut markers = form.clone();
+    markers["limitMarkersMs"] = json!(5000);
+    let on = call(
+        &mut tab,
+        6,
+        "nats.kv.buckets.update",
+        json!({ "connId": conn, "config": markers }),
+    )
+    .await;
+    assert_eq!(on["allowTtl"], true, "{on}");
+    assert_eq!(on["limitMarkersMs"], 5000);
+    tab.call(
+        7,
+        "nats.kv.buckets.update",
+        json!({ "connId": conn, "config": form }),
+    )
+    .await;
+    let err = tab.error(7, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "limitMarkersMs");
+    let mut gone = form.clone();
+    gone["bucket"] = json!(format!("mc_labtest_nope_{pid}"));
+    tab.call(
+        8,
+        "nats.kv.buckets.update",
+        json!({ "connId": conn, "config": gone }),
+    )
+    .await;
+    tab.error(8, Code::NotFound).await;
+    call(
+        &mut tab,
+        9,
+        "nats.kv.buckets.delete",
+        json!({ "connId": conn, "bucket": kv }),
+    )
+    .await;
+
+    // An object store with two objects.
+    let bucket = format!("mc_labtest_objedit_{pid}");
+    call(
+        &mut tab,
+        10,
+        "nats.obj.buckets.create",
+        json!({ "connId": conn, "config": { "bucket": bucket, "storage": "memory", "replicas": 1, "compression": false } }),
+    )
+    .await;
+    let updated = call(
+        &mut tab,
+        11,
+        "nats.obj.buckets.update",
+        json!({ "connId": conn, "config": { "bucket": bucket, "description": "edited", "ttlMs": 3_600_000, "storage": "memory", "replicas": 1, "compression": false } }),
+    )
+    .await;
+    assert_eq!(updated["description"], "edited", "{updated}");
+    assert_eq!(updated["ttlMs"], 3_600_000);
+    let mut id = 12;
+    for name in ["a.txt", "taken.txt"] {
+        let started = call(
+            &mut tab,
+            id,
+            "nats.obj.uploadStart",
+            json!({ "connId": conn, "bucket": bucket, "name": name, "size": 5 }),
+        )
+        .await;
+        let upload = s(&started["uploadId"]).to_owned();
+        let data = base64::engine::general_purpose::STANDARD.encode(b"hello");
+        call(
+            &mut tab,
+            id + 1,
+            "nats.obj.uploadPart",
+            json!({ "uploadId": upload, "index": 0, "data": data }),
+        )
+        .await;
+        call(
+            &mut tab,
+            id + 2,
+            "nats.obj.uploadFinish",
+            json!({ "uploadId": upload }),
+        )
+        .await;
+        id += 3;
+    }
+
+    // Metadata: a new name, a description and headers; the bytes stay. A name in use is refused.
+    let renamed = call(
+        &mut tab,
+        id,
+        "nats.obj.updateMetadata",
+        json!({ "connId": conn, "bucket": bucket, "name": "a.txt", "newName": "b.txt", "description": "renamed", "headers": [{ "name": "X-Owner", "value": "ops" }] }),
+    )
+    .await;
+    id += 1;
+    assert_eq!(renamed["name"], "b.txt", "{renamed}");
+    assert_eq!(renamed["description"], "renamed");
+    assert_eq!(renamed["headers"][0]["name"], "X-Owner");
+    assert_eq!(renamed["size"], 5);
+    tab.call(
+        id,
+        "nats.obj.info",
+        json!({ "connId": conn, "bucket": bucket, "name": "a.txt" }),
+    )
+    .await;
+    tab.error(id, Code::NotFound).await;
+    id += 1;
+    tab.call(
+        id,
+        "nats.obj.updateMetadata",
+        json!({ "connId": conn, "bucket": bucket, "name": "b.txt", "newName": "taken.txt", "headers": [] }),
+    )
+    .await;
+    let err = tab.error(id, Code::FailedPrecondition).await;
+    assert_eq!(err.details.unwrap()["field"], "newName");
+    id += 1;
+
+    // Links: to an object and to a whole bucket; a name of a real object is refused; a link to a
+    // link is refused.
+    let link = call(
+        &mut tab,
+        id,
+        "nats.obj.addLink",
+        json!({ "connId": conn, "bucket": bucket, "name": "latest", "targetBucket": bucket, "targetName": "b.txt" }),
+    )
+    .await;
+    id += 1;
+    assert_eq!(link["link"]["name"], "b.txt", "{link}");
+    let whole = call(
+        &mut tab,
+        id,
+        "nats.obj.addLink",
+        json!({ "connId": conn, "bucket": bucket, "name": "everything", "targetBucket": bucket }),
+    )
+    .await;
+    id += 1;
+    assert_eq!(whole["link"]["bucket"], bucket.as_str());
+    assert!(whole["link"]["name"].is_null(), "{whole}");
+    tab.call(
+        id,
+        "nats.obj.addLink",
+        json!({ "connId": conn, "bucket": bucket, "name": "b.txt", "targetBucket": bucket, "targetName": "taken.txt" }),
+    )
+    .await;
+    let err = tab.error(id, Code::FailedPrecondition).await;
+    assert_eq!(err.details.unwrap()["field"], "name");
+    id += 1;
+    tab.call(
+        id,
+        "nats.obj.addLink",
+        json!({ "connId": conn, "bucket": bucket, "name": "again", "targetBucket": bucket, "targetName": "latest" }),
+    )
+    .await;
+    let err = tab.error(id, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "targetName");
+    id += 1;
+
+    // Watch: the current objects first, ending after the limit.
+    tab.call(
+        id,
+        "nats.obj.watch",
+        json!({ "connId": conn, "streamId": "ow", "bucket": bucket, "includeCurrent": true, "limit": 4 }),
+    )
+    .await;
+    let (batches, _) = read_stream(&mut tab, id).await;
+    id += 1;
+    let mut names = column(&batches, "subject");
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            Some("b.txt".into()),
+            Some("everything".into()),
+            Some("latest".into()),
+            Some("taken.txt".into())
+        ]
+    );
+
+    // Seal: one way. Reads work; changes are refused; sealing twice is fine; unsealing is not
+    // offered (NATS refuses it).
+    let sealed = call(
+        &mut tab,
+        id,
+        "nats.obj.buckets.seal",
+        json!({ "connId": conn, "bucket": bucket }),
+    )
+    .await;
+    id += 1;
+    assert_eq!(sealed["sealed"], true, "{sealed}");
+    call(
+        &mut tab,
+        id,
+        "nats.obj.buckets.seal",
+        json!({ "connId": conn, "bucket": bucket }),
+    )
+    .await;
+    id += 1;
+    let listed = call(
+        &mut tab,
+        id,
+        "nats.obj.list",
+        json!({ "connId": conn, "bucket": bucket }),
+    )
+    .await;
+    id += 1;
+    assert_eq!(listed["objects"].as_array().unwrap().len(), 4);
+    tab.call(
+        id,
+        "nats.obj.updateMetadata",
+        json!({ "connId": conn, "bucket": bucket, "name": "b.txt", "description": "late", "headers": [] }),
+    )
+    .await;
+    tab.error(id, Code::InvalidArgument).await;
+    id += 1;
+    tab.call(
+        id,
+        "nats.obj.buckets.update",
+        json!({ "connId": conn, "config": { "bucket": bucket, "ttlMs": 1000, "storage": "memory", "replicas": 1, "compression": false } }),
+    )
+    .await;
+    tab.error(id, Code::InvalidArgument).await;
+    id += 1;
+    call(
+        &mut tab,
+        id,
+        "nats.obj.buckets.delete",
+        json!({ "connId": conn, "bucket": bucket }),
+    )
+    .await;
+}

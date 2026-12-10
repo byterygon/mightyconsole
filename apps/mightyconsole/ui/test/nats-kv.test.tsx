@@ -146,6 +146,22 @@ describe("Key-Value bucket (spec §6.3)", () => {
     expect(note()).toBeNull();
   });
 
+  test("Edit bucket sends the new history; Put without a TTL on the bucket links to it (TSK-261)", async () => {
+    const update = vi.fn(async (i: { config: object }) => ({ ...CONFIG, ...i.config }));
+    const c = client({ buckets: { info: vi.fn(async () => ({ ...CONFIG, allowTtl: false })), update, delete: vi.fn(async () => ({})) } });
+    await mountWithStore(<KvTab {...props(c, "nats.kv", { bucket: "config" })} />);
+    await waitFor(() => byRole("button", "feature.checkout") !== null, "the keys");
+    await click(byRole("button", "Put key"));
+    await waitFor(() => byText(/does not allow a TTL per key/) !== null, "the Put sheet");
+    await click(byRole("button", "Edit bucket…"));
+    await waitFor(() => document.querySelector("form[aria-label='Edit bucket config']") !== null, "Edit bucket");
+    expect((byRole("textbox", /^Bucket\*?$/) as HTMLInputElement).disabled).toBe(true);
+    await type(byRole("textbox", "History") as HTMLInputElement, "9");
+    await click(byRole("button", "Save changes"));
+    await waitFor(() => update.mock.calls.length === 1, "the update");
+    expect(update.mock.calls[0]?.[0]).toMatchObject({ connId: "conn-1", config: { bucket: "config", history: 9, storage: CONFIG.storage } });
+  });
+
   test("keys with a filter and Show deleted; the entry of the selected key", async () => {
     const c = client();
     const { container } = await mountWithStore(<KvTab {...props(c, "nats.kv", { bucket: "config" })} />);

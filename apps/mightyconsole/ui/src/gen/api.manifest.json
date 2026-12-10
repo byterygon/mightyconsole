@@ -11766,6 +11766,39 @@
       ],
       "type": "object"
     },
+    "NatsObjAddLinkInput": {
+      "description": "A link in a bucket to an object, or to a whole bucket (`target.name` absent).",
+      "properties": {
+        "bucket": {
+          "type": "string"
+        },
+        "connId": {
+          "type": "string"
+        },
+        "name": {
+          "description": "The link's name in `bucket`.",
+          "type": "string"
+        },
+        "targetBucket": {
+          "type": "string"
+        },
+        "targetName": {
+          "default": null,
+          "description": "The object it points to; absent for the whole bucket.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "bucket",
+        "name",
+        "targetBucket"
+      ],
+      "type": "object"
+    },
     "NatsObjBucketInfo": {
       "description": "An object store's configuration and state.",
       "properties": {
@@ -11965,6 +11998,48 @@
       ],
       "type": "object"
     },
+    "NatsObjUpdateMetadataInput": {
+      "description": "Changes to an object's metadata: a new name, the description, the headers.",
+      "properties": {
+        "bucket": {
+          "type": "string"
+        },
+        "connId": {
+          "type": "string"
+        },
+        "description": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "items": {
+            "$ref": "#/$defs/NatsObjectHeader"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "newName": {
+          "default": null,
+          "description": "Renames the object; absent keeps the name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "bucket",
+        "name",
+        "headers"
+      ],
+      "type": "object"
+    },
     "NatsObjUploadFinishInput": {
       "properties": {
         "sha256": {
@@ -12090,6 +12165,83 @@
       "required": [
         "uploadId",
         "partBytes"
+      ],
+      "type": "object"
+    },
+    "NatsObjWatchInput": {
+      "properties": {
+        "bucket": {
+          "type": "string"
+        },
+        "connId": {
+          "type": "string"
+        },
+        "decode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecodeOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Filter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "includeCurrent": {
+          "default": null,
+          "description": "The current version of each object first, then the changes (else only the changes).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "jqTimeoutMs": {
+          "default": null,
+          "description": "The filter's jq time limit per message, in milliseconds (0.5 to 30 s; 1 s when absent).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "limit": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxScan": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "streamId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "streamId",
+        "bucket"
       ],
       "type": "object"
     },
@@ -26656,6 +26808,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsKvCreateInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.kv.buckets.update",
+      "output": {
+        "$ref": "#/$defs/NatsKvBucketInfo"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsKvKeyInput"
       },
       "kind": "mutation",
@@ -26848,6 +27021,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsObjAddLinkInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.obj.addLink",
+      "output": {
+        "$ref": "#/$defs/NatsObjectInfo"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsObjCreateInput"
       },
       "kind": "mutation",
@@ -26925,6 +27119,48 @@
       "perm": "nats.read",
       "redact": [],
       "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsObjBucketInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.obj.buckets.seal",
+      "output": {
+        "$ref": "#/$defs/NatsObjBucketInfo"
+      },
+      "perm": "nats.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsObjCreateInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.obj.buckets.update",
+      "output": {
+        "$ref": "#/$defs/NatsObjBucketInfo"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -27020,6 +27256,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsObjUpdateMetadataInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.obj.updateMetadata",
+      "output": {
+        "$ref": "#/$defs/NatsObjectInfo"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsObjUploadIdInput"
       },
       "kind": "mutation",
@@ -27096,6 +27353,27 @@
       "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsObjWatchInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "nats.obj.watch",
+      "output": {
+        "$ref": "#/$defs/TailSummary"
+      },
+      "perm": "nats.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 43200000
     },
     {
       "agent": "hidden",
@@ -28932,5 +29210,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:4e7ebe51b12061abb2dda31458181116c9cb9c7f7711499994afb84b0867c43e"
+  "schema_hash": "sha256:4ba785a5890a6418456c9e836d6c8fae4cadb753bd341167d45139bc5167f85f"
 }

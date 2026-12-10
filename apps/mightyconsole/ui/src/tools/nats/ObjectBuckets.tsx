@@ -22,11 +22,11 @@ import { LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } 
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import type { NatsObjBucketInfo, NatsObjConfig, NatsStorage } from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
-import { Add, ArrowClockwise } from "@/lib/icons";
+import { Add, ArrowClockwise, Checkmark, LockClosed } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps, LinkEvent } from "../types";
 import { formatAgo, formatDuration, formatSize } from "./format";
-import { parseCount, parseSize } from "./stream-form";
+import { durationText, parseCount, parseSize, sizeText } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { PlaceRowButton } from "@/app/place-link";
 import { useTranslation } from "react-i18next";
@@ -45,6 +45,11 @@ export interface ObjectStoreDraft {
 export const EMPTY_OBJECT_STORE: ObjectStoreDraft = { bucket: "", description: "", ttl: "", maxBytes: "", storage: "file", replicas: "1", compression: false };
 
 const BUCKET = /^[A-Za-z0-9_-]+$/;
+
+/** The form's text for an existing object store (Edit bucket). */
+export function objectStoreDraftOf(b: NatsObjBucketInfo): ObjectStoreDraft {
+  return { bucket: b.bucket, description: b.description ?? "", ttl: durationText(b.ttlMs), maxBytes: sizeText(b.maxBytes), storage: b.storage, replicas: String(b.replicas), compression: b.compression };
+}
 
 export function objectStoreErrors(d: ObjectStoreDraft): Partial<Record<keyof ObjectStoreDraft, string>> {
   const out: Partial<Record<keyof ObjectStoreDraft, string>> = {};
@@ -73,7 +78,8 @@ export function objectStoreConfigOf(d: ObjectStoreDraft): NatsObjConfig {
   };
 }
 
-export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, client, onCreated }: { open: boolean; onOpenChange(open: boolean): void; profileName: string; connId: string; client: MightyClient; onCreated(info: NatsObjBucketInfo): void }) {
+/** New object store, or Edit bucket when `edit` is a store: its name and storage are fixed. */
+export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, client, onCreated, edit = null }: { open: boolean; onOpenChange(open: boolean): void; profileName: string; connId: string; client: MightyClient; onCreated(info: NatsObjBucketInfo): void; edit?: NatsObjBucketInfo | null }) {
   const { t } = useTranslation("nats");
   const [d, setD] = useState<ObjectStoreDraft>(EMPTY_OBJECT_STORE);
   const releaseGuard = useSheetGuard(open, d);
@@ -82,9 +88,10 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
   const [server, setServer] = useState<{ title: string; field: string | null } | null>(null);
   useEffect(() => {
     if (!open) return;
-    setD(EMPTY_OBJECT_STORE);
+    setD(edit ? objectStoreDraftOf(edit) : EMPTY_OBJECT_STORE);
     setTried(false);
     setServer(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the draft is taken when the sheet opens
   }, [open]);
   const set = (patch: Partial<ObjectStoreDraft>) => {
     setD((x) => ({ ...x, ...patch }));
@@ -98,7 +105,8 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
     if (Object.keys(errors).length > 0) return;
     setBusy(true);
     try {
-      const info = await client.nats.obj.buckets.create({ connId, config: objectStoreConfigOf(d) });
+      const config = objectStoreConfigOf(d);
+      const info = edit ? await client.nats.obj.buckets.update({ connId, config }) : await client.nats.obj.buckets.create({ connId, config });
       releaseGuard();
       onCreated(info);
       onOpenChange(false);
@@ -109,13 +117,13 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
       setBusy(false);
     }
   };
-  const text = (f: keyof ObjectStoreDraft, label: string, placeholder: string, description?: string, required = false) => (
+  const text = (f: keyof ObjectStoreDraft, label: string, placeholder: string, description?: string, required = false, locked = false) => (
     <Field invalid={errorOf(f) !== null}>
       <FieldLabel>
         {label}
         {required ? <Required /> : null}
       </FieldLabel>
-      <Input value={d[f] as string} onValueChange={(v) => set({ [f]: v } as Partial<ObjectStoreDraft>)} placeholder={placeholder} autoComplete="off" spellCheck={false} className="font-mono" />
+      <Input value={d[f] as string} onValueChange={(v) => set({ [f]: v } as Partial<ObjectStoreDraft>)} placeholder={placeholder} autoComplete="off" spellCheck={false} className="font-mono" disabled={locked} />
       {description ? <FieldDescription>{description}</FieldDescription> : null}
       {errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null}
     </Field>
@@ -124,20 +132,25 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
     <Sheet open={open} onOpenChange={onOpenChange} size="md">
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>{t(($) => $.objectForm.title)}</SheetTitle>
+          <SheetTitle>{edit ? t(($) => $.objectForm.editTitle, { bucket: edit.bucket }) : t(($) => $.objectForm.title)}</SheetTitle>
           <SheetDescription>{profileName}</SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
             id="object-store-form"
-            aria-label={t(($) => $.objectForm.title)}
+            aria-label={edit ? t(($) => $.objectForm.editTitle, { bucket: edit.bucket }) : t(($) => $.objectForm.title)}
             className="flex flex-col gap-stack-md"
             onSubmit={(e) => {
               e.preventDefault();
               void save();
             }}
           >
-            {text("bucket", t(($) => $.term.bucketTitle), "files", undefined, true)}
+            {edit ? (
+              <p className="flex items-center gap-inline-xs text-fg-muted">
+                <Icon icon={LockClosed} size="sm" aria-hidden /> {t(($) => $.objectForm.lockLine)}
+              </p>
+            ) : null}
+            {text("bucket", t(($) => $.term.bucketTitle), "files", undefined, true, edit !== null)}
             <Field>
               <FieldLabel>{t(($) => $.field.description)}</FieldLabel>
               <Input value={d.description} onValueChange={(description) => set({ description })} autoComplete="off" />
@@ -148,7 +161,7 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
               {text("replicas", t(($) => $.field.replicas), "1")}
               <Field>
                 <FieldLabel>{t(($) => $.field.storage)}</FieldLabel>
-                <ToggleGroup aria-label={t(($) => $.field.storage)} value={[d.storage]} onValueChange={(v) => v[0] && set({ storage: v[0] as NatsStorage })}>
+                <ToggleGroup aria-label={t(($) => $.field.storage)} disabled={edit !== null} value={[d.storage]} onValueChange={(v) => v[0] && set({ storage: v[0] as NatsStorage })}>
                   <ToggleGroupItem value="file">{t(($) => $.field.file)}</ToggleGroupItem>
                   <ToggleGroupItem value="memory">{t(($) => $.field.memory)}</ToggleGroupItem>
                 </ToggleGroup>
@@ -173,7 +186,7 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
         <SheetFooter>
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           <Button appearance="primary" type="submit" form="object-store-form" loading={busy}>
-            <Icon icon={Add} /> {t(($) => $.objectForm.create)}
+            <Icon icon={edit ? Checkmark : Add} /> {edit ? t(($) => $.objectForm.save) : t(($) => $.objectForm.create)}
           </Button>
         </SheetFooter>
       </SheetContent>

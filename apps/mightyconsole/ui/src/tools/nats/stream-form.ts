@@ -92,8 +92,8 @@ export function exactSize(n: number): string {
   }
   return String(n);
 }
-const size = (n: number | undefined) => (n === undefined ? "" : exactSize(n));
-const duration = (ms: number | undefined) => (ms === undefined ? "" : formatDurationText(ms));
+export const sizeText = (n: number | undefined) => (n === undefined ? "" : exactSize(n));
+export const durationText = (ms: number | undefined) => (ms === undefined ? "" : formatDurationText(ms));
 
 /** The form's text for a stream's configuration. */
 export function draftOf(c: NatsStreamConfig): StreamDraft {
@@ -106,19 +106,19 @@ export function draftOf(c: NatsStreamConfig): StreamDraft {
     discard: c.discard,
     discardNewPerSubject: c.discardNewPerSubject,
     maxMessages: count(c.maxMessages),
-    maxBytes: size(c.maxBytes),
-    maxAge: duration(c.maxAgeMs),
-    maxMessageSize: size(c.maxMessageSize),
+    maxBytes: sizeText(c.maxBytes),
+    maxAge: durationText(c.maxAgeMs),
+    maxMessageSize: sizeText(c.maxMessageSize),
     maxMessagesPerSubject: count(c.maxMessagesPerSubject),
     maxConsumers: count(c.maxConsumers),
     replicas: String(c.replicas),
-    duplicateWindow: duration(c.duplicateWindowMs),
+    duplicateWindow: durationText(c.duplicateWindowMs),
     allowDirect: c.allowDirect,
     allowRollup: c.allowRollup,
     denyDelete: c.denyDelete,
     denyPurge: c.denyPurge,
     allowMessageTtl: c.allowMessageTtl,
-    subjectDeleteMarkerTtl: duration(c.subjectDeleteMarkerTtlMs),
+    subjectDeleteMarkerTtl: durationText(c.subjectDeleteMarkerTtlMs),
     compression: c.compression,
   };
 }

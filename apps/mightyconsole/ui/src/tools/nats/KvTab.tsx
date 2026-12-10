@@ -41,6 +41,7 @@ import type { ProfileRecord } from "@/profiles/record";
 import type { DescribedError, LiveState, TabProps } from "../types";
 import { ConfirmDialog, useAction } from "./JetStreamDialogs";
 import { KvPutSheet } from "./KvPutSheet";
+import { BucketSheet } from "./KvBuckets";
 import { diffLines } from "@/lib/diff";
 import { formatAgo, formatCount, formatDuration, formatIn, formatSize } from "./format";
 import { useTranslation } from "react-i18next";
@@ -482,6 +483,7 @@ function WatchView({ bucket, connId, client, note, onLive, registerActions, deco
 export function KvTab({ tab, profile, connId, client, useTabActions, onLive, note, openTab, navigate, updateProfile, active }: TabProps) {
   const { t } = useTranslation("nats");
   const deleteBucketGate = useGateFor("nats.kv.buckets.delete", t(($) => $.refusal.deleteBucket), profile);
+  const editBucketGate = useGateFor("nats.kv.buckets.update", t(($) => $.refusal.editBucket), profile);
   const bucket = text(tab.params["bucket"]);
   const place = useCallback(() => bucketPlace(bucket), [bucket]);
   const decoding = useViewDecoding({ client, connId, profile, updateProfile, openTab }, place);
@@ -494,6 +496,7 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
   const [refreshKey, setRefreshKey] = useState(0);
   const [put, setPut] = useState<{ key?: string; revision?: number } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [typed, setTyped] = useState("");
   const action = useAction(note);
   const live = useRef<{ primary?: () => void; stop?: () => void; pause?: () => void }>({});
@@ -550,6 +553,11 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
             <Button appearance="primary" onClick={() => setPut({})} disabled={!info}>
               <Icon icon={Add} /> {t(($) => $.kv.putKey)}
             </Button>
+            <Gated refusal={editBucketGate}>
+              <Button appearance="secondary" onClick={() => setEditing(true)} disabled={!info || info.mirror !== undefined}>
+                <Icon icon={Edit} /> {t(($) => $.kv.editBucket)}
+              </Button>
+            </Gated>
             <DropdownMenu>
               <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.moreDeleteBucket)} disabled={!info} />}>
                 <Icon icon={MoreHorizontal} />
@@ -604,6 +612,10 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
         onOpenChange={(o) => !o && setPut(null)}
         bucket={bucket}
         perKeyTtl={{ allowed: info?.allowTtl ?? false, markerMs: info?.limitMarkersMs }}
+        onEditBucket={() => {
+          setPut(null);
+          setEditing(true);
+        }}
         {...(put?.key !== undefined ? { initial: { key: put.key, ...(put.revision !== undefined ? { revision: put.revision } : {}) } } : {})}
         profile={profile}
         connId={connId}
@@ -612,6 +624,19 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
           notify({ title: t(($) => $.kv.putDone, { key, revision: String(revision) }), type: "success" });
           setPut(null);
           refresh();
+        }}
+      />
+      <BucketSheet
+        open={editing}
+        onOpenChange={setEditing}
+        edit={info}
+        profileName={profile.name}
+        connId={connId}
+        client={client}
+        onCreated={(updated) => {
+          notify({ title: t(($) => $.toast.updatedBucket, { bucket: updated.bucket }), type: "success" });
+          refresh();
+          void reloadStreams(connId, client);
         }}
       />
       <ConfirmDialog

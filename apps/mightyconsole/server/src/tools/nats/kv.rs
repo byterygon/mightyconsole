@@ -719,6 +719,77 @@ impl NatsKvBucketsApi {
         Ok(bucket_info(bucket, &info))
     }
 
+    /// Changes a bucket: description, history, TTL, limits, replicas and compression, on top of
+    /// its current configuration. Storage cannot change; a per-key TTL once on stays on.
+    #[rpc::mutation(perm = "nats.write", risk = Risk::Write)]
+    async fn update(&self, ctx: Ctx, input: NatsKvCreateInput) -> ToolResult<NatsKvBucketInfo> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let c = &input.config;
+        let bucket = bucket_of("bucket", &c.bucket)?;
+        if !(1..=MAX_HISTORY).contains(&c.history) {
+            return Err(ToolError::invalid(TOOL, "history", format!("1 to {MAX_HISTORY}")).into());
+        }
+        if c.replicas == 0 || c.replicas > MAX_REPLICAS {
+            return Err(
+                ToolError::invalid(TOOL, "replicas", format!("1 to {MAX_REPLICAS}")).into(),
+            );
+        }
+        let current = get_info(&h.value, &stream_name(&bucket))
+            .await
+            .map_err(|mut e| {
+                if e.kind == ToolErrorKind::NotFound {
+                    e.resource = Some("bucket".into());
+                    e.message = format!("no bucket {bucket}");
+                }
+                e
+            })?;
+        let mut config = current.config.clone();
+        if config.mirror.is_some() {
+            return Err(
+                ToolError::invalid(TOOL, "bucket", "a mirror bucket does not change").into(),
+            );
+        }
+        let storage = match c.storage {
+            NatsStorage::File => StorageType::File,
+            NatsStorage::Memory => StorageType::Memory,
+        };
+        if storage != config.storage {
+            return Err(
+                ToolError::invalid(TOOL, "storage", "NATS cannot change the storage").into(),
+            );
+        }
+        if config.allow_message_ttl && c.limit_markers_ms.is_none() {
+            return Err(ToolError::invalid(
+                TOOL,
+                "limitMarkersMs",
+                "a TTL on each key cannot be turned off again",
+            )
+            .into());
+        }
+        config.description = c.description.clone().filter(|d| !d.trim().is_empty());
+        config.max_messages_per_subject = c.history;
+        config.max_age = Duration::from_millis(positive_u("ttlMs", c.ttl_ms)?.unwrap_or(0));
+        config.max_message_size = positive("maxValueSize", c.max_value_size)?.unwrap_or(-1);
+        config.max_bytes = positive("maxBytes", c.max_bytes)?.unwrap_or(-1);
+        config.num_replicas = c.replicas as usize;
+        config.compression = c.compression.then_some(stream::Compression::S2);
+        if let Some(v) = positive_u("limitMarkersMs", c.limit_markers_ms)? {
+            if v < MIN_TTL_MS {
+                return Err(ToolError::invalid(TOOL, "limitMarkersMs", "at least 1 s").into());
+            }
+            config.allow_message_ttl = true;
+            config.subject_delete_marker_ttl = Some(Duration::from_millis(v));
+        }
+        let info: stream::Info = api(
+            &h.value,
+            "update bucket",
+            format!("STREAM.UPDATE.{}", stream_name(&bucket)),
+            &config,
+        )
+        .await?;
+        Ok(bucket_info(bucket, &info))
+    }
+
     /// Deletes a bucket with every key and revision.
     #[rpc::mutation(perm = "nats.destroy", risk = Risk::Destructive)]
     async fn delete(&self, ctx: Ctx, input: NatsKvBucketInput) -> ToolResult<Empty> {

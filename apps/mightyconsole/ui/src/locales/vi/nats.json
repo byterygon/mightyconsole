@@ -468,6 +468,7 @@
     "deleteKeyAction": "Xoá key…",
     "deleteTitle": "Xoá {{name}} khỏi {{bucket}} trên {{profile}}?",
     "diffLabel": "Revision {{from}} đến {{to}}",
+    "editBucket": "Sửa bucket…",
     "expires": "Hết hạn",
     "filterKeys": "Lọc key",
     "filterPlaceholder": "Lọc key, ví dụ feature.>",
@@ -505,7 +506,9 @@
   },
   "kvBucketForm": {
     "create": "Tạo bucket",
+    "editTitle": "Sửa bucket {{bucket}}",
     "historyDescription": "Số revision giữ cho mỗi key, từ 1 đến 64.",
+    "lockLine": "NATS không đổi được các trường có khoá của bucket đã có.",
     "markerTtl": "Giữ dấu xoá trong",
     "markerTtlDescription": "Ít nhất 1 giây. Để trống: 10m.",
     "maxValueSize": "Dung lượng giá trị tối đa",
@@ -513,6 +516,7 @@
     "perKeyTtl": "Cho đặt TTL cho từng key",
     "perKeyTtlDescription": "Khi đó Put có ô TTL cho từng key.",
     "perKeyTtlOneWay": "Đã bật thì không tắt được. NATS từ chối tắt lại (đã kiểm tra trên lab).",
+    "save": "Lưu thay đổi",
     "title": "KV bucket mới",
     "ttlDescription": "Entry cũ hơn mức này bị gỡ, ví dụ 24h."
   },
@@ -524,8 +528,33 @@
     "title": "Put một key vào {{bucket}}",
     "ttlDescription": "Ít nhất 1 giây, hoặc Không bao giờ. Khi hết hạn, key coi như đã xoá và một dấu xoá được giữ {{marker}}.",
     "ttlDescriptionNoMarker": "Ít nhất 1 giây, hoặc Không bao giờ. Khi hết hạn, key coi như đã xoá.",
-    "ttlOff": "{{bucket}} không cho đặt TTL cho từng key: NATS sẽ từ chối. Hãy tạo bucket với tuỳ chọn Cho đặt TTL cho từng key.",
+    "ttlOff": "{{bucket}} không cho TTL theo từng key: NATS sẽ từ chối. Sửa bucket bật được, và không tắt lại được.",
     "written": "Đã put {{key}} ở revision {{revision}} ({{bytes}} byte)."
+  },
+  "link": {
+    "add": "Thêm link",
+    "added": "Đã thêm link {{name}}",
+    "addMenu": "Thêm link…",
+    "addToIt": "Thêm link tới nó…",
+    "anObject": "Một object",
+    "description": "Link là một mục trỏ tới object hoặc bucket; Get và Tải xuống đi theo nó.",
+    "name": "Tên link",
+    "nothingCopied": "Không sao chép gì.",
+    "object": "Tên object",
+    "pointsTo": "Trỏ tới",
+    "title": "Thêm link trong {{bucket}}",
+    "wholeBucket": "Cả bucket"
+  },
+  "metadata": {
+    "addHeader": "Thêm header",
+    "edit": "Sửa metadata",
+    "headerName": "Tên header",
+    "headerValue": "Giá trị header",
+    "removeHeader": "Bỏ header",
+    "renameDescription": "Đổi tên giữ nguyên dữ liệu; tên đã dùng thì bị từ chối.",
+    "save": "Lưu metadata",
+    "subtitle": "{{bucket}} · {{profile}}",
+    "title": "Sửa {{name}}"
   },
   "monitor": {
     "backingHidden_one": "ẩn {{count}} stream của KV và Object Store",
@@ -739,6 +768,7 @@
     "chunksOfUpTo": "{{n}}, mỗi chunk tối đa {{size}}",
     "count": "{{objects}} ({{size}})",
     "createdStore": "Đã tạo object store {{bucket}}",
+    "currentFirst": "Object hiện có trước",
     "deleteConfirm": "Xoá object",
     "deleteDescription": "{{size}} trong {{chunks}} của nó bị purge. Không thể hoàn tác.",
     "deletedStore": "Đã xoá object store {{bucket}}",
@@ -761,13 +791,27 @@
     "none": "Bucket này chưa có object.",
     "noStores": "Tài khoản này chưa có object store.",
     "pane": "Chi tiết object {{name}}",
+    "sealConfirm": "Niêm phong {{bucket}}",
+    "sealDescription": "Niêm phong chỉ đi một chiều: không gì trong store đổi được nữa.",
+    "sealed": "Đã niêm phong {{bucket}}",
+    "sealedNote": "Đã niêm phong: đọc và tải object được, không gì đổi được. TTL ({{ttl}}) vẫn áp dụng.",
+    "sealedTitle": "{{bucket}} đã niêm phong: không gì trong đó đổi được.",
+    "sealEffectOneWay": "Không hoàn tác được: NATS từ chối bỏ niêm phong.",
+    "sealEffectRead": "Vẫn đọc và tải object được. Tải lên, xoá, đổi tên và sửa metadata bị từ chối.",
+    "sealEffectTtl": "TTL của bucket vẫn áp dụng, và vẫn xoá được store.",
+    "sealMenu": "Niêm phong object store…",
+    "sealTitle": "Niêm phong object store {{bucket}} trên {{profile}}?",
     "sizeBytes": "{{size}} ({{bytes}} byte)",
     "summary": "{{size}} · {{chunks}} · sửa {{ago}}",
     "truncated": "Đang hiện {{n}} object đầu tiên.",
+    "updatedStore": "Đã cập nhật object store {{bucket}}",
     "wholeBucket": "cả bucket {{bucket}}"
   },
   "objectForm": {
     "create": "Tạo object store",
+    "editTitle": "Sửa object store {{bucket}}",
+    "lockLine": "NATS không đổi được các trường có khoá của store đã có.",
+    "save": "Lưu thay đổi",
     "title": "Object store mới",
     "ttlDescription": "Object cũ hơn mức này bị gỡ, ví dụ 30d."
   },
@@ -859,6 +903,7 @@
     "sealedPurge": "Stream đã bị niêm phong: không xoá được message."
   },
   "refusal": {
+    "addLink": "Thêm link",
     "createStream": "Tạo stream",
     "deleteBucket": "Xoá bucket",
     "deleteConsumer": "Xoá consumer",
@@ -866,14 +911,17 @@
     "deleteObject": "Xoá object",
     "deleteOriginals": "Xoá message gốc",
     "deleteStream": "Xoá stream",
+    "editBucket": "Sửa bucket",
     "editConsumer": "Sửa consumer",
+    "editObject": "Sửa object",
     "pauseConsumer": "Tạm dừng consumer",
     "publish": "Publish một message",
     "publishToStream": "Publish vào stream",
     "purgeKey": "Purge key",
     "purgeStream": "Purge stream",
     "redeliver": "Gửi lại message",
-    "request": "Gửi một request"
+    "request": "Gửi một request",
+    "sealBucket": "Niêm phong object store"
   },
   "routes": {
     "allBuckets": "Tất cả bucket…",
@@ -1158,6 +1206,7 @@
     "deleted": "Đã xoá {{name}}",
     "deletedBucket": "Đã xoá bucket {{bucket}}",
     "typeToConfirm": "Gõ {{name}} để xác nhận",
+    "updatedBucket": "Đã cập nhật bucket {{bucket}}",
     "wasDeleted": "{{name}} đã bị xoá."
   },
   "tool": {
