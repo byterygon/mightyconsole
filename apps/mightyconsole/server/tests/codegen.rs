@@ -1309,6 +1309,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "nats.js.consumers.stepDown",
+            Mutation,
+            "nats.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "nats.js.consumers.unpin",
             Mutation,
             "nats.write",
@@ -1383,6 +1390,20 @@ fn the_procedures_of_the_spec() {
             Mutation,
             "nats.destroy",
             Risk::Destructive,
+            defaults,
+        ),
+        (
+            "nats.js.streams.removePeer",
+            Mutation,
+            "nats.destroy",
+            Risk::Destructive,
+            defaults,
+        ),
+        (
+            "nats.js.streams.stepDown",
+            Mutation,
+            "nats.write",
+            Risk::Write,
             defaults,
         ),
         (

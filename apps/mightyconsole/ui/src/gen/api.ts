@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:707bd878827a7a5badb28994d2bb675b62cfe49180630c2385db1c88c682cde2";
+export const SCHEMA_HASH = "sha256:9083bfd576b4c990dab67cf4808476ada9de04347c166519fc2bb2b348c3ff2d";
 
 // ---- Types
 
@@ -3832,6 +3832,12 @@ export type NatsStreamPurgeInput = { connId: string, stream: string, subject?: s
 
 export type NatsStreamPurgeOutput = { purged: number, };
 
+export type NatsStreamRemovePeerInput = { connId: string, stream: string, 
+/**
+ * A server of the stream's cluster, as `cluster.leader` and `cluster.replicas` name it.
+ */
+peer: string, };
+
 /**
  * A stream this one mirrors or sources from (read only here: spec §6.6, "later").
  */
@@ -3850,6 +3856,12 @@ firstUs?: number, lastSequence: number, lastUs?: number, consumers: number, subj
  * Messages deleted inside the range (interior gaps).
  */
 deleted: number, };
+
+export type NatsStreamStepDownInput = { connId: string, stream: string, 
+/**
+ * The server that should lead next; absent: any current replica.
+ */
+preferred?: string, };
 
 /**
  * One line of the stream list (spec §6.5, `StreamSummary`).
@@ -6831,6 +6843,7 @@ export interface Procedures {
   readonly "nats.js.consumers.list": ProcedureDef<"query", NatsStreamInput, Array<NatsConsumerInfo>, ToolError>;
   readonly "nats.js.consumers.pause": ProcedureDef<"mutation", NatsConsumerPauseInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.resume": ProcedureDef<"mutation", NatsConsumerInput, NatsConsumerInfo, ToolError>;
+  readonly "nats.js.consumers.stepDown": ProcedureDef<"mutation", NatsConsumerInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.unpin": ProcedureDef<"mutation", NatsConsumerUnpinInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.update": ProcedureDef<"mutation", NatsConsumerCreateInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.publish": ProcedureDef<"mutation", NatsJsPublishInput, NatsJsPublishOutput, ToolError>;
@@ -6842,6 +6855,8 @@ export interface Procedures {
   readonly "nats.js.streams.info": ProcedureDef<"query", NatsStreamInfoInput, NatsStreamInfo, ToolError>;
   readonly "nats.js.streams.list": ProcedureDef<"query", NatsStreamsListInput, Array<NatsStreamSummary>, ToolError>;
   readonly "nats.js.streams.purge": ProcedureDef<"mutation", NatsStreamPurgeInput, NatsStreamPurgeOutput, ToolError>;
+  readonly "nats.js.streams.removePeer": ProcedureDef<"mutation", NatsStreamRemovePeerInput, NatsStreamInfo, ToolError>;
+  readonly "nats.js.streams.stepDown": ProcedureDef<"mutation", NatsStreamStepDownInput, NatsStreamInfo, ToolError>;
   readonly "nats.js.streams.update": ProcedureDef<"mutation", NatsStreamConfigInput, NatsStreamInfo, ToolError>;
   readonly "nats.kv.buckets.create": ProcedureDef<"mutation", NatsKvCreateInput, NatsKvBucketInfo, ToolError>;
   readonly "nats.kv.buckets.delete": ProcedureDef<"mutation", NatsKvBucketInput, Empty, ToolError>;
@@ -7276,6 +7291,7 @@ export interface Api {
         readonly list: Procedures["nats.js.consumers.list"];
         readonly pause: Procedures["nats.js.consumers.pause"];
         readonly resume: Procedures["nats.js.consumers.resume"];
+        readonly stepDown: Procedures["nats.js.consumers.stepDown"];
         readonly unpin: Procedures["nats.js.consumers.unpin"];
         readonly update: Procedures["nats.js.consumers.update"];
       };
@@ -7289,6 +7305,8 @@ export interface Api {
         readonly info: Procedures["nats.js.streams.info"];
         readonly list: Procedures["nats.js.streams.list"];
         readonly purge: Procedures["nats.js.streams.purge"];
+        readonly removePeer: Procedures["nats.js.streams.removePeer"];
+        readonly stepDown: Procedures["nats.js.streams.stepDown"];
         readonly update: Procedures["nats.js.streams.update"];
       };
     };
@@ -9545,6 +9563,16 @@ export const procedures: Api = {
           timeoutDefaultMs: 30000,
           timeoutMaxMs: 300000,
         },
+        stepDown: {
+          name: "nats.js.consumers.stepDown",
+          kind: "mutation",
+          perm: "nats.write",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
         unpin: {
           name: "nats.js.consumers.unpin",
           kind: "mutation",
@@ -9652,6 +9680,26 @@ export const procedures: Api = {
           kind: "mutation",
           perm: "nats.destroy",
           risk: "Destructive",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        removePeer: {
+          name: "nats.js.streams.removePeer",
+          kind: "mutation",
+          perm: "nats.destroy",
+          risk: "Destructive",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        stepDown: {
+          name: "nats.js.streams.stepDown",
+          kind: "mutation",
+          perm: "nats.write",
+          risk: "Write",
           agent: "hidden",
           deprecated: false,
           timeoutDefaultMs: 30000,

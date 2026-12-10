@@ -51,6 +51,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const pauseGate = useGateFor("nats.js.consumers.pause", t(($) => $.refusal.pauseConsumer), profile);
   const editGate = useGateFor("nats.js.consumers.update", t(($) => $.refusal.editConsumer), profile);
   const unpinGate = useGateFor("nats.js.consumers.unpin", t(($) => $.refusal.unpinConsumer), profile);
+  const stepDownGate = useGateFor("nats.js.consumers.stepDown", t(($) => $.refusal.stepDownLeader), profile);
   const stream = text(tab.params["stream"]);
   const name = text(tab.params["consumer"]);
   const notify = useContext(NoticeContext);
@@ -69,6 +70,8 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   // The group and its pinned client as they were when Unpin was pressed.
   const [unpinning, setUnpinning] = useState<{ group: string; client: string } | null>(null);
   const unpinAction = useAction(note);
+  const [steppingDown, setSteppingDown] = useState(false);
+  const stepDownAction = useAction(note);
   const [editing, setEditing] = useState(false);
   const generation = useRef(0);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -151,6 +154,16 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
       },
     );
   };
+
+  const stepDown = () =>
+    void stepDownAction.run(
+      async () => {
+        const moved = await client.nats.js.consumers.stepDown({ connId: connId ?? "", stream, consumer: name });
+        setInfo(moved);
+        notify({ title: t(($) => $.clusterOps.consumerStepped, { name, leader: moved.cluster?.leader ?? "" }), type: "success" });
+      },
+      () => setSteppingDown(false),
+    );
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const c = info?.config;
@@ -248,7 +261,18 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
                     <Fact term={t(($) => $.cx.streamSequences, { stream })}>{t(($) => $.cx.sequencesOf, { first: String(state.firstSequence), last: String(state.lastSequence) })}</Fact>
                     <Fact term={t(($) => $.field.created)}>{formatAgo(info.createdUs)}</Fact>
                     <Fact term={t(($) => $.field.replicas)}>{c.replicas !== undefined ? String(c.replicas) : t(($) => $.consumer.asStream)}</Fact>
-                    {info.cluster?.leader ? <Fact term={t(($) => $.term.leaderTerm)}>{info.cluster.leader}</Fact> : null}
+                    {info.cluster?.leader ? (
+                      <Fact term={t(($) => $.term.leaderTerm)}>
+                        <span className="inline-flex items-center gap-inline-sm">
+                          {info.cluster.leader}
+                          <Gated refusal={stepDownGate}>
+                            <Button appearance="secondary" size="small" onClick={() => setSteppingDown(true)} disabled={gone || info.cluster.replicas.length === 0} title={info.cluster.replicas.length === 0 ? t(($) => $.clusterOps.stepDownOne) : undefined}>
+                              {t(($) => $.clusterOps.stepDown)}
+                            </Button>
+                          </Gated>
+                        </span>
+                      </Fact>
+                    ) : null}
                   </DescriptionList>
                 </div>
               </>
@@ -302,6 +326,21 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
         busy={unpinAction.busy}
         error={unpinAction.error}
         onConfirm={unpin}
+      />
+      <ConfirmDialog
+        open={steppingDown}
+        onOpenChange={(o) => {
+          setSteppingDown(o);
+          stepDownAction.clear();
+        }}
+        title={t(($) => $.clusterOps.consumerStepTitle, { name, leader: info?.cluster?.leader ?? "" })}
+        description={t(($) => $.clusterOps.consumerStepBody)}
+        confirm={t(($) => $.clusterOps.stepConfirm)}
+        danger={false}
+        disabled={false}
+        busy={stepDownAction.busy}
+        error={stepDownAction.error}
+        onConfirm={stepDown}
       />
       <DeleteConsumerDialog
         open={deleting}
