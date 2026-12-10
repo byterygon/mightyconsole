@@ -679,7 +679,11 @@ async fn streams_list_info_create_update_purge_and_delete() {
     )
     .await;
     let err = tab.error(112, Code::NotFound).await;
-    assert!(err.message.contains("No message at sequence"), "{}", err.message);
+    assert!(
+        err.message.contains("No message at sequence"),
+        "{}",
+        err.message
+    );
     let out = call(
         &mut tab,
         103,
