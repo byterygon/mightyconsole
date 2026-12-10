@@ -282,6 +282,22 @@ services:
       retries: 30
     profiles: [routes, all]
 
+  # The API client's stand-in (TSK-264, DOC-30 section 3.15): the captured Swagger UI pages and a
+  # spec that changes on request (POST /_lab/version). Published for the server on this machine,
+  # and on routes-internal as api.routes.internal for the jump hosts.
+  routes-api:
+    <<: *tools
+    command: ["api-standin"]
+    networks:
+      default: {}
+      routes-internal: { aliases: [api.routes.internal] }
+    ports: ["127.0.0.1:8090:8090", "127.0.0.1:8091:8091"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/_lab/version')"]
+      interval: 2s
+      retries: 30
+    profiles: [routes, all]
+
   routes-nats:
     image: nats:2.12-alpine@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6
     command: ["-p", "4222", "-m", "8222"]

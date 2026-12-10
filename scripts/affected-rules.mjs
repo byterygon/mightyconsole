@@ -129,6 +129,8 @@ export const LAB_TOOL_EXTRA = [
   { files: ["crates/message-codecs/tests/**"], tool: "kafka" },
   // TSK-235: the tools through routes: its lab step runs only with every tool (TSK-117).
   { files: ["apps/mightyconsole/server/tests/routes_lab.rs"], tool: "all" },
+  // TSK-264: the API client's lab test and its stand-in, in the routes profile.
+  { files: ["apps/mightyconsole/server/tests/api_lab.rs", "apps/mightyconsole/lab/tools/labtools/api_standin.py"], tool: "routes" },
 ];
 /**
  * TSK-235: files that need every tool, checked after a tool's own files: the lab's workflows, the
