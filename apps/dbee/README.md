@@ -9,7 +9,7 @@
 > start database features here. The rest of this file describes DBee as it was built.
 
 DBee is Byterygon's database client: a keyboard-first PostgreSQL client for engineers in
-air-gapped and self-hosted environments, built on the Byterygon platform (Ambidex RPC, Plugin
+air-gapped and self-hosted environments, built on the Byterygon libraries (Ambidex RPC, Plugin
 Host, the db-driver contract, Byterygon UI). Licensed under AGPL-3.0-only (see `LICENSE`), unlike
 the permissively licensed libraries in `crates/` and `packages/`. Permissive code never depends on
 this directory.

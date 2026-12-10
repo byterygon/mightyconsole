@@ -69,7 +69,7 @@ function makePlugin(name, checkDeclaration) {
   };
   rule.ruleName = ruleName;
   rule.messages = messages;
-  rule.meta = { url: "https://github.com/byterygon/platform/tree/main/packages/lint#rules" };
+  rule.meta = { url: "https://github.com/byterygon/mightyconsole/tree/main/packages/lint#rules" };
   return createPlugin(ruleName, rule);
 }
 

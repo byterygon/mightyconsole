@@ -1,6 +1,6 @@
-# Byterygon platform
+# Mightyconsole
 
-Monorepo for Byterygon's open-source libraries and products: tools for engineers, built for
+Monorepo of Mightyconsole and Byterygon's open-source libraries: tools for engineers, built for
 **air-gapped and self-hosted** environments. Assume nothing may reach the internet at runtime.
 
 The source of truth is the Byterygon Notion workspace (connected through `.mcp.json`). This file

@@ -60,7 +60,9 @@ docker run -d --name mightyconsole -p 127.0.0.1:7443:7443 \
 ```
 
 The published image carries a build provenance attestation:
-`gh attestation verify oci://ghcr.io/byterygon/mightyconsole:<version> --repo byterygon/platform`.
+`gh attestation verify oci://ghcr.io/byterygon/mightyconsole:<version> --repo byterygon/mightyconsole`.
+Images up to 0.1.0 were signed before the repository was renamed (TSK-237, 2026-12-10): verify
+them with `--repo byterygon/platform`.
 
 Publish the port on `127.0.0.1` as above. Inside the container the server listens on all of the
 container's addresses, so it warns that its certificate is self-signed; the `-p 127.0.0.1:…`
