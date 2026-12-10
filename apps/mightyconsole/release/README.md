@@ -3,7 +3,7 @@
 One offline web console for NATS, Kafka with Schema Registry, Kubernetes, Temporal, Docker
 and LangGraph. `RELEASE-NOTES.md` says which tools this build has. Licence: AGPL-3.0-only
 (`LICENSE`); the parts it contains are listed in `THIRD-PARTY-NOTICES.txt`. Source:
-https://github.com/byterygon/platform (`apps/mightyconsole`).
+https://github.com/byterygon/mightyconsole (`apps/mightyconsole`).
 
 > **Everyone signs in.** The server has built-in accounts (anyone who reaches the sign-in page can
 > make one unless `[auth] signup = "off"`) and, when configured, sign-in through your identity
@@ -90,7 +90,7 @@ accept or trust the certificate. To avoid the warning, give your own certificate
   (the image has no shell, so no `cat`):
 
   ```sh
-  docker cp mightyconsole:/data/admin-password -
+  docker cp mightyconsole:/data/admin-password - | tar -xO     # docker cp - writes a tar
   ```
 
   Sign in as `admin` with it. You must choose a new password first; the file is then deleted.
