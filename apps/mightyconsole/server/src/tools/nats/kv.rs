@@ -32,7 +32,8 @@ use ts_rs::TS;
 
 use super::client::{NatsClient, remote};
 use super::jetstream::{
-    MAX_REPLICAS, NatsStorage, api, get_info, limit, list_streams, ms, positive, positive_u, us,
+    MAX_REPLICAS, MIN_TTL_MS, NatsStorage, api, get_info, limit, list_streams, ms, positive,
+    positive_u, us,
 };
 use super::{TOOL, handle};
 use crate::core::messaging::decode_row;
@@ -75,6 +76,12 @@ pub struct NatsKvBucketInfo {
     pub storage: NatsStorage,
     pub replicas: u32,
     pub compression: bool,
+    /// A key may carry its own TTL (NATS 2.11): Put then offers one. Cannot be turned off again.
+    pub allow_ttl: bool,
+    /// How long the delete marker of an expired key stays.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit_markers_ms: Option<u64>,
     pub created_us: i64,
     /// The bucket it mirrors (a leaf node's copy).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -104,6 +111,38 @@ pub struct NatsKvConfig {
     pub storage: NatsStorage,
     pub replicas: u32,
     pub compression: bool,
+    /// Allows a TTL on each key, and how long the delete marker of an expired key stays (at least
+    /// 1 s): limit markers. Absent: no per-key TTL.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub limit_markers_ms: Option<u64>,
+}
+
+/// The TTL of one write: after a time, or never (a key that outlives the bucket's TTL).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum NatsTtl {
+    /// Whole seconds, at least 1 s.
+    After {
+        ms: u64,
+    },
+    Never,
+}
+
+impl NatsTtl {
+    /// The `Nats-TTL` header's value.
+    fn header(self, field: &str) -> Result<String, ToolError> {
+        match self {
+            NatsTtl::Never => Ok("never".into()),
+            NatsTtl::After { ms } if ms < MIN_TTL_MS => {
+                Err(ToolError::invalid(TOOL, field, "at least 1 s"))
+            }
+            NatsTtl::After { ms } if ms % 1000 != 0 => {
+                Err(ToolError::invalid(TOOL, field, "whole seconds"))
+            }
+            NatsTtl::After { ms } => Ok((ms / 1000).to_string()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -159,6 +198,10 @@ pub struct NatsKvKey {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub preview: Option<String>,
+    /// When the entry goes, from its `Nats-TTL`; absent when it carries none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub expires_us: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
@@ -206,6 +249,10 @@ pub struct NatsKvPutInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub expect_revision: Option<u64>,
+    /// When the key goes (`Nats-TTL`); only on a bucket with per-key TTL, else `Remote` 10166.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub ttl: Option<NatsTtl>,
 }
 
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
@@ -224,6 +271,19 @@ pub struct NatsKvKeyInput {
     pub conn_id: String,
     pub bucket: String,
     pub key: String,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsKvPurgeInput {
+    pub conn_id: String,
+    pub bucket: String,
+    pub key: String,
+    /// How long the purge marker stays (whole seconds, at least 1 s); only on a bucket with
+    /// per-key TTL.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub ttl_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -348,6 +408,8 @@ fn bucket_info(bucket: String, i: &stream::Info) -> NatsKvBucketInfo {
         },
         replicas: u32::try_from(c.num_replicas.max(1)).unwrap_or(1),
         compression: matches!(c.compression, Some(stream::Compression::S2)),
+        allow_ttl: c.allow_message_ttl,
+        limit_markers_ms: c.subject_delete_marker_ttl.map(ms),
         created_us: us(i.created),
         mirror: c
             .mirror
@@ -397,6 +459,96 @@ pub(super) fn kv_operation(headers: Option<&async_nats::HeaderMap>) -> &'static 
         Some("DEL") => "delete",
         Some("PURGE") => "purge",
         _ => "put",
+    }
+}
+
+/// When an entry published at `created_us` goes, from its `Nats-TTL` header (seconds, or a
+/// duration such as `30m`); none for `never`, or when it has none.
+pub(super) fn expires_us(headers: Option<&async_nats::HeaderMap>, created_us: i64) -> Option<i64> {
+    let v = headers?.get("Nats-TTL")?.as_str();
+    let secs = v.parse::<i64>().ok().or_else(|| duration_secs(v))?;
+    (secs > 0).then(|| created_us.saturating_add(secs.saturating_mul(1_000_000)))
+}
+
+/// Whole seconds of a Go-style duration (`90s`, `1h30m`), the form NATS also takes.
+fn duration_secs(text: &str) -> Option<i64> {
+    let (mut total, mut digits) = (0i64, String::new());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let c = rest.chars().next()?;
+        if c.is_ascii_digit() {
+            digits.push(c);
+            rest = &rest[1..];
+            continue;
+        }
+        let unit = ["h", "m", "s"].into_iter().find(|u| rest.starts_with(u))?;
+        let n: i64 = digits.parse().ok()?;
+        total += n * match unit {
+            "h" => 3600,
+            "m" => 60,
+            _ => 1,
+        };
+        digits.clear();
+        rest = &rest[1..];
+    }
+    digits.is_empty().then_some(total)
+}
+
+fn conflict(what: String) -> ToolError {
+    let mut e = ToolError::new(ToolErrorKind::Conflict, TOOL, what);
+    e.field = Some("expectRevision".into());
+    e
+}
+
+/// A put with `Nats-TTL`: the store's own `put` takes none, and `create_with_ttl` only creates.
+/// The expected revision is the same header the store sends; a create (0) over a key whose last
+/// entry is a delete or purge marker goes on from that marker, as the store's `create` does.
+async fn put_with_ttl(
+    c: &NatsClient,
+    s: &kv::Store,
+    bucket: &str,
+    key: &str,
+    value: bytes::Bytes,
+    mut expect: Option<u64>,
+    ttl: NatsTtl,
+) -> Result<u64, ToolError> {
+    use async_nats::jetstream::context::PublishErrorKind;
+    let ttl = ttl.header("ttl")?;
+    let subject = format!("$KV.{bucket}.{key}");
+    loop {
+        let mut headers = async_nats::HeaderMap::new();
+        headers.insert("Nats-TTL", ttl.as_str());
+        if let Some(r) = expect {
+            headers.insert(
+                "Nats-Expected-Last-Subject-Sequence",
+                r.to_string().as_str(),
+            );
+        }
+        let pending = c
+            .jetstream
+            .publish_with_headers(subject.clone(), headers, value.clone())
+            .await
+            .map_err(|e| remote("put", e))?;
+        match pending.await {
+            Ok(ack) => return Ok(ack.sequence),
+            Err(e) if e.kind() == PublishErrorKind::WrongLastSequence => {
+                if expect == Some(0)
+                    && let Ok(Some(last)) = s.entry(key).await
+                    && last.operation != kv::Operation::Put
+                {
+                    expect = Some(last.revision);
+                    continue;
+                }
+                return Err(match expect {
+                    Some(0) => conflict(format!("{key} exists in {bucket}: it was not created")),
+                    Some(r) => conflict(format!(
+                        "{key} is no longer at revision {r}: someone changed it; nothing was written"
+                    )),
+                    None => remote("put", e),
+                });
+            }
+            Err(e) => return Err(remote("put", e)),
+        }
     }
 }
 
@@ -539,6 +691,12 @@ impl NatsKvBucketsApi {
             },
             num_replicas: c.replicas as usize,
             compression: c.compression,
+            limit_markers: match positive_u("limitMarkersMs", c.limit_markers_ms)? {
+                Some(v) if v < MIN_TTL_MS => {
+                    return Err(ToolError::invalid(TOOL, "limitMarkersMs", "at least 1 s").into());
+                }
+                v => v.map(Duration::from_millis),
+            },
             ..kv::Config::default()
         };
         h.value
@@ -675,6 +833,7 @@ impl NatsKvApi {
                         created_us: created,
                         size: m.message.payload.len() as u64,
                         preview: (op == "put").then(|| preview(&m.message.payload)).flatten(),
+                        expires_us: expires_us(m.message.headers.as_ref(), created),
                     });
                 }
                 if left == 0 {
@@ -771,14 +930,12 @@ impl NatsKvApi {
         let bytes = encoded.bytes.len() as u64;
         let value = bytes::Bytes::from(encoded.bytes);
         let s = store(&h.value, &bucket).await?;
-        let conflict = |what: String| {
-            let mut e = ToolError::new(ToolErrorKind::Conflict, TOOL, what);
-            e.field = Some("expectRevision".into());
-            e
-        };
-        let revision = match input.expect_revision {
-            None => s.put(&key, value).await.map_err(|e| remote("put", e))?,
-            Some(0) => s.create(&key, value).await.map_err(|e| {
+        let revision = match (input.ttl, input.expect_revision) {
+            (Some(ttl), expect) => {
+                put_with_ttl(&h.value, &s, &bucket, &key, value, expect, ttl).await?
+            }
+            (None, None) => s.put(&key, value).await.map_err(|e| remote("put", e))?,
+            (None, Some(0)) => s.create(&key, value).await.map_err(|e| {
                 use async_nats::jetstream::kv::CreateErrorKind;
                 match e.kind() {
                     CreateErrorKind::AlreadyExists => {
@@ -787,7 +944,7 @@ impl NatsKvApi {
                     _ => remote("put", e),
                 }
             })?,
-            Some(r) => s.update(&key, value, r).await.map_err(|e| {
+            (None, Some(r)) => s.update(&key, value, r).await.map_err(|e| {
                 use async_nats::jetstream::kv::UpdateErrorKind;
                 match e.kind() {
                     UpdateErrorKind::WrongLastRevision => conflict(format!(
@@ -818,17 +975,21 @@ impl NatsKvApi {
         Ok(Empty {})
     }
 
-    /// Removes the key's history, leaving one purge marker.
+    /// Removes the key's history, leaving one purge marker (which goes after `ttlMs` when given).
     #[rpc::mutation(perm = "nats.destroy", risk = Risk::Destructive)]
-    async fn purge(&self, ctx: Ctx, input: NatsKvKeyInput) -> ToolResult<Empty> {
+    async fn purge(&self, ctx: Ctx, input: NatsKvPurgeInput) -> ToolResult<Empty> {
         let h = handle(&self.0, &ctx, &input.conn_id)?;
         let bucket = bucket_of("bucket", &input.bucket)?;
         let key = key_of("key", &input.key, false)?;
-        store(&h.value, &bucket)
-            .await?
-            .purge(&key)
-            .await
-            .map_err(|e| remote("purge", e))?;
+        let s = store(&h.value, &bucket).await?;
+        match input.ttl_ms {
+            None => s.purge(&key).await,
+            Some(ms) => {
+                NatsTtl::After { ms }.header("ttlMs")?;
+                s.purge_with_ttl(&key, Duration::from_millis(ms)).await
+            }
+        }
+        .map_err(|e| remote("purge", e))?;
         Ok(Empty {})
     }
 
@@ -917,6 +1078,30 @@ mod tests {
             bucket_of("bucket", "con.fig").unwrap_err().field.as_deref(),
             Some("bucket")
         );
+    }
+
+    #[test]
+    fn a_ttl_is_whole_seconds_of_at_least_one() {
+        let after = |ms| NatsTtl::After { ms }.header("ttl");
+        assert_eq!(after(30_000).unwrap(), "30");
+        assert_eq!(NatsTtl::Never.header("ttl").unwrap(), "never");
+        assert!(after(500).is_err());
+        assert!(after(1500).is_err());
+    }
+
+    #[test]
+    fn an_entry_goes_at_its_ttl() {
+        let with = |v: &str| {
+            let mut h = async_nats::HeaderMap::new();
+            h.insert("Nats-TTL", v);
+            h
+        };
+        let go = |v: &str| expires_us(Some(&with(v)), 1_000_000);
+        assert_eq!(go("30"), Some(31_000_000));
+        assert_eq!(go("1h30m"), Some(1_000_000 + 5_400_000_000));
+        assert_eq!(go("never"), None);
+        assert_eq!(go("soon"), None);
+        assert_eq!(expires_us(None, 1), None);
     }
 
     #[test]

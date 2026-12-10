@@ -16,6 +16,7 @@ import { JsonView } from "@/app/json-view";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Icon } from "@/components/ui/icon";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useGateFor } from "@/app/access-ui";
 import { CopyButton, Page, PageHeader } from "@/app/page";
@@ -26,6 +27,9 @@ import { describeError, schemaChoices } from "@/messaging/compose-helpers";
 import type { TabProps } from "../types";
 import { bookmarksOf, requestTimeoutOf, validateSubject } from "./profile";
 import { fixed, fmt, formatCount, formatSize } from "./format";
+import { TtlField } from "./TtlField";
+import { EMPTY_TTL, type TtlDraft, ttlHeader, ttlOf, ttlProblem } from "./ttl";
+import { Info } from "@/lib/icons";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 
@@ -104,6 +108,25 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
   const [ack, setAck] = useState<api.NatsJsPublishOutput | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [history, setHistory] = useState<SendRecord[]>([]);
+  const [ttl, setTtl] = useState<TtlDraft>(EMPTY_TTL);
+  // The stream that takes the subject (Publish to stream): its TTL field is shown only when it allows per-message TTL.
+  const [taker, setTaker] = useState<{ name: string; allowMessageTtl: boolean } | null>(null);
+  const subjectText = subject.trim();
+  useEffect(() => {
+    setTaker(null);
+    if (mode !== "stream" || connId === null || validateSubject(subjectText) !== null) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      client.nats.js.streams
+        .list({ connId, subject: subjectText })
+        .then((streams) => !stale && setTaker(streams[0] ? { name: streams[0].name, allowMessageTtl: streams[0].allowMessageTtl } : null))
+        .catch(() => undefined);
+    }, 300);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [mode, connId, subjectText, client]);
   const [fieldError, setFieldError] = useState<{ field: string; message: string } | null>(null);
   const templates = (Array.isArray(profile.extras["templates"]) ? profile.extras["templates"] : []) as ComposerTemplate[];
   const targetSubject = subject.trim() || "_";
@@ -129,6 +152,8 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
       throw new Error(problem);
     }
     if (timeoutProblem) throw new Error(timeoutProblem);
+    const askedTtl = mode === "stream" && taker?.allowMessageTtl ? ttlOf(ttl) : null;
+    if (mode === "stream" && taker?.allowMessageTtl && ttlProblem(ttl) !== null) throw new Error(ttlProblem(ttl) ?? "");
     setFieldError(null);
     const base = { id: Date.now(), at: new Date(), mode, subject: s, replyTo: replyTo.trim(), timeoutMs, draft: structuredClone(d) };
     try {
@@ -140,7 +165,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
       if (mode === "stream") {
         setAck(null);
         setFailure(null);
-        const out = await client.nats.js.publish({ connId, subject: s, headers: headerInputs(d.headers), payload: d.value }, { timeoutMs: requestTimeoutOf(profile) + 5000 });
+        const out = await client.nats.js.publish({ connId, subject: s, headers: [...headerInputs(d.headers).filter((h) => !askedTtl || h.key.toLowerCase() !== "nats-ttl"), ...(askedTtl ? [{ key: "Nats-TTL", value: ttlHeader(askedTtl), encoding: "text" as const }] : [])], payload: d.value }, { timeoutMs: requestTimeoutOf(profile) + 5000 });
         setAck(out);
         setHistory((h) => remember(h, { ...base, outcome: out.duplicate ? t(($) => $.publish.duplicateOutcome, { stream: out.stream, sequence: formatCount(out.sequence) }) : t(($) => $.publish.storedOutcome, { stream: out.stream, sequence: formatCount(out.sequence) }), ok: true }));
         return t(($) => $.publish.storedIn, { stream: out.stream, sequence: formatCount(out.sequence), ms: fixed(out.elapsedMs, 0) });
@@ -216,6 +241,14 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
                     <FieldDescription>{t(($) => $.publish.timeoutDescription)}</FieldDescription>
                     {timeoutProblem ? <FieldError match>{timeoutProblem}</FieldError> : null}
                   </Field>
+                ) : mode === "stream" && taker ? (
+                  taker.allowMessageTtl ? (
+                    <TtlField value={ttl} onChange={setTtl} description={t(($) => $.publish.ttlDescription, { stream: taker.name })} />
+                  ) : (
+                    <p className="flex items-center gap-inline-xs self-end text-caption-1 text-fg-muted">
+                      <Icon icon={Info} size="sm" /> {t(($) => $.publish.noTtl, { stream: taker.name })}
+                    </p>
+                  )
                 ) : null}
               </>
             }

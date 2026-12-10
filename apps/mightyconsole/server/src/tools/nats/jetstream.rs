@@ -45,6 +45,8 @@ pub const MAX_STREAM_SUBJECTS: usize = 64;
 pub const SUBJECT_COUNTS: usize = 20;
 /// Replicas a stream or consumer may ask for.
 pub const MAX_REPLICAS: u32 = 5;
+/// The least a TTL can be: NATS refuses less than a second (10165, checked on 2.12.15).
+pub(super) const MIN_TTL_MS: u64 = 1000;
 /// A non-durable consumer's inactive threshold when the form gives none.
 pub const EPHEMERAL_INACTIVE: Duration = Duration::from_secs(300);
 
@@ -140,6 +142,14 @@ pub struct NatsStreamConfig {
     pub allow_rollup: bool,
     pub deny_delete: bool,
     pub deny_purge: bool,
+    /// Messages may carry their own `Nats-TTL` (NATS 2.11). The server refuses to turn it off
+    /// again (10052), so the form says so before it is turned on (DOC-21 OQ 144).
+    pub allow_message_ttl: bool,
+    /// How long a delete marker stays when a TTL removes a subject's last message, at least 1 s;
+    /// absent: no marker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub subject_delete_marker_ttl_ms: Option<u64>,
     pub compression: NatsCompression,
     pub sealed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -256,6 +266,8 @@ pub struct NatsStreamSummary {
     pub storage: NatsStorage,
     pub retention: NatsRetention,
     pub sealed: bool,
+    /// Whether a message may carry `Nats-TTL`: the Publish tab shows its TTL field only then.
+    pub allow_message_ttl: bool,
     /// The stream it mirrors.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -616,6 +628,8 @@ mod code {
 fn field_of(description: &str) -> Option<&'static str> {
     let d = description.to_ascii_lowercase();
     let rules: &[(&[&str], &str)] = &[
+        (&["delete marker"], "subjectDeleteMarkerTtlMs"),
+        (&["ttl"], "allowMessageTtl"),
         (&["subject"], "subjects"),
         (&["replica", "peer"], "replicas"),
         (
@@ -799,6 +813,8 @@ impl From<&stream::Config> for NatsStreamConfig {
             allow_rollup: c.allow_rollup,
             deny_delete: c.deny_delete,
             deny_purge: c.deny_purge,
+            allow_message_ttl: c.allow_message_ttl,
+            subject_delete_marker_ttl_ms: c.subject_delete_marker_ttl.map(ms),
             compression: match c.compression {
                 Some(Compression::S2) => NatsCompression::S2,
                 _ => NatsCompression::None,
@@ -876,6 +892,7 @@ fn summary(i: &stream::Info) -> NatsStreamSummary {
         storage: c.storage,
         retention: c.retention,
         sealed: c.sealed,
+        allow_message_ttl: c.allow_message_ttl,
         mirror: c.mirror.map(|m| m.name),
     }
 }
@@ -987,6 +1004,18 @@ fn apply(target: &mut stream::Config, c: &NatsStreamConfig) -> Result<(), ToolEr
     target.allow_rollup = c.allow_rollup;
     target.deny_delete = c.deny_delete;
     target.deny_purge = c.deny_purge;
+    target.allow_message_ttl = c.allow_message_ttl;
+    target.subject_delete_marker_ttl =
+        match positive_u("subjectDeleteMarkerTtlMs", c.subject_delete_marker_ttl_ms)? {
+            Some(v) if v < MIN_TTL_MS => {
+                return Err(ToolError::invalid(
+                    TOOL,
+                    "subjectDeleteMarkerTtlMs",
+                    "at least 1 s",
+                ));
+            }
+            v => v.map(Duration::from_millis),
+        };
     target.compression = Some(match c.compression {
         NatsCompression::None => Compression::None,
         NatsCompression::S2 => Compression::S2,
@@ -2369,6 +2398,8 @@ mod tests {
             allow_rollup: false,
             deny_delete: false,
             deny_purge: false,
+            allow_message_ttl: true,
+            subject_delete_marker_ttl_ms: Some(600_000),
             compression: NatsCompression::S2,
             sealed: false,
             mirror: None,
@@ -2399,13 +2430,11 @@ mod tests {
                 name: "EU".into(),
                 ..stream::Source::default()
             }]),
-            allow_message_ttl: true,
             ..stream::Config::default()
         };
         let mut f = form();
         f.subjects.clear();
         apply(&mut c, &f).unwrap();
-        assert!(c.allow_message_ttl);
         assert_eq!(c.sources.as_ref().unwrap()[0].name, "EU");
     }
 
@@ -2435,6 +2464,12 @@ mod tests {
         assert_eq!(
             apply(&mut c, &f).unwrap_err().field.as_deref(),
             Some("maxBytes")
+        );
+        let mut f = form();
+        f.subject_delete_marker_ttl_ms = Some(500);
+        assert_eq!(
+            apply(&mut c, &f).unwrap_err().field.as_deref(),
+            Some("subjectDeleteMarkerTtlMs")
         );
         assert!(name_of("name", "stream", "OR DERS").is_err());
         assert!(name_of("name", "stream", "orders.eu").is_err());

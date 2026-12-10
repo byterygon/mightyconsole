@@ -42,7 +42,7 @@ import type { DescribedError, LiveState, TabProps } from "../types";
 import { ConfirmDialog, useAction } from "./JetStreamDialogs";
 import { KvPutSheet } from "./KvPutSheet";
 import { diffLines } from "@/lib/diff";
-import { formatAgo, formatCount, formatDuration, formatSize } from "./format";
+import { formatAgo, formatCount, formatDuration, formatIn, formatSize } from "./format";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { validatePattern } from "./profile";
@@ -98,7 +98,7 @@ const revisionOf = (r: api.MessageRecord) => Number(r.sequence ?? 0);
 
 type Dialog = { kind: "delete" | "purge" } | { kind: "back"; record: api.MessageRecord; latest: number } | { kind: "deleteBucket" } | null;
 
-function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, onPutNew }: { bucket: string; keyName: string; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; onChanged(): void; onPutNew(revision: number | undefined): void }) {
+function KeyPane({ bucket, keyName, expiresUs, profile, connId, client, note, onChanged, onPutNew }: { bucket: string; keyName: string; expiresUs?: number | undefined; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; onChanged(): void; onPutNew(revision: number | undefined): void }) {
   const { t } = useTranslation("nats");
   const deleteKeyGate = useGateFor("nats.kv.delete", t(($) => $.refusal.deleteKey), profile);
   const purgeKeyGate = useGateFor("nats.kv.purge", t(($) => $.refusal.purgeKey), profile);
@@ -142,6 +142,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
       {latest ? (
         <p className="text-caption-1 text-fg-muted">
           {t(($) => $.kv.latest, { revision: String(revisionOf(latest)), operation: latest.operation ?? "put", ago: formatAgo(latest.timestampUs), codec: latest.payloadCodec })}
+          {expiresUs !== undefined ? ` · ${t(($) => $.kv.goes, { when: formatIn(expiresUs) })}` : ""}
         </p>
       ) : null}
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
@@ -307,7 +308,7 @@ function KeyPane({ bucket, keyName, profile, connId, client, note, onChanged, on
   );
 }
 
-function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut, place }: { place: SortTab; bucket: string; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; refreshKey: number; onPut(key?: string, revision?: number): void }) {
+function KeysView({ bucket, ttl, profile, connId, client, note, refreshKey, onPut, place }: { place: SortTab; bucket: string; ttl: boolean; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; refreshKey: number; onPut(key?: string, revision?: number): void }) {
   const { t } = useTranslation("nats");
   const [filter, setFilter] = useState("");
   const [showDeleted, setShowDeleted] = useState(false);
@@ -322,6 +323,7 @@ function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut, pl
     revision: (k) => k.revision,
     op: (k) => k.operation,
     updated: (k) => k.createdUs,
+    expires: (k) => k.expiresUs,
     value: (k) => k.preview,
   });
   const filterProblem = filter.trim() === "" ? null : validatePattern(filter.trim());
@@ -375,6 +377,7 @@ function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut, pl
                   <TableHead align="end" {...sort.head("revision")}>{t(($) => $.term.revisionTitle)}</TableHead>
                   <TableHead {...sort.head("op")}>{t(($) => $.term.op)}</TableHead>
                   <TableHead {...sort.head("updated")}>{t(($) => $.field.updated)}</TableHead>
+                  {ttl ? <TableHead {...sort.head("expires")}>{t(($) => $.kv.expires)}</TableHead> : null}
                   <TableHead {...sort.head("value")}>{t(($) => $.field.value)}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -395,6 +398,7 @@ function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut, pl
                       </Badge>
                     </TableCell>
                     <TableCell>{formatAgo(k.createdUs)}</TableCell>
+                    {ttl ? <TableCell>{formatIn(k.expiresUs)}</TableCell> : null}
                     <TableCell className="max-w-panel-sm truncate font-mono text-fg-muted">{k.preview ?? (k.operation === "put" ? `(${formatSize(k.size)})` : "")}</TableCell>
                   </TableRow>
                 ))}
@@ -407,6 +411,7 @@ function KeysView({ bucket, profile, connId, client, note, refreshKey, onPut, pl
             key={`${selected}:${refreshKey}`}
             bucket={bucket}
             keyName={selected}
+            expiresUs={keys?.keys.find((k) => k.key === selected)?.expiresUs}
             profile={profile}
             connId={connId}
             client={client}
@@ -576,7 +581,7 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
             <TabsTrigger value="watch">{t(($) => $.term.watchTitle)}</TabsTrigger>
           </TabsList>
           <TabsContent value="keys" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
-            <KeysView place={{ tab, navigate }} bucket={bucket} profile={profile} connId={connId} client={client} note={note} refreshKey={refreshKey} onPut={(key, revision) => setPut({ ...(key !== undefined ? { key } : {}), ...(revision !== undefined ? { revision } : {}) })} />
+            <KeysView place={{ tab, navigate }} bucket={bucket} ttl={info.allowTtl} profile={profile} connId={connId} client={client} note={note} refreshKey={refreshKey} onPut={(key, revision) => setPut({ ...(key !== undefined ? { key } : {}), ...(revision !== undefined ? { revision } : {}) })} />
           </TabsContent>
           <TabsContent value="watch" keepMounted className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <WatchView
@@ -598,6 +603,7 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
         open={put !== null}
         onOpenChange={(o) => !o && setPut(null)}
         bucket={bucket}
+        perKeyTtl={{ allowed: info?.allowTtl ?? false, markerMs: info?.limitMarkersMs }}
         {...(put?.key !== undefined ? { initial: { key: put.key, ...(put.revision !== undefined ? { revision: put.revision } : {}) } } : {})}
         profile={profile}
         connId={connId}

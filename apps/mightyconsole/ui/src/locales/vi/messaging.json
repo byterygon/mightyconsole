@@ -82,7 +82,9 @@
       "raw": "Thô",
       "schema": "Schema",
       "value": "Giá trị"
-    }
+    },
+    "ttlGoes": "Hết hạn lúc {{time}}",
+    "ttlNever": "Không bao giờ hết hạn"
   },
   "explorer": {
     "profile": {

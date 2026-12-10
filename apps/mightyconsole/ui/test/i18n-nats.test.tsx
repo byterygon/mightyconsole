@@ -68,7 +68,7 @@ async function mount(ui: ReactNode) {
 /** A fixed instant (microseconds, November 2026): a month's name on screen does not change with the day the test runs. */
 const now = 1_794_000_000_000_000;
 const STREAM: NatsStreamInfo = {
-  config: { name: "ORDERS", subjects: ["orders.>"], storage: "file", retention: "limits", discard: "old", discardNewPerSubject: false, maxBytes: 1024 ** 3, replicas: 3, duplicateWindowMs: 120_000, allowDirect: true, allowRollup: false, denyDelete: false, denyPurge: false, compression: "s2", sealed: false, sources: [] },
+  config: { name: "ORDERS", subjects: ["orders.>"], storage: "file", retention: "limits", discard: "old", discardNewPerSubject: false, maxBytes: 1024 ** 3, replicas: 3, duplicateWindowMs: 120_000, allowDirect: true, allowRollup: false, denyDelete: false, denyPurge: false, allowMessageTtl: false, compression: "s2", sealed: false, sources: [] },
   createdUs: now,
   state: { messages: 1_284_507, bytes: 1024, firstSequence: 1_002_113, firstUs: now, lastSequence: 2_286_619, lastUs: now, consumers: 1, subjects: 1, deleted: 2 },
   cluster: { name: "eu", leader: "nats-2", replicas: [{ name: "nats-1", current: true, offline: false, lag: 3, activeMs: 10 }] },

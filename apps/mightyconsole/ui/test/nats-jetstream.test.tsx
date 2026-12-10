@@ -86,6 +86,7 @@ const ORDERS: NatsStreamConfig = {
   allowRollup: false,
   denyDelete: false,
   denyPurge: false,
+  allowMessageTtl: false,
   compression: "s2",
   sealed: false,
   sources: [],
@@ -140,6 +141,18 @@ describe("the stream form's model (spec §6.3)", () => {
     expect(streamErrors({ ...EMPTY_STREAM, name: "ORDERS", subjects: ["orders.>"] })).toEqual({});
   });
 
+  test("message TTL: the marker goes with it, at least 1 s, and a TTL of the stream comes back as typed", () => {
+    const on = { ...ORDERS, allowMessageTtl: true, subjectDeleteMarkerTtlMs: 600_000 };
+    const d = draftOf(on);
+    expect(d).toMatchObject({ allowMessageTtl: true, subjectDeleteMarkerTtl: "10m" });
+    expect(configOf(d, on)).toEqual(on);
+    expect(configOf({ ...d, allowMessageTtl: false }, on)).not.toHaveProperty("subjectDeleteMarkerTtlMs");
+    const base = { ...EMPTY_STREAM, name: "S", subjects: ["s.>"], allowMessageTtl: true };
+    expect(streamErrors({ ...base, subjectDeleteMarkerTtl: "500ms" })).toHaveProperty("subjectDeleteMarkerTtl");
+    expect(streamErrors({ ...base, subjectDeleteMarkerTtl: "10m" })).toEqual({});
+    expect(streamErrors({ ...base, allowMessageTtl: false, subjectDeleteMarkerTtl: "500ms" })).toEqual({});
+  });
+
   test("sealed and mirror streams cannot be edited or purged, and say why", () => {
     expect(readOnlyReason(ORDERS)).toEqual({ edit: null, purge: null });
     expect(readOnlyReason({ ...ORDERS, sealed: true }).edit).toMatch(/sealed/);
@@ -150,8 +163,8 @@ describe("the stream form's model (spec §6.3)", () => {
 
 describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
   const list: NatsStreamSummary[] = [
-    { name: "KV_config", subjects: ["$KV.config.>"], messages: 7, bytes: 546, consumers: 0, createdUs: Date.now() * 1000, storage: "file", retention: "limits", sealed: false },
-    { name: "ORDERS", subjects: ["orders.>"], messages: 1051, bytes: 1_700_000, consumers: 1, createdUs: Date.now() * 1000, storage: "file", retention: "limits", sealed: false },
+    { name: "KV_config", subjects: ["$KV.config.>"], messages: 7, bytes: 546, consumers: 0, createdUs: Date.now() * 1000, storage: "file", retention: "limits", sealed: false, allowMessageTtl: false },
+    { name: "ORDERS", subjects: ["orders.>"], messages: 1051, bytes: 1_700_000, consumers: 1, createdUs: Date.now() * 1000, storage: "file", retention: "limits", sealed: false, allowMessageTtl: false },
   ];
 
   test("the streams behind KV buckets and object stores are listed apart", async () => {
