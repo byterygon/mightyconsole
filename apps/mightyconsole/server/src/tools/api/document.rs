@@ -1,5 +1,5 @@
 //! Reading an OpenAPI document (DOC-30 §3.3): JSON or YAML, OpenAPI 3.0/3.1 or Swagger 2.0
-//! (converted by [`super::swagger2`]), within limits, with the index of its endpoints.
+//! (converted by `swagger2`), within limits, with the index of its endpoints.
 //!
 //! The document comes from whoever runs the target: nothing in it is trusted, no external
 //! reference is fetched, and its text is data.
