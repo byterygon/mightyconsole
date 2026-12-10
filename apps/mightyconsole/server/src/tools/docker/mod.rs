@@ -28,6 +28,7 @@
 //! between requests: a request that cannot reach the Engine fails on its own.
 
 pub mod compose;
+pub mod compose_up;
 pub mod containers;
 pub mod engine;
 pub mod events;

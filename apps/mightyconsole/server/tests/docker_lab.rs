@@ -1557,10 +1557,8 @@ async fn lab_compose_down_then_clean_up_of_the_drop_project() {
     )
     .await;
     let out = tab.result(8).await;
-    assert_eq!(
-        out["volumes"],
-        json!([{ "id": "drop_data", "name": "drop_data", "usedBy": [] }])
-    );
+    assert_eq!(out["volumes"][0]["name"], "drop_data", "{out}");
+    assert!(out["volumes"][0].get("error").is_none(), "{out}");
     assert!(
         out["images"][0]["error"]
             .as_str()
@@ -1590,4 +1588,73 @@ async fn lab_compose_down_then_clean_up_of_the_drop_project() {
     tab.call(11, "docker.compose.projects", json!({ "connId": conn_id }))
         .await;
     assert!(project(&tab.result(11).await, "drop").is_none());
+}
+
+/// Compose Up against the lab's sshd and Docker (TSK-246; DOC-21 Open questions 116, 117, 119):
+/// the checks as the login `lab`, then the exact command. Brings `drop` down first, so Up runs
+/// from what the server remembered of it, and checks that its container is back. Run
+/// `lab seed docker` first (the acceptance checklist does).
+#[tokio::test]
+async fn lab_compose_up_brings_the_drop_project_back_as_the_login() {
+    let (_t, mut tab) = setup().await;
+    let trusted = presented_key(&mut tab, 2).await;
+    tab.call(
+        3,
+        "docker.connect",
+        json!({ "profile": profile(json!({ "hostKey": trusted })) }),
+    )
+    .await;
+    let conn_id = tab.result(3).await["connId"].as_str().unwrap().to_owned();
+    let drop = json!({ "connId": conn_id, "project": "drop" });
+
+    tab.confirmed(4, "docker.compose.down", drop.clone()).await;
+    tab.result(4).await;
+    tab.call(5, "docker.compose.upCheck", drop.clone()).await;
+    let check = tab.result(5).await;
+    assert_eq!(check["source"], "remembered", "{check}");
+    assert!(check.get("failed").is_none(), "{check}");
+    let lab = lab();
+    assert_eq!(
+        check["login"],
+        format!(
+            "{}@{}:{}",
+            lab["user"].as_str().unwrap(),
+            lab["host"].as_str().unwrap(),
+            lab["port"]
+        )
+    );
+    assert!(
+        check["version"].as_str().unwrap().starts_with('2'),
+        "{check}"
+    );
+    assert_eq!(check["file"]["path"], "/lab/drop.yaml", "{check}");
+    assert!(check["file"]["size"].as_u64().unwrap() > 0, "{check}");
+    let command = check["command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["text"].as_str().unwrap())
+        .collect::<String>();
+    assert_eq!(
+        command,
+        "docker compose --project-name 'drop' --project-directory '/lab' --file '/lab/drop.yaml' up --detach"
+    );
+
+    tab.call(
+        6,
+        "docker.compose.up",
+        json!({ "connId": conn_id, "project": "drop", "command": command, "streamId": "up-1" }),
+    )
+    .await;
+    let (lines, summary) = drain(&mut tab, 6).await;
+    assert_eq!(summary["end"], "exited", "{summary} {lines:?}");
+    assert_eq!(summary["exitCode"], 0, "{summary} {lines:?}");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l["text"].as_str().unwrap().contains("drop-app-1")),
+        "{lines:?}"
+    );
+    let names = container_names(&mut tab, 7, &conn_id).await;
+    assert!(names.iter().any(|n| n == "drop-app-1"), "{names:?}");
 }

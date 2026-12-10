@@ -80,6 +80,12 @@ pub trait DockerTransport: Send + Sync {
         Box::pin(async {})
     }
 
+    /// The SSH session and login, for what runs a command on the host (Compose Up, TSK-246);
+    /// `None` for a socket or TCP connection, which reaches only the Docker API.
+    fn ssh(&self) -> Option<&SshTransport> {
+        None
+    }
+
     /// The explained error of a request that failed on a stream this transport opened, when the
     /// transport knows better than "Docker did not answer" (a TLS alert after the handshake).
     fn explain(&self, error: &(dyn std::error::Error + 'static)) -> Option<ToolError> {
@@ -115,6 +121,10 @@ impl DockerTransport for SshTransport {
 
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(self.session.close())
+    }
+
+    fn ssh(&self) -> Option<&SshTransport> {
+        Some(self)
     }
 }
 

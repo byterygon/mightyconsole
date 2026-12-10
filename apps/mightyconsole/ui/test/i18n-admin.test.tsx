@@ -18,7 +18,7 @@ const FIXTURE = [
   "Uy", "Son", "Bao", "Tran", "Lan", "Pham", "US", "BT", "LP", "C", "uy.son", "bao.tran", "lan.pham", "corp.example", "ci-bot", "platform-oncall", "platform-admins", "eng", "eng-sre", "payments-dev", "release", "developers.", "Payments", "PNATS", "PBUILD",
   // A custom role as typed, the ids of built-in roles in badges, permissions and tools.
   "Release", "manager", "Ships.", "release-manager", "release-manager-copy", "member", "viewer", "operator", "admin", "tool", "read", "write", "destroy", "exec",
-  "NATS", "Docker", "Echo", "Kubernetes", "Kafka", "LangGraph", "Temporal", "admin.roles.write", "admin.secrets.manage", "admin.sessions.revoke", "admin.users.read", "admin.users.write", "app.read", "audit.read", "docker.files.read", "k8s.exec", "k8s.read", "k8s.secrets.read", "messaging.read", "profiles.manage", "profiles.personal", "term.write", "workspaces.manage",
+  "NATS", "Docker", "Echo", "Kubernetes", "Kafka", "LangGraph", "Temporal", "admin.roles.write", "admin.secrets.manage", "admin.sessions.revoke", "admin.users.read", "admin.users.write", "app.read", "audit.read", "docker.compose.up", "docker.files.read", "k8s.exec", "k8s.read", "k8s.secrets.read", "messaging.read", "profiles.manage", "profiles.personal", "term.write", "workspaces.manage",
   // The audit fixtures: procedures, principals, server words, and a month in a formatted date.
   "ADMIN", "account", "admin.users.list", "auth.login", "bao", "docker.containers.remove", "human", "lan", "nats.js.streams.delete", "nats.js.streams.list", "nats.kv.get", "oidc", "server.start", "system", "Unavailable", "Nov", "Dec",
   // A setup link, and the machine words of the chain.

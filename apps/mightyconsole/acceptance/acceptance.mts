@@ -152,6 +152,7 @@ export function countTests(raw: string): { passed: number; failed: number } {
  * environment) runs once, and a later check naming it again takes its verdict and points to its log.
  * browser-check is one command named by three items (foundation/shell, foundation/csp-offline,
  * messaging/arrow): it ran three times a lab run, about 50 s each, and each run could fail alone.
+ * A check with `again` always runs: a seed that brings back what the check before it removed.
  */
 const commandsRun = new Map<string, { verdict: Verdict; detail: string; log: string; item: string }>();
 
@@ -244,7 +245,7 @@ async function runCheck(check: Check, item: string, n: number, run: Run): Promis
       const cwd = check.cwd ? resolve(REPO, check.cwd) : REPO;
       const env = Object.fromEntries(Object.entries(check.env ?? {}).map(([k, v]) => [k, substitute(v)]));
       const key = JSON.stringify([run.dir, argv, cwd, env]);
-      const earlier = commandsRun.get(key);
+      const earlier = check.again ? undefined : commandsRun.get(key);
       if (earlier) {
         writeFileSync(log, `$ ${argv.join(" ")}\nThe same command already ran for ${earlier.item} in this run: ${earlier.log}\n`);
         return done(earlier.verdict, `${earlier.detail}, the same run as ${earlier.item}`, [earlier.log, relative(run.dir, log)]);

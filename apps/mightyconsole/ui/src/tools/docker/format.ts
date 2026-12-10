@@ -21,6 +21,14 @@ export interface DockerLogLine {
   text: string;
 }
 
+/** One line of `docker.compose.up`'s output (`jsonl`, `ComposeUpLine` on the server). */
+export interface ComposeUpLine {
+  /** When the server read it. */
+  timeMs: number;
+  stream: "stdout" | "stderr";
+  text: string;
+}
+
 /** One line of `docker.events` (the server's `DockerEvent`). */
 export interface DockerEvent {
   kind: "container" | "image" | "volume" | "network" | string;

@@ -8,8 +8,8 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use net_route::{
-    Dialer, Hop, HopOutcome, HostKeyState, Route, RouteError, RouteErrorKind, SessionPool,
-    Socks5Auth, Socks5Hop, SshAuth, SshHop, SshSession, fingerprint,
+    CommandOutput, Dialer, Hop, HopOutcome, HostKeyState, Route, RouteError, RouteErrorKind,
+    SessionPool, Socks5Auth, Socks5Hop, SshAuth, SshHop, SshSession, fingerprint,
 };
 use support::sshd::{self, ClientKey, NO_FORWARD_USER, PASSWORD, USER};
 use support::{Socks5Proxy, echo_target, lines};
@@ -448,6 +448,49 @@ async fn a_host_that_stops_answering_fails_the_liveness_check() {
         session.lost_reason().contains("stopped answering"),
         "{}",
         session.lost_reason()
+    );
+}
+
+/// TSK-246: a command's stdout and stderr apart and its exit status; an exec the host refuses.
+#[tokio::test]
+async fn a_command_run_gives_its_output_and_exit_status() {
+    let client = ClientKey::new();
+    let host = sshd::start(&client, support::Hosts::new()).await;
+    let session = std::sync::Arc::new(
+        SshSession::connect(&Dialer::direct(), &local("h", &host, &client))
+            .await
+            .unwrap(),
+    );
+    let collect = |mut run: net_route::RunningCommand| async move {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        while let Some(piece) = run.next().await {
+            match piece {
+                CommandOutput::Stdout(b) => out.extend(b),
+                CommandOutput::Stderr(b) => err.extend(b),
+            }
+        }
+        (out, err, run.exit_status())
+    };
+    let (out, err, exit) = collect(session.run("say hello there").await.unwrap()).await;
+    assert_eq!(
+        (out.as_slice(), err.as_slice(), exit),
+        (&b"hello there\n"[..], &b""[..], Some(0))
+    );
+    let (out, err, exit) = collect(session.run("fail").await.unwrap()).await;
+    assert_eq!(
+        (out.as_slice(), err.as_slice(), exit),
+        (&b""[..], &b"nc: no such host\n"[..], Some(3))
+    );
+    let refused = session.run("refuse").await.err().unwrap();
+    assert!(
+        matches!(
+            refused,
+            net_route::OpenError::Refused {
+                prohibited: true,
+                ..
+            }
+        ),
+        "{refused:?}"
     );
 }
 

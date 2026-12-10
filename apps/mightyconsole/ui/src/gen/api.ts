@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:01414fdb933391a533469320d829a38dc3a467eec71b20d435c94bbb7f0c5a02";
+export const SCHEMA_HASH = "sha256:a59c5c980f625e996dd4c2229001159671f2fb98ad1b18fa873568fe8c3cb9b4";
 
 // ---- Types
 
@@ -647,6 +647,11 @@ export type CodecInfo = { id: CodecId, label: string, needsSchema: boolean, canE
  */
 export type CodecSelector = Auto | CodecId;
 
+/**
+ * A piece of the command: fixed text, or a value from the labels (quoted, as it runs).
+ */
+export type CommandPart = { text: string, fromLabel: boolean, };
+
 export type ComposeCleanupInput = { connId: string, project: string, 
 /**
  * The ids, names and image ids of the preview that stay ticked.
@@ -749,6 +754,48 @@ export type ComposeService = { service: string,
  * The containers' names.
  */
 containers: Array<string>, };
+
+/**
+ * `docker.compose.upCheck`: the values, the checks and the command Up would run.
+ */
+export type ComposeUpCheck = { project: string, source: UpSource, 
+/**
+ * Who runs the command: `user@host:port`.
+ */
+login: string, 
+/**
+ * The values as read, refused ones too (clipped to [`MAX_VALUE_CHARS`]).
+ */
+workingDir?: string, configFiles?: string, envFiles?: string, failed?: UpFailure, 
+/**
+ * Docker Compose's version, once that check passed.
+ */
+version?: string, file?: UpFile, 
+/**
+ * The command without options ([`PULL_FLAG`] and [`ORPHANS_FLAG`] go at its end); empty
+ * when a check failed.
+ */
+command: Array<CommandPart>, };
+
+export type ComposeUpInput = { connId: string, project: string, 
+/**
+ * `--pull always`.
+ */
+pull?: boolean, 
+/**
+ * `--remove-orphans`.
+ */
+removeOrphans?: boolean, 
+/**
+ * The command the dialog showed, options included: Up runs only that one.
+ */
+command: string, streamId: string, };
+
+export type ComposeUpSummary = { end: UpEnd, exitCode?: number, durationMs: number, lines: number, 
+/**
+ * Lines not sent because the view fell behind.
+ */
+dropped: number, };
 
 /**
  * Input of `app.confirmations.confirm`.
@@ -6001,6 +6048,36 @@ export type TransferOutput = { transferred: number, };
  */
 export type Truncated = "entries" | "bytes";
 
+/**
+ * How Up's command ended.
+ */
+export type UpEnd = "exited" | "stoppedWaiting" | "sessionEnded";
+
+/**
+ * The first check that failed; the ones after it did not run.
+ */
+export type UpFailure = { "check": "values", field: UpField, problem: UpProblem, } | { "check": "exec", refused: boolean, said?: string, } | { "check": "compose", exitCode?: number, said: string, } | { "check": "files", file: string, };
+
+/**
+ * A value Up takes from the labels.
+ */
+export type UpField = "project" | "workingDir" | "configFiles" | "envFiles";
+
+/**
+ * The first compose file, as the host's `stat` describes it.
+ */
+export type UpFile = { path: string, size?: number, modifiedMs?: number, };
+
+/**
+ * Why a value is refused.
+ */
+export type UpProblem = "missing" | "differ" | "name" | "tooLong" | "lineBreak" | "quote" | "relative" | "dotDot";
+
+/**
+ * Where Up's values come from.
+ */
+export type UpSource = "labels" | "remembered";
+
 export type UpdateStateInput = { connId: string, threadId: string, 
 /**
  * The values to write, as a node's update.
@@ -6572,6 +6649,8 @@ export interface Procedures {
   readonly "docker.compose.down": ProcedureDef<"mutation", ComposeProjectInput, ComposeDownOutput, ToolError>;
   readonly "docker.compose.forget": ProcedureDef<"mutation", ComposeProjectInput, Empty, ToolError>;
   readonly "docker.compose.projects": ProcedureDef<"query", DockerConnIdInput, Array<ComposeProject>, ToolError>;
+  readonly "docker.compose.up": ProcedureDef<"stream", ComposeUpInput, ComposeUpSummary, ToolError>;
+  readonly "docker.compose.upCheck": ProcedureDef<"query", ComposeProjectInput, ComposeUpCheck, ToolError>;
   readonly "docker.connect": ProcedureDef<"mutation", DockerConnectInput, DockerConnectOutput, ToolError>;
   readonly "docker.containers.exec": ProcedureDef<"stream", ContainersExecInput, ContainersExecSummary, ToolError>;
   readonly "docker.containers.files.download": ProcedureDef<"stream", FilesDownloadInput, FilesDownloadSummary, ToolError>;
@@ -6931,6 +7010,8 @@ export interface Api {
       readonly down: Procedures["docker.compose.down"];
       readonly forget: Procedures["docker.compose.forget"];
       readonly projects: Procedures["docker.compose.projects"];
+      readonly up: Procedures["docker.compose.up"];
+      readonly upCheck: Procedures["docker.compose.upCheck"];
     };
     readonly connect: Procedures["docker.connect"];
     readonly containers: {
@@ -7881,6 +7962,26 @@ export const procedures: Api = {
         agent: "hidden",
         deprecated: false,
         timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      up: {
+        name: "docker.compose.up",
+        kind: "stream",
+        perm: "docker.compose.up",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 1860000,
+        timeoutMaxMs: 1860000,
+      },
+      upCheck: {
+        name: "docker.compose.upCheck",
+        kind: "query",
+        perm: "docker.compose.up",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
         timeoutMaxMs: 300000,
       },
     },

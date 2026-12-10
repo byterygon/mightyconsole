@@ -35,7 +35,9 @@ use super::catalogue::{self, TargetKind};
 use super::confirm;
 
 /// Tool procedures whose permission is a tool permission other than the risk rule's.
-pub const EXCEPTIONS: [(&str, &str); 5] = [
+pub const EXCEPTIONS: [(&str, &str); 7] = [
+    ("docker.compose.up", catalogue::COMPOSE_UP),
+    ("docker.compose.upCheck", catalogue::COMPOSE_UP),
     ("docker.containers.exec", "docker.exec"),
     ("docker.containers.files.read", "docker.files.read"),
     ("docker.containers.files.download", "docker.files.read"),

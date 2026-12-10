@@ -445,6 +445,29 @@ pub enum Event {
         input_digest: Digest,
         fields: Vec<Note>,
     },
+    /// `command.start` and `command.end` (DOC-21 Open question 119): a command the call
+    /// `procedure` of `principal` runs on a host over SSH (Compose Up), with the connection, the
+    /// login, the project and the command line in `fields`; the end adds how it ended. Its
+    /// output is never recorded. The call's own entries carry the same `input_digest`; the end
+    /// may come after the call's completion (the command goes on when the tab closes).
+    HostCommand {
+        phase: CommandPhase,
+        principal: Principal,
+        procedure: String,
+        target: Option<security_types::TargetRef>,
+        input_digest: Digest,
+        fields: Vec<Note>,
+    },
+}
+
+/// Which entry of a command on a host ([`Event::HostCommand`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandPhase {
+    Start,
+    /// The end: `None` when it exited with 0, else the outcome's code (`Failed` for another exit
+    /// code, `DeadlineExceeded` when the server stopped waiting, `Unavailable` when the SSH
+    /// session ended first).
+    End(Option<&'static str>),
 }
 
 /// Clips `text` to the detail's value limit on a character boundary and replaces control
@@ -480,6 +503,11 @@ impl Event {
             Event::SecretsRewrap { .. } => "secrets.rewrap",
             Event::ServerRestore { .. } => "server.restore",
             Event::TerminalStart { .. } => "terminal.start",
+            Event::HostCommand {
+                phase: CommandPhase::Start,
+                ..
+            } => "command.start",
+            Event::HostCommand { .. } => "command.end",
             Event::Codec { operation, .. } => match operation.as_str() {
                 "decode" => "codec.decode",
                 "encode" => "codec.encode",
@@ -680,10 +708,43 @@ impl Event {
                         all,
                     )
                 }
+                Event::HostCommand {
+                    phase,
+                    principal,
+                    procedure,
+                    fields,
+                    ..
+                } => {
+                    let mut all = vec![
+                        (
+                            "tool",
+                            procedure.split('.').next().unwrap_or_default().to_owned(),
+                        ),
+                        ("procedure", clip(procedure)),
+                    ];
+                    all.extend(fields.iter().map(|(k, v)| (*k, clip(v))));
+                    let outcome = match phase {
+                        CommandPhase::Start | CommandPhase::End(None) => Outcome::Success,
+                        CommandPhase::End(Some(code)) => Outcome::Error {
+                            code: (*code).to_owned(),
+                        },
+                    };
+                    (
+                        AuditPrincipal::chain_of(principal),
+                        AuditDecision::Allow,
+                        outcome,
+                        all,
+                    )
+                }
             };
         let name = self.name();
         let (target, risk, input_digest) = match self {
             Event::TerminalStart {
+                target,
+                input_digest,
+                ..
+            }
+            | Event::HostCommand {
                 target,
                 input_digest,
                 ..
@@ -790,6 +851,21 @@ impl Event {
                 ..
             } => format!(
                 "terminal.start {procedure} by {}: {}",
+                principal.id,
+                fields
+                    .iter()
+                    .map(|(k, v)| format!("{k}={}", clip(v)))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+            Event::HostCommand {
+                principal,
+                procedure,
+                fields,
+                ..
+            } => format!(
+                "{} {procedure} by {}: {}",
+                self.name(),
                 principal.id,
                 fields
                     .iter()
@@ -1299,6 +1375,62 @@ mod tests {
                                "command": "bash or sh (the default)"})
         );
         assert!(event.line().contains("pod=web-1"), "{}", event.line());
+    }
+
+    #[test]
+    fn a_host_command_has_a_start_and_an_end_with_how_it_ended() {
+        let principal = Principal {
+            kind: PrincipalKind::Human,
+            id: "human:oidc:alice".into(),
+            tenant: tenant(),
+            on_behalf_of: None,
+            roles: vec![],
+            session: SessionId::new("s-1"),
+        };
+        let notes = vec![
+            ("connection", "01D".to_owned()),
+            ("login", "lab@docker-host:22".to_owned()),
+            ("project", "drop".to_owned()),
+            (
+                "command",
+                "docker compose --project-name 'drop' up --detach".to_owned(),
+            ),
+        ];
+        let event = |phase| Event::HostCommand {
+            phase,
+            principal: principal.clone(),
+            procedure: "docker.compose.up".into(),
+            target: Some(security_types::TargetRef::new("profile", "01D")),
+            input_digest: Digest([9; 32]),
+            fields: notes.clone(),
+        };
+        let start = event(CommandPhase::Start).entry(&tenant(), "c-1".into(), 5);
+        assert_eq!(start.action.name, "command.start");
+        assert_eq!(start.risk, Risk::Write);
+        assert_eq!(start.input_digest, Digest([9; 32]));
+        assert!(matches!(start.outcome, Outcome::Success));
+        assert_eq!(
+            fields(&start),
+            serde_json::json!({"tool": "docker", "procedure": "docker.compose.up",
+                               "connection": "01D", "login": "lab@docker-host:22",
+                               "project": "drop",
+                               "command": "docker compose --project-name 'drop' up --detach"})
+        );
+        let ok = event(CommandPhase::End(None)).entry(&tenant(), "c-1".into(), 6);
+        assert_eq!(ok.action.name, "command.end");
+        assert!(matches!(ok.outcome, Outcome::Success));
+        let failed = event(CommandPhase::End(Some("Failed")));
+        assert!(matches!(
+            failed.entry(&tenant(), "c-1".into(), 7).outcome,
+            Outcome::Error { ref code } if code == "Failed"
+        ));
+        assert!(
+            failed
+                .line()
+                .contains("command.end docker.compose.up by human:oidc:alice: connection=01D"),
+            "{}",
+            failed.line()
+        );
     }
 
     #[test]

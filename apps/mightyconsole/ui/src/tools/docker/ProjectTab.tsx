@@ -3,9 +3,10 @@
 // its working dir; Logs merges its containers' logs by time (ProjectLogs), Containers is the
 // Containers list kept to the project, with its menu that starts, stops or restarts them all; Stats
 // is the host's Stats kept to the project (TSK-244). The project is read from the containers'
-// labels and follows the host's container events. The head's Compose menu holds Down… and Clean
-// up… (TSK-245, mockup frame c-menu); a project the server remembers without a container left
-// shows as Down, with Clean up… and Forget (frame c-down-done).
+// labels and follows the host's container events. The head's Compose menu holds Up…, Down… and
+// Clean up… (TSK-245, TSK-246, mockup frame c-menu); a project the server remembers without a
+// container left shows as Down, with Up…, Clean up… and Forget (frame c-down-done). While Up runs,
+// the tab shows Compose's output (frames c-up-run, st-up-fail).
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { deniedItem, Gated, useGateFor } from "@/app/access-ui";
@@ -20,9 +21,10 @@ import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/sta
 import { useTabView } from "@/app/tab-view";
 import { str } from "@/app/router";
 import type { ComposeProject, ContainerRow } from "@/gen/api";
-import { ArrowDownload, ChevronDown, Delete, Dismiss, Stack } from "@/lib/icons";
+import { ArrowDownload, ArrowUpload, ChevronDown, Delete, Dismiss, Stack } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { CleanupDialog, ComposeResultLines, DownDialog, cleanupToast, downToast, type ComposeResult } from "./compose-actions";
+import { UpDialog, UpRun, notSshReason, upSpan, useTransport, useUpRequest, type UpStart } from "./compose-up";
 import { ContainersTab } from "./ContainersTab";
 import { changesRows, clockText, countWords } from "./format";
 import { useDockerEvents } from "./live";
@@ -48,12 +50,17 @@ export function ProjectTab(props: TabProps) {
   // The server's entry for a project without containers (`docker.compose.projects`, `down`).
   const [remembered, setRemembered] = useState<ComposeProject | null>(null);
   const [result, setResult] = useState<ComposeResult | null>(null);
-  const [dialog, setDialog] = useState<"down" | "cleanup" | null>(null);
+  const [dialog, setDialog] = useState<"up" | "down" | "cleanup" | null>(null);
+  const [run, setRun] = useState<UpStart | null>(null);
   const [forgetting, setForgetting] = useState(false);
   const notify = useContext(NoticeContext);
   const downGate = useGateFor("docker.compose.down", t(($) => $.refusal.composeDown), profile);
   const cleanupGate = useGateFor("docker.compose.cleanup", t(($) => $.refusal.composeCleanup), profile);
   const forgetGate = useGateFor("docker.compose.forget", t(($) => $.refusal.composeForget), profile);
+  const upGate = useGateFor("docker.compose.up", t(($) => $.refusal.composeUp), profile);
+  // Up runs a command over the SSH login: off, with the reason, on a socket or TCP connection (frame u-socket).
+  const notSsh = notSshReason(useTransport(client, connId), profile.name);
+  useUpRequest(connId, project, () => setDialog("up"));
   const generation = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Logs stay mounted once opened, so its streams (and the lines a restart leaves) go on while
@@ -119,6 +126,7 @@ export function ProjectTab(props: TabProps) {
       setForgetting(false);
     }
   };
+  const upItem = upGate !== null ? deniedItem(upGate) : notSsh !== null ? { disabled: true, title: notSsh } : {};
   const composeMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button appearance="secondary" />}>
@@ -127,6 +135,9 @@ export function ProjectTab(props: TabProps) {
       <DropdownMenuContent align="end" aria-label={t(($) => $.compose.menuFor, { project })}>
         <DropdownMenuGroup>
           <DropdownMenuLabel>Compose</DropdownMenuLabel>
+          <DropdownMenuItem {...upItem} onClick={() => setDialog("up")}>
+            <Icon icon={ArrowUpload} /> {t(($) => $.compose.up.item)}
+          </DropdownMenuItem>
           <DropdownMenuItem {...deniedItem(downGate)} onClick={() => setDialog("down")}>
             <Icon icon={ArrowDownload} /> {t(($) => $.compose.downItem)}
           </DropdownMenuItem>
@@ -137,8 +148,14 @@ export function ProjectTab(props: TabProps) {
       </DropdownMenuContent>
     </DropdownMenu>
   );
+  const upButton = (
+    <Button appearance="primary" disabled={notSsh !== null} title={notSsh ?? undefined} onClick={() => setDialog("up")}>
+      <Icon icon={ArrowUpload} /> {t(($) => $.compose.up.item)}
+    </Button>
+  );
   const downActions = (
     <>
+      <Gated refusal={upGate}>{upButton}</Gated>
       <Gated refusal={cleanupGate}>
         <Button appearance="secondary" onClick={() => setDialog("cleanup")}>
           <Icon icon={Delete} /> {t(($) => $.compose.cleanupItem)}
@@ -151,6 +168,50 @@ export function ProjectTab(props: TabProps) {
       </Gated>
     </>
   );
+  const upDialog = (
+    <UpDialog
+      open={dialog === "up"}
+      onOpenChange={(o) => setDialog(o ? "up" : null)}
+      project={project}
+      connId={connId}
+      client={client}
+      profile={profile}
+      note={note}
+      onStart={(start) => {
+        setDialog(null);
+        setResult(null);
+        setRun({ ...start, id: Date.now(), at: Date.now() });
+      }}
+    />
+  );
+  if (run !== null) {
+    return (
+      <>
+        <UpRun
+          key={run.id}
+          start={run}
+          project={project}
+          connId={connId}
+          client={client}
+          profile={profile}
+          note={note}
+          onDone={(summary) => {
+            notify({ title: t(($) => $.compose.up.done, { project, duration: upSpan(summary.durationMs) }), type: "success" });
+            setRun(null);
+            setView("containers");
+            changed();
+          }}
+          onStopWaiting={() => {
+            notify({ title: t(($) => $.compose.up.stoppedWaiting, { project }), type: "warning" });
+            setRun(null);
+            changed();
+          }}
+          onAgain={() => setDialog("up")}
+        />
+        {upDialog}
+      </>
+    );
+  }
   const subtitle = isDown ? [profile.name, t(($) => $.compose.noContainerLeft), remembered.configFiles ?? remembered.workingDir ?? null] : [profile.name, rows ? countWords(rows) : null, workingDir ?? null];
   return (
     <Page>
@@ -237,6 +298,7 @@ export function ProjectTab(props: TabProps) {
       ) : null}
       {rows !== null ? (
         <>
+          {upDialog}
           <DownDialog
             open={dialog === "down"}
             onOpenChange={(o) => setDialog(o ? "down" : null)}

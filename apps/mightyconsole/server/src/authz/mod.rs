@@ -566,6 +566,13 @@ mod tests {
                 },
             ),
             (
+                "ALICED",
+                ProfileOwner::Personal {
+                    user: "human:account:ALICE".into(),
+                    tool: "docker".into(),
+                },
+            ),
+            (
                 "PAY",
                 ProfileOwner::Workspace {
                     id: "W1".into(),
@@ -729,6 +736,7 @@ mod tests {
         ("docker.containers.exec", "docker.exec", 2),
         ("docker.containers.files.read", "docker.files.read", 2),
         ("docker.containers.remove", "docker.destroy", 3),
+        ("docker.compose.up", "docker.compose.up", 3),
         ("langgraph.threads.get", "langgraph.read", 1),
         ("langgraph.store.put", "langgraph.write", 2),
         ("langgraph.threads.delete", "langgraph.destroy", 3),
@@ -984,6 +992,19 @@ mod tests {
             kind(&f.check(&admin, "nats.kv.get", "nats.read", Some(&alices))),
             "policy"
         );
+
+        // Compose Up too, which runs on the host as the login: the owner holds every permission
+        // of the profile's tool, and an admin none on someone else's (DOC-21 Open question 116).
+        let aliced = shared("ALICED");
+        let up = |who| {
+            kind(&f.check(
+                who,
+                "docker.compose.up",
+                catalogue::COMPOSE_UP,
+                Some(&aliced),
+            ))
+        };
+        assert_eq!((up(&alice), up(&admin)), ("allow", "policy"));
     }
 
     #[test]
