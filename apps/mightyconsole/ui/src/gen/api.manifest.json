@@ -757,6 +757,26 @@
       ],
       "type": "object"
     },
+    "ApiCredentialUsed": {
+      "description": "Whose credential a send used, never its value.",
+      "properties": {
+        "scheme": {
+          "description": "The security scheme it was for.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "whose": {
+          "description": "`mine`, `api` or `none`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "whose"
+      ],
+      "type": "object"
+    },
     "ApiDefinition": {
       "description": "One of the specs a page lists.",
       "properties": {
@@ -770,6 +790,22 @@
       "required": [
         "name",
         "url"
+      ],
+      "type": "object"
+    },
+    "ApiDynamicValue": {
+      "description": "A dynamic value made for the send (§3.17.3).",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
       ],
       "type": "object"
     },
@@ -1968,6 +2004,24 @@
       ],
       "type": "object"
     },
+    "ApiRedirect": {
+      "description": "A 3xx answer: where it points, and the path to send to when it may be followed (same origin,\nunder the base path, §3.8.5).",
+      "properties": {
+        "follow": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "location": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "location"
+      ],
+      "type": "object"
+    },
     "ApiRequestAttachInput": {
       "properties": {
         "connId": {
@@ -2108,6 +2162,93 @@
         "verbs",
         "shortNames",
         "categories"
+      ],
+      "type": "object"
+    },
+    "ApiResponseBody": {
+      "properties": {
+        "base64": {
+          "description": "The body (or its first part), base64.",
+          "type": "string"
+        },
+        "bytes": {
+          "description": "The whole body's size, as received after decompression.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cut": {
+          "description": "The read stopped at the limit (§3.8.5).",
+          "type": "boolean"
+        },
+        "decoded": {
+          "description": "`gzip` or `deflate` when the server decompressed it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "responseId": {
+          "description": "More than the first part: read the rest with `api.response.read` within 5 minutes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "base64",
+        "bytes",
+        "cut"
+      ],
+      "type": "object"
+    },
+    "ApiResponsePart": {
+      "properties": {
+        "base64": {
+          "description": "At most 1 MiB from `offset`, base64.",
+          "type": "string"
+        },
+        "end": {
+          "type": "boolean"
+        },
+        "offset": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "base64",
+        "offset",
+        "total",
+        "end"
+      ],
+      "type": "object"
+    },
+    "ApiResponseReadInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "offset": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "responseId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "responseId",
+        "offset"
       ],
       "type": "object"
     },
@@ -2371,6 +2512,114 @@
       ],
       "type": "object"
     },
+    "ApiSendInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "environment": {
+          "description": "The environment the request goes to (the person's active one).",
+          "type": "string"
+        },
+        "protectedConfirmed": {
+          "default": null,
+          "description": "The person confirmed a Write send to a protected environment (§3.17.2).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "request": {
+          "$ref": "#/$defs/ApiItemDraft",
+          "description": "The request as it is in the editor, saved or not."
+        },
+        "timeoutMs": {
+          "default": null,
+          "description": "The whole call; the request's own, else 30 s; at most 300 s.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "environment",
+        "request"
+      ],
+      "type": "object"
+    },
+    "ApiSendOutput": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/ApiResponseBody"
+        },
+        "credential": {
+          "$ref": "#/$defs/ApiCredentialUsed"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "headers": {
+          "items": {
+            "$ref": "#/$defs/ApiHeaderValue"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "redirect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiRedirect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "replaced": {
+          "description": "Headers (or query and cookie params) the person typed that the credential replaced.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timeline": {
+          "$ref": "#/$defs/ApiTimeline"
+        },
+        "unencrypted": {
+          "description": "Sent over plain `http://` (§3.8.2).",
+          "type": "boolean"
+        },
+        "url": {
+          "description": "The URL sent to, secrets masked.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "reason",
+        "headers",
+        "body",
+        "url",
+        "environment",
+        "credential",
+        "unencrypted",
+        "replaced",
+        "timeline"
+      ],
+      "type": "object"
+    },
     "ApiServer": {
       "description": "A server the spec lists: information only, never adopted (DOC-30 §3.9.2).",
       "properties": {
@@ -2530,6 +2779,127 @@
         "fetches",
         "elapsedMs",
         "environments"
+      ],
+      "type": "object"
+    },
+    "ApiTimeline": {
+      "description": "The raw exchange (§3.16 Timeline): credentials and secret values masked as •••.",
+      "properties": {
+        "bytesOut": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dynamic": {
+          "items": {
+            "$ref": "#/$defs/ApiDynamicValue"
+          },
+          "type": "array"
+        },
+        "hops": {
+          "description": "The hops of the Reached from line, `ssh bastion`; none when Direct.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "requestHeaders": {
+          "items": {
+            "$ref": "#/$defs/ApiHeaderValue"
+          },
+          "type": "array"
+        },
+        "requestLine": {
+          "description": "`GET /v1/users/42?x=1 HTTP/1.1`",
+          "type": "string"
+        },
+        "responseLine": {
+          "description": "`HTTP/1.1 200 OK`",
+          "type": "string"
+        },
+        "timings": {
+          "$ref": "#/$defs/ApiTimings"
+        },
+        "tls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiTls"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "requestLine",
+        "requestHeaders",
+        "bytesOut",
+        "responseLine",
+        "timings",
+        "hops",
+        "dynamic"
+      ],
+      "type": "object"
+    },
+    "ApiTimings": {
+      "properties": {
+        "connectMs": {
+          "description": "To the end of the TCP connection or the line's last hop.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "firstByteMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tlsMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "totalMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connectMs",
+        "firstByteMs",
+        "totalMs"
+      ],
+      "type": "object"
+    },
+    "ApiTls": {
+      "properties": {
+        "certificateSha256": {
+          "description": "SHA-256 of the server's certificate, hex.",
+          "type": "string"
+        },
+        "chain": {
+          "description": "How many certificates the server sent.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cipher": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "cipher",
+        "certificateSha256",
+        "chain"
       ],
       "type": "object"
     },
@@ -26003,6 +26373,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiResponseReadInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.response.read",
+      "output": {
+        "$ref": "#/$defs/ApiResponsePart"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiSampleIdInput"
       },
       "kind": "mutation",
@@ -26100,6 +26491,60 @@
       "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSendInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.send.read",
+      "output": {
+        "$ref": "#/$defs/ApiSendOutput"
+      },
+      "perm": "api.read",
+      "redact": [
+        "request.headers.value",
+        "request.params[in=header|cookie].value",
+        "request.body.text",
+        "request.body.form.value"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 300000,
+      "timeout_max_ms": 360000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSendInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.send.write",
+      "output": {
+        "$ref": "#/$defs/ApiSendOutput"
+      },
+      "perm": "api.write",
+      "redact": [
+        "request.headers.value",
+        "request.params[in=header|cookie].value",
+        "request.body.text",
+        "request.body.form.value"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 300000,
+      "timeout_max_ms": 360000
     },
     {
       "agent": "hidden",
@@ -32705,5 +33150,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:ee5d416aef87168b30df2ea600f9c90519685792a26365cdb85081573be0c342"
+  "schema_hash": "sha256:cac9ef901b5a823e251cdd00ec303b4e714551ca64fe8145eeb1ee28186de0dd"
 }

@@ -8,10 +8,13 @@
 //! - `api.test { draft, basedOn? }`: the add form's Test. Discovery on the draft's link
 //!   (§3.2) and a GET of each environment's base URL, without credentials.
 
+pub mod auth;
+pub mod build;
 pub mod changes;
 pub mod client;
 pub mod discover;
 pub mod document;
+pub mod http;
 pub mod marks;
 pub mod mine_secrets;
 pub mod page;
@@ -19,6 +22,7 @@ pub mod prefs;
 pub mod read;
 pub mod requests;
 pub mod samples;
+pub mod send;
 mod swagger2;
 pub mod sync;
 
@@ -86,12 +90,33 @@ impl fmt::Debug for ApiSpecSource {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiEnvironmentTarget {
     pub id: String,
     pub name: String,
     pub base_url: String,
+    /// A Write send needs `protectedConfirmed` (DOC-30 §3.17.2).
+    #[serde(default)]
+    pub protected: bool,
+    /// Shared and not secret (DOC-30 §3.7).
+    #[serde(default)]
+    pub variables: std::collections::BTreeMap<String, String>,
+    /// The API's credential per security scheme: secrets.
+    #[serde(default)]
+    pub schemes: std::collections::BTreeMap<String, String>,
+}
+
+impl fmt::Debug for ApiEnvironmentTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ApiEnvironmentTarget")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("base_url", &self.base_url)
+            .field("protected", &self.protected)
+            .field("schemes", &self.schemes.keys().collect::<Vec<_>>())
+            .finish_non_exhaustive()
+    }
 }
 
 /// An API as `profiles::connect` builds it from the record.
@@ -276,9 +301,11 @@ pub struct ApiAttempt {
     pub error: Option<String>,
 }
 
-/// An open API: its profile, resolved afresh by each call that needs it.
+/// An open API: its profile, resolved afresh by each call that needs it, and the responses its
+/// sends hold for `api.response.read`.
 pub struct ApiConn {
     pub profile_id: String,
+    pub responses: send::Held,
 }
 
 /// The servers of `doc`, resolved against `base` with their variables at their defaults.
@@ -386,6 +413,7 @@ impl ApiApi {
         SpecClient::new(&profile, via.clone())?;
         let conn = ApiConn {
             profile_id: input.profile_id.clone(),
+            responses: send::Held::default(),
         };
         let handle = self
             .0

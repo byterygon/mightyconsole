@@ -313,6 +313,30 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
                 tab.call(id, "api.mine.secrets.status", json!({ "connId": conn }))
                     .await;
                 answers.push(answer(&mut tab, id).await);
+                // A send's header values, cookie values and body are redacted (DOC-30 §3.9.4),
+                // and the credential it adds stays on the server, on the error path too.
+                for (procedure, method) in [("api.send.read", "GET"), ("api.send.write", "POST")] {
+                    id += 1;
+                    let (header, cookie, text, form) = (
+                        seeds.plain("send header"),
+                        seeds.plain("send cookie"),
+                        seeds.plain("send body"),
+                        seeds.plain("send form"),
+                    );
+                    let request = json!({ "kind": "request", "name": "r", "method": method,
+                        "path": "/x", "auth": { "kind": "scheme", "scheme": "bearerAuth" },
+                        "params": [{ "in": "cookie", "name": "sid", "value": cookie, "sendAnyway": true }],
+                        "headers": [{ "name": "X-Token", "value": header }],
+                        "body": { "mediaType": "text/plain", "text": text, "form": [{ "name": "f", "value": form }] },
+                        "variables": {} });
+                    tab.call(
+                        id,
+                        procedure,
+                        json!({ "connId": conn, "environment": "dev", "request": request }),
+                    )
+                    .await;
+                    answers.push(answer(&mut tab, id).await);
+                }
             }
             if let Some(field) = spec.secrets.first() {
                 id += 1;

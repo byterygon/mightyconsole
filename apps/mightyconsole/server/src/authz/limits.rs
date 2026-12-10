@@ -21,6 +21,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use ambidex::procedure::PathSegment;
 use ambidex::{Code, ErrorPayload, ProcedureMeta, Session, Targets};
 use security_types::{Clock, TargetRef};
 use serde_json::Value;
@@ -29,6 +30,10 @@ use serde_json::Value;
 pub const TEST_PER_MINUTE: usize = 20;
 /// Other calls carrying a secret, per user per minute.
 pub const WRITE_PER_MINUTE: usize = 300;
+/// The API client's sends, per user per minute over all APIs (DOC-30 §3.9.5).
+pub const SEND_PER_MINUTE: usize = 120;
+/// Procedures that count against [`SEND_PER_MINUTE`], whether or not they carry a secret.
+pub const SENDS: &[&str] = &["api.send.read", "api.send.write"];
 /// Procedures whose redacted input is not a secret sent to the server.
 pub const UNCOUNTED: &[&str] = &["term.write"];
 /// Users tracked at once; past it the idle ones go first, then the oldest.
@@ -42,11 +47,16 @@ pub enum Budget {
     Test,
     /// Any other call that carries a secret.
     Write,
+    /// A send of the API client: every call counts.
+    Send,
 }
 
 impl Budget {
     /// The budget of `meta`'s calls, `None` for a procedure that carries no secret.
     pub fn of(meta: &ProcedureMeta) -> Option<Budget> {
+        if SENDS.contains(&meta.name.as_str()) {
+            return Some(Budget::Send);
+        }
         if meta.redact.is_empty() || UNCOUNTED.contains(&meta.name.as_str()) {
             return None;
         }
@@ -58,6 +68,7 @@ impl Budget {
         match self {
             Budget::Test => TEST_PER_MINUTE,
             Budget::Write => WRITE_PER_MINUTE,
+            Budget::Send => SEND_PER_MINUTE,
         }
     }
 
@@ -65,6 +76,7 @@ impl Budget {
         match self {
             Budget::Test => "Test connection calls with typed credentials",
             Budget::Write => "calls that carry a secret",
+            Budget::Send => "requests sent by the API client",
         }
     }
 }
@@ -79,9 +91,21 @@ fn value_at(at: &Value, path: &str) -> bool {
     if let Value::Array(items) = at {
         return items.iter().any(|item| value_at(item, path));
     }
-    match path.split_once('.') {
-        None => at.get(path).is_some_and(has_value),
-        Some((part, rest)) => at.get(part).is_some_and(|next| value_at(next, rest)),
+    let (head, rest) = match path.split_once('.') {
+        Some((head, rest)) => (head, Some(rest)),
+        None => (path, None),
+    };
+    let segment = PathSegment::parse(head);
+    let next = match at.get(segment.name) {
+        Some(Value::Array(items)) => {
+            Value::Array(items.iter().filter(|i| segment.keeps(i)).cloned().collect())
+        }
+        Some(next) => next.clone(),
+        None => return false,
+    };
+    match rest {
+        None => has_value(&next),
+        Some(rest) => value_at(&next, rest),
     }
 }
 
@@ -165,7 +189,7 @@ impl<T> SecretCallLimits<T> {
         let Some(budget) = Budget::of(meta) else {
             return Ok(());
         };
-        if !carries_secret(meta, input) {
+        if budget != Budget::Send && !carries_secret(meta, input) {
             return Ok(());
         }
         let now = self.clock.now_unix_ms();
@@ -262,6 +286,37 @@ mod tests {
         );
         assert_eq!(Budget::of(&meta("term.write", &["data"])), None);
         assert_eq!(Budget::of(&meta("nats.list", &[])), None);
+        assert_eq!(
+            Budget::of(&meta("api.send.read", &["request.headers.value"])),
+            Some(Budget::Send)
+        );
+    }
+
+    #[test]
+    fn a_filtered_path_counts_only_the_elements_it_keeps() {
+        let m = meta(
+            "api.send.write",
+            &["request.params[in=header|cookie].value"],
+        );
+        let query =
+            serde_json::json!({ "request": { "params": [{ "in": "query", "value": "q" }] } });
+        let header =
+            serde_json::json!({ "request": { "params": [{ "in": "header", "value": "t" }] } });
+        assert!(!carries_secret(&m, &query));
+        assert!(carries_secret(&m, &header));
+    }
+
+    #[test]
+    fn every_send_counts_secret_or_not() {
+        let (_, limits) = limits();
+        let m = meta("api.send.read", &["request.headers.value"]);
+        let bare = serde_json::json!({ "request": {} });
+        for _ in 0..SEND_PER_MINUTE {
+            limits.spend("u", &m, &bare).unwrap();
+        }
+        let refused = limits.spend("u", &m, &bare).unwrap_err();
+        assert_eq!(refused.code, Code::ResourceExhausted);
+        assert!(refused.retryable);
     }
 
     #[test]

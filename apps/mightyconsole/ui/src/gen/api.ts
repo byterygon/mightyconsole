@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:ee5d416aef87168b30df2ea600f9c90519685792a26365cdb85081573be0c342";
+export const SCHEMA_HASH = "sha256:cac9ef901b5a823e251cdd00ec303b4e714551ca64fe8145eeb1ee28186de0dd";
 
 // ---- Types
 
@@ -197,9 +197,27 @@ profileId: string, };
 export type ApiConnectOutput = { connId: string, };
 
 /**
+ * Whose credential a send used, never its value.
+ */
+export type ApiCredentialUsed = { 
+/**
+ * `mine`, `api` or `none`.
+ */
+whose: string, 
+/**
+ * The security scheme it was for.
+ */
+scheme?: string, };
+
+/**
  * One of the specs a page lists.
  */
 export type ApiDefinition = { name: string, url: string, };
+
+/**
+ * A dynamic value made for the send (§3.17.3).
+ */
+export type ApiDynamicValue = { name: string, value: string, };
 
 /**
  * One operation of the spec.
@@ -503,6 +521,12 @@ recent: Array<string>, };
  */
 export type ApiPrefsSetInput = { connId: string, activeEnvironment?: string | null, variables?: { [key in string]: { [key in string]: string } } | null, seenVersion?: number | null, favourites?: Array<string> | null, recent?: Array<string> | null, };
 
+/**
+ * A 3xx answer: where it points, and the path to send to when it may be followed (same origin,
+ * under the base path, §3.8.5).
+ */
+export type ApiRedirect = { location: string, follow?: string, };
+
 export type ApiRequestAttachInput = { connId: string, id: string, 
 /**
  * An endpoint key of the current spec.
@@ -537,6 +561,36 @@ group: string, version: string, kind: string,
  * The plural the URL uses (`pods`, `deployments`).
  */
 plural: string, namespaced: boolean, verbs: Array<string>, shortNames: Array<string>, categories: Array<string>, };
+
+export type ApiResponseBody = { 
+/**
+ * The body (or its first part), base64.
+ */
+base64: string, 
+/**
+ * The whole body's size, as received after decompression.
+ */
+bytes: number, 
+/**
+ * The read stopped at the limit (§3.8.5).
+ */
+cut: boolean, 
+/**
+ * `gzip` or `deflate` when the server decompressed it.
+ */
+decoded?: string, 
+/**
+ * More than the first part: read the rest with `api.response.read` within 5 minutes.
+ */
+responseId?: string, };
+
+export type ApiResponsePart = { 
+/**
+ * At most 1 MiB from `offset`, base64.
+ */
+base64: string, offset: number, total: number, end: boolean, };
+
+export type ApiResponseReadInput = { connId: string, responseId: string, offset: number, };
 
 /**
  * A sample as kept.
@@ -609,6 +663,38 @@ export type ApiSchemaInput = { connId: string,
  */
 ref: string, version?: number | null, };
 
+export type ApiSendInput = { connId: string, 
+/**
+ * The environment the request goes to (the person's active one).
+ */
+environment: string, 
+/**
+ * The request as it is in the editor, saved or not.
+ */
+request: ApiItemDraft, 
+/**
+ * The whole call; the request's own, else 30 s; at most 300 s.
+ */
+timeoutMs?: number | null, 
+/**
+ * The person confirmed a Write send to a protected environment (§3.17.2).
+ */
+protectedConfirmed?: boolean | null, };
+
+export type ApiSendOutput = { status: number, reason: string, headers: Array<ApiHeaderValue>, body: ApiResponseBody, 
+/**
+ * The URL sent to, secrets masked.
+ */
+url: string, environment: string, credential: ApiCredentialUsed, 
+/**
+ * Sent over plain `http://` (§3.8.2).
+ */
+unencrypted: boolean, 
+/**
+ * Headers (or query and cookie params) the person typed that the credential replaced.
+ */
+replaced: Array<string>, redirect?: ApiRedirect, timeline: ApiTimeline, };
+
 /**
  * A server the spec lists: information only, never adopted (DOC-30 §3.9.2).
  */
@@ -659,6 +745,39 @@ definitions: Array<ApiDefinition>,
  * What was tried and did not give the spec, in order.
  */
 tried: Array<ApiTried>, fetches: number, elapsedMs: number, environments: Array<ApiEnvironmentCheck>, };
+
+/**
+ * The raw exchange (§3.16 Timeline): credentials and secret values masked as •••.
+ */
+export type ApiTimeline = { 
+/**
+ * `GET /v1/users/42?x=1 HTTP/1.1`
+ */
+requestLine: string, requestHeaders: Array<ApiHeaderValue>, bytesOut: number, 
+/**
+ * `HTTP/1.1 200 OK`
+ */
+responseLine: string, timings: ApiTimings, tls?: ApiTls, 
+/**
+ * The hops of the Reached from line, `ssh bastion`; none when Direct.
+ */
+hops: Array<string>, dynamic: Array<ApiDynamicValue>, };
+
+export type ApiTimings = { 
+/**
+ * To the end of the TCP connection or the line's last hop.
+ */
+connectMs: number, tlsMs?: number, firstByteMs: number, totalMs: number, };
+
+export type ApiTls = { version: string, cipher: string, 
+/**
+ * SHA-256 of the server's certificate, hex.
+ */
+certificateSha256: string, 
+/**
+ * How many certificates the server sent.
+ */
+chain: number, };
 
 /**
  * An address the discovery tried that did not give the spec.
@@ -7241,11 +7360,14 @@ export interface Procedures {
   readonly "api.requests.get": ProcedureDef<"query", ApiRequestIdInput, ApiRequestDetail, ToolError>;
   readonly "api.requests.list": ProcedureDef<"query", ApiConnIdInput, ApiRequestsListOutput, ToolError>;
   readonly "api.requests.save": ProcedureDef<"mutation", ApiRequestSaveInput, ApiItem, ToolError>;
+  readonly "api.response.read": ProcedureDef<"query", ApiResponseReadInput, ApiResponsePart, ToolError>;
   readonly "api.samples.copy": ProcedureDef<"mutation", ApiSampleIdInput, ApiItem, ToolError>;
   readonly "api.samples.delete": ProcedureDef<"mutation", ApiSampleIdInput, Empty, ToolError>;
   readonly "api.samples.get": ProcedureDef<"query", ApiSampleIdInput, ApiSampleDetail, ToolError>;
   readonly "api.samples.list": ProcedureDef<"query", ApiConnIdInput, ApiSamplesListOutput, ToolError>;
   readonly "api.samples.publish": ProcedureDef<"mutation", ApiSamplePublishInput, ApiSamplePublishOutput, ToolError>;
+  readonly "api.send.read": ProcedureDef<"mutation", ApiSendInput, ApiSendOutput, ToolError>;
+  readonly "api.send.write": ProcedureDef<"mutation", ApiSendInput, ApiSendOutput, ToolError>;
   readonly "api.spec.changes": ProcedureDef<"query", ApiChangesInput, ApiChanges, ToolError>;
   readonly "api.spec.endpoint": ProcedureDef<"query", ApiEndpointInput, ApiEndpointDetail, ToolError>;
   readonly "api.spec.index": ProcedureDef<"query", ApiIndexInput, ApiIndexPage, ToolError>;
@@ -7623,12 +7745,19 @@ export interface Api {
       readonly list: Procedures["api.requests.list"];
       readonly save: Procedures["api.requests.save"];
     };
+    readonly response: {
+      readonly read: Procedures["api.response.read"];
+    };
     readonly samples: {
       readonly copy: Procedures["api.samples.copy"];
       readonly delete: Procedures["api.samples.delete"];
       readonly get: Procedures["api.samples.get"];
       readonly list: Procedures["api.samples.list"];
       readonly publish: Procedures["api.samples.publish"];
+    };
+    readonly send: {
+      readonly read: Procedures["api.send.read"];
+      readonly write: Procedures["api.send.write"];
     };
     readonly spec: {
       readonly changes: Procedures["api.spec.changes"];
@@ -8538,6 +8667,18 @@ export const procedures: Api = {
         timeoutMaxMs: 300000,
       },
     },
+    response: {
+      read: {
+        name: "api.response.read",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
     samples: {
       copy: {
         name: "api.samples.copy",
@@ -8588,6 +8729,28 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
+      },
+    },
+    send: {
+      read: {
+        name: "api.send.read",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 360000,
+      },
+      write: {
+        name: "api.send.write",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 360000,
       },
     },
     spec: {

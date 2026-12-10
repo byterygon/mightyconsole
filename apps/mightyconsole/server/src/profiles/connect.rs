@@ -105,8 +105,9 @@ pub fn connect_profile(tool: &str, view: &View<'_>) -> Result<Value, ProfileErro
     }
 }
 
-/// An API (DOC-30 §3.1): what fetching its spec and reaching its environments needs. The
-/// secrets of its environments are not in it: they go with a send.
+/// An API (DOC-30 §3.1): what fetching its spec and reaching its environments needs, with each
+/// environment's shared variables and the API's own credential per security scheme (its secrets
+/// `environments.<id>.schemes.<scheme>`), which a send adds when the person has none of their own.
 fn api(v: &View<'_>) -> Value {
     let link = v.field("spec");
     let spec = if link.is_object() {
@@ -130,7 +131,26 @@ fn api(v: &View<'_>) -> Value {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|e| json!({ "id": e["id"], "name": e["name"], "baseUrl": text(&e["baseUrl"]).trim() }))
+        .map(|e| {
+            let prefix = format!("environments.{}.schemes.", text(&e["id"]));
+            let schemes: Map<String, Value> = v
+                .secrets
+                .keys()
+                .filter_map(|field| field.strip_prefix(&prefix))
+                .filter_map(|scheme| {
+                    let value = v.secret(&format!("{prefix}{scheme}"));
+                    (!value.is_null()).then(|| (scheme.to_owned(), value))
+                })
+                .collect();
+            json!({
+                "id": e["id"],
+                "name": e["name"],
+                "baseUrl": text(&e["baseUrl"]).trim(),
+                "protected": e["protected"] == Value::Bool(true),
+                "variables": if e["variables"].is_object() { e["variables"].clone() } else { json!({}) },
+                "schemes": schemes,
+            })
+        })
         .collect();
     json!({
         "name": v.name,

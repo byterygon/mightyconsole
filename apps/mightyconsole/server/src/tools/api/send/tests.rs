@@ -1,0 +1,337 @@
+use super::*;
+use crate::tools::api::requests::{ApiAuthChoice, ApiBody, ApiFormField, ApiParamValue};
+use crate::tools::api::{ApiEnvironmentTarget, document, marks};
+use serde_json::json;
+
+fn spec() -> Value {
+    json!({
+        "openapi": "3.0.3",
+        "info": { "title": "t", "version": "1" },
+        "security": [{ "bearerAuth": [] }],
+        "components": { "securitySchemes": {
+            "bearerAuth": { "type": "http", "scheme": "bearer" },
+            "key": { "type": "apiKey", "in": "query", "name": "api_key" },
+            "sid": { "type": "apiKey", "in": "cookie", "name": "sid" },
+        }},
+        "paths": {
+            "/users/{id}": {
+                "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                "get": {
+                    "operationId": "getUser",
+                    "parameters": [
+                        { "name": "expand", "in": "query", "schema": { "type": "string" } },
+                        { "name": "X-Trace", "in": "header", "schema": { "type": "string" } },
+                    ],
+                    "responses": {},
+                },
+            },
+        },
+    })
+}
+
+fn env() -> ApiEnvironmentTarget {
+    ApiEnvironmentTarget {
+        id: "staging".into(),
+        name: "Staging".into(),
+        base_url: "https://api.example/v1".into(),
+        protected: false,
+        variables: [("user".to_owned(), "shared-user".to_owned())].into(),
+        schemes: [("bearerAuth".to_owned(), "api-token".to_owned())].into(),
+    }
+}
+
+fn mine() -> Mine {
+    Mine {
+        spec: Some(Arc::new(spec())),
+        items: BTreeMap::new(),
+        prefs: super::super::prefs::Prefs::default(),
+        schemes: BTreeMap::new(),
+        variables: BTreeMap::new(),
+    }
+}
+
+fn param(at: ApiParamIn, name: &str, value: &str) -> ApiParamValue {
+    ApiParamValue {
+        location: at,
+        name: name.into(),
+        value: value.into(),
+        send_anyway: false,
+    }
+}
+
+fn draft() -> ApiItemDraft {
+    ApiItemDraft {
+        id: None,
+        kind: ApiItemKind::Request,
+        name: "Get a user".into(),
+        parent: None,
+        endpoint: Some("GET /users/{}".into()),
+        method: Some("GET".into()),
+        path: Some("/users/{id}".into()),
+        params: vec![
+            param(ApiParamIn::Path, "id", "{{user}}"),
+            param(ApiParamIn::Query, "expand", "posts"),
+        ],
+        headers: Vec::new(),
+        body: None,
+        auth: ApiAuthChoice::Inherit,
+        variables: BTreeMap::new(),
+        timeout_ms: None,
+    }
+}
+
+fn header<'a>(built: &'a Built, name: &str) -> Option<&'a str> {
+    built
+        .headers
+        .iter()
+        .find(|(h, _)| h.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+#[test]
+fn a_request_of_the_spec_goes_under_the_base_url_with_the_apis_token() {
+    let built = build_request(&draft(), &env(), &mine()).unwrap();
+    assert_eq!(
+        built.url.as_string(),
+        "https://api.example/v1/users/shared-user?expand=posts"
+    );
+    assert_eq!(built.endpoint, "GET /users/{}");
+    assert_eq!(header(&built, "authorization"), Some("Bearer api-token"));
+    assert_eq!(built.applied.whose, auth::Whose::Api);
+    assert!(built.secrets.contains(&"api-token".to_owned()));
+    assert!(
+        header(&built, "user-agent")
+            .unwrap()
+            .starts_with("Mightyconsole/")
+    );
+}
+
+#[test]
+fn my_own_credential_wins_and_replaces_a_typed_header() {
+    let mut mine = mine();
+    mine.schemes.insert("bearerAuth".into(), "my-token".into());
+    let mut d = draft();
+    d.headers.push(ApiHeaderValue {
+        name: "authorization".into(),
+        value: "Bearer pasted".into(),
+    });
+    let built = build_request(&d, &env(), &mine).unwrap();
+    assert_eq!(header(&built, "authorization"), Some("Bearer my-token"));
+    assert_eq!(built.applied.whose, auth::Whose::Mine);
+    assert_eq!(built.replaced, ["Authorization"]);
+    assert_eq!(
+        built
+            .headers
+            .iter()
+            .filter(|(h, _)| h.eq_ignore_ascii_case("authorization"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn no_credential_anywhere_sends_none() {
+    let mut e = env();
+    e.schemes.clear();
+    let built = build_request(&draft(), &e, &mine()).unwrap();
+    assert_eq!(built.applied.whose, auth::Whose::None);
+    assert_eq!(header(&built, "authorization"), None);
+    let mut d = draft();
+    d.auth = ApiAuthChoice::None;
+    let built = build_request(&d, &env(), &mine()).unwrap();
+    assert_eq!(header(&built, "authorization"), None);
+}
+
+#[test]
+fn query_and_cookie_keys_replace_what_was_typed() {
+    let mut e = env();
+    e.schemes.insert("key".into(), "k1".into());
+    e.schemes.insert("sid".into(), "s1".into());
+    let mut d = draft();
+    d.params.push(ApiParamValue {
+        send_anyway: true,
+        ..param(ApiParamIn::Query, "api_key", "typed")
+    });
+    d.auth = ApiAuthChoice::Scheme {
+        scheme: "key".into(),
+    };
+    let built = build_request(&d, &e, &mine()).unwrap();
+    assert_eq!(built.url.query(), Some("expand=posts&api_key=k1"));
+    assert_eq!(built.replaced, ["query:api_key"]);
+    let mut d = draft();
+    d.params.push(ApiParamValue {
+        send_anyway: true,
+        ..param(ApiParamIn::Cookie, "theme", "dark")
+    });
+    d.auth = ApiAuthChoice::Scheme {
+        scheme: "sid".into(),
+    };
+    let built = build_request(&d, &e, &mine()).unwrap();
+    assert_eq!(header(&built, "cookie"), Some("theme=dark; sid=s1"));
+}
+
+#[test]
+fn variables_follow_the_order_and_secret_ones_are_masked() {
+    let mut mine = mine();
+    mine.variables.insert("user".into(), "secret-user".into());
+    mine.prefs.variables.insert(
+        "staging".into(),
+        [("user".to_owned(), "my-user".to_owned())].into(),
+    );
+    let built = build_request(&draft(), &env(), &mine).unwrap();
+    assert!(built.url.path().ends_with("/secret-user"));
+    assert!(built.secrets.contains(&"secret-user".to_owned()));
+    assert_eq!(mask("/users/secret-user", &built.secrets), "/users/•••");
+    mine.variables.clear();
+    let built = build_request(&draft(), &env(), &mine).unwrap();
+    assert!(built.url.path().ends_with("/my-user"));
+}
+
+#[test]
+fn an_unknown_variable_refuses_the_send_and_names_it() {
+    let mut d = draft();
+    d.params[1].value = "{{nope}}".into();
+    let e = build_request(&d, &env(), &mine()).err().unwrap();
+    assert_eq!(e.field, "variables");
+    assert!(e.message.contains("nope"));
+}
+
+#[test]
+fn a_field_the_spec_removed_is_sent_only_when_ticked() {
+    let mut d = draft();
+    d.params.push(param(ApiParamIn::Query, "gone", "x"));
+    let built = build_request(&d, &env(), &mine()).unwrap();
+    assert_eq!(built.url.query(), Some("expand=posts"));
+    d.params.last_mut().unwrap().send_anyway = true;
+    let built = build_request(&d, &env(), &mine()).unwrap();
+    assert_eq!(built.url.query(), Some("expand=posts&gone=x"));
+}
+
+#[test]
+fn a_request_outside_the_spec_keeps_its_typed_path_and_its_checks() {
+    let mut d = draft();
+    d.endpoint = None;
+    d.path = Some("/health".into());
+    d.params.clear();
+    let built = build_request(&d, &env(), &mine()).unwrap();
+    assert_eq!(built.url.as_string(), "https://api.example/v1/health");
+    assert_eq!(built.endpoint, "/health");
+    d.path = Some("/../admin".into());
+    assert_eq!(
+        build_request(&d, &env(), &mine()).err().unwrap().field,
+        "request.path"
+    );
+}
+
+#[test]
+fn refused_headers_are_refused_wherever_they_are_typed() {
+    let mut d = draft();
+    d.headers.push(ApiHeaderValue {
+        name: "Host".into(),
+        value: "evil.example".into(),
+    });
+    assert!(build_request(&d, &env(), &mine()).is_err());
+    let mut d = draft();
+    d.params
+        .push(param(ApiParamIn::Header, "X-Trace", "a\r\nInjected: 1"));
+    assert!(build_request(&d, &env(), &mine()).is_err());
+}
+
+#[test]
+fn bodies_carry_their_media_type() {
+    let mut d = draft();
+    d.method = Some("POST".into());
+    d.endpoint = None;
+    d.path = Some("/users".into());
+    d.params.clear();
+    d.headers.push(ApiHeaderValue {
+        name: "Content-Type".into(),
+        value: "text/plain".into(),
+    });
+    d.body = Some(ApiBody {
+        media_type: "application/json".into(),
+        text: r#"{"name":"{{user}}"}"#.into(),
+        form: Vec::new(),
+    });
+    let built = build_request(&d, &env(), &mine()).unwrap();
+    assert_eq!(built.body, br#"{"name":"shared-user"}"#);
+    assert_eq!(header(&built, "content-type"), Some("application/json"));
+    d.body = Some(ApiBody {
+        media_type: "application/x-www-form-urlencoded".into(),
+        text: String::new(),
+        form: vec![ApiFormField {
+            name: "a".into(),
+            value: "1 2".into(),
+        }],
+    });
+    let built = build_request(&d, &env(), &mine()).unwrap();
+    assert_eq!(built.body, b"a=1+2");
+    d.body = Some(ApiBody {
+        media_type: "text/plain".into(),
+        text: "x".repeat(build::MAX_BODY + 1),
+        form: Vec::new(),
+    });
+    assert_eq!(
+        build_request(&d, &env(), &mine()).err().unwrap().field,
+        "request.body"
+    );
+}
+
+#[test]
+fn a_moved_endpoint_is_sent_to_its_new_path() {
+    let mut moved = spec();
+    let item = moved["paths"]["/users/{id}"].take();
+    moved["paths"] = json!({ "/people/{id}": item });
+    let mut mine = mine();
+    mine.spec = Some(Arc::new(moved.clone()));
+    // Saved against the old spec: its basis names the operationId.
+    let mut saved = ApiItem {
+        id: "r1".into(),
+        kind: ApiItemKind::Request,
+        name: "x".into(),
+        parent: None,
+        endpoint: Some("GET /users/{}".into()),
+        method: Some("GET".into()),
+        path: Some("/users/{id}".into()),
+        params: Vec::new(),
+        headers: Vec::new(),
+        body: None,
+        auth: ApiAuthChoice::Inherit,
+        variables: BTreeMap::new(),
+        timeout_ms: None,
+        basis: None,
+        etag: String::new(),
+        created_at: 0,
+        updated_at: 0,
+    };
+    saved.basis = marks::basis(Some(&spec()), &saved);
+    mine.items.insert("r1".into(), saved);
+    let mut d = draft();
+    d.id = Some("r1".into());
+    let built = build_request(&d, &env(), &mine).unwrap();
+    assert_eq!(built.url.path(), "/v1/people/shared-user");
+    assert_eq!(
+        built.endpoint,
+        document::endpoint_key("get", "/people/{id}")
+    );
+}
+
+#[test]
+fn held_bodies_are_read_back_and_forgotten() {
+    let held = Held::default();
+    let id = held.keep(Arc::new(vec![1, 2, 3]));
+    assert_eq!(held.get(&id).as_deref(), Some(&vec![1, 2, 3]));
+    assert!(held.get("nope").is_none());
+}
+
+#[test]
+fn a_person_runs_at_most_four_sends_on_one_api() {
+    let flights: Vec<Flight> = (0..MAX_IN_FLIGHT)
+        .map(|_| Flight::start("u-flight", "p").unwrap())
+        .collect();
+    let refused = Flight::start("u-flight", "p").err().unwrap();
+    assert_eq!(refused.code, Code::ResourceExhausted);
+    assert!(Flight::start("u-flight", "other").is_ok());
+    drop(flights);
+    assert!(Flight::start("u-flight", "p").is_ok());
+}

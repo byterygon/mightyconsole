@@ -170,16 +170,52 @@ pub(crate) fn is_valid_perm(perm: &str) -> bool {
     !perm.is_empty() && !perm.chars().any(char::is_whitespace)
 }
 
+/// One segment of a redact path: a field name, and the array elements it keeps when it is
+/// written `name[field=a|b]` (those whose `field` is the string `a` or `b`).
+pub struct PathSegment<'a> {
+    pub name: &'a str,
+    filter: Option<(&'a str, &'a str)>,
+}
+
+impl<'a> PathSegment<'a> {
+    pub fn parse(segment: &'a str) -> PathSegment<'a> {
+        let filter = segment
+            .split_once('[')
+            .and_then(|(_, f)| f.strip_suffix(']')?.split_once('='));
+        let name = segment.split_once('[').map_or(segment, |(name, _)| name);
+        PathSegment { name, filter }
+    }
+
+    /// Whether an element of an array under this segment is kept.
+    pub fn keeps(&self, item: &Value) -> bool {
+        self.filter.is_none_or(|(field, values)| {
+            item.get(field)
+                .and_then(Value::as_str)
+                .is_some_and(|v| values.split('|').any(|w| w == v))
+        })
+    }
+}
+
 /// Replaces the value at `path`. Arrays on the way are descended element-wise, so
-/// `"rows.password"` redacts the field in every row.
+/// `"rows.password"` redacts the field in every row; `"rows[kind=a].password"` only in the rows
+/// whose `kind` is `a`.
 fn redact_path(value: &mut Value, path: &str) {
     let (head, rest) = match path.split_once('.') {
         Some((head, rest)) => (head, Some(rest)),
         None => (path, None),
     };
+    let segment = PathSegment::parse(head);
     match value {
         Value::Array(items) => items.iter_mut().for_each(|item| redact_path(item, path)),
-        Value::Object(map) => match (map.get_mut(head), rest) {
+        Value::Object(map) => match (map.get_mut(segment.name), rest) {
+            (Some(Value::Array(items)), rest) if segment.filter.is_some() => {
+                for item in items.iter_mut().filter(|i| segment.keeps(i)) {
+                    match rest {
+                        Some(rest) => redact_path(item, rest),
+                        None => *item = Value::String(REDACTED.into()),
+                    }
+                }
+            }
             (Some(field), None) => *field = Value::String(REDACTED.into()),
             (Some(field), Some(rest)) => redact_path(field, rest),
             (None, _) => {}
@@ -249,6 +285,27 @@ mod tests {
                 "auth": {"token": REDACTED, "user": "u"},
                 "hosts": [{"secret": REDACTED, "host": "a"}, {"host": "b"}],
             })
+        );
+    }
+
+    #[test]
+    fn a_filter_redacts_only_the_elements_it_names() {
+        let mut meta = meta();
+        meta.redact = vec!["request.params[in=header|cookie].value".into()];
+        let input = json!({"request": {"params": [
+            {"in": "query", "name": "q", "value": "kept"},
+            {"in": "header", "name": "X-Token", "value": "t0k"},
+            {"in": "cookie", "name": "sid", "value": "s1"},
+            {"name": "no-in", "value": "kept too"},
+        ]}});
+        assert_eq!(
+            meta.redacted_input(&input),
+            json!({"request": {"params": [
+                {"in": "query", "name": "q", "value": "kept"},
+                {"in": "header", "name": "X-Token", "value": REDACTED},
+                {"in": "cookie", "name": "sid", "value": REDACTED},
+                {"name": "no-in", "value": "kept too"},
+            ]}})
         );
     }
 

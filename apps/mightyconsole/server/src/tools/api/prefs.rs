@@ -201,7 +201,7 @@ pub fn output(prefs: Prefs, envs: &[Env]) -> ApiPrefsOutput {
     }
 }
 
-fn decode(bytes: Option<Vec<u8>>) -> Result<Prefs, MineError> {
+pub fn decode(bytes: Option<Vec<u8>>) -> Result<Prefs, MineError> {
     bytes
         .map(|b| {
             serde_json::from_slice(&b)
