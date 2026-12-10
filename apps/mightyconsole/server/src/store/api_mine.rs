@@ -2,8 +2,10 @@
 //! folders, keyed `<profile>\x1f<user>\x1f<id>`; `api_prefs`, my settings for an API, keyed
 //! `<profile>\x1f<user>`; and `api_usage`, the bytes each person keeps over every API, keyed by
 //! the user (DOC-30 §3.9.5); `api_samples`, the samples of an API (§3.6), keyed
-//! `<profile>\x1f<author>\x1f<id>` so their bytes count to their author. Values are JSON; this
-//! module reads none of them, the tool does.
+//! `<profile>\x1f<author>\x1f<id>` so their bytes count to their author; `api_history` and
+//! `api_history_bodies`, my last sends and the response bodies I chose to keep (§3.16, OQ 23),
+//! keyed `<profile>\x1f<user>\x1f<id>` with an id that starts with the send's time. Values are
+//! JSON; this module reads none of them, the tool does.
 //!
 //! The profile leads the keys so an API's rows go with it in one range (`forget_in`). Every
 //! change is one transaction that checks the limits and moves the person's usage with it.
@@ -19,6 +21,9 @@ pub(crate) const API_REQUESTS: TableDefinition<&str, &[u8]> = TableDefinition::n
 pub(crate) const API_PREFS: TableDefinition<&str, &[u8]> = TableDefinition::new("api_prefs");
 pub(crate) const API_USAGE: TableDefinition<&str, u64> = TableDefinition::new("api_usage");
 pub(crate) const API_SAMPLES: TableDefinition<&str, &[u8]> = TableDefinition::new("api_samples");
+pub(crate) const API_HISTORY: TableDefinition<&str, &[u8]> = TableDefinition::new("api_history");
+pub(crate) const API_HISTORY_BODIES: TableDefinition<&str, &[u8]> =
+    TableDefinition::new("api_history_bodies");
 
 /// Requests and folders per person and API.
 pub const MAX_ITEMS: usize = 500;
@@ -26,8 +31,17 @@ pub const MAX_ITEMS: usize = 500;
 pub const MAX_SAMPLES: usize = 1000;
 /// One request, folder or settings row, as JSON.
 pub const MAX_ROW: usize = 1024 * 1024;
-/// What one person keeps over every API: requests, settings and samples.
+/// What one person keeps over every API: requests, settings, samples and history.
 pub const MAX_USAGE: u64 = 64 * 1024 * 1024;
+/// My sends kept per API (DOC-30 OQ 23).
+pub const MAX_HISTORY: usize = 200;
+/// How long a send is kept, and its response body.
+pub const HISTORY_MS: u64 = 30 * 24 * 3600 * 1000;
+pub const HISTORY_BODY_MS: u64 = 7 * 24 * 3600 * 1000;
+/// A kept response body.
+pub const MAX_HISTORY_BODY: usize = 1024 * 1024;
+/// The digits of the time an id starts with.
+const TIME_DIGITS: usize = 16;
 
 const SEP: char = '\u{1f}';
 
@@ -320,7 +334,13 @@ impl Store {
 pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result<(), StoreError> {
     let prefix = format!("{profile}{SEP}");
     let mut freed: BTreeMap<String, u64> = BTreeMap::new();
-    for table in [API_REQUESTS, API_PREFS, API_SAMPLES] {
+    for table in [
+        API_REQUESTS,
+        API_PREFS,
+        API_SAMPLES,
+        API_HISTORY,
+        API_HISTORY_BODIES,
+    ] {
         let mut table = write.open_table(table).map_err(err)?;
         let mut keys = Vec::new();
         for row in table.range(prefix.as_str()..).map_err(err)? {
@@ -345,4 +365,273 @@ pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result
         })?;
     }
     Ok(())
+}
+
+/// A history id: the send's time, then something unique.
+pub fn history_id(at_ms: u64, unique: &str) -> String {
+    format!("{at_ms:0width$}{unique}", width = TIME_DIGITS)
+}
+
+fn history_time(id: &str) -> u64 {
+    id.get(..TIME_DIGITS)
+        .and_then(|t| t.parse().ok())
+        .unwrap_or(0)
+}
+
+/// One of my sends as kept: its id, its JSON and whether its body is kept.
+pub type HistoryRow = (String, Vec<u8>, bool);
+
+impl Store {
+    /// My sends to `profile` kept at `now`, the newest first.
+    pub fn api_history(
+        &self,
+        profile: &str,
+        user: &str,
+        now: u64,
+    ) -> Result<Vec<HistoryRow>, MineError> {
+        let prefix = person_prefix(profile, user)?;
+        let read = self.db.begin_read().map_err(store_err)?;
+        let rows = read_items(&read.open_table(API_HISTORY).map_err(store_err)?, &prefix)?;
+        let bodies = read.open_table(API_HISTORY_BODIES).map_err(store_err)?;
+        let mut out = Vec::new();
+        for (id, row) in rows.into_iter().rev() {
+            let age = now.saturating_sub(history_time(&id));
+            if age > HISTORY_MS {
+                continue;
+            }
+            let key = format!("{prefix}{id}");
+            let body =
+                age <= HISTORY_BODY_MS && bodies.get(key.as_str()).map_err(store_err)?.is_some();
+            out.push((id, row, body));
+        }
+        Ok(out)
+    }
+
+    /// One send's kept response body, while it is kept.
+    pub fn api_history_body(
+        &self,
+        profile: &str,
+        user: &str,
+        id: &str,
+        now: u64,
+    ) -> Result<Option<Vec<u8>>, MineError> {
+        if now.saturating_sub(history_time(id)) > HISTORY_BODY_MS {
+            return Ok(None);
+        }
+        let key = format!("{}{}", person_prefix(profile, user)?, checked(id)?);
+        let read = self.db.begin_read().map_err(store_err)?;
+        let table = read.open_table(API_HISTORY_BODIES).map_err(store_err)?;
+        Ok(table
+            .get(key.as_str())
+            .map_err(store_err)?
+            .map(|v| v.value().to_vec()))
+    }
+
+    /// Keeps a send, after dropping what is past its time or over [`MAX_HISTORY`]. History never
+    /// refuses a send: past [`MAX_USAGE`] the body is left out, then the send. Gives back whether
+    /// it was kept, and its body.
+    pub fn add_api_history(
+        &self,
+        profile: &str,
+        user: &str,
+        id: &str,
+        row: &[u8],
+        body: Option<&[u8]>,
+        now: u64,
+    ) -> Result<(bool, bool), MineError> {
+        let prefix = person_prefix(profile, user)?;
+        let key = format!("{prefix}{}", checked(id)?);
+        if row.len() > MAX_ROW {
+            return Ok((false, false));
+        }
+        let body = body.filter(|b| b.len() <= MAX_HISTORY_BODY);
+        let write = self.db.begin_write().map_err(store_err)?;
+        let out = {
+            let mut rows = write.open_table(API_HISTORY).map_err(store_err)?;
+            let mut bodies = write.open_table(API_HISTORY_BODIES).map_err(store_err)?;
+            let kept = read_items(&rows, &prefix)?;
+            let mut freed = 0u64;
+            let mut left = kept.len();
+            for (old, value) in &kept {
+                let age = now.saturating_sub(history_time(old));
+                let old_key = format!("{prefix}{old}");
+                // The oldest first: one over the limit makes room for this one.
+                let gone = age > HISTORY_MS || left >= MAX_HISTORY;
+                if gone {
+                    rows.remove(old_key.as_str()).map_err(store_err)?;
+                    freed += value.len() as u64;
+                    left -= 1;
+                }
+                if gone || age > HISTORY_BODY_MS {
+                    if let Some(b) = bodies.remove(old_key.as_str()).map_err(store_err)? {
+                        freed += b.value().len() as u64;
+                    }
+                }
+            }
+            let mut usage = write.open_table(API_USAGE).map_err(store_err)?;
+            move_usage(&mut usage, user, freed, 0)?;
+            let has = usage.get(user).map_err(store_err)?.map_or(0, |v| v.value());
+            let room = MAX_USAGE.saturating_sub(has);
+            let body = body.filter(|b| (row.len() + b.len()) as u64 <= room);
+            let added = row.len() as u64 + body.map_or(0, |b| b.len() as u64);
+            if added <= room {
+                rows.insert(key.as_str(), row).map_err(store_err)?;
+                if let Some(b) = body {
+                    bodies.insert(key.as_str(), b).map_err(store_err)?;
+                }
+                move_usage(&mut usage, user, 0, added)?;
+                (true, body.is_some())
+            } else {
+                (false, false)
+            }
+        };
+        write.commit().map_err(store_err)?;
+        Ok(out)
+    }
+
+    /// Deletes one of my sends, or all of them for `profile` with no id. Gives back how many.
+    pub fn delete_api_history(
+        &self,
+        profile: &str,
+        user: &str,
+        id: Option<&str>,
+    ) -> Result<usize, MineError> {
+        let prefix = person_prefix(profile, user)?;
+        let write = self.db.begin_write().map_err(store_err)?;
+        let out = {
+            let mut rows = write.open_table(API_HISTORY).map_err(store_err)?;
+            let mut bodies = write.open_table(API_HISTORY_BODIES).map_err(store_err)?;
+            let ids: Vec<String> = match id {
+                Some(id) => vec![checked(id)?.to_owned()],
+                None => read_items(&rows, &prefix)?.into_keys().collect(),
+            };
+            let mut freed = 0u64;
+            let mut count = 0;
+            for id in ids {
+                let key = format!("{prefix}{id}");
+                if let Some(v) = rows.remove(key.as_str()).map_err(store_err)? {
+                    freed += v.value().len() as u64;
+                    count += 1;
+                }
+                if let Some(v) = bodies.remove(key.as_str()).map_err(store_err)? {
+                    freed += v.value().len() as u64;
+                }
+            }
+            if id.is_some() && count == 0 {
+                return Err(MineError::NotFound(format!(
+                    "no send {}",
+                    id.unwrap_or_default()
+                )));
+            }
+            let mut usage = write.open_table(API_USAGE).map_err(store_err)?;
+            move_usage(&mut usage, user, freed, 0)?;
+            count
+        };
+        write.commit().map_err(store_err)?;
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAY: u64 = 24 * 3600 * 1000;
+    const NOW: u64 = 1_700_000_000_000;
+
+    #[test]
+    fn history_keeps_the_last_sends_for_their_time_and_counts_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        let add = |at: u64, n: u32, body: Option<&[u8]>| {
+            store
+                .add_api_history(
+                    "P",
+                    "u",
+                    &history_id(at, &format!("{n:04}")),
+                    b"{}",
+                    body,
+                    at,
+                )
+                .unwrap()
+        };
+        assert_eq!(add(NOW - 20 * DAY, 0, Some(b"old body")), (true, true));
+        assert_eq!(add(NOW, 1, Some(b"body")), (true, true));
+        let list = store.api_history("P", "u", NOW).unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(list[0].0 > list[1].0, "newest first");
+        // A body is kept 7 days, a send 30.
+        assert_eq!((list[0].2, list[1].2), (true, false));
+        assert_eq!(
+            store.api_history_body("P", "u", &list[0].0, NOW).unwrap(),
+            Some(b"body".to_vec())
+        );
+        assert!(
+            store
+                .api_history("P", "u", NOW + 31 * DAY)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(store.api_history("P", "other", NOW).unwrap().is_empty());
+        // Adding the second dropped the first's body, past its 7 days.
+        assert_eq!(store.api_usage("u").unwrap(), 2 + 2 + 4);
+        add(NOW + DAY, 2, None);
+        assert_eq!(store.api_usage("u").unwrap(), 2 + 2 + 4 + 2);
+        // At most MAX_HISTORY, the oldest dropped.
+        for n in 3..(MAX_HISTORY as u32 + 10) {
+            add(NOW + DAY + u64::from(n), n, None);
+        }
+        let list = store.api_history("P", "u", NOW + 2 * DAY).unwrap();
+        assert_eq!(list.len(), MAX_HISTORY);
+        assert!(list.iter().all(|(id, _, _)| history_time(id) > NOW + DAY));
+        assert_eq!(
+            store
+                .delete_api_history("P", "u", Some(&list[0].0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store.delete_api_history("P", "u", None).unwrap(),
+            MAX_HISTORY - 1
+        );
+        assert_eq!(store.api_usage("u").unwrap(), 0);
+        assert!(matches!(
+            store.delete_api_history("P", "u", Some(&list[0].0)),
+            Err(MineError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn history_never_goes_past_the_persons_usage() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        // Fill the person's usage to all but 10 bytes with settings rows of other APIs.
+        let mut left = MAX_USAGE - 10;
+        let mut n = 0;
+        while left > 0 {
+            let size = left.min(MAX_ROW as u64) as usize;
+            store
+                .change_api_prefs(&format!("Q{n}"), "u", |_| Ok((Some(vec![b'x'; size]), ())))
+                .unwrap();
+            left -= size as u64;
+            n += 1;
+        }
+        let id = history_id(NOW, "a");
+        assert_eq!(
+            store
+                .add_api_history("P", "u", &id, b"0123", Some(b"0123456789"), NOW)
+                .unwrap(),
+            (true, false),
+            "the body is left out"
+        );
+        let id = history_id(NOW, "b");
+        assert_eq!(
+            store
+                .add_api_history("P", "u", &id, b"0123456789", None, NOW)
+                .unwrap(),
+            (false, false),
+            "then the send"
+        );
+        assert_eq!(store.api_usage("u").unwrap(), MAX_USAGE - 6);
+    }
 }

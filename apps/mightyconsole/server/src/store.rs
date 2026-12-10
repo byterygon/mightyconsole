@@ -557,6 +557,10 @@ impl Store {
             write.open_table(api_mine::API_PREFS).map_err(err)?;
             write.open_table(api_mine::API_USAGE).map_err(err)?;
             write.open_table(api_mine::API_SAMPLES).map_err(err)?;
+            write.open_table(api_mine::API_HISTORY).map_err(err)?;
+            write
+                .open_table(api_mine::API_HISTORY_BODIES)
+                .map_err(err)?;
             write
                 .open_table(crate::secrets::table::SECRETS)
                 .map_err(err)?;
@@ -1122,7 +1126,7 @@ where
 impl Store {
     /// The tables a snapshot copies: every table the store has (a test checks that none is
     /// missing).
-    pub const TABLES: [&'static str; 28] = [
+    pub const TABLES: [&'static str; 30] = [
         "meta",
         "accounts",
         "usernames",
@@ -1151,6 +1155,8 @@ impl Store {
         "api_prefs",
         "api_usage",
         "api_samples",
+        "api_history",
+        "api_history_bodies",
     ];
 
     /// Writes a consistent copy of the store to a new file `to` (DOC-25 §3.4.6): a new redb file
@@ -1198,6 +1204,8 @@ impl Store {
         copy_table(&read, &write, api_mine::API_PREFS)?;
         copy_table(&read, &write, api_mine::API_USAGE)?;
         copy_table(&read, &write, api_mine::API_SAMPLES)?;
+        copy_table(&read, &write, api_mine::API_HISTORY)?;
+        copy_table(&read, &write, api_mine::API_HISTORY_BODIES)?;
         write.commit().map_err(err)
     }
 }

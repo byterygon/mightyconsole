@@ -43,6 +43,9 @@ pub struct Prefs {
     pub favourites: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent: Vec<String>,
+    /// Keep the response bodies of my sends in history (DOC-30 OQ 23).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub history_bodies: bool,
 }
 
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
@@ -63,6 +66,8 @@ pub struct ApiPrefsOutput {
     pub favourites: Vec<String>,
     /// Newest first.
     pub recent: Vec<String>,
+    /// Whether history keeps my response bodies (7 days, at most 1 MiB each).
+    pub history_bodies: bool,
 }
 
 /// Each part given replaces mine; the parts left out stay.
@@ -85,6 +90,9 @@ pub struct ApiPrefsSetInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub recent: Option<Vec<String>>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub history_bodies: Option<bool>,
 }
 
 /// An environment of the API, as the settings need it.
@@ -182,6 +190,9 @@ pub fn apply(mut prefs: Prefs, input: ApiPrefsSetInput, envs: &[Env]) -> Result<
         check_entries("recent", &list, MAX_RECENT)?;
         prefs.recent = list;
     }
+    if let Some(on) = input.history_bodies {
+        prefs.history_bodies = on;
+    }
     Ok(prefs)
 }
 
@@ -198,6 +209,7 @@ pub fn output(prefs: Prefs, envs: &[Env]) -> ApiPrefsOutput {
         seen_version: prefs.seen_version,
         favourites: prefs.favourites,
         recent: prefs.recent,
+        history_bodies: prefs.history_bodies,
     }
 }
 
@@ -288,6 +300,7 @@ mod tests {
             seen_version: None,
             favourites: None,
             recent: None,
+            history_bodies: None,
         }
     }
 

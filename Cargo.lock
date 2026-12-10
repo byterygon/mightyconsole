@@ -4095,6 +4095,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
+ "cookie",
  "dirs",
  "eventsource-stream",
  "flate2",

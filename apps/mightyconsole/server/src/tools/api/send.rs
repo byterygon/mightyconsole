@@ -72,7 +72,7 @@ pub struct ApiSendInput {
 }
 
 /// Whose credential a send used, never its value.
-#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiCredentialUsed {
     /// `mine`, `api` or `none`.
@@ -181,6 +181,10 @@ pub struct ApiSendOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub redirect: Option<ApiRedirect>,
+    /// The cookies the answer set, now in the jar.
+    pub cookies_set: Vec<super::cookies::ApiCookie>,
+    /// Whether the send is in my history (it is not when my usage is full).
+    pub in_history: bool,
     pub timeline: ApiTimeline,
 }
 
@@ -676,7 +680,19 @@ async fn send_noted(
         );
         blocking(move || read_mine(&store, &profile_id, &user, &env)).await?
     };
-    let built = build_request(&draft, &env, &mine).map_err(refused)?;
+    let mut built = build_request(&draft, &env, &mine).map_err(refused)?;
+    // The jar's cookies first; the request's own and the credential's win (DOC-30 OQ 24).
+    let jar = handle.value.cookies.pairs(&env.id, &built.url.url());
+    if !jar.is_empty() {
+        let typed = built
+            .headers
+            .iter()
+            .position(|(h, _)| h.eq_ignore_ascii_case("cookie"))
+            .map(|i| built.headers.remove(i).1);
+        if let Some(value) = super::cookies::merge(&jar, typed.as_deref()) {
+            built.headers.push(("Cookie".into(), value));
+        }
+    }
     notes.push(("endpoint", built.endpoint.clone()));
     if write && env.protected && input.protected_confirmed != Some(true) {
         return Err(ToolError::invalid(
@@ -705,10 +721,11 @@ async fn send_noted(
                 format!("{name}: not a header value"),
             )
         })?;
-        if built
-            .secrets
-            .iter()
-            .any(|s| s == value.to_str().unwrap_or_default())
+        if name.eq_ignore_ascii_case("cookie")
+            || built
+                .secrets
+                .iter()
+                .any(|s| s == value.to_str().unwrap_or_default())
             || built
                 .applied
                 .place
@@ -744,6 +761,7 @@ async fn send_noted(
         })
         .unwrap_or_default();
     let connector = super::client::connector(&profile, via);
+    let sent_at = u64::try_from(super::cookies::now_ms()).unwrap_or(0);
     let answer = super::http::exchange(connector, tls, &built.url.url(), request, deadline).await?;
     notes.push(("status", answer.status.to_string()));
     notes.push(("bytes_out", bytes_out.to_string()));
@@ -763,6 +781,16 @@ async fn send_noted(
                 location,
             }
         });
+    let set_cookies: Vec<&str> = answer
+        .headers
+        .iter()
+        .filter(|(h, _)| h.eq_ignore_ascii_case("set-cookie"))
+        .map(|(_, v)| v.as_str())
+        .collect();
+    let cookies_set = handle
+        .value
+        .cookies
+        .store(&env.id, &built.url.url(), &set_cookies);
     let total = answer.body.len();
     let body = Arc::new(answer.body);
     let response_id =
@@ -780,7 +808,7 @@ async fn send_noted(
         name: name.clone(),
         value: mask(value, &built.secrets),
     }));
-    Ok(ApiSendOutput {
+    let mut out = ApiSendOutput {
         status: answer.status,
         reason: answer.reason.clone(),
         headers: answer
@@ -807,6 +835,8 @@ async fn send_noted(
         unencrypted: built.url.scheme() == "http",
         replaced: built.replaced.clone(),
         redirect,
+        cookies_set,
+        in_history: false,
         timeline: ApiTimeline {
             request_line,
             request_headers,
@@ -836,7 +866,46 @@ async fn send_noted(
                 })
                 .collect(),
         },
+    };
+
+    // History (DOC-30 OQ 23): the request as sent, credentials and cookie values masked.
+    let detail = super::history::ApiHistoryDetail {
+        entry: super::history::ApiHistoryEntry {
+            id: String::new(),
+            at: sent_at,
+            environment: env.id.clone(),
+            method: method.clone(),
+            url: out.url.clone(),
+            endpoint: (!built.endpoint.is_empty()).then(|| built.endpoint.clone()),
+            status: out.status,
+            reason: out.reason.clone(),
+            total_ms: answer.total_ms,
+            bytes_out,
+            bytes_in: answer.bytes_in,
+            credential: out.credential.clone(),
+            has_body: false,
+        },
+        request: draft,
+        request_line: out.timeline.request_line.clone(),
+        request_headers: super::history::kept_headers(&out.timeline.request_headers),
+        response_headers: super::history::kept_headers(&out.headers),
+        body_base64: None,
+    };
+    let keep_body = mine.prefs.history_bodies
+        && !answer.cut
+        && total <= crate::store::api_mine::MAX_HISTORY_BODY;
+    let kept_body = keep_body.then(|| Arc::clone(&body));
+    out.in_history = blocking(move || {
+        Ok(super::history::record(
+            &store,
+            &profile_id,
+            &user,
+            detail,
+            kept_body.as_ref().map(|b| b.as_slice()),
+        ))
     })
+    .await?;
+    Ok(out)
 }
 
 /// `api.send.*` and `api.response.read`.
