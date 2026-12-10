@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:b7a6bbfdd374b43719387e6c9cadef298438b794bab552ed48ef751108758a9a";
+export const SCHEMA_HASH = "sha256:83d6cecb29d312ce96157886064231e9e6742a09b60e28f4b9c96c3409551cdf";
 
 // ---- Types
 
@@ -129,6 +129,25 @@ export type AdminView = {
  */
 id: string, displayName: string, sinceMs?: number, by?: Person, };
 
+export type ApiAttempt = { at: number, by: string, outcome: string, error?: string, };
+
+export type ApiChangeCounts = { added: number, removed: number, moved: number, changed: number, };
+
+/**
+ * The changes from one version to another.
+ */
+export type ApiChanges = { 
+/**
+ * `info.version`, when it changed.
+ */
+infoVersion?: ApiFromTo, added: Array<ApiEndpoint>, removed: Array<ApiEndpoint>, 
+/**
+ * The same `operationId` at another method or path.
+ */
+moved: Array<ApiMoved>, changed: Array<ApiEndpointChange>, serversAdded: Array<string>, serversRemoved: Array<string>, };
+
+export type ApiChangesInput = { connId: string, from: number, to: number, };
+
 export type ApiConnIdInput = { connId: string, };
 
 export type ApiConnectInput = { 
@@ -143,6 +162,59 @@ export type ApiConnectOutput = { connId: string, };
  * One of the specs a page lists.
  */
 export type ApiDefinition = { name: string, url: string, };
+
+/**
+ * One operation of the spec.
+ */
+export type ApiEndpoint = { 
+/**
+ * The method and the path with its parameters' names blanked: `GET /users/{}/posts`.
+ */
+key: string, method: string, path: string, operationId?: string, summary?: string, tags: Array<string>, deprecated: boolean, };
+
+/**
+ * What changed on one endpoint, named by its key in the newer version.
+ */
+export type ApiEndpointChange = { key: string, paramsAdded: Array<ApiParam>, paramsRemoved: Array<ApiParam>, paramsRetyped: Array<ApiParamRetyped>, 
+/**
+ * The body's media types or schemas.
+ */
+body: boolean, 
+/**
+ * The statuses whose answer changed, came or went.
+ */
+responses: Array<string>, security: boolean, };
+
+/**
+ * One endpoint as the document has it.
+ */
+export type ApiEndpointDetail = { version: number, key: string, method: string, path: string, 
+/**
+ * The operation object.
+ */
+operation: unknown, 
+/**
+ * The path item's own `parameters`, which the operation's add to or override.
+ */
+pathParameters: unknown, 
+/**
+ * `#/components/…` to its value, for every internal reference reached that fits.
+ */
+refs: Record<string, unknown>, 
+/**
+ * Internal references reached that did not fit: read each with `api.spec.schema`.
+ */
+leftOut: Array<string>, 
+/**
+ * References to another file or URL, or that name nothing: not loaded (DOC-30 OQ 8).
+ */
+external: Array<string>, };
+
+export type ApiEndpointInput = { connId: string, 
+/**
+ * The endpoint key, `GET /users/{}`.
+ */
+key: string, version?: number | null, };
 
 /**
  * Whether an environment's base URL answers.
@@ -180,6 +252,44 @@ servers: Array<ApiServer>, };
  */
 export type ApiFoundVia = "link" | "query" | "page" | "config" | "inline" | "wellKnown";
 
+export type ApiFromTo = { from: string, to: string, };
+
+export type ApiIndexInput = { connId: string, 
+/**
+ * The current version when left out.
+ */
+version?: number | null, page?: number | null, };
+
+/**
+ * A page of the index.
+ */
+export type ApiIndexPage = { version: number, title: string, infoVersion: string, openapi: string, servers: Array<ApiServer>, tags: Array<string>, endpoints: Array<ApiEndpoint>, 
+/**
+ * From 0.
+ */
+page: number, pages: number, total: number, };
+
+export type ApiMoved = { operationId: string, 
+/**
+ * The endpoint key before.
+ */
+from: string, 
+/**
+ * The endpoint now.
+ */
+to: ApiEndpoint, };
+
+/**
+ * A parameter: where it goes, its name and its type with its format (`string uuid`).
+ */
+export type ApiParam = { 
+/**
+ * `path`, `query`, `header` or `cookie`.
+ */
+in: string, name: string, type: string, };
+
+export type ApiParamRetyped = { in: string, name: string, from: string, to: string, };
+
 /**
  * A resource type, as discovery lists it (the preferred version of each group).
  */
@@ -194,9 +304,64 @@ group: string, version: string, kind: string,
 plural: string, namespaced: boolean, verbs: Array<string>, shortNames: Array<string>, categories: Array<string>, };
 
 /**
+ * One schema (or any internal reference).
+ */
+export type ApiSchema = { version: number, ref: string, value: unknown, 
+/**
+ * `#/components/…` to its value, for every internal reference reached that fits.
+ */
+refs: Record<string, unknown>, 
+/**
+ * Internal references reached that did not fit: read each with `api.spec.schema`.
+ */
+leftOut: Array<string>, 
+/**
+ * References to another file or URL, or that name nothing: not loaded (DOC-30 OQ 8).
+ */
+external: Array<string>, };
+
+export type ApiSchemaInput = { connId: string, 
+/**
+ * An internal reference, `#/components/schemas/User`.
+ */
+ref: string, version?: number | null, };
+
+/**
  * A server the spec lists: information only, never adopted (DOC-30 §3.9.2).
  */
 export type ApiServer = { url: string, description?: string, };
+
+export type ApiSyncInput = { connId: string, 
+/**
+ * Sync now even within 30 s of the last attempt, and fetch the whole document again.
+ */
+force?: boolean | null, };
+
+/**
+ * The outcome of a sync.
+ */
+export type ApiSyncOutcome = "new" | "unchanged" | "recent" | "failed";
+
+/**
+ * What a sync did.
+ */
+export type ApiSyncOutput = { outcome: ApiSyncOutcome, 
+/**
+ * The current version after it.
+ */
+version?: number, 
+/**
+ * When the attempt was made (Unix ms).
+ */
+at: number, 
+/**
+ * Why it failed (the current copy stays).
+ */
+error?: string, 
+/**
+ * Endpoints added, removed, moved and changed by a new version.
+ */
+counts?: ApiChangeCounts, };
 
 export type ApiTestOutput = { 
 /**
@@ -218,6 +383,25 @@ tried: Array<ApiTried>, fetches: number, elapsedMs: number, environments: Array<
 export type ApiTried = { url: string, reason: ApiTriedReason, status?: number, detail?: string, };
 
 export type ApiTriedReason = "status" | "nothingNamed" | "notASpec" | "overLimit" | "unreachable";
+
+/**
+ * One kept version.
+ */
+export type ApiVersion = { version: number, fetchedAt: number, fetchedBy: string, title: string, infoVersion: string, endpoints: number, };
+
+export type ApiVersionsOutput = { current?: number, 
+/**
+ * What a sync fetches.
+ */
+resolvedUrl?: string, 
+/**
+ * Oldest first.
+ */
+versions: Array<ApiVersion>, 
+/**
+ * The last sync attempt.
+ */
+lastAttempt?: ApiAttempt, };
 
 /**
  * Pushed on `app.events` (spec §2.7). One subscription per page.
@@ -6760,6 +6944,12 @@ export interface Procedures {
   readonly "admin.workspaces.update": ProcedureDef<"mutation", WorkspaceUpdateInput, WorkspaceView, ToolError>;
   readonly "api.connect": ProcedureDef<"mutation", ApiConnectInput, ApiConnectOutput, ToolError>;
   readonly "api.disconnect": ProcedureDef<"mutation", ApiConnIdInput, Empty, ToolError>;
+  readonly "api.spec.changes": ProcedureDef<"query", ApiChangesInput, ApiChanges, ToolError>;
+  readonly "api.spec.endpoint": ProcedureDef<"query", ApiEndpointInput, ApiEndpointDetail, ToolError>;
+  readonly "api.spec.index": ProcedureDef<"query", ApiIndexInput, ApiIndexPage, ToolError>;
+  readonly "api.spec.schema": ProcedureDef<"query", ApiSchemaInput, ApiSchema, ToolError>;
+  readonly "api.spec.sync": ProcedureDef<"mutation", ApiSyncInput, ApiSyncOutput, ToolError>;
+  readonly "api.spec.versions": ProcedureDef<"query", ApiConnIdInput, ApiVersionsOutput, ToolError>;
   readonly "api.test": ProcedureDef<"mutation", ToolTestInput, ApiTestOutput, ToolError>;
   readonly "app.account.changePassword": ProcedureDef<"mutation", ChangePasswordInput, Empty, ToolError>;
   readonly "app.account.totp.begin": ProcedureDef<"mutation", Empty, TotpEnrolmentOutput, ToolError>;
@@ -7113,6 +7303,14 @@ export interface Api {
   readonly api: {
     readonly connect: Procedures["api.connect"];
     readonly disconnect: Procedures["api.disconnect"];
+    readonly spec: {
+      readonly changes: Procedures["api.spec.changes"];
+      readonly endpoint: Procedures["api.spec.endpoint"];
+      readonly index: Procedures["api.spec.index"];
+      readonly schema: Procedures["api.spec.schema"];
+      readonly sync: Procedures["api.spec.sync"];
+      readonly versions: Procedures["api.spec.versions"];
+    };
     readonly test: Procedures["api.test"];
   };
   readonly app: {
@@ -7904,6 +8102,68 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    spec: {
+      changes: {
+        name: "api.spec.changes",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      endpoint: {
+        name: "api.spec.endpoint",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      index: {
+        name: "api.spec.index",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      schema: {
+        name: "api.spec.schema",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      sync: {
+        name: "api.spec.sync",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
+        timeoutMaxMs: 300000,
+      },
+      versions: {
+        name: "api.spec.versions",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     test: {
       name: "api.test",

@@ -1,0 +1,268 @@
+//! The spec copies of the API client (DOC-30 §3.3, §3.4, §3.12): `api_specs`, one row per API
+//! (its profile id) with the current version, where a sync fetches and the versions kept; and
+//! `api_spec_versions`, the parts of each version compressed with zstd, keyed
+//! `<profile>\0<version, 10 digits>\0<part>`: `d` the document (JSON), `i` its index, `c` the
+//! changes against the version before (none for the first).
+//!
+//! A version is written with its row in one transaction, and the versions past the limits
+//! ([`MAX_VERSIONS`], [`MAX_KEPT_BYTES`]) go in the same transaction, oldest first, never the
+//! current one.
+
+use ambidex_axum::accounts::StoreError;
+use redb::{ReadableDatabase, ReadableTable, TableDefinition};
+use serde::{Deserialize, Serialize};
+
+use super::{Store, err, json, read_json};
+
+pub(crate) const API_SPECS: TableDefinition<&str, &[u8]> = TableDefinition::new("api_specs");
+pub(crate) const API_SPEC_VERSIONS: TableDefinition<&str, &[u8]> =
+    TableDefinition::new("api_spec_versions");
+
+/// Versions kept per API (§3.4).
+pub const MAX_VERSIONS: usize = 20;
+/// Their compressed size kept per API.
+pub const MAX_KEPT_BYTES: u64 = 128 * 1024 * 1024;
+
+/// A part of a version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Document,
+    Index,
+    Changes,
+}
+
+impl Part {
+    fn tag(self) -> char {
+        match self {
+            Part::Document => 'd',
+            Part::Index => 'i',
+            Part::Changes => 'c',
+        }
+    }
+
+    const ALL: [Part; 3] = [Part::Document, Part::Index, Part::Changes];
+}
+
+fn key(profile: &str, version: u64, part: Part) -> String {
+    format!("{profile}\0{version:010}\0{}", part.tag())
+}
+
+/// One kept version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionMeta {
+    pub version: u64,
+    /// Unix ms.
+    pub fetched_at: u64,
+    pub fetched_by: String,
+    /// Hex SHA-256 of the normalised document.
+    pub sha256: String,
+    /// Its parts, compressed.
+    pub bytes: u64,
+    pub title: String,
+    pub info_version: String,
+    pub endpoints: u32,
+}
+
+/// The last sync attempt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attempt {
+    pub at: u64,
+    pub by: String,
+    /// `new`, `unchanged` or `failed`.
+    pub outcome: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The row of an API.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpecRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<u64>,
+    /// What a sync fetches, found from `link` (and `definition`): a changed link discovers again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_modified: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_attempt: Option<Attempt>,
+    /// Oldest first.
+    #[serde(default)]
+    pub versions: Vec<VersionMeta>,
+}
+
+impl SpecRow {
+    /// The version a new copy gets.
+    pub fn next_version(&self) -> u64 {
+        self.versions.last().map_or(1, |v| v.version + 1)
+    }
+
+    /// Drops the oldest versions past the limits, never the current one; the versions dropped.
+    fn prune(&mut self) -> Vec<u64> {
+        let mut gone = Vec::new();
+        loop {
+            let total: u64 = self.versions.iter().map(|v| v.bytes).sum();
+            if self.versions.len() <= MAX_VERSIONS && total <= MAX_KEPT_BYTES {
+                return gone;
+            }
+            let Some(at) = self
+                .versions
+                .iter()
+                .position(|v| Some(v.version) != self.current)
+            else {
+                return gone;
+            };
+            gone.push(self.versions.remove(at).version);
+        }
+    }
+}
+
+/// zstd at a level that keeps a sync quick.
+pub fn compress(bytes: &[u8]) -> Result<Vec<u8>, StoreError> {
+    zstd::bulk::compress(bytes, 3).map_err(err)
+}
+
+impl Store {
+    /// The row of `profile`, `None` before its first sync.
+    pub fn api_spec(&self, profile: &str) -> Result<Option<SpecRow>, StoreError> {
+        let read = self.db.begin_read().map_err(err)?;
+        let table = read.open_table(API_SPECS).map_err(err)?;
+        match table.get(profile).map_err(err)? {
+            Some(row) => read_json(row.value(), "an API spec row").map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// A part of a version, decompressed (at most `max` bytes); `None` when not kept.
+    pub fn api_spec_part(
+        &self,
+        profile: &str,
+        version: u64,
+        part: Part,
+        max: usize,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        let read = self.db.begin_read().map_err(err)?;
+        let table = read.open_table(API_SPEC_VERSIONS).map_err(err)?;
+        let Some(row) = table
+            .get(key(profile, version, part).as_str())
+            .map_err(err)?
+        else {
+            return Ok(None);
+        };
+        zstd::bulk::decompress(row.value(), max)
+            .map(Some)
+            .map_err(err)
+    }
+
+    /// Writes the row alone (an attempt that brought no new version).
+    pub fn put_api_spec(&self, profile: &str, row: &SpecRow) -> Result<(), StoreError> {
+        let write = self.db.begin_write().map_err(err)?;
+        {
+            let mut table = write.open_table(API_SPECS).map_err(err)?;
+            table.insert(profile, json(row)?.as_slice()).map_err(err)?;
+        }
+        write.commit().map_err(err)
+    }
+
+    /// Writes a new version (its parts compressed, `meta.bytes` set here) as the current one,
+    /// with `row`, and drops what the limits leave out. Returns the versions dropped.
+    pub fn put_api_spec_version(
+        &self,
+        profile: &str,
+        mut row: SpecRow,
+        mut meta: VersionMeta,
+        parts: [Option<Vec<u8>>; 3],
+    ) -> Result<Vec<u64>, StoreError> {
+        meta.bytes = parts.iter().flatten().map(|p| p.len() as u64).sum();
+        let version = meta.version;
+        row.current = Some(version);
+        row.versions.push(meta);
+        let gone = row.prune();
+        let write = self.db.begin_write().map_err(err)?;
+        {
+            let mut versions = write.open_table(API_SPEC_VERSIONS).map_err(err)?;
+            for (part, bytes) in Part::ALL.into_iter().zip(parts) {
+                if let Some(bytes) = bytes {
+                    versions
+                        .insert(key(profile, version, part).as_str(), bytes.as_slice())
+                        .map_err(err)?;
+                }
+            }
+            for old in &gone {
+                for part in Part::ALL {
+                    versions
+                        .remove(key(profile, *old, part).as_str())
+                        .map_err(err)?;
+                }
+            }
+            let mut table = write.open_table(API_SPECS).map_err(err)?;
+            table.insert(profile, json(&row)?.as_slice()).map_err(err)?;
+        }
+        write.commit().map_err(err)?;
+        Ok(gone)
+    }
+}
+
+/// Removes an API's copy and versions, in a transaction the caller holds (the profile's delete).
+pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result<(), StoreError> {
+    write
+        .open_table(API_SPECS)
+        .map_err(err)?
+        .remove(profile)
+        .map_err(err)?;
+    let mut versions = write.open_table(API_SPEC_VERSIONS).map_err(err)?;
+    let (from, to) = (format!("{profile}\0"), format!("{profile}\u{1}"));
+    let keys: Vec<String> = versions
+        .range(from.as_str()..to.as_str())
+        .map_err(err)?
+        .map(|row| row.map(|(k, _)| k.value().to_owned()))
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    for k in keys {
+        versions.remove(k.as_str()).map_err(err)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta(version: u64, bytes: u64) -> VersionMeta {
+        VersionMeta {
+            version,
+            fetched_at: 0,
+            fetched_by: "u".into(),
+            sha256: String::new(),
+            bytes,
+            title: String::new(),
+            info_version: String::new(),
+            endpoints: 0,
+        }
+    }
+
+    #[test]
+    fn the_oldest_go_first_and_never_the_current() {
+        let mut row = SpecRow {
+            versions: (1..=21).map(|v| meta(v, 1)).collect(),
+            current: Some(21),
+            ..SpecRow::default()
+        };
+        assert_eq!(row.prune(), [1]);
+        assert_eq!(row.next_version(), 22);
+        // One huge current version stays alone.
+        row.versions.push(meta(22, MAX_KEPT_BYTES + 1));
+        row.current = Some(22);
+        assert_eq!(row.prune().len(), 20);
+        assert_eq!(row.versions, [meta(22, MAX_KEPT_BYTES + 1)]);
+    }
+}

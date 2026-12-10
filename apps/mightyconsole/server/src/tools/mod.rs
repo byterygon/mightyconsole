@@ -92,6 +92,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     k8s::mount(router, hub)?;
     langgraph::mount(router, hub)?;
     router.mount(api::ApiApi(Arc::clone(hub)))?;
+    router.mount(api::ApiSpecApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalNamespacesApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalWorkflowsApi(Arc::clone(hub)))?;

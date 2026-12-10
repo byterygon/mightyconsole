@@ -13,24 +13,32 @@ pub mod client;
 pub mod discover;
 pub mod document;
 pub mod page;
+pub mod read;
 mod swagger2;
+pub mod sync;
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use ambidex::{Ctx, rpc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
 use url::Url;
 
 use self::client::SpecClient;
 use self::discover::{ApiDefinition, ApiFoundVia, ApiTried, Outcome};
 use self::document::{ApiServer, Document};
+use self::read::{ApiEndpointDetail, ApiIndexPage, ApiSchema};
+use self::sync::{ApiSyncOutput, STALE_MS};
+use crate::core::route::Via;
 use crate::core::stored::ToolTestInput;
 use crate::core::tls::TlsOptions;
-use crate::core::{Empty, Hub, ToolError, ToolResult};
+use crate::core::{Empty, Handle, Hub, ToolError, ToolErrorKind, ToolResult};
+use crate::store::Store;
+use crate::store::api_specs::{Part, SpecRow};
 
 /// The tool's id and namespace.
 pub const TOOL: &str = "api";
@@ -168,6 +176,101 @@ pub struct ApiTestOutput {
     pub environments: Vec<ApiEnvironmentCheck>,
 }
 
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiSyncInput {
+    pub conn_id: String,
+    /// Sync now even within 30 s of the last attempt, and fetch the whole document again.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub force: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiIndexInput {
+    pub conn_id: String,
+    /// The current version when left out.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub version: Option<u64>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub page: Option<u32>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiEndpointInput {
+    pub conn_id: String,
+    /// The endpoint key, `GET /users/{}`.
+    pub key: String,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub version: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiSchemaInput {
+    pub conn_id: String,
+    /// An internal reference, `#/components/schemas/User`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub version: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiChangesInput {
+    pub conn_id: String,
+    pub from: u64,
+    pub to: u64,
+}
+
+/// One kept version.
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiVersion {
+    pub version: u64,
+    pub fetched_at: u64,
+    pub fetched_by: String,
+    pub title: String,
+    pub info_version: String,
+    pub endpoints: u32,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiVersionsOutput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub current: Option<u64>,
+    /// What a sync fetches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub resolved_url: Option<String>,
+    /// Oldest first.
+    pub versions: Vec<ApiVersion>,
+    /// The last sync attempt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_attempt: Option<ApiAttempt>,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiAttempt {
+    pub at: u64,
+    pub by: String,
+    pub outcome: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<String>,
+}
+
 /// An open API: its profile, resolved afresh by each call that needs it.
 pub struct ApiConn {
     pub profile_id: String,
@@ -196,6 +299,72 @@ pub fn resolved_servers(doc: &Document, base: &Url) -> Vec<ApiServer> {
         .collect()
 }
 
+/// Starts a sync in the background when the copy is older than [`STALE_MS`] (DOC-30 §3.4),
+/// with the profile this connect resolved; recorded once it ends ([`crate::audit::Event::ApiSync`]).
+async fn sync_if_stale(
+    hub: &Arc<Hub>,
+    ctx: &Ctx,
+    store: Arc<Store>,
+    profile_id: String,
+    profile: ConnectApiProfile,
+    via: Via,
+    target: security_types::TargetRef,
+) {
+    let row = {
+        let (store, id) = (Arc::clone(&store), profile_id.clone());
+        tokio::task::spawn_blocking(move || store.api_spec(&id)).await
+    };
+    let Ok(Ok(row)) = row else {
+        return;
+    };
+    let now = security_types::unix_now_ms();
+    // Fresh: confirmed by a sync within STALE_MS (an unchanged one too), or tried within the spacing.
+    let fresh = row
+        .as_ref()
+        .and_then(|r| r.last_attempt.as_ref())
+        .is_some_and(|a| {
+            let age = now.saturating_sub(a.at);
+            age < sync::SPACING_MS || (a.outcome != "failed" && age < STALE_MS)
+        });
+    if fresh {
+        return;
+    }
+    let hub = Arc::clone(hub);
+    let principal = ctx.principal().clone();
+    let parent = ambidex::CallScope::current()
+        .map(|s| s.correlation_id().to_owned())
+        .unwrap_or_default();
+    tokio::spawn(async move {
+        let done = sync::sync(store, &profile_id, &profile, via, &principal.id, false).await;
+        let (fields, error) = match &done {
+            Ok(out) => (sync_notes(out), None),
+            Err(e) => (
+                vec![("profile", profile_id.clone())],
+                Some(e.message.clone()),
+            ),
+        };
+        hub.audit_event(&crate::audit::Event::ApiSync {
+            principal,
+            target: Some(target),
+            parent,
+            fields,
+            error,
+        });
+    });
+}
+
+/// The audit detail of a sync: the version and how many endpoints changed (DOC-30 §3.9.4).
+fn sync_notes(out: &ApiSyncOutput) -> Vec<(&'static str, String)> {
+    let mut notes = vec![("outcome", format!("{:?}", out.outcome).to_lowercase())];
+    if let Some(v) = out.version {
+        notes.push(("version", v.to_string()));
+    }
+    if let Some(c) = out.counts {
+        notes.push(("changed", c.total().to_string()));
+    }
+    notes
+}
+
 /// `api.connect`, `api.test` and `api.disconnect`.
 pub struct ApiApi(pub Arc<Hub>);
 
@@ -209,13 +378,18 @@ impl ApiApi {
             .connect_profile_via::<ConnectApiProfile>(&ctx, TOOL, input.profile_id.clone())
             .await?;
         // Its TLS options and credential are usable: said now rather than at the first sync.
-        SpecClient::new(&profile, via)?;
+        SpecClient::new(&profile, via.clone())?;
         let conn = ApiConn {
-            profile_id: input.profile_id,
+            profile_id: input.profile_id.clone(),
         };
         let handle = self
             .0
-            .insert_for(&ctx.session().id, TOOL, Arc::new(conn), target);
+            .insert_for(&ctx.session().id, TOOL, Arc::new(conn), target.clone());
+        if profile.spec.is_some()
+            && let Some(store) = self.0.store()
+        {
+            sync_if_stale(&self.0, &ctx, store, input.profile_id, profile, via, target).await;
+        }
         Ok(ApiConnectOutput {
             conn_id: handle.conn_id,
         })
@@ -325,5 +499,236 @@ mod tests {
             .map(|s| s.url)
             .collect();
         assert_eq!(urls, ["https://h.example/v1", "https://eu.example/api"]);
+    }
+}
+
+fn conn(hub: &Hub, ctx: &Ctx, conn_id: &str) -> Result<Handle<ApiConn>, ToolError> {
+    hub.get::<ApiConn>(&ctx.session().id, TOOL, conn_id)
+}
+
+fn store_of(hub: &Hub) -> Result<Arc<Store>, ToolError> {
+    hub.store().ok_or_else(|| {
+        ToolError::new(
+            ToolErrorKind::Remote,
+            TOOL,
+            "this server keeps no spec copies",
+        )
+    })
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ToolError> + Send + 'static,
+) -> Result<T, ToolError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| ToolError::new(ToolErrorKind::Remote, TOOL, e.to_string()))?
+}
+
+fn store_error(e: impl fmt::Display) -> ToolError {
+    ToolError::new(ToolErrorKind::Remote, TOOL, format!("the spec store: {e}"))
+}
+
+/// The row of an API and the version asked (the current one when none is).
+fn version_of(row: Option<SpecRow>, asked: Option<u64>) -> Result<(SpecRow, u64), ToolError> {
+    let row = row.ok_or_else(|| {
+        ToolError::not_found(TOOL, "spec", "this API has no spec copy yet: sync it")
+    })?;
+    let version = asked.or(row.current).ok_or_else(|| {
+        ToolError::not_found(TOOL, "spec", "this API has no spec copy yet: sync it")
+    })?;
+    if !row.versions.iter().any(|v| v.version == version) {
+        return Err(ToolError::not_found(
+            TOOL,
+            "version",
+            format!("version {version} is not kept"),
+        ));
+    }
+    Ok((row, version))
+}
+
+/// Documents read lately, so that reading endpoint after endpoint does not decompress and parse
+/// the whole document each time.
+// shortcut: two documents of the whole server, when more people read specs at once make it per API.
+/// A document read lately: the profile, the version and the parsed document.
+type Read = (String, u64, Arc<Value>);
+static DOCUMENTS: LazyLock<Mutex<Vec<Read>>> = LazyLock::new(Mutex::default);
+const DOCUMENTS_KEPT: usize = 2;
+
+fn document_of(store: &Store, profile: &str, version: u64) -> Result<Arc<Value>, ToolError> {
+    {
+        let cache = DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, _, doc)) = cache.iter().find(|(p, v, _)| p == profile && *v == version) {
+            return Ok(Arc::clone(doc));
+        }
+    }
+    let bytes = store
+        .api_spec_part(
+            profile,
+            version,
+            Part::Document,
+            document::MAX_DOCUMENT_BYTES,
+        )
+        .map_err(store_error)?
+        .ok_or_else(|| {
+            ToolError::not_found(TOOL, "version", format!("version {version} is not kept"))
+        })?;
+    let doc = Arc::new(serde_json::from_slice::<Value>(&bytes).map_err(store_error)?);
+    let mut cache = DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner());
+    cache.retain(|(p, v, _)| !(p == profile && *v == version));
+    cache.insert(0, (profile.to_owned(), version, Arc::clone(&doc)));
+    cache.truncate(DOCUMENTS_KEPT);
+    Ok(doc)
+}
+
+/// `api.spec.*`: sync and read the spec copy.
+pub struct ApiSpecApi(pub Arc<Hub>);
+
+#[rpc::router(namespace = "api.spec")]
+impl ApiSpecApi {
+    /// Brings the copy in line with the link (DOC-30 §3.4); the profile is resolved again, so an
+    /// old connection never syncs an old link.
+    #[rpc::mutation(
+        perm = "api.read",
+        risk = Risk::Read,
+        audit = "always",
+        timeout_default = "2m",
+        timeout_max = "5m",
+    )]
+    async fn sync(&self, ctx: Ctx, input: ApiSyncInput) -> ToolResult<ApiSyncOutput> {
+        let handle = conn(&self.0, &ctx, &input.conn_id)?;
+        let store = store_of(&self.0)?;
+        let id = handle.value.profile_id.clone();
+        let (profile, _, via) = self
+            .0
+            .connect_profile_via::<ConnectApiProfile>(&ctx, TOOL, id.clone())
+            .await?;
+        let force = input.force.unwrap_or(false);
+        let out = sync::sync(store, &id, &profile, via, &ctx.principal().id, force).await?;
+        self.0.audit_notes().add(&ctx, sync_notes(&out));
+        Ok(out)
+    }
+
+    /// The versions kept and the last attempt.
+    #[rpc::query(perm = "api.read", risk = Risk::Read)]
+    async fn versions(&self, ctx: Ctx, input: ApiConnIdInput) -> ToolResult<ApiVersionsOutput> {
+        let handle = conn(&self.0, &ctx, &input.conn_id)?;
+        let store = store_of(&self.0)?;
+        let id = handle.value.profile_id.clone();
+        let row = blocking(move || store.api_spec(&id).map_err(store_error))
+            .await?
+            .unwrap_or_default();
+        Ok(ApiVersionsOutput {
+            current: row.current,
+            resolved_url: row.resolved_url,
+            versions: row
+                .versions
+                .into_iter()
+                .map(|v| ApiVersion {
+                    version: v.version,
+                    fetched_at: v.fetched_at,
+                    fetched_by: v.fetched_by,
+                    title: v.title,
+                    info_version: v.info_version,
+                    endpoints: v.endpoints,
+                })
+                .collect(),
+            last_attempt: row.last_attempt.map(|a| ApiAttempt {
+                at: a.at,
+                by: a.by,
+                outcome: a.outcome,
+                error: a.error,
+            }),
+        })
+    }
+
+    /// A page of the endpoint index.
+    #[rpc::query(perm = "api.read", risk = Risk::Read)]
+    async fn index(&self, ctx: Ctx, input: ApiIndexInput) -> ToolResult<ApiIndexPage> {
+        let handle = conn(&self.0, &ctx, &input.conn_id)?;
+        let store = store_of(&self.0)?;
+        let id = handle.value.profile_id.clone();
+        Ok(blocking(move || {
+            let (_, version) =
+                version_of(store.api_spec(&id).map_err(store_error)?, input.version)?;
+            let bytes = store
+                .api_spec_part(&id, version, Part::Index, document::MAX_DOCUMENT_BYTES)
+                .map_err(store_error)?
+                .ok_or_else(|| {
+                    ToolError::not_found(TOOL, "version", "this version's index is gone")
+                })?;
+            let index = serde_json::from_slice(&bytes).map_err(store_error)?;
+            Ok(read::page_of(index, version, input.page.unwrap_or(0)))
+        })
+        .await?)
+    }
+
+    /// One endpoint with the schemas it references.
+    #[rpc::query(perm = "api.read", risk = Risk::Read)]
+    async fn endpoint(&self, ctx: Ctx, input: ApiEndpointInput) -> ToolResult<ApiEndpointDetail> {
+        let handle = conn(&self.0, &ctx, &input.conn_id)?;
+        let store = store_of(&self.0)?;
+        let id = handle.value.profile_id.clone();
+        Ok(blocking(move || {
+            let (_, version) =
+                version_of(store.api_spec(&id).map_err(store_error)?, input.version)?;
+            let doc = document_of(&store, &id, version)?;
+            read::endpoint(&doc, version, &input.key).ok_or_else(|| {
+                ToolError::not_found(
+                    TOOL,
+                    "endpoint",
+                    format!("no endpoint {} in version {version}", input.key),
+                )
+            })
+        })
+        .await?)
+    }
+
+    /// One schema (any internal reference) with what it references.
+    #[rpc::query(perm = "api.read", risk = Risk::Read)]
+    async fn schema(&self, ctx: Ctx, input: ApiSchemaInput) -> ToolResult<ApiSchema> {
+        let handle = conn(&self.0, &ctx, &input.conn_id)?;
+        let store = store_of(&self.0)?;
+        let id = handle.value.profile_id.clone();
+        Ok(blocking(move || {
+            let (_, version) =
+                version_of(store.api_spec(&id).map_err(store_error)?, input.version)?;
+            let doc = document_of(&store, &id, version)?;
+            read::schema(&doc, version, &input.reference).ok_or_else(|| {
+                ToolError::not_found(
+                    TOOL,
+                    "schema",
+                    format!("{} names nothing in version {version}", input.reference),
+                )
+            })
+        })
+        .await?)
+    }
+
+    /// What changed from one kept version to another.
+    #[rpc::query(perm = "api.read", risk = Risk::Read)]
+    async fn changes(&self, ctx: Ctx, input: ApiChangesInput) -> ToolResult<changes::ApiChanges> {
+        let handle = conn(&self.0, &ctx, &input.conn_id)?;
+        let store = store_of(&self.0)?;
+        let id = handle.value.profile_id.clone();
+        Ok(blocking(move || {
+            let row = store.api_spec(&id).map_err(store_error)?;
+            let (row, from) = version_of(row, Some(input.from))?;
+            let (_, to) = version_of(Some(row), Some(input.to))?;
+            // Consecutive versions: what the sync kept.
+            if to == from + 1
+                && let Some(bytes) = store
+                    .api_spec_part(&id, to, Part::Changes, document::MAX_DOCUMENT_BYTES)
+                    .map_err(store_error)?
+            {
+                return serde_json::from_slice(&bytes).map_err(store_error);
+            }
+            let read = |v| {
+                document::from_value((*document_of(&store, &id, v)?).clone())
+                    .map_err(|e| store_error(format!("{e:?}")))
+            };
+            // shortcut: computed again for versions further apart; keep them if this shows up slow.
+            Ok(changes::changes(&read(from)?, &read(to)?))
+        })
+        .await?)
     }
 }
