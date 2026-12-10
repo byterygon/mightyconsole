@@ -25,6 +25,7 @@
 //! [`Hub::get`]: crate::core::Hub::get
 //! [`Hub::busy`]: crate::core::Hub::busy
 
+pub mod api;
 pub mod docker;
 pub mod echo;
 pub mod k8s;
