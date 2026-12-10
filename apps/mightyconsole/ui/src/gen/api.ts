@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:2949c50a2bb0fb4f7fe0531beadec6ac4b221335180958abdc233538c3d5a285";
+export const SCHEMA_HASH = "sha256:4e7ebe51b12061abb2dda31458181116c9cb9c7f7711499994afb84b0867c43e";
 
 // ---- Types
 
@@ -3251,7 +3251,15 @@ values: number, bytes: number,
 /**
  * Revisions kept per key.
  */
-history: number, ttlMs?: number, maxValueSize?: number, maxBytes?: number, storage: NatsStorage, replicas: number, compression: boolean, createdUs: number, 
+history: number, ttlMs?: number, maxValueSize?: number, maxBytes?: number, storage: NatsStorage, replicas: number, compression: boolean, 
+/**
+ * A key may carry its own TTL (NATS 2.11): Put then offers one. Cannot be turned off again.
+ */
+allowTtl: boolean, 
+/**
+ * How long the delete marker of an expired key stays.
+ */
+limitMarkersMs?: number, createdUs: number, 
 /**
  * The bucket it mirrors (a leaf node's copy).
  */
@@ -3268,7 +3276,12 @@ export type NatsKvConfig = { bucket: string, description?: string | null,
 /**
  * Revisions kept per key, 1 to 64.
  */
-history: number, ttlMs?: number | null, maxValueSize?: number | null, maxBytes?: number | null, storage: NatsStorage, replicas: number, compression: boolean, };
+history: number, ttlMs?: number | null, maxValueSize?: number | null, maxBytes?: number | null, storage: NatsStorage, replicas: number, compression: boolean, 
+/**
+ * Allows a TTL on each key, and how long the delete marker of an expired key stays (at least
+ * 1 s): limit markers. Absent: no per-key TTL.
+ */
+limitMarkersMs?: number | null, };
 
 export type NatsKvCreateInput = { connId: string, config: NatsKvConfig, };
 
@@ -3291,7 +3304,11 @@ operation: string, createdUs: number, size: number,
 /**
  * The value's first characters when it is UTF-8.
  */
-preview?: string, };
+preview?: string, 
+/**
+ * When the entry goes, from its `Nats-TTL`; absent when it carries none.
+ */
+expiresUs?: number, };
 
 export type NatsKvKeyInput = { connId: string, bucket: string, key: string, };
 
@@ -3315,11 +3332,22 @@ export type NatsKvKeysOutput = { keys: Array<NatsKvKey>,
  */
 truncated: boolean, };
 
+export type NatsKvPurgeInput = { connId: string, bucket: string, key: string, 
+/**
+ * How long the purge marker stays (whole seconds, at least 1 s); only on a bucket with
+ * per-key TTL.
+ */
+ttlMs?: number | null, };
+
 export type NatsKvPutInput = { connId: string, bucket: string, key: string, payload: ComposePayload, 
 /**
  * The key's current revision; 0 when it must not exist yet. A different one is `Conflict`.
  */
-expectRevision?: number | null, };
+expectRevision?: number | null, 
+/**
+ * When the key goes (`Nats-TTL`); only on a bucket with per-key TTL, else `Remote` 10166.
+ */
+ttl?: NatsTtl | null, };
 
 export type NatsKvPutOutput = { revision: number, bytes: number, schemaRef?: string, };
 
@@ -3612,7 +3640,17 @@ discardNewPerSubject: boolean, maxMessages?: number, maxBytes?: number, maxAgeMs
 /**
  * The server's default (2 minutes) when absent.
  */
-duplicateWindowMs?: number, allowDirect: boolean, allowRollup: boolean, denyDelete: boolean, denyPurge: boolean, compression: NatsCompression, sealed: boolean, mirror?: NatsStreamSource, sources: Array<NatsStreamSource>, };
+duplicateWindowMs?: number, allowDirect: boolean, allowRollup: boolean, denyDelete: boolean, denyPurge: boolean, 
+/**
+ * Messages may carry their own `Nats-TTL` (NATS 2.11). The server refuses to turn it off
+ * again (10052), so the form says so before it is turned on (DOC-21 OQ 144).
+ */
+allowMessageTtl: boolean, 
+/**
+ * How long a delete marker stays when a TTL removes a subject's last message, at least 1 s;
+ * absent: no marker.
+ */
+subjectDeleteMarkerTtlMs?: number, compression: NatsCompression, sealed: boolean, mirror?: NatsStreamSource, sources: Array<NatsStreamSource>, };
 
 export type NatsStreamConfigInput = { connId: string, config: NatsStreamConfig, };
 
@@ -3675,6 +3713,10 @@ deleted: number, };
  */
 export type NatsStreamSummary = { name: string, description?: string, subjects: Array<string>, messages: number, bytes: number, consumers: number, createdUs: number, storage: NatsStorage, retention: NatsRetention, sealed: boolean, 
 /**
+ * Whether a message may carry `Nats-TTL`: the Publish tab shows its TTL field only then.
+ */
+allowMessageTtl: boolean, 
+/**
  * The stream it mirrors.
  */
 mirror?: string, };
@@ -3708,6 +3750,11 @@ maxScan?: number | null,
  * Stop after this many matches.
  */
 limit?: number | null, };
+
+/**
+ * The TTL of one write: after a time, or never (a key that outlives the bucket's TTL).
+ */
+export type NatsTtl = { "kind": "after", ms: number, } | { "kind": "never" };
 
 export type NetworkIdInput = { connId: string, 
 /**
@@ -6622,7 +6669,7 @@ export interface Procedures {
   readonly "nats.kv.get": ProcedureDef<"query", NatsKvGetInput, MessageRecord, ToolError>;
   readonly "nats.kv.history": ProcedureDef<"query", NatsKvHistoryInput, Array<MessageRecord>, ToolError>;
   readonly "nats.kv.keys": ProcedureDef<"query", NatsKvKeysInput, NatsKvKeysOutput, ToolError>;
-  readonly "nats.kv.purge": ProcedureDef<"mutation", NatsKvKeyInput, Empty, ToolError>;
+  readonly "nats.kv.purge": ProcedureDef<"mutation", NatsKvPurgeInput, Empty, ToolError>;
   readonly "nats.kv.put": ProcedureDef<"mutation", NatsKvPutInput, NatsKvPutOutput, ToolError>;
   readonly "nats.kv.watch": ProcedureDef<"stream", NatsKvWatchInput, TailSummary, ToolError>;
   readonly "nats.monitor.control": ProcedureDef<"mutation", MonitorControlInput, Empty, ToolError>;
