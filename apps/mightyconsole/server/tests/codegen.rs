@@ -267,6 +267,13 @@ fn the_procedures_of_the_spec() {
         ("api.prefs.get", Query, "api.read", Risk::Read, defaults),
         ("api.prefs.set", Mutation, "api.read", Risk::Write, defaults),
         (
+            "api.requests.attach",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "api.requests.delete",
             Mutation,
             "api.read",

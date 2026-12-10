@@ -195,3 +195,156 @@ async fn my_requests_and_settings_are_mine_and_go_with_the_api() {
         "the usage comes back"
     );
 }
+
+/// Serves the spec of version `n` (set through the returned counter) at any path.
+async fn changing_spec() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::Ordering;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let version = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(1));
+    let v = std::sync::Arc::clone(&version);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut tcp, _)) = listener.accept().await else {
+                return;
+            };
+            let v = std::sync::Arc::clone(&v);
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match tcp.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let n = v.load(Ordering::SeqCst);
+                let (path, limit, tenant) = match n {
+                    1 => ("/items/{id}", "string", false),
+                    2 => ("/items/{id}", "integer", true),
+                    _ => ("/v2/items/{id}", "integer", true),
+                };
+                let mut params = vec![
+                    json!({ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }),
+                    json!({ "in": "query", "name": "limit", "schema": { "type": limit } }),
+                ];
+                if tenant {
+                    params.push(
+                        json!({ "in": "header", "name": "X-Tenant", "required": true,
+                                        "schema": { "type": "string" } }),
+                    );
+                }
+                let body = json!({ "openapi": "3.1.0", "info": { "title": "Items", "version": n.to_string() },
+                    "paths": { path: { "get": { "operationId": "getItem", "parameters": params } } } })
+                .to_string();
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = tcp.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    (port, version)
+}
+
+#[tokio::test]
+async fn my_requests_are_matched_again_after_each_sync_and_attached_by_hand() {
+    use std::sync::atomic::Ordering;
+    let t = start().await;
+    let (port, version) = changing_spec().await;
+    let mut a = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Items", "owner": { "kind": "personal" }, "fields": {
+            "spec": { "link": format!("http://127.0.0.1:{port}/openapi.json") },
+            "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://127.0.0.1:{port}") }],
+            "onServerHost": true } }),
+    )
+    .await;
+    let id = a.result(1).await["id"].as_str().unwrap().to_owned();
+    a.call(2, "api.connect", json!({ "profileId": id })).await;
+    let conn = a.result(2).await["connId"].clone();
+    let sync = |n: u32| (n, json!({ "connId": conn, "force": true }));
+    let (n, input) = sync(3);
+    a.call(n, "api.spec.sync", input).await;
+    assert_eq!(a.result(3).await["version"], 1);
+
+    let typed = json!({ "kind": "request", "name": "One item", "endpoint": "GET /items/{}",
+        "method": "GET", "path": "/items/{id}",
+        "params": [{ "in": "path", "name": "id", "value": "7", "sendAnyway": false },
+                   { "in": "query", "name": "limit", "value": "ten", "sendAnyway": false }],
+        "headers": [], "auth": { "kind": "inherit" }, "variables": {} });
+    a.call(
+        4,
+        "api.requests.save",
+        json!({ "connId": conn, "request": typed }),
+    )
+    .await;
+    let saved = a.result(4).await;
+    let rid = saved["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        saved["basis"]["fields"]["query:limit"], "string",
+        "set by the server"
+    );
+
+    // Version 2: limit is an integer now and a header is required.
+    version.store(2, Ordering::SeqCst);
+    let (n, input) = sync(5);
+    a.call(n, "api.spec.sync", input).await;
+    assert_eq!(a.result(5).await["version"], 2);
+    a.call(6, "api.requests.list", json!({ "connId": conn }))
+        .await;
+    let fit = a.result(6).await["items"][0]["fit"].clone();
+    assert_eq!(
+        fit["match"],
+        json!({ "state": "attached", "key": "GET /items/{}" })
+    );
+    assert_eq!(
+        fit["marks"],
+        json!([
+            { "field": "header:X-Tenant", "kind": "new", "required": true },
+            { "field": "query:limit", "kind": "retyped", "required": false, "expected": "integer" },
+        ])
+    );
+
+    // Version 3: the endpoint moved; found again by its operationId, then attached by hand.
+    version.store(3, Ordering::SeqCst);
+    let (n, input) = sync(7);
+    a.call(n, "api.spec.sync", input).await;
+    a.result(7).await;
+    a.call(8, "api.requests.get", json!({ "connId": conn, "id": rid }))
+        .await;
+    let got = a.result(8).await;
+    assert_eq!(
+        got["fit"]["match"],
+        json!({ "state": "moved", "key": "GET /v2/items/{}", "was": "GET /items/{}" })
+    );
+    assert_eq!(
+        got["request"]["params"][1]["value"], "ten",
+        "nothing typed is lost"
+    );
+    a.call(
+        9,
+        "api.requests.attach",
+        json!({ "connId": conn, "id": rid, "key": "GET /v2/items/{}" }),
+    )
+    .await;
+    let attached = a.result(9).await;
+    assert_eq!(attached["request"]["path"], "/v2/items/{id}");
+    assert_eq!(attached["fit"]["match"]["state"], "attached");
+    assert_eq!(
+        attached["fit"]["marks"],
+        json!([{ "field": "header:X-Tenant", "kind": "new", "required": true }]),
+        "the basis is the new endpoint's: limit is no longer retyped"
+    );
+    a.call(
+        10,
+        "api.requests.attach",
+        json!({ "connId": conn, "id": rid, "key": "GET /nowhere" }),
+    )
+    .await;
+    a.error(10, Code::InvalidArgument).await;
+}

@@ -16,9 +16,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{TOOL, blocking, conn, store_of};
+use serde_json::Value;
+
+use super::marks::{self, ApiBasis, ApiFit};
+use super::{TOOL, blocking, conn, document_of, store_error, store_of};
 use crate::core::{Empty, Hub, ToolError, ToolErrorKind, ToolResult, random_id};
 use crate::profiles::api_tool::is_variable;
+use crate::store::Store;
 use crate::store::api_mine::{Items, MineError};
 
 /// How deep folders nest.
@@ -59,6 +63,17 @@ impl ApiParamIn {
             ApiParamIn::Header => "header",
             ApiParamIn::Cookie => "cookie",
         }
+    }
+
+    pub fn parse(text: &str) -> Option<ApiParamIn> {
+        [
+            ApiParamIn::Path,
+            ApiParamIn::Query,
+            ApiParamIn::Header,
+            ApiParamIn::Cookie,
+        ]
+        .into_iter()
+        .find(|at| at.as_str() == text)
     }
 }
 
@@ -184,6 +199,10 @@ pub struct ApiItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub timeout_ms: Option<u64>,
+    /// The types it was saved against, set by the server (DOC-30 §3.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub basis: Option<ApiBasis>,
     /// Changes at every save: a save naming another refuses (another tab saved first).
     pub etag: String,
     /// Unix ms.
@@ -226,6 +245,8 @@ pub struct ApiItemSummary {
     #[ts(optional)]
     pub path: Option<String>,
     pub updated_at: u64,
+    /// How it fits the current spec.
+    pub fit: ApiFit,
 }
 
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
@@ -239,6 +260,8 @@ pub struct ApiRequestsListOutput {
 pub struct ApiRequestDetail {
     pub request: ApiItem,
     pub inherited: ApiInherited,
+    /// How it fits the current spec, with its marks.
+    pub fit: ApiFit,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -246,6 +269,15 @@ pub struct ApiRequestDetail {
 pub struct ApiRequestIdInput {
     pub conn_id: String,
     pub id: String,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiRequestAttachInput {
+    pub conn_id: String,
+    pub id: String,
+    /// An endpoint key of the current spec.
+    pub key: String,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -473,9 +505,10 @@ pub fn save(
     draft: ApiItemDraft,
     etag: Option<&str>,
     now: u64,
+    spec: Option<&Value>,
 ) -> Result<ApiItem, MineError> {
     check_draft(&draft)?;
-    let mut all = decode_all(items)?;
+    let all = decode_all(items)?;
     let before = match &draft.id {
         Some(id) => {
             let stored = all
@@ -511,6 +544,7 @@ pub fn save(
         auth: draft.auth,
         variables: draft.variables,
         timeout_ms: draft.timeout_ms,
+        basis: before.as_ref().and_then(|b| b.basis.clone()),
         etag: random_id(),
         created_at: before.as_ref().map_or(now, |b| b.created_at),
         updated_at: now,
@@ -542,8 +576,11 @@ pub fn save(
             ));
         }
     }
+    let mut item = item;
+    if item.kind == ApiItemKind::Request {
+        item.basis = marks::basis(spec, &item);
+    }
     items.insert(item.id.clone(), encode(&item)?);
-    all.insert(item.id.clone(), item.clone());
     Ok(item)
 }
 
@@ -562,7 +599,58 @@ pub fn delete(items: &mut Items, id: &str) -> Result<(), MineError> {
     Ok(())
 }
 
-fn summary(item: &ApiItem) -> ApiItemSummary {
+/// Attaches my request `id` to the endpoint `key` of `spec` by hand (DOC-30 §3.5): its method
+/// and path become the endpoint's, and each value moves to the parameter of the same name.
+pub fn attach(
+    items: &mut Items,
+    id: &str,
+    key: &str,
+    spec: Option<&Value>,
+    now: u64,
+) -> Result<ApiItem, MineError> {
+    let spec = spec.ok_or_else(|| invalid("key", "this API has no spec copy yet: sync it"))?;
+    let op = super::document::operations(spec)
+        .find(|o| o.key == key)
+        .ok_or_else(|| invalid("key", format!("the spec has no endpoint {key}")))?;
+    let mut item = decode_all(items)?
+        .remove(id)
+        .ok_or_else(|| MineError::NotFound(format!("you have no request {id}")))?;
+    if item.kind != ApiItemKind::Request {
+        return Err(invalid("id", "a folder has no endpoint"));
+    }
+    let names = marks::params(spec, &op);
+    for p in &mut item.params {
+        let here = format!("{}:{}", p.location.as_str(), p.name);
+        if names.contains_key(&here) {
+            continue;
+        }
+        let elsewhere = names
+            .keys()
+            .find(|k| k.split_once(':').map(|(_, n)| n) == Some(p.name.as_str()));
+        if let Some(at) = elsewhere.and_then(|k| ApiParamIn::parse(k.split(':').next()?)) {
+            p.location = at;
+        }
+    }
+    item.endpoint = Some(op.key.clone());
+    item.method = Some(op.method.to_ascii_uppercase());
+    item.path = Some(op.path.to_owned());
+    item.basis = marks::basis(Some(spec), &item);
+    item.etag = random_id();
+    item.updated_at = now;
+    items.insert(item.id.clone(), encode(&item)?);
+    Ok(item)
+}
+
+/// The current spec copy of `profile`, `None` before its first sync.
+fn current_spec(store: &Store, profile: &str) -> Result<Option<std::sync::Arc<Value>>, ToolError> {
+    let row = store.api_spec(profile).map_err(store_error)?;
+    match row.and_then(|r| r.current) {
+        Some(version) => document_of(store, profile, version).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn summary(item: &ApiItem, spec: Option<&Value>) -> ApiItemSummary {
     ApiItemSummary {
         id: item.id.clone(),
         kind: item.kind,
@@ -572,6 +660,7 @@ fn summary(item: &ApiItem) -> ApiItemSummary {
         method: item.method.clone(),
         path: item.path.clone(),
         updated_at: item.updated_at,
+        fit: marks::fit(spec, item),
     }
 }
 
@@ -596,8 +685,9 @@ impl ApiRequestsApi {
         Ok(blocking(move || {
             let all = decode_all(&store.api_items(&profile, &user).map_err(mine_error)?)
                 .map_err(mine_error)?;
+            let spec = current_spec(&store, &profile)?;
             Ok(ApiRequestsListOutput {
-                items: all.values().map(summary).collect(),
+                items: all.values().map(|i| summary(i, spec.as_deref())).collect(),
             })
         })
         .await?)
@@ -621,8 +711,10 @@ impl ApiRequestsApi {
                     input.id
                 )))
             })?;
+            let spec = current_spec(&store, &profile)?;
             Ok(ApiRequestDetail {
                 inherited: inherited(&all, &request),
+                fit: marks::fit(spec.as_deref(), &request),
                 request,
             })
         })
@@ -640,9 +732,16 @@ impl ApiRequestsApi {
         let user = ctx.principal().id.clone();
         let now = security_types::unix_now_ms();
         let saved = blocking(move || {
+            let spec = current_spec(&store, &profile)?;
             store
                 .change_api_items(&profile, &user, |items| {
-                    save(items, input.request, input.etag.as_deref(), now)
+                    save(
+                        items,
+                        input.request,
+                        input.etag.as_deref(),
+                        now,
+                        spec.as_deref(),
+                    )
                 })
                 .map_err(mine_error)
         })
@@ -651,6 +750,44 @@ impl ApiRequestsApi {
             .audit_notes()
             .add(&ctx, vec![("request", saved.id.clone())]);
         Ok(saved)
+    }
+
+    /// Attaches one of my requests to an endpoint of the current spec by hand: a request moved
+    /// or outside the spec (DOC-30 §3.5). Values move by field name.
+    #[rpc::mutation(perm = "api.read", risk = Risk::Write)]
+    async fn attach(&self, ctx: Ctx, input: ApiRequestAttachInput) -> ToolResult<ApiRequestDetail> {
+        let profile = conn(&self.0, &ctx, &input.conn_id)?
+            .value
+            .profile_id
+            .clone();
+        let store = store_of(&self.0)?;
+        let user = ctx.principal().id.clone();
+        let now = security_types::unix_now_ms();
+        let out = blocking(move || {
+            let spec = current_spec(&store, &profile)?;
+            let all = store
+                .change_api_items(&profile, &user, |items| {
+                    attach(items, &input.id, &input.key, spec.as_deref(), now)?;
+                    decode_all(items)
+                })
+                .map_err(mine_error)?;
+            let request = all.get(&input.id).cloned().ok_or_else(|| {
+                mine_error(MineError::NotFound(format!(
+                    "you have no request {}",
+                    input.id
+                )))
+            })?;
+            Ok(ApiRequestDetail {
+                inherited: inherited(&all, &request),
+                fit: marks::fit(spec.as_deref(), &request),
+                request,
+            })
+        })
+        .await?;
+        self.0
+            .audit_notes()
+            .add(&ctx, vec![("request", out.request.id.clone())]);
+        Ok(out)
     }
 
     /// Deletes one of my requests, or an empty folder of mine.
@@ -713,6 +850,7 @@ mod tests {
                 draft(ApiItemKind::Folder, &format!("f{n}"), parent.as_deref()),
                 None,
                 1,
+                None,
             )
             .unwrap();
             parent = Some(f.id.clone());
@@ -723,6 +861,7 @@ mod tests {
             draft(ApiItemKind::Folder, "f4", parent.as_deref()),
             None,
             1,
+            None,
         );
         assert!(matches!(fifth, Err(MineError::Invalid { .. })), "{fifth:?}");
         // A request may sit in the deepest folder.
@@ -731,36 +870,53 @@ mod tests {
             draft(ApiItemKind::Request, "r", parent.as_deref()),
             None,
             1,
+            None,
         )
         .unwrap();
         // The top folder cannot move under its own child, nor a folder tree past the depth.
         let mut top = draft(ApiItemKind::Folder, "f0", Some(&ids[1]));
         top.id = Some(ids[0].clone());
-        assert!(save(&mut items, top, None, 2).is_err());
-        let g = save(&mut items, draft(ApiItemKind::Folder, "g", None), None, 1).unwrap();
+        assert!(save(&mut items, top, None, 2, None).is_err());
+        let g = save(
+            &mut items,
+            draft(ApiItemKind::Folder, "g", None),
+            None,
+            1,
+            None,
+        )
+        .unwrap();
         let mut moved = draft(ApiItemKind::Folder, "f1", Some(&g.id));
         moved.id = Some(ids[1].clone());
-        let fits = save(&mut items, moved.clone(), None, 2).expect("g, f1, f2, f3: 4 deep");
+        let fits = save(&mut items, moved.clone(), None, 2, None).expect("g, f1, f2, f3: 4 deep");
         let h = save(
             &mut items,
             draft(ApiItemKind::Folder, "h", Some(&g.id)),
             None,
             1,
+            None,
         )
         .unwrap();
         moved.parent = Some(h.id);
         assert!(
-            save(&mut items, moved, Some(&fits.etag), 3).is_err(),
+            save(&mut items, moved, Some(&fits.etag), 3, None).is_err(),
             "g, h, f1, f2, f3: 5 deep"
         );
         // A request is never a parent.
-        let req = save(&mut items, draft(ApiItemKind::Request, "q", None), None, 1).unwrap();
+        let req = save(
+            &mut items,
+            draft(ApiItemKind::Request, "q", None),
+            None,
+            1,
+            None,
+        )
+        .unwrap();
         assert!(
             save(
                 &mut items,
                 draft(ApiItemKind::Request, "x", Some(&req.id)),
                 None,
-                1
+                1,
+                None
             )
             .is_err()
         );
@@ -769,20 +925,28 @@ mod tests {
     #[test]
     fn a_save_with_an_old_etag_is_refused_and_a_folder_with_items_is_not_deleted() {
         let mut items = Items::new();
-        let folder = save(&mut items, draft(ApiItemKind::Folder, "f", None), None, 1).unwrap();
+        let folder = save(
+            &mut items,
+            draft(ApiItemKind::Folder, "f", None),
+            None,
+            1,
+            None,
+        )
+        .unwrap();
         let req = save(
             &mut items,
             draft(ApiItemKind::Request, "r", Some(&folder.id)),
             None,
             1,
+            None,
         )
         .unwrap();
         let mut again = draft(ApiItemKind::Request, "r2", Some(&folder.id));
         again.id = Some(req.id.clone());
-        let saved = save(&mut items, again.clone(), Some(&req.etag), 5).unwrap();
+        let saved = save(&mut items, again.clone(), Some(&req.etag), 5, None).unwrap();
         assert_eq!((saved.created_at, saved.updated_at), (1, 5));
         assert!(matches!(
-            save(&mut items, again, Some(&req.etag), 6),
+            save(&mut items, again, Some(&req.etag), 6, None),
             Err(MineError::Conflict(_))
         ));
         assert!(matches!(
@@ -807,14 +971,14 @@ mod tests {
         };
         outer.headers = vec![header("X-Team", "a"), header("X-Trace", "1")];
         outer.variables = BTreeMap::from([("a".into(), "1".into()), ("b".into(), "1".into())]);
-        let outer = save(&mut items, outer, None, 1).unwrap();
+        let outer = save(&mut items, outer, None, 1, None).unwrap();
         let mut inner = draft(ApiItemKind::Folder, "inner", Some(&outer.id));
         inner.headers = vec![header("x-team", "b")];
         inner.variables = BTreeMap::from([("b".into(), "2".into())]);
-        let inner = save(&mut items, inner, None, 1).unwrap();
+        let inner = save(&mut items, inner, None, 1, None).unwrap();
         let mut req = draft(ApiItemKind::Request, "r", Some(&inner.id));
         req.headers = vec![header("X-TRACE", "mine")];
-        let req = save(&mut items, req, None, 1).unwrap();
+        let req = save(&mut items, req, None, 1, None).unwrap();
         let all = decode_all(&items).unwrap();
         let got = inherited(&all, &req);
         assert_eq!(
@@ -834,7 +998,14 @@ mod tests {
             BTreeMap::from([("a".into(), "1".into()), ("b".into(), "2".into())])
         );
         // No folder: Inherit, which means the endpoint's security.
-        let top = save(&mut items, draft(ApiItemKind::Request, "t", None), None, 1).unwrap();
+        let top = save(
+            &mut items,
+            draft(ApiItemKind::Request, "t", None),
+            None,
+            1,
+            None,
+        )
+        .unwrap();
         assert_eq!(
             inherited(&decode_all(&items).unwrap(), &top),
             ApiInherited::default()
@@ -846,22 +1017,22 @@ mod tests {
         let mut items = Items::new();
         let mut bad = draft(ApiItemKind::Request, "r", None);
         bad.method = Some("TRACE".into());
-        assert!(save(&mut items, bad, None, 1).is_err());
+        assert!(save(&mut items, bad, None, 1, None).is_err());
         let mut bad = draft(ApiItemKind::Request, "r", None);
         bad.endpoint = Some("POST /users/{}".into());
         assert!(
-            save(&mut items, bad, None, 1).is_err(),
+            save(&mut items, bad, None, 1, None).is_err(),
             "the key's method is the request's"
         );
         let mut bad = draft(ApiItemKind::Folder, "f", None);
         bad.method = Some("GET".into());
-        assert!(save(&mut items, bad, None, 1).is_err());
+        assert!(save(&mut items, bad, None, 1, None).is_err());
         let mut bad = draft(ApiItemKind::Request, "r", None);
         bad.variables.insert("a".into(), "1".into());
-        assert!(save(&mut items, bad, None, 1).is_err());
+        assert!(save(&mut items, bad, None, 1, None).is_err());
         let mut bad = draft(ApiItemKind::Folder, "f", None);
         bad.variables.insert("1a".into(), "1".into());
-        assert!(save(&mut items, bad, None, 1).is_err());
+        assert!(save(&mut items, bad, None, 1, None).is_err());
         let mut bad = draft(ApiItemKind::Request, "r", None);
         bad.params.push(ApiParamValue {
             location: ApiParamIn::Header,
@@ -869,14 +1040,14 @@ mod tests {
             value: String::new(),
             send_anyway: false,
         });
-        assert!(save(&mut items, bad, None, 1).is_err());
+        assert!(save(&mut items, bad, None, 1, None).is_err());
         let mut bad = draft(ApiItemKind::Request, "r", None);
         bad.timeout_ms = Some(MAX_TIMEOUT_MS + 1);
-        assert!(save(&mut items, bad, None, 1).is_err());
+        assert!(save(&mut items, bad, None, 1, None).is_err());
         // A request outside the spec has no endpoint.
         let mut free = draft(ApiItemKind::Request, "r", None);
         free.endpoint = None;
         free.path = Some("/health".into());
-        save(&mut items, free, None, 1).unwrap();
+        save(&mut items, free, None, 1, None).unwrap();
     }
 }
