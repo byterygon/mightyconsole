@@ -1,0 +1,882 @@
+//! My requests and folders (DOC-30 §3.1, §3.5, §3.16): what a person typed, kept on the server
+//! for them alone and keyed by their own principal, never by an id from the input. A request
+//! stores the values typed, never a copy of the spec. Folders hold requests and other folders, at
+//! most [`MAX_DEPTH`] deep, and may carry auth, headers and variables that what they hold
+//! inherits ([`inherited`]).
+//!
+//! The procedures change only the caller's own rows, so they carry `api.read` (DOC-30 §3.10, the
+//! completeness exception), and their audit entries name the request, never its content.
+
+use std::collections::BTreeMap;
+
+use ambidex_axum::accounts::StoreError;
+
+use ambidex::{Ctx, rpc};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use super::{TOOL, blocking, conn, store_of};
+use crate::core::{Empty, Hub, ToolError, ToolErrorKind, ToolResult, random_id};
+use crate::profiles::api_tool::is_variable;
+use crate::store::api_mine::{Items, MineError};
+
+/// How deep folders nest.
+pub const MAX_DEPTH: usize = 4;
+const MAX_NAME: usize = 200;
+const MAX_PATH: usize = 2048;
+const MAX_PARAMS: usize = 500;
+const MAX_VARIABLES: usize = 200;
+/// The whole call, as the send procedures take it (DOC-30 §3.8.3).
+const MAX_TIMEOUT_MS: u64 = 300_000;
+/// The methods a request may have (DOC-30 §3.8.3).
+pub const METHODS: [&str; 7] = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ApiItemKind {
+    Request,
+    Folder,
+}
+
+/// Where a parameter goes.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum ApiParamIn {
+    Path,
+    Query,
+    Header,
+    Cookie,
+}
+
+impl ApiParamIn {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ApiParamIn::Path => "path",
+            ApiParamIn::Query => "query",
+            ApiParamIn::Header => "header",
+            ApiParamIn::Cookie => "cookie",
+        }
+    }
+}
+
+/// A parameter's value as typed. It may hold `{{name}}`, resolved at send.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiParamValue {
+    #[serde(rename = "in")]
+    pub location: ApiParamIn,
+    pub name: String,
+    pub value: String,
+    /// Sent although the spec no longer has it (DOC-30 §3.5, OQ 9).
+    pub send_anyway: bool,
+}
+
+/// A header the spec does not declare, or one a folder adds to what it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiHeaderValue {
+    pub name: String,
+    pub value: String,
+}
+
+/// A field of a form body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiFormField {
+    pub name: String,
+    pub value: String,
+}
+
+/// The body as typed, for one media type.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiBody {
+    pub media_type: String,
+    /// JSON, XML, text: what the editor holds.
+    pub text: String,
+    /// A form body (`application/x-www-form-urlencoded`, `multipart/form-data` text parts).
+    pub form: Vec<ApiFormField>,
+}
+
+/// Which credential a request uses: the folder's (then the endpoint's `security`), none, or a
+/// security scheme of the spec by name. Never a value (DOC-30 §3.8.4).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum ApiAuthChoice {
+    #[default]
+    Inherit,
+    None,
+    Scheme {
+        scheme: String,
+    },
+}
+
+/// A request or a folder as the caller writes it. `id` left out makes a new one.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiItemDraft {
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub id: Option<String>,
+    pub kind: ApiItemKind,
+    pub name: String,
+    /// The folder it is in; at the top when left out.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub parent: Option<String>,
+    /// The endpoint key it was filled for (`GET /users/{}`); none for a request outside the spec.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub endpoint: Option<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub method: Option<String>,
+    /// The path template of its endpoint, or the path typed for a request outside the spec.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub path: Option<String>,
+    pub params: Vec<ApiParamValue>,
+    pub headers: Vec<ApiHeaderValue>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub body: Option<ApiBody>,
+    pub auth: ApiAuthChoice,
+    /// A folder's variables, inherited by what it holds. Not secret: stored in plain text.
+    pub variables: BTreeMap<String, String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub timeout_ms: Option<u64>,
+}
+
+/// A request or folder as kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiItem {
+    pub id: String,
+    pub kind: ApiItemKind,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub parent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub params: Vec<ApiParamValue>,
+    #[serde(default)]
+    pub headers: Vec<ApiHeaderValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub body: Option<ApiBody>,
+    #[serde(default)]
+    pub auth: ApiAuthChoice,
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub timeout_ms: Option<u64>,
+    /// Changes at every save: a save naming another refuses (another tab saved first).
+    pub etag: String,
+    /// Unix ms.
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+/// What a folder above a request gives it (DOC-30 §3.16): the nearest auth that is not
+/// Inherit, the headers of every folder (the nearer and the request's own win by name), and the
+/// folders' variables (the nearer wins). `auth` Inherit here means the endpoint's `security`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiInherited {
+    pub auth: ApiAuthChoice,
+    /// The folder `auth` comes from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub auth_from: Option<String>,
+    pub headers: Vec<ApiHeaderValue>,
+    pub variables: BTreeMap<String, String>,
+}
+
+/// One of my requests or folders in a list: no values.
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiItemSummary {
+    pub id: String,
+    pub kind: ApiItemKind,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub parent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub endpoint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub method: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    pub updated_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiRequestsListOutput {
+    pub items: Vec<ApiItemSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiRequestDetail {
+    pub request: ApiItem,
+    pub inherited: ApiInherited,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiRequestIdInput {
+    pub conn_id: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiRequestSaveInput {
+    pub conn_id: String,
+    pub request: ApiItemDraft,
+    /// The etag the editor read; left out, the save replaces whatever is stored.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub etag: Option<String>,
+}
+
+pub(super) fn mine_error(e: MineError) -> ToolError {
+    match e {
+        MineError::NotFound(what) => ToolError::not_found(TOOL, "request", what),
+        MineError::Conflict(why) | MineError::Full(why) => {
+            ToolError::new(ToolErrorKind::Conflict, TOOL, why)
+        }
+        MineError::Invalid { field, message } => ToolError::invalid(TOOL, &field, message),
+        MineError::Store(e) => ToolError::new(
+            ToolErrorKind::Remote,
+            TOOL,
+            format!("the request store: {}", e.0),
+        ),
+    }
+}
+
+fn invalid(field: &str, message: impl Into<String>) -> MineError {
+    MineError::Invalid {
+        field: field.to_owned(),
+        message: message.into(),
+    }
+}
+
+fn check_text(field: &str, text: &str, max: usize) -> Result<(), MineError> {
+    if text.trim().is_empty() || text.chars().count() > max {
+        return Err(invalid(field, format!("1 to {max} characters")));
+    }
+    if text.chars().any(char::is_control) {
+        return Err(invalid(field, "no control characters"));
+    }
+    Ok(())
+}
+
+/// A name of a parameter, header or form field: what the target reads, so no control
+/// characters. Values may hold anything (a body is text).
+fn check_names<'a>(field: &str, names: impl Iterator<Item = &'a str>) -> Result<(), MineError> {
+    for name in names {
+        check_text(field, name, 256)?;
+    }
+    Ok(())
+}
+
+pub fn decode(id: &str, bytes: &[u8]) -> Result<ApiItem, MineError> {
+    serde_json::from_slice(bytes)
+        .map_err(|e| MineError::Store(StoreError(format!("request {id}: {e}"))))
+}
+
+pub fn encode(item: &ApiItem) -> Result<Vec<u8>, MineError> {
+    serde_json::to_vec(item).map_err(|e| MineError::Store(StoreError(e.to_string())))
+}
+
+/// Every request and folder of `items`, by id.
+pub fn decode_all(items: &Items) -> Result<BTreeMap<String, ApiItem>, MineError> {
+    items
+        .iter()
+        .map(|(id, bytes)| Ok((id.clone(), decode(id, bytes)?)))
+        .collect()
+}
+
+/// The folders from `item`'s parent to the top, nearest first. A missing parent or a loop ends
+/// it.
+fn ancestors<'a>(all: &'a BTreeMap<String, ApiItem>, item: &ApiItem) -> Vec<&'a ApiItem> {
+    let mut out: Vec<&ApiItem> = Vec::new();
+    let mut next = item.parent.as_deref();
+    while let Some(id) = next {
+        let Some(folder) = all.get(id) else { break };
+        if folder.id == item.id || out.iter().any(|f| f.id == folder.id) {
+            break;
+        }
+        out.push(folder);
+        next = folder.parent.as_deref();
+    }
+    out
+}
+
+/// What the folders above `item` give it.
+pub fn inherited(all: &BTreeMap<String, ApiItem>, item: &ApiItem) -> ApiInherited {
+    let chain = ancestors(all, item);
+    let mut out = ApiInherited::default();
+    if let Some(folder) = chain.iter().find(|f| f.auth != ApiAuthChoice::Inherit) {
+        out.auth = folder.auth.clone();
+        out.auth_from = Some(folder.id.clone());
+    }
+    // Outermost first, so a nearer folder replaces a header or variable of the same name.
+    for folder in chain.iter().rev() {
+        for header in &folder.headers {
+            out.headers
+                .retain(|h| !h.name.eq_ignore_ascii_case(&header.name));
+            out.headers.push(header.clone());
+        }
+        out.variables.extend(folder.variables.clone());
+    }
+    out.headers.retain(|h| {
+        !item
+            .headers
+            .iter()
+            .any(|o| o.name.eq_ignore_ascii_case(&h.name))
+    });
+    out
+}
+
+/// How deep `folder` is: 1 at the top.
+fn depth(all: &BTreeMap<String, ApiItem>, folder: &ApiItem) -> usize {
+    1 + ancestors(all, folder).len()
+}
+
+/// The deepest folder level under `folder` (0 when it holds no folder).
+fn levels_below(all: &BTreeMap<String, ApiItem>, folder: &str) -> usize {
+    all.values()
+        .filter(|i| i.kind == ApiItemKind::Folder && i.parent.as_deref() == Some(folder))
+        .map(|f| 1 + levels_below(all, &f.id))
+        .max()
+        .unwrap_or(0)
+}
+
+/// Checks a draft on its own: the values it holds for its kind.
+fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
+    check_text("request.name", &draft.name, MAX_NAME)?;
+    if draft.params.len() > MAX_PARAMS || draft.headers.len() > MAX_PARAMS {
+        return Err(invalid(
+            "request.params",
+            format!("at most {MAX_PARAMS} params and {MAX_PARAMS} headers"),
+        ));
+    }
+    check_names(
+        "request.params",
+        draft.params.iter().map(|p| p.name.as_str()),
+    )?;
+    check_names(
+        "request.headers",
+        draft.headers.iter().map(|h| h.name.as_str()),
+    )?;
+    if let ApiAuthChoice::Scheme { scheme } = &draft.auth {
+        check_text("request.auth.scheme", scheme, 128)?;
+    }
+    if draft.variables.len() > MAX_VARIABLES
+        || draft.variables.keys().any(|name| !is_variable(name))
+    {
+        return Err(invalid(
+            "request.variables",
+            format!(
+                "at most {MAX_VARIABLES}; a name is a letter or _ and up to 63 letters, digits, _ . -"
+            ),
+        ));
+    }
+    match draft.kind {
+        ApiItemKind::Folder => {
+            let request_only = draft.endpoint.is_some()
+                || draft.method.is_some()
+                || draft.path.is_some()
+                || !draft.params.is_empty()
+                || draft.body.is_some()
+                || draft.timeout_ms.is_some();
+            if request_only {
+                return Err(invalid(
+                    "request.kind",
+                    "a folder holds no endpoint, method, path, params, body or timeout",
+                ));
+            }
+        }
+        ApiItemKind::Request => {
+            if !draft.variables.is_empty() {
+                return Err(invalid(
+                    "request.variables",
+                    "variables belong to folders, environments and your settings",
+                ));
+            }
+            let method = draft.method.as_deref().unwrap_or_default();
+            if !METHODS.contains(&method) {
+                return Err(invalid("request.method", format!("one of {METHODS:?}")));
+            }
+            let path = draft.path.as_deref().unwrap_or_default();
+            if path.is_empty() || path.len() > MAX_PATH || path.chars().any(char::is_control) {
+                return Err(invalid(
+                    "request.path",
+                    format!("1 to {MAX_PATH} characters, no control characters"),
+                ));
+            }
+            if let Some(key) = &draft.endpoint
+                && (key.len() > MAX_PATH + 8 || key.split_once(' ').map(|(m, _)| m) != Some(method))
+            {
+                return Err(invalid(
+                    "request.endpoint",
+                    "an endpoint key of the request's method, `GET /users/{}`",
+                ));
+            }
+            if let Some(body) = &draft.body {
+                check_text("request.body.mediaType", &body.media_type, 256)?;
+                check_names(
+                    "request.body.form",
+                    body.form.iter().map(|f| f.name.as_str()),
+                )?;
+            }
+            if draft
+                .timeout_ms
+                .is_some_and(|t| t == 0 || t > MAX_TIMEOUT_MS)
+            {
+                return Err(invalid(
+                    "request.timeoutMs",
+                    format!("1 to {MAX_TIMEOUT_MS} ms"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Saves `draft` into `items` (the caller's rows of one API): a new row when it has no id, else
+/// the row with its id when `etag` matches. Folders: the parent is a folder of mine, at most
+/// [`MAX_DEPTH`] deep, never inside itself.
+pub fn save(
+    items: &mut Items,
+    draft: ApiItemDraft,
+    etag: Option<&str>,
+    now: u64,
+) -> Result<ApiItem, MineError> {
+    check_draft(&draft)?;
+    let mut all = decode_all(items)?;
+    let before = match &draft.id {
+        Some(id) => {
+            let stored = all
+                .get(id)
+                .ok_or_else(|| MineError::NotFound(format!("you have no request {id}")))?;
+            if etag.is_some_and(|e| e != stored.etag) {
+                return Err(MineError::Conflict(
+                    "this request changed since you opened it (another tab saved it): open it again"
+                        .into(),
+                ));
+            }
+            if stored.kind != draft.kind {
+                return Err(invalid(
+                    "request.kind",
+                    "a request stays a request, a folder a folder",
+                ));
+            }
+            Some(stored.clone())
+        }
+        None => None,
+    };
+    let item = ApiItem {
+        id: draft.id.clone().unwrap_or_else(random_id),
+        kind: draft.kind,
+        name: draft.name.trim().to_owned(),
+        parent: draft.parent,
+        endpoint: draft.endpoint,
+        method: draft.method,
+        path: draft.path,
+        params: draft.params,
+        headers: draft.headers,
+        body: draft.body,
+        auth: draft.auth,
+        variables: draft.variables,
+        timeout_ms: draft.timeout_ms,
+        etag: random_id(),
+        created_at: before.as_ref().map_or(now, |b| b.created_at),
+        updated_at: now,
+    };
+    if let Some(parent) = &item.parent {
+        let folder = all
+            .get(parent)
+            .filter(|f| f.kind == ApiItemKind::Folder)
+            .ok_or_else(|| invalid("request.parent", "not one of your folders of this API"))?;
+        let mut up = Some(folder);
+        while let Some(f) = up {
+            if f.id == item.id {
+                return Err(invalid(
+                    "request.parent",
+                    "a folder cannot go inside itself",
+                ));
+            }
+            up = f.parent.as_deref().and_then(|p| all.get(p));
+        }
+        let at = depth(&all, folder) + 1;
+        let below = match item.kind {
+            ApiItemKind::Folder => levels_below(&all, &item.id),
+            ApiItemKind::Request => 0,
+        };
+        if item.kind == ApiItemKind::Folder && at + below > MAX_DEPTH {
+            return Err(invalid(
+                "request.parent",
+                format!("folders nest at most {MAX_DEPTH} deep"),
+            ));
+        }
+    }
+    items.insert(item.id.clone(), encode(&item)?);
+    all.insert(item.id.clone(), item.clone());
+    Ok(item)
+}
+
+/// Deletes one of my requests, or an empty folder of mine.
+pub fn delete(items: &mut Items, id: &str) -> Result<(), MineError> {
+    let all = decode_all(items)?;
+    if !all.contains_key(id) {
+        return Err(MineError::NotFound(format!("you have no request {id}")));
+    }
+    if all.values().any(|i| i.parent.as_deref() == Some(id)) {
+        return Err(MineError::Conflict(
+            "this folder is not empty: move or delete what it holds first".into(),
+        ));
+    }
+    items.remove(id);
+    Ok(())
+}
+
+fn summary(item: &ApiItem) -> ApiItemSummary {
+    ApiItemSummary {
+        id: item.id.clone(),
+        kind: item.kind,
+        name: item.name.clone(),
+        parent: item.parent.clone(),
+        endpoint: item.endpoint.clone(),
+        method: item.method.clone(),
+        path: item.path.clone(),
+        updated_at: item.updated_at,
+    }
+}
+
+/// `api.requests.*`: my requests and folders of the API a connection opened.
+pub struct ApiRequestsApi(pub std::sync::Arc<Hub>);
+
+#[rpc::router(namespace = "api.requests")]
+impl ApiRequestsApi {
+    /// My requests and folders of this API, without their values.
+    #[rpc::query(perm = "api.read", risk = Risk::Read)]
+    async fn list(
+        &self,
+        ctx: Ctx,
+        input: super::ApiConnIdInput,
+    ) -> ToolResult<ApiRequestsListOutput> {
+        let profile = conn(&self.0, &ctx, &input.conn_id)?
+            .value
+            .profile_id
+            .clone();
+        let store = store_of(&self.0)?;
+        let user = ctx.principal().id.clone();
+        Ok(blocking(move || {
+            let all = decode_all(&store.api_items(&profile, &user).map_err(mine_error)?)
+                .map_err(mine_error)?;
+            Ok(ApiRequestsListOutput {
+                items: all.values().map(summary).collect(),
+            })
+        })
+        .await?)
+    }
+
+    /// One of my requests or folders, with what the folders above it give it.
+    #[rpc::query(perm = "api.read", risk = Risk::Read)]
+    async fn get(&self, ctx: Ctx, input: ApiRequestIdInput) -> ToolResult<ApiRequestDetail> {
+        let profile = conn(&self.0, &ctx, &input.conn_id)?
+            .value
+            .profile_id
+            .clone();
+        let store = store_of(&self.0)?;
+        let user = ctx.principal().id.clone();
+        Ok(blocking(move || {
+            let all = decode_all(&store.api_items(&profile, &user).map_err(mine_error)?)
+                .map_err(mine_error)?;
+            let request = all.get(&input.id).cloned().ok_or_else(|| {
+                mine_error(MineError::NotFound(format!(
+                    "you have no request {}",
+                    input.id
+                )))
+            })?;
+            Ok(ApiRequestDetail {
+                inherited: inherited(&all, &request),
+                request,
+            })
+        })
+        .await?)
+    }
+
+    /// Saves one of my requests or folders: a new one without `id`.
+    #[rpc::mutation(perm = "api.read", risk = Risk::Write, redact = ["request"])]
+    async fn save(&self, ctx: Ctx, input: ApiRequestSaveInput) -> ToolResult<ApiItem> {
+        let profile = conn(&self.0, &ctx, &input.conn_id)?
+            .value
+            .profile_id
+            .clone();
+        let store = store_of(&self.0)?;
+        let user = ctx.principal().id.clone();
+        let now = security_types::unix_now_ms();
+        let saved = blocking(move || {
+            store
+                .change_api_items(&profile, &user, |items| {
+                    save(items, input.request, input.etag.as_deref(), now)
+                })
+                .map_err(mine_error)
+        })
+        .await?;
+        self.0
+            .audit_notes()
+            .add(&ctx, vec![("request", saved.id.clone())]);
+        Ok(saved)
+    }
+
+    /// Deletes one of my requests, or an empty folder of mine.
+    #[rpc::mutation(perm = "api.read", risk = Risk::Write)]
+    async fn delete(&self, ctx: Ctx, input: ApiRequestIdInput) -> ToolResult<Empty> {
+        let profile = conn(&self.0, &ctx, &input.conn_id)?
+            .value
+            .profile_id
+            .clone();
+        let store = store_of(&self.0)?;
+        let user = ctx.principal().id.clone();
+        blocking(move || {
+            store
+                .change_api_items(&profile, &user, |items| delete(items, &input.id))
+                .map_err(mine_error)
+        })
+        .await?;
+        Ok(Empty {})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn draft(kind: ApiItemKind, name: &str, parent: Option<&str>) -> ApiItemDraft {
+        let request = kind == ApiItemKind::Request;
+        ApiItemDraft {
+            id: None,
+            kind,
+            name: name.into(),
+            parent: parent.map(Into::into),
+            endpoint: request.then(|| "GET /users/{}".into()),
+            method: request.then(|| "GET".into()),
+            path: request.then(|| "/users/{id}".into()),
+            params: Vec::new(),
+            headers: Vec::new(),
+            body: None,
+            auth: ApiAuthChoice::Inherit,
+            variables: BTreeMap::new(),
+            timeout_ms: None,
+        }
+    }
+
+    fn header(name: &str, value: &str) -> ApiHeaderValue {
+        ApiHeaderValue {
+            name: name.into(),
+            value: value.into(),
+        }
+    }
+
+    #[test]
+    fn folders_nest_four_deep_and_never_inside_themselves() {
+        let mut items = Items::new();
+        let mut parent = None;
+        let mut ids = Vec::new();
+        for n in 0..MAX_DEPTH {
+            let f = save(
+                &mut items,
+                draft(ApiItemKind::Folder, &format!("f{n}"), parent.as_deref()),
+                None,
+                1,
+            )
+            .unwrap();
+            parent = Some(f.id.clone());
+            ids.push(f.id);
+        }
+        let fifth = save(
+            &mut items,
+            draft(ApiItemKind::Folder, "f4", parent.as_deref()),
+            None,
+            1,
+        );
+        assert!(matches!(fifth, Err(MineError::Invalid { .. })), "{fifth:?}");
+        // A request may sit in the deepest folder.
+        save(
+            &mut items,
+            draft(ApiItemKind::Request, "r", parent.as_deref()),
+            None,
+            1,
+        )
+        .unwrap();
+        // The top folder cannot move under its own child, nor a folder tree past the depth.
+        let mut top = draft(ApiItemKind::Folder, "f0", Some(&ids[1]));
+        top.id = Some(ids[0].clone());
+        assert!(save(&mut items, top, None, 2).is_err());
+        let g = save(&mut items, draft(ApiItemKind::Folder, "g", None), None, 1).unwrap();
+        let mut moved = draft(ApiItemKind::Folder, "f1", Some(&g.id));
+        moved.id = Some(ids[1].clone());
+        let fits = save(&mut items, moved.clone(), None, 2).expect("g, f1, f2, f3: 4 deep");
+        let h = save(
+            &mut items,
+            draft(ApiItemKind::Folder, "h", Some(&g.id)),
+            None,
+            1,
+        )
+        .unwrap();
+        moved.parent = Some(h.id);
+        assert!(
+            save(&mut items, moved, Some(&fits.etag), 3).is_err(),
+            "g, h, f1, f2, f3: 5 deep"
+        );
+        // A request is never a parent.
+        let req = save(&mut items, draft(ApiItemKind::Request, "q", None), None, 1).unwrap();
+        assert!(
+            save(
+                &mut items,
+                draft(ApiItemKind::Request, "x", Some(&req.id)),
+                None,
+                1
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_save_with_an_old_etag_is_refused_and_a_folder_with_items_is_not_deleted() {
+        let mut items = Items::new();
+        let folder = save(&mut items, draft(ApiItemKind::Folder, "f", None), None, 1).unwrap();
+        let req = save(
+            &mut items,
+            draft(ApiItemKind::Request, "r", Some(&folder.id)),
+            None,
+            1,
+        )
+        .unwrap();
+        let mut again = draft(ApiItemKind::Request, "r2", Some(&folder.id));
+        again.id = Some(req.id.clone());
+        let saved = save(&mut items, again.clone(), Some(&req.etag), 5).unwrap();
+        assert_eq!((saved.created_at, saved.updated_at), (1, 5));
+        assert!(matches!(
+            save(&mut items, again, Some(&req.etag), 6),
+            Err(MineError::Conflict(_))
+        ));
+        assert!(matches!(
+            delete(&mut items, &folder.id),
+            Err(MineError::Conflict(_))
+        ));
+        delete(&mut items, &req.id).unwrap();
+        delete(&mut items, &folder.id).unwrap();
+        assert!(items.is_empty());
+        assert!(matches!(
+            delete(&mut items, "nope"),
+            Err(MineError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn what_a_request_takes_from_its_folders() {
+        let mut items = Items::new();
+        let mut outer = draft(ApiItemKind::Folder, "outer", None);
+        outer.auth = ApiAuthChoice::Scheme {
+            scheme: "bearerAuth".into(),
+        };
+        outer.headers = vec![header("X-Team", "a"), header("X-Trace", "1")];
+        outer.variables = BTreeMap::from([("a".into(), "1".into()), ("b".into(), "1".into())]);
+        let outer = save(&mut items, outer, None, 1).unwrap();
+        let mut inner = draft(ApiItemKind::Folder, "inner", Some(&outer.id));
+        inner.headers = vec![header("x-team", "b")];
+        inner.variables = BTreeMap::from([("b".into(), "2".into())]);
+        let inner = save(&mut items, inner, None, 1).unwrap();
+        let mut req = draft(ApiItemKind::Request, "r", Some(&inner.id));
+        req.headers = vec![header("X-TRACE", "mine")];
+        let req = save(&mut items, req, None, 1).unwrap();
+        let all = decode_all(&items).unwrap();
+        let got = inherited(&all, &req);
+        assert_eq!(
+            got.auth,
+            ApiAuthChoice::Scheme {
+                scheme: "bearerAuth".into()
+            }
+        );
+        assert_eq!(got.auth_from.as_deref(), Some(outer.id.as_str()));
+        assert_eq!(
+            got.headers,
+            [header("x-team", "b")],
+            "the request's own X-Trace wins"
+        );
+        assert_eq!(
+            got.variables,
+            BTreeMap::from([("a".into(), "1".into()), ("b".into(), "2".into())])
+        );
+        // No folder: Inherit, which means the endpoint's security.
+        let top = save(&mut items, draft(ApiItemKind::Request, "t", None), None, 1).unwrap();
+        assert_eq!(
+            inherited(&decode_all(&items).unwrap(), &top),
+            ApiInherited::default()
+        );
+    }
+
+    #[test]
+    fn drafts_are_checked_for_their_kind() {
+        let mut items = Items::new();
+        let mut bad = draft(ApiItemKind::Request, "r", None);
+        bad.method = Some("TRACE".into());
+        assert!(save(&mut items, bad, None, 1).is_err());
+        let mut bad = draft(ApiItemKind::Request, "r", None);
+        bad.endpoint = Some("POST /users/{}".into());
+        assert!(
+            save(&mut items, bad, None, 1).is_err(),
+            "the key's method is the request's"
+        );
+        let mut bad = draft(ApiItemKind::Folder, "f", None);
+        bad.method = Some("GET".into());
+        assert!(save(&mut items, bad, None, 1).is_err());
+        let mut bad = draft(ApiItemKind::Request, "r", None);
+        bad.variables.insert("a".into(), "1".into());
+        assert!(save(&mut items, bad, None, 1).is_err());
+        let mut bad = draft(ApiItemKind::Folder, "f", None);
+        bad.variables.insert("1a".into(), "1".into());
+        assert!(save(&mut items, bad, None, 1).is_err());
+        let mut bad = draft(ApiItemKind::Request, "r", None);
+        bad.params.push(ApiParamValue {
+            location: ApiParamIn::Header,
+            name: "X-A\n".into(),
+            value: String::new(),
+            send_anyway: false,
+        });
+        assert!(save(&mut items, bad, None, 1).is_err());
+        let mut bad = draft(ApiItemKind::Request, "r", None);
+        bad.timeout_ms = Some(MAX_TIMEOUT_MS + 1);
+        assert!(save(&mut items, bad, None, 1).is_err());
+        // A request outside the spec has no endpoint.
+        let mut free = draft(ApiItemKind::Request, "r", None);
+        free.endpoint = None;
+        free.path = Some("/health".into());
+        save(&mut items, free, None, 1).unwrap();
+    }
+}

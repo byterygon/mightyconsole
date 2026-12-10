@@ -127,14 +127,15 @@ fn check_text(field: &str, text: &str) -> Result<(), ProfileError> {
     Ok(())
 }
 
-fn is_id(text: &str) -> bool {
+pub fn is_id(text: &str) -> bool {
     (1..=64).contains(&text.len())
         && text
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn is_variable(name: &str) -> bool {
+/// A variable's name (DOC-30 §3.7): a letter or `_`, then up to 63 letters, digits, `_ . -`.
+pub fn is_variable(name: &str) -> bool {
     let mut bytes = name.bytes();
     name.len() <= 64
         && bytes

@@ -1087,6 +1087,9 @@ impl ProfileService {
                     // An API's spec copy and versions go with it (DOC-30 §3.11).
                     crate::store::api_specs::forget_in(write, id)
                         .map_err(|e| WriteError::Store(e.0))?;
+                    // And every person's requests and settings for it.
+                    crate::store::api_mine::forget_in(write, id)
+                        .map_err(|e| WriteError::Store(e.0))?;
                     Self::delete_line_in(write, &tree::Thing::Connection { id: id.to_owned() })?;
                     Ok(())
                 })?;

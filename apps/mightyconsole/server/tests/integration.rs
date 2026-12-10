@@ -21,6 +21,7 @@ mod admin;
 mod api_discovery;
 mod api_lab;
 mod api_profiles;
+mod api_requests;
 mod api_specs;
 mod audit;
 mod audit_api;
