@@ -7,16 +7,17 @@
   "specs": [
     "DOC-21"
   ],
-  "status": "in review",
+  "status": "approved",
+  "approved": "2026-12-10",
+  "approvedVersion": "git PR #415, Uy Son 2026-12-10; tokens frozen in tokens.snapshot.css at approval",
   "artifact": "none (mockups are kept in git, not published as artifacts)",
   "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact&lang=en|vi",
   "fonts": "none",
-  "tokens": "links packages/design-tokens/generated/default/tokens.css until approved",
   "source": "parts written in git; the NATS operations mockup's shell, helpers, consumer head, stream pages, styles and Vietnamese, the NATS consumer mockup's data, shell and Info view, and the NATS monitor mockup's page.css, monitor.css, icons, dark tokens, helpers and tail are used in place",
-  "sha256": "2dd43ddadea9c5f8878cc0ae5333337b02823bcdf0f02ad495cf028bb0744870",
+  "sha256": "185254b669da9f7ae8fb2280a752ccda411ffc9a5baaccc9db04ee5c8e909bac",
   "parts": [
     "head.html",
-    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "tokens.snapshot.css",
     "../nats-monitor/tokens.dark.css",
     "../nats-monitor/page.css",
     "../nats-monitor/monitor.css",
