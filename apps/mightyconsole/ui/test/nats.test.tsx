@@ -258,6 +258,28 @@ describe("Publish (spec §6.3)", () => {
     expect(editorArea("Payload")).not.toBeNull();
   });
 
+  test("publish to stream: the ack beside the form, a duplicate in amber, a refusal in words", async () => {
+    const ack = { stream: "ORDERS", sequence: 2326625, duplicate: false, elapsedMs: 4.2, bytes: 5 };
+    let answer: () => Promise<typeof ack> = async () => ack;
+    const publish = vi.fn(() => answer());
+    const p = props({ ...clientWith({}), nats: { core: {}, js: { publish } } }, "nats.publish", { mode: "stream", subject: "orders.paid" });
+    const { container } = render(<PublishTab {...p} />);
+    await click(byRole("button", "Send"));
+    await waitFor(() => byText(/Stored in ORDERS at sequence 2,?326,?625/) !== null, "the ack");
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ connId: "conn-1", subject: "orders.paid" }), { timeoutMs: 10_000 });
+    expect(await axeViolations(container)).toEqual([]);
+
+    answer = async () => ({ ...ack, duplicate: true });
+    await click(byRole("button", "Send"));
+    await waitFor(() => byText("Duplicate: nothing new was stored") !== null, "the duplicate");
+
+    answer = async () => {
+      throw new RpcError("Unavailable", "No stream takes this subject", { details: { kind: "Remote", system: "nats", message: "No stream takes this subject", remote: { code: "no_responders" }, retryable: false } });
+    };
+    await click(byRole("button", "Send"));
+    await waitFor(() => byText("No stream takes this subject") !== null, "the refusal");
+  });
+
   test("history keeps the last 20; reply text is pretty JSON or the bytes as text", () => {
     let h: SendRecord[] = [];
     for (let i = 0; i < 25; i += 1) h = remember(h, { id: i, at: new Date(0), mode: "publish", subject: `s.${i}`, replyTo: "", timeoutMs: 1, draft: { key: null, headers: [], value: { codec: "utf8", text: "" } }, outcome: "", ok: true });

@@ -1,12 +1,16 @@
 // `nats.publish {}` (Mightyconsole spec §6.3 "Publish", mockup frame nats-publish): the messaging
 // core's Composer with the subject, and the reply subject (Publish) or the timeout (Request). In
 // Request mode the reply shows beside the form with the time it took, its subject and codec; "No
-// responders" and a timeout are said plainly and keep the form. The send history (DOC-21 Open
+// responders" and a timeout are said plainly and keep the form. Publish to stream (TSK-254, DOC-21
+// OQ 142) waits for the stream's ack and shows stream, sequence and duplicate; `Nats-Msg-Id` and
+// `Nats-Expected-*` stay plain headers. The send history (DOC-21 Open
 // question 45 (o)) keeps the tab's last 20 sends to send again; it lives in the tab, not on the
 // server or in the profile.
 import { useCallback, useEffect, useState } from "react";
 import { isRpcError } from "@byterygon/ambidex";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { Button } from "@/components/ui/button";
 import { JsonView } from "@/app/json-view";
 import { CodeBlock } from "@/components/ui/code-block";
@@ -25,10 +29,13 @@ import { fixed, fmt, formatCount, formatSize } from "./format";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 
-export type PublishMode = "publish" | "request";
+export type PublishMode = "publish" | "request" | "stream";
 
 /** The tab's title: its mode. */
-export const publishTitle = (params: Record<string, unknown>) => (params["mode"] === "request" ? i18n.t(($) => $.publish.request, { ns: "nats" }) : i18n.t(($) => $.publish.title, { ns: "nats" }));
+export const publishTitle = (params: Record<string, unknown>) =>
+  params["mode"] === "request" ? i18n.t(($) => $.publish.request, { ns: "nats" }) : params["mode"] === "stream" ? i18n.t(($) => $.publish.toStream, { ns: "nats" }) : i18n.t(($) => $.publish.title, { ns: "nats" });
+
+const modeOf = (params: Record<string, unknown>): PublishMode => (params["mode"] === "request" || params["mode"] === "stream" ? params["mode"] : "publish");
 
 /** One send of this tab. */
 export interface SendRecord {
@@ -79,14 +86,14 @@ const describeSend = (e: unknown): { title: string; field?: string; line?: numbe
 export function PublishTab({ tab, profile, connId, client, useTabActions, updateProfile, navigate }: TabProps) {
   const { t } = useTranslation("nats");
   // The mode is the place's (the URL's publish or request): followed, and the toggle writes it back.
-  const fromMode: PublishMode = tab.params["mode"] === "request" ? "request" : "publish";
+  const fromMode = modeOf(tab.params);
   const [mode, showMode] = useState<PublishMode>(fromMode);
   useEffect(() => showMode(fromMode), [fromMode]);
   const setMode = (next: PublishMode) => {
     showMode(next);
     if (next === fromMode) return;
     const { mode: _, ...rest } = tab.params;
-    const params = next === "request" ? { ...rest, mode: next } : rest;
+    const params = next === "publish" ? rest : { ...rest, mode: next };
     navigate?.({ kind: tab.kind, params, title: publishTitle(params) }, { replace: true });
   };
   const [subject, setSubject] = useState(typeof tab.params["subject"] === "string" ? tab.params["subject"] : "");
@@ -94,6 +101,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
   const [timeout, setTimeoutText] = useState(String(requestTimeoutOf(profile)));
   const [draft, setDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
   const [reply, setReply] = useState<api.NatsRequestOutput | null>(null);
+  const [ack, setAck] = useState<api.NatsJsPublishOutput | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [history, setHistory] = useState<SendRecord[]>([]);
   const [fieldError, setFieldError] = useState<{ field: string; message: string } | null>(null);
@@ -105,8 +113,8 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
   );
   const inspect = useCallback((schema: api.SchemaRef, messageType: string | null) => client.messaging.schemas.inspect({ connId, schema, messageType }), [client, connId]);
   const suggestions = bookmarksOf(profile.extras).filter((s) => validateSubject(s) === null && s !== subject.trim());
-  const what = mode === "publish" ? t(($) => $.refusal.publish) : t(($) => $.refusal.request);
-  const sendRefusal = useGateFor(mode === "publish" ? "nats.core.publish" : "nats.core.request", what, profile);
+  const what = mode === "publish" ? t(($) => $.refusal.publish) : mode === "stream" ? t(($) => $.refusal.publishToStream) : t(($) => $.refusal.request);
+  const sendRefusal = useGateFor(mode === "publish" ? "nats.core.publish" : mode === "stream" ? "nats.js.publish" : "nats.core.request", what, profile);
   useTabActions({ primary: () => document.querySelector<HTMLFormElement>(`[data-tab="${tab.id}"] [data-slot=composer]`)?.requestSubmit() });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
@@ -129,6 +137,14 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
         setHistory((h) => remember(h, { ...base, outcome: t(($) => $.publish.published, { size: formatSize(out.bytes) }), ok: true }));
         return out.schemaRef ? t(($) => $.publish.sentWithSchema, { bytes: formatCount(out.bytes), subject: s, schema: out.schemaRef }) : t(($) => $.publish.sent, { bytes: formatCount(out.bytes), subject: s });
       }
+      if (mode === "stream") {
+        setAck(null);
+        setFailure(null);
+        const out = await client.nats.js.publish({ connId, subject: s, headers: headerInputs(d.headers), payload: d.value }, { timeoutMs: requestTimeoutOf(profile) + 5000 });
+        setAck(out);
+        setHistory((h) => remember(h, { ...base, outcome: out.duplicate ? t(($) => $.publish.duplicateOutcome, { stream: out.stream, sequence: formatCount(out.sequence) }) : t(($) => $.publish.storedOutcome, { stream: out.stream, sequence: formatCount(out.sequence) }), ok: true }));
+        return t(($) => $.publish.storedIn, { stream: out.stream, sequence: formatCount(out.sequence), ms: fixed(out.elapsedMs, 0) });
+      }
       setReply(null);
       setFailure(null);
       const out = await client.nats.core.request({ connId, subject: s, headers: headerInputs(d.headers), payload: d.value, timeoutMs, decode: null }, { timeoutMs: timeoutMs + 5000 });
@@ -138,7 +154,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
     } catch (e) {
       const d2 = describeSend(e);
       if (d2.field === "subject" || d2.field === "replyTo") setFieldError({ field: d2.field, message: d2.title });
-      if (mode === "request" && isRpcError(e)) setFailure(d2.title);
+      if (mode !== "publish" && isRpcError(e)) setFailure(d2.title);
       setHistory((h) => remember(h, { ...base, outcome: d2.title, ok: false }));
       throw e;
     }
@@ -161,6 +177,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
           <ToggleGroup aria-label={t(($) => $.publish.mode)} value={[mode]} onValueChange={(v) => v[0] && setMode(v[0] as PublishMode)}>
             <ToggleGroupItem value="publish">{t(($) => $.publish.title)}</ToggleGroupItem>
             <ToggleGroupItem value="request">{t(($) => $.publish.request)}</ToggleGroupItem>
+            <ToggleGroupItem value="stream">{t(($) => $.publish.toStream)}</ToggleGroupItem>
           </ToggleGroup>
         }
       />
@@ -192,14 +209,14 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
                     <Input value={replyTo} onValueChange={setReplyTo} placeholder={t(($) => $.value.optional)} className="font-mono" spellCheck={false} autoComplete="off" />
                     {fieldError?.field === "replyTo" ? <FieldError match>{fieldError.message}</FieldError> : null}
                   </Field>
-                ) : (
+                ) : mode === "request" ? (
                   <Field className="w-auto" invalid={timeoutProblem !== null}>
                     <FieldLabel>{t(($) => $.publish.timeout)}</FieldLabel>
                     <Input inputMode="numeric" value={timeout} onValueChange={setTimeoutText} />
                     <FieldDescription>{t(($) => $.publish.timeoutDescription)}</FieldDescription>
                     {timeoutProblem ? <FieldError match>{timeoutProblem}</FieldError> : null}
                   </Field>
-                )}
+                ) : null}
               </>
             }
             schemas={schemaChoices(profile)}
@@ -223,7 +240,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
               : {})}
           />
         </div>
-        <aside aria-label={mode === "request" ? t(($) => $.publish.replyAndHistory) : t(($) => $.field.history)} className="flex w-panel-md shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle p-inset-md">
+        <aside aria-label={mode === "request" ? t(($) => $.publish.replyAndHistory) : mode === "stream" ? t(($) => $.publish.ackAndHistory) : t(($) => $.field.history)} className="flex w-panel-md shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle p-inset-md">
           {mode === "request" ? (
             <section aria-label={t(($) => $.publish.reply)} className="flex flex-col gap-stack-sm">
               <h3 className="flex items-center gap-inline-sm text-subtitle-2 text-fg">
@@ -257,6 +274,49 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
               )}
             </section>
           ) : null}
+          {mode === "stream" ? (
+            <section aria-label={t(($) => $.publish.ack)} className="flex flex-col gap-stack-sm">
+              <h3 className="text-subtitle-2 text-fg">{t(($) => $.publish.ack)}</h3>
+              {ack ? (
+                <>
+                  <Alert intent={ack.duplicate ? "warning" : "success"}>
+                    <AlertTitle>{ack.duplicate ? t(($) => $.publish.duplicateTitle) : t(($) => $.publish.storedTitle, { stream: ack.stream, sequence: formatCount(ack.sequence) })}</AlertTitle>
+                    <AlertDescription>{ack.duplicate ? t(($) => $.publish.duplicateText, { stream: ack.stream }) : t(($) => $.publish.storedText)}</AlertDescription>
+                  </Alert>
+                  <DescriptionList aria-label={t(($) => $.publish.ack)}>
+                    <DescriptionListItem>
+                      <DescriptionListTerm>{t(($) => $.term.streamTitle)}</DescriptionListTerm>
+                      <DescriptionListDetails className="font-mono">{ack.stream}</DescriptionListDetails>
+                    </DescriptionListItem>
+                    <DescriptionListItem>
+                      <DescriptionListTerm>{t(($) => $.publish.sequence)}</DescriptionListTerm>
+                      <DescriptionListDetails className="font-mono">{formatCount(ack.sequence)}{ack.duplicate ? ` ${t(($) => $.publish.firstCopy)}` : ""}</DescriptionListDetails>
+                    </DescriptionListItem>
+                    <DescriptionListItem>
+                      <DescriptionListTerm>{t(($) => $.publish.duplicate)}</DescriptionListTerm>
+                      <DescriptionListDetails>{ack.duplicate ? t(($) => $.value.yes) : t(($) => $.value.no)}</DescriptionListDetails>
+                    </DescriptionListItem>
+                    {ack.domain ? (
+                      <DescriptionListItem>
+                        <DescriptionListTerm>{t(($) => $.publish.domain)}</DescriptionListTerm>
+                        <DescriptionListDetails className="font-mono">{ack.domain}</DescriptionListDetails>
+                      </DescriptionListItem>
+                    ) : null}
+                    <DescriptionListItem>
+                      <DescriptionListTerm>{t(($) => $.publish.answeredIn)}</DescriptionListTerm>
+                      <DescriptionListDetails>{t(($) => $.time.ms, { n: fixed(ack.elapsedMs, 0) })}</DescriptionListDetails>
+                    </DescriptionListItem>
+                  </DescriptionList>
+                </>
+              ) : failure ? (
+                <Alert intent="danger">
+                  <AlertTitle>{failure}</AlertTitle>
+                </Alert>
+              ) : (
+                <EmptyLine>{t(($) => $.publish.noAck)}</EmptyLine>
+              )}
+            </section>
+          ) : null}
           <section aria-label={t(($) => $.publish.sendHistory)} className="flex flex-col gap-stack-sm">
             <h3 className="text-subtitle-2 text-fg">{history.length > 0 ? t(($) => $.publish.historyCount, { n: history.length }) : t(($) => $.field.history)}</h3>
             {history.length === 0 ? (
@@ -266,7 +326,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
                 {history.map((r) => (
                   <li key={r.id} className="flex items-center gap-inline-sm text-caption-1">
                     <Badge appearance="tint" variant={r.ok ? "neutral" : "danger"}>
-                      {r.mode === "request" ? t(($) => $.publish.request) : t(($) => $.publish.title)}
+                      {r.mode === "request" ? t(($) => $.publish.request) : r.mode === "stream" ? t(($) => $.publish.toStream) : t(($) => $.publish.title)}
                     </Badge>
                     <span className="min-w-0 flex-1 truncate">
                       <span className="font-mono text-fg">{r.subject}</span> <span className="text-fg-muted">· {fmt().time(r.at)} · {r.outcome}</span>
