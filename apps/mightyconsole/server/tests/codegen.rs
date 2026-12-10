@@ -263,6 +263,25 @@ fn the_procedures_of_the_spec() {
         // The API client (DOC-30 §3.11, TSK-264). Test runs a whole discovery (up to 16 fetches).
         ("api.connect", Mutation, "api.read", Risk::Read, defaults),
         ("api.disconnect", Mutation, "api.read", Risk::Read, defaults),
+        // My requests and settings (TSK-265): Write calls on my own rows, with api.read.
+        ("api.prefs.get", Query, "api.read", Risk::Read, defaults),
+        ("api.prefs.set", Mutation, "api.read", Risk::Write, defaults),
+        (
+            "api.requests.delete",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        ("api.requests.get", Query, "api.read", Risk::Read, defaults),
+        ("api.requests.list", Query, "api.read", Risk::Read, defaults),
+        (
+            "api.requests.save",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
         ("api.spec.changes", Query, "api.read", Risk::Read, defaults),
         ("api.spec.endpoint", Query, "api.read", Risk::Read, defaults),
         ("api.spec.index", Query, "api.read", Risk::Read, defaults),

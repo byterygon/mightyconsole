@@ -504,6 +504,76 @@
       ],
       "type": "object"
     },
+    "ApiAuthChoice": {
+      "description": "Which credential a request uses: the folder's (then the endpoint's `security`), none, or a\nsecurity scheme of the spec by name. Never a value (DOC-30 §3.8.4).",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "inherit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "scheme",
+              "type": "string"
+            },
+            "scheme": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "scheme"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ApiBody": {
+      "description": "The body as typed, for one media type.",
+      "properties": {
+        "form": {
+          "description": "A form body (`application/x-www-form-urlencoded`, `multipart/form-data` text parts).",
+          "items": {
+            "$ref": "#/$defs/ApiFormField"
+          },
+          "type": "array"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "text": {
+          "description": "JSON, XML, text: what the editor holds.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mediaType",
+        "text",
+        "form"
+      ],
+      "type": "object"
+    },
     "ApiChangeCounts": {
       "properties": {
         "added": {
@@ -876,6 +946,22 @@
       ],
       "type": "object"
     },
+    "ApiFormField": {
+      "description": "A field of a form body.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
     "ApiFound": {
       "description": "The spec the add form's Test found.",
       "properties": {
@@ -982,6 +1068,22 @@
       ],
       "type": "object"
     },
+    "ApiHeaderValue": {
+      "description": "A header the spec does not declare, or one a folder adds to what it holds.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
     "ApiIndexInput": {
       "properties": {
         "connId": {
@@ -1078,6 +1180,307 @@
       ],
       "type": "object"
     },
+    "ApiInherited": {
+      "description": "What a folder above a request gives it (DOC-30 §3.16): the nearest auth that is not\nInherit, the headers of every folder (the nearer and the request's own win by name), and the\nfolders' variables (the nearer wins). `auth` Inherit here means the endpoint's `security`.",
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/ApiAuthChoice"
+        },
+        "authFrom": {
+          "description": "The folder `auth` comes from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "items": {
+            "$ref": "#/$defs/ApiHeaderValue"
+          },
+          "type": "array"
+        },
+        "variables": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "auth",
+        "headers",
+        "variables"
+      ],
+      "type": "object"
+    },
+    "ApiItem": {
+      "description": "A request or folder as kept.",
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/ApiAuthChoice",
+          "default": {
+            "kind": "inherit"
+          }
+        },
+        "body": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiBody"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "description": "Unix ms.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "endpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "etag": {
+          "description": "Changes at every save: a save naming another refuses (another tab saved first).",
+          "type": "string"
+        },
+        "headers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ApiHeaderValue"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiItemKind"
+        },
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "params": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ApiParamValue"
+          },
+          "type": "array"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeoutMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "variables": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "params",
+        "headers",
+        "auth",
+        "variables",
+        "etag",
+        "createdAt",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "ApiItemDraft": {
+      "description": "A request or a folder as the caller writes it. `id` left out makes a new one.",
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/ApiAuthChoice"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "endpoint": {
+          "default": null,
+          "description": "The endpoint key it was filled for (`GET /users/{}`); none for a request outside the spec.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "items": {
+            "$ref": "#/$defs/ApiHeaderValue"
+          },
+          "type": "array"
+        },
+        "id": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiItemKind"
+        },
+        "method": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "params": {
+          "items": {
+            "$ref": "#/$defs/ApiParamValue"
+          },
+          "type": "array"
+        },
+        "parent": {
+          "default": null,
+          "description": "The folder it is in; at the top when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "default": null,
+          "description": "The path template of its endpoint, or the path typed for a request outside the spec.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeoutMs": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "variables": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "A folder's variables, inherited by what it holds. Not secret: stored in plain text.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "params",
+        "headers",
+        "auth",
+        "variables"
+      ],
+      "type": "object"
+    },
+    "ApiItemKind": {
+      "enum": [
+        "request",
+        "folder"
+      ],
+      "type": "string"
+    },
+    "ApiItemSummary": {
+      "description": "One of my requests or folders in a list: no values.",
+      "properties": {
+        "endpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiItemKind"
+        },
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
     "ApiMoved": {
       "properties": {
         "from": {
@@ -1120,6 +1523,16 @@
       ],
       "type": "object"
     },
+    "ApiParamIn": {
+      "description": "Where a parameter goes.",
+      "enum": [
+        "path",
+        "query",
+        "header",
+        "cookie"
+      ],
+      "type": "string"
+    },
     "ApiParamRetyped": {
       "properties": {
         "from": {
@@ -1140,6 +1553,212 @@
         "name",
         "from",
         "to"
+      ],
+      "type": "object"
+    },
+    "ApiParamValue": {
+      "description": "A parameter's value as typed. It may hold `{{name}}`, resolved at send.",
+      "properties": {
+        "in": {
+          "$ref": "#/$defs/ApiParamIn"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sendAnyway": {
+          "description": "Sent although the spec no longer has it (DOC-30 §3.5, OQ 9).",
+          "type": "boolean"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "in",
+        "name",
+        "value",
+        "sendAnyway"
+      ],
+      "type": "object"
+    },
+    "ApiPrefsOutput": {
+      "properties": {
+        "activeEnvironment": {
+          "description": "The environment my requests go to: the one I chose while the API still has it, else the\nfirst that is not protected (none when all are: the person picks one, DOC-30 §3.17.2).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "environmentChosen": {
+          "description": "Whether I chose it.",
+          "type": "boolean"
+        },
+        "favourites": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "recent": {
+          "description": "Newest first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "seenVersion": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "variables": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "description": "My variables by environment id, and `*` for every environment.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "environmentChosen",
+        "variables",
+        "favourites",
+        "recent"
+      ],
+      "type": "object"
+    },
+    "ApiPrefsSetInput": {
+      "description": "Each part given replaces mine; the parts left out stay.",
+      "properties": {
+        "activeEnvironment": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "favourites": {
+          "default": null,
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "recent": {
+          "default": null,
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "seenVersion": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "variables": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "default": null,
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "ApiRequestDetail": {
+      "properties": {
+        "inherited": {
+          "$ref": "#/$defs/ApiInherited"
+        },
+        "request": {
+          "$ref": "#/$defs/ApiItem"
+        }
+      },
+      "required": [
+        "request",
+        "inherited"
+      ],
+      "type": "object"
+    },
+    "ApiRequestIdInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "id"
+      ],
+      "type": "object"
+    },
+    "ApiRequestSaveInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "etag": {
+          "default": null,
+          "description": "The etag the editor read; left out, the save replaces whatever is stored.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "request": {
+          "$ref": "#/$defs/ApiItemDraft"
+        }
+      },
+      "required": [
+        "connId",
+        "request"
+      ],
+      "type": "object"
+    },
+    "ApiRequestsListOutput": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ApiItemSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
       ],
       "type": "object"
     },
@@ -24670,6 +25289,136 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.prefs.get",
+      "output": {
+        "$ref": "#/$defs/ApiPrefsOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiPrefsSetInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.prefs.set",
+      "output": {
+        "$ref": "#/$defs/ApiPrefsOutput"
+      },
+      "perm": "api.read",
+      "redact": [
+        "variables"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRequestIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.requests.delete",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRequestIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.requests.get",
+      "output": {
+        "$ref": "#/$defs/ApiRequestDetail"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.requests.list",
+      "output": {
+        "$ref": "#/$defs/ApiRequestsListOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRequestSaveInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.requests.save",
+      "output": {
+        "$ref": "#/$defs/ApiItem"
+      },
+      "perm": "api.read",
+      "redact": [
+        "request"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiChangesInput"
       },
       "kind": "query",
@@ -31267,5 +32016,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:83d6cecb29d312ce96157886064231e9e6742a09b60e28f4b9c96c3409551cdf"
+  "schema_hash": "sha256:02db9998eb1a405340ef540f756b31b46f2ae5ad0100e5c304d9150b57100b4f"
 }

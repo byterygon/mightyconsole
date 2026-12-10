@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:83d6cecb29d312ce96157886064231e9e6742a09b60e28f4b9c96c3409551cdf";
+export const SCHEMA_HASH = "sha256:02db9998eb1a405340ef540f756b31b46f2ae5ad0100e5c304d9150b57100b4f";
 
 // ---- Types
 
@@ -131,6 +131,25 @@ id: string, displayName: string, sinceMs?: number, by?: Person, };
 
 export type ApiAttempt = { at: number, by: string, outcome: string, error?: string, };
 
+/**
+ * Which credential a request uses: the folder's (then the endpoint's `security`), none, or a
+ * security scheme of the spec by name. Never a value (DOC-30 §3.8.4).
+ */
+export type ApiAuthChoice = { "kind": "inherit" } | { "kind": "none" } | { "kind": "scheme", scheme: string, };
+
+/**
+ * The body as typed, for one media type.
+ */
+export type ApiBody = { mediaType: string, 
+/**
+ * JSON, XML, text: what the editor holds.
+ */
+text: string, 
+/**
+ * A form body (`application/x-www-form-urlencoded`, `multipart/form-data` text parts).
+ */
+form: Array<ApiFormField>, };
+
 export type ApiChangeCounts = { added: number, removed: number, moved: number, changed: number, };
 
 /**
@@ -230,6 +249,11 @@ status?: number,
 error?: string, };
 
 /**
+ * A field of a form body.
+ */
+export type ApiFormField = { name: string, value: string, };
+
+/**
  * The spec the add form's Test found.
  */
 export type ApiFound = { 
@@ -254,6 +278,11 @@ export type ApiFoundVia = "link" | "query" | "page" | "config" | "inline" | "wel
 
 export type ApiFromTo = { from: string, to: string, };
 
+/**
+ * A header the spec does not declare, or one a folder adds to what it holds.
+ */
+export type ApiHeaderValue = { name: string, value: string, };
+
 export type ApiIndexInput = { connId: string, 
 /**
  * The current version when left out.
@@ -268,6 +297,58 @@ export type ApiIndexPage = { version: number, title: string, infoVersion: string
  * From 0.
  */
 page: number, pages: number, total: number, };
+
+/**
+ * What a folder above a request gives it (DOC-30 §3.16): the nearest auth that is not
+ * Inherit, the headers of every folder (the nearer and the request's own win by name), and the
+ * folders' variables (the nearer wins). `auth` Inherit here means the endpoint's `security`.
+ */
+export type ApiInherited = { auth: ApiAuthChoice, 
+/**
+ * The folder `auth` comes from.
+ */
+authFrom?: string, headers: Array<ApiHeaderValue>, variables: { [key in string]: string }, };
+
+/**
+ * A request or folder as kept.
+ */
+export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, 
+/**
+ * Changes at every save: a save naming another refuses (another tab saved first).
+ */
+etag: string, 
+/**
+ * Unix ms.
+ */
+createdAt: number, updatedAt: number, };
+
+/**
+ * A request or a folder as the caller writes it. `id` left out makes a new one.
+ */
+export type ApiItemDraft = { id?: string | null, kind: ApiItemKind, name: string, 
+/**
+ * The folder it is in; at the top when left out.
+ */
+parent?: string | null, 
+/**
+ * The endpoint key it was filled for (`GET /users/{}`); none for a request outside the spec.
+ */
+endpoint?: string | null, method?: string | null, 
+/**
+ * The path template of its endpoint, or the path typed for a request outside the spec.
+ */
+path?: string | null, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody | null, auth: ApiAuthChoice, 
+/**
+ * A folder's variables, inherited by what it holds. Not secret: stored in plain text.
+ */
+variables: { [key in string]: string }, timeoutMs?: number | null, };
+
+export type ApiItemKind = "request" | "folder";
+
+/**
+ * One of my requests or folders in a list: no values.
+ */
+export type ApiItemSummary = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, updatedAt: number, };
 
 export type ApiMoved = { operationId: string, 
 /**
@@ -288,7 +369,57 @@ export type ApiParam = {
  */
 in: string, name: string, type: string, };
 
+/**
+ * Where a parameter goes.
+ */
+export type ApiParamIn = "path" | "query" | "header" | "cookie";
+
 export type ApiParamRetyped = { in: string, name: string, from: string, to: string, };
+
+/**
+ * A parameter's value as typed. It may hold `{{name}}`, resolved at send.
+ */
+export type ApiParamValue = { in: ApiParamIn, name: string, value: string, 
+/**
+ * Sent although the spec no longer has it (DOC-30 §3.5, OQ 9).
+ */
+sendAnyway: boolean, };
+
+export type ApiPrefsOutput = { 
+/**
+ * The environment my requests go to: the one I chose while the API still has it, else the
+ * first that is not protected (none when all are: the person picks one, DOC-30 §3.17.2).
+ */
+activeEnvironment?: string, 
+/**
+ * Whether I chose it.
+ */
+environmentChosen: boolean, 
+/**
+ * My variables by environment id, and `*` for every environment.
+ */
+variables: { [key in string]: { [key in string]: string } }, seenVersion?: number, favourites: Array<string>, 
+/**
+ * Newest first.
+ */
+recent: Array<string>, };
+
+/**
+ * Each part given replaces mine; the parts left out stay.
+ */
+export type ApiPrefsSetInput = { connId: string, activeEnvironment?: string | null, variables?: { [key in string]: { [key in string]: string } } | null, seenVersion?: number | null, favourites?: Array<string> | null, recent?: Array<string> | null, };
+
+export type ApiRequestDetail = { request: ApiItem, inherited: ApiInherited, };
+
+export type ApiRequestIdInput = { connId: string, id: string, };
+
+export type ApiRequestSaveInput = { connId: string, request: ApiItemDraft, 
+/**
+ * The etag the editor read; left out, the save replaces whatever is stored.
+ */
+etag?: string | null, };
+
+export type ApiRequestsListOutput = { items: Array<ApiItemSummary>, };
 
 /**
  * A resource type, as discovery lists it (the preferred version of each group).
@@ -6944,6 +7075,12 @@ export interface Procedures {
   readonly "admin.workspaces.update": ProcedureDef<"mutation", WorkspaceUpdateInput, WorkspaceView, ToolError>;
   readonly "api.connect": ProcedureDef<"mutation", ApiConnectInput, ApiConnectOutput, ToolError>;
   readonly "api.disconnect": ProcedureDef<"mutation", ApiConnIdInput, Empty, ToolError>;
+  readonly "api.prefs.get": ProcedureDef<"query", ApiConnIdInput, ApiPrefsOutput, ToolError>;
+  readonly "api.prefs.set": ProcedureDef<"mutation", ApiPrefsSetInput, ApiPrefsOutput, ToolError>;
+  readonly "api.requests.delete": ProcedureDef<"mutation", ApiRequestIdInput, Empty, ToolError>;
+  readonly "api.requests.get": ProcedureDef<"query", ApiRequestIdInput, ApiRequestDetail, ToolError>;
+  readonly "api.requests.list": ProcedureDef<"query", ApiConnIdInput, ApiRequestsListOutput, ToolError>;
+  readonly "api.requests.save": ProcedureDef<"mutation", ApiRequestSaveInput, ApiItem, ToolError>;
   readonly "api.spec.changes": ProcedureDef<"query", ApiChangesInput, ApiChanges, ToolError>;
   readonly "api.spec.endpoint": ProcedureDef<"query", ApiEndpointInput, ApiEndpointDetail, ToolError>;
   readonly "api.spec.index": ProcedureDef<"query", ApiIndexInput, ApiIndexPage, ToolError>;
@@ -7303,6 +7440,16 @@ export interface Api {
   readonly api: {
     readonly connect: Procedures["api.connect"];
     readonly disconnect: Procedures["api.disconnect"];
+    readonly prefs: {
+      readonly get: Procedures["api.prefs.get"];
+      readonly set: Procedures["api.prefs.set"];
+    };
+    readonly requests: {
+      readonly delete: Procedures["api.requests.delete"];
+      readonly get: Procedures["api.requests.get"];
+      readonly list: Procedures["api.requests.list"];
+      readonly save: Procedures["api.requests.save"];
+    };
     readonly spec: {
       readonly changes: Procedures["api.spec.changes"];
       readonly endpoint: Procedures["api.spec.endpoint"];
@@ -8102,6 +8249,70 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    prefs: {
+      get: {
+        name: "api.prefs.get",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      set: {
+        name: "api.prefs.set",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    requests: {
+      delete: {
+        name: "api.requests.delete",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      get: {
+        name: "api.requests.get",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "api.requests.list",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      save: {
+        name: "api.requests.save",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     spec: {
       changes: {

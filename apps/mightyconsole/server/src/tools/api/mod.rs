@@ -13,7 +13,9 @@ pub mod client;
 pub mod discover;
 pub mod document;
 pub mod page;
+pub mod prefs;
 pub mod read;
+pub mod requests;
 mod swagger2;
 pub mod sync;
 
