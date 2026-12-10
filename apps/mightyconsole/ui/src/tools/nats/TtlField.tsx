@@ -29,7 +29,7 @@ export function TtlField({ value, onChange, description }: { value: TtlDraft; on
 }
 
 /** The TTL field of a place that does not allow one: off, with the reason. */
-export function TtlOff({ reason }: { reason: string }) {
+export function TtlOff({ reason, action }: { reason: string; action?: { label: string; onClick(): void } }) {
   const { t } = useTranslation("nats");
   return (
     <Field className="w-auto">
@@ -38,7 +38,17 @@ export function TtlOff({ reason }: { reason: string }) {
         <Input value="" readOnly disabled placeholder={t(($) => $.ttl.off)} className="w-field" aria-label={t(($) => $.ttl.label)} />
         <Icon icon={LockClosed} size="sm" className="text-fg-muted" aria-hidden />
       </div>
-      <FieldDescription>{reason}</FieldDescription>
+      <FieldDescription>
+        {reason}
+        {action ? (
+          <>
+            {" "}
+            <button type="button" onClick={action.onClick} className="cursor-pointer rounded-sm text-fg-link hover:underline">
+              {action.label}
+            </button>
+          </>
+        ) : null}
+      </FieldDescription>
     </Field>
   );
 }

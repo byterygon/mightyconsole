@@ -1385,6 +1385,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "nats.kv.buckets.update",
+            Mutation,
+            "nats.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "nats.kv.delete",
             Mutation,
             "nats.destroy",
@@ -1412,6 +1419,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         ("nats.monitor.watch", Stream, "nats.read", Risk::Read, live),
+        (
+            "nats.obj.addLink",
+            Mutation,
+            "nats.write",
+            Risk::Write,
+            defaults,
+        ),
         (
             "nats.obj.buckets.create",
             Mutation,
@@ -1441,6 +1455,20 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "nats.obj.buckets.seal",
+            Mutation,
+            "nats.destroy",
+            Risk::Destructive,
+            defaults,
+        ),
+        (
+            "nats.obj.buckets.update",
+            Mutation,
+            "nats.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "nats.obj.delete",
             Mutation,
             "nats.destroy",
@@ -1459,6 +1487,13 @@ fn the_procedures_of_the_spec() {
         ),
         ("nats.obj.info", Query, "nats.read", Risk::Read, defaults),
         ("nats.obj.list", Query, "nats.read", Risk::Read, defaults),
+        (
+            "nats.obj.updateMetadata",
+            Mutation,
+            "nats.write",
+            Risk::Write,
+            defaults,
+        ),
         (
             "nats.obj.uploadAbort",
             Mutation,
@@ -1487,6 +1522,7 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             defaults,
         ),
+        ("nats.obj.watch", Stream, "nats.read", Risk::Read, live),
         (
             "nats.schemas.test",
             Query,

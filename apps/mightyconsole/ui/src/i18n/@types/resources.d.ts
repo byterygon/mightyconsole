@@ -3593,6 +3593,7 @@ export default interface Resources {
       "deleteTitle": "Delete {{name}} from {{bucket}} on {{profile}}?",
       "deletedValue": "(deleted)",
       "diffLabel": "Revision {{from}} to {{to}}",
+      "editBucket": "Edit bucket…",
       "expires": "Expires",
       "filterKeys": "Filter keys",
       "filterPlaceholder": "Filter keys, e.g. feature.>",
@@ -3630,7 +3631,9 @@ export default interface Resources {
     },
     "kvBucketForm": {
       "create": "Create bucket",
+      "editTitle": "Edit bucket {{bucket}}",
       "historyDescription": "Revisions kept per key, 1 to 64.",
+      "lockLine": "NATS cannot change the fields with a lock on an existing bucket.",
       "markerTtl": "Delete marker kept for",
       "markerTtlDescription": "At least 1 s. Empty: 10m.",
       "maxValueSize": "Max value size",
@@ -3638,6 +3641,7 @@ export default interface Resources {
       "perKeyTtl": "Allow a TTL on each key",
       "perKeyTtlDescription": "Put then offers a TTL for each key.",
       "perKeyTtlOneWay": "Once on, it cannot be turned off. NATS refuses to turn it off again (checked in the lab).",
+      "save": "Save changes",
       "title": "New KV bucket",
       "ttlDescription": "Entries older than this go, such as 24h."
     },
@@ -3649,8 +3653,33 @@ export default interface Resources {
       "title": "Put a key in {{bucket}}",
       "ttlDescription": "At least 1 s, or Never. When it passes, the key reads as deleted and a delete marker stays for {{marker}}.",
       "ttlDescriptionNoMarker": "At least 1 s, or Never. When it passes, the key reads as deleted.",
-      "ttlOff": "{{bucket}} does not allow a TTL per key: NATS would refuse it. Create the bucket with Allow a TTL on each key.",
+      "ttlOff": "{{bucket}} does not allow a TTL per key: NATS would refuse it. Edit bucket can turn it on, and it cannot be turned off again.",
       "written": "Put {{key}} at revision {{revision}} ({{bytes}} bytes)."
+    },
+    "link": {
+      "add": "Add link",
+      "addMenu": "Add a link…",
+      "addToIt": "Add a link to it…",
+      "added": "Added link {{name}}",
+      "anObject": "An object",
+      "description": "A link is an entry that points to an object or a bucket; Get and Download follow it.",
+      "name": "Link name",
+      "nothingCopied": "Nothing is copied.",
+      "object": "Object",
+      "pointsTo": "Points to",
+      "title": "Add a link in {{bucket}}",
+      "wholeBucket": "A whole bucket"
+    },
+    "metadata": {
+      "addHeader": "Add header",
+      "edit": "Edit metadata",
+      "headerName": "Header name",
+      "headerValue": "Header value",
+      "removeHeader": "Remove header",
+      "renameDescription": "Renaming keeps the data; a name already used is refused.",
+      "save": "Save metadata",
+      "subtitle": "{{bucket}} · {{profile}}",
+      "title": "Edit {{name}}"
     },
     "monitor": {
       "backingHidden": "{{count}} KV and Object Store stream hidden" | "{{count}} KV and Object Store streams hidden",
@@ -3858,6 +3887,7 @@ export default interface Resources {
       "chunksOfUpTo": "{{n}} of up to {{size}}",
       "count": "{{objects}} ({{size}})",
       "createdStore": "Created object store {{bucket}}",
+      "currentFirst": "Current objects first",
       "deleteConfirm": "Delete object",
       "deleteDescription": "Its {{size}} in {{chunks}} are purged. This cannot be undone.",
       "deleteStoreDescription": "Every object of {{bucket}} is deleted from every replica. This cannot be undone.",
@@ -3880,13 +3910,27 @@ export default interface Resources {
       "noStores": "No object stores on this account yet.",
       "none": "No objects in this bucket.",
       "pane": "Object {{name}}",
+      "sealConfirm": "Seal {{bucket}}",
+      "sealDescription": "Sealing goes one way: nothing in the store can change any more.",
+      "sealEffectOneWay": "It cannot be undone: NATS refuses to unseal.",
+      "sealEffectRead": "Objects can still be read and downloaded. Upload, delete, rename and metadata are refused.",
+      "sealEffectTtl": "The bucket TTL still applies, and the store can still be deleted.",
+      "sealMenu": "Seal object store…",
+      "sealTitle": "Seal object store {{bucket}} on {{profile}}?",
+      "sealed": "Sealed {{bucket}}",
+      "sealedNote": "Sealed: objects can be read and downloaded, nothing can change. The TTL ({{ttl}}) still applies.",
+      "sealedTitle": "{{bucket}} is sealed: nothing in it can change.",
       "sizeBytes": "{{size}} ({{bytes}} bytes)",
       "summary": "{{size}} · {{chunks}} · modified {{ago}}",
       "truncated": "The first {{n}} objects are shown.",
+      "updatedStore": "Updated object store {{bucket}}",
       "wholeBucket": "the whole bucket {{bucket}}"
     },
     "objectForm": {
       "create": "Create object store",
+      "editTitle": "Edit object store {{bucket}}",
+      "lockLine": "NATS cannot change the fields with a lock on an existing store.",
+      "save": "Save changes",
       "title": "New object store",
       "ttlDescription": "Objects older than this go, such as 30d."
     },
@@ -3978,6 +4022,7 @@ export default interface Resources {
       "sealedPurge": "The stream is sealed: its messages cannot be removed."
     },
     "refusal": {
+      "addLink": "Adding a link",
       "createStream": "Creating a stream",
       "deleteBucket": "Deleting a bucket",
       "deleteConsumer": "Deleting a consumer",
@@ -3985,14 +4030,17 @@ export default interface Resources {
       "deleteObject": "Deleting an object",
       "deleteOriginals": "Deleting the original messages",
       "deleteStream": "Deleting a stream",
+      "editBucket": "Editing a bucket",
       "editConsumer": "Editing a consumer",
+      "editObject": "Editing an object",
       "pauseConsumer": "Pausing a consumer",
       "publish": "Publishing a message",
       "publishToStream": "Publishing to a stream",
       "purgeKey": "Purging a key",
       "purgeStream": "Purging a stream",
       "redeliver": "Delivering messages again",
-      "request": "Sending a request"
+      "request": "Sending a request",
+      "sealBucket": "Sealing an object store"
     },
     "routes": {
       "allBuckets": "All buckets…",
@@ -4277,6 +4325,7 @@ export default interface Resources {
       "deleted": "Deleted {{name}}",
       "deletedBucket": "Deleted bucket {{bucket}}",
       "typeToConfirm": "Type {{name}} to confirm",
+      "updatedBucket": "Updated bucket {{bucket}}",
       "wasDeleted": "{{name}} was deleted."
     },
     "tool": {

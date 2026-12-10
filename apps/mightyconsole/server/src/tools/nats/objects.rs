@@ -23,7 +23,9 @@ use async_nats::jetstream::object_store;
 use async_nats::jetstream::stream::{self, StorageType};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as BASE64, URL_SAFE};
-use futures_util::StreamExt as _;
+use futures_util::{FutureExt as _, StreamExt as _};
+use message_codecs::filter::Filter;
+use message_codecs::{DecodeOptions, Message, Operation, Target, TimestampKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -37,6 +39,7 @@ use super::jetstream::{
 };
 use super::kv::bucket_of;
 use super::{TOOL, handle};
+use crate::core::messaging::tail::{self, BATCH_ROWS, Feed, PullSource, TailRequest, TailSummary};
 use crate::core::{Empty, Hub, ToolError, ToolErrorKind, ToolResult, random_id};
 
 /// The largest object downloaded or uploaded (Open question 12).
@@ -252,6 +255,66 @@ pub struct NatsObjUploadIdInput {
     pub upload_id: String,
 }
 
+/// Changes to an object's metadata: a new name, the description, the headers.
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsObjUpdateMetadataInput {
+    pub conn_id: String,
+    pub bucket: String,
+    pub name: String,
+    /// Renames the object; absent keeps the name.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub new_name: Option<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub description: Option<String>,
+    pub headers: Vec<NatsObjectHeader>,
+}
+
+/// A link in a bucket to an object, or to a whole bucket (`target.name` absent).
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsObjAddLinkInput {
+    pub conn_id: String,
+    pub bucket: String,
+    /// The link's name in `bucket`.
+    pub name: String,
+    pub target_bucket: String,
+    /// The object it points to; absent for the whole bucket.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub target_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsObjWatchInput {
+    pub conn_id: String,
+    pub stream_id: String,
+    pub bucket: String,
+    /// The current version of each object first, then the changes (else only the changes).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub include_current: Option<bool>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub decode: Option<DecodeOptions>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub filter: Option<Filter>,
+    /// The filter's jq time limit per message, in milliseconds (0.5 to 30 s; 1 s when absent).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub jq_timeout_ms: Option<u64>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub max_scan: Option<u64>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub limit: Option<u64>,
+}
+
 // ---- Names and conversions -------------------------------------------------------------------
 
 fn stream_name(bucket: &str) -> String {
@@ -385,6 +448,51 @@ pub fn object_info(o: &object_store::ObjectInfo) -> NatsObjectInfo {
     }
 }
 
+/// An object-store watch as a pull source: what is there joins one batch, then it waits. Each
+/// version is a message whose payload is the object's metadata as JSON.
+struct WatchSource {
+    watch: object_store::Watch,
+}
+
+fn watch_message(o: &object_store::ObjectInfo) -> Message {
+    let payload = serde_json::to_vec(&object_info(o)).unwrap_or_default();
+    let mut out = Message::new(
+        o.bucket.clone(),
+        payload,
+        o.modified.map(us).filter(|t| *t > 0).unwrap_or_default(),
+        TimestampKind::Stored,
+    );
+    out.subject = Some(o.name.clone());
+    out.operation = Some(if o.deleted {
+        Operation::Delete
+    } else {
+        Operation::Put
+    });
+    out
+}
+
+impl PullSource for WatchSource {
+    async fn next(&mut self) -> Result<Option<Vec<Message>>, ToolError> {
+        let mut out = Vec::new();
+        let mut next = self.watch.next().await;
+        loop {
+            match next {
+                Some(Ok(o)) => out.push(watch_message(&o)),
+                Some(Err(e)) => return Err(remote("watch", e)),
+                None => return Ok((!out.is_empty()).then_some(out)),
+            }
+            if out.len() >= BATCH_ROWS {
+                break;
+            }
+            match self.watch.next().now_or_never() {
+                Some(n) => next = n,
+                None => break,
+            }
+        }
+        Ok(Some(out))
+    }
+}
+
 /// The digest as the clients write it.
 fn digest_text(digest: &[u8]) -> String {
     format!("SHA-256={}", URL_SAFE.encode(digest))
@@ -412,6 +520,25 @@ fn not_found_bucket(bucket: &str) -> impl FnOnce(ToolError) -> ToolError + '_ {
 
 fn not_found_object(bucket: &str, name: &str) -> ToolError {
     ToolError::not_found(TOOL, "object", format!("no object {name} in {bucket}"))
+}
+
+fn sealed(bucket: &str) -> ToolError {
+    ToolError::new(
+        ToolErrorKind::Invalid,
+        TOOL,
+        format!("{bucket} is sealed: nothing in it can change"),
+    )
+}
+
+/// Refuses a change to a sealed store with a message that says why.
+async fn ensure_open(c: &NatsClient, bucket: &str) -> Result<(), ToolError> {
+    let info = get_info(c, &stream_name(bucket))
+        .await
+        .map_err(not_found_bucket(bucket))?;
+    if info.config.sealed {
+        return Err(sealed(bucket));
+    }
+    Ok(())
 }
 
 async fn open(c: &NatsClient, bucket: &str) -> Result<object_store::ObjectStore, ToolError> {
@@ -709,6 +836,73 @@ impl NatsObjBucketsApi {
                 }
             })?;
         let info = get_info(&h.value, &stream_name(&bucket)).await?;
+        Ok(bucket_info(bucket, &info))
+    }
+
+    /// Changes an object store: description, TTL, max bytes, replicas and compression, on top of
+    /// its current configuration. Storage cannot change; a sealed store takes no change.
+    #[rpc::mutation(perm = "nats.write", risk = Risk::Write)]
+    async fn update(&self, ctx: Ctx, input: NatsObjCreateInput) -> ToolResult<NatsObjBucketInfo> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let c = &input.config;
+        let bucket = bucket_of("bucket", &c.bucket)?;
+        if c.replicas == 0 || c.replicas > MAX_REPLICAS {
+            return Err(
+                ToolError::invalid(TOOL, "replicas", format!("1 to {MAX_REPLICAS}")).into(),
+            );
+        }
+        let current = get_info(&h.value, &stream_name(&bucket))
+            .await
+            .map_err(not_found_bucket(&bucket))?;
+        if current.config.sealed {
+            return Err(sealed(&bucket).into());
+        }
+        let mut config = current.config.clone();
+        let storage = match c.storage {
+            NatsStorage::File => StorageType::File,
+            NatsStorage::Memory => StorageType::Memory,
+        };
+        if storage != config.storage {
+            return Err(
+                ToolError::invalid(TOOL, "storage", "NATS cannot change the storage").into(),
+            );
+        }
+        config.description = c.description.clone().filter(|d| !d.trim().is_empty());
+        config.max_age = Duration::from_millis(positive_u("ttlMs", c.ttl_ms)?.unwrap_or(0));
+        config.max_bytes = positive("maxBytes", c.max_bytes)?.unwrap_or(-1);
+        config.num_replicas = c.replicas as usize;
+        config.compression = c.compression.then_some(stream::Compression::S2);
+        let info: stream::Info = api(
+            &h.value,
+            "update object store",
+            format!("STREAM.UPDATE.{}", stream_name(&bucket)),
+            &config,
+        )
+        .await?;
+        Ok(bucket_info(bucket, &info))
+    }
+
+    /// Seals an object store: objects can be read, nothing changes any more. One way: NATS does
+    /// not unseal.
+    #[rpc::mutation(perm = "nats.destroy", risk = Risk::Destructive)]
+    async fn seal(&self, ctx: Ctx, input: NatsObjBucketInput) -> ToolResult<NatsObjBucketInfo> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let bucket = bucket_of("bucket", &input.bucket)?;
+        let current = get_info(&h.value, &stream_name(&bucket))
+            .await
+            .map_err(not_found_bucket(&bucket))?;
+        if current.config.sealed {
+            return Ok(bucket_info(bucket, &current));
+        }
+        let mut config = current.config;
+        config.sealed = true;
+        let info: stream::Info = api(
+            &h.value,
+            "seal object store",
+            format!("STREAM.UPDATE.{}", stream_name(&bucket)),
+            &config,
+        )
+        .await?;
         Ok(bucket_info(bucket, &info))
     }
 
@@ -1080,6 +1274,162 @@ impl NatsObjApi {
             }
         }
         Ok(Empty {})
+    }
+
+    /// Renames an object and changes its description and headers; the data stays.
+    #[rpc::mutation(name = "updateMetadata", perm = "nats.write", risk = Risk::Write)]
+    async fn update_metadata(
+        &self,
+        ctx: Ctx,
+        input: NatsObjUpdateMetadataInput,
+    ) -> ToolResult<NatsObjectInfo> {
+        use object_store::UpdateMetadataErrorKind as K;
+        let h = handle(&self.hub, &ctx, &input.conn_id)?;
+        let bucket = bucket_of("bucket", &input.bucket)?;
+        let name = object_name_of("name", &input.name)?;
+        let new_name = match input.new_name.as_deref() {
+            Some(n) => object_name_of("newName", n)?,
+            None => name.clone(),
+        };
+        let wanted = header_map(&input.headers)?;
+        ensure_open(&h.value, &bucket).await?;
+        let s = open(&h.value, &bucket).await?;
+        let current = info_of(&s, &bucket, &name).await?;
+        let update = object_store::UpdateMetadata {
+            name: new_name,
+            description: input.description.filter(|d| !d.trim().is_empty()),
+            metadata: current.metadata.clone(),
+            headers: wanted.clone(),
+        };
+        let mut info = s
+            .update_metadata(&name, update)
+            .await
+            .map_err(|e| match e.kind() {
+                K::NameAlreadyInUse => {
+                    let mut x = ToolError::new(
+                        ToolErrorKind::Conflict,
+                        TOOL,
+                        format!(
+                            "{} is already an object in {bucket}",
+                            input.new_name.as_deref().unwrap_or("")
+                        ),
+                    );
+                    x.field = Some("newName".into());
+                    x
+                }
+                K::InvalidName => ToolError::invalid(TOOL, "newName", "not an object name"),
+                K::NotFound => not_found_object(&bucket, &name),
+                _ => remote("update object metadata", e),
+            })?;
+        // async-nats's `update_metadata` keeps the headers it read: write the new ones as a rollup.
+        if info.headers != wanted {
+            info.headers = wanted;
+            let body = serde_json::to_vec(&info).map_err(|e| remote("object metadata", e))?;
+            let mut rollup = async_nats::HeaderMap::new();
+            rollup.insert("Nats-Rollup", "sub");
+            h.value
+                .jetstream
+                .publish_with_headers(
+                    format!("$O.{bucket}.M.{}", URL_SAFE.encode(&info.name)),
+                    rollup,
+                    body.into(),
+                )
+                .await
+                .map_err(|e| remote("object metadata", e))?
+                .await
+                .map_err(|e| remote("object metadata", e))?;
+        }
+        Ok(object_info(&info))
+    }
+
+    /// Adds a link: an entry in `bucket` that points to an object, or to a whole bucket; `get`
+    /// follows it.
+    #[rpc::mutation(name = "addLink", perm = "nats.write", risk = Risk::Write)]
+    async fn add_link(&self, ctx: Ctx, input: NatsObjAddLinkInput) -> ToolResult<NatsObjectInfo> {
+        use object_store::AddLinkErrorKind as K;
+        let h = handle(&self.hub, &ctx, &input.conn_id)?;
+        let bucket = bucket_of("bucket", &input.bucket)?;
+        let name = object_name_of("name", &input.name)?;
+        let target_bucket = bucket_of("targetBucket", &input.target_bucket)?;
+        ensure_open(&h.value, &bucket).await?;
+        let s = open(&h.value, &bucket).await?;
+        let added = match input.target_name.as_deref() {
+            Some(t) => {
+                let t = object_name_of("targetName", t)?;
+                let target = open(&h.value, &target_bucket).await?;
+                let target = info_of(&target, &target_bucket, &t).await?;
+                s.add_link(&name, &target).await
+            }
+            None => {
+                open(&h.value, &target_bucket).await?;
+                s.add_bucket_link(&name, &target_bucket).await
+            }
+        };
+        let info = added.map_err(|e| match e.kind() {
+            K::AlreadyExists => {
+                let mut x = ToolError::new(
+                    ToolErrorKind::Conflict,
+                    TOOL,
+                    format!("{name} is already an object in {bucket}"),
+                );
+                x.field = Some("name".into());
+                x
+            }
+            K::LinkToLink => ToolError::invalid(
+                TOOL,
+                "targetName",
+                "that is a link: link to what it points to",
+            ),
+            K::Deleted => {
+                not_found_object(&target_bucket, input.target_name.as_deref().unwrap_or(""))
+            }
+            _ => remote("add link", e),
+        })?;
+        Ok(object_info(&info))
+    }
+
+    /// The store as a live tail: each put, delete and metadata change as it happens, the current
+    /// version of each object first when asked.
+    #[rpc::stream(perm = "nats.read", risk = Risk::Read, timeout_max = "12h")]
+    async fn watch(
+        &self,
+        ctx: Ctx,
+        input: NatsObjWatchInput,
+        sink: BinarySink,
+    ) -> ToolResult<TailSummary> {
+        let session = ctx.session().id.clone();
+        let bucket = bucket_of("bucket", &input.bucket)?;
+        let claim = self.hub.claim_stream(&session, TOOL, &input.stream_id)?;
+        let (h, _busy) = self
+            .hub
+            .busy::<NatsClient>(&session, TOOL, &input.conn_id)?;
+        let codecs = self.hub.codecs(&session, &input.conn_id)?;
+        let progress = self.hub.progress(&session, claim.stream_id());
+        let s = open(&h.value, &bucket).await?;
+        let watch = if input.include_current.unwrap_or(false) {
+            s.watch_with_history().await
+        } else {
+            s.watch().await
+        }
+        .map_err(|e| remote("watch", e))?;
+        let decode = input.decode.unwrap_or_default();
+        let target = |m: &Message| {
+            Some(Target::KvBucket {
+                bucket: m.source.clone(),
+            })
+        };
+        let req = TailRequest {
+            codecs: &codecs,
+            decode: &decode,
+            filter: input.filter.as_ref(),
+            max_scan: input.max_scan,
+            jq_budget: crate::core::messaging::jq_filter::budget(input.jq_timeout_ms),
+            limit: input.limit,
+            target: &target,
+            system: TOOL,
+        };
+        let feed = Feed::pull(WatchSource { watch }, h.token.child_token());
+        tail::run(sink, feed, req, &progress, &h.token).await
     }
 
     /// Deletes an object: a delete marker, and its chunks purged.

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:4e7ebe51b12061abb2dda31458181116c9cb9c7f7711499994afb84b0867c43e";
+export const SCHEMA_HASH = "sha256:4ba785a5890a6418456c9e836d6c8fae4cadb753bd341167d45139bc5167f85f";
 
 // ---- Types
 
@@ -3370,6 +3370,19 @@ fromRevision?: number | null, decode?: DecodeOptions | null, filter?: Filter | n
 jqTimeoutMs?: number | null, maxScan?: number | null, limit?: number | null, };
 
 /**
+ * A link in a bucket to an object, or to a whole bucket (`target.name` absent).
+ */
+export type NatsObjAddLinkInput = { connId: string, bucket: string, 
+/**
+ * The link's name in `bucket`.
+ */
+name: string, targetBucket: string, 
+/**
+ * The object it points to; absent for the whole bucket.
+ */
+targetName?: string | null, };
+
+/**
  * An object store's configuration and state.
  */
 export type NatsObjBucketInfo = { bucket: string, description?: string, 
@@ -3408,6 +3421,15 @@ objects: Array<NatsObjectInfo>,
  */
 truncated: boolean, };
 
+/**
+ * Changes to an object's metadata: a new name, the description, the headers.
+ */
+export type NatsObjUpdateMetadataInput = { connId: string, bucket: string, name: string, 
+/**
+ * Renames the object; absent keeps the name.
+ */
+newName?: string | null, description?: string | null, headers: Array<NatsObjectHeader>, };
+
 export type NatsObjUploadFinishInput = { uploadId: string, 
 /**
  * The file's SHA-256 as the browser computed it (hex, or `SHA-256=<base64url>`); checked
@@ -3444,6 +3466,16 @@ export type NatsObjUploadStartOutput = { uploadId: string,
  * Every part but the last is this long.
  */
 partBytes: number, };
+
+export type NatsObjWatchInput = { connId: string, streamId: string, bucket: string, 
+/**
+ * The current version of each object first, then the changes (else only the changes).
+ */
+includeCurrent?: boolean | null, decode?: DecodeOptions | null, filter?: Filter | null, 
+/**
+ * The filter's jq time limit per message, in milliseconds (0.5 to 30 s; 1 s when absent).
+ */
+jqTimeoutMs?: number | null, maxScan?: number | null, limit?: number | null, };
 
 /**
  * One header of an object.
@@ -6665,6 +6697,7 @@ export interface Procedures {
   readonly "nats.kv.buckets.delete": ProcedureDef<"mutation", NatsKvBucketInput, Empty, ToolError>;
   readonly "nats.kv.buckets.info": ProcedureDef<"query", NatsKvBucketInput, NatsKvBucketInfo, ToolError>;
   readonly "nats.kv.buckets.list": ProcedureDef<"query", NatsKvBucketsListInput, Array<NatsKvBucketInfo>, ToolError>;
+  readonly "nats.kv.buckets.update": ProcedureDef<"mutation", NatsKvCreateInput, NatsKvBucketInfo, ToolError>;
   readonly "nats.kv.delete": ProcedureDef<"mutation", NatsKvKeyInput, Empty, ToolError>;
   readonly "nats.kv.get": ProcedureDef<"query", NatsKvGetInput, MessageRecord, ToolError>;
   readonly "nats.kv.history": ProcedureDef<"query", NatsKvHistoryInput, Array<MessageRecord>, ToolError>;
@@ -6674,18 +6707,23 @@ export interface Procedures {
   readonly "nats.kv.watch": ProcedureDef<"stream", NatsKvWatchInput, TailSummary, ToolError>;
   readonly "nats.monitor.control": ProcedureDef<"mutation", MonitorControlInput, Empty, ToolError>;
   readonly "nats.monitor.watch": ProcedureDef<"stream", MonitorWatchInput, Empty, ToolError>;
+  readonly "nats.obj.addLink": ProcedureDef<"mutation", NatsObjAddLinkInput, NatsObjectInfo, ToolError>;
   readonly "nats.obj.buckets.create": ProcedureDef<"mutation", NatsObjCreateInput, NatsObjBucketInfo, ToolError>;
   readonly "nats.obj.buckets.delete": ProcedureDef<"mutation", NatsObjBucketInput, Empty, ToolError>;
   readonly "nats.obj.buckets.info": ProcedureDef<"query", NatsObjBucketInput, NatsObjBucketInfo, ToolError>;
   readonly "nats.obj.buckets.list": ProcedureDef<"query", NatsObjBucketsListInput, Array<NatsObjBucketInfo>, ToolError>;
+  readonly "nats.obj.buckets.seal": ProcedureDef<"mutation", NatsObjBucketInput, NatsObjBucketInfo, ToolError>;
+  readonly "nats.obj.buckets.update": ProcedureDef<"mutation", NatsObjCreateInput, NatsObjBucketInfo, ToolError>;
   readonly "nats.obj.delete": ProcedureDef<"mutation", NatsObjectInput, Empty, ToolError>;
   readonly "nats.obj.get": ProcedureDef<"stream", NatsObjectInput, NatsObjGetSummary, ToolError>;
   readonly "nats.obj.info": ProcedureDef<"query", NatsObjectInput, NatsObjectInfo, ToolError>;
   readonly "nats.obj.list": ProcedureDef<"query", NatsObjBucketInput, NatsObjListOutput, ToolError>;
+  readonly "nats.obj.updateMetadata": ProcedureDef<"mutation", NatsObjUpdateMetadataInput, NatsObjectInfo, ToolError>;
   readonly "nats.obj.uploadAbort": ProcedureDef<"mutation", NatsObjUploadIdInput, Empty, ToolError>;
   readonly "nats.obj.uploadFinish": ProcedureDef<"mutation", NatsObjUploadFinishInput, NatsObjectInfo, ToolError>;
   readonly "nats.obj.uploadPart": ProcedureDef<"mutation", NatsObjUploadPartInput, NatsObjUploadPartOutput, ToolError>;
   readonly "nats.obj.uploadStart": ProcedureDef<"mutation", NatsObjUploadStartInput, NatsObjUploadStartOutput, ToolError>;
+  readonly "nats.obj.watch": ProcedureDef<"stream", NatsObjWatchInput, TailSummary, ToolError>;
   readonly "nats.schemas.test": ProcedureDef<"query", MappingTestInput, MappingTestOutput, ToolError>;
   readonly "nats.server.info": ProcedureDef<"query", NatsConnIdInput, NatsServerInfoOutput, ToolError>;
   readonly "nats.services.discover": ProcedureDef<"query", NatsServicesInput, Array<NatsServiceInfo>, ToolError>;
@@ -7106,6 +7144,7 @@ export interface Api {
         readonly delete: Procedures["nats.kv.buckets.delete"];
         readonly info: Procedures["nats.kv.buckets.info"];
         readonly list: Procedures["nats.kv.buckets.list"];
+        readonly update: Procedures["nats.kv.buckets.update"];
       };
       readonly delete: Procedures["nats.kv.delete"];
       readonly get: Procedures["nats.kv.get"];
@@ -7120,20 +7159,25 @@ export interface Api {
       readonly watch: Procedures["nats.monitor.watch"];
     };
     readonly obj: {
+      readonly addLink: Procedures["nats.obj.addLink"];
       readonly buckets: {
         readonly create: Procedures["nats.obj.buckets.create"];
         readonly delete: Procedures["nats.obj.buckets.delete"];
         readonly info: Procedures["nats.obj.buckets.info"];
         readonly list: Procedures["nats.obj.buckets.list"];
+        readonly seal: Procedures["nats.obj.buckets.seal"];
+        readonly update: Procedures["nats.obj.buckets.update"];
       };
       readonly delete: Procedures["nats.obj.delete"];
       readonly get: Procedures["nats.obj.get"];
       readonly info: Procedures["nats.obj.info"];
       readonly list: Procedures["nats.obj.list"];
+      readonly updateMetadata: Procedures["nats.obj.updateMetadata"];
       readonly uploadAbort: Procedures["nats.obj.uploadAbort"];
       readonly uploadFinish: Procedures["nats.obj.uploadFinish"];
       readonly uploadPart: Procedures["nats.obj.uploadPart"];
       readonly uploadStart: Procedures["nats.obj.uploadStart"];
+      readonly watch: Procedures["nats.obj.watch"];
     };
     readonly schemas: {
       readonly test: Procedures["nats.schemas.test"];
@@ -9473,6 +9517,16 @@ export const procedures: Api = {
           timeoutDefaultMs: 30000,
           timeoutMaxMs: 300000,
         },
+        update: {
+          name: "nats.kv.buckets.update",
+          kind: "mutation",
+          perm: "nats.write",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
       },
       delete: {
         name: "nats.kv.delete",
@@ -9568,6 +9622,16 @@ export const procedures: Api = {
       },
     },
     obj: {
+      addLink: {
+        name: "nats.obj.addLink",
+        kind: "mutation",
+        perm: "nats.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       buckets: {
         create: {
           name: "nats.obj.buckets.create",
@@ -9604,6 +9668,26 @@ export const procedures: Api = {
           kind: "query",
           perm: "nats.read",
           risk: "Read",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        seal: {
+          name: "nats.obj.buckets.seal",
+          kind: "mutation",
+          perm: "nats.destroy",
+          risk: "Destructive",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        update: {
+          name: "nats.obj.buckets.update",
+          kind: "mutation",
+          perm: "nats.write",
+          risk: "Write",
           agent: "hidden",
           deprecated: false,
           timeoutDefaultMs: 30000,
@@ -9650,6 +9734,16 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+      updateMetadata: {
+        name: "nats.obj.updateMetadata",
+        kind: "mutation",
+        perm: "nats.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       uploadAbort: {
         name: "nats.obj.uploadAbort",
         kind: "mutation",
@@ -9689,6 +9783,16 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
+      },
+      watch: {
+        name: "nats.obj.watch",
+        kind: "stream",
+        perm: "nats.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 43200000,
       },
     },
     schemas: {

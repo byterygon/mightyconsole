@@ -40,10 +40,12 @@ export interface KvPutSheetProps {
   client: MightyClient;
   /** The bucket allows a TTL per key (limit markers) and how long an expired key's delete marker stays. */
   perKeyTtl?: { allowed: boolean; markerMs?: number | undefined };
+  /** Opens Edit bucket, where a TTL on each key can be turned on. */
+  onEditBucket?: () => void;
   onPut(key: string, revision: number): void;
 }
 
-export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connId, client, perKeyTtl, onPut }: KvPutSheetProps) {
+export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connId, client, perKeyTtl, onEditBucket, onPut }: KvPutSheetProps) {
   const { t } = useTranslation("nats");
   const [key, setKey] = useState("");
   const [expect, setExpect] = useState("");
@@ -112,7 +114,7 @@ export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connI
                 {perKeyTtl?.allowed ? (
                   <TtlField value={ttl} onChange={setTtl} description={perKeyTtl.markerMs !== undefined ? t(($) => $.kvPut.ttlDescription, { marker: formatDuration(perKeyTtl.markerMs) }) : t(($) => $.kvPut.ttlDescriptionNoMarker)} />
                 ) : perKeyTtl ? (
-                  <TtlOff reason={t(($) => $.kvPut.ttlOff, { bucket })} />
+                  <TtlOff reason={t(($) => $.kvPut.ttlOff, { bucket })} {...(onEditBucket ? { action: { label: t(($) => $.kv.editBucket), onClick: onEditBucket } } : {})} />
                 ) : null}
               </>
             }
