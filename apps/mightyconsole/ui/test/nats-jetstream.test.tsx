@@ -521,7 +521,7 @@ describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
   test("Edit opens the sheet filled, locks what NATS cannot change, and sends the update", async () => {
     let current = withBackoff;
     const update = vi.fn(async (i: { config: NatsConsumerInfo["config"] }) => (current = consumer({ config: { ...i.config, metadata: { ...i.config.metadata, "_nats.ver": "2.12.15" } } })));
-    const c = { nats: { js: { consumers: { info: vi.fn(async () => current), update }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => current), update }, streams: { info: vi.fn(async () => info()) } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => (byRole("button", "Edit…") as HTMLButtonElement | null)?.disabled === false, "the button");
     await click(byRole("button", "Edit…"));
@@ -556,7 +556,7 @@ describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
     const update = vi.fn(async () => {
       throw new RpcError("InvalidArgument", "max deliver is required to be > length of backoff values", { details: { kind: "Invalid", system: "nats", message: "max deliver is required to be > length of backoff values", field: "maxDeliver", retryable: false } });
     });
-    const c = { nats: { js: { consumers: { info: vi.fn(async () => withBackoff), update }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => withBackoff), update }, streams: { info: vi.fn(async () => info()) } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => (byRole("button", "Edit…") as HTMLButtonElement | null)?.disabled === false, "the button");
     await click(byRole("button", "Edit…"));
