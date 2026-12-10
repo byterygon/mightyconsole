@@ -263,6 +263,21 @@ fn the_procedures_of_the_spec() {
         // The API client (DOC-30 §3.11, TSK-264). Test runs a whole discovery (up to 16 fetches).
         ("api.connect", Mutation, "api.read", Risk::Read, defaults),
         ("api.disconnect", Mutation, "api.read", Risk::Read, defaults),
+        ("api.spec.changes", Query, "api.read", Risk::Read, defaults),
+        ("api.spec.endpoint", Query, "api.read", Risk::Read, defaults),
+        ("api.spec.index", Query, "api.read", Risk::Read, defaults),
+        ("api.spec.schema", Query, "api.read", Risk::Read, defaults),
+        (
+            "api.spec.sync",
+            Mutation,
+            "api.read",
+            Risk::Read,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        ("api.spec.versions", Query, "api.read", Risk::Read, defaults),
         (
             "api.test",
             Mutation,

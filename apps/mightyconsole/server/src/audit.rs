@@ -458,6 +458,16 @@ pub enum Event {
         input_digest: Digest,
         fields: Vec<Note>,
     },
+    /// `api.spec.sync` started by `api.connect` (DOC-30 §3.4, OQ 53): recorded as the person who
+    /// connected, the connect's call as its parent, once it ended. `fields`: identifiers and
+    /// counts (`version`, `changed`); `error` when it failed.
+    ApiSync {
+        principal: Principal,
+        target: Option<security_types::TargetRef>,
+        parent: String,
+        fields: Vec<Note>,
+        error: Option<String>,
+    },
 }
 
 /// Which entry of a command on a host ([`Event::HostCommand`]).
@@ -508,6 +518,7 @@ impl Event {
                 ..
             } => "command.start",
             Event::HostCommand { .. } => "command.end",
+            Event::ApiSync { .. } => "api.spec.sync",
             Event::Codec { operation, .. } => match operation.as_str() {
                 "decode" => "codec.decode",
                 "encode" => "codec.encode",
@@ -736,6 +747,33 @@ impl Event {
                         all,
                     )
                 }
+                Event::ApiSync {
+                    principal,
+                    fields,
+                    error,
+                    ..
+                } => {
+                    let mut all = vec![
+                        ("tool", "api".to_owned()),
+                        ("trigger", "connect".to_owned()),
+                    ];
+                    all.extend(fields.iter().map(|(k, v)| (*k, clip(v))));
+                    let outcome = match error {
+                        None => Outcome::Success,
+                        Some(e) => {
+                            all.push(("error", clip(e)));
+                            Outcome::Error {
+                                code: "Remote".to_owned(),
+                            }
+                        }
+                    };
+                    (
+                        AuditPrincipal::chain_of(principal),
+                        AuditDecision::Allow,
+                        outcome,
+                        all,
+                    )
+                }
             };
         let name = self.name();
         let (target, risk, input_digest) = match self {
@@ -749,7 +787,12 @@ impl Event {
                 input_digest,
                 ..
             } => (target.clone(), Risk::Write, *input_digest),
+            Event::ApiSync { target, .. } => (target.clone(), Risk::Read, Digest::ZERO),
             _ => (None, Risk::Read, Digest::ZERO),
+        };
+        let parent_correlation_id = match self {
+            Event::ApiSync { parent, .. } => Some(parent.clone()),
+            _ => None,
         };
         AuditEntry {
             timestamp_unix_ms: now_ms,
@@ -766,7 +809,7 @@ impl Event {
             input_digest,
             statement_digest: None,
             delivery: None,
-            parent_correlation_id: None,
+            parent_correlation_id,
             detail: AuditDetail::new(fields).ok(),
         }
     }
@@ -857,6 +900,24 @@ impl Event {
                     .map(|(k, v)| format!("{k}={}", clip(v)))
                     .collect::<Vec<_>>()
                     .join(" ")
+            ),
+            Event::ApiSync {
+                principal,
+                fields,
+                error,
+                ..
+            } => format!(
+                "api.spec.sync (on connect) by {}: {}{}",
+                principal.id,
+                fields
+                    .iter()
+                    .map(|(k, v)| format!("{k}={}", clip(v)))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                error
+                    .as_ref()
+                    .map(|e| format!(" failed: {}", clip(e)))
+                    .unwrap_or_default()
             ),
             Event::HostCommand {
                 principal,

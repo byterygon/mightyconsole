@@ -477,6 +477,149 @@
       ],
       "type": "object"
     },
+    "ApiAttempt": {
+      "properties": {
+        "at": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "by": {
+          "type": "string"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "by",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "ApiChangeCounts": {
+      "properties": {
+        "added": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "moved": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "removed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "added",
+        "removed",
+        "moved",
+        "changed"
+      ],
+      "type": "object"
+    },
+    "ApiChanges": {
+      "description": "The changes from one version to another.",
+      "properties": {
+        "added": {
+          "items": {
+            "$ref": "#/$defs/ApiEndpoint"
+          },
+          "type": "array"
+        },
+        "changed": {
+          "items": {
+            "$ref": "#/$defs/ApiEndpointChange"
+          },
+          "type": "array"
+        },
+        "infoVersion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiFromTo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`info.version`, when it changed."
+        },
+        "moved": {
+          "description": "The same `operationId` at another method or path.",
+          "items": {
+            "$ref": "#/$defs/ApiMoved"
+          },
+          "type": "array"
+        },
+        "removed": {
+          "items": {
+            "$ref": "#/$defs/ApiEndpoint"
+          },
+          "type": "array"
+        },
+        "serversAdded": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "serversRemoved": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "added",
+        "removed",
+        "moved",
+        "changed",
+        "serversAdded",
+        "serversRemoved"
+      ],
+      "type": "object"
+    },
+    "ApiChangesInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "from": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "to": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connId",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
     "ApiConnIdInput": {
       "properties": {
         "connId": {
@@ -524,6 +667,183 @@
       "required": [
         "name",
         "url"
+      ],
+      "type": "object"
+    },
+    "ApiEndpoint": {
+      "description": "One operation of the spec.",
+      "properties": {
+        "deprecated": {
+          "default": false,
+          "type": "boolean"
+        },
+        "key": {
+          "description": "The method and the path with its parameters' names blanked: `GET /users/{}/posts`.",
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "key",
+        "method",
+        "path",
+        "tags",
+        "deprecated"
+      ],
+      "type": "object"
+    },
+    "ApiEndpointChange": {
+      "description": "What changed on one endpoint, named by its key in the newer version.",
+      "properties": {
+        "body": {
+          "description": "The body's media types or schemas.",
+          "type": "boolean"
+        },
+        "key": {
+          "type": "string"
+        },
+        "paramsAdded": {
+          "items": {
+            "$ref": "#/$defs/ApiParam"
+          },
+          "type": "array"
+        },
+        "paramsRemoved": {
+          "items": {
+            "$ref": "#/$defs/ApiParam"
+          },
+          "type": "array"
+        },
+        "paramsRetyped": {
+          "items": {
+            "$ref": "#/$defs/ApiParamRetyped"
+          },
+          "type": "array"
+        },
+        "responses": {
+          "description": "The statuses whose answer changed, came or went.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "security": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "paramsAdded",
+        "paramsRemoved",
+        "paramsRetyped",
+        "body",
+        "responses",
+        "security"
+      ],
+      "type": "object"
+    },
+    "ApiEndpointDetail": {
+      "description": "One endpoint as the document has it.",
+      "properties": {
+        "external": {
+          "description": "References to another file or URL, or that name nothing: not loaded (DOC-30 OQ 8).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "key": {
+          "type": "string"
+        },
+        "leftOut": {
+          "description": "Internal references reached that did not fit: read each with `api.spec.schema`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "method": {
+          "type": "string"
+        },
+        "operation": {
+          "description": "The operation object."
+        },
+        "path": {
+          "type": "string"
+        },
+        "pathParameters": {
+          "description": "The path item's own `parameters`, which the operation's add to or override."
+        },
+        "refs": {
+          "additionalProperties": true,
+          "description": "`#/components/…` to its value, for every internal reference reached that fits.",
+          "type": "object"
+        },
+        "version": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "key",
+        "method",
+        "path",
+        "operation",
+        "pathParameters",
+        "refs",
+        "leftOut",
+        "external"
+      ],
+      "type": "object"
+    },
+    "ApiEndpointInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "key": {
+          "description": "The endpoint key, `GET /users/{}`.",
+          "type": "string"
+        },
+        "version": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "key"
       ],
       "type": "object"
     },
@@ -647,6 +967,182 @@
         }
       ]
     },
+    "ApiFromTo": {
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "ApiIndexInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "page": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "version": {
+          "default": null,
+          "description": "The current version when left out.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "ApiIndexPage": {
+      "description": "A page of the index.",
+      "properties": {
+        "endpoints": {
+          "items": {
+            "$ref": "#/$defs/ApiEndpoint"
+          },
+          "type": "array"
+        },
+        "infoVersion": {
+          "type": "string"
+        },
+        "openapi": {
+          "type": "string"
+        },
+        "page": {
+          "description": "From 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pages": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "servers": {
+          "items": {
+            "$ref": "#/$defs/ApiServer"
+          },
+          "type": "array"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "version": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "title",
+        "infoVersion",
+        "openapi",
+        "servers",
+        "tags",
+        "endpoints",
+        "page",
+        "pages",
+        "total"
+      ],
+      "type": "object"
+    },
+    "ApiMoved": {
+      "properties": {
+        "from": {
+          "description": "The endpoint key before.",
+          "type": "string"
+        },
+        "operationId": {
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/$defs/ApiEndpoint",
+          "description": "The endpoint now."
+        }
+      },
+      "required": [
+        "operationId",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "ApiParam": {
+      "description": "A parameter: where it goes, its name and its type with its format (`string uuid`).",
+      "properties": {
+        "in": {
+          "description": "`path`, `query`, `header` or `cookie`.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "in",
+        "name",
+        "type"
+      ],
+      "type": "object"
+    },
+    "ApiParamRetyped": {
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "in": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "in",
+        "name",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
     "ApiResource": {
       "description": "A resource type, as discovery lists it (the preferred version of each group).",
       "properties": {
@@ -698,6 +1194,73 @@
       ],
       "type": "object"
     },
+    "ApiSchema": {
+      "description": "One schema (or any internal reference).",
+      "properties": {
+        "external": {
+          "description": "References to another file or URL, or that name nothing: not loaded (DOC-30 OQ 8).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "leftOut": {
+          "description": "Internal references reached that did not fit: read each with `api.spec.schema`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "refs": {
+          "additionalProperties": true,
+          "description": "`#/components/…` to its value, for every internal reference reached that fits.",
+          "type": "object"
+        },
+        "value": true,
+        "version": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "ref",
+        "value",
+        "refs",
+        "leftOut",
+        "external"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "ref": {
+          "description": "An internal reference, `#/components/schemas/User`.",
+          "type": "string"
+        },
+        "version": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "ref"
+      ],
+      "type": "object"
+    },
     "ApiServer": {
       "description": "A server the spec lists: information only, never adopted (DOC-30 §3.9.2).",
       "properties": {
@@ -713,6 +1276,97 @@
       },
       "required": [
         "url"
+      ],
+      "type": "object"
+    },
+    "ApiSyncInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "force": {
+          "default": null,
+          "description": "Sync now even within 30 s of the last attempt, and fetch the whole document again.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "ApiSyncOutcome": {
+      "description": "The outcome of a sync.",
+      "oneOf": [
+        {
+          "enum": [
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "new",
+          "description": "A new version was kept.",
+          "type": "string"
+        },
+        {
+          "const": "unchanged",
+          "description": "The document is the one kept.",
+          "type": "string"
+        },
+        {
+          "const": "recent",
+          "description": "The last attempt, made less than 30 s ago.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApiSyncOutput": {
+      "description": "What a sync did.",
+      "properties": {
+        "at": {
+          "description": "When the attempt was made (Unix ms).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "counts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiChangeCounts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Endpoints added, removed, moved and changed by a new version."
+        },
+        "error": {
+          "description": "Why it failed (the current copy stays).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/ApiSyncOutcome"
+        },
+        "version": {
+          "description": "The current version after it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "outcome",
+        "at"
       ],
       "type": "object"
     },
@@ -829,6 +1483,85 @@
           "type": "string"
         }
       ]
+    },
+    "ApiVersion": {
+      "description": "One kept version.",
+      "properties": {
+        "endpoints": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fetchedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fetchedBy": {
+          "type": "string"
+        },
+        "infoVersion": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "fetchedAt",
+        "fetchedBy",
+        "title",
+        "infoVersion",
+        "endpoints"
+      ],
+      "type": "object"
+    },
+    "ApiVersionsOutput": {
+      "properties": {
+        "current": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lastAttempt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiAttempt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The last sync attempt."
+        },
+        "resolvedUrl": {
+          "description": "What a sync fetches.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "versions": {
+          "description": "Oldest first.",
+          "items": {
+            "$ref": "#/$defs/ApiVersion"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "versions"
+      ],
+      "type": "object"
     },
     "AppEvent": {
       "description": "Pushed on `app.events` (spec §2.7). One subscription per page.",
@@ -23932,6 +24665,133 @@
     },
     {
       "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiChangesInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.spec.changes",
+      "output": {
+        "$ref": "#/$defs/ApiChanges"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiEndpointInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.spec.endpoint",
+      "output": {
+        "$ref": "#/$defs/ApiEndpointDetail"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiIndexInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.spec.index",
+      "output": {
+        "$ref": "#/$defs/ApiIndexPage"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSchemaInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.spec.schema",
+      "output": {
+        "$ref": "#/$defs/ApiSchema"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSyncInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.spec.sync",
+      "output": {
+        "$ref": "#/$defs/ApiSyncOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.spec.versions",
+      "output": {
+        "$ref": "#/$defs/ApiVersionsOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "audit": "always",
       "deprecated": false,
       "error": {
@@ -30407,5 +31267,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:b7a6bbfdd374b43719387e6c9cadef298438b794bab552ed48ef751108758a9a"
+  "schema_hash": "sha256:83d6cecb29d312ce96157886064231e9e6742a09b60e28f4b9c96c3409551cdf"
 }

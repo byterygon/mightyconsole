@@ -59,6 +59,7 @@ use std::collections::HashMap;
 
 use crate::authz::policy::{Assignment, CustomRole, GroupMapping, PolicyParts};
 
+pub mod api_specs;
 pub mod compose;
 pub mod groups;
 pub mod workspaces;
@@ -547,6 +548,10 @@ impl Store {
             write.open_table(GROUPS).map_err(err)?;
             write.open_table(workspaces::WORKSPACES).map_err(err)?;
             write.open_table(compose::COMPOSE_PROJECTS).map_err(err)?;
+            write.open_table(api_specs::API_SPECS).map_err(err)?;
+            write
+                .open_table(api_specs::API_SPEC_VERSIONS)
+                .map_err(err)?;
             write
                 .open_table(crate::secrets::table::SECRETS)
                 .map_err(err)?;
@@ -1112,7 +1117,7 @@ where
 impl Store {
     /// The tables a snapshot copies: every table the store has (a test checks that none is
     /// missing).
-    pub const TABLES: [&'static str; 22] = [
+    pub const TABLES: [&'static str; 24] = [
         "meta",
         "accounts",
         "usernames",
@@ -1135,6 +1140,8 @@ impl Store {
         "lines",
         "tree_backup",
         "compose_projects",
+        "api_specs",
+        "api_spec_versions",
     ];
 
     /// Writes a consistent copy of the store to a new file `to` (DOC-25 §3.4.6): a new redb file
@@ -1176,6 +1183,8 @@ impl Store {
         copy_table(&read, &write, crate::profiles::table::LINES)?;
         copy_table(&read, &write, crate::profiles::table::TREE_BACKUP)?;
         copy_table(&read, &write, compose::COMPOSE_PROJECTS)?;
+        copy_table(&read, &write, api_specs::API_SPECS)?;
+        copy_table(&read, &write, api_specs::API_SPEC_VERSIONS)?;
         write.commit().map_err(err)
     }
 }
