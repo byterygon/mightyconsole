@@ -291,6 +291,40 @@ export function DeleteConsumerDialog({ open, onOpenChange, stream, name, profile
   );
 }
 
+export interface DeleteMessageDialogProps {
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  stream: string;
+  sequence: number;
+  profileName: string;
+  busy: boolean;
+  error: DescribedError | null;
+  onDelete(): void;
+}
+
+/** Deletes one message: the destroy confirmation without a typed name (DOC-21 OQ 143). */
+export function DeleteMessageDialog({ open, onOpenChange, stream, sequence, profileName, busy, error, onDelete }: DeleteMessageDialogProps) {
+  const { t } = useTranslation("nats");
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t(($) => $.deleteMessage.title, { sequence: formatCount(sequence), stream, profile: profileName })}
+      description={t(($) => $.deleteMessage.removed)}
+      confirm={t(($) => $.deleteMessage.confirm)}
+      disabled={false}
+      busy={busy}
+      error={error}
+      onConfirm={onDelete}
+    >
+      <ul className="list-disc pl-inset-lg text-body-1">
+        <li>{t(($) => $.deleteMessage.consumers)}</li>
+        <li>{t(($) => $.deleteMessage.final)}</li>
+      </ul>
+    </ConfirmDialog>
+  );
+}
+
 export type PauseChoice = "m15" | "h1" | "h24" | "custom";
 const PRESET_MS = { m15: 15 * 60_000, h1: 60 * 60_000, h24: 24 * 60_000 * 60 } as const;
 

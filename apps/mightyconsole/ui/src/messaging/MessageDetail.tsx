@@ -85,7 +85,7 @@ export interface MessageDetailProps {
   onCompose?: ((message: MessageRow) => void) | undefined;
   onLoadFull?: ((message: MessageRow) => Promise<Uint8Array>) | null | undefined;
   loadSchema?: SchemaLoader | undefined;
-  rowActions?: readonly { label: string; run(message: MessageRow): void }[] | undefined;
+  rowActions?: readonly { label: string; disabled?: string; run(message: MessageRow): void }[] | undefined;
   /** "Decode as…" on a message that did not decode: the tool's codecs and its mapping targets. */
   decodeAs?: DecodeAs | undefined;
   /** jq on the value, on the server (TSK-113): the Value tab's Query bar. */
@@ -142,7 +142,7 @@ export function MessageDetail({ message: m, words, onCompose, onLoadFull, loadSc
           </Button>
         ) : null}
         {rowActions?.map((a) => (
-          <Button key={a.label} appearance="subtle" size="small" onClick={() => a.run(m)}>
+          <Button key={a.label} appearance="subtle" size="small" onClick={() => a.run(m)} disabled={a.disabled !== undefined} title={a.disabled}>
             {a.label}
           </Button>
         ))}

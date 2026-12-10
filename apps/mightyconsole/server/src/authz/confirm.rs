@@ -69,6 +69,7 @@ pub const SUBJECTS: [(&str, &str, &str); 33] = [
     ("nats.deadLetters.deleteOriginals", "stream", "stream"),
     ("nats.js.consumers.delete", "consumer", "consumer"),
     ("nats.js.streams.delete", "stream", "stream"),
+    ("nats.js.streams.deleteMessage", "message", "sequence"),
     ("nats.js.streams.purge", "stream", "stream"),
     ("nats.kv.buckets.delete", "bucket", "bucket"),
     ("nats.kv.delete", "key", "key"),
@@ -108,6 +109,8 @@ pub fn subject(procedure: &str, input: &Value) -> Option<Subject> {
     let (_, kind, field) = SUBJECTS.iter().find(|(p, _, _)| *p == procedure)?;
     let name = match &input[*field] {
         Value::String(s) if !s.is_empty() => s.clone(),
+        // A message is named by its sequence.
+        Value::Number(n) => n.to_string(),
         Value::Array(items) => match items.as_slice() {
             [] => return None,
             [one] => one.as_str().filter(|s| !s.is_empty())?.to_owned(),

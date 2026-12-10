@@ -85,6 +85,8 @@ export interface StreamMessagesProps {
   registerActions(actions: { primary: () => void; stop: () => void; pause: () => void }): void;
   /** The codec menu's schemas and "Decode as…" (the tab's profile). */
   decoding?: ViewDecoding;
+  /** Delete one message (DOC-21 OQ 143): `reason` says why it is off; `run` opens the confirmation. */
+  remove?: { reason: string | null; run(sequence: number): void };
 }
 
 /** What a stream read without a consumer shows (TSK-195), `null` for a limits stream. */
@@ -93,7 +95,7 @@ export function consumerlessNote(retention: api.NatsRetention): string | null {
   return retention === "workQueue" ? i18n.t(($) => $.browse.consumerlessWorkQueue, { ns: "nats" }) : i18n.t(($) => $.browse.consumerlessInterest, { ns: "nats" });
 }
 
-export function StreamMessages({ stream, retention, lastSequence, connId, client, note, onLive, subject: initialSubject, sequence: initialSequence, registerActions, decoding, active }: StreamMessagesProps) {
+export function StreamMessages({ stream, retention, lastSequence, connId, client, note, onLive, subject: initialSubject, sequence: initialSequence, registerActions, decoding, active, remove }: StreamMessagesProps) {
   const { t } = useTranslation("nats");
   const services = useServices();
   const { state } = useStore();
@@ -147,6 +149,10 @@ export function StreamMessages({ stream, retention, lastSequence, connId, client
       return out.text || JSON.stringify(out.jsonSchema, null, 2);
     },
     [client, connId],
+  );
+  const rowActions = useMemo(
+    () => (remove ? [{ label: t(($) => $.browse.deleteMessage), ...(remove.reason ? { disabled: remove.reason } : {}), run: (m: { sequence: string | null }) => m.sequence !== null && remove.run(Number(m.sequence)) }] : undefined),
+    [remove, t],
   );
   const running = tail.status === "live" || tail.status === "paused";
   const problem = "error" in start ? start.error : subjectProblem ? t(($) => $.browse.subjectProblem, { problem: subjectProblem }) : null;
@@ -213,7 +219,7 @@ export function StreamMessages({ stream, retention, lastSequence, connId, client
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <MessageViewer paneKey="nats.stream" system="jetstream" tail={tail} maxMessages={state.settings.liveBuffer} controls={controls} onLoadFull={loadFull} loadSchema={loadSchema} {...(decoding?.decodeAs ? { decodeAs: decoding.decodeAs } : {})} {...(decoding ? { query: decoding.query } : {})} />
+      <MessageViewer paneKey="nats.stream" system="jetstream" tail={tail} maxMessages={state.settings.liveBuffer} controls={controls} onLoadFull={loadFull} loadSchema={loadSchema} {...(rowActions ? { rowActions } : {})} {...(decoding?.decodeAs ? { decodeAs: decoding.decodeAs } : {})} {...(decoding ? { query: decoding.query } : {})} />
       <PageFooter>
         <span>{footer}</span>
       </PageFooter>

@@ -3162,6 +3162,7 @@ export default interface Resources {
     "browse": {
       "consumerlessInterest": "Read without a consumer, so nothing is acknowledged. A message leaves the stream once every consumer has acknowledged it; Follow asks every half second and can miss one acknowledged in between.",
       "consumerlessWorkQueue": "Read without a consumer, so nothing is acknowledged. A message leaves the stream once a worker acknowledges it; Follow asks every half second and can miss one acknowledged in between.",
+      "deleteMessage": "Delete message…",
       "follow": "Follow",
       "footerEnds": "Ordered consumer, no acks; it ends at the last message unless Follow is on.",
       "footerEndsNoConsumer": "No consumer, no acks; it ends at the last message unless Follow is on.",
@@ -3483,6 +3484,13 @@ export default interface Resources {
       "confirm": "Delete consumer",
       "description": "Its position and pending acknowledgements are lost; its clients stop getting messages. The stream's messages stay.",
       "title": "Delete consumer {{name}} of {{stream}} on {{profile}}?"
+    },
+    "deleteMessage": {
+      "confirm": "Delete message",
+      "consumers": "A consumer that has not delivered it skips it. One that awaits its ack no longer counts it.",
+      "final": "This cannot be undone. The bytes are not overwritten (a secure erase is not offered).",
+      "removed": "The message is removed from every replica. Its sequence stays a gap: the next messages keep theirs.",
+      "title": "Delete message {{sequence}} from {{stream}} on {{profile}}?"
     },
     "deleteStream": {
       "confirm": "Delete stream",
@@ -4015,9 +4023,12 @@ export default interface Resources {
       "what": "What to purge"
     },
     "readOnly": {
+      "denyDelete": "The stream denies deleting messages.",
       "denyPurge": "The stream denies purge.",
+      "mirrorDelete": "A mirror of {{name}}: delete the message on the origin.",
       "mirrorEdit": "A mirror of {{name}}: its settings follow the origin (editing mirrors comes later).",
       "mirrorPurge": "A mirror of {{name}}: purge the origin instead.",
+      "sealedDelete": "The stream is sealed: its messages cannot be removed.",
       "sealedEdit": "The stream is sealed: nothing about it can change.",
       "sealedPurge": "The stream is sealed: its messages cannot be removed."
     },
@@ -4027,6 +4038,7 @@ export default interface Resources {
       "deleteBucket": "Deleting a bucket",
       "deleteConsumer": "Deleting a consumer",
       "deleteKey": "Deleting a key",
+      "deleteMessage": "Deleting a message",
       "deleteObject": "Deleting an object",
       "deleteOriginals": "Deleting the original messages",
       "deleteStream": "Deleting a stream",
@@ -4117,6 +4129,7 @@ export default interface Resources {
       "loading": "Loading the stream",
       "loadingConsumers": "Loading the consumers",
       "maxMessage": "Max message",
+      "messageDeleted": "Deleted message {{sequence}} of {{name}}",
       "messagesOn": "Messages on {{subject}}",
       "mirrorOfTitle": "Mirror of",
       "more": "More: Delete stream, Copy config as JSON",

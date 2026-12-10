@@ -423,6 +423,14 @@ pub struct NatsGetMessageInput {
     pub decode: Option<DecodeOptions>,
 }
 
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsDeleteMessageInput {
+    pub conn_id: String,
+    pub stream: String,
+    pub sequence: u64,
+}
+
 // ---- Wire types: consumers -------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
@@ -1401,6 +1409,19 @@ struct SubjectsInfo {
     total: u64,
 }
 
+/// One plain `STREAM.MSG.DELETE` (`no_erase`: no secure erase, DOC-21 OQ 143), shared by the
+/// Messages view and Dead letters.
+pub(super) async fn delete_one(c: &NatsClient, stream: &str, seq: u64) -> Result<(), ToolError> {
+    let _: serde_json::Value = api(
+        c,
+        "delete message",
+        format!("STREAM.MSG.DELETE.{stream}"),
+        &serde_json::json!({ "seq": seq, "no_erase": true }),
+    )
+    .await?;
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct Success {
     #[serde(default)]
@@ -1675,6 +1696,30 @@ impl NatsStreamsApi {
         )
         .await?;
         Ok(NatsStreamPurgeOutput { purged: out.purged })
+    }
+
+    /// Deletes one message of a stream, by sequence (DOC-21 OQ 143). The sequence stays a gap.
+    #[rpc::mutation(name = "deleteMessage", perm = "nats.destroy", risk = Risk::Destructive)]
+    async fn delete_message(&self, ctx: Ctx, input: NatsDeleteMessageInput) -> ToolResult<Empty> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let name = name_of("stream", "stream", &input.stream)?;
+        if input.sequence == 0 {
+            return Err(ToolError::invalid(TOOL, "sequence", "a sequence from 1").into());
+        }
+        delete_one(&h.value, &name, input.sequence)
+            .await
+            .map_err(|e| {
+                if super::dead_letters::is_message_gone(&e) {
+                    ToolError::not_found(
+                        TOOL,
+                        "message",
+                        format!("No message at sequence {} in {name}", input.sequence),
+                    )
+                } else {
+                    e
+                }
+            })?;
+        Ok(Empty {})
     }
 
     /// Deletes a stream with its messages and consumers.

@@ -210,3 +210,11 @@ export function readOnlyReason(c: NatsStreamConfig): { edit: string | null; purg
   if (c.mirror) return { edit: i18n.t(($) => $.readOnly.mirrorEdit, { ns: "nats", name: c.mirror.name }), purge: i18n.t(($) => $.readOnly.mirrorPurge, { ns: "nats", name: c.mirror.name }) };
   return { edit: null, purge: c.denyPurge ? i18n.t(($) => $.readOnly.denyPurge, { ns: "nats" }) : null };
 }
+
+/** Why one message cannot be deleted from this stream, or `null` (DOC-21 OQ 143: a mirror is off by choice). */
+export function deleteMessageReason(c: NatsStreamConfig): string | null {
+  if (c.sealed) return i18n.t(($) => $.readOnly.sealedDelete, { ns: "nats" });
+  if (c.denyDelete) return i18n.t(($) => $.readOnly.denyDelete, { ns: "nats" });
+  if (c.mirror) return i18n.t(($) => $.readOnly.mirrorDelete, { ns: "nats", name: c.mirror.name });
+  return null;
+}

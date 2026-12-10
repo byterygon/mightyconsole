@@ -1322,6 +1322,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "nats.js.streams.deleteMessage",
+            Mutation,
+            "nats.destroy",
+            Risk::Destructive,
+            defaults,
+        ),
+        (
             "nats.js.streams.getMessage",
             Query,
             "nats.read",

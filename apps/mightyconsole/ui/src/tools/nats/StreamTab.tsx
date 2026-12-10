@@ -27,7 +27,7 @@ import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
 import { ConsumerSheet } from "./ConsumerSheet";
 import { ConsumersView, consumerPlace } from "./ConsumersList";
-import { DeleteStreamDialog, PurgeDialog, useAction } from "./JetStreamDialogs";
+import { DeleteMessageDialog, DeleteStreamDialog, PurgeDialog, useAction } from "./JetStreamDialogs";
 import { StreamMessages } from "./StreamMessages";
 import { subjectPlace, useViewDecoding } from "./SchemasTab";
 import { StreamSheet } from "./StreamSheet";
@@ -35,7 +35,7 @@ import { formatAgo, formatCount, formatDuration, formatShortCount, formatSize, f
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { Fact, Usage } from "./parts";
-import { readOnlyReason } from "./stream-form";
+import { deleteMessageReason, readOnlyReason } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 
@@ -175,13 +175,14 @@ function InfoView({ info, onSubject }: { info: NatsStreamInfo; onSubject(subject
   );
 }
 
-type Dialog = "edit" | "purge" | "delete" | "consumer" | "editConsumer" | null;
+type Dialog = "edit" | "purge" | "delete" | "message" | "consumer" | "editConsumer" | null;
 
 export function StreamTab({ tab, profile, connId, client, useTabActions, onLive, note, openTab, navigate, go: goProp, updateProfile, active }: TabProps) {
   const { t } = useTranslation("nats");
   const purgeGate = useGateFor("nats.js.streams.purge", t(($) => $.refusal.purgeStream), profile);
   const deleteGate = useGateFor("nats.js.streams.delete", t(($) => $.refusal.deleteStream), profile);
   const editConsumerGate = useGateFor("nats.js.consumers.update", t(($) => $.refusal.editConsumer), profile);
+  const deleteMessageGate = useGateFor("nats.js.streams.deleteMessage", t(($) => $.refusal.deleteMessage), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const name = text(tab.params["stream"]);
   const place = useCallback((m: Parameters<typeof subjectPlace>[0]) => subjectPlace(m, name), [name]);
@@ -196,6 +197,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
   const [subject, setSubject] = useState<{ value: string; key: number }>({ value: "", key: 0 });
   const [dialog, setDialog] = useState<Dialog>(null);
   const [editedConsumer, setEditedConsumer] = useState<NatsConsumerInfo | undefined>(undefined);
+  const [messageToDelete, setMessageToDelete] = useState(0);
   const action = useAction(note);
   const generation = useRef(0);
   const live = useRef<{ primary?: () => void; stop?: () => void; pause?: () => void }>({});
@@ -358,6 +360,13 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               subject={subject.value}
               {...(typeof tab.params["seq"] === "number" ? { sequence: tab.params["seq"] } : {})}
               decoding={decoding}
+              remove={{
+                reason: (c ? deleteMessageReason(c) : null) ?? (deleteMessageGate ? t(($) => $.refusal.deleteMessage) : null),
+                run: (sequence) => {
+                  setMessageToDelete(sequence);
+                  setDialog("message");
+                },
+              }}
               registerActions={(a) => {
                 live.current = a;
               }}
@@ -423,6 +432,30 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
                   setDialog(null);
                   void load();
                   void reloadStreams(connId, client);
+                },
+              )
+            }
+          />
+          <DeleteMessageDialog
+            open={dialog === "message"}
+            onOpenChange={(o) => {
+              setDialog(o ? "message" : null);
+              action.clear();
+            }}
+            stream={name}
+            sequence={messageToDelete}
+            profileName={profile.name}
+            busy={action.busy}
+            error={action.error}
+            onDelete={() =>
+              void action.run(
+                async () => {
+                  await client.nats.js.streams.deleteMessage({ connId, stream: name, sequence: messageToDelete });
+                  notify({ title: t(($) => $.stream.messageDeleted, { sequence: String(messageToDelete), name }), type: "success" });
+                },
+                () => {
+                  setDialog(null);
+                  void load();
                 },
               )
             }
