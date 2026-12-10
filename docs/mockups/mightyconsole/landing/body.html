@@ -1,0 +1,46 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-239 · landing page</p>
+    <h1>Mightyconsole landing page: message and final copy</h1>
+    <p class="lead">Uy Son asked on 2026-12-08 for a landing page to promote Mightyconsole, and answered the open points on 2026-12-10 (section 2). The page speaks to engineers first, with a lower section for team leads and security people; its one message is <i>one console, offline</i>; its one action is <i>View on GitHub</i>, with a build-from-source quick start, because no release is published yet. Every claim is something the app does today, taken from the tools' release notes (<code>apps/mightyconsole/release/notes</code>), never the API client, databases or a desktop build. The same page is drawn at desktop (1280 px) and phone (390 px) width; theme and language apply to both. Frame links take <code>?solo=desktop|phone&amp;theme=light|dark&amp;lang=en|vi</code>.</p>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <div class="ctl"><span id="lbl-width">Width</span><div class="seg" data-ctl="width" aria-labelledby="lbl-width"><button type="button" data-v="both">Both</button><button type="button" data-v="desktop">Desktop</button><button type="button" data-v="phone">Phone</button></div></div>
+  </div>
+
+  <div class="frames">
+    <div data-frame="desktop"><p class="frame-cap">1 · Desktop, 1280 px · <code>?solo=desktop</code></p><div class="frame" data-w="desktop"></div></div>
+    <div data-frame="phone"><p class="frame-cap">2 · Phone, 390 px · <code>?solo=phone</code></p><div class="frame" data-w="phone"></div></div>
+  </div>
+
+  <section class="part" id="decided" aria-labelledby="h-decided">
+    <div class="part-head">
+      <p class="eyebrow">3 · Decided by Uy Son, 2026-12-10</p>
+      <h2 id="h-decided">The four questions TSK-239 asked first</h2>
+    </div>
+    <ol class="choices">
+      <li><b>Reader:</b> both, engineers first. The hero, the tools and the quick start speak to the engineers who run NATS, Kafka, Kubernetes, Temporal, Docker and LangGraph on their own networks; <i>Safe to hand to the whole team</i> answers the team lead's and the security reviewer's questions.</li>
+      <li><b>Message:</b> one console, offline. One self-hosted web app for the six tools; nothing reaches the internet; open source.</li>
+      <li><b>Action:</b> View on GitHub (<code>github.com/byterygon/platform</code>, public). The second button goes to the quick start, which builds from source: every release (0.1.0 and the alphas) is still a draft, so the page offers no download, no container image and no version.</li>
+      <li><b>Language, domain, hosting:</b> English and Vietnamese, final copy in both. No domain on the page; domain, DNS, hosting and the trademark check are TSK-271.</li>
+    </ol>
+  </section>
+
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head">
+      <p class="eyebrow">4 · Open questions</p>
+      <h2 id="h-questions">What the answers leave open, each drawn with a default</h2>
+    </div>
+    <ol class="choices">
+      <li><b>The hero picture.</b> Drawn here as a simple app window with made-up data. Default for the real page: a screenshot of the app against the lab (light and dark), cropped the same way.</li>
+      <li><b>Tool logos.</b> The tools are named in text only. The app shows their marks to identify each tool (Simple Icons, <code>marks/NOTICE.md</code>); a promotional page is another use, so they wait for the trademark check with the domain (TSK-271).</li>
+      <li><b>Once a release is published.</b> Default: the main button stays <i>View on GitHub</i>, and the quick start gets a first tab, <i>Download</i>, with the server file and the container, above <i>Build from source</i>; the note under the buttons goes.</li>
+      <li><b>DBee.</b> The page does not mention databases: DBee's merge into Mightyconsole is not specified yet (DOC-20 §11). It gets a line when the first database feature ships.</li>
+    </ol>
+  </section>
+</div>
+
+<script>
