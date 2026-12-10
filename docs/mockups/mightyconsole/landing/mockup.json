@@ -12,7 +12,7 @@
   "frameLinks": "?solo=desktop|phone&theme=light|dark&lang=en|vi",
   "fonts": "none",
   "source": "parts written in git; the tokens are packages/design-tokens/generated/default/tokens.css, linked until approval",
-  "sha256": "da169c5b44045e61a22ef7aac02043e2171f2502bd76998e87ed4aac57ec90b7",
+  "sha256": "bc7182ba1b30e7ee0cb93ffbdc9998afe68e3ae0f0f520bbdad4f0876ae7912d",
   "parts": [
     "head.html",
     "../../../../packages/design-tokens/generated/default/tokens.css",

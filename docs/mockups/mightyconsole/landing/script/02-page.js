@@ -1,4 +1,4 @@
-const REPO = "https://github.com/byterygon/platform";
+const REPO = "https://github.com/byterygon/mightyconsole";
 const TAGS = { NATS: "NATS", Kafka: "KAF", Kubernetes: "K8S", Temporal: "TMP", Docker: "DKR", LangGraph: "LG" };
 
 // The drawn app window: made-up data only.
@@ -59,7 +59,7 @@ function landing(c) {
 <section class="s alt" id="lp-start"><div class="wrap">
   <div class="s-head"><p class="kicker">${c.qsKicker}</p><h2>${c.qsH}</h2></div>
 <pre class="code">git clone ${REPO}.git
-cd platform
+cd mightyconsole
 pnpm install
 pnpm --filter @byterygon/mightyconsole build
 cargo run --release -p mightyconsole-server -- --ui apps/mightyconsole/ui/dist
