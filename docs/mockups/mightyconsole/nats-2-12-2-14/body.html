@@ -1,0 +1,50 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-260 · DOC-21 §6.8, Open questions 156 to 163</p>
+    <h1>NATS 2.12 and 2.14: counters, message schedules, atomic batch publish, consumer reset</h1>
+    <p class="lead">NATS 2.12 adds counters, messages sent at a time and atomic batches; 2.14 adds repeating schedules, fast batch publish and consumer reset. Mightyconsole has none of them yet. Each was tried on NATS 2.12.15 (the lab's image) and 2.14.10 before it was drawn (section L); DOC-21 §6.8 is the spec, and every choice it leaves is an open question with its default (section Q). The shell, the consumer's Info view, the Publish tab and the dialogs are the approved TSK-226 and TSK-263 mockups, used as they are. The status bar names the server a frame is drawn against. Theme, density and language apply to every frame; frame links take <code>?solo=&lt;id&gt;&amp;theme=&amp;density=&amp;lang=en|vi</code>.</p>
+    <div class="who-key"><span><b>Bob Nguyen</b> operator on edge-nats: <code>nats.read</code>, <code>nats.write</code></span><span><b>Alice Martin</b> admin: also <code>nats.destroy</code></span></div>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="lab" aria-labelledby="h-lab">
+    <div class="part-head">
+      <p class="eyebrow">L · What the lab showed</p>
+      <h2 class="s" id="h-lab">NATS 2.12.15 and 2.14.10, one throwaway server each, on 2026-12-10, through raw JetStream API requests and publishes; every 2.12 answer was the same on 2.14</h2>
+    </div>
+    <ol class="choices">
+      <li><b>Version.</b> <code>$JS.API.INFO</code> reports <code>api.level</code> 3 on 2.12, 4 on 2.14. 2.12 refuses a stream config naming <code>allow_batched</code> (10025) and does not answer <code>CONSUMER.RESET</code> at all (timeout).</li>
+      <li><b>Counters.</b> Only at create (on or off later: 10052). Not with message TTL, discard new, interest or work queue, schedules (10052), not on a mirror (10173). A publish needs <code>Nats-Incr</code>, any size of whole number, and an empty payload (10169 none, 10170 payload, 10171 not a number, and also with <code>Nats-Expected-Last-Subject-Sequence</code>). The ack has the total as a string; the stored message <code>{"val":"…"}</code> keeps <code>Nats-Incr</code>. <code>Nats-Msg-Id</code> deduplicates. Purging the subject starts it from 0. A counter stream sourcing others adds <code>Nats-Counter-Sources</code>.</li>
+      <li><b>Schedules.</b> On later, also with messages; never off (10052); rollup turned on with it. Not with discard new, on a mirror (10186) or with sources (10187). 2.12: <code>@at</code> only; 2.14: <code>@every</code> (at least 1 s), cron, <code>@hourly</code>, <code>@daily</code>, time zone, source. The target is a literal subject of the stream, not the schedule's own (10190). A time in the past fires at once. The sent message has <code>Nats-Scheduler</code> and <code>Nats-Schedule-Next</code>; an <code>@at</code> schedule is then removed. Publishing to the same subject replaces it. Deleting it cancels it; deny-delete refuses the delete (10057) but a purge of its subject works. Consumers taking its subject count it as pending.</li>
+      <li><b>Atomic batch.</b> On and off at any time; not on a mirror (10198). Nothing stored before the commit; the ack has <code>batch</code> and <code>count</code> on 2.12 too. At most 1,000 (10199); id at most 64 characters (10179). Gap 10176, repeated or already stored <code>Nats-Msg-Id</code> 10201, failed expected checks 10071 and 10164, <code>Nats-Expected-Last-Msg-Id</code> 10177: the whole batch is refused. A commit 12 s after the first message is too late, 5 s is fine. Stored messages keep <code>Nats-Batch-*</code>.</li>
+      <li><b>Batch publish (2.14).</b> On and off at any time; not on a mirror (10209). Stored as it arrives; flow acks and gaps come back on the reply subject <code>&lt;inbox&gt;.&lt;id&gt;.&lt;flow&gt;.&lt;gap&gt;.&lt;seq&gt;.&lt;op&gt;.$FI</code>. async-nats 0.52 has the flag, not the protocol.</li>
+      <li><b>Consumer reset (2.14).</b> No sequence: back to the ack floor. Sequence N: N is next, past the end too. Refused (10204) for deliver new, last, last per subject with a sequence and below the start sequence. Consumer sequences restart, Awaiting ack and Redelivered go to 0, a pause stays. A missing consumer: no answer.</li>
+      <li><b>The 2.14 image.</b> <code>nats:2.14-alpine</code> is 2.14.10 (<code>sha256:311da47e…512e</code>, 10.9 MB saved); it runs with no network, so <code>lab images save</code> carries it like the others.</li>
+    </ol>
+  </section>
+
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head">
+      <p class="eyebrow">Q · Open questions</p>
+      <h2 class="s" id="h-questions">DOC-21 §19, each drawn with its default. Uy Son approved the mockup and every default as drawn on 2026-12-10; how a Destructive dialog meets the typed name follows Open question 152.</h2>
+    </div>
+    <ol class="choices" start="156">
+      <li><b>Features follow the server's level.</b> Read <code>api.level</code> once per connection; below a feature's level its controls are off with the version, never hidden, and the server refuses the call before sending. <span class="tagq">f-edit-212</span> <span class="tagq">r-old</span></li>
+      <li><b>Counters.</b> The switch only when creating, the fields it rules out set or off; a hint for Max messages per subject 1 (not set for you); a Counters tab before Messages; Add is a Write with a fresh <code>Nats-Msg-Id</code>; Start again from 0 is the subject purge (Destructive); Deliver again off on counter streams. <span class="tagq">f-create</span> <span class="tagq">n-view</span> <span class="tagq">n-add</span> <span class="tagq">n-publish</span> <span class="tagq">n-zero</span></li>
+      <li><b>Message schedules.</b> The switch one way with a warning; a Schedules tab listing what waits under a subject filter; New schedule as a sheet with At a time (2.12) and Every and Cron with a time zone and Source (2.14); times in the browser's zone with UTC on hover; a time already gone refused. <span class="tagq">sc-view</span> <span class="tagq">sc-new</span> <span class="tagq">sc-new-cron</span></li>
+      <li><b>Cancelling a schedule</b> (security). A purge of its subject after checking it still holds a schedule. Default <code>nats.write</code>, Write, a confirmation: it removes only what has not been sent, and the person who may create a schedule may take it back. Alternative: Destructive with <code>nats.destroy</code>, as every purge. <span class="tagq">sc-cancel</span></li>
+      <li><b>Resetting a consumer</b> (security). Default <code>nats.destroy</code>, Destructive, a confirmation with the counts and no typed name: skipping loses deliveries and going back makes readers process messages again. Alternative: Write, as Edit. <span class="tagq">r-dialog</span> <span class="tagq">r-skip</span></li>
+      <li><b>Batches.</b> Atomic batch as a choice under Publish to stream, sent by the Mightyconsole server; the 2.14 fast batch flag shown and kept but not used to publish. <span class="tagq">b-list</span> <span class="tagq">b-refused</span> <span class="tagq">f-create</span></li>
+      <li><b>The lab moves to NATS 2.14.10</b> (closes 146). The first build task moves every lab NATS service to <code>nats:2.14-alpine@sha256:311da47e…</code>, adds it to <code>images.lock</code> and runs every NATS lab test on it; no 2.12 server stays in the lab, and the level check is tested with a given level.</li>
+      <li><b>What stays later.</b> The <code>prioritized</code> priority policy (2.12), durable sourcing consumers (ADR-60) and the <code>flow_control</code> ack policy (2.14), and <code>Nats-Required-Api-Level</code>: each its own task when asked for; Info shows them as text when a server already has them set.</li>
+    </ol>
+  </section>
+</div>
