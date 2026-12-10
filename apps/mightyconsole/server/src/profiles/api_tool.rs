@@ -166,7 +166,7 @@ fn normalise(fields: &mut Value) {
     }
 }
 
-/// The record's rules, after writing it the one way ([`normalise`]).
+/// The record's rules, after writing it the one way (`normalise`).
 pub fn check_fields(fields: &mut Value) -> Result<(), ProfileError> {
     normalise(fields);
     let fields = parse(fields)?;

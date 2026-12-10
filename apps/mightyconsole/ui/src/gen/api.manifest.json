@@ -11059,6 +11059,36 @@
             "null"
           ]
         },
+        "priorityGroups": {
+          "description": "The groups a pull names; at least one with a policy.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "priorityPolicy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NatsPriorityPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Pull only. Absent: no priority groups."
+        },
+        "priorityTimeoutMs": {
+          "description": "Pinned client: how long it may go without pulling. Absent: the server's 2 minutes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "replay": {
           "$ref": "#/$defs/NatsReplayPolicy"
         },
@@ -11186,6 +11216,16 @@
         "paused": {
           "type": "boolean"
         },
+        "priorityGroups": {
+          "description": "NATS 2.12 reports the first group only: it keeps one pin per consumer.",
+          "items": {
+            "$ref": "#/$defs/NatsPriorityGroup"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "pushBound": {
           "description": "Push: a client listens on the deliver subject.",
           "type": "boolean"
@@ -11251,6 +11291,30 @@
         "stream",
         "consumer",
         "untilUs"
+      ],
+      "type": "object"
+    },
+    "NatsConsumerUnpinInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "consumer": {
+          "type": "string"
+        },
+        "group": {
+          "description": "One of the consumer's priority groups.",
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "stream",
+        "consumer",
+        "group"
       ],
       "type": "object"
     },
@@ -12926,6 +12990,52 @@
       ],
       "type": "object"
     },
+    "NatsPriorityGroup": {
+      "description": "A priority group's state, as the server reports it.",
+      "properties": {
+        "group": {
+          "type": "string"
+        },
+        "pinnedClientId": {
+          "description": "The `Nats-Pin-Id` of the pinned client; absent while nobody is pinned.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pinnedSinceUs": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "group"
+      ],
+      "type": "object"
+    },
+    "NatsPriorityPolicy": {
+      "description": "How a pull consumer shares its messages between the pulls of a priority group (NATS 2.11+).",
+      "oneOf": [
+        {
+          "const": "overflow",
+          "description": "A pull can ask for messages only when many wait.",
+          "type": "string"
+        },
+        {
+          "const": "pinnedClient",
+          "description": "One pull client gets the messages; the others wait for its pin.",
+          "type": "string"
+        },
+        {
+          "const": "prioritized",
+          "description": "NATS 2.12+. The forms do not offer it; a consumer that has it keeps it.",
+          "type": "string"
+        }
+      ]
+    },
     "NatsPublishInput": {
       "properties": {
         "connId": {
@@ -13986,6 +14096,26 @@
       ],
       "type": "object"
     },
+    "NatsStreamRemovePeerInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "peer": {
+          "description": "A server of the stream's cluster, as `cluster.leader` and `cluster.replicas` name it.",
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "stream",
+        "peer"
+      ],
+      "type": "object"
+    },
     "NatsStreamSource": {
       "description": "A stream this one mirrors or sources from (read only here: spec §6.6, \"later\").",
       "properties": {
@@ -14073,6 +14203,29 @@
         "consumers",
         "subjects",
         "deleted"
+      ],
+      "type": "object"
+    },
+    "NatsStreamStepDownInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "preferred": {
+          "default": null,
+          "description": "The server that should lead next; absent: any current replica.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stream": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "stream"
       ],
       "type": "object"
     },
@@ -27437,6 +27590,48 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsConsumerInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.consumers.stepDown",
+      "output": {
+        "$ref": "#/$defs/NatsConsumerInfo"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsConsumerUnpinInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.consumers.unpin",
+      "output": {
+        "$ref": "#/$defs/NatsConsumerInfo"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsConsumerCreateInput"
       },
       "kind": "mutation",
@@ -27640,6 +27835,48 @@
       "perm": "nats.destroy",
       "redact": [],
       "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsStreamRemovePeerInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.streams.removePeer",
+      "output": {
+        "$ref": "#/$defs/NatsStreamInfo"
+      },
+      "perm": "nats.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsStreamStepDownInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.streams.stepDown",
+      "output": {
+        "$ref": "#/$defs/NatsStreamInfo"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -30160,5 +30397,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:68495fb0992849c1ef08dc64e92302427d22772f64582c00d611b5b77aaf12e2"
+  "schema_hash": "sha256:7f70b8e0777b5d0efd08d2d3af7716d535afafb43f50333d43fd12c449382c69"
 }
