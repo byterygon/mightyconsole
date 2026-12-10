@@ -11,6 +11,7 @@ import { type ProfileRecord, ulid } from "@/profiles/record";
 import { browserKey, serverKey } from "@/profiles/server";
 import { inThreadArrowDecoder } from "@byterygon/ambidex/arrow-decoder";
 import { ProgressBus } from "@/app/progress";
+import type { ComposeUpLine } from "@/tools/docker/format";
 
 /** Every permission the generated table names, held everywhere: what the built-in admin role grants. */
 export function everyPermission(): api.PermissionGrant[] {
@@ -122,6 +123,11 @@ export interface FakeServer {
   composeRemembered: api.ComposeProject[];
   /** What `docker.compose.cleanupPreview` answers. */
   cleanupPlan: api.CleanupPlan;
+  /** What `docker.compose.upCheck` answers (TSK-246); `docker.compose.up` streams `upLines`, then `upSummary`, or waits for `upPush`. */
+  upCheck: api.ComposeUpCheck;
+  upLines: ComposeUpLine[];
+  upSummary: api.ComposeUpSummary | null;
+  upPush: ((lines: object[]) => void)[];
   /** Each container's log lines, by name. */
   dockerLogs: Map<string, { ts: string; stream: "stdout" | "stderr"; text: string }[]>;
   /** Containers whose logs stay open for pushed lines (as `follow` on a running one). */
@@ -507,6 +513,27 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
     dockerContainers: fakeContainers(),
     composeRemembered: [],
     cleanupPlan: { containers: [], volumes: [], networks: [], images: [], inUse: { volumes: 0, images: 0, networks: 0 }, running: 0 },
+    upCheck: {
+      project: "shop",
+      source: "labels",
+      login: "deploy@build-host.lan:22",
+      workingDir: "/srv/shop",
+      configFiles: "/srv/shop/compose.yaml",
+      version: "2.32.1",
+      file: { path: "/srv/shop/compose.yaml", size: 2150, modifiedMs: Date.parse("2026-11-18T07:09:00Z") },
+      command: [
+        { text: "docker compose --project-name ", fromLabel: false },
+        { text: "'shop'", fromLabel: true },
+        { text: " --project-directory ", fromLabel: false },
+        { text: "'/srv/shop'", fromLabel: true },
+        { text: " --file ", fromLabel: false },
+        { text: "'/srv/shop/compose.yaml'", fromLabel: true },
+        { text: " up --detach", fromLabel: false },
+      ],
+    },
+    upLines: [],
+    upSummary: { end: "exited", exitCode: 0, durationMs: 2400, lines: 0, dropped: 0 },
+    upPush: [],
     dockerLogs: new Map(),
     dockerFollow: new Set(),
     dockerPush: { events: [], logs: new Map() },
@@ -1560,6 +1587,18 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
             });
           const out = { containers: results("containers"), volumes: results("volumes"), networks: results("networks"), images: results("images") };
           return { ...out, freed: [...out.containers, ...out.volumes, ...out.networks, ...out.images].reduce((n, r) => n + (r.size ?? 0), 0) };
+        },
+        upCheck: async (input: api.ComposeProjectInput) => {
+          record("docker.compose.upCheck", input);
+          dockerHandle(input.connId);
+          return { ...server.upCheck, project: input.project };
+        },
+        up: (input: api.ComposeUpInput) => {
+          record("docker.compose.up", input);
+          dockerHandle(input.connId);
+          const summary = server.upSummary;
+          const call = jsonlCall(server.upLines, summary ?? { end: "exited", exitCode: 0, durationMs: 0, lines: 0, dropped: 0 }, summary === null ? server.upPush : undefined);
+          return call;
         },
         forget: async (input: api.ComposeProjectInput) => {
           record("docker.compose.forget", input);

@@ -25,7 +25,7 @@ import { LinkButton, NoticeContext, Page, PageBar, PageFooter, PageHeader, PageR
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import type { ContainerActionResult, ContainerRow } from "@/gen/api";
-import { ArrowClockwise, ArrowDownload, ChevronDown, ChevronRight, Delete, MoreHorizontal, Play, Stack, Stop } from "@/lib/icons";
+import { ArrowClockwise, ArrowDownload, ArrowUpload, ChevronDown, ChevronRight, Delete, MoreHorizontal, Play, Stack, Stop } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { type ContainerFilter, type StateFacts, type ContainerVerb, agoText, changesRows, countWords, formatCreated, formatPorts, groupByProject, imageLabel, matchesFilter, matchesSearch, stateLabel, stateTone, verbDone, verbFailed } from "./format";
@@ -33,6 +33,7 @@ import { useDockerEvents } from "./live";
 import { refreshTreeDown, setTreeContainers } from "./tree-data";
 import { deniedItem, Gated, useGateFor } from "@/app/access-ui";
 import { CleanupDialog, DownDialog, cleanupToast, downToast } from "./compose-actions";
+import { notSshReason, requestUp, useTransport } from "./compose-up";
 import { containerPlace, projectPlace } from "./places";
 import { PlaceRowButton } from "@/app/place-link";
 
@@ -101,7 +102,10 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
   const removeGate = useGateFor("docker.containers.remove", t(($) => $.refusal.removeContainer), profile);
   const downGate = useGateFor("docker.compose.down", t(($) => $.refusal.composeDown), profile);
   const cleanupGate = useGateFor("docker.compose.cleanup", t(($) => $.refusal.composeCleanup), profile);
-  // Compose's Down… and Clean up… from a project row (TSK-245, mockup frame c-menu).
+  const upGate = useGateFor("docker.compose.up", t(($) => $.refusal.composeUp), profile);
+  const notSsh = notSshReason(useTransport(client, connId), profile.name);
+  // Compose's Up… (it opens the project's tab, where Up runs), Down… and Clean up… from a project
+  // row (TSK-245, TSK-246, mockup frame c-menu).
   const [compose, setCompose] = useState<{ kind: "down" | "cleanup"; project: string; rows: ContainerRow[] } | null>(null);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const notify = useContext(NoticeContext);
@@ -360,6 +364,16 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
                                 </DropdownMenuItem>
                                 <DropdownMenuItem onClick={() => setConfirm({ kind: "project", verb: "restart", project: group.project!, rows: group.rows })}>
                                   <Icon icon={ArrowClockwise} /> {t(($) => $.containers.restartAll)}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  {...(upGate !== null ? deniedItem(upGate) : notSsh !== null ? { disabled: true, title: notSsh } : {})}
+                                  onClick={() => {
+                                    if (connId === null) return;
+                                    requestUp(connId, group.project!);
+                                    go(projectPlace(group.project!));
+                                  }}
+                                >
+                                  <Icon icon={ArrowUpload} /> {t(($) => $.compose.up.item)}
                                 </DropdownMenuItem>
                                 <DropdownMenuItem {...deniedItem(downGate)} onClick={() => setCompose({ kind: "down", project: group.project!, rows: group.rows })}>
                                   <Icon icon={ArrowDownload} /> {t(($) => $.compose.downItem)}

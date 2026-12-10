@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ambidex::{Ctx, rpc};
+use ambidex::{BinarySink, Ctx, rpc};
 use hyper::Method;
 use schemars::JsonSchema;
 use security_types::ProfileTarget;
@@ -1076,6 +1076,42 @@ impl DockerComposeApi {
             images: image_results,
             freed,
         })
+    }
+
+    /// The values, the checks and the command of Up (DOC-21 Open question 117; see
+    /// [`super::compose_up`]): what the dialog shows. The checks run commands on the host (`docker
+    /// compose version`, `test -f`), so this needs `docker.compose.up` too. Over SSH only.
+    #[rpc::query(
+        name = "upCheck",
+        perm = "docker.compose.up",
+        risk = Risk::Read,
+        audit = "always",
+        timeout_default = "2m"
+    )]
+    async fn up_check(
+        &self,
+        ctx: Ctx,
+        input: ComposeProjectInput,
+    ) -> ToolResult<super::compose_up::ComposeUpCheck> {
+        super::compose_up::up_check(&self.0, &ctx, &input.conn_id, &input.project).await
+    }
+
+    /// `docker compose up --detach` on the host as the SSH login, after the checks again, with
+    /// its output as `jsonl` lines ([`super::compose_up::ComposeUpLine`]). The command goes on
+    /// when the call ends; the server waits for it at most 30 minutes (Open question 119).
+    #[rpc::stream(
+        perm = "docker.compose.up",
+        risk = Risk::Write,
+        timeout_default = "31m",
+        timeout_max = "31m"
+    )]
+    async fn up(
+        &self,
+        ctx: Ctx,
+        input: super::compose_up::ComposeUpInput,
+        sink: BinarySink,
+    ) -> ToolResult<super::compose_up::ComposeUpSummary> {
+        super::compose_up::up(&self.0, &ctx, input, &sink).await
     }
 
     /// Forgets a remembered project: it leaves the tree once no container carries its label.

@@ -2199,6 +2199,22 @@
       ],
       "description": "`\"auto\"` or a codec id."
     },
+    "CommandPart": {
+      "description": "A piece of the command: fixed text, or a value from the labels (quoted, as it runs).",
+      "properties": {
+        "fromLabel": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "fromLabel"
+      ],
+      "type": "object"
+    },
     "ComposeCleanupInput": {
       "properties": {
         "connId": {
@@ -2519,6 +2535,153 @@
       "required": [
         "service",
         "containers"
+      ],
+      "type": "object"
+    },
+    "ComposeUpCheck": {
+      "description": "`docker.compose.upCheck`: the values, the checks and the command Up would run.",
+      "properties": {
+        "command": {
+          "description": "The command without options ([`PULL_FLAG`] and [`ORPHANS_FLAG`] go at its end); empty\nwhen a check failed.",
+          "items": {
+            "$ref": "#/$defs/CommandPart"
+          },
+          "type": "array"
+        },
+        "configFiles": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "envFiles": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UpFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UpFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "login": {
+          "description": "Who runs the command: `user@host:port`.",
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/UpSource"
+        },
+        "version": {
+          "description": "Docker Compose's version, once that check passed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workingDir": {
+          "description": "The values as read, refused ones too (clipped to [`MAX_VALUE_CHARS`]).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "project",
+        "source",
+        "login",
+        "command"
+      ],
+      "type": "object"
+    },
+    "ComposeUpInput": {
+      "properties": {
+        "command": {
+          "description": "The command the dialog showed, options included: Up runs only that one.",
+          "type": "string"
+        },
+        "connId": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "pull": {
+          "default": false,
+          "description": "`--pull always`.",
+          "type": "boolean"
+        },
+        "removeOrphans": {
+          "default": false,
+          "description": "`--remove-orphans`.",
+          "type": "boolean"
+        },
+        "streamId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "project",
+        "command",
+        "streamId"
+      ],
+      "type": "object"
+    },
+    "ComposeUpSummary": {
+      "properties": {
+        "dropped": {
+          "description": "Lines not sent because the view fell behind.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "durationMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "end": {
+          "$ref": "#/$defs/UpEnd"
+        },
+        "exitCode": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lines": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "end",
+        "durationMs",
+        "lines",
+        "dropped"
       ],
       "type": "object"
     },
@@ -20736,6 +20899,215 @@
         }
       ]
     },
+    "UpEnd": {
+      "description": "How Up's command ended.",
+      "oneOf": [
+        {
+          "const": "exited",
+          "description": "It exited (`exitCode`).",
+          "type": "string"
+        },
+        {
+          "const": "stoppedWaiting",
+          "description": "The server stopped waiting after [`UP_WAIT`]; it may still run on the host.",
+          "type": "string"
+        },
+        {
+          "const": "sessionEnded",
+          "description": "The SSH session ended first; it may still run on the host.",
+          "type": "string"
+        }
+      ]
+    },
+    "UpFailure": {
+      "description": "The first check that failed; the ones after it did not run.",
+      "oneOf": [
+        {
+          "description": "A value is refused; nothing ran on the host.",
+          "properties": {
+            "check": {
+              "const": "values",
+              "type": "string"
+            },
+            "field": {
+              "$ref": "#/$defs/UpField"
+            },
+            "problem": {
+              "$ref": "#/$defs/UpProblem"
+            }
+          },
+          "required": [
+            "check",
+            "field",
+            "problem"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The login may not run commands: the host refused the exec request (`refused`), or\nsomething else answered it (a `ForceCommand`), which `said` starts with.",
+          "properties": {
+            "check": {
+              "const": "exec",
+              "type": "string"
+            },
+            "refused": {
+              "type": "boolean"
+            },
+            "said": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "check",
+            "refused"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`docker compose version` did not answer Compose 2 or later.",
+          "properties": {
+            "check": {
+              "const": "compose",
+              "type": "string"
+            },
+            "exitCode": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "said": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "check",
+            "said"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A compose or env file is not on the host.",
+          "properties": {
+            "check": {
+              "const": "files",
+              "type": "string"
+            },
+            "file": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "check",
+            "file"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "UpField": {
+      "description": "A value Up takes from the labels.",
+      "enum": [
+        "project",
+        "workingDir",
+        "configFiles",
+        "envFiles"
+      ],
+      "type": "string"
+    },
+    "UpFile": {
+      "description": "The first compose file, as the host's `stat` describes it.",
+      "properties": {
+        "modifiedMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "UpProblem": {
+      "description": "Why a value is refused.",
+      "oneOf": [
+        {
+          "const": "missing",
+          "description": "No container carries the label.",
+          "type": "string"
+        },
+        {
+          "const": "differ",
+          "description": "The project's containers carry different values.",
+          "type": "string"
+        },
+        {
+          "const": "name",
+          "description": "Not a Compose project name.",
+          "type": "string"
+        },
+        {
+          "const": "tooLong",
+          "description": "Longer than [`MAX_VALUE_CHARS`], or the command is longer than [`MAX_COMMAND_BYTES`].",
+          "type": "string"
+        },
+        {
+          "const": "lineBreak",
+          "description": "A line break or another control character.",
+          "type": "string"
+        },
+        {
+          "const": "quote",
+          "description": "A single quote, or a backslash: in fish, `\\'` inside single quotes does not end them.",
+          "type": "string"
+        },
+        {
+          "const": "relative",
+          "description": "Not an absolute path.",
+          "type": "string"
+        },
+        {
+          "const": "dotDot",
+          "description": "A `..` step.",
+          "type": "string"
+        }
+      ]
+    },
+    "UpSource": {
+      "description": "Where Up's values come from.",
+      "oneOf": [
+        {
+          "const": "labels",
+          "description": "The labels of the project's containers.",
+          "type": "string"
+        },
+        {
+          "const": "remembered",
+          "description": "What the server remembered of the project, which has no container left (Down).",
+          "type": "string"
+        }
+      ]
+    },
     "UpdateStateInput": {
       "properties": {
         "asNode": {
@@ -23497,6 +23869,49 @@
       "redact": [],
       "risk": "Read",
       "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ComposeUpInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "docker.compose.up",
+      "output": {
+        "$ref": "#/$defs/ComposeUpSummary"
+      },
+      "perm": "docker.compose.up",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 1860000,
+      "timeout_max_ms": 1860000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ComposeProjectInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "docker.compose.upCheck",
+      "output": {
+        "$ref": "#/$defs/ComposeUpCheck"
+      },
+      "perm": "docker.compose.up",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 120000,
       "timeout_max_ms": 300000
     },
     {
@@ -29375,5 +29790,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:01414fdb933391a533469320d829a38dc3a467eec71b20d435c94bbb7f0c5a02"
+  "schema_hash": "sha256:a59c5c980f625e996dd4c2229001159671f2fb98ad1b18fa873568fe8c3cb9b4"
 }

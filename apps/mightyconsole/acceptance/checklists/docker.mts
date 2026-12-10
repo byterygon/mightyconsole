@@ -8,7 +8,12 @@
 // (test/docker-host.test.tsx: disk usage and events on the Host page, Processes, the tree's
 // counts; test/docker-project.test.tsx: a Compose project's logs merged; test/docker-files.test.tsx:
 // the read-only Files); TSK-244 the Stats of every container (test/docker-stats.test.tsx). Run `pnpm --filter @byterygon/mightyconsole acceptance docker --lab-up --strict`.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type BrowserContext, type Checklist, browser, cargo, command, manual, vitest, confirmDestroy, sortAndResize } from "../checklist.mts";
+
+const LAB_GENERATED = join(dirname(fileURLToPath(import.meta.url)), "../../lab/.generated");
 
 /** Adds the lab's Docker host as the profile `lab` (plain TCP, the lab's port 2375) and waits for the resource tree. */
 async function labTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" | "until" | "run" | "shot">): Promise<void> {
@@ -49,6 +54,57 @@ async function labTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" | "
     await run(`__mc.click(__mc.button("Trust and connect"))`);
   }
   await until(`__mc.item("Containers")`, "the resource tree");
+}
+
+/**
+ * The lab's Docker over SSH, as a person adds it (DOC-29): the SSH host `lab-host` with the lab's
+ * key, trusted at Test, then the connection `lab-ssh` reached from it, connected. Compose Up runs
+ * only on such a connection.
+ */
+async function labSshTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" | "until" | "run" | "shot">): Promise<void> {
+  const docker = (lab?.["docker"] ?? null) as { host: string; port: number; user: string; keyFile: string } | null;
+  if (!docker) throw new Error("the lab's docker credentials are missing (run `lab up docker`)");
+  const key = readFileSync(join(LAB_GENERATED, docker.keyFile), "utf8");
+  const inDialog = (selector: string, label: string) => `[...document.querySelectorAll("[role=dialog] ${selector}")].find((el) => el.textContent.trim() === ${JSON.stringify(label)})`;
+  const option = (text: string) => `[...document.querySelectorAll("[role=option]")].find((o) => o.textContent.trim().startsWith(${JSON.stringify(text)}))`;
+  await until(`__mc.button("Settings")`, "the settings button");
+  await run(`__mc.click(__mc.button("Settings"))`);
+  await until(inDialog("button, [role=tab]", "Network"), "the settings");
+  await run(`__mc.click(${inDialog("button, [role=tab]", "Network")})`);
+  await until(`__mc.button("SSH host")`, "the network map");
+  await run(`__mc.click(__mc.button("SSH host"))`);
+  // "Private key" is also the authentication choice's label.
+  const keyText = `document.querySelector("[role=dialog] textarea")`;
+  await until(`__mc.field("Username") && ${keyText}`, "the SSH host sheet");
+  await run(`__mc.type(__mc.field("Name"), "lab-host")`);
+  await run(`__mc.type(__mc.field("Host"), ${JSON.stringify(docker.host)})`);
+  await run(`__mc.type(__mc.field("Port"), ${JSON.stringify(String(docker.port))})`);
+  await run(`__mc.type(__mc.field("Username"), ${JSON.stringify(docker.user)})`);
+  await run(`__mc.type(${keyText}, ${JSON.stringify(key)})`);
+  await run(`__mc.click(${inDialog("button", "Test")})`);
+  await until(`__mc.button("Trust and connect") || __mc.button("Trust") || __mc.has("The login works")`, "the host's key", 20_000);
+  await run(`__mc.has("The login works") || __mc.click(__mc.button("Trust and connect") ?? __mc.button("Trust"))`);
+  await until(`__mc.has("The login works")`, "the login", 20_000);
+  await run(`__mc.click(${inDialog("button", "Save host")})`);
+  await until(`!${keyText} && __mc.has("lab-host")`, "the saved host", 10_000);
+  await shot("ssh host");
+  await run(`__mc.click(${inDialog("button", "Close")})`);
+  await until(`!document.querySelector("[role=dialog]")`, "the settings closed");
+
+  await run(`__mc.click(__mc.button("Docker"))`);
+  await until(`__mc.button("Add connection")`, "the Docker connection list");
+  await run(`__mc.click(__mc.button("Add connection"))`);
+  await until(`__mc.field("Name") && document.querySelector("[role=dialog] [aria-label='Reached from']")`, "the profile sheet");
+  await run(`__mc.type(__mc.field("Name"), "lab-ssh")`);
+  await run(`__mc.click(document.querySelector("[role=dialog] [aria-label='Reached from']"))`);
+  await until(option("lab-host"), "lab-host in Reached from");
+  await run(`__mc.click(${option("lab-host")})`);
+  await until(`document.querySelector("[role=dialog] [aria-label='Reached from']").textContent.includes("lab-host")`, "reached from lab-host");
+  await shot("profile sheet over ssh");
+  await run(`__mc.click(${inDialog("button", "Save")})`);
+  await until(`__mc.item("lab-ssh")`, "the saved profile", 10_000);
+  await run(`__mc.dblclick(__mc.item("lab-ssh"))`);
+  await until(`__mc.item("Containers")`, "the resource tree", 20_000);
 }
 
 /** The visible tab panel's buttons whose text is `label`. */
@@ -388,9 +444,9 @@ export default {
         cargo("a_connection_keeps_its_newest_projects_and_forgets_on_request"),
         vitest("test/docker-compose.test.tsx"),
         // Each step brings drop down: the seed brings it back first.
-        command("lab: seed the docker host again (the drop project)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"]),
+        command("lab: seed the docker host again (the drop project)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"], { again: true }),
         lab("lab_compose_down_then_clean_up_of_the_drop_project"),
-        command("lab: seed the docker host again (the drop project)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"]),
+        command("lab: seed the docker host again (the drop project)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"], { again: true }),
         browser("the drop project: Down with the typed name, the Down page, Clean up of its volume, Forget", async ({ page, origin, lab: credentials, until, run, shot }) => {
           const menuItem = (label: string) => `[...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.trim() === ${JSON.stringify(label)})`;
           const dialogButton = (label: string) => `[...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
@@ -414,7 +470,7 @@ export default {
           await run(`__mc.click([...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Clean up…"))`);
           await until(`__mc.has("Clean up drop on lab?") && __mc.has("drop_data") && __mc.has("data: lost for good")`, "the preview");
           await shot("clean up preview");
-          await run(`__mc.click([...document.querySelectorAll("[role=dialog] button")].find((b) => /^Remove \d+ items?$/.test(b.textContent.trim())))`);
+          await run(`__mc.click([...document.querySelectorAll("[role=dialog] button")].find((b) => /^Remove \\d+ items?$/.test(b.textContent.trim())))`);
           await confirmDestroy({ run, until }, "Clean up");
           await until(`__mc.has("Removed volume drop_data")`, "Clean up's result", 30_000);
           await shot("clean up result");
@@ -422,7 +478,39 @@ export default {
           await run(`__mc.click([...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Forget"))`);
           await until(`__mc.has("No container of drop on lab")`, "forgotten");
         }),
-        command("lab: seed the docker host again (the drop project)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"]),
+        command("lab: seed the docker host again (the drop project)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"], { again: true }),
+      ],
+    },
+    {
+      id: "compose-up",
+      text: "(TSK-246, DOC-21 Open questions 116, 117, 119) Compose Up runs docker compose up --detach on the host over SSH as the profile's login, only with docker.compose.up (admin). Every label value is checked before any command (a Compose project name; absolute paths without a line break, quote or .. step) and passed single-quoted; the host's checks (a login that may run commands, Compose 2, the files) come first, and the dialog shows the exact command with the label values marked. The output streams and is not kept; the command goes on when the tab closes, and the audit records its start and end with the connection, login, project, command line and exit code.",
+      lab: true,
+      checks: [
+        cargo("compose_up_checks_the_labels_runs_as_the_login_and_records_start_and_end"),
+        cargo("hostile_values_are_refused"),
+        cargo("the_host_checks_stop_at_the_first_that_fails"),
+        cargo("a_host_command_has_a_start_and_an_end_with_how_it_ended"),
+        vitest("test/docker-compose.test.tsx", "Compose Up"),
+        command("lab: seed the docker host again (the drop project)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"], { again: true }),
+        lab("lab_compose_up_brings_the_drop_project_back_as_the_login"),
+        browser("the drop project: Up… with its checks and the marked command, then Compose's output", async ({ page, origin, lab: credentials, until, run, shot }) => {
+          const menuItem = (label: string) => `[...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.trim() === ${JSON.stringify(label)})`;
+          const dialogButton = (label: string) => `[...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
+          await page.navigate(`${origin}/`);
+          await labSshTree({ lab: credentials, until, run, shot });
+          await until(`__mc.item("drop")`, "the drop project in the tree");
+          await run(`__mc.dblclick(__mc.item("drop"))`);
+          await until(`location.pathname.startsWith("/docker/lab-ssh/projects/drop/") && [...document.querySelectorAll("header button")].find((b) => b.textContent.trim().startsWith("Compose"))`, "the project's Compose menu", 10_000);
+          await run(`__mc.click([...document.querySelectorAll("header button")].find((b) => b.textContent.trim().startsWith("Compose")))`);
+          await until(menuItem("Up…"), "Up…");
+          await run(`__mc.click(${menuItem("Up…")})`);
+          await until(`__mc.has("Up drop on lab-ssh?") && __mc.has("may run a command") && __mc.has("The files are on lab-ssh") && document.querySelectorAll("[role=dialog] mark[data-from-label]").length === 3`, "Up's checks and the marked command", 30_000);
+          await shot("up dialog");
+          await run(`__mc.click(${dialogButton("Up drop")})`);
+          await until(`__mc.has("Up drop: done in")`, "Up's end", 120_000);
+          await shot("up done");
+        }),
+        command("lab: seed the docker host again (the drop project)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"], { again: true }),
       ],
     },
     {

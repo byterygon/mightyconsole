@@ -390,6 +390,28 @@ fn the_procedures_of_the_spec() {
             Risk::Read,
             defaults,
         ),
+        // Compose Up (TSK-246, DOC-21 OQ 116, 117, 119): docker.compose.up for the checks and the
+        // run; the run streams Compose's output for up to the server's 30-minute wait.
+        (
+            "docker.compose.up",
+            Stream,
+            "docker.compose.up",
+            Risk::Write,
+            (
+                Some(Duration::from_secs(31 * 60)),
+                Some(Duration::from_secs(31 * 60)),
+            ),
+        ),
+        (
+            "docker.compose.upCheck",
+            Query,
+            "docker.compose.up",
+            Risk::Read,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
         (
             "docker.connect",
             Mutation,

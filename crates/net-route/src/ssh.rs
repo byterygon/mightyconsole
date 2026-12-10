@@ -299,6 +299,50 @@ impl fmt::Debug for SshSession {
     }
 }
 
+/// A piece of a command's output ([`RunningCommand::next`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandOutput {
+    Stdout(Vec<u8>),
+    Stderr(Vec<u8>),
+}
+
+/// A command running in an exec channel ([`SshSession::run`]).
+pub struct RunningCommand {
+    channel: Channel<client::Msg>,
+    /// What arrived before the host confirmed the exec.
+    early: VecDeque<ChannelMsg>,
+    exit: Option<u32>,
+    _session: Arc<SshSession>,
+}
+
+impl RunningCommand {
+    /// The next piece of output; `None` once the channel closed (the command ended, or the
+    /// session did). [`RunningCommand::exit_status`] then says how it ended.
+    pub async fn next(&mut self) -> Option<CommandOutput> {
+        loop {
+            let message = match self.early.pop_front() {
+                Some(message) => Some(message),
+                None => self.channel.wait().await,
+            };
+            match message? {
+                ChannelMsg::Data { data } => return Some(CommandOutput::Stdout(data.to_vec())),
+                ChannelMsg::ExtendedData { data, ext: 1 } => {
+                    return Some(CommandOutput::Stderr(data.to_vec()));
+                }
+                ChannelMsg::ExitStatus { exit_status } => self.exit = Some(exit_status),
+                ChannelMsg::Close => return None,
+                _ => {}
+            }
+        }
+    }
+
+    /// The command's exit status, once the host sent it; `None` before that, and for a command
+    /// a signal ended or whose session closed first.
+    pub fn exit_status(&self) -> Option<u32> {
+        self.exit
+    }
+}
+
 /// Why a channel did not open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenError {
@@ -564,6 +608,44 @@ impl SshSession {
             Err(_) if self.lost.is_cancelled() => Err(OpenError::Lost(self.lost_reason())),
             Err(e) => Err(OpenError::Failed(e.to_string())),
         }
+    }
+
+    /// Runs `command` in an exec channel and hands back its output, stdout and stderr apart, and
+    /// how it ended ([`RunningCommand`]). A host that refuses the exec request (sshd's
+    /// `DisableForwarding`-style restrictions, no shell) is `Refused { prohibited: true }`. The
+    /// command holds the session open while it runs.
+    pub async fn run(self: &Arc<Self>, command: &str) -> Result<RunningCommand, OpenError> {
+        let opened = self.handle.channel_open_session().await;
+        let mut channel = self.opened(opened)?;
+        channel
+            .exec(true, command)
+            .await
+            .map_err(|e| OpenError::Failed(e.to_string()))?;
+        let mut early = VecDeque::new();
+        loop {
+            match channel.wait().await {
+                Some(ChannelMsg::Success) => break,
+                Some(ChannelMsg::Failure) => {
+                    return Err(OpenError::Refused {
+                        prohibited: true,
+                        code: 0,
+                        description: "the host refused to run the command".into(),
+                    });
+                }
+                Some(ChannelMsg::Close) | None => {
+                    return Err(OpenError::Failed(
+                        "the host closed the command's channel".into(),
+                    ));
+                }
+                Some(message) => early.push_back(message),
+            }
+        }
+        Ok(RunningCommand {
+            channel,
+            early,
+            exit: None,
+            _session: Arc::clone(self),
+        })
     }
 
     /// Runs `command` in an exec channel and returns its standard output, at most `max_bytes`;

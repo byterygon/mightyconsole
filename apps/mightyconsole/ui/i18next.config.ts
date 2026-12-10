@@ -252,6 +252,8 @@ export default defineConfig({
       "docker:compose.downItem",
       "docker:compose.downSubmit",
       "docker:compose.project",
+      "docker:compose.up.item",
+      "docker:compose.up.submit",
       "shell:confirm.verb.down",
       "docker:overview.entrypoint",
       "docker:column.image",

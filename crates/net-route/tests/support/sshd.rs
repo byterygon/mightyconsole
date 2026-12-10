@@ -2,7 +2,8 @@
 //! `direct-tcpip` forwarding to the names of its own table (so a jump host behind it is reached
 //! only through it), a user whose forwarding is refused (`AllowTcpForwarding no`), commands
 //! (`nc <host> <port>` connects to a name of its table and pipes it to the channel; `refuse` is
-//! refused; `fail` writes to stderr and exits 3), and a log of what it saw.
+//! refused; `fail` writes to stderr and exits 3; `say <words>` writes them to stdout and exits 0),
+//! and a log of what it saw.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -181,6 +182,13 @@ impl server::Handler for Host {
         match words.as_slice() {
             ["refuse", ..] => {
                 session.channel_failure(id)?;
+            }
+            ["say", words @ ..] => {
+                session.channel_success(id)?;
+                session.data(id, format!("{}\n", words.join(" ")).into_bytes())?;
+                session.exit_status_request(id, 0)?;
+                session.eof(id)?;
+                session.close(id)?;
             }
             ["fail", ..] => {
                 session.channel_success(id)?;

@@ -90,7 +90,12 @@ pub struct SshSession {
     target: String,
     /// The host key the session was opened with (the trusted one).
     pub host_key: HostKeyFingerprint,
+    /// Read by each command that runs on the host; [`SshSession::close`] waits for it.
+    commands: Arc<tokio::sync::RwLock<()>>,
 }
+
+/// Held while a command runs on the host: the session stays open until it drops.
+pub type CommandHold = tokio::sync::OwnedRwLockReadGuard<()>;
 
 /// A channel the host refused, as Docker's explained error reads it.
 #[derive(Debug, Clone)]
@@ -134,6 +139,7 @@ impl SshSession {
             host_key: fingerprint(session.host_key().clone()),
             inner: Arc::new(session),
             target: display,
+            commands: Arc::default(),
         })
     }
 
@@ -194,6 +200,21 @@ impl SshSession {
         parse_check(&output)
     }
 
+    /// Runs `command` on the host as the login, in an exec channel (Compose Up, TSK-246). Keep
+    /// the [`CommandHold`] while it runs.
+    pub async fn run(
+        &self,
+        command: &str,
+    ) -> Result<(net_route::RunningCommand, CommandHold), OpenError> {
+        if self.inner.is_lost() {
+            return Err(OpenError::Lost(self.lost_reason()));
+        }
+        let hold = Arc::clone(&self.commands)
+            .try_read_owned()
+            .map_err(|_| OpenError::Lost("the connection was closed".into()))?;
+        Ok((self.inner.run(command).await?, hold))
+    }
+
     /// Fires when the SSH session ended by itself (the host closed it, keepalives went
     /// unanswered).
     pub fn lost(&self) -> CancellationToken {
@@ -213,8 +234,11 @@ impl SshSession {
         )
     }
 
-    /// Ends the session (on disconnect and when the handle is released).
+    /// Ends the session (on disconnect and when the handle is released, as when its browser tab
+    /// closes), once the commands that run on the host end: a Compose Up goes on without its
+    /// view (DOC-21 Open question 119). No new command starts meanwhile.
     pub async fn close(&self) {
+        let _closed = self.commands.write().await;
         self.inner.close().await;
     }
 }
@@ -232,7 +256,7 @@ pub enum SocketCheck {
 }
 
 /// The path as one single-quoted shell word.
-fn shell_quote(path: &str) -> String {
+pub(super) fn shell_quote(path: &str) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
 }
 

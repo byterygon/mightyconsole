@@ -3,7 +3,9 @@
 // Compose menu, Down's dialog naming what goes and what stays, the result lines and the Down page
 // with Clean up… and Forget; Clean up's preview with a tick per item and kept items that cannot be
 // ticked; an operator without docker.destroy sees both items off with the reason; the tree's Down
-// node. Axe on the dialogs and the Down page.
+// node. Axe on the dialogs and the Down page. Compose Up (TSK-246; frames c-up, c-up-run, u-socket,
+// u-label, st-up-fail, r-operator): the checks and the marked command, the output while it runs,
+// Stop waiting, a refused label, a failed Up, a TCP connection and an operator.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AccessProvider } from "@/app/access-ui";
 import { describeError } from "@/app/messages";
@@ -100,7 +102,10 @@ describe("Compose Down", () => {
       expect(el.getAttribute("title")).toMatch(/docker\.destroy/);
     }
     // The Containers list's project row offers them too, off the same way (frame c-menu).
+    // Escape closes the menu once the focus is in it.
+    await waitFor(() => document.activeElement?.closest("[role=menu]") !== null, "the focus in the menu");
     await key("Escape");
+    await waitFor(() => byRole("menuitem", "Down…") === null, "the first menu closed");
     await click(document.querySelector("button[aria-label='Actions for project shop']"));
     await waitFor(() => byRole("menuitem", /Restart all/) !== null && byRole("menuitem", "Down…") !== null, "the row's menu");
     expect([...document.querySelectorAll("[role=menuitem]")].filter((m) => m.textContent?.trim() === "Down…")).toHaveLength(1);
@@ -157,5 +162,142 @@ describe("Compose Clean up", () => {
     expect(calls(fake, "docker.compose.cleanup")).toEqual([{ connId, project: "shop", containers: [], volumes: ["shop_pgdata"], networks: [], images: [`sha256:${"a".repeat(64)}`] }]);
     expect(byText("Removed image postgres:17.2")).not.toBeNull();
     expect(byText("freed 1.7 GB")).not.toBeNull();
+  });
+});
+
+describe("Compose Up", () => {
+  const upDialog = () => dialogWith("Up shop on build-host?");
+
+  test("Up… shows the checks and the exact command with the label values marked, then streams Compose's output; no axe violations", async () => {
+    const { fake, connId } = await connected();
+    fake.server.upLines = [
+      { timeMs: Date.parse("2026-12-10T11:06:09Z"), stream: "stderr", text: " Network shop_default  Created" },
+      { timeMs: Date.parse("2026-12-10T11:06:10Z"), stream: "stderr", text: " Container shop-web-1  Started" },
+    ];
+    render(<ProjectTab {...props(fake, connId)} />);
+    await waitFor(() => byText("shop-web-1") !== null, "the project's containers");
+    await click(byRole("button", /^Compose/));
+    await click(byRole("menuitem", "Up…"));
+    await waitFor(() => upDialog()?.textContent?.includes("docker compose --project-name") === true, "Up's checks");
+    const dialog = upDialog()!;
+    expect(calls(fake, "docker.compose.upCheck")).toEqual([{ connId, project: "shop" }]);
+    expect(dialog.textContent).toContain("The labels give a valid project name, working dir and files");
+    expect(dialog.textContent).toContain("deploy@build-host.lan:22 may run a command");
+    expect(dialog.textContent).toContain("Docker Compose 2.32.1 is on build-host");
+    expect(dialog.textContent).toContain("The files are on build-host");
+    const marked = [...dialog.querySelectorAll("mark[data-from-label]")].map((m) => m.textContent);
+    expect(marked).toEqual(["'shop'", "'/srv/shop'", "'/srv/shop/compose.yaml'"]);
+    expect(await axeViolations(dialog)).toEqual([]);
+
+    await click(byRole("checkbox", "Pull images first"));
+    const command = "docker compose --project-name 'shop' --project-directory '/srv/shop' --file '/srv/shop/compose.yaml' up --detach --pull always";
+    await waitFor(() => dialog.querySelector("code")?.textContent === command, "the option in the command");
+    await click(byRole("button", "Up shop"));
+    await waitFor(() => calls(fake, "docker.compose.up").length === 1, "Up's call");
+    expect(calls(fake, "docker.compose.up")).toEqual([{ connId, project: "shop", pull: true, removeOrphans: false, command, streamId: expect.any(String) }]);
+    // Exit code 0: the tab shows the project again.
+    await waitFor(() => byRole("button", /^Compose/) !== null, "the project again");
+  });
+
+  test("while Up runs the output streams; Stop waiting only stops showing it", async () => {
+    const { fake, connId } = await connected();
+    fake.server.upSummary = null;
+    render(<ProjectTab {...props(fake, connId)} />);
+    await waitFor(() => byText("shop-web-1") !== null, "the project's containers");
+    await click(byRole("button", /^Compose/));
+    await click(byRole("menuitem", "Up…"));
+    await waitFor(() => byRole("button", "Up shop")?.hasAttribute("disabled") === false, "Up offered");
+    await click(byRole("button", "Up shop"));
+    await waitFor(() => fake.server.upPush.length === 1, "the stream");
+    fake.server.upPush[0]!([{ timeMs: Date.now(), stream: "stderr", text: " Container shop-db-1  Starting" }]);
+    await waitFor(() => byText(" Container shop-db-1  Starting") !== null || document.body.textContent!.includes("Container shop-db-1  Starting"), "the line");
+    expect(byText("Up running")).not.toBeNull();
+    expect(document.body.textContent).toContain("the tab can close: the command goes on and its end is in the audit log");
+    await click(byRole("button", "Stop waiting"));
+    await waitFor(() => fake.server.upPush.length === 0, "the stream cancelled");
+    await waitFor(() => byRole("button", /^Compose/) !== null, "the project again");
+  });
+
+  test("a label the server refuses: why, the later checks not checked, and Up off", async () => {
+    const { fake, connId } = await connected();
+    fake.server.upCheck = { project: "shop", source: "labels", login: "deploy@build-host.lan:22", workingDir: "/srv/shop", configFiles: "/srv/shop/compose.yaml\n/tmp/x.yaml", failed: { check: "values", field: "configFiles", problem: "lineBreak" }, command: [] };
+    render(<ProjectTab {...props(fake, connId)} />);
+    await waitFor(() => byText("shop-web-1") !== null, "the project's containers");
+    await click(byRole("button", /^Compose/));
+    await click(byRole("menuitem", "Up…"));
+    await waitFor(() => upDialog()?.textContent?.includes("Up is not offered for shop") === true, "the refusal");
+    const dialog = upDialog()!;
+    expect(dialog.textContent).toContain("A label holds a line break: config_files of shop is refused");
+    expect(dialog.textContent).toContain("/srv/shop/compose.yaml⏎/tmp/x.yaml");
+    expect(dialog.textContent).toContain("Nothing was run.");
+    expect(dialog.querySelectorAll("[data-state=neutral]")).toHaveLength(3);
+    expect(dialog.querySelector("code")).toBeNull();
+    expect(byRole("button", "Up shop")!.hasAttribute("disabled")).toBe(true);
+    expect(await axeViolations(dialog)).toEqual([]);
+  });
+
+  test.each([
+    { frame: "u-noexec", failed: { check: "exec", refused: true }, row: "may not run commands: the SSH server refused the exec request", why: "Up needs a login that may run commands", after: 2 },
+    { frame: "u-nocli", failed: { check: "compose", exitCode: 1, said: "docker: 'compose' is not a docker command" }, row: "docker: 'compose' is not a docker command (exit 1)", why: "Up needs the Compose plugin on the host", after: 1 },
+    { frame: "u-nofile", failed: { check: "files", file: "/srv/shop/compose.yaml" }, row: "/srv/shop/compose.yaml is not on build-host", why: "its compose files are not on build-host", after: 0 },
+  ] as const)("a check that fails on the host ($frame): its row, why, the later checks not checked, and Up off", async ({ failed, row, why, after }) => {
+    const { fake, connId } = await connected();
+    fake.server.upCheck = { project: "shop", source: "labels", login: "deploy@build-host.lan:22", workingDir: "/srv/shop", configFiles: "/srv/shop/compose.yaml", failed, command: [] };
+    render(<ProjectTab {...props(fake, connId)} />);
+    await waitFor(() => byText("shop-web-1") !== null, "the project's containers");
+    await click(byRole("button", /^Compose/));
+    await click(byRole("menuitem", "Up…"));
+    await waitFor(() => upDialog()?.textContent?.includes("Up is not offered for shop") === true, "the refusal");
+    const dialog = upDialog()!;
+    expect(dialog.textContent).toContain(row);
+    expect(dialog.textContent).toContain(why);
+    expect(dialog.querySelectorAll("[data-state=neutral]")).toHaveLength(after);
+    expect(dialog.querySelector("code")).toBeNull();
+    expect(byRole("button", "Up shop")!.hasAttribute("disabled")).toBe(true);
+  });
+
+  test("Up failed: the exit code, Compose's last line and Up again…", async () => {
+    const { fake, connId } = await connected();
+    fake.server.upLines = [{ timeMs: Date.now(), stream: "stderr", text: "Error response from daemon: pull access denied for postgres" }];
+    fake.server.upSummary = { end: "exited", exitCode: 1, durationMs: 5200, lines: 1, dropped: 0 };
+    render(<ProjectTab {...props(fake, connId)} />);
+    await waitFor(() => byText("shop-web-1") !== null, "the project's containers");
+    await click(byRole("button", /^Compose/));
+    await click(byRole("menuitem", "Up…"));
+    await waitFor(() => byRole("button", "Up shop")?.hasAttribute("disabled") === false, "Up offered");
+    await click(byRole("button", "Up shop"));
+    await waitFor(() => byText("Up failed: exited with code 1") !== null, "the failure");
+    expect(document.body.textContent).toContain("Compose's last line: Error response from daemon: pull access denied for postgres");
+    expect(document.body.textContent).toContain("Exited with code 1 after 5.2 s");
+    expect(document.body.textContent).toContain("The SSH command ended; nothing is running on the host");
+    await click(byRole("button", "Up again…"));
+    await waitFor(() => upDialog() !== null, "the dialog again");
+  });
+
+  test("a TCP connection has no Up, and says why; an operator sees it off for docker.compose.up", async () => {
+    const { fake, connId } = await connected();
+    const { docker } = fake.services.client;
+    const host = { ...docker.host, info: async (input: { connId: string }) => ({ ...(await docker.host.info(input)), transport: "tcp" as const }) };
+    render(<ProjectTab {...props(fake, connId)} client={{ ...fake.services.client, docker: { ...docker, host } } as MightyClient} />);
+    await waitFor(() => byText("shop-web-1") !== null, "the project's containers");
+    await click(byRole("button", /^Compose/));
+    await waitFor(() => byRole("menuitem", "Up…")?.getAttribute("title")?.includes("reached over TCP") === true, "Up off over TCP");
+    expect(byRole("menuitem", "Up…")!.getAttribute("title")).toBe("Up runs docker compose on the host through an SSH login; build-host is reached over TCP.");
+    await key("Escape");
+    cleanup();
+
+    const second = await connected();
+    const grant = (perm: string): PermissionGrant => ({ perm, everywhere: false, scope: ["profile:01D"] });
+    const me = { user: "human:local:bob", displayName: "Bob", tenant: "default", groups: [], workspaces: [], roles: [{ role: "operator", scope: ["profile:01D"], via: "direct" }], permissions: [grant("docker.read"), grant("docker.write")] } as unknown as Me;
+    render(
+      <AccessProvider value={{ me, admins: null, openMyAccess: () => undefined }}>
+        <ProjectTab {...props(second.fake, second.connId)} />
+      </AccessProvider>,
+    );
+    await waitFor(() => byText("shop-web-1") !== null, "the project's containers");
+    await click(byRole("button", /^Compose/));
+    const item = byRole("menuitem", "Up…")!;
+    expect(item.getAttribute("aria-disabled") ?? item.getAttribute("data-disabled")).not.toBeNull();
+    expect(item.getAttribute("title")).toMatch(/docker\.compose\.up/);
   });
 });

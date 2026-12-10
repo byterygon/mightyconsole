@@ -51,6 +51,8 @@ struct Seen {
     commands: Arc<Mutex<Vec<String>>>,
     /// The session handles, to end a session from the host's side.
     sessions: Arc<Mutex<Vec<server::Handle>>>,
+    /// Labels that replace shop-web-1's in the container list (Compose Up's hostile values).
+    shop_labels: Arc<Mutex<Option<Value>>>,
 }
 
 #[derive(Clone)]
@@ -126,15 +128,44 @@ impl server::Handler for Host {
     ) -> Result<(), Self::Error> {
         let command = String::from_utf8_lossy(data).into_owned();
         self.seen.commands.lock().unwrap().push(command.clone());
-        let answer = if command.contains("'/refused.sock'") {
-            "usable\n"
+        // An Up that goes on for a while: a line at once, the end a second later.
+        if command.ends_with(" up --detach --remove-orphans") {
+            session.channel_success(channel)?;
+            let host = session.handle();
+            tokio::spawn(async move {
+                let pulling = b" app Pulling\n".to_vec();
+                let _ = host.extended_data(channel, 1, pulling).await;
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                let _ = host.exit_status_request(channel, 0).await;
+                let _ = host.eof(channel).await;
+                let _ = host.close(channel).await;
+            });
+            return Ok(());
+        }
+        // Compose Up (TSK-246): the exec check, the files, then Compose's output on stderr.
+        let (answer, said) = if command.contains("docker compose version") {
+            ("welcome\nmightyconsole-exec\n2.32.1\n".to_owned(), "")
+        } else if command.contains("if test -f ") {
+            let files = command.matches("if test -f ").count();
+            let found = "ok 120 1795161601\n".repeat(files);
+            (format!("welcome\nmightyconsole-exec\n{found}"), "")
+        } else if command.starts_with("docker compose ") {
+            (
+                String::new(),
+                " Container shop-web-1  Recreate\n Container shop-web-1  Started\n",
+            )
+        } else if command.contains("'/refused.sock'") {
+            ("usable\n".to_owned(), "")
         } else if command.contains("'/noaccess.sock'") {
-            "noaccess\n"
+            ("noaccess\n".to_owned(), "")
         } else {
-            "missing\n"
+            ("missing\n".to_owned(), "")
         };
         session.channel_success(channel)?;
-        session.data(channel, answer.as_bytes().to_vec())?;
+        session.data(channel, answer.into_bytes())?;
+        if !said.is_empty() {
+            session.extended_data(channel, 1, said.as_bytes().to_vec())?;
+        }
         session.exit_status_request(channel, 0)?;
         session.eof(channel)?;
         session.close(channel)?;
@@ -165,9 +196,11 @@ impl server::Handler for Host {
         };
         reply.accept().await;
         let paths = Arc::clone(&self.seen.paths);
+        let shop_labels = Arc::clone(&self.seen.shop_labels);
         tokio::spawn(async move {
             let service = hyper::service::service_fn(move |mut request: Request<_>| {
                 let paths = Arc::clone(&paths);
+                let shop_labels = shop_labels.lock().unwrap().clone();
                 async move {
                     let path = request.uri().path().to_owned();
                     let full = request
@@ -189,6 +222,11 @@ impl server::Handler for Host {
                     }
                     if path.ends_with("/archive") {
                         return Ok::<_, Infallible>(archive(&full));
+                    }
+                    if let (Some(labels), "/v1.47/containers/json") = (shop_labels, path.as_str()) {
+                        let mut list = containers();
+                        list[0]["Labels"] = labels;
+                        return Ok::<_, Infallible>(json_response(list));
                     }
                     Ok::<_, Infallible>(engine(api, request.method(), &path))
                 }
@@ -338,28 +376,34 @@ fn archive(full: &str) -> Response<Full<Bytes>> {
 }
 
 /// The fake Docker Engine.
+/// The fake engine's containers: shop-web-1 (Compose project shop) and stopped.
+fn containers() -> Value {
+    json!([
+        {
+            "Id": "aaa1", "Names": ["/shop-web-1"], "Image": "busybox:1.37", "ImageID": "sha256:b",
+            "Command": "httpd -f", "Created": 1795161601, "State": "running",
+            "Status": "Up 3 hours (healthy)",
+            "Ports": [{ "IP": "127.0.0.1", "PrivatePort": 8080, "PublicPort": 18080, "Type": "tcp" }],
+            "Labels": { "com.docker.compose.project": "shop", "com.docker.compose.service": "web",
+                        "com.docker.compose.project.working_dir": "/srv/shop",
+                        "com.docker.compose.project.config_files": "/srv/shop/compose.yaml" },
+            "Mounts": [{ "Type": "volume", "Name": "shop_data" }],
+            "NetworkSettings": { "Networks": { "shop_default": { "NetworkID": "n1" } } },
+        },
+        {
+            "Id": "bbb2", "Names": ["/stopped"], "Image": "busybox:1.37", "ImageID": "sha256:b",
+            "Command": "sh -c 'exit 3'", "Created": 1795161000, "State": "exited",
+            "Status": "Exited (3) 2 hours ago", "Ports": [], "Labels": {},
+            "Mounts": [{ "Type": "volume", "Name": "cache" }],
+            "NetworkSettings": { "Networks": { "bridge": { "NetworkID": "n0" } } },
+        },
+    ])
+}
+
 fn engine(api: &str, method: &hyper::Method, path: &str) -> Response<Full<Bytes>> {
     use hyper::Method;
     match (method, path) {
-        (&Method::GET, "/v1.47/containers/json") => json_response(json!([
-            {
-                "Id": "aaa1", "Names": ["/shop-web-1"], "Image": "busybox:1.37", "ImageID": "sha256:b",
-                "Command": "httpd -f", "Created": 1795161601, "State": "running",
-                "Status": "Up 3 hours (healthy)",
-                "Ports": [{ "IP": "127.0.0.1", "PrivatePort": 8080, "PublicPort": 18080, "Type": "tcp" }],
-                "Labels": { "com.docker.compose.project": "shop", "com.docker.compose.service": "web",
-                            "com.docker.compose.project.working_dir": "/srv/shop" },
-                "Mounts": [{ "Type": "volume", "Name": "shop_data" }],
-                "NetworkSettings": { "Networks": { "shop_default": { "NetworkID": "n1" } } },
-            },
-            {
-                "Id": "bbb2", "Names": ["/stopped"], "Image": "busybox:1.37", "ImageID": "sha256:b",
-                "Command": "sh -c 'exit 3'", "Created": 1795161000, "State": "exited",
-                "Status": "Exited (3) 2 hours ago", "Ports": [], "Labels": {},
-                "Mounts": [{ "Type": "volume", "Name": "cache" }],
-                "NetworkSettings": { "Networks": { "bridge": { "NetworkID": "n0" } } },
-            },
-        ])),
+        (&Method::GET, "/v1.47/containers/json") => json_response(containers()),
         (&Method::GET, "/v1.47/containers/web/json") => json_response(json!({
             "Id": "aaa1", "Name": "/shop-web-1", "Created": "2026-11-20T07:00:00Z", "Image": "sha256:b",
             "State": { "Status": "running", "Running": true, "StartedAt": "2026-11-20T07:00:01Z",
@@ -1719,6 +1763,296 @@ async fn compose_down_and_clean_up_check_the_typed_name_and_stay_in_the_project(
         details(&tab.error(13, Code::InvalidArgument).await)["field"],
         "project"
     );
+}
+
+/// Compose Up over SSH (TSK-246; DOC-21 Open questions 116, 117, 119): the checks run as the
+/// login, the command quotes the labels' values and runs only as the dialog showed it, its
+/// output streams and is not kept, and the audit records its start and end. Hostile label values
+/// are refused before any command reaches the host.
+#[tokio::test]
+async fn compose_up_checks_the_labels_runs_as_the_login_and_records_start_and_end() {
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        mightyconsole_server::StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+            ..mightyconsole_server::StartOptions::default()
+        },
+    )
+    .await;
+    let lab = lab().await;
+    let browser = t.browser().await;
+    let mut tab = t.tab(&browser).await;
+    tab.subscribe_events(1).await;
+    tab.call(
+        2,
+        "docker.connect",
+        json!({ "profile": lab.profile(json!({})) }),
+    )
+    .await;
+    let conn_id = tab.result(2).await["connId"].as_str().unwrap().to_owned();
+    let shop = json!({ "connId": conn_id, "project": "shop" });
+    let commands = || lab.seen.commands.lock().unwrap().clone();
+
+    tab.call(3, "docker.compose.upCheck", shop.clone()).await;
+    let check = tab.result(3).await;
+    assert_eq!(check["source"], "labels", "{check}");
+    assert_eq!(check["login"], format!("lab@127.0.0.1:{}", lab.addr.port()));
+    assert_eq!(check["version"], "2.32.1");
+    assert_eq!(
+        check["file"],
+        json!({ "path": "/srv/shop/compose.yaml", "size": 120, "modifiedMs": 1_795_161_601_000u64 })
+    );
+    assert!(check.get("failed").is_none(), "{check}");
+    let command = check["command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["text"].as_str().unwrap())
+        .collect::<String>();
+    assert_eq!(
+        command,
+        "docker compose --project-name 'shop' --project-directory '/srv/shop' --file '/srv/shop/compose.yaml' up --detach"
+    );
+    let marked = check["command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["fromLabel"] == true)
+        .map(|p| p["text"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        marked,
+        ["'shop'", "'/srv/shop'", "'/srv/shop/compose.yaml'"]
+    );
+    let checks = commands();
+    assert_eq!(checks.len(), 2, "{checks:?}");
+    assert_eq!(
+        checks[0],
+        "echo mightyconsole-exec; docker compose version --short"
+    );
+    assert!(
+        checks[1].starts_with("echo mightyconsole-exec; if test -f '/srv/shop/compose.yaml'; then"),
+        "{checks:?}"
+    );
+
+    // A command other than the one the checks give (an option the dialog did not show) is
+    // refused before it runs.
+    tab.call(
+        4,
+        "docker.compose.up",
+        json!({ "connId": conn_id, "project": "shop", "pull": true, "removeOrphans": false,
+                "command": command, "streamId": "up-0" }),
+    )
+    .await;
+    let err = tab.error(4, Code::FailedPrecondition).await;
+    assert!(err.message.contains("nothing was run"), "{}", err.message);
+    assert!(
+        !commands().iter().any(|c| c.starts_with("docker compose ")),
+        "{:?}",
+        commands()
+    );
+
+    let with_pull = format!("{command} --pull always");
+    tab.call(
+        5,
+        "docker.compose.up",
+        json!({ "connId": conn_id, "project": "shop", "pull": true, "removeOrphans": false,
+                "command": with_pull, "streamId": "up-1" }),
+    )
+    .await;
+    let (output, summary) = drain(&mut tab, 5).await;
+    assert_eq!(
+        output
+            .iter()
+            .map(|l| (l["stream"].as_str().unwrap(), l["text"].as_str().unwrap()))
+            .collect::<Vec<_>>(),
+        [
+            ("stderr", " Container shop-web-1  Recreate"),
+            ("stderr", " Container shop-web-1  Started")
+        ]
+    );
+    assert_eq!(summary["end"], "exited", "{summary}");
+    assert_eq!(summary["exitCode"], 0);
+    assert_eq!(summary["lines"], 2);
+    assert_eq!(summary["dropped"], 0);
+    assert_eq!(commands().last().unwrap(), &with_pull);
+
+    // The audit: the start and the end, with the connection, the login, the project and the
+    // command line; never the output.
+    let mut end = None;
+    for _ in 0..50 {
+        end = log
+            .entries()
+            .into_iter()
+            .find(|e| e.action.name == "command.end");
+        if end.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let end = end.expect("command.end");
+    let start = log
+        .entries()
+        .into_iter()
+        .find(|e| e.action.name == "command.start")
+        .expect("command.start");
+    for entry in [&start, &end] {
+        let detail = serde_json::to_value(&entry.detail).unwrap();
+        assert_eq!(detail["procedure"], "docker.compose.up", "{detail}");
+        // The connection's id in the tree, as the entry's target: the handle ends with the session.
+        assert_eq!(
+            detail["connection"],
+            entry.target.as_ref().expect("a target").id,
+            "{detail}"
+        );
+        assert_eq!(
+            detail["login"],
+            format!("lab@127.0.0.1:{}", lab.addr.port())
+        );
+        assert_eq!(detail["project"], "shop");
+        assert_eq!(detail["command"], with_pull);
+        assert!(!detail.to_string().contains("Started"), "{detail}");
+    }
+    assert_eq!(end.outcome, security_types::Outcome::Success);
+    let detail = serde_json::to_value(&end.detail).unwrap();
+    assert_eq!(detail["exit_code"], "0", "{detail}");
+    assert_eq!(detail["end"], "exited", "{detail}");
+
+    // The view goes away while Up runs, by Stop waiting, by Disconnect, then by closing the
+    // browser tab (its WebSocket ends and the handle is released): the command goes on on the
+    // host, and the audit still gets its end, with the exit code.
+    let ends = || {
+        log.entries()
+            .into_iter()
+            .filter(|e| e.action.name == "command.end")
+            .collect::<Vec<_>>()
+    };
+    let slow = |conn_id: &str, stream: &str| {
+        json!({ "connId": conn_id, "project": "shop", "removeOrphans": true,
+                "command": format!("{command} --remove-orphans"), "streamId": stream })
+    };
+    tab.call(6, "docker.compose.up", slow(&conn_id, "up-2"))
+        .await;
+    let frame = tab.frame(6).await;
+    assert_eq!(lines(&frame.payload)[0]["text"], " app Pulling");
+    tab.cancel(6).await;
+    tab.error(6, Code::Cancelled).await;
+
+    let mut other = t.tab(&browser).await;
+    other.subscribe_events(1).await;
+    for (id, stream) in [(2, "up-3"), (10, "up-4")] {
+        other
+            .call(
+                id,
+                "docker.connect",
+                json!({ "profile": lab.profile(json!({})) }),
+            )
+            .await;
+        let conn = other.result(id).await["connId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        other
+            .call(id + 1, "docker.compose.up", slow(&conn, stream))
+            .await;
+        let frame = other.frame(id + 1).await;
+        assert_eq!(lines(&frame.payload)[0]["text"], " app Pulling");
+        if stream == "up-3" {
+            // The output stops with the handle.
+            other
+                .call(id + 2, "docker.disconnect", json!({ "connId": conn }))
+                .await;
+            other.error(id + 1, Code::Cancelled).await;
+            other.result(id + 2).await;
+        }
+    }
+    drop(other);
+
+    for _ in 0..200 {
+        if ends().len() == 4 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let after = ends();
+    assert_eq!(after.len(), 4);
+    for end in &after[1..] {
+        let detail = serde_json::to_value(&end.detail).unwrap();
+        assert_eq!(end.outcome, security_types::Outcome::Success, "{detail}");
+        assert_eq!(detail["exit_code"], "0", "{detail}");
+        let ms: u64 = detail["duration_ms"].as_str().unwrap().parse().unwrap();
+        assert!(ms >= 900, "{detail}");
+    }
+
+    // Hostile label values: refused, and nothing more reaches the host.
+    let ran = commands().len();
+    let hostile = [
+        (
+            "working_dir",
+            "/srv/shop'; touch /tmp/pwned; '",
+            "workingDir",
+            "quote",
+        ),
+        (
+            "working_dir",
+            "/srv/shop\ntouch /tmp/pwned",
+            "workingDir",
+            "lineBreak",
+        ),
+        ("working_dir", "srv/shop", "workingDir", "relative"),
+        ("working_dir", "/srv/shop/../../etc", "workingDir", "dotDot"),
+        (
+            "config_files",
+            "/srv/shop/compose.yaml,-f/x",
+            "configFiles",
+            "relative",
+        ),
+        (
+            "config_files",
+            "/srv/shop/compose.yaml\r",
+            "configFiles",
+            "lineBreak",
+        ),
+        (
+            "config_files",
+            "/a\\,/; touch /tmp/pwned #",
+            "configFiles",
+            "quote",
+        ),
+        (
+            "environment_file",
+            "$(touch /tmp/pwned)",
+            "envFiles",
+            "relative",
+        ),
+    ];
+    for (n, (label, value, field, problem)) in hostile.into_iter().enumerate() {
+        let mut labels = json!({ "com.docker.compose.project": "shop", "com.docker.compose.service": "web",
+                                 "com.docker.compose.project.working_dir": "/srv/shop",
+                                 "com.docker.compose.project.config_files": "/srv/shop/compose.yaml" });
+        labels[format!("com.docker.compose.project.{label}")] = json!(value);
+        *lab.seen.shop_labels.lock().unwrap() = Some(labels);
+        let id = 10 + 2 * n as u32;
+        tab.call(id, "docker.compose.upCheck", shop.clone()).await;
+        let check = tab.result(id).await;
+        assert_eq!(
+            check["failed"],
+            json!({ "check": "values", "field": field, "problem": problem }),
+            "{label}={value:?}: {check}"
+        );
+        assert_eq!(check["command"], json!([]));
+        tab.call(
+            id + 1,
+            "docker.compose.up",
+            json!({ "connId": conn_id, "project": "shop", "command": command,
+                    "streamId": format!("up-h{n}") }),
+        )
+        .await;
+        let err = tab.error(id + 1, Code::FailedPrecondition).await;
+        assert!(err.message.contains("Up is not offered"), "{}", err.message);
+        assert_eq!(commands().len(), ran, "{label}={value:?} reached the host");
+    }
 }
 
 // Transports (DOC-23 §6, TSK-116): the same Engine on a local socket and over TCP, with and

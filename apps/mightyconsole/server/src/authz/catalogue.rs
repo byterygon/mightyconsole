@@ -58,12 +58,18 @@ pub const TOOLS: [&str; 7] = [
 pub const NAMESPACED_TOOLS: [&str; 2] = ["temporal", "k8s"];
 
 /// A tool's own permissions beyond read, write and destroy.
-pub const TOOL_EXTRA: [&str; 4] = [
+pub const TOOL_EXTRA: [&str; 5] = [
     "k8s.secrets.read",
     "k8s.exec",
     "docker.exec",
     "docker.files.read",
+    COMPOSE_UP,
 ];
+
+/// Run `docker compose up` on a Docker host as the SSH login, and the checks before it that run
+/// commands there (DOC-21 Open question 116): more than `docker.exec`, which runs inside a
+/// container. Administrators only.
+pub const COMPOSE_UP: &str = "docker.compose.up";
 
 /// Implied for every signed-in human; no role holds it (`app.me`, `app.sessions.*`,
 /// `app.confirmations.*`, `app.account.*`, `app.preferences.*`).
@@ -215,6 +221,7 @@ pub fn built_in(role: &str) -> Option<BTreeSet<String>> {
         perms.extend(
             [
                 "k8s.secrets.read",
+                COMPOSE_UP,
                 "profiles.manage",
                 "profiles.hostAccess",
                 "admin.users.read",
@@ -275,6 +282,9 @@ mod tests {
         assert!(operator.contains("docker.exec") && operator.contains(TERM_WRITE));
         assert!(!operator.contains("nats.destroy") && !operator.contains("k8s.secrets.read"));
         assert!(!operator.contains("profiles.manage") && !operator.contains("audit.read"));
+        assert!(
+            !operator.contains(COMPOSE_UP) && built_in(ADMIN_ROLE).unwrap().contains(COMPOSE_UP)
+        );
     }
 
     #[test]
@@ -286,6 +296,7 @@ mod tests {
         assert_eq!(target_kind("admin.users.read"), Some(TargetKind::Tenant));
         assert_eq!(target_kind("app.read"), Some(TargetKind::Any));
         assert_eq!(tool_of("docker.files.read"), Some("docker"));
+        assert_eq!(target_kind(COMPOSE_UP), Some(TargetKind::Profile));
         assert_eq!(tool_of("messaging.read"), None);
         assert!(belongs_to(TERM_WRITE, "docker"));
         assert!(belongs_to("docker.exec", "docker"));

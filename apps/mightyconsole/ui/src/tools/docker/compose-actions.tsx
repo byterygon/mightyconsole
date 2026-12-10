@@ -52,7 +52,7 @@ export function cleanupToast(project: string, out: ComposeCleanupOutput): { titl
 
 function Line({ tone, text, right }: { tone: "ok" | "bad" | "neutral" | "info"; text: string; right?: string | undefined }) {
   const icon = { ok: CheckmarkCircle, bad: Warning, neutral: Info, info: Save }[tone];
-  const color = { ok: "text-fg-success", bad: "text-fg-danger", neutral: "text-fg-muted", info: "text-fg-brand" }[tone];
+  const color = { ok: "text-success-fg", bad: "text-danger-fg", neutral: "text-fg-muted", info: "text-info-fg" }[tone];
   return (
     <li className="flex items-baseline gap-inline-sm">
       <Icon icon={icon} className={`shrink-0 self-center ${color}`} filled={tone === "ok" || tone === "bad"} />

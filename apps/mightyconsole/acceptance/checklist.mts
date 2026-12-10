@@ -29,7 +29,7 @@ export type Check =
   | { kind: "vitest"; file: string; name?: string; label?: string }
   /** Any program, from the repository root unless `cwd`; `{evidence}`, `{repo}`, `{server}` and `{ui}`
    * are replaced. Skipped (not failed) when one of `requires` is not on PATH. */
-  | { kind: "command"; argv: string[]; label: string; cwd?: string; env?: Record<string, string>; requires?: string[] }
+  | { kind: "command"; argv: string[]; label: string; cwd?: string; env?: Record<string, string>; requires?: string[]; again?: boolean }
   /** Starts the server with `args` (and a fresh `--data`), waits for its startup lines, matches them. */
   | { kind: "server"; args: string[]; expect: RegExp[]; label: string }
   /** Drives the UI on the running server in a headless browser. */
@@ -67,7 +67,7 @@ export interface Checklist {
 
 export const cargo = (filter: string, options: { features?: string[]; label?: string } = {}): Check => ({ kind: "cargo", filter, ...options });
 export const vitest = (file: string, name?: string): Check => ({ kind: "vitest", file, ...(name ? { name } : {}) });
-export const command = (label: string, argv: string[], options: { cwd?: string; env?: Record<string, string>; requires?: string[] } = {}): Check => ({ kind: "command", label, argv, ...options });
+export const command = (label: string, argv: string[], options: { cwd?: string; env?: Record<string, string>; requires?: string[]; again?: boolean } = {}): Check => ({ kind: "command", label, argv, ...options });
 export const server = (label: string, args: string[], expect: RegExp[]): Check => ({ kind: "server", label, args, expect });
 export const browser = (label: string, run: (ctx: BrowserContext) => Promise<void>, options: { locale?: "en" | "vi" } = {}): Check => ({ kind: "browser", label, run, ...options });
 export const manual = (label: string): Check => ({ kind: "manual", label });
