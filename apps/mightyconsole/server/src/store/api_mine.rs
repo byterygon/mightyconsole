@@ -463,10 +463,10 @@ impl Store {
                     freed += value.len() as u64;
                     left -= 1;
                 }
-                if gone || age > HISTORY_RESPONSE_MS {
-                    if let Some(b) = responses.remove(old_key.as_str()).map_err(store_err)? {
-                        freed += b.value().len() as u64;
-                    }
+                if (gone || age > HISTORY_RESPONSE_MS)
+                    && let Some(b) = responses.remove(old_key.as_str()).map_err(store_err)?
+                {
+                    freed += b.value().len() as u64;
                 }
             }
             let mut usage = write.open_table(API_USAGE).map_err(store_err)?;
