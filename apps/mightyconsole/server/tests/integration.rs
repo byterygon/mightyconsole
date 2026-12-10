@@ -18,6 +18,7 @@ mod support;
 
 mod accounts;
 mod admin;
+mod api_discovery;
 mod audit;
 mod audit_api;
 mod backup;

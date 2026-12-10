@@ -106,6 +106,9 @@ schemars = { version = "1.2.3", default-features = false, features = ["derive", 
 security-types = { path = "../../../crates/security-types", features = ["tokio"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# YAML specs (tools/api/document.rs, DOC-30 §3.3): already in the tree through kube-client; its
+# budget bounds aliases, nesting and size.
+serde-saphyr = { version = "2.2.0", default-features = false, features = ["deserialize"] }
 hmac = "0.13.0"
 sha2 = "0.11"
 time = { version = "0.3.55", default-features = false, features = ["std", "formatting", "parsing"] }
