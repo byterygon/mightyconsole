@@ -1,0 +1,26 @@
+{
+  "id": "landing",
+  "title": "Mightyconsole landing page: message and final copy",
+  "tasks": [
+    "TSK-239"
+  ],
+  "specs": [],
+  "status": "approved",
+  "approved": "2026-12-10",
+  "approvedVersion": "git PR #403, Uy Son 2026-12-10; tokens frozen in tokens.snapshot.css at approval",
+  "artifact": "none (mockups are kept in git, not published as artifacts)",
+  "frameLinks": "?solo=desktop|phone&theme=light|dark&lang=en|vi",
+  "fonts": "none",
+  "source": "parts written in git; script/00-icons.js is path data of Fluent UI System Icons (MIT) from packages/ui/icons/fluent; the Temporal and LangGraph marks are Simple Icons (CC0) from apps/mightyconsole/ui/marks",
+  "sha256": "fc5bf99652030463904436b6a0b9bd4daa75bfc140ff7c64a1ddeb5018181b4e",
+  "parts": [
+    "head.html",
+    "tokens.snapshot.css",
+    "landing.css",
+    "body.html",
+    "script/00-icons.js",
+    "script/01-copy.js",
+    "script/02-page.js",
+    "tail.html"
+  ]
+}
