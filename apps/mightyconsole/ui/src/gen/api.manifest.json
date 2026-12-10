@@ -12905,6 +12905,15 @@
           "format": "int64",
           "type": "integer"
         },
+        "filteredMessages": {
+          "description": "The messages on the subjects `subjectsFilter` names, each subject once (DOC-21 Open\nquestion 136). Absent when none was asked, or when the server pages its answer or a read\nfailed: the screen then draws no share of the stream.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "mirror": {
           "anyOf": [
             {
@@ -12954,6 +12963,17 @@
           "description": "Also count the messages per subject (the busiest 20).",
           "type": [
             "boolean",
+            "null"
+          ]
+        },
+        "subjectsFilter": {
+          "default": null,
+          "description": "Also count the messages on these subjects (a consumer's filter; wildcards allowed).",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
             "null"
           ]
         }
@@ -28641,5 +28661,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:f25990b2fdbdb31bd8c3845fd7f4b2bea5a7b9b829094a7af86dcf8d79acb952"
+  "schema_hash": "sha256:3ff150144f5c94e25285d36173617b5ebd084364d798850472f329bce69fc0a8"
 }
