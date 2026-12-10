@@ -262,7 +262,33 @@ fn the_procedures_of_the_spec() {
         ),
         // The API client (DOC-30 §3.11, TSK-264). Test runs a whole discovery (up to 16 fetches).
         ("api.connect", Mutation, "api.read", Risk::Read, defaults),
+        // My cookie jar (TSK-266, DOC-30 OQ 24): mine, in memory.
+        (
+            "api.cookies.delete",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        ("api.cookies.list", Query, "api.read", Risk::Read, defaults),
+        (
+            "api.cookies.set",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
         ("api.disconnect", Mutation, "api.read", Risk::Read, defaults),
+        // My history (TSK-266, DOC-30 OQ 23).
+        (
+            "api.history.delete",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        ("api.history.get", Query, "api.read", Risk::Read, defaults),
+        ("api.history.list", Query, "api.read", Risk::Read, defaults),
         // My requests, settings and credentials (TSK-265): Write calls on my own rows and
         // secrets, with api.read.
         (

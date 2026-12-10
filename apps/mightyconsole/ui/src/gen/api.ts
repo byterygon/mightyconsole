@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:cac9ef901b5a823e251cdd00ec303b4e714551ca64fe8145eeb1ee28186de0dd";
+export const SCHEMA_HASH = "sha256:c14aa8e72433d298336b1650eff84d7f4e3e0770f2e034ae9ffceb9e8675cd0f";
 
 // ---- Types
 
@@ -197,6 +197,32 @@ profileId: string, };
 export type ApiConnectOutput = { connId: string, };
 
 /**
+ * A kept cookie.
+ */
+export type ApiCookie = { name: string, value: string, 
+/**
+ * The host it is sent to, and with `hostOnly` false its subdomains too.
+ */
+domain: string, hostOnly: boolean, path: string, secure: boolean, httpOnly: boolean, 
+/**
+ * When it expires, in Unix milliseconds; none for a session cookie.
+ */
+expires?: number | null, };
+
+export type ApiCookieSetInput = { connId: string, environment: string, cookie: ApiCookie, };
+
+/**
+ * What to delete: the cookies matching every part given; all of the environment's when none is.
+ */
+export type ApiCookiesDeleteInput = { connId: string, environment: string, name?: string | null, domain?: string | null, path?: string | null, };
+
+export type ApiCookiesDeleted = { deleted: number, };
+
+export type ApiCookiesInput = { connId: string, environment: string, };
+
+export type ApiCookiesOutput = { cookies: Array<ApiCookie>, };
+
+/**
  * Whose credential a send used, never its value.
  */
 export type ApiCredentialUsed = { 
@@ -328,6 +354,56 @@ export type ApiFromTo = { from: string, to: string, };
  * A header the spec does not declare, or one a folder adds to what it holds.
  */
 export type ApiHeaderValue = { name: string, value: string, };
+
+/**
+ * One send to delete, or all of mine for the API with no id.
+ */
+export type ApiHistoryDeleteInput = { connId: string, id?: string | null, };
+
+export type ApiHistoryDeleted = { deleted: number, };
+
+/**
+ * A send as kept: the entry, the request to send again, and the exchange with credentials and
+ * cookie values masked.
+ */
+export type ApiHistoryDetail = { entry: ApiHistoryEntry, 
+/**
+ * The request as it was written, its variables not filled.
+ */
+request: ApiItemDraft, requestLine: string, requestHeaders: Array<ApiHeaderValue>, 
+/**
+ * The kept response's headers; none when the response is not kept.
+ */
+responseHeaders: Array<ApiHeaderValue>, 
+/**
+ * The kept response's body, base64; none when it is not kept or was over 1 MiB.
+ */
+bodyBase64?: string, };
+
+/**
+ * A send in my history, as the list shows it.
+ */
+export type ApiHistoryEntry = { id: string, 
+/**
+ * When it was sent, in Unix milliseconds.
+ */
+at: number, environment: string, method: string, 
+/**
+ * The URL sent to, secrets masked.
+ */
+url: string, endpoint?: string, status: number, reason: string, totalMs: number, bytesOut: number, bytesIn: number, credential: ApiCredentialUsed, 
+/**
+ * Whether its response is kept.
+ */
+hasResponse: boolean, };
+
+export type ApiHistoryGetInput = { connId: string, id: string, };
+
+export type ApiHistoryList = { 
+/**
+ * The newest first.
+ */
+entries: Array<ApiHistoryEntry>, };
 
 export type ApiIndexInput = { connId: string, 
 /**
@@ -514,12 +590,16 @@ variables: { [key in string]: { [key in string]: string } }, seenVersion?: numbe
 /**
  * Newest first.
  */
-recent: Array<string>, };
+recent: Array<string>, 
+/**
+ * Whether history keeps my response bodies (7 days, at most 1 MiB each).
+ */
+historyBodies: boolean, };
 
 /**
  * Each part given replaces mine; the parts left out stay.
  */
-export type ApiPrefsSetInput = { connId: string, activeEnvironment?: string | null, variables?: { [key in string]: { [key in string]: string } } | null, seenVersion?: number | null, favourites?: Array<string> | null, recent?: Array<string> | null, };
+export type ApiPrefsSetInput = { connId: string, activeEnvironment?: string | null, variables?: { [key in string]: { [key in string]: string } } | null, seenVersion?: number | null, favourites?: Array<string> | null, recent?: Array<string> | null, historyBodies?: boolean | null, };
 
 /**
  * A 3xx answer: where it points, and the path to send to when it may be followed (same origin,
@@ -693,7 +773,15 @@ unencrypted: boolean,
 /**
  * Headers (or query and cookie params) the person typed that the credential replaced.
  */
-replaced: Array<string>, redirect?: ApiRedirect, timeline: ApiTimeline, };
+replaced: Array<string>, redirect?: ApiRedirect, 
+/**
+ * The cookies the answer set, now in the jar.
+ */
+cookiesSet: Array<ApiCookie>, 
+/**
+ * Whether the send is in my history (it is not when my usage is full).
+ */
+inHistory: boolean, timeline: ApiTimeline, };
 
 /**
  * A server the spec lists: information only, never adopted (DOC-30 §3.9.2).
@@ -7349,7 +7437,13 @@ export interface Procedures {
   readonly "admin.workspaces.list": ProcedureDef<"query", Empty, WorkspacesOutput, ToolError>;
   readonly "admin.workspaces.update": ProcedureDef<"mutation", WorkspaceUpdateInput, WorkspaceView, ToolError>;
   readonly "api.connect": ProcedureDef<"mutation", ApiConnectInput, ApiConnectOutput, ToolError>;
+  readonly "api.cookies.delete": ProcedureDef<"mutation", ApiCookiesDeleteInput, ApiCookiesDeleted, ToolError>;
+  readonly "api.cookies.list": ProcedureDef<"query", ApiCookiesInput, ApiCookiesOutput, ToolError>;
+  readonly "api.cookies.set": ProcedureDef<"mutation", ApiCookieSetInput, ApiCookiesOutput, ToolError>;
   readonly "api.disconnect": ProcedureDef<"mutation", ApiConnIdInput, Empty, ToolError>;
+  readonly "api.history.delete": ProcedureDef<"mutation", ApiHistoryDeleteInput, ApiHistoryDeleted, ToolError>;
+  readonly "api.history.get": ProcedureDef<"query", ApiHistoryGetInput, ApiHistoryDetail, ToolError>;
+  readonly "api.history.list": ProcedureDef<"query", ApiConnIdInput, ApiHistoryList, ToolError>;
   readonly "api.mine.secrets.remove": ProcedureDef<"mutation", ApiMineFieldInput, ApiMineRemoveOutput, ToolError>;
   readonly "api.mine.secrets.set": ProcedureDef<"mutation", ApiMineSecretSetInput, ApiMineSecret, ToolError>;
   readonly "api.mine.secrets.status": ProcedureDef<"query", ApiConnIdInput, ApiMineSecretsOutput, ToolError>;
@@ -7726,7 +7820,17 @@ export interface Api {
   };
   readonly api: {
     readonly connect: Procedures["api.connect"];
+    readonly cookies: {
+      readonly delete: Procedures["api.cookies.delete"];
+      readonly list: Procedures["api.cookies.list"];
+      readonly set: Procedures["api.cookies.set"];
+    };
     readonly disconnect: Procedures["api.disconnect"];
+    readonly history: {
+      readonly delete: Procedures["api.history.delete"];
+      readonly get: Procedures["api.history.get"];
+      readonly list: Procedures["api.history.list"];
+    };
     readonly mine: {
       readonly secrets: {
         readonly remove: Procedures["api.mine.secrets.remove"];
@@ -8549,6 +8653,38 @@ export const procedures: Api = {
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
     },
+    cookies: {
+      delete: {
+        name: "api.cookies.delete",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "api.cookies.list",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      set: {
+        name: "api.cookies.set",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
     disconnect: {
       name: "api.disconnect",
       kind: "mutation",
@@ -8558,6 +8694,38 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    history: {
+      delete: {
+        name: "api.history.delete",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      get: {
+        name: "api.history.get",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "api.history.list",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     mine: {
       secrets: {

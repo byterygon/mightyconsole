@@ -337,6 +337,17 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
                     .await;
                     answers.push(answer(&mut tab, id).await);
                 }
+                // A cookie set by hand: its value is redacted in the audit (TSK-266).
+                id += 1;
+                let cookie = json!({ "name": "sid", "value": seeds.plain("jar cookie"),
+                    "domain": "h.test", "hostOnly": true, "path": "/", "secure": false, "httpOnly": false });
+                tab.call(
+                    id,
+                    "api.cookies.set",
+                    json!({ "connId": conn, "environment": "dev", "cookie": cookie }),
+                )
+                .await;
+                answer(&mut tab, id).await;
             }
             if let Some(field) = spec.secrets.first() {
                 id += 1;

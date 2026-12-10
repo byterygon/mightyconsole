@@ -63,6 +63,8 @@ audit-jsonl = { path = "../../../crates/audit-jsonl" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 base64 = { version = "0.22.1", default-features = false, features = ["std"] }
 bytes = "1.12.1"
+# The API client's cookie jar (TSK-266): Set-Cookie parsing, already in the lock through tauri.
+cookie = "0.18.2"
 dirs = "7.0.0"
 eventsource-stream = "0.2.3"
 futures-util = { version = "0.3.34", default-features = false, features = ["io", "std"] }

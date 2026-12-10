@@ -95,6 +95,8 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(api::ApiSpecApi(Arc::clone(hub)))?;
     router.mount(api::requests::ApiRequestsApi(Arc::clone(hub)))?;
     router.mount(api::prefs::ApiPrefsApi(Arc::clone(hub)))?;
+    router.mount(api::cookies::ApiCookiesApi(Arc::clone(hub)))?;
+    router.mount(api::history::ApiHistoryApi(Arc::clone(hub)))?;
     router.mount(api::send::ApiSendApi(Arc::clone(hub)))?;
     router.mount(api::send::ApiResponseApi(Arc::clone(hub)))?;
     router.mount(api::mine_secrets::ApiMineSecretsApi(Arc::clone(hub)))?;

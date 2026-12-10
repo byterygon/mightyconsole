@@ -757,6 +757,149 @@
       ],
       "type": "object"
     },
+    "ApiCookie": {
+      "description": "A kept cookie.",
+      "properties": {
+        "domain": {
+          "description": "The host it is sent to, and with `hostOnly` false its subdomains too.",
+          "type": "string"
+        },
+        "expires": {
+          "description": "When it expires, in Unix milliseconds; none for a session cookie.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "hostOnly": {
+          "type": "boolean"
+        },
+        "httpOnly": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "secure": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "domain",
+        "hostOnly",
+        "path",
+        "secure",
+        "httpOnly"
+      ],
+      "type": "object"
+    },
+    "ApiCookieSetInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "cookie": {
+          "$ref": "#/$defs/ApiCookie"
+        },
+        "environment": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "environment",
+        "cookie"
+      ],
+      "type": "object"
+    },
+    "ApiCookiesDeleteInput": {
+      "description": "What to delete: the cookies matching every part given; all of the environment's when none is.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "domain": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "environment": {
+          "type": "string"
+        },
+        "name": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "environment"
+      ],
+      "type": "object"
+    },
+    "ApiCookiesDeleted": {
+      "properties": {
+        "deleted": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "deleted"
+      ],
+      "type": "object"
+    },
+    "ApiCookiesInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "environment"
+      ],
+      "type": "object"
+    },
+    "ApiCookiesOutput": {
+      "properties": {
+        "cookies": {
+          "items": {
+            "$ref": "#/$defs/ApiCookie"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cookies"
+      ],
+      "type": "object"
+    },
     "ApiCredentialUsed": {
       "description": "Whose credential a send used, never its value.",
       "properties": {
@@ -1177,6 +1320,188 @@
       ],
       "type": "object"
     },
+    "ApiHistoryDeleteInput": {
+      "description": "One send to delete, or all of mine for the API with no id.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "id": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "ApiHistoryDeleted": {
+      "properties": {
+        "deleted": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "deleted"
+      ],
+      "type": "object"
+    },
+    "ApiHistoryDetail": {
+      "description": "A send as kept: the entry, the request to send again, and the exchange with credentials and\ncookie values masked.",
+      "properties": {
+        "bodyBase64": {
+          "description": "The kept response's body, base64; none when it is not kept or was over 1 MiB.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "entry": {
+          "$ref": "#/$defs/ApiHistoryEntry"
+        },
+        "request": {
+          "$ref": "#/$defs/ApiItemDraft.Output",
+          "description": "The request as it was written, its variables not filled."
+        },
+        "requestHeaders": {
+          "items": {
+            "$ref": "#/$defs/ApiHeaderValue"
+          },
+          "type": "array"
+        },
+        "requestLine": {
+          "type": "string"
+        },
+        "responseHeaders": {
+          "description": "The kept response's headers; none when the response is not kept.",
+          "items": {
+            "$ref": "#/$defs/ApiHeaderValue"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entry",
+        "request",
+        "requestLine",
+        "requestHeaders",
+        "responseHeaders"
+      ],
+      "type": "object"
+    },
+    "ApiHistoryEntry": {
+      "description": "A send in my history, as the list shows it.",
+      "properties": {
+        "at": {
+          "description": "When it was sent, in Unix milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytesIn": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytesOut": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "credential": {
+          "$ref": "#/$defs/ApiCredentialUsed"
+        },
+        "endpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "environment": {
+          "type": "string"
+        },
+        "hasResponse": {
+          "default": false,
+          "description": "Whether its response is kept.",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "status": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "description": "The URL sent to, secrets masked.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "environment",
+        "method",
+        "url",
+        "status",
+        "reason",
+        "totalMs",
+        "bytesOut",
+        "bytesIn",
+        "credential",
+        "hasResponse"
+      ],
+      "type": "object"
+    },
+    "ApiHistoryGetInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "id"
+      ],
+      "type": "object"
+    },
+    "ApiHistoryList": {
+      "properties": {
+        "entries": {
+          "description": "The newest first.",
+          "items": {
+            "$ref": "#/$defs/ApiHistoryEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "type": "object"
+    },
     "ApiIndexInput": {
       "properties": {
         "connId": {
@@ -1525,6 +1850,113 @@
         "headers",
         "auth",
         "variables"
+      ],
+      "type": "object"
+    },
+    "ApiItemDraft.Output": {
+      "description": "A request or a folder as the caller writes it. `id` left out makes a new one.",
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/ApiAuthChoice"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "endpoint": {
+          "default": null,
+          "description": "The endpoint key it was filled for (`GET /users/{}`); none for a request outside the spec.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "items": {
+            "$ref": "#/$defs/ApiHeaderValue"
+          },
+          "type": "array"
+        },
+        "id": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiItemKind"
+        },
+        "method": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "params": {
+          "items": {
+            "$ref": "#/$defs/ApiParamValue"
+          },
+          "type": "array"
+        },
+        "parent": {
+          "default": null,
+          "description": "The folder it is in; at the top when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "default": null,
+          "description": "The path template of its endpoint, or the path typed for a request outside the spec.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeoutMs": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "variables": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "A folder's variables, inherited by what it holds. Not secret: stored in plain text.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "parent",
+        "endpoint",
+        "method",
+        "path",
+        "params",
+        "headers",
+        "body",
+        "auth",
+        "variables",
+        "timeoutMs"
       ],
       "type": "object"
     },
@@ -1909,6 +2341,10 @@
           },
           "type": "array"
         },
+        "historyBodies": {
+          "description": "Whether history keeps my response bodies (7 days, at most 1 MiB each).",
+          "type": "boolean"
+        },
         "recent": {
           "description": "Newest first.",
           "items": {
@@ -1939,7 +2375,8 @@
         "environmentChosen",
         "variables",
         "favourites",
-        "recent"
+        "recent",
+        "historyBodies"
       ],
       "type": "object"
     },
@@ -1963,6 +2400,13 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "historyBodies": {
+          "default": null,
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -2556,6 +3000,13 @@
         "body": {
           "$ref": "#/$defs/ApiResponseBody"
         },
+        "cookiesSet": {
+          "description": "The cookies the answer set, now in the jar.",
+          "items": {
+            "$ref": "#/$defs/ApiCookie"
+          },
+          "type": "array"
+        },
         "credential": {
           "$ref": "#/$defs/ApiCredentialUsed"
         },
@@ -2567,6 +3018,10 @@
             "$ref": "#/$defs/ApiHeaderValue"
           },
           "type": "array"
+        },
+        "inHistory": {
+          "description": "Whether the send is in my history (it is not when my usage is full).",
+          "type": "boolean"
         },
         "reason": {
           "type": "string"
@@ -2616,6 +3071,8 @@
         "credential",
         "unencrypted",
         "replaced",
+        "cookiesSet",
+        "inHistory",
         "timeline"
       ],
       "type": "object"
@@ -26136,6 +26593,71 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiCookiesDeleteInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.cookies.delete",
+      "output": {
+        "$ref": "#/$defs/ApiCookiesDeleted"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiCookiesInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.cookies.list",
+      "output": {
+        "$ref": "#/$defs/ApiCookiesOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiCookieSetInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.cookies.set",
+      "output": {
+        "$ref": "#/$defs/ApiCookiesOutput"
+      },
+      "perm": "api.read",
+      "redact": [
+        "cookie.value"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiConnIdInput"
       },
       "kind": "mutation",
@@ -26143,6 +26665,69 @@
       "name": "api.disconnect",
       "output": {
         "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiHistoryDeleteInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.history.delete",
+      "output": {
+        "$ref": "#/$defs/ApiHistoryDeleted"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiHistoryGetInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.history.get",
+      "output": {
+        "$ref": "#/$defs/ApiHistoryDetail"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.history.list",
+      "output": {
+        "$ref": "#/$defs/ApiHistoryList"
       },
       "perm": "api.read",
       "redact": [],
@@ -33149,5 +33734,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:cac9ef901b5a823e251cdd00ec303b4e714551ca64fe8145eeb1ee28186de0dd"
+  "schema_hash": "sha256:c14aa8e72433d298336b1650eff84d7f4e3e0770f2e034ae9ffceb9e8675cd0f"
 }

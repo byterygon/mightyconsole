@@ -12,8 +12,10 @@ pub mod auth;
 pub mod build;
 pub mod changes;
 pub mod client;
+pub mod cookies;
 pub mod discover;
 pub mod document;
+pub mod history;
 pub mod http;
 pub mod marks;
 pub mod mine_secrets;
@@ -306,6 +308,8 @@ pub struct ApiAttempt {
 pub struct ApiConn {
     pub profile_id: String,
     pub responses: send::Held,
+    /// The cookies the API's answers set, for this connection only (DOC-30 OQ 24).
+    pub cookies: cookies::Jar,
 }
 
 /// The servers of `doc`, resolved against `base` with their variables at their defaults.
@@ -414,6 +418,7 @@ impl ApiApi {
         let conn = ApiConn {
             profile_id: input.profile_id.clone(),
             responses: send::Held::default(),
+            cookies: cookies::Jar::default(),
         };
         let handle = self
             .0
