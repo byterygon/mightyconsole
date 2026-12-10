@@ -575,8 +575,20 @@ fn build_request(
     if let Some((_, value)) = &applied.place {
         secrets.push(value.clone());
     }
+    // As they appear on the request line too: a path value and a query value are encoded.
+    let encoded: Vec<String> = secrets
+        .iter()
+        .flat_map(|s| {
+            [
+                build::encode_segment(s),
+                url::form_urlencoded::byte_serialize(s.as_bytes()).collect(),
+            ]
+        })
+        .collect();
+    secrets.extend(encoded);
     // The longest first, so a secret that holds another is masked whole.
     secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    secrets.dedup();
     Ok(Built {
         url,
         headers,

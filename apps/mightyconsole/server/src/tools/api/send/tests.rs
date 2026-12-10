@@ -171,6 +171,34 @@ fn query_and_cookie_keys_replace_what_was_typed() {
 }
 
 #[test]
+fn a_secret_is_masked_as_it_goes_on_the_request_line_too() {
+    let mut e = env();
+    e.schemes.insert("key".into(), "a/b= c".into());
+    let mut mine = mine();
+    mine.variables.insert("user".into(), "u/v= w".into());
+    let mut d = draft();
+    d.auth = ApiAuthChoice::Scheme {
+        scheme: "key".into(),
+    };
+    let built = build_request(&d, &e, &mine).unwrap();
+    let line = built.url.as_string();
+    // Encoded as a query value and as a path segment.
+    assert!(line.contains("api_key=a%2Fb%3D+c"), "{line}");
+    assert!(line.contains("/u%2Fv%3D%20w"), "{line}");
+    let masked = mask(&line, &built.secrets);
+    for form in [
+        "a/b= c",
+        "a%2Fb%3D+c",
+        "u/v= w",
+        "u%2Fv%3D%20w",
+        "a%2Fb",
+        "u%2Fv",
+    ] {
+        assert!(!masked.contains(form), "{form} in {masked}");
+    }
+}
+
+#[test]
 fn variables_follow_the_order_and_secret_ones_are_masked() {
     let mut mine = mine();
     mine.variables.insert("user".into(), "secret-user".into());
