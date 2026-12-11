@@ -16,6 +16,7 @@ pub mod check;
 pub mod client;
 pub mod cookies;
 pub mod detect;
+pub mod digest;
 pub mod discover;
 pub mod document;
 pub mod drift;

@@ -4113,6 +4113,7 @@ dependencies = [
  "kafka-protocol",
  "kube",
  "lz4",
+ "md-5",
  "message-codecs",
  "net-route",
  "pbkdf2",

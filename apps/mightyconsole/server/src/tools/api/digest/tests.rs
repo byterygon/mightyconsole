@@ -1,0 +1,109 @@
+use super::*;
+
+fn response(header: &str) -> &str {
+    let at = header.find("response=\"").unwrap() + "response=\"".len();
+    &header[at..at + header[at..].find('"').unwrap()]
+}
+
+/// RFC 7616 §3.9.1: the same request answered with MD5 and with SHA-256.
+#[test]
+fn answers_match_rfc_7616() {
+    let header = r#"Digest realm="http-auth@example.org", qop="auth, auth-int", algorithm=SHA-256, nonce="7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v", opaque="FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS""#;
+    let md5 = r#"Digest realm="http-auth@example.org", qop="auth, auth-int", algorithm=MD5, nonce="7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v", opaque="FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS""#;
+    let found = challenges([md5, header]);
+    assert_eq!(found.len(), 2);
+    // The strongest first.
+    assert_eq!(found[0].algorithm, "SHA-256");
+    assert_eq!(found[0].qop, ["auth", "auth-int"]);
+    assert_eq!(
+        found[0].opaque.as_deref(),
+        Some("FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS")
+    );
+    let cnonce = "f2/wE4q74E6zIJEtWaHKaf5wv/H5QzzpXusqGemxURZJ";
+    let sign = |c: &Challenge| {
+        answer(
+            c,
+            "GET",
+            "/dir/index.html",
+            "Mufasa",
+            "Circle of Life",
+            cnonce,
+        )
+        .unwrap()
+    };
+    let sha = sign(&found[0]);
+    assert_eq!(
+        response(&sha),
+        "753927fa0e85d155564e2e272a28d1802ca10daf4496794697cf8db5856cb6c1"
+    );
+    assert!(sha.contains("qop=auth, nc=00000001, cnonce=\""), "{sha}");
+    assert!(sha.ends_with("opaque=\"FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS\""));
+    assert_eq!(
+        response(&sign(&found[1])),
+        "8ca523f5e9506fed4657c9700eebdbec"
+    );
+}
+
+/// RFC 2617 §3.5: MD5 with qop=auth, the challenge beside a Basic one.
+#[test]
+fn answers_match_rfc_2617_and_skip_other_schemes() {
+    let header = r#"Basic realm="x", Digest realm="testrealm@host.com", qop="auth,auth-int", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", opaque="5ccc069c403ebaf9f0171e9517f40e41""#;
+    let found = challenges([header]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].realm, "testrealm@host.com");
+    let got = answer(
+        &found[0],
+        "GET",
+        "/dir/index.html",
+        "Mufasa",
+        "Circle Of Life",
+        "0a4f113b",
+    )
+    .unwrap();
+    assert_eq!(response(&got), "6629fae49393a05397450978507c4ef1");
+}
+
+#[test]
+fn what_is_not_sent_is_refused_and_quotes_are_escaped() {
+    let challenge = |algorithm: &str, qop: &[&str]| Challenge {
+        realm: "r".into(),
+        nonce: "n".into(),
+        opaque: None,
+        algorithm: algorithm.into(),
+        qop: qop.iter().map(|q| (*q).to_owned()).collect(),
+    };
+    assert!(
+        answer(
+            &challenge("SHA-512-256", &["auth"]),
+            "GET",
+            "/",
+            "u",
+            "p",
+            "c"
+        )
+        .is_err()
+    );
+    assert!(answer(&challenge("MD5", &["auth-int"]), "GET", "/", "u", "p", "c").is_err());
+    // The legacy form (no qop): no nc or cnonce.
+    let legacy = answer(&challenge("MD5", &[]), "GET", "/", "u", "p", "c").unwrap();
+    assert!(!legacy.contains("cnonce"), "{legacy}");
+    let sess = answer(&challenge("MD5-sess", &["auth"]), "GET", "/", "u", "p", "c").unwrap();
+    assert_ne!(
+        response(&sess),
+        response(&answer(&challenge("MD5", &["auth"]), "GET", "/", "u", "p", "c").unwrap())
+    );
+    let quoted = answer(
+        &challenge("MD5", &["auth"]),
+        "GET",
+        "/",
+        "a\"b\\c",
+        "p",
+        "c",
+    )
+    .unwrap();
+    assert!(quoted.contains(r#"username="a\"b\\c""#), "{quoted}");
+    // Escapes in a challenge are read.
+    let found = challenges([r#"Digest realm="a \"b\"", nonce="n""#]);
+    assert_eq!(found[0].realm, "a \"b\"");
+    assert!(challenges(["Bearer realm=\"x\""]).is_empty());
+}
