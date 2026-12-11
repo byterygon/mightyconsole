@@ -594,6 +594,38 @@ async fn samples_hold_no_token_and_only_their_author_or_an_editor_deletes_them()
     assert!(!text.contains("tok-bob") && !text.contains("k-bob"));
     let sid = published["sample"]["id"].clone();
 
+    // A value that looks like a secret, where the sample keeps it: the save warns, the publish
+    // refuses until it is kept on purpose (audited where, never what).
+    let mut leaky = request("Leaky", None);
+    leaky["headers"] = json!([{ "name": "X-Trace", "value": "Bearer abc123" }]);
+    bob.call(
+        10,
+        "api.requests.save",
+        json!({ "connId": cb, "request": leaky }),
+    )
+    .await;
+    let saved = bob.result(10).await;
+    assert_eq!(
+        saved["findings"],
+        json!([{ "place": "headers.0", "why": "credential" }])
+    );
+    let leaky_id = saved["id"].clone();
+    bob.call(11, "api.samples.publish", publish(&cb, &leaky_id, None))
+        .await;
+    let refused = bob.error(11, Code::FailedPrecondition).await;
+    assert!(refused.message.contains("headers.0"), "{refused:?}");
+    let mut kept = publish(&cb, &leaky_id, None);
+    kept["kept"] = json!(["headers.0"]);
+    bob.call(12, "api.samples.publish", kept).await;
+    let leaky_sample = bob.result(12).await["sample"]["id"].clone();
+    bob.call(
+        13,
+        "api.samples.delete",
+        json!({ "connId": cb, "id": leaky_sample }),
+    )
+    .await;
+    bob.result(13).await;
+
     // Everyone who sees the API lists it and copies it into their own requests.
     alice
         .call(3, "api.samples.list", json!({ "connId": cl }))

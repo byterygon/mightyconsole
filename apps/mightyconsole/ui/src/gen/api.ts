@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:81f9d932833c9533500bdb4cf16a6400dcf779ab77b06ac68c25a9dc6a8c9b0e";
+export const SCHEMA_HASH = "sha256:82d9c89f0b020f48cd7b0e6549393997a81980a762c74335aff6f9505aa5aee3";
 
 // ---- Types
 
@@ -366,6 +366,21 @@ export type ApiFileRef = {
  * From `api.uploads.finish`; dropped when the request is saved or kept in history.
  */
 uploadId?: string | null, fileName: string, size: number, };
+
+/**
+ * A place in a request whose value looks like a secret.
+ */
+export type ApiFinding = { 
+/**
+ * `params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,
+ * `body.graphql.variables`.
+ */
+place: string, why: ApiFindingWhy, };
+
+/**
+ * Why a value looks like a secret.
+ */
+export type ApiFindingWhy = "secretHeader" | "credential" | "jwt" | "keyPrefix" | "random";
 
 /**
  * How a request fits the current spec.
@@ -834,7 +849,12 @@ requestId: string,
 /**
  * A sample of mine to replace; a new sample when left out.
  */
-sampleId?: string | null, name: string, description: string, };
+sampleId?: string | null, name: string, description: string, 
+/**
+ * Places the secret detector found that the person keeps on purpose ("This is not a
+ * secret", DOC-30 §3.17.7); any other finding refuses the publish.
+ */
+kept?: Array<string> | null, };
 
 export type ApiSamplePublishOutput = { sample: ApiSample, 
 /**
@@ -848,6 +868,27 @@ leftOut: Array<string>, };
 export type ApiSampleSummary = { id: string, name: string, description: string, author: string, authorName: string, publishedAt: number, endpoint?: string, method?: string, path?: string, fit: ApiFit, };
 
 export type ApiSamplesListOutput = { samples: Array<ApiSampleSummary>, };
+
+/**
+ * A saved request or folder with what the secret detector found in it (DOC-30 §3.17.7).
+ */
+export type ApiSaveOutput = { 
+/**
+ * Warnings: values that look like secrets, to move to a secret variable.
+ */
+findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, after: Array<ApiAfterRule>, 
+/**
+ * The types it was saved against, set by the server (DOC-30 §3.5).
+ */
+basis?: ApiBasis, 
+/**
+ * Changes at every save: a save naming another refuses (another tab saved first).
+ */
+etag: string, 
+/**
+ * Unix ms.
+ */
+createdAt: number, updatedAt: number, };
 
 /**
  * One schema (or any internal reference).
@@ -7625,7 +7666,7 @@ export interface Procedures {
   readonly "api.requests.delete": ProcedureDef<"mutation", ApiRequestIdInput, Empty, ToolError>;
   readonly "api.requests.get": ProcedureDef<"query", ApiRequestIdInput, ApiRequestDetail, ToolError>;
   readonly "api.requests.list": ProcedureDef<"query", ApiConnIdInput, ApiRequestsListOutput, ToolError>;
-  readonly "api.requests.save": ProcedureDef<"mutation", ApiRequestSaveInput, ApiItem, ToolError>;
+  readonly "api.requests.save": ProcedureDef<"mutation", ApiRequestSaveInput, ApiSaveOutput, ToolError>;
   readonly "api.response.read": ProcedureDef<"query", ApiResponseReadInput, ApiResponsePart, ToolError>;
   readonly "api.samples.copy": ProcedureDef<"mutation", ApiSampleIdInput, ApiItem, ToolError>;
   readonly "api.samples.delete": ProcedureDef<"mutation", ApiSampleIdInput, Empty, ToolError>;
