@@ -342,6 +342,17 @@ pub struct ApiRequestSaveInput {
     pub etag: Option<String>,
 }
 
+/// A saved request or folder with what the secret detector found in it (DOC-30 §3.17.7).
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiSaveOutput {
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub item: ApiItem,
+    /// Warnings: values that look like secrets, to move to a secret variable.
+    pub findings: Vec<super::detect::ApiFinding>,
+}
+
 pub(super) fn mine_error(e: MineError) -> ToolError {
     match e {
         MineError::NotFound(what) => ToolError::not_found(TOOL, "request", what),
@@ -795,7 +806,7 @@ impl ApiRequestsApi {
 
     /// Saves one of my requests or folders: a new one without `id`.
     #[rpc::mutation(perm = "api.read", risk = Risk::Write, redact = ["request"])]
-    async fn save(&self, ctx: Ctx, input: ApiRequestSaveInput) -> ToolResult<ApiItem> {
+    async fn save(&self, ctx: Ctx, input: ApiRequestSaveInput) -> ToolResult<ApiSaveOutput> {
         let profile = conn(&self.0, &ctx, &input.conn_id)?
             .value
             .profile_id
@@ -821,7 +832,10 @@ impl ApiRequestsApi {
         self.0
             .audit_notes()
             .add(&ctx, vec![("request", saved.id.clone())]);
-        Ok(saved)
+        Ok(ApiSaveOutput {
+            findings: super::detect::scan(&saved),
+            item: saved,
+        })
     }
 
     /// Attaches one of my requests to an endpoint of the current spec by hand: a request moved

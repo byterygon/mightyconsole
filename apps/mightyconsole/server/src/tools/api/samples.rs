@@ -98,6 +98,11 @@ pub struct ApiSamplePublishInput {
     pub sample_id: Option<String>,
     pub name: String,
     pub description: String,
+    /// Places the secret detector found that the person keeps on purpose ("This is not a
+    /// secret", DOC-30 §3.17.7); any other finding refuses the publish.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub kept: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
@@ -164,6 +169,26 @@ pub fn copy_for_sample(mut request: ApiItem, id: &str) -> (ApiItem, Vec<String>)
     request.parent = None;
     request.etag = String::new();
     (request, gone)
+}
+
+/// Whether `place` (a secret detector's) is a header or parameter a sample leaves out anyway.
+fn dropped(request: &ApiItem, place: &str) -> bool {
+    let at = |n: &str| n.parse::<usize>().ok();
+    match place.split_once('.') {
+        Some(("headers", n)) => at(n)
+            .and_then(|n| request.headers.get(n))
+            .is_some_and(|h| left_out(&h.name)),
+        Some(("params", n)) => {
+            at(n)
+                .and_then(|n| request.params.get(n))
+                .is_some_and(|p| match p.location {
+                    ApiParamIn::Header => left_out(&p.name),
+                    ApiParamIn::Cookie => true,
+                    _ => false,
+                })
+        }
+        _ => false,
+    }
 }
 
 fn check_texts(name: &str, description: &str) -> Result<(), MineError> {
@@ -357,6 +382,23 @@ impl ApiSamplesApi {
                         input.request_id
                     )))
                 })?;
+            let kept = input.kept.unwrap_or_default();
+            let (open, kept): (Vec<_>, Vec<_>) = super::detect::scan(&request)
+                .into_iter()
+                .map(|f| f.place)
+                .filter(|place| !dropped(&request, place))
+                .partition(|place| !kept.contains(place));
+            if !open.is_empty() {
+                return Err(ToolError::new(
+                    crate::core::ToolErrorKind::Conflict,
+                    TOOL,
+                    format!(
+                        "these look like secrets: {}; move each to a secret variable, or keep it \
+                         on purpose",
+                        open.join(", ")
+                    ),
+                ));
+            }
             let name = display_name(&store, &user);
             let (sample, left_out) = store
                 .change_api_samples(&profile, |samples| {
@@ -372,12 +414,16 @@ impl ApiSamplesApi {
                     )
                 })
                 .map_err(mine_error)?;
-            Ok(ApiSamplePublishOutput { sample, left_out })
+            Ok((ApiSamplePublishOutput { sample, left_out }, kept))
         })
         .await?;
-        self.0
-            .audit_notes()
-            .add(&ctx, vec![("sample", out.sample.id.clone())]);
+        let (out, kept) = out;
+        let mut notes = vec![("sample", out.sample.id.clone())];
+        // The decision "this is not a secret" is audited (OQ 38): where, never the value.
+        if !kept.is_empty() {
+            notes.push(("kept", kept.join(", ")));
+        }
+        self.0.audit_notes().add(&ctx, notes);
         Ok(out)
     }
 
