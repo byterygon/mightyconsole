@@ -11,10 +11,12 @@
 pub mod auth;
 pub mod build;
 pub mod changes;
+pub mod check;
 pub mod client;
 pub mod cookies;
 pub mod discover;
 pub mod document;
+pub mod drift;
 pub mod history;
 pub mod http;
 pub mod marks;

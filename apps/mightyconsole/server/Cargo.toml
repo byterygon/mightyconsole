@@ -74,6 +74,9 @@ net-route = { path = "../../../crates/net-route" }
 message-codecs = { path = "../../../crates/message-codecs", features = ["codegen"] }
 http-body-util = "0.1.5"
 hyper = { version = "1.12.0", default-features = false, features = ["client", "http1"] }
+# The API client's response check (TSK-266): the version message-codecs pins, no HTTP or file
+# retriever.
+jsonschema = { version = "=0.61.2", default-features = false }
 hyper-rustls = { version = "0.27.10", default-features = false, features = ["http1", "ring", "tls12"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["client-legacy", "http1", "tokio"] }
 # The record batches' codecs, ours so each is stopped at a size (tools/kafka/records.rs): the

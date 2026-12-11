@@ -97,6 +97,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(api::prefs::ApiPrefsApi(Arc::clone(hub)))?;
     router.mount(api::cookies::ApiCookiesApi(Arc::clone(hub)))?;
     router.mount(api::history::ApiHistoryApi(Arc::clone(hub)))?;
+    router.mount(api::drift::ApiDriftApi(Arc::clone(hub)))?;
     let uploads = Arc::new(api::uploads::Uploads::new(
         api::uploads::IDLE,
         api::uploads::MAX_PERSON,

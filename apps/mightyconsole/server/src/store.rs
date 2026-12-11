@@ -553,6 +553,7 @@ impl Store {
             write
                 .open_table(api_specs::API_SPEC_VERSIONS)
                 .map_err(err)?;
+            write.open_table(api_specs::API_DRIFT).map_err(err)?;
             write.open_table(api_mine::API_REQUESTS).map_err(err)?;
             write.open_table(api_mine::API_PREFS).map_err(err)?;
             write.open_table(api_mine::API_USAGE).map_err(err)?;
@@ -1126,7 +1127,7 @@ where
 impl Store {
     /// The tables a snapshot copies: every table the store has (a test checks that none is
     /// missing).
-    pub const TABLES: [&'static str; 30] = [
+    pub const TABLES: [&'static str; 31] = [
         "meta",
         "accounts",
         "usernames",
@@ -1151,6 +1152,7 @@ impl Store {
         "compose_projects",
         "api_specs",
         "api_spec_versions",
+        "api_drift",
         "api_requests",
         "api_prefs",
         "api_usage",
@@ -1200,6 +1202,7 @@ impl Store {
         copy_table(&read, &write, compose::COMPOSE_PROJECTS)?;
         copy_table(&read, &write, api_specs::API_SPECS)?;
         copy_table(&read, &write, api_specs::API_SPEC_VERSIONS)?;
+        copy_table(&read, &write, api_specs::API_DRIFT)?;
         copy_table(&read, &write, api_mine::API_REQUESTS)?;
         copy_table(&read, &write, api_mine::API_PREFS)?;
         copy_table(&read, &write, api_mine::API_USAGE)?;

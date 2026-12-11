@@ -4,6 +4,9 @@
 //! `<profile>\0<version, 10 digits>\0<part>`: `d` the document (JSON), `i` its index, `c` the
 //! changes against the version before (none for the first).
 //!
+//! `api_drift` counts where the API's answers differ from its spec (§3.17.9), keyed
+//! `<profile>\0<endpoint>\0<status>\0<path>\0<kind>\0<found>`: never a value, never who sent.
+//!
 //! A version is written with its row in one transaction, and the versions past the limits
 //! ([`MAX_VERSIONS`], [`MAX_KEPT_BYTES`]) go in the same transaction, oldest first, never the
 //! current one.
@@ -17,6 +20,38 @@ use super::{Store, err, json, read_json};
 pub(crate) const API_SPECS: TableDefinition<&str, &[u8]> = TableDefinition::new("api_specs");
 pub(crate) const API_SPEC_VERSIONS: TableDefinition<&str, &[u8]> =
     TableDefinition::new("api_spec_versions");
+pub(crate) const API_DRIFT: TableDefinition<&str, &[u8]> = TableDefinition::new("api_drift");
+
+/// Kinds of difference kept per API; past it new ones are not counted.
+pub const MAX_DRIFT_ROWS: usize = 1000;
+
+/// One kind of difference at one place, counted (DOC-30 §3.17.9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DriftRow {
+    pub endpoint: String,
+    pub status: u16,
+    /// Where in the body, from the schema (`$.users[*].email`); empty for the status or type.
+    pub path: String,
+    pub kind: String,
+    /// The JSON type found, for a type mismatch (`null`).
+    pub found: String,
+    /// The spec version it was counted against.
+    pub version: u64,
+    pub count: u64,
+    pub first: u64,
+    pub last: u64,
+}
+
+fn drift_key(profile: &str, r: &DriftRow) -> String {
+    format!(
+        "{profile}\0{}\0{}\0{}\0{}\0{}",
+        r.endpoint, r.status, r.path, r.kind, r.found
+    )
+}
+
+fn drift_range(profile: &str) -> (String, String) {
+    (format!("{profile}\0"), format!("{profile}\u{1}"))
+}
 
 /// Versions kept per API (§3.4).
 pub const MAX_VERSIONS: usize = 20;
@@ -212,8 +247,110 @@ impl Store {
     }
 }
 
-/// Removes an API's copy and versions, in a transaction the caller holds (the profile's delete).
+impl Store {
+    /// Counts `seen` (one send's differences) against `version`: a row of another version starts
+    /// again; past [`MAX_DRIFT_ROWS`] a new kind is not counted.
+    pub fn count_api_drift(
+        &self,
+        profile: &str,
+        version: u64,
+        seen: &[DriftRow],
+        now: u64,
+    ) -> Result<(), StoreError> {
+        let write = self.db.begin_write().map_err(err)?;
+        {
+            let mut table = write.open_table(API_DRIFT).map_err(err)?;
+            let (from, to) = drift_range(profile);
+            let mut rows = 0;
+            let mut old = Vec::new();
+            for row in table.range(from.as_str()..to.as_str()).map_err(err)? {
+                let (k, v) = row.map_err(err)?;
+                let r: DriftRow = read_json(v.value(), "a drift row")?;
+                if r.version == version {
+                    rows += 1;
+                } else {
+                    old.push(k.value().to_owned());
+                }
+            }
+            for k in old {
+                table.remove(k.as_str()).map_err(err)?;
+            }
+            for s in seen {
+                let key = drift_key(profile, s);
+                let before = table
+                    .get(key.as_str())
+                    .map_err(err)?
+                    .map(|v| read_json::<DriftRow>(v.value(), "a drift row"))
+                    .transpose()?;
+                let row = match before {
+                    Some(b) => DriftRow {
+                        count: b.count + 1,
+                        last: now,
+                        ..b
+                    },
+                    None if rows >= MAX_DRIFT_ROWS => continue,
+                    None => {
+                        rows += 1;
+                        DriftRow {
+                            version,
+                            count: 1,
+                            first: now,
+                            last: now,
+                            ..s.clone()
+                        }
+                    }
+                };
+                table
+                    .insert(key.as_str(), json(&row)?.as_slice())
+                    .map_err(err)?;
+            }
+        }
+        write.commit().map_err(err)
+    }
+
+    /// The differences counted against `version`, by endpoint, status and path.
+    pub fn api_drift(&self, profile: &str, version: u64) -> Result<Vec<DriftRow>, StoreError> {
+        let read = self.db.begin_read().map_err(err)?;
+        let table = read.open_table(API_DRIFT).map_err(err)?;
+        let (from, to) = drift_range(profile);
+        let mut out = Vec::new();
+        for row in table.range(from.as_str()..to.as_str()).map_err(err)? {
+            let r: DriftRow = read_json(row.map_err(err)?.1.value(), "a drift row")?;
+            if r.version == version {
+                out.push(r);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Clears the report of `profile`; returns how many rows went.
+    pub fn clear_api_drift(&self, profile: &str) -> Result<usize, StoreError> {
+        let write = self.db.begin_write().map_err(err)?;
+        let n = clear_drift(&write, profile)?;
+        write.commit().map_err(err)?;
+        Ok(n)
+    }
+}
+
+fn clear_drift(write: &redb::WriteTransaction, profile: &str) -> Result<usize, StoreError> {
+    let mut table = write.open_table(API_DRIFT).map_err(err)?;
+    let (from, to) = drift_range(profile);
+    let keys: Vec<String> = table
+        .range(from.as_str()..to.as_str())
+        .map_err(err)?
+        .map(|row| row.map(|(k, _)| k.value().to_owned()))
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    for k in &keys {
+        table.remove(k.as_str()).map_err(err)?;
+    }
+    Ok(keys.len())
+}
+
+/// Removes an API's copy, versions and drift report, in a transaction the caller holds (the
+/// profile's delete).
 pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result<(), StoreError> {
+    clear_drift(write, profile)?;
     write
         .open_table(API_SPECS)
         .map_err(err)?
@@ -264,5 +401,62 @@ mod tests {
         row.current = Some(22);
         assert_eq!(row.prune().len(), 20);
         assert_eq!(row.versions, [meta(22, MAX_KEPT_BYTES + 1)]);
+    }
+}
+
+#[cfg(test)]
+mod drift_tests {
+    use super::*;
+
+    fn seen(path: &str) -> DriftRow {
+        DriftRow {
+            endpoint: "GET /users".into(),
+            status: 200,
+            path: path.into(),
+            kind: "type".into(),
+            found: "null".into(),
+            version: 0,
+            count: 0,
+            first: 0,
+            last: 0,
+        }
+    }
+
+    #[test]
+    fn drift_is_counted_per_version_within_its_limit_and_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        store
+            .count_api_drift("p", 1, &[seen("$.email")], 10)
+            .unwrap();
+        store
+            .count_api_drift("p", 1, &[seen("$.email")], 20)
+            .unwrap();
+        store
+            .count_api_drift("other", 1, &[seen("$.email")], 20)
+            .unwrap();
+        let rows = store.api_drift("p", 1).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].count, rows[0].first, rows[0].last), (2, 10, 20));
+
+        // A new version starts a new count.
+        store
+            .count_api_drift("p", 2, &[seen("$.name")], 30)
+            .unwrap();
+        assert!(store.api_drift("p", 1).unwrap().is_empty());
+        assert_eq!(store.api_drift("p", 2).unwrap()[0].path, "$.name");
+
+        // Past the limit a new kind is not counted; one already there still is.
+        let many: Vec<DriftRow> = (0..MAX_DRIFT_ROWS + 5)
+            .map(|n| seen(&format!("$.f{n}")))
+            .collect();
+        store.count_api_drift("p", 2, &many, 40).unwrap();
+        let rows = store.api_drift("p", 2).unwrap();
+        assert_eq!(rows.len(), MAX_DRIFT_ROWS);
+        assert_eq!(rows.iter().find(|r| r.path == "$.name").unwrap().count, 1);
+
+        assert_eq!(store.clear_api_drift("p").unwrap(), MAX_DRIFT_ROWS);
+        assert!(store.api_drift("p", 2).unwrap().is_empty());
+        assert_eq!(store.api_drift("other", 1).unwrap().len(), 1);
     }
 }
