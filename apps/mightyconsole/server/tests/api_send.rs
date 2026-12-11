@@ -612,3 +612,170 @@ async fn the_cookie_jar_and_history_are_the_senders_own() {
         .await;
     assert_eq!(bob.result(43).await["entries"], json!([]));
 }
+
+#[tokio::test]
+async fn a_file_goes_up_in_parts_and_is_sent_from_disk_by_its_uploader_only() {
+    use sha2::{Digest as _, Sha256};
+    let t = start().await;
+    let port = echo_site().await;
+    let admin_id = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .unwrap()
+        .principal_id();
+    let mut admin = t.tab(&t.browser_as(&admin_id, &[]).await).await;
+    let base = format!("http://127.0.0.1:{port}/v1");
+    admin
+        .call(
+            1,
+            "profiles.create",
+            json!({ "tool": "api", "name": "Echo", "owner": { "kind": "shared" }, "fields": {
+                "spec": { "link": format!("http://127.0.0.1:{port}/openapi.json") },
+                "environments": [{ "id": "dev", "name": "dev", "baseUrl": base }],
+                "onServerHost": true } }),
+        )
+        .await;
+    let id = admin.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut bob = person(&t, &mut admin, 2, "human:oidc:bob", "operator").await;
+    let mut carol = person(&t, &mut admin, 3, "human:oidc:carol", "operator").await;
+    let mut dave = person(&t, &mut admin, 4, "human:oidc:dave", "viewer").await;
+    bob.call(10, "api.connect", json!({ "profileId": id }))
+        .await;
+    let conn = bob.result(10).await["connId"].clone();
+
+    // A viewer uploads nothing: a file only feeds a body that writes (DOC-30 OQ 68).
+    dave.call(11, "api.connect", json!({ "profileId": id }))
+        .await;
+    let theirs = dave.result(11).await["connId"].clone();
+    dave.call(
+        12,
+        "api.uploads.start",
+        json!({ "connId": theirs, "fileName": "a.txt", "size": 1 }),
+    )
+    .await;
+    dave.error(12, Code::PermissionDenied).await;
+
+    // In parts, in order; the SHA-256 is checked.
+    let start = |size: u64| json!({ "connId": conn, "fileName": "notes.txt", "size": size, "mediaType": "text/plain" });
+    bob.call(20, "api.uploads.start", start(11)).await;
+    let upload = bob.result(20).await["uploadId"].clone();
+    let part = |index: u32, data: &[u8]| json!({ "connId": conn, "uploadId": upload, "index": index, "data": BASE64.encode(data) });
+    bob.call(21, "api.uploads.part", part(1, b"world")).await;
+    bob.error(21, Code::InvalidArgument).await;
+    bob.call(22, "api.uploads.part", part(0, b"hello ")).await;
+    assert_eq!(bob.result(22).await["received"], 6);
+    bob.call(23, "api.uploads.part", part(1, b"world")).await;
+    bob.result(23).await;
+    let sha: String = Sha256::digest(b"hello world")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    bob.call(
+        24,
+        "api.uploads.finish",
+        json!({ "connId": conn, "uploadId": upload, "sha256": sha }),
+    )
+    .await;
+    let done = bob.result(24).await;
+    assert_eq!(done["fileName"], "notes.txt");
+    assert_eq!(done["size"], 11);
+
+    // Sent as a multipart part and as a binary body, with its exact length.
+    let file = json!({ "uploadId": upload, "fileName": "notes.txt", "size": 11 });
+    let post = |body: Value| {
+        json!({ "connId": conn, "environment": "dev", "request": {
+            "kind": "request", "name": "up", "method": "POST", "path": "/echo/up", "params": [],
+            "headers": [], "auth": { "kind": "none" }, "variables": {}, "body": body } })
+    };
+    let multipart = json!({ "mediaType": "multipart/form-data", "text": "", "form": [
+        { "name": "note", "value": "hi" },
+        { "name": "doc", "value": "", "file": file }] });
+    bob.call(30, "api.send.write", post(multipart.clone()))
+        .await;
+    let out = bob.result(30).await;
+    let echo = echoed(&out);
+    let sent = echo["body"].as_str().unwrap();
+    assert!(
+        sent.contains("filename=\"notes.txt\"\r\nContent-Type: text/plain\r\n\r\nhello world\r\n"),
+        "{sent}"
+    );
+    assert_eq!(
+        header(&echo, "content-length"),
+        Some(sent.len().to_string().as_str())
+    );
+    assert_eq!(out["timeline"]["bytesOut"], sent.len());
+    let binary = json!({ "mediaType": "", "text": "", "form": [], "file": file });
+    bob.call(31, "api.send.write", post(binary.clone())).await;
+    let echo = echoed(&bob.result(31).await);
+    assert_eq!(echo["body"], "hello world");
+    assert_eq!(header(&echo, "content-type"), Some("text/plain"));
+
+    // History keeps the file's name and size, never its upload id.
+    bob.call(32, "api.history.list", json!({ "connId": conn }))
+        .await;
+    let newest = bob.result(32).await["entries"][0]["id"].clone();
+    bob.call(
+        33,
+        "api.history.get",
+        json!({ "connId": conn, "id": newest }),
+    )
+    .await;
+    let kept = bob.result(33).await["request"]["body"]["file"].clone();
+    assert_eq!(kept, json!({ "fileName": "notes.txt", "size": 11 }));
+
+    // Another person, or the same person on another connection, cannot use or end it.
+    carol
+        .call(40, "api.connect", json!({ "profileId": id }))
+        .await;
+    let hers = carol.result(40).await["connId"].clone();
+    carol
+        .call(
+            41,
+            "api.send.write",
+            json!({ "connId": hers, "environment": "dev", "request": post(binary.clone())["request"] }),
+        )
+        .await;
+    let refused = carol.error(41, Code::InvalidArgument).await;
+    assert!(
+        refused.message.contains("choose it again"),
+        "{}",
+        refused.message
+    );
+    carol
+        .call(
+            42,
+            "api.uploads.abort",
+            json!({ "connId": hers, "uploadId": upload }),
+        )
+        .await;
+    carol.result(42).await;
+    bob.call(43, "api.send.write", post(binary.clone())).await;
+    bob.result(43).await;
+
+    // Limits: 100 MiB a file; 256 MiB a person, counted from the start.
+    bob.call(50, "api.uploads.start", start(100 * 1024 * 1024 + 1))
+        .await;
+    bob.error(50, Code::InvalidArgument).await;
+    bob.call(51, "api.uploads.start", start(100 * 1024 * 1024))
+        .await;
+    bob.result(51).await;
+    bob.call(52, "api.uploads.start", start(100 * 1024 * 1024))
+        .await;
+    bob.result(52).await;
+    bob.call(53, "api.uploads.start", start(56 * 1024 * 1024))
+        .await;
+    bob.error(53, Code::FailedPrecondition).await;
+
+    // Removed, the file is no longer sent.
+    bob.call(
+        60,
+        "api.uploads.abort",
+        json!({ "connId": conn, "uploadId": upload }),
+    )
+    .await;
+    bob.result(60).await;
+    bob.call(61, "api.send.write", post(binary)).await;
+    bob.error(61, Code::InvalidArgument).await;
+}

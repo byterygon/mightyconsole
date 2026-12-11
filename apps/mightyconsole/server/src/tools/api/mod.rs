@@ -27,6 +27,7 @@ pub mod samples;
 pub mod send;
 mod swagger2;
 pub mod sync;
+pub mod uploads;
 
 use std::fmt;
 use std::sync::{Arc, LazyLock, Mutex};

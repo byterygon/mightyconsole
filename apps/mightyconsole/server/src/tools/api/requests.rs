@@ -103,6 +103,32 @@ pub struct ApiHeaderValue {
 pub struct ApiFormField {
     pub name: String,
     pub value: String,
+    /// A file part of a `multipart/form-data` body; `value` is then not sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub file: Option<ApiFileRef>,
+}
+
+/// A file a body sends (DOC-30 OQ 27, OQ 68): the bytes stay on the server under `uploadId`
+/// while the request is open; a saved request keeps only the name and size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiFileRef {
+    /// From `api.uploads.finish`; dropped when the request is saved or kept in history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub upload_id: Option<String>,
+    pub file_name: String,
+    pub size: u64,
+}
+
+/// GraphQL over HTTP: sent as the JSON `{"query", "variables"}` (full GraphQL is M3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiGraphql {
+    pub query: String,
+    /// A JSON object as typed; empty for none.
+    pub variables: String,
 }
 
 /// The body as typed, for one media type.
@@ -112,8 +138,26 @@ pub struct ApiBody {
     pub media_type: String,
     /// JSON, XML, text: what the editor holds.
     pub text: String,
-    /// A form body (`application/x-www-form-urlencoded`, `multipart/form-data` text parts).
+    /// A form body (`application/x-www-form-urlencoded`, `multipart/form-data` parts).
     pub form: Vec<ApiFormField>,
+    /// A binary body: the whole body is this file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub file: Option<ApiFileRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub graphql: Option<ApiGraphql>,
+}
+
+impl ApiBody {
+    /// The body without its upload ids: what a saved request and history keep.
+    pub fn without_uploads(mut self) -> ApiBody {
+        let files = self.form.iter_mut().filter_map(|f| f.file.as_mut());
+        for f in files.chain(self.file.as_mut()) {
+            f.upload_id = None;
+        }
+        self
+    }
 }
 
 /// Which credential a request uses: the folder's (then the endpoint's `security`), none, or a
@@ -541,7 +585,7 @@ pub fn save(
         path: draft.path,
         params: draft.params,
         headers: draft.headers,
-        body: draft.body,
+        body: draft.body.map(ApiBody::without_uploads),
         auth: draft.auth,
         variables: draft.variables,
         timeout_ms: draft.timeout_ms,
