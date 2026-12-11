@@ -953,6 +953,41 @@ impl StoredProfiles for ProfileService {
         }
     }
 
+    fn may_read(&self, p: &Principal, profile_id: &str) -> Result<bool, ToolError> {
+        match self.get(p, profile_id) {
+            Ok(_) => Ok(true),
+            Err(super::ProfileError::NotFound) => Ok(false),
+            Err(e) => Err(tool_error("api", e)),
+        }
+    }
+
+    fn api_for_sync(&self, profile_id: &str) -> Result<Option<(Value, TargetRef)>, ToolError> {
+        let profile = match self.store.profile(profile_id) {
+            Ok(Some(p)) if p.tool == "api" => p,
+            Ok(_) => return Ok(None),
+            Err(e) => return Err(tool_error("api", e.into())),
+        };
+        // A Reached from is used only by a person who may use the API (OQ 70); a route that
+        // cannot be resolved is skipped too.
+        if !matches!(self.resolve_path(&profile), Ok(None)) {
+            return Ok(None);
+        }
+        let secrets: BTreeMap<String, Secret> = self
+            .open_secrets(profile_id)
+            .map_err(|e| tool_error("api", e))?
+            .into_iter()
+            .filter(|(field, _)| field == "spec.secret" || field == "tls.clientKeyPem")
+            .collect();
+        let view = View {
+            id: Some(&profile.id),
+            name: &profile.name,
+            fields: &profile.fields,
+            extras: &profile.extras,
+            secrets: &secrets,
+        };
+        Ok(Some((api(&view), target_of(profile_id))))
+    }
+
     fn test_registry(
         &self,
         p: &Principal,

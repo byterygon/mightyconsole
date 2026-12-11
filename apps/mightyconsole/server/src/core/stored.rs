@@ -65,6 +65,14 @@ pub trait StoredProfiles: Send + Sync {
     /// samples, DOC-30 §3.6).
     fn may_edit(&self, p: &Principal, profile_id: &str) -> Result<bool, ToolError>;
 
+    /// Whether `p` may read the stored profile `profile_id`.
+    fn may_read(&self, p: &Principal, profile_id: &str) -> Result<bool, ToolError>;
+
+    /// The API `profile_id` as the background check fetches its spec, with no person behind it
+    /// (DOC-30 §3.17.6, OQ 70): only an API reached directly, with only the secrets a spec fetch
+    /// uses. `None` for another tool, an API with a Reached from, or one gone.
+    fn api_for_sync(&self, profile_id: &str) -> Result<Option<(Value, TargetRef)>, ToolError>;
+
     /// The Schema Registry of a draft of `tool`, filled as [`StoredProfiles::test`] fills it.
     fn test_registry(
         &self,
@@ -191,6 +199,49 @@ impl Hub {
         let store = self.stored_profiles(tool)?;
         let p = ctx.principal().clone();
         blocking(tool, move || store.may_edit(&p, &profile_id)).await
+    }
+
+    /// [`StoredProfiles::api_for_sync`], built into the tool's connect profile. In-process only:
+    /// no procedure reaches it.
+    pub async fn api_for_sync<T: DeserializeOwned + Send + 'static>(
+        &self,
+        tool: &'static str,
+        profile_id: String,
+    ) -> Result<Option<(T, TargetRef)>, ToolError> {
+        let store = self.stored_profiles(tool)?;
+        let found = blocking(tool, move || store.api_for_sync(&profile_id)).await?;
+        found
+            .map(|(profile, target)| {
+                parse(
+                    tool,
+                    Resolved {
+                        profile,
+                        target,
+                        route: None,
+                    },
+                )
+            })
+            .transpose()
+    }
+
+    /// Sends `event` to the sessions whose principal passes `also` and may read the stored
+    /// profile `profile_id`.
+    pub async fn publish_to_readers(
+        self: &Arc<Self>,
+        tool: &'static str,
+        profile_id: String,
+        event: crate::core::AppEvent,
+        also: impl Fn(&Principal) -> bool + Send + 'static,
+    ) -> Result<(), ToolError> {
+        let store = self.stored_profiles(tool)?;
+        let hub = Arc::clone(self);
+        blocking(tool, move || {
+            hub.publish_where(&event, |p| {
+                also(p) && store.may_read(p, &profile_id).unwrap_or(false)
+            });
+            Ok(())
+        })
+        .await
     }
 
     /// The stored profile a `<tool>.connect` names, built into the tool's connect profile, with

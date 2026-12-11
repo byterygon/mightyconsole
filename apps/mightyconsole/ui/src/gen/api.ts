@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:82d9c89f0b020f48cd7b0e6549393997a81980a762c74335aff6f9505aa5aee3";
+export const SCHEMA_HASH = "sha256:3192654b758c8443935dd25587e01f7a52025a804bfa7a173c69f6c7be328773";
 
 // ---- Types
 
@@ -180,7 +180,27 @@ form: Array<ApiFormField>,
  */
 file?: ApiFileRef | null, graphql?: ApiGraphql | null, };
 
-export type ApiChangeCounts = { added: number, removed: number, moved: number, changed: number, };
+/**
+ * One breaking change on an endpoint.
+ */
+export type ApiBreak = { kind: ApiBreakKind, 
+/**
+ * Where: `query page`, `body.user.email`, a media type (`200 application/xml`), an enum
+ * value after its place (`query sort "name"`), a security scheme.
+ */
+at: string, };
+
+/**
+ * The breaking changes of DOC-30 §3.17.6 below an endpoint (one removed is in `removed`). What
+ * is sent is compared: the parameters and the request body; of the answers, their media types.
+ */
+export type ApiBreakKind = "requiredParam" | "requiredProperty" | "typeChanged" | "enumValueRemoved" | "mediaTypeRemoved" | "securityAdded";
+
+export type ApiChangeCounts = { added: number, removed: number, moved: number, changed: number, 
+/**
+ * Endpoints a caller of the older version sees break (DOC-30 §3.17.6).
+ */
+breaking: number, };
 
 /**
  * The changes from one version to another.
@@ -311,7 +331,12 @@ body: boolean,
 /**
  * The statuses whose answer changed, came or went.
  */
-responses: Array<string>, security: boolean, };
+responses: Array<string>, security: boolean, 
+/**
+ * What breaks a caller of the older version (DOC-30 §3.17.6); versions kept before this
+ * was counted have none.
+ */
+breaking: Array<ApiBreak>, };
 
 /**
  * One endpoint as the document has it.
@@ -1131,7 +1156,11 @@ bytesPerSec: number,
 /**
  * `true` on the last event of the stream.
  */
-done: boolean, } | { "kind": "ProfileChanged", id: string, tool: string, } | { "kind": "SshHostChanged", id: string, } | { "kind": "RouteChanged", id: string, } | { "kind": "LinkChanged", id: string, } | { "kind": "ProxyChanged", id: string, } | { "kind": "TerminalExit", terminalId: string, exitCode?: number, reason: string, };
+done: boolean, } | { "kind": "ProfileChanged", id: string, tool: string, } | { "kind": "ApiSpecChanged", profile: string, version: number, 
+/**
+ * Endpoints that break.
+ */
+breaking: number, } | { "kind": "SshHostChanged", id: string, } | { "kind": "RouteChanged", id: string, } | { "kind": "LinkChanged", id: string, } | { "kind": "ProxyChanged", id: string, } | { "kind": "TerminalExit", terminalId: string, exitCode?: number, reason: string, };
 
 /**
  * Output of `app.info`.

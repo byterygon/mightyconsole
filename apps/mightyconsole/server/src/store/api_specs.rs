@@ -7,6 +7,9 @@
 //! `api_drift` counts where the API's answers differ from its spec (§3.17.9), keyed
 //! `<profile>\0<endpoint>\0<status>\0<path>\0<kind>\0<found>`: never a value, never who sent.
 //!
+//! `api_opened` keeps when each person last opened each API (`<profile>\0<user>` → ms), for the
+//! background check and who is told of a breaking version (§3.17.6).
+//!
 //! A version is written with its row in one transaction, and the versions past the limits
 //! ([`MAX_VERSIONS`], [`MAX_KEPT_BYTES`]) go in the same transaction, oldest first, never the
 //! current one.
@@ -21,6 +24,7 @@ pub(crate) const API_SPECS: TableDefinition<&str, &[u8]> = TableDefinition::new(
 pub(crate) const API_SPEC_VERSIONS: TableDefinition<&str, &[u8]> =
     TableDefinition::new("api_spec_versions");
 pub(crate) const API_DRIFT: TableDefinition<&str, &[u8]> = TableDefinition::new("api_drift");
+pub(crate) const API_OPENED: TableDefinition<&str, u64> = TableDefinition::new("api_opened");
 
 /// Kinds of difference kept per API; past it new ones are not counted.
 pub const MAX_DRIFT_ROWS: usize = 1000;
@@ -323,6 +327,57 @@ impl Store {
         Ok(out)
     }
 
+    /// Notes that `user` opened `profile` at `now`.
+    pub fn note_api_opened(&self, profile: &str, user: &str, now: u64) -> Result<(), StoreError> {
+        let write = self.db.begin_write().map_err(err)?;
+        write
+            .open_table(API_OPENED)
+            .map_err(err)?
+            .insert(format!("{profile}\0{user}").as_str(), now)
+            .map_err(err)?;
+        write.commit().map_err(err)
+    }
+
+    /// Who opened `profile` at `since` or later.
+    pub fn api_opened_since(
+        &self,
+        profile: &str,
+        since: u64,
+    ) -> Result<std::collections::HashSet<String>, StoreError> {
+        let read = self.db.begin_read().map_err(err)?;
+        let table = read.open_table(API_OPENED).map_err(err)?;
+        let (from, to) = (format!("{profile}\0"), format!("{profile}\u{1}"));
+        let mut out = std::collections::HashSet::new();
+        for row in table.range(from.as_str()..to.as_str()).map_err(err)? {
+            let (k, at) = row.map_err(err)?;
+            if at.value() >= since
+                && let Some((_, user)) = k.value().split_once('\0')
+            {
+                out.insert(user.to_owned());
+            }
+        }
+        Ok(out)
+    }
+
+    /// The APIs someone opened at `since` or later (the background check, DOC-30 §3.17.6).
+    pub fn api_opened_profiles(
+        &self,
+        since: u64,
+    ) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        let read = self.db.begin_read().map_err(err)?;
+        let table = read.open_table(API_OPENED).map_err(err)?;
+        let mut out = std::collections::BTreeSet::new();
+        for row in table.iter().map_err(err)? {
+            let (k, at) = row.map_err(err)?;
+            if at.value() >= since
+                && let Some((profile, _)) = k.value().split_once('\0')
+            {
+                out.insert(profile.to_owned());
+            }
+        }
+        Ok(out)
+    }
+
     /// Clears the report of `profile`; returns how many rows went.
     pub fn clear_api_drift(&self, profile: &str) -> Result<usize, StoreError> {
         let write = self.db.begin_write().map_err(err)?;
@@ -351,6 +406,18 @@ fn clear_drift(write: &redb::WriteTransaction, profile: &str) -> Result<usize, S
 /// profile's delete).
 pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result<(), StoreError> {
     clear_drift(write, profile)?;
+    let mut opened = write.open_table(API_OPENED).map_err(err)?;
+    let (from, to) = (format!("{profile}\0"), format!("{profile}\u{1}"));
+    let keys: Vec<String> = opened
+        .range(from.as_str()..to.as_str())
+        .map_err(err)?
+        .map(|row| row.map(|(k, _)| k.value().to_owned()))
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    for k in keys {
+        opened.remove(k.as_str()).map_err(err)?;
+    }
+    drop(opened);
     write
         .open_table(API_SPECS)
         .map_err(err)?
@@ -420,6 +487,41 @@ mod drift_tests {
             first: 0,
             last: 0,
         }
+    }
+
+    #[test]
+    fn who_opened_an_api_is_kept_per_person_and_forgotten_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        store.note_api_opened("p", "ann", 10).unwrap();
+        store.note_api_opened("p", "bob", 5).unwrap();
+        store.note_api_opened("p", "bob", 20).unwrap();
+        store.note_api_opened("p2", "cy", 30).unwrap();
+        let since = |at| {
+            let mut got: Vec<String> = store
+                .api_opened_since("p", at)
+                .unwrap()
+                .into_iter()
+                .collect();
+            got.sort();
+            got
+        };
+        assert_eq!(since(0), ["ann", "bob"]);
+        assert_eq!(since(15), ["bob"]);
+        let profiles = |at| {
+            store
+                .api_opened_profiles(at)
+                .unwrap()
+                .into_iter()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(profiles(0), ["p", "p2"]);
+        assert_eq!(profiles(25), ["p2"]);
+        let write = store.db.begin_write().unwrap();
+        forget_in(&write, "p").unwrap();
+        write.commit().unwrap();
+        assert!(since(0).is_empty());
+        assert_eq!(store.api_opened_since("p2", 0).unwrap().len(), 1);
     }
 
     #[test]

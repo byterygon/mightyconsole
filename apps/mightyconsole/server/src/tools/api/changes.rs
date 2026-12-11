@@ -35,6 +35,15 @@ pub struct ApiChanges {
     pub servers_removed: Vec<String>,
 }
 
+impl ApiChanges {
+    /// The endpoints a caller of the older version would see break: removed, or changed in a
+    /// breaking way (DOC-30 §3.17.6).
+    pub fn breaking(&self) -> u32 {
+        let changed = self.changed.iter().filter(|c| !c.breaking.is_empty());
+        (self.removed.len() + changed.count()) as u32
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiFromTo {
@@ -65,6 +74,34 @@ pub struct ApiEndpointChange {
     /// The statuses whose answer changed, came or went.
     pub responses: Vec<String>,
     pub security: bool,
+    /// What breaks a caller of the older version (DOC-30 §3.17.6); versions kept before this
+    /// was counted have none.
+    #[serde(default)]
+    pub breaking: Vec<ApiBreak>,
+}
+
+/// One breaking change on an endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiBreak {
+    pub kind: ApiBreakKind,
+    /// Where: `query page`, `body.user.email`, a media type (`200 application/xml`), an enum
+    /// value after its place (`query sort "name"`), a security scheme.
+    pub at: String,
+}
+
+/// The breaking changes of DOC-30 §3.17.6 below an endpoint (one removed is in `removed`). What
+/// is sent is compared: the parameters and the request body; of the answers, their media types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ApiBreakKind {
+    /// New and required, or made required.
+    RequiredParam,
+    RequiredProperty,
+    TypeChanged,
+    EnumValueRemoved,
+    MediaTypeRemoved,
+    SecurityAdded,
 }
 
 /// A parameter: where it goes, its name and its type with its format (`string uuid`).
@@ -219,12 +256,238 @@ impl Compare<'_> {
         let (was, now) = (security(self.before, a), security(self.after, b));
         out.security = was != now
             || schemes(now).any(|s| self.dirty.contains(&component("securitySchemes", s)));
+        out.breaking = self.breaks(a, b);
         let unchanged = ApiEndpointChange {
             key: out.key.clone(),
             ..ApiEndpointChange::default()
         };
         (out != unchanged).then_some(out)
     }
+}
+
+impl Compare<'_> {
+    fn breaks(&self, a: &Operation<'_>, b: &Operation<'_>) -> Vec<ApiBreak> {
+        let mut out = Vec::new();
+        let mut push = |kind, at: String| {
+            if out.len() < MAX_LISTED {
+                out.push(ApiBreak {
+                    kind,
+                    at: clip(&at, MAX_NAME),
+                });
+            }
+        };
+        let (was, now) = (sent_params(self.before, a), sent_params(self.after, b));
+        compare_facts(&was, &now, |_| true, &mut push);
+        // The request body, per media type both versions accept.
+        let body = |root: &Value, of: &Operation<'_>| -> Map<String, Value> {
+            let body = followed(root, &of.operation["requestBody"]);
+            body.and_then(|b| b["content"].as_object().cloned())
+                .unwrap_or_default()
+        };
+        let (was, now) = (body(self.before, a), body(self.after, b));
+        for (media, w) in &was {
+            match now.get(media) {
+                None => push(ApiBreakKind::MediaTypeRemoved, media.clone()),
+                Some(n) => {
+                    let (w, n) = (
+                        schema_facts(self.before, &w["schema"]),
+                        schema_facts(self.after, &n["schema"]),
+                    );
+                    // A property is new to a caller only under a parent the caller sent.
+                    let known = |path: &str| {
+                        path.rsplit_once(['.', '['])
+                            .is_none_or(|(up, _)| w.contains_key(up))
+                    };
+                    compare_facts(&w, &n, known, &mut push);
+                }
+            }
+        }
+        // The answers' media types, of a status both versions declare.
+        let answers = |root: &'_ Value, of: &Operation<'_>| -> BTreeMap<String, BTreeSet<String>> {
+            let all = of.operation["responses"].as_object().into_iter().flatten();
+            all.filter_map(|(status, r)| {
+                let types = followed(root, r)?["content"].as_object()?.keys().cloned();
+                Some((status.clone(), types.collect()))
+            })
+            .collect()
+        };
+        let now = answers(self.after, b);
+        for (status, types) in answers(self.before, a) {
+            if let Some(kept) = now.get(&status) {
+                for gone in types.difference(kept) {
+                    push(ApiBreakKind::MediaTypeRemoved, format!("{status} {gone}"));
+                }
+            }
+        }
+        // Security: an older way in that the newer version no longer accepts.
+        let ways = |root: &'_ Value, of: &Operation<'_>| -> Vec<BTreeSet<String>> {
+            match security(root, of).and_then(Value::as_array) {
+                None => vec![BTreeSet::new()],
+                Some(all) if all.is_empty() => vec![BTreeSet::new()],
+                Some(all) => all
+                    .iter()
+                    .filter_map(Value::as_object)
+                    .map(|o| o.keys().cloned().collect())
+                    .collect(),
+            }
+        };
+        let (was, now) = (ways(self.before, a), ways(self.after, b));
+        if was
+            .iter()
+            .any(|old| !now.iter().any(|new| new.is_subset(old)))
+        {
+            let before: BTreeSet<&String> = was.iter().flatten().collect();
+            let added: BTreeSet<&String> = now
+                .iter()
+                .flatten()
+                .filter(|s| !before.contains(s))
+                .collect();
+            if added.is_empty() {
+                push(ApiBreakKind::SecurityAdded, "security".into());
+            }
+            for scheme in added {
+                push(ApiBreakKind::SecurityAdded, scheme.clone());
+            }
+        }
+        out
+    }
+}
+
+/// What a caller sends at one place: its type, whether it is required, its enum.
+#[derive(Debug, PartialEq)]
+struct Fact {
+    kind: String,
+    required: bool,
+    values: Option<Vec<Value>>,
+}
+
+/// Fields read of one body schema.
+const MAX_FACTS: usize = 500;
+
+fn compare_facts(
+    was: &BTreeMap<String, Fact>,
+    now: &BTreeMap<String, Fact>,
+    known: impl Fn(&str) -> bool,
+    push: &mut impl FnMut(ApiBreakKind, String),
+) {
+    let required = |at: &str| {
+        if at.starts_with("body") {
+            ApiBreakKind::RequiredProperty
+        } else {
+            ApiBreakKind::RequiredParam
+        }
+    };
+    for (at, n) in now {
+        match was.get(at) {
+            None if n.required && known(at) => push(required(at), at.clone()),
+            None => {}
+            Some(w) => {
+                if n.required && !w.required {
+                    push(required(at), at.clone());
+                }
+                if w.kind != n.kind {
+                    push(ApiBreakKind::TypeChanged, at.clone());
+                }
+                if let (Some(old), Some(new)) = (&w.values, &n.values) {
+                    for gone in old.iter().filter(|v| !new.contains(v)) {
+                        push(ApiBreakKind::EnumValueRemoved, format!("{at} {gone}"));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The parameters an operation takes, by `<in> <name>`.
+fn sent_params(root: &Value, of: &Operation<'_>) -> BTreeMap<String, Fact> {
+    let list = |from: Option<&Value>| from.and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut out = BTreeMap::new();
+    let all = list(of.item.get("parameters")).into_iter().take(MAX_PARAMS);
+    for p in all.chain(
+        list(of.operation.get("parameters"))
+            .into_iter()
+            .take(MAX_PARAMS),
+    ) {
+        let Some(p) = followed(root, &p) else {
+            continue;
+        };
+        let (Some(location), Some(name)) = (p["in"].as_str(), p["name"].as_str()) else {
+            continue;
+        };
+        let schema = p.get("schema").and_then(|s| followed(root, s));
+        out.insert(
+            format!("{location} {name}"),
+            Fact {
+                kind: schema.map_or_else(|| "any".into(), |s| kind(root, s, 0)),
+                required: location == "path" || p["required"] == Value::Bool(true),
+                values: schema.and_then(|s| s["enum"].as_array().cloned()),
+            },
+        );
+    }
+    out
+}
+
+/// A body schema by property path (`body`, `body.user.email`, `body.tags[]`), its `allOf` parts
+/// merged; a part under `oneOf` or `anyOf` is not looked into.
+fn schema_facts(root: &Value, schema: &Value) -> BTreeMap<String, Fact> {
+    fn walk(
+        root: &Value,
+        schema: &Value,
+        at: String,
+        required: bool,
+        depth: usize,
+        out: &mut BTreeMap<String, Fact>,
+    ) {
+        let Some(s) = followed(root, schema) else {
+            return;
+        };
+        if out.len() >= MAX_FACTS || out.contains_key(&at) {
+            return;
+        }
+        out.insert(
+            at.clone(),
+            Fact {
+                kind: kind(root, s, 0),
+                required,
+                values: s["enum"].as_array().cloned(),
+            },
+        );
+        if depth >= 8 {
+            return;
+        }
+        let parts = std::iter::once(s).chain(
+            s["allOf"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| followed(root, p)),
+        );
+        let mut properties = Map::new();
+        let mut needed = BTreeSet::new();
+        for part in parts {
+            if let Some(p) = part["properties"].as_object() {
+                properties.extend(p.clone());
+            }
+            let names = part["required"].as_array().into_iter().flatten();
+            needed.extend(names.filter_map(Value::as_str).map(str::to_owned));
+        }
+        for (name, p) in &properties {
+            walk(
+                root,
+                p,
+                format!("{at}.{}", clip(name, MAX_NAME)),
+                needed.contains(name),
+                depth + 1,
+                out,
+            );
+        }
+        if let Some(items) = s.get("items") {
+            walk(root, items, format!("{at}[]"), false, depth + 1, out);
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(root, schema, "body".into(), true, 0, &mut out);
+    out
 }
 
 /// What guards an operation: its own `security`, else the document's.
@@ -554,5 +817,120 @@ mod tests {
         assert_eq!(got.params_added[0].kind, "array of string uuid");
         assert_eq!(got.params_removed[0].name, "page");
         assert!(got.security && !got.body);
+    }
+}
+
+#[cfg(test)]
+mod breaking_tests {
+    use serde_json::json;
+
+    use super::super::document::from_value;
+    use super::*;
+
+    fn post(op: Value, security: Value) -> Document {
+        from_value(json!({
+            "openapi": "3.0.3",
+            "info": { "title": "t", "version": "1" },
+            "security": security,
+            "paths": { "/pets": { "post": op }, "/old": { "get": { "security": [] } } },
+            "components": { "securitySchemes": {
+                "key": { "type": "apiKey", "in": "header", "name": "X-Key" },
+                "bearer": { "type": "http", "scheme": "bearer" } } },
+        }))
+        .unwrap()
+    }
+
+    fn body(schema: Value) -> Value {
+        json!({ "requestBody": { "content": { "application/json": { "schema": schema } } },
+            "responses": { "200": { "description": "ok", "content": {
+                "application/json": {}, "application/xml": {} } } } })
+    }
+
+    fn breaks(before: &Document, after: &Document) -> Vec<(ApiBreakKind, String)> {
+        let got = changes(before, after);
+        let all = got.changed.iter().flat_map(|c| &c.breaking);
+        all.map(|b| (b.kind, b.at.clone())).collect()
+    }
+
+    #[test]
+    fn each_breaking_change_is_named_and_others_are_not() {
+        use ApiBreakKind::*;
+        let pet = json!({ "type": "object", "required": ["name"], "properties": {
+            "name": { "type": "string" },
+            "kind": { "type": "string", "enum": ["cat", "dog"] },
+            "tag": { "type": "object", "properties": { "id": { "type": "integer" } } } } });
+        let mut op = body(pet.clone());
+        op["parameters"] = json!([
+            { "in": "query", "name": "page", "schema": { "type": "integer" } },
+            { "in": "query", "name": "sort", "schema": { "type": "string", "enum": ["a", "b"] } }]);
+        let before = post(op.clone(), json!([]));
+        assert!(breaks(&before, &before).is_empty());
+
+        // Additions that ask nothing more of a caller break nothing.
+        let mut more = op.clone();
+        more["parameters"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "in": "query", "name": "q", "schema": { "type": "string" } }));
+        more["requestBody"]["content"]["application/json"]["schema"]["properties"]["note"] =
+            json!({ "type": "string" });
+        more["parameters"][1]["schema"]["enum"] = json!(["a", "b", "c"]);
+        let after = post(more, json!([]));
+        assert!(breaks(&before, &after).is_empty());
+        assert_eq!(changes(&before, &after).breaking(), 0);
+
+        let mut worse = op.clone();
+        worse["parameters"][0]["required"] = json!(true);
+        worse["parameters"][1]["schema"]["enum"] = json!(["a"]);
+        worse["parameters"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "in": "header", "name": "X-New", "required": true }));
+        let schema = &mut worse["requestBody"]["content"]["application/json"]["schema"];
+        schema["required"] = json!(["name", "kind"]);
+        schema["properties"]["name"]["type"] = json!("integer");
+        schema["properties"]["kind"]["enum"] = json!(["cat"]);
+        // Required inside an object the caller sent before, and inside a new object (not named).
+        schema["properties"]["tag"]["required"] = json!(["id"]);
+        schema["properties"]["owner"] = json!({ "type": "object", "required": ["id"],
+            "properties": { "id": { "type": "string" } } });
+        worse["responses"]["200"]["content"] = json!({ "application/json": {} });
+        let after = post(worse, json!([{ "key": [] }]));
+        let mut got = breaks(&before, &after);
+        got.sort_by(|a, b| a.1.cmp(&b.1));
+        assert_eq!(
+            got,
+            [
+                (MediaTypeRemoved, "200 application/xml".into()),
+                (RequiredProperty, "body.kind".into()),
+                (EnumValueRemoved, "body.kind \"dog\"".into()),
+                (TypeChanged, "body.name".into()),
+                (RequiredProperty, "body.tag.id".into()),
+                (RequiredParam, "header X-New".into()),
+                (SecurityAdded, "key".into()),
+                (RequiredParam, "query page".into()),
+                (EnumValueRemoved, "query sort \"b\"".into()),
+            ]
+        );
+        assert_eq!(changes(&before, &after).breaking(), 1);
+
+        // A removed endpoint and a request media type no longer accepted.
+        let mut other = op.clone();
+        other["requestBody"]["content"] = json!({ "application/xml": { "schema": pet } });
+        let mut after = post(other, json!([]));
+        after.value["paths"].as_object_mut().unwrap().remove("/old");
+        after.index.endpoints.retain(|e| e.key != "GET /old");
+        assert_eq!(
+            breaks(&before, &after),
+            [(MediaTypeRemoved, "application/json".into())]
+        );
+        assert_eq!(changes(&before, &after).breaking(), 2);
+
+        // Another way in beside the old one breaks nothing; replacing it does.
+        let keyed = post(op.clone(), json!([{ "key": [] }]));
+        let either = post(op.clone(), json!([{ "key": [] }, { "bearer": [] }]));
+        assert!(breaks(&keyed, &either).is_empty());
+        let bearer = post(op, json!([{ "bearer": [] }]));
+        assert_eq!(breaks(&keyed, &bearer), [(SecurityAdded, "bearer".into())]);
     }
 }

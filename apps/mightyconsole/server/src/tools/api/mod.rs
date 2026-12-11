@@ -9,6 +9,7 @@
 //!   (§3.2) and a GET of each environment's base URL, without credentials.
 
 pub mod auth;
+pub mod background;
 pub mod build;
 pub mod changes;
 pub mod check;
@@ -345,6 +346,43 @@ pub fn resolved_servers(doc: &Document, base: &Url) -> Vec<ApiServer> {
 
 /// Starts a sync in the background when the copy is older than [`STALE_MS`] (DOC-30 §3.4),
 /// with the profile this connect resolved; recorded once it ends ([`crate::audit::Event::ApiSync`]).
+/// How long an opening counts for the notification (DOC-30 §3.17.6).
+pub const OPENED_WINDOW_MS: u64 = 14 * 24 * 60 * 60 * 1000;
+
+/// Tells who opened the API lately and may still read it of a new version that breaks callers.
+async fn announce(hub: &Arc<Hub>, store: Arc<Store>, profile_id: String, out: &ApiSyncOutput) {
+    let (Some(version), Some(counts)) = (out.version, out.counts) else {
+        return;
+    };
+    if out.outcome != sync::ApiSyncOutcome::New || counts.breaking == 0 {
+        return;
+    }
+    let since = security_types::unix_now_ms().saturating_sub(OPENED_WINDOW_MS);
+    let opened = {
+        let (store, id) = (store, profile_id.clone());
+        tokio::task::spawn_blocking(move || store.api_opened_since(&id, since)).await
+    };
+    let Ok(Ok(opened)) = opened else {
+        return;
+    };
+    let event = crate::core::AppEvent::ApiSpecChanged {
+        profile: profile_id.clone(),
+        version,
+        breaking: counts.breaking,
+    };
+    let _ = hub
+        .publish_to_readers(TOOL, profile_id, event, move |p| opened.contains(&p.id))
+        .await;
+}
+
+/// Confirmed by a sync within [`STALE_MS`] (an unchanged one too), or tried within the spacing.
+fn is_fresh(row: Option<&SpecRow>, now: u64) -> bool {
+    row.and_then(|r| r.last_attempt.as_ref()).is_some_and(|a| {
+        let age = now.saturating_sub(a.at);
+        age < sync::SPACING_MS || (a.outcome != "failed" && age < STALE_MS)
+    })
+}
+
 async fn sync_if_stale(
     hub: &Arc<Hub>,
     ctx: &Ctx,
@@ -361,16 +399,7 @@ async fn sync_if_stale(
     let Ok(Ok(row)) = row else {
         return;
     };
-    let now = security_types::unix_now_ms();
-    // Fresh: confirmed by a sync within STALE_MS (an unchanged one too), or tried within the spacing.
-    let fresh = row
-        .as_ref()
-        .and_then(|r| r.last_attempt.as_ref())
-        .is_some_and(|a| {
-            let age = now.saturating_sub(a.at);
-            age < sync::SPACING_MS || (a.outcome != "failed" && age < STALE_MS)
-        });
-    if fresh {
+    if is_fresh(row.as_ref(), security_types::unix_now_ms()) {
         return;
     }
     let hub = Arc::clone(hub);
@@ -379,7 +408,15 @@ async fn sync_if_stale(
         .map(|s| s.correlation_id().to_owned())
         .unwrap_or_default();
     tokio::spawn(async move {
-        let done = sync::sync(store, &profile_id, &profile, via, &principal.id, false).await;
+        let done = sync::sync(
+            Arc::clone(&store),
+            &profile_id,
+            &profile,
+            via,
+            &principal.id,
+            false,
+        )
+        .await;
         let (fields, error) = match &done {
             Ok(out) => (sync_notes(out), None),
             Err(e) => (
@@ -394,6 +431,9 @@ async fn sync_if_stale(
             fields,
             error,
         });
+        if let Ok(out) = &done {
+            announce(&hub, store, profile_id, out).await;
+        }
     });
 }
 
@@ -431,6 +471,13 @@ impl ApiApi {
         let handle = self
             .0
             .insert_for(&ctx.session().id, TOOL, Arc::new(conn), target.clone());
+        if let Some(store) = self.0.store() {
+            // Who opened it lately is told of a breaking version (§3.17.6); never fails the call.
+            let (store, id, user) = (store, input.profile_id.clone(), ctx.principal().id.clone());
+            let now = security_types::unix_now_ms();
+            let _ =
+                tokio::task::spawn_blocking(move || store.note_api_opened(&id, &user, now)).await;
+        }
         if profile.spec.is_some()
             && let Some(store) = self.0.store()
         {
@@ -649,8 +696,17 @@ impl ApiSpecApi {
             .connect_profile_via::<ConnectApiProfile>(&ctx, TOOL, id.clone())
             .await?;
         let force = input.force.unwrap_or(false);
-        let out = sync::sync(store, &id, &profile, via, &ctx.principal().id, force).await?;
+        let out = sync::sync(
+            Arc::clone(&store),
+            &id,
+            &profile,
+            via,
+            &ctx.principal().id,
+            force,
+        )
+        .await?;
         self.0.audit_notes().add(&ctx, sync_notes(&out));
+        announce(&self.0, store, id, &out).await;
         Ok(out)
     }
 
