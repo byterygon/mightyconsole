@@ -127,7 +127,8 @@ fn drafts(tool: &str) -> Vec<Value> {
                         { "type": "jwtBearer", "name": "jwt", "algorithm": "HS256" },
                         { "type": "awsSigV4", "name": "aws", "region": "us-east-1", "service": "s3" },
                         { "type": "oauth2Password", "name": "pw", "tokenUrl": format!("http://{closed}/token"),
-                          "clientId": "app" }] }),
+                          "clientId": "app" },
+                        { "type": "digest", "name": "dg" }] }),
             json!({ "spec": { "link": format!("https://{closed}/docs"), "credential": "header", "headerName": "X-Seed" },
                     "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("https://{closed}") }] }),
         ],
@@ -137,7 +138,7 @@ fn drafts(tool: &str) -> Vec<Value> {
 
 /// An API's credentials of an environment: a spec scheme's value and the parts of its extra
 /// schemes (DOC-30 §3.9.2, OQ 66).
-const API_SCHEME_SECRETS: [&str; 7] = [
+const API_SCHEME_SECRETS: [&str; 9] = [
     "environments.dev.schemes.bearerAuth",
     "environments.dev.schemes.jwt.privateKey",
     "environments.dev.schemes.aws.accessKeyId",
@@ -145,6 +146,8 @@ const API_SCHEME_SECRETS: [&str; 7] = [
     "environments.dev.schemes.pw.username",
     "environments.dev.schemes.pw.password",
     "environments.dev.schemes.pw.clientSecret",
+    "environments.dev.schemes.dg.username",
+    "environments.dev.schemes.dg.password",
 ];
 
 /// Every answer frame's payload, as text.
@@ -336,7 +339,7 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
                 let sends = [("api.send.read", "GET"), ("api.send.write", "POST")]
                     .into_iter()
                     .flat_map(|send| {
-                        ["bearerAuth", "jwt", "aws", "pw"].map(|scheme| (send, scheme))
+                        ["bearerAuth", "jwt", "aws", "pw", "dg"].map(|scheme| (send, scheme))
                     });
                 for ((procedure, method), scheme) in sends {
                     id += 1;

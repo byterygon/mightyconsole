@@ -609,7 +609,12 @@ fn build_request(
                 &env.schemes,
                 time::OffsetDateTime::now_utc(),
             )?;
-            (also, sign, login) = (prepared.also, prepared.sign, prepared.login);
+            (also, sign, login, digest) = (
+                prepared.also,
+                prepared.sign,
+                prepared.login,
+                prepared.digest,
+            );
             prepared.applied
         }
         Some(name) => {

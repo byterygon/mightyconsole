@@ -59,6 +59,9 @@ pub enum ApiExtraScheme {
     /// OAuth 2 password grant (RFC 6749 §4.3): the parts `username` and `password`, and
     /// `clientSecret` for a confidential client.
     Oauth2Password(OAuth2),
+    /// HTTP Digest (RFC 7616) with the parts `username` and `password`, answered after the API's
+    /// 401 challenge ([`super::digest`]).
+    Digest { name: String },
 }
 
 /// The settings of an OAuth 2 scheme.
@@ -89,7 +92,9 @@ pub enum ClientAuth {
 impl ApiExtraScheme {
     pub fn name(&self) -> &str {
         match self {
-            ApiExtraScheme::JwtBearer { name, .. } | ApiExtraScheme::AwsSigV4 { name, .. } => name,
+            ApiExtraScheme::JwtBearer { name, .. }
+            | ApiExtraScheme::AwsSigV4 { name, .. }
+            | ApiExtraScheme::Digest { name } => name,
             ApiExtraScheme::Oauth2ClientCredentials(o) | ApiExtraScheme::Oauth2Password(o) => {
                 &o.name
             }
@@ -102,7 +107,7 @@ impl ApiExtraScheme {
             ApiExtraScheme::JwtBearer { .. } => "privateKey",
             ApiExtraScheme::AwsSigV4 { .. } => "secretAccessKey",
             ApiExtraScheme::Oauth2ClientCredentials(_) => "clientSecret",
-            ApiExtraScheme::Oauth2Password(_) => "password",
+            ApiExtraScheme::Oauth2Password(_) | ApiExtraScheme::Digest { .. } => "password",
         }
     }
 }
@@ -181,6 +186,8 @@ pub fn check(schemes: &[ApiExtraScheme]) -> Result<(), (String, String)> {
                     }
                 }
             }
+            // Its settings are the API's challenge.
+            ApiExtraScheme::Digest { .. } => {}
             ApiExtraScheme::Oauth2ClientCredentials(o) | ApiExtraScheme::Oauth2Password(o) => {
                 if !is_token_url(&o.token_url) {
                     return Err((
@@ -253,6 +260,8 @@ pub struct Prepared {
     pub sign: Option<SigV4>,
     /// OAuth 2: the token is asked for when the request is sent ([`super::tokens`]).
     pub login: Option<super::tokens::Login>,
+    /// Digest: the user and password, answered after the API's 401 ([`super::digest`]).
+    pub digest: Option<(String, String)>,
 }
 
 fn refused(message: String) -> Refused {
@@ -288,6 +297,7 @@ pub fn prepare(
                 also: Vec::new(),
                 sign: None,
                 login: None,
+                digest: None,
             });
         }
     };
@@ -346,6 +356,7 @@ pub fn prepare(
                 also: Vec::new(),
                 sign: None,
                 login: None,
+                digest: None,
             })
         }
         ApiExtraScheme::AwsSigV4 {
@@ -378,6 +389,7 @@ pub fn prepare(
                     token,
                 }),
                 login: None,
+                digest: None,
             })
         }
         ApiExtraScheme::Oauth2ClientCredentials(settings)
@@ -431,6 +443,23 @@ pub fn prepare(
                     client_secret,
                     fingerprint,
                 }),
+                digest: None,
+            })
+        }
+        ApiExtraScheme::Digest { .. } => {
+            let username = part_of(from, "username")
+                .ok_or_else(|| refused(format!("{name} needs a username beside its password")))?;
+            Ok(Prepared {
+                applied: Applied {
+                    scheme: Some(name.to_owned()),
+                    whose,
+                    place: None,
+                    secret: Some(main.clone()),
+                },
+                also: vec![username.clone()],
+                sign: None,
+                login: None,
+                digest: Some((username, main)),
             })
         }
     }

@@ -1331,8 +1331,11 @@ async fn a_digest_challenge_is_answered_on_the_server_and_masked() {
             json!({ "tool": "api", "name": "Digest", "owner": { "kind": "shared" }, "fields": {
                 "spec": { "link": format!("http://127.0.0.1:{port}/openapi.json") },
                 "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://127.0.0.1:{port}/v1") }],
+                "extraSchemes": [{ "type": "digest", "name": "dx" }],
                 "onServerHost": true },
-                "secrets": { "environments.dev.schemes.digestAuth": format!("{user}:{password}") } }),
+                "secrets": { "environments.dev.schemes.digestAuth": format!("{user}:{password}"),
+                             "environments.dev.schemes.dx.username": user,
+                             "environments.dev.schemes.dx.password": password } }),
         )
         .await;
     let id = admin.result(1).await["id"].as_str().unwrap().to_owned();
@@ -1351,12 +1354,13 @@ async fn a_digest_challenge_is_answered_on_the_server_and_masked() {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
 
-    let send_digest = || {
+    let send_with = |scheme: &str| {
         json!({ "connId": conn, "environment": "dev", "request": {
             "kind": "request", "name": "d", "method": "GET", "path": "/digest", "params": [],
             "headers": [{ "name": "Authorization", "value": "typed" }],
-            "auth": { "kind": "scheme", "scheme": "digestAuth" }, "variables": {} } })
+            "auth": { "kind": "scheme", "scheme": scheme }, "variables": {} } })
     };
+    let send_digest = || send_with("digestAuth");
     bob.call(300, "api.send.read", send_digest()).await;
     let out = bob.result(300).await;
     assert_eq!(out["status"], 200, "{out}");
@@ -1403,6 +1407,17 @@ async fn a_digest_challenge_is_answered_on_the_server_and_masked() {
     for leak in [user, password.as_str(), want.as_str()] {
         assert!(!all.contains(leak), "{leak} in the audit log");
     }
+    // The extra scheme's parts give the same answer.
+    bob.call(305, "api.send.read", send_with("dx")).await;
+    let out = bob.result(305).await;
+    assert_eq!(out["status"], 200, "{out}");
+    assert_eq!(out["credential"]["scheme"], "dx");
+    assert!(
+        header(&echoed(&out), "authorization")
+            .unwrap()
+            .starts_with(&format!("Digest username=\"{user}\""))
+    );
+
     // A kept body never holds the answer, though the echo reflects it (its quotes escaped).
     bob.call(
         303,

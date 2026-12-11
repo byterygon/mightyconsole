@@ -474,3 +474,21 @@ fn the_password_grant_logs_in_as_one_owner_with_the_apis_client_when_mine_has_no
         (None, Some("s"))
     );
 }
+
+#[test]
+fn digest_takes_one_owners_username_and_password() {
+    let now = time::OffsetDateTime::now_utc();
+    let scheme: ApiExtraScheme =
+        serde_json::from_value(serde_json::json!({ "type": "digest", "name": "d" })).unwrap();
+    assert!(check(std::slice::from_ref(&scheme)).is_ok());
+    let api = parts(&[("d.username", "svc"), ("d.password", "api-pw")]);
+    assert!(prepare(&scheme, &parts(&[("d.password", "my-pw")]), &api, now).is_err());
+    let prepared = prepare(&scheme, &BTreeMap::new(), &api, now).unwrap();
+    assert_eq!(prepared.applied.whose, Whose::Api);
+    assert_eq!(prepared.applied.place, None);
+    assert_eq!(prepared.also, ["svc"]);
+    assert_eq!(
+        prepared.digest,
+        Some(("svc".to_owned(), "api-pw".to_owned()))
+    );
+}
