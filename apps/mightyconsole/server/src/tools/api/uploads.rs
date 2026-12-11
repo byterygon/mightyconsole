@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use ambidex::{Ctx, rpc};
@@ -71,7 +71,8 @@ struct State {
 pub struct Uploads {
     idle: Duration,
     max_person: u64,
-    dir: OnceLock<PathBuf>,
+    /// Set once the folder is emptied; the lock makes two first uploads empty it once.
+    dir: Mutex<Option<PathBuf>>,
     map: Mutex<HashMap<String, Arc<Slot>>>,
 }
 
@@ -80,7 +81,7 @@ impl Uploads {
         Uploads {
             idle,
             max_person,
-            dir: OnceLock::new(),
+            dir: Mutex::default(),
             map: Mutex::default(),
         }
     }
@@ -90,9 +91,10 @@ impl Uploads {
     }
 
     /// The folder, emptied the first time this process uses it: what a crash left goes.
-    fn dir(&self, hub: &Hub) -> Result<&Path, ToolError> {
-        if let Some(dir) = self.dir.get() {
-            return Ok(dir);
+    fn dir(&self, hub: &Hub) -> Result<PathBuf, ToolError> {
+        let mut dir = self.dir.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(dir) = dir.as_ref() {
+            return Ok(dir.clone());
         }
         let store = hub.store().ok_or_else(|| {
             ToolError::new(
@@ -102,7 +104,7 @@ impl Uploads {
             )
         })?;
         let data = store.path().parent().unwrap_or(Path::new(".")).to_owned();
-        let dir = data.join(FOLDER);
+        let path = data.join(FOLDER);
         let failed = |e: std::io::Error| {
             ToolError::new(
                 crate::core::ToolErrorKind::Remote,
@@ -110,11 +112,12 @@ impl Uploads {
                 format!("the server cannot keep files: {e}"),
             )
         };
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir).map_err(failed)?;
+        if path.exists() {
+            std::fs::remove_dir_all(&path).map_err(failed)?;
         }
-        crate::store::create_private_dir(&dir).map_err(failed)?;
-        Ok(self.dir.get_or_init(|| dir))
+        crate::store::create_private_dir(&path).map_err(failed)?;
+        *dir = Some(path.clone());
+        Ok(path)
     }
 
     /// The upload `id` of this session and connection.
