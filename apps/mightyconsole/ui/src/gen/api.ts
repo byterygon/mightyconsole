@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:3192654b758c8443935dd25587e01f7a52025a804bfa7a173c69f6c7be328773";
+export const SCHEMA_HASH = "sha256:2ab8bcc6cc76b1724442865ff96d9b218a23fac09a36cca5990d69e23ad41f0a";
 
 // ---- Types
 
@@ -264,7 +264,11 @@ whose: string,
 /**
  * The security scheme it was for.
  */
-scheme?: string, };
+scheme?: string, 
+/**
+ * The token the server asked for (DOC-30 §3.17.1): "Token from login, refreshed 2 min ago".
+ */
+login?: ApiLoginUsed, };
 
 /**
  * One of the specs a page lists.
@@ -593,6 +597,23 @@ export type ApiItemSummary = { id: string, kind: ApiItemKind, name: string, pare
  * How it fits the current spec.
  */
 fit: ApiFit, };
+
+/**
+ * A token from a token endpoint, never its value.
+ */
+export type ApiLoginUsed = { 
+/**
+ * When it was got, in ms since the epoch.
+ */
+fetchedAt: number, 
+/**
+ * The token endpoint is plain `http://` (DOC-30 OQ 4).
+ */
+unencrypted: boolean, 
+/**
+ * The API answered 401: the server logged in again and sent once more.
+ */
+resent: boolean, };
 
 /**
  * A field of a request that does not fit the current spec as it did.

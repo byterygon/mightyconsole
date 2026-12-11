@@ -33,6 +33,7 @@ pub mod schemes;
 pub mod send;
 mod swagger2;
 pub mod sync;
+pub mod tokens;
 pub mod uploads;
 
 use std::fmt;
@@ -323,6 +324,8 @@ pub struct ApiConn {
     pub responses: send::Held,
     /// The cookies the API's answers set, for this connection only (DOC-30 OQ 24).
     pub cookies: cookies::Jar,
+    /// The tokens the server asked for, for this connection only (DOC-30 OQ 35).
+    pub tokens: tokens::Tokens,
 }
 
 /// The servers of `doc`, resolved against `base` with their variables at their defaults.
@@ -471,6 +474,7 @@ impl ApiApi {
             profile_id: input.profile_id.clone(),
             responses: send::Held::default(),
             cookies: cookies::Jar::default(),
+            tokens: tokens::Tokens::default(),
         };
         let handle = self
             .0

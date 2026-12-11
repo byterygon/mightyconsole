@@ -383,3 +383,94 @@ fn a_scheme_changes_when_its_settings_do_or_it_goes() {
         ["a".to_owned(), "j".to_owned()].into()
     );
 }
+
+fn oauth(kind: &str) -> ApiExtraScheme {
+    serde_json::from_value(json!({
+        "type": kind, "name": "o", "tokenUrl": "https://idp.example/token",
+        "clientId": "app", "scopes": ["read", "api:write"],
+    }))
+    .unwrap()
+}
+
+#[test]
+fn oauth_settings_are_checked() {
+    assert_eq!(check(&[oauth("oauth2ClientCredentials")]), Ok(()));
+    let field = |patch: Value| {
+        let mut v = serde_json::to_value(oauth("oauth2Password")).unwrap();
+        for (k, x) in patch.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        let scheme: ApiExtraScheme = serde_json::from_value(v).unwrap();
+        check(&[scheme]).err().map(|(f, _)| f)
+    };
+    for url in [
+        "ftp://idp.example/token",
+        "https://user:pw@idp.example/token",
+        "https://idp.example/token#x",
+        "not a url",
+    ] {
+        assert_eq!(
+            field(json!({ "tokenUrl": url })).as_deref(),
+            Some("extraSchemes.0.tokenUrl"),
+            "{url}"
+        );
+    }
+    assert_eq!(
+        field(json!({ "scopes": ["two words"] })).as_deref(),
+        Some("extraSchemes.0.scopes")
+    );
+    assert_eq!(
+        field(json!({ "clientId": "" })).as_deref(),
+        Some("extraSchemes.0.clientId")
+    );
+    assert!(
+        serde_json::from_value::<ApiExtraScheme>(json!({
+            "type": "oauth2Password", "name": "o", "tokenUrl": "https://i/t", "clientId": "a",
+            "clientAuth": "jwt",
+        }))
+        .is_err()
+    );
+}
+
+#[test]
+fn the_password_grant_logs_in_as_one_owner_with_the_apis_client_when_mine_has_none() {
+    let now = time::OffsetDateTime::now_utc();
+    let scheme = oauth("oauth2Password");
+    let api = parts(&[
+        ("o.username", "service"),
+        ("o.password", "api-pw"),
+        ("o.clientSecret", "api-client"),
+    ]);
+    // My password without my username is refused, though the API has one.
+    assert!(prepare(&scheme, &parts(&[("o.password", "my-pw")]), &api, now).is_err());
+    let mine = parts(&[("o.username", "ann"), ("o.password", "my-pw")]);
+    let prepared = prepare(&scheme, &mine, &api, now).unwrap();
+    assert_eq!(prepared.applied.whose, Whose::Mine);
+    assert_eq!(prepared.applied.place, None);
+    let login = prepared.login.unwrap();
+    assert_eq!(login.password, Some(("ann".to_owned(), "my-pw".to_owned())));
+    assert_eq!(login.client_secret.as_deref(), Some("api-client"));
+    assert_eq!(prepared.also, ["ann", "api-client"]);
+    // A rotated secret gives another fingerprint: its old token is not reused.
+    let rotated = parts(&[("o.username", "ann"), ("o.password", "new-pw")]);
+    let again = prepare(&scheme, &rotated, &api, now)
+        .unwrap()
+        .login
+        .unwrap();
+    assert_ne!(again.fingerprint, login.fingerprint);
+    assert!(!login.fingerprint.contains("my-pw"));
+    // Client credentials: the API's secret, no password.
+    let cc = prepare(
+        &oauth("oauth2ClientCredentials"),
+        &BTreeMap::new(),
+        &parts(&[("o.clientSecret", "s")]),
+        now,
+    )
+    .unwrap();
+    assert_eq!(cc.applied.whose, Whose::Api);
+    let login = cc.login.unwrap();
+    assert_eq!(
+        (login.password, login.client_secret.as_deref()),
+        (None, Some("s"))
+    );
+}

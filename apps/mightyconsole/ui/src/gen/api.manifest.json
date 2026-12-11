@@ -1056,6 +1056,17 @@
     "ApiCredentialUsed": {
       "description": "Whose credential a send used, never its value.",
       "properties": {
+        "login": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiLoginUsed"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The token the server asked for (DOC-30 §3.17.1): \"Token from login, refreshed 2 min ago\"."
+        },
         "scheme": {
           "description": "The security scheme it was for.",
           "type": [
@@ -2401,6 +2412,31 @@
         "name",
         "updatedAt",
         "fit"
+      ],
+      "type": "object"
+    },
+    "ApiLoginUsed": {
+      "description": "A token from a token endpoint, never its value.",
+      "properties": {
+        "fetchedAt": {
+          "description": "When it was got, in ms since the epoch.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resent": {
+          "description": "The API answered 401: the server logged in again and sent once more.",
+          "type": "boolean"
+        },
+        "unencrypted": {
+          "description": "The token endpoint is plain `http://` (DOC-30 OQ 4).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fetchedAt",
+        "unencrypted",
+        "resent"
       ],
       "type": "object"
     },
@@ -34740,5 +34776,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:3192654b758c8443935dd25587e01f7a52025a804bfa7a173c69f6c7be328773"
+  "schema_hash": "sha256:2ab8bcc6cc76b1724442865ff96d9b218a23fac09a36cca5990d69e23ad41f0a"
 }

@@ -475,6 +475,17 @@ pub enum Event {
         fields: Vec<Note>,
         error: Option<String>,
     },
+    /// A request to an OAuth 2 token endpoint made for a send (DOC-30 §3.17.1): "every login is
+    /// a send in the audit log (`credential: login`)". The send's call is its parent. `fields`:
+    /// identifiers only (profile, environment, scheme, whose, grant, the endpoint's origin,
+    /// status); `error`: RFC 6749's `error` code or the status, never the endpoint's text.
+    ApiLogin {
+        principal: Principal,
+        target: Option<security_types::TargetRef>,
+        parent: String,
+        fields: Vec<Note>,
+        error: Option<String>,
+    },
 }
 
 /// Which entry of a command on a host ([`Event::HostCommand`]).
@@ -526,6 +537,7 @@ impl Event {
             } => "command.start",
             Event::HostCommand { .. } => "command.end",
             Event::ApiSync { .. } => "api.spec.sync",
+            Event::ApiLogin { .. } => "api.send.login",
             Event::Codec { operation, .. } => match operation.as_str() {
                 "decode" => "codec.decode",
                 "encode" => "codec.encode",
@@ -780,6 +792,33 @@ impl Event {
                     };
                     (chain, AuditDecision::Allow, outcome, all)
                 }
+                Event::ApiLogin {
+                    principal,
+                    fields,
+                    error,
+                    ..
+                } => {
+                    let mut all = vec![
+                        ("tool", "api".to_owned()),
+                        ("credential", "login".to_owned()),
+                    ];
+                    all.extend(fields.iter().map(|(k, v)| (*k, clip(v))));
+                    let outcome = match error {
+                        None => Outcome::Success,
+                        Some(e) => {
+                            all.push(("error", clip(e)));
+                            Outcome::Error {
+                                code: "Remote".to_owned(),
+                            }
+                        }
+                    };
+                    (
+                        AuditPrincipal::chain_of(principal),
+                        AuditDecision::Allow,
+                        outcome,
+                        all,
+                    )
+                }
             };
         let name = self.name();
         let (target, risk, input_digest) = match self {
@@ -793,11 +832,13 @@ impl Event {
                 input_digest,
                 ..
             } => (target.clone(), Risk::Write, *input_digest),
-            Event::ApiSync { target, .. } => (target.clone(), Risk::Read, Digest::ZERO),
+            Event::ApiSync { target, .. } | Event::ApiLogin { target, .. } => {
+                (target.clone(), Risk::Read, Digest::ZERO)
+            }
             _ => (None, Risk::Read, Digest::ZERO),
         };
         let parent_correlation_id = match self {
-            Event::ApiSync { parent, .. } => Some(parent.clone()),
+            Event::ApiSync { parent, .. } | Event::ApiLogin { parent, .. } => Some(parent.clone()),
             _ => None,
         };
         AuditEntry {
@@ -912,8 +953,18 @@ impl Event {
                 fields,
                 error,
                 ..
+            }
+            | Event::ApiLogin {
+                principal,
+                fields,
+                error,
+                ..
             } => format!(
-                "api.spec.sync (on connect) by {}: {}{}",
+                "{} by {}: {}{}",
+                match self {
+                    Event::ApiLogin { .. } => "api.send.login",
+                    _ => "api.spec.sync (on connect)",
+                },
                 principal.id,
                 fields
                     .iter()
