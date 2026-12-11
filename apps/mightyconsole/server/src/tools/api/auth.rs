@@ -130,6 +130,21 @@ pub fn apply(
                 // Stored as `username:password` (DOC-30 OQ 63).
                 "basic" => Place::Header("Authorization".into()),
                 "bearer" => Place::Header("Authorization".into()),
+                // Answered when the API sends its challenge (super::digest); no header first.
+                "digest" => {
+                    if !secret.contains(':') {
+                        return Err(Refused {
+                            field: "request.auth.scheme".into(),
+                            message: format!("{name} is Digest: store it as username:password"),
+                        });
+                    }
+                    return Ok(Applied {
+                        scheme: Some(name.to_owned()),
+                        whose,
+                        place: None,
+                        secret: Some(secret),
+                    });
+                }
                 other => return Err(unsupported(&format!("HTTP {other} authentication"))),
             }
         }
@@ -279,6 +294,8 @@ mod tests {
         );
         assert!(scheme(Some(&root), "nope").is_err());
         let digest = scheme(Some(&root), "digest").unwrap();
-        assert!(apply("digest", digest, Some(("u:p".into(), Whose::Api))).is_err());
+        let got = apply("digest", digest, Some(("u:p".into(), Whose::Api))).unwrap();
+        assert_eq!((got.place, got.secret.as_deref()), (None, Some("u:p")));
+        assert!(apply("digest", digest, Some(("up".into(), Whose::Api))).is_err());
     }
 }

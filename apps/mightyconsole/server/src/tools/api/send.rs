@@ -393,6 +393,8 @@ struct Built {
     sign: Option<super::schemes::SigV4>,
     /// OAuth 2: the token is asked for when the request is sent.
     login: Option<super::tokens::Login>,
+    /// HTTP Digest: the user and password, answered after the API's 401 challenge.
+    digest: Option<(String, String)>,
 }
 
 /// Builds the request `draft` for the environment `env` of `profile` (§3.7, §3.8.1, §3.8.3,
@@ -596,7 +598,7 @@ fn build_request(
     }
 
     // The credential, added by the server after the rest (§3.8.4).
-    let (mut also, mut sign, mut login) = (Vec::new(), None, None);
+    let (mut also, mut sign, mut login, mut digest) = (Vec::new(), None, None, None);
     let applied = match auth::chosen(&draft.auth, &inherited.auth, root, op.as_ref()) {
         None => Applied::none(None),
         Some(name) if mine.extra.iter().any(|s| s.name() == name) => {
@@ -607,7 +609,12 @@ fn build_request(
                 &env.schemes,
                 time::OffsetDateTime::now_utc(),
             )?;
-            (also, sign, login) = (prepared.also, prepared.sign, prepared.login);
+            (also, sign, login, digest) = (
+                prepared.also,
+                prepared.sign,
+                prepared.login,
+                prepared.digest,
+            );
             prepared.applied
         }
         Some(name) => {
@@ -631,7 +638,20 @@ fn build_request(
                 (_, Some(v)) if !v.is_empty() => Some((v.clone(), auth::Whose::Api)),
                 _ => None,
             };
-            auth::apply(&name, scheme, value)?
+            let applied = auth::apply(&name, scheme, value)?;
+            if scheme["type"] == "http"
+                && scheme["scheme"]
+                    .as_str()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("digest"))
+            {
+                digest = applied
+                    .secret
+                    .as_deref()
+                    .and_then(|v| v.split_once(':'))
+                    .map(|(user, password)| (user.to_owned(), password.to_owned()));
+                also.extend(digest.as_ref().map(|(_, password)| password.clone()));
+            }
+            applied
         }
     };
     let mut replaced = Vec::new();
@@ -661,6 +681,13 @@ fn build_request(
             cookies.push((name.clone(), value.clone()));
         }
         None => {}
+    }
+    if digest.is_some() {
+        let before = headers.len();
+        headers.retain(|(h, _)| !h.eq_ignore_ascii_case("authorization"));
+        if headers.len() != before {
+            replaced.push("Authorization".into());
+        }
     }
 
     let url = build::url(&base, &path, &path_values, &query)?;
@@ -737,6 +764,7 @@ fn build_request(
         rules,
         sign,
         login,
+        digest,
         url,
         headers,
         body: body_pieces,
@@ -1234,7 +1262,49 @@ async fn send_noted(
             .await?;
         // A 401 to a token from a login: log in once more and send again once (§3.17.1).
         let resend = !again && built.login.is_some() && got.status == 401;
+        // A 401 with a Digest challenge: answer it and send again once (§3.16).
+        let digest = match &built.digest {
+            Some((user, password)) if !again && got.status == 401 => {
+                let challenges = super::digest::challenges(
+                    got.headers
+                        .iter()
+                        .filter(|(h, _)| h.eq_ignore_ascii_case("www-authenticate"))
+                        .map(|(_, v)| v.as_str()),
+                );
+                let cnonce = random_id();
+                let answers: Vec<_> = challenges
+                    .iter()
+                    .map(|c| {
+                        super::digest::answer(
+                            c,
+                            &method,
+                            &built.url.path_query,
+                            user,
+                            password,
+                            &cnonce,
+                        )
+                    })
+                    .collect();
+                // The strongest one this server can answer; refused only if none.
+                let pick = answers.iter().position(Result::is_ok).unwrap_or(0);
+                answers
+                    .into_iter()
+                    .nth(pick)
+                    .transpose()
+                    .map_err(refused)?
+                    .map(|answered| (user.clone(), answered))
+            }
+            _ => None,
+        };
         answer = Some(got);
+        if let Some((user, (value, response))) = digest {
+            built.headers.push(("Authorization".into(), value.clone()));
+            // Each alone too: an API that echoes the header escapes its quotes.
+            built.secrets.extend([value, response, user]);
+            built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+            notes.push(("resent", "after 401, with a Digest answer".to_owned()));
+            continue;
+        }
         if !resend {
             break;
         }

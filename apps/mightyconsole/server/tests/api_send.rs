@@ -21,7 +21,9 @@ const BIG: usize = 3 * 1024 * 1024 / 2;
 fn spec() -> Value {
     json!({ "openapi": "3.0.3", "info": { "title": "Echo", "version": "1" },
         "security": [{ "bearerAuth": [] }],
-        "components": { "securitySchemes": { "bearerAuth": { "type": "http", "scheme": "bearer" } } },
+        "components": { "securitySchemes": {
+            "bearerAuth": { "type": "http", "scheme": "bearer" },
+            "digestAuth": { "type": "http", "scheme": "digest" } } },
         "paths": {
             "/echo/{id}": { "get": { "operationId": "echo", "parameters": [
                 { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
@@ -87,6 +89,12 @@ async fn echo_site() -> u16 {
                         ("401 Unauthorized", String::new(), b"{}".to_vec())
                     }
                     "/v1/always401" => ("401 Unauthorized", String::new(), b"{}".to_vec()),
+                    // HTTP Digest (RFC 7616): a challenge until a Digest answer comes.
+                    "/v1/digest" if !authorization.is_some_and(|a| a.starts_with("Digest ")) => (
+                        "401 Unauthorized",
+                        format!("www-authenticate: Basic realm=\"r\"\r\nwww-authenticate: Digest realm=\"{DIGEST_REALM}\", qop=\"auth\", algorithm=SHA-256, nonce=\"n0nce\", opaque=\"op\"\r\n"),
+                        b"{}".to_vec(),
+                    ),
                     "/openapi.json" => ("200 OK", String::new(), spec().to_string().into_bytes()),
                     "/v1/redirect" => (
                         "302 Found",
@@ -132,6 +140,8 @@ async fn echo_site() -> u16 {
     });
     port
 }
+
+const DIGEST_REALM: &str = "echo@test";
 
 /// The grants the token endpoint of [`echo_site`] was asked for: `grant_type`, and `basic` when
 /// the client came in the header.
@@ -952,7 +962,7 @@ async fn after_rules_set_my_variables_and_assert_and_the_next_send_uses_them() {
         [&json!("api"), &json!("folder"), &json!("request")]
     );
     assert_eq!(rules[1]["folder"], folder);
-    assert_eq!(rules[1]["actual"], "•••");
+    assert_eq!(rules[1]["actual"], "•••", "{out}");
     let passed: Vec<&Value> = rules.iter().map(|r| &r["passed"]).collect();
     let (t, f, n) = (&json!(true), &json!(false), &Value::Null);
     assert_eq!(passed, [t, n, t, t, n, f, f], "{out}");
@@ -1290,5 +1300,153 @@ async fn an_oauth_token_is_asked_for_by_the_server_kept_and_asked_again_after_a_
         .await;
         let kept = bob.result(n).await.to_string();
         assert!(!kept.contains("tok-"), "{kept}");
+    }
+}
+
+#[tokio::test]
+async fn a_digest_challenge_is_answered_on_the_server_and_masked() {
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        mightyconsole_server::StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+            ..mightyconsole_server::StartOptions::default()
+        },
+    )
+    .await;
+    let port = echo_site().await;
+    let admin_id = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .unwrap()
+        .principal_id();
+    let mut admin = t.tab(&t.browser_as(&admin_id, &[]).await).await;
+    let (user, password) = ("mufasa-digest", format!("circle-{}", "o".repeat(12)));
+    admin
+        .call(
+            1,
+            "profiles.create",
+            json!({ "tool": "api", "name": "Digest", "owner": { "kind": "shared" }, "fields": {
+                "spec": { "link": format!("http://127.0.0.1:{port}/openapi.json") },
+                "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://127.0.0.1:{port}/v1") }],
+                "extraSchemes": [{ "type": "digest", "name": "dx" }],
+                "onServerHost": true },
+                "secrets": { "environments.dev.schemes.digestAuth": format!("{user}:{password}"),
+                             "environments.dev.schemes.dx.username": user,
+                             "environments.dev.schemes.dx.password": password } }),
+        )
+        .await;
+    let id = admin.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut bob = person(&t, &mut admin, 2, "human:oidc:bob", "viewer").await;
+    bob.call(10, "api.connect", json!({ "profileId": id }))
+        .await;
+    let conn = bob.result(10).await["connId"].clone();
+    let mut n = 11;
+    loop {
+        bob.call(n, "api.spec.versions", json!({ "connId": conn }))
+            .await;
+        if bob.result(n).await["current"] == 1 || n > 200 {
+            break;
+        }
+        n += 1;
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    let send_with = |scheme: &str| {
+        json!({ "connId": conn, "environment": "dev", "request": {
+            "kind": "request", "name": "d", "method": "GET", "path": "/digest", "params": [],
+            "headers": [{ "name": "Authorization", "value": "typed" }],
+            "auth": { "kind": "scheme", "scheme": scheme }, "variables": {} } })
+    };
+    let send_digest = || send_with("digestAuth");
+    bob.call(300, "api.send.read", send_digest()).await;
+    let out = bob.result(300).await;
+    assert_eq!(out["status"], 200, "{out}");
+    assert_eq!(out["replaced"], json!(["Authorization"]));
+    let auth = header(&echoed(&out), "authorization").unwrap().to_owned();
+    let param = |name: &str| {
+        let at = auth.find(&format!("{name}=")).unwrap() + name.len() + 1;
+        auth[at..]
+            .split(',')
+            .next()
+            .unwrap()
+            .trim_matches('"')
+            .to_owned()
+    };
+    // The SHA-256 answer (RFC 7616 §3.4.1) to the second challenge; the Basic one is skipped.
+    use sha2::Digest as _;
+    let hex = |text: String| -> String {
+        sha2::Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let ha1 = hex(format!("{user}:{DIGEST_REALM}:{password}"));
+    let ha2 = hex("GET:/v1/digest".to_owned());
+    let want = hex(format!(
+        "{ha1}:n0nce:{}:{}:auth:{ha2}",
+        param("nc"),
+        param("cnonce")
+    ));
+    assert_eq!(param("response"), want, "{auth}");
+    assert_eq!(param("uri"), "/v1/digest");
+    assert_eq!(param("opaque"), "op");
+
+    let timeline = out["timeline"].to_string();
+    assert!(
+        timeline.contains(r#"{"name":"Authorization","value":"•••"}"#),
+        "{timeline}"
+    );
+    for leak in [user, password.as_str(), want.as_str()] {
+        assert!(!timeline.contains(leak), "{leak} in {timeline}");
+    }
+    let all = format!("{:?}", log.entries());
+    assert!(all.contains("with a Digest answer"), "{all}");
+    for leak in [user, password.as_str(), want.as_str()] {
+        assert!(!all.contains(leak), "{leak} in the audit log");
+    }
+    // The extra scheme's parts give the same answer.
+    bob.call(305, "api.send.read", send_with("dx")).await;
+    let out = bob.result(305).await;
+    assert_eq!(out["status"], 200, "{out}");
+    assert_eq!(out["credential"]["scheme"], "dx");
+    assert!(
+        header(&echoed(&out), "authorization")
+            .unwrap()
+            .starts_with(&format!("Digest username=\"{user}\""))
+    );
+
+    // A kept body never holds the answer, though the echo reflects it (its quotes escaped).
+    bob.call(
+        303,
+        "api.prefs.set",
+        json!({ "connId": conn, "historyBodies": true }),
+    )
+    .await;
+    bob.result(303).await;
+    bob.call(304, "api.send.read", send_digest()).await;
+    let out = bob.result(304).await;
+    assert_eq!(out["status"], 200, "{out}");
+    let sent = header(&echoed(&out), "authorization").unwrap().to_owned();
+    let response = sent.split("response=\"").nth(1).unwrap()[..64].to_owned();
+    bob.call(301, "api.history.list", json!({ "connId": conn }))
+        .await;
+    let list = bob.result(301).await["entries"].clone();
+    bob.call(
+        302,
+        "api.history.get",
+        json!({ "connId": conn, "id": list[0]["id"] }),
+    )
+    .await;
+    let kept = bob.result(302).await;
+    let body =
+        String::from_utf8(BASE64.decode(kept["bodyBase64"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(body.contains("authorization"), "{body}");
+    for text in [kept.to_string(), body] {
+        for leak in [user, password.as_str(), response.as_str()] {
+            assert!(!text.contains(leak), "{leak} in {text}");
+        }
     }
 }
