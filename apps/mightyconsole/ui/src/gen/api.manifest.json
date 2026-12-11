@@ -957,6 +957,94 @@
       ],
       "type": "object"
     },
+    "ApiDriftClearOutput": {
+      "properties": {
+        "cleared": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cleared"
+      ],
+      "type": "object"
+    },
+    "ApiDriftOutput": {
+      "properties": {
+        "rows": {
+          "description": "By endpoint, status and place.",
+          "items": {
+            "$ref": "#/$defs/ApiDriftRow"
+          },
+          "type": "array"
+        },
+        "version": {
+          "description": "The spec version counted against; 0 before the first copy.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "ApiDriftRow": {
+      "properties": {
+        "count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "endpoint": {
+          "description": "The endpoint key (`GET /users/{}`).",
+          "type": "string"
+        },
+        "first": {
+          "description": "Unix milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "found": {
+          "description": "The JSON type found, for `type` (`null`); the media type found, for `mediaType`.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`status`, `mediaType`, `notJson`, `type`, `required`, `enum`, `format`, `extraProperty`,\n`schema`.",
+          "type": "string"
+        },
+        "last": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "Where in the body (`$.users[*].email`); empty for the status or the media type.",
+          "type": "string"
+        },
+        "status": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "endpoint",
+        "status",
+        "path",
+        "kind",
+        "found",
+        "count",
+        "first",
+        "last"
+      ],
+      "type": "object"
+    },
     "ApiDynamicValue": {
       "description": "A dynamic value made for the send (§3.17.3).",
       "properties": {
@@ -2296,6 +2384,65 @@
       ],
       "type": "object"
     },
+    "ApiMismatch": {
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ApiMismatchKind"
+        },
+        "message": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Where in this body (a JSON pointer); empty for the status or the media type.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "path",
+        "message"
+      ],
+      "type": "object"
+    },
+    "ApiMismatchKind": {
+      "description": "What a mismatch is about.",
+      "oneOf": [
+        {
+          "enum": [
+            "type",
+            "required",
+            "enum",
+            "format"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "status",
+          "description": "A status the endpoint does not declare.",
+          "type": "string"
+        },
+        {
+          "const": "mediaType",
+          "description": "A media type its response does not list.",
+          "type": "string"
+        },
+        {
+          "const": "notJson",
+          "description": "A JSON media type whose body is not JSON.",
+          "type": "string"
+        },
+        {
+          "const": "extraProperty",
+          "description": "A property where `additionalProperties` is false.",
+          "type": "string"
+        },
+        {
+          "const": "schema",
+          "description": "Any other keyword (a length, a pattern, a range…).",
+          "type": "string"
+        }
+      ]
+    },
     "ApiMoved": {
       "properties": {
         "from": {
@@ -2721,6 +2868,33 @@
       ],
       "type": "object"
     },
+    "ApiResponseCheck": {
+      "description": "The response against the spec.",
+      "properties": {
+        "mismatches": {
+          "items": {
+            "$ref": "#/$defs/ApiMismatch"
+          },
+          "type": "array"
+        },
+        "more": {
+          "description": "More than [`MAX_MISMATCHES`]: the rest are not listed.",
+          "type": "boolean"
+        },
+        "unchecked": {
+          "description": "Why the body was not checked: the request is outside the spec, the body was cut, the\nschema reaches outside the spec or cannot be read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mismatches",
+        "more"
+      ],
+      "type": "object"
+    },
     "ApiResponsePart": {
       "properties": {
         "base64": {
@@ -3073,6 +3247,17 @@
       "properties": {
         "body": {
           "$ref": "#/$defs/ApiResponseBody"
+        },
+        "check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiResponseCheck"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The answer against the spec; none for a request outside it (DOC-30 §3.8.5)."
         },
         "cookiesSet": {
           "description": "The cookies the answer set, now in the jar.",
@@ -26903,6 +27088,48 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.drift.clear",
+      "output": {
+        "$ref": "#/$defs/ApiDriftClearOutput"
+      },
+      "perm": "api.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.drift.list",
+      "output": {
+        "$ref": "#/$defs/ApiDriftOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiHistoryDeleteInput"
       },
       "kind": "mutation",
@@ -34046,5 +34273,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:471c20eced1e502842868bf0799e665e5901580acf4f6acd6e495bd7edde6e21"
+  "schema_hash": "sha256:9848c882ac35aa5ff467047f53e5bb3e7857d74b0e215ed4aaa02ce579c86d55"
 }

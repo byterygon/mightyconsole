@@ -25,7 +25,10 @@ fn spec() -> Value {
         "paths": {
             "/echo/{id}": { "get": { "operationId": "echo", "parameters": [
                 { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
-                { "name": "q", "in": "query", "schema": { "type": "string" } }], "responses": {} } },
+                { "name": "q", "in": "query", "schema": { "type": "string" } }], "responses": {
+                    "200": { "content": { "application/json": { "schema": {
+                        "type": "object", "required": ["method", "target"],
+                        "properties": { "body": { "type": "integer" } } } } } } } } },
             "/items": { "post": { "operationId": "addItem", "responses": {} } },
         } })
 }
@@ -305,6 +308,51 @@ async fn a_send_goes_under_the_base_url_with_the_right_credential_and_is_audited
         assert!(!text.contains("bob-token"), "{text}");
         assert!(!text.contains("api-token-1"), "{text}");
     }
+
+    // The answer is checked against the spec, and the difference counted for the drift report
+    // with no value of the answer (§3.8.5, §3.17.9).
+    viewer.call(320, "api.send.read", send(get_echo("2"))).await;
+    let out = viewer.result(320).await;
+    assert_eq!(out["check"]["mismatches"][0]["kind"], "type", "{out}");
+    assert_eq!(out["check"]["mismatches"][0]["path"], "/body", "{out}");
+    viewer
+        .call(321, "api.drift.list", json!({ "connId": conn }))
+        .await;
+    let report = viewer.result(321).await;
+    let row = &report["rows"][0];
+    assert_eq!(
+        (&row["endpoint"], &row["path"], &row["kind"], &row["found"]),
+        (
+            &json!("GET /echo/{}"),
+            &json!("$.body"),
+            &json!("type"),
+            &json!("string")
+        ),
+        "{report}"
+    );
+    assert!(row["count"].as_u64().unwrap() >= 2, "{report}");
+    assert!(!report.to_string().contains("token"), "{report}");
+    // Only the API's editors clear it: a viewer has no api.write, an operator does not edit it.
+    viewer
+        .call(322, "api.drift.clear", json!({ "connId": conn }))
+        .await;
+    viewer.error(322, Code::PermissionDenied).await;
+    operator
+        .call(323, "api.connect", json!({ "profileId": id }))
+        .await;
+    let theirs = operator.result(323).await["connId"].clone();
+    operator
+        .call(324, "api.drift.clear", json!({ "connId": theirs }))
+        .await;
+    operator.error(324, Code::PermissionDenied).await;
+    admin
+        .call(325, "api.connect", json!({ "profileId": id }))
+        .await;
+    let mine = admin.result(325).await["connId"].clone();
+    admin
+        .call(326, "api.drift.clear", json!({ "connId": mine }))
+        .await;
+    assert_eq!(admin.result(326).await["cleared"], 1);
 
     // A viewer cannot send what writes, nor a write method through the read procedure.
     viewer

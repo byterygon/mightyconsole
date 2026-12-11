@@ -47,6 +47,7 @@ fn mine() -> Mine {
         prefs: super::super::prefs::Prefs::default(),
         schemes: BTreeMap::new(),
         variables: BTreeMap::new(),
+        spec_version: 1,
         files: BTreeMap::new(),
     }
 }

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:471c20eced1e502842868bf0799e665e5901580acf4f6acd6e495bd7edde6e21";
+export const SCHEMA_HASH = "sha256:9848c882ac35aa5ff467047f53e5bb3e7857d74b0e215ed4aaa02ce579c86d55";
 
 // ---- Types
 
@@ -243,6 +243,41 @@ scheme?: string, };
  * One of the specs a page lists.
  */
 export type ApiDefinition = { name: string, url: string, };
+
+export type ApiDriftClearOutput = { cleared: number, };
+
+export type ApiDriftOutput = { 
+/**
+ * The spec version counted against; 0 before the first copy.
+ */
+version: number, 
+/**
+ * By endpoint, status and place.
+ */
+rows: Array<ApiDriftRow>, };
+
+export type ApiDriftRow = { 
+/**
+ * The endpoint key (`GET /users/{}`).
+ */
+endpoint: string, status: number, 
+/**
+ * Where in the body (`$.users[*].email`); empty for the status or the media type.
+ */
+path: string, 
+/**
+ * `status`, `mediaType`, `notJson`, `type`, `required`, `enum`, `format`, `extraProperty`,
+ * `schema`.
+ */
+kind: string, 
+/**
+ * The JSON type found, for `type` (`null`); the media type found, for `mediaType`.
+ */
+found: string, count: number, 
+/**
+ * Unix milliseconds.
+ */
+first: number, last: number, };
 
 /**
  * A dynamic value made for the send (§3.17.3).
@@ -565,6 +600,17 @@ value: string, };
 
 export type ApiMineSecretsOutput = { secrets: Array<ApiMineSecret>, };
 
+export type ApiMismatch = { kind: ApiMismatchKind, 
+/**
+ * Where in this body (a JSON pointer); empty for the status or the media type.
+ */
+path: string, message: string, };
+
+/**
+ * What a mismatch is about.
+ */
+export type ApiMismatchKind = "status" | "mediaType" | "notJson" | "type" | "required" | "enum" | "format" | "extraProperty" | "schema";
+
 export type ApiMoved = { operationId: string, 
 /**
  * The endpoint key before.
@@ -691,6 +737,20 @@ decoded?: string,
  */
 responseId?: string, };
 
+/**
+ * The response against the spec.
+ */
+export type ApiResponseCheck = { 
+/**
+ * Why the body was not checked: the request is outside the spec, the body was cut, the
+ * schema reaches outside the spec or cannot be read.
+ */
+unchecked?: string, mismatches: Array<ApiMismatch>, 
+/**
+ * More than [`MAX_MISMATCHES`]: the rest are not listed.
+ */
+more: boolean, };
+
 export type ApiResponsePart = { 
 /**
  * At most 1 MiB from `offset`, base64.
@@ -808,7 +868,11 @@ cookiesSet: Array<ApiCookie>,
 /**
  * Whether the send is in my history (it is not when my usage is full).
  */
-inHistory: boolean, timeline: ApiTimeline, };
+inHistory: boolean, 
+/**
+ * The answer against the spec; none for a request outside it (DOC-30 §3.8.5).
+ */
+check?: ApiResponseCheck, timeline: ApiTimeline, };
 
 /**
  * A server the spec lists: information only, never adopted (DOC-30 §3.9.2).
@@ -7501,6 +7565,8 @@ export interface Procedures {
   readonly "api.cookies.list": ProcedureDef<"query", ApiCookiesInput, ApiCookiesOutput, ToolError>;
   readonly "api.cookies.set": ProcedureDef<"mutation", ApiCookieSetInput, ApiCookiesOutput, ToolError>;
   readonly "api.disconnect": ProcedureDef<"mutation", ApiConnIdInput, Empty, ToolError>;
+  readonly "api.drift.clear": ProcedureDef<"mutation", ApiConnIdInput, ApiDriftClearOutput, ToolError>;
+  readonly "api.drift.list": ProcedureDef<"query", ApiConnIdInput, ApiDriftOutput, ToolError>;
   readonly "api.history.delete": ProcedureDef<"mutation", ApiHistoryDeleteInput, ApiHistoryDeleted, ToolError>;
   readonly "api.history.get": ProcedureDef<"query", ApiHistoryGetInput, ApiHistoryDetail, ToolError>;
   readonly "api.history.list": ProcedureDef<"query", ApiConnIdInput, ApiHistoryList, ToolError>;
@@ -7890,6 +7956,10 @@ export interface Api {
       readonly set: Procedures["api.cookies.set"];
     };
     readonly disconnect: Procedures["api.disconnect"];
+    readonly drift: {
+      readonly clear: Procedures["api.drift.clear"];
+      readonly list: Procedures["api.drift.list"];
+    };
     readonly history: {
       readonly delete: Procedures["api.history.delete"];
       readonly get: Procedures["api.history.get"];
@@ -8764,6 +8834,28 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    drift: {
+      clear: {
+        name: "api.drift.clear",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "api.drift.list",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     history: {
       delete: {

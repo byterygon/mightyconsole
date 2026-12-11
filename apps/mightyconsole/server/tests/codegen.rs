@@ -279,6 +279,14 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         ("api.disconnect", Mutation, "api.read", Risk::Read, defaults),
+        (
+            "api.drift.clear",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            defaults,
+        ),
+        ("api.drift.list", Query, "api.read", Risk::Read, defaults),
         // My history (TSK-266, DOC-30 OQ 23).
         (
             "api.history.delete",

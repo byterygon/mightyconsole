@@ -183,6 +183,10 @@ pub struct ApiSendOutput {
     pub cookies_set: Vec<super::cookies::ApiCookie>,
     /// Whether the send is in my history (it is not when my usage is full).
     pub in_history: bool,
+    /// The answer against the spec; none for a request outside it (DOC-30 §3.8.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub check: Option<super::check::ApiResponseCheck>,
     pub timeline: ApiTimeline,
 }
 
@@ -293,6 +297,8 @@ struct Mine {
     schemes: BTreeMap<String, String>,
     /// My secret variables for the environment.
     variables: BTreeMap<String, String>,
+    /// The version `spec` is (0 before the first copy).
+    spec_version: u64,
     /// The files the draft names, by upload id: uploaded by this session on this connection.
     files: BTreeMap<String, super::uploads::Ready>,
 }
@@ -341,6 +347,11 @@ fn read_mine(
         prefs,
         schemes,
         variables,
+        spec_version: store
+            .api_spec(profile)
+            .map_err(super::store_error)?
+            .and_then(|r| r.current)
+            .unwrap_or(0),
         files: BTreeMap::new(),
     })
 }
@@ -934,6 +945,7 @@ async fn send_noted(
         redirect,
         cookies_set,
         in_history: false,
+        check: None,
         timeline: ApiTimeline {
             request_line,
             request_headers,
@@ -964,6 +976,58 @@ async fn send_noted(
                 .collect(),
         },
     };
+
+    // The answer against the spec (§3.8.5), and its differences counted for the drift report
+    // (§3.17.9): a failure to count never fails the send.
+    if let Some(spec) = mine.spec.clone().filter(|_| !built.endpoint.is_empty()) {
+        let (body, endpoint, status, cut, head) = (
+            Arc::clone(&body),
+            built.endpoint.clone(),
+            answer.status,
+            answer.cut,
+            method == "HEAD",
+        );
+        let media = answer
+            .headers
+            .iter()
+            .find(|(h, _)| h.eq_ignore_ascii_case("content-type"))
+            .map(|(_, v)| v.clone());
+        let (store, profile_id, version) =
+            (Arc::clone(&store), profile_id.clone(), mine.spec_version);
+        out.check = blocking(move || {
+            let answer = super::check::Answer {
+                status,
+                content_type: media.as_deref(),
+                body: &body,
+                cut,
+                head,
+            };
+            let Some((check, drift)) = super::check::check(&spec, &endpoint, &answer) else {
+                return Ok(None);
+            };
+            let rows: Vec<crate::store::api_specs::DriftRow> = drift
+                .into_iter()
+                .map(|d| crate::store::api_specs::DriftRow {
+                    endpoint: endpoint.clone(),
+                    status,
+                    path: d.path,
+                    kind: d.kind.as_str().to_owned(),
+                    found: d.found,
+                    version,
+                    count: 0,
+                    first: 0,
+                    last: 0,
+                })
+                .collect();
+            if !rows.is_empty() && version > 0 {
+                let now = u64::try_from(super::cookies::now_ms()).unwrap_or(0);
+                let _ = store.count_api_drift(&profile_id, version, &rows, now);
+            }
+            Ok(Some(check))
+        })
+        .await
+        .unwrap_or(None);
+    }
 
     // History (DOC-30 OQ 23): the request as sent, credentials and cookie values masked; the
     // response only when I keep them, with the send's secrets masked in it too (an API may echo
