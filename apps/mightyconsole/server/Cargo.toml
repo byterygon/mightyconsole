@@ -148,6 +148,8 @@ futures-util = { version = "0.3.34", default-features = false, features = ["sink
 russh = { version = "0.65.2", default-features = false, features = ["ring", "rsa"] }
 # The stand-in Docker Engine of tests/docker.rs.
 hyper = { version = "1.12.0", default-features = false, features = ["http1", "server"] }
+# An RSA key for the JWT bearer tests (tools/api/schemes): already in the tree through jsonwebtoken.
+rsa = "0.10.0"
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["io-util", "process", "test-util"] }
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }

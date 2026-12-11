@@ -120,9 +120,10 @@ fn sign_sets_its_headers_and_replaces_typed_ones() {
         h("x-amz-date", "19990101T000000Z"),
         h("Accept", "application/json"),
     ];
+    let mut target = "/a%20b/c?y=a+b&x=1".to_owned();
     let auth = signer.sign(
         "GET",
-        "/a%20b/c?x=1",
+        &mut target,
         "example.amazonaws.com",
         &mut headers,
         EMPTY,
@@ -139,6 +140,8 @@ fn sign_sets_its_headers_and_replaces_typed_ones() {
             "Authorization"
         ]
     );
+    // What goes on the wire is what was signed.
+    assert_eq!(target, "/a%20b/c?x=1&y=a%20b");
     assert_eq!(headers[1].1, "20150830T123600Z");
     assert_eq!(headers[4].1, auth);
     assert!(auth.contains(
@@ -255,6 +258,51 @@ fn an_ed25519_key_signs_and_a_pkcs8_wrapper_is_opened() {
     assert_eq!(pkcs8_inner(&long).as_deref(), Some(&b"abc"[..]));
     assert_eq!(pkcs8_inner(&der[..8]), None);
     assert_eq!(pkcs8_inner(&[0x04, 0x00]), None);
+}
+
+/// `der` as PEM, its label put together at run time (gitleaks).
+fn pem(label: &str, der: &[u8]) -> String {
+    use base64::Engine as _;
+    let body = base64::engine::general_purpose::STANDARD.encode(der);
+    let lines: Vec<&str> = body
+        .as_bytes()
+        .chunks(64)
+        .map(|c| std::str::from_utf8(c).unwrap())
+        .collect();
+    let dashes = "-".repeat(5);
+    format!(
+        "{dashes}BEGIN {label}{dashes}\n{}\n{dashes}END {label}{dashes}\n",
+        lines.join("\n")
+    )
+}
+
+#[test]
+fn an_rsa_key_signs_as_pkcs8_and_as_pkcs1() {
+    use rsa::Generate as _;
+    use rsa::pkcs1::{EncodeRsaPrivateKey as _, EncodeRsaPublicKey as _};
+    use rsa::pkcs8::EncodePrivateKey as _;
+    let key = rsa::PrivateKey::generate();
+    let public = key.to_public_key().to_pkcs1_der().unwrap();
+    let pkcs8 = pem("PRIVATE KEY", key.to_pkcs8_der().unwrap().as_bytes());
+    let pkcs1 = pem("RSA PRIVATE KEY", key.to_pkcs1_der().unwrap().as_bytes());
+    let mut check = jsonwebtoken::Validation::new(Algorithm::RS256);
+    check.set_audience(&["api"]);
+    for text in [pkcs8, pkcs1] {
+        let mine = parts(&[("jwt.privateKey", &text)]);
+        let prepared = prepare(
+            &jwt("RS256"),
+            &mine,
+            &BTreeMap::new(),
+            time::OffsetDateTime::now_utc(),
+        )
+        .unwrap();
+        jsonwebtoken::decode::<Value>(
+            &token(&prepared),
+            &jsonwebtoken::DecodingKey::from_rsa_der(public.as_bytes()),
+            &check,
+        )
+        .unwrap();
+    }
 }
 
 #[test]

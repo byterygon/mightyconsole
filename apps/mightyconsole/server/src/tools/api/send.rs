@@ -908,7 +908,7 @@ async fn send_noted(
         }
         let authorization = sign.sign(
             &method,
-            &built.url.path_query,
+            &mut built.url.path_query,
             &host_header(&built.url.base),
             &mut built.headers,
             &hash,

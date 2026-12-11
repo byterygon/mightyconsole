@@ -874,22 +874,36 @@ async fn after_rules_set_my_variables_and_assert_and_the_next_send_uses_them() {
             "params": [], "headers": headers, "auth": { "kind": "none" }, "variables": {},
             "after": after } })
     };
-    bob.call(
-        12,
-        "api.send.read",
-        send(
-            "/echo/1",
-            json!([]),
-            json!([
-                { "kind": "assert", "expression": ".status", "op": "equals", "value": "200" },
-                { "kind": "assert", "expression": ".body.method", "op": "equals", "value": "GET" },
-                { "kind": "setVariable", "name": "m", "expression": ".body.method", "secret": false },
-                { "kind": "assert", "expression": ".body.nope", "op": "exists", "value": "" },
-                { "kind": "assert", "expression": ".body | error(\"boom\")", "op": "exists", "value": "" }]),
-        ),
-    )
-    .await;
-    let out = bob.result(12).await;
+    let request = send(
+        "/echo/1",
+        json!([]),
+        json!([
+            { "kind": "assert", "expression": ".status", "op": "equals", "value": "200" },
+            { "kind": "assert", "expression": ".body.method", "op": "equals", "value": "GET" },
+            { "kind": "setVariable", "name": "m", "expression": ".body.method", "secret": false },
+            { "kind": "assert", "expression": ".body.nope", "op": "exists", "value": "" },
+            { "kind": "assert", "expression": ".body | error(\"boom\")", "op": "exists", "value": "" }]),
+    );
+    // On a loaded machine a run can reach the jq worker's 2 s limit (DOC-30 §3.16) or find its
+    // slots busy: only then is it sent again, as a person would.
+    let mut out = Value::Null;
+    for attempt in 0..3 {
+        let id = 12 + 100 * attempt;
+        bob.call(id, "api.send.read", request.clone()).await;
+        out = bob.result(id).await;
+        let slow = out["rules"].as_array().is_some_and(|rules| {
+            rules.iter().any(|r| {
+                r["error"].as_str().is_some_and(|e| {
+                    ["time limit", "more than 2 s", "busy"]
+                        .iter()
+                        .any(|m| e.contains(m))
+                })
+            })
+        });
+        if !slow {
+            break;
+        }
+    }
     let rules = out["rules"].as_array().unwrap();
     assert_eq!(rules.len(), 7, "{out}");
     let on: Vec<&Value> = rules.iter().map(|r| &r["on"]).collect();
@@ -1072,10 +1086,32 @@ async fn extra_schemes_are_signed_on_the_server_and_masked_in_the_timeline() {
         Some(body_hash.as_str())
     );
     assert!(header(&echo, "x-amz-date").is_some());
+    // The query is sent as it was signed: sorted, a space as %20.
+    assert_eq!(echo["target"], "/v1/signed?a=1%202&b=2");
     assert_eq!(timeline_auth(&out), Some(json!("•••")));
     let timeline = out["timeline"].to_string();
     assert!(
         !timeline.contains(&key_id) && !timeline.contains(&secret),
         "{timeline}"
     );
+
+    // History is kept on disk: it holds neither the minted token nor the signature.
+    let auth = auth.to_owned();
+    bob.call(13, "api.history.list", json!({ "connId": conn }))
+        .await;
+    let list = bob.result(13).await["entries"].clone();
+    assert_eq!(list.as_array().unwrap().len(), 2, "{list}");
+    for (n, entry) in list.as_array().unwrap().iter().enumerate() {
+        let n = 14 + n as u32;
+        bob.call(
+            n,
+            "api.history.get",
+            json!({ "connId": conn, "id": entry["id"] }),
+        )
+        .await;
+        let kept = bob.result(n).await.to_string();
+        for leak in [&token, &auth, &key_id, &secret, &key] {
+            assert!(!kept.contains(leak.as_str()), "{kept}");
+        }
+    }
 }

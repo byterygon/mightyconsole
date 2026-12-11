@@ -233,7 +233,7 @@ pub fn prepare(
             }
             .ok_or_else(|| {
                 refused(format!(
-                    "the privateKey of {name} is not a PEM key for {algorithm:?}"
+                    "the privateKey of {name} is not a key for {algorithm:?}: give a PEM \"PRIVATE KEY\" (PKCS#8), or \"RSA PRIVATE KEY\" for RSA"
                 ))
             })?;
             let mut header = Header::new(*algorithm);
@@ -348,6 +348,20 @@ fn pkcs8_inner(der: &[u8]) -> Option<Vec<u8>> {
     Some(key.to_vec())
 }
 
+/// The query as AWS signs it: each name and value decoded (`+` is a space), encoded again by
+/// [`aws_encode`], sorted.
+fn canonical_query(query: &str) -> String {
+    let mut pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
+        .map(|(k, v)| (aws_encode(k.as_bytes()), aws_encode(v.as_bytes())))
+        .collect();
+    pairs.sort();
+    pairs
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
 /// An AWS Signature Version 4 to add once the request is whole.
 pub struct SigV4 {
     region: String,
@@ -434,13 +448,14 @@ pub async fn payload_hash(body: Vec<Piece>) -> std::io::Result<String> {
 }
 
 impl SigV4 {
-    /// Signs `method` `path_query` to `host` with `headers` (which it changes: `x-amz-date`,
-    /// `x-amz-content-sha256`, the session token and `Authorization` are set, a typed one of
-    /// them replaced) and the body's hash. Returns the `Authorization` value.
+    /// Signs `method` `path_query` to `host` with `headers` and the body's hash, and changes
+    /// them to what is signed: the query written as AWS writes it (`%20`, not `+`; sorted), and
+    /// `x-amz-date`, `x-amz-content-sha256`, the session token and `Authorization` set, a typed
+    /// one of them replaced. Returns the `Authorization` value.
     pub fn sign(
         &self,
         method: &str,
-        path_query: &str,
+        path_query: &mut String,
         host: &str,
         headers: &mut Vec<(String, String)>,
         payload_hash: &str,
@@ -465,6 +480,13 @@ impl SigV4 {
             "x-amz-security-token",
         ];
         headers.retain(|(h, _)| !ours.contains(&h.to_ascii_lowercase().as_str()));
+        if let Some((path, query)) = path_query.split_once('?') {
+            let query = canonical_query(query);
+            *path_query = match query.as_str() {
+                "" => path.to_owned(),
+                _ => format!("{path}?{query}"),
+            };
+        }
         headers.push(("X-Amz-Date".into(), amz_date.clone()));
         headers.push(("X-Amz-Content-Sha256".into(), payload_hash.to_owned()));
         if let Some(token) = &self.token {
@@ -507,15 +529,7 @@ impl SigV4 {
                 .collect::<Vec<_>>()
                 .join("/"),
         };
-        let mut pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
-            .map(|(k, v)| (aws_encode(k.as_bytes()), aws_encode(v.as_bytes())))
-            .collect();
-        pairs.sort();
-        let canonical_query = pairs
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join("&");
+        let canonical_query = canonical_query(query);
         let mut signed: BTreeMap<String, Vec<String>> = BTreeMap::new();
         signed.insert("host".into(), vec![host.to_owned()]);
         for (name, value) in headers {

@@ -4122,6 +4122,7 @@ dependencies = [
  "protox",
  "rcgen",
  "redb",
+ "rsa",
  "russh",
  "rustix",
  "rustls",
