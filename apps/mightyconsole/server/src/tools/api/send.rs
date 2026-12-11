@@ -1258,30 +1258,44 @@ async fn send_noted(
         // A 401 to a token from a login: log in once more and send again once (§3.17.1).
         let resend = !again && built.login.is_some() && got.status == 401;
         // A 401 with a Digest challenge: answer it and send again once (§3.16).
-        let challenge = match &built.digest {
-            Some(_) if !again && got.status == 401 => super::digest::challenges(
-                got.headers
+        let digest = match &built.digest {
+            Some((user, password)) if !again && got.status == 401 => {
+                let challenges = super::digest::challenges(
+                    got.headers
+                        .iter()
+                        .filter(|(h, _)| h.eq_ignore_ascii_case("www-authenticate"))
+                        .map(|(_, v)| v.as_str()),
+                );
+                let cnonce = random_id();
+                let answers: Vec<_> = challenges
                     .iter()
-                    .filter(|(h, _)| h.eq_ignore_ascii_case("www-authenticate"))
-                    .map(|(_, v)| v.as_str()),
-            )
-            .into_iter()
-            .next(),
+                    .map(|c| {
+                        super::digest::answer(
+                            c,
+                            &method,
+                            &built.url.path_query,
+                            user,
+                            password,
+                            &cnonce,
+                        )
+                    })
+                    .collect();
+                // The strongest one this server can answer; refused only if none.
+                let pick = answers.iter().position(Result::is_ok).unwrap_or(0);
+                answers
+                    .into_iter()
+                    .nth(pick)
+                    .transpose()
+                    .map_err(refused)?
+                    .map(|answered| (user.clone(), answered))
+            }
             _ => None,
         };
         answer = Some(got);
-        if let (Some(challenge), Some((user, password))) = (challenge, &built.digest) {
-            let value = super::digest::answer(
-                &challenge,
-                &method,
-                &built.url.path_query,
-                user,
-                password,
-                &random_id(),
-            )
-            .map_err(refused)?;
+        if let Some((user, (value, response))) = digest {
             built.headers.push(("Authorization".into(), value.clone()));
-            built.secrets.push(value);
+            // Each alone too: an API that echoes the header escapes its quotes.
+            built.secrets.extend([value, response, user]);
             built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
             notes.push(("resent", "after 401, with a Digest answer".to_owned()));
             continue;

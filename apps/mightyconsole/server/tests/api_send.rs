@@ -934,18 +934,21 @@ async fn after_rules_set_my_variables_and_assert_and_the_next_send_uses_them() {
             { "kind": "assert", "expression": ".body.nope", "op": "exists", "value": "" },
             { "kind": "assert", "expression": ".body | error(\"boom\")", "op": "exists", "value": "" }]),
     );
-    // On a loaded machine a run can reach the jq worker's 2 s limit (DOC-30 §3.16), find its
-    // slots busy or not run at all: only then (an error before the last rule, the one meant to
-    // fail) is it sent again, as a person would.
+    // On a loaded machine a run can reach the jq worker's 2 s limit (DOC-30 §3.16) or find its
+    // slots busy: only then is it sent again, as a person would.
     let mut out = Value::Null;
     for attempt in 0..3 {
         let id = 12 + 100 * attempt;
         bob.call(id, "api.send.read", request.clone()).await;
         out = bob.result(id).await;
         let slow = out["rules"].as_array().is_some_and(|rules| {
-            rules[..rules.len().saturating_sub(1)]
-                .iter()
-                .any(|r| r["error"].is_string())
+            rules.iter().any(|r| {
+                r["error"].as_str().is_some_and(|e| {
+                    ["time limit", "more than 2 s", "busy"]
+                        .iter()
+                        .any(|m| e.contains(m))
+                })
+            })
         });
         if !slow {
             break;
@@ -1348,15 +1351,13 @@ async fn a_digest_challenge_is_answered_on_the_server_and_masked() {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
 
-    bob.call(
-        300,
-        "api.send.read",
+    let send_digest = || {
         json!({ "connId": conn, "environment": "dev", "request": {
             "kind": "request", "name": "d", "method": "GET", "path": "/digest", "params": [],
             "headers": [{ "name": "Authorization", "value": "typed" }],
-            "auth": { "kind": "scheme", "scheme": "digestAuth" }, "variables": {} } }),
-    )
-    .await;
+            "auth": { "kind": "scheme", "scheme": "digestAuth" }, "variables": {} } })
+    };
+    bob.call(300, "api.send.read", send_digest()).await;
     let out = bob.result(300).await;
     assert_eq!(out["status"], 200, "{out}");
     assert_eq!(out["replaced"], json!(["Authorization"]));
@@ -1402,6 +1403,19 @@ async fn a_digest_challenge_is_answered_on_the_server_and_masked() {
     for leak in [user, password.as_str(), want.as_str()] {
         assert!(!all.contains(leak), "{leak} in the audit log");
     }
+    // A kept body never holds the answer, though the echo reflects it (its quotes escaped).
+    bob.call(
+        303,
+        "api.prefs.set",
+        json!({ "connId": conn, "historyBodies": true }),
+    )
+    .await;
+    bob.result(303).await;
+    bob.call(304, "api.send.read", send_digest()).await;
+    let out = bob.result(304).await;
+    assert_eq!(out["status"], 200, "{out}");
+    let sent = header(&echoed(&out), "authorization").unwrap().to_owned();
+    let response = sent.split("response=\"").nth(1).unwrap()[..64].to_owned();
     bob.call(301, "api.history.list", json!({ "connId": conn }))
         .await;
     let list = bob.result(301).await["entries"].clone();
@@ -1411,8 +1425,13 @@ async fn a_digest_challenge_is_answered_on_the_server_and_masked() {
         json!({ "connId": conn, "id": list[0]["id"] }),
     )
     .await;
-    let kept = bob.result(302).await.to_string();
-    for leak in [user, password.as_str(), want.as_str()] {
-        assert!(!kept.contains(leak), "{leak} in history");
+    let kept = bob.result(302).await;
+    let body =
+        String::from_utf8(BASE64.decode(kept["bodyBase64"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(body.contains("authorization"), "{body}");
+    for text in [kept.to_string(), body] {
+        for leak in [user, password.as_str(), response.as_str()] {
+            assert!(!text.contains(leak), "{leak} in {text}");
+        }
     }
 }

@@ -132,7 +132,7 @@ fn quote(text: &str) -> String {
 }
 
 /// The `Authorization` value answering `challenge` for `method` `uri` as `user` with
-/// `password`; `cnonce` is the client's nonce (random for each answer).
+/// `password`, and its `response`; `cnonce` is the client's nonce (random for each answer).
 pub fn answer(
     challenge: &Challenge,
     method: &str,
@@ -140,7 +140,7 @@ pub fn answer(
     user: &str,
     password: &str,
     cnonce: &str,
-) -> Result<String, Refused> {
+) -> Result<(String, String), Refused> {
     let algorithm = challenge.algorithm.to_ascii_uppercase();
     if !["MD5", "MD5-SESS", "SHA-256", "SHA-256-SESS"].contains(&algorithm.as_str()) {
         return Err(refused(format!(
@@ -193,7 +193,7 @@ pub fn answer(
     if let Some(opaque) = &challenge.opaque {
         value.push_str(&format!(", opaque=\"{}\"", quote(opaque)));
     }
-    Ok(value)
+    Ok((value, response))
 }
 
 #[cfg(test)]

@@ -30,6 +30,7 @@ fn answers_match_rfc_7616() {
             cnonce,
         )
         .unwrap()
+        .0
     };
     let sha = sign(&found[0]);
     assert_eq!(
@@ -59,7 +60,8 @@ fn answers_match_rfc_2617_and_skip_other_schemes() {
         "Circle Of Life",
         "0a4f113b",
     )
-    .unwrap();
+    .unwrap()
+    .0;
     assert_eq!(response(&got), "6629fae49393a05397450978507c4ef1");
 }
 
@@ -85,13 +87,15 @@ fn what_is_not_sent_is_refused_and_quotes_are_escaped() {
     );
     assert!(answer(&challenge("MD5", &["auth-int"]), "GET", "/", "u", "p", "c").is_err());
     // The legacy form (no qop): no nc or cnonce.
-    let legacy = answer(&challenge("MD5", &[]), "GET", "/", "u", "p", "c").unwrap();
+    let legacy = answer(&challenge("MD5", &[]), "GET", "/", "u", "p", "c")
+        .unwrap()
+        .0;
     assert!(!legacy.contains("cnonce"), "{legacy}");
-    let sess = answer(&challenge("MD5-sess", &["auth"]), "GET", "/", "u", "p", "c").unwrap();
-    assert_ne!(
-        response(&sess),
-        response(&answer(&challenge("MD5", &["auth"]), "GET", "/", "u", "p", "c").unwrap())
-    );
+    let (sess, hash) =
+        answer(&challenge("MD5-sess", &["auth"]), "GET", "/", "u", "p", "c").unwrap();
+    assert_eq!(response(&sess), hash);
+    let plain = answer(&challenge("MD5", &["auth"]), "GET", "/", "u", "p", "c").unwrap();
+    assert_ne!(hash, plain.1);
     let quoted = answer(
         &challenge("MD5", &["auth"]),
         "GET",
@@ -100,10 +104,21 @@ fn what_is_not_sent_is_refused_and_quotes_are_escaped() {
         "p",
         "c",
     )
-    .unwrap();
+    .unwrap()
+    .0;
     assert!(quoted.contains(r#"username="a\"b\\c""#), "{quoted}");
     // Escapes in a challenge are read.
     let found = challenges([r#"Digest realm="a \"b\"", nonce="n""#]);
     assert_eq!(found[0].realm, "a \"b\"");
     assert!(challenges(["Bearer realm=\"x\""]).is_empty());
+    // A challenge this server cannot answer comes first; the next one is answered.
+    let found = challenges([
+        r#"Digest realm="r", nonce="n", algorithm=SHA-256, qop="auth-int""#,
+        r#"Digest realm="r", nonce="n", algorithm=MD5, qop="auth""#,
+    ]);
+    let answers: Vec<_> = found
+        .iter()
+        .map(|c| answer(c, "GET", "/", "u", "p", "c"))
+        .collect();
+    assert!(answers[0].is_err() && answers[1].is_ok());
 }
