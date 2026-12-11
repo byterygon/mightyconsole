@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use hmac::{Hmac, KeyInit, Mac};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -21,7 +21,7 @@ const MAX_TEXT: usize = 256;
 const DEFAULT_LIFETIME: u32 = 300;
 const MAX_LIFETIME: u32 = 3600;
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -53,12 +53,46 @@ pub enum ApiExtraScheme {
         region: String,
         service: String,
     },
+    /// OAuth 2 client credentials (RFC 6749 §4.4): the part `clientSecret`. The server asks for
+    /// the token and keeps it in memory ([`super::tokens`]).
+    Oauth2ClientCredentials(OAuth2),
+    /// OAuth 2 password grant (RFC 6749 §4.3): the parts `username` and `password`, and
+    /// `clientSecret` for a confidential client.
+    Oauth2Password(OAuth2),
+}
+
+/// The settings of an OAuth 2 scheme.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OAuth2 {
+    pub name: String,
+    /// Checked as a base URL is, and reached the same way (DOC-30 OQ 66).
+    pub token_url: String,
+    pub client_id: String,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    #[serde(default)]
+    pub client_auth: ClientAuth,
+}
+
+/// How the client authenticates to the token endpoint (RFC 6749 §2.3.1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClientAuth {
+    /// `Authorization: Basic` with the id and secret form-encoded.
+    #[default]
+    Basic,
+    /// `client_id` and `client_secret` in the form.
+    Body,
 }
 
 impl ApiExtraScheme {
     pub fn name(&self) -> &str {
         match self {
             ApiExtraScheme::JwtBearer { name, .. } | ApiExtraScheme::AwsSigV4 { name, .. } => name,
+            ApiExtraScheme::Oauth2ClientCredentials(o) | ApiExtraScheme::Oauth2Password(o) => {
+                &o.name
+            }
         }
     }
 
@@ -67,6 +101,8 @@ impl ApiExtraScheme {
         match self {
             ApiExtraScheme::JwtBearer { .. } => "privateKey",
             ApiExtraScheme::AwsSigV4 { .. } => "secretAccessKey",
+            ApiExtraScheme::Oauth2ClientCredentials(_) => "clientSecret",
+            ApiExtraScheme::Oauth2Password(_) => "password",
         }
     }
 }
@@ -145,9 +181,49 @@ pub fn check(schemes: &[ApiExtraScheme]) -> Result<(), (String, String)> {
                     }
                 }
             }
+            ApiExtraScheme::Oauth2ClientCredentials(o) | ApiExtraScheme::Oauth2Password(o) => {
+                if !is_token_url(&o.token_url) {
+                    return Err((
+                        at("tokenUrl"),
+                        "an http:// or https:// address without a login or #, at most 2048 characters"
+                            .into(),
+                    ));
+                }
+                check_text(at("clientId"), &o.client_id)?;
+                if o.scopes.len() > MAX_SCOPES || !o.scopes.iter().all(|s| is_scope(s)) {
+                    return Err((
+                        at("scopes"),
+                        format!(
+                            "at most {MAX_SCOPES} scopes, each 1 to 128 printable characters without spaces, \\ or \""
+                        ),
+                    ));
+                }
+            }
         }
     }
     Ok(())
+}
+
+const MAX_SCOPES: usize = 20;
+
+/// A token endpoint's address: as a base URL's (DOC-30 OQ 66), with no fragment.
+fn is_token_url(text: &str) -> bool {
+    text.len() <= 2048
+        && url::Url::parse(text.trim()).is_ok_and(|u| {
+            matches!(u.scheme(), "http" | "https")
+                && u.has_host()
+                && u.username().is_empty()
+                && u.password().is_none()
+                && u.fragment().is_none()
+        })
+}
+
+/// A scope token (RFC 6749 §3.3): `%x21 / %x23-5B / %x5D-7E`.
+fn is_scope(text: &str) -> bool {
+    (1..=128).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b == 0x21 || (0x23..=0x5b).contains(&b) || (0x5d..=0x7e).contains(&b))
 }
 
 /// The names whose settings `before` and `after` (two records' `extraSchemes`) differ in, or
@@ -175,6 +251,8 @@ pub struct Prepared {
     pub also: Vec<String>,
     /// AWS: signed by [`SigV4::sign`] when the request is whole.
     pub sign: Option<SigV4>,
+    /// OAuth 2: the token is asked for when the request is sent ([`super::tokens`]).
+    pub login: Option<super::tokens::Login>,
 }
 
 fn refused(message: String) -> Refused {
@@ -209,6 +287,7 @@ pub fn prepare(
                 applied: Applied::none(Some(name.to_owned())),
                 also: Vec::new(),
                 sign: None,
+                login: None,
             });
         }
     };
@@ -266,6 +345,7 @@ pub fn prepare(
                 },
                 also: Vec::new(),
                 sign: None,
+                login: None,
             })
         }
         ApiExtraScheme::AwsSigV4 {
@@ -296,6 +376,60 @@ pub fn prepare(
                     key_id,
                     secret: main,
                     token,
+                }),
+                login: None,
+            })
+        }
+        ApiExtraScheme::Oauth2ClientCredentials(settings)
+        | ApiExtraScheme::Oauth2Password(settings) => {
+            let password = match scheme {
+                ApiExtraScheme::Oauth2Password(_) => {
+                    // The person (or account) who logs in is one owner's whole credential.
+                    let username = part_of(from, "username").ok_or_else(|| {
+                        refused(format!("{name} needs a username beside its password"))
+                    })?;
+                    Some((username, main.clone()))
+                }
+                _ => None,
+            };
+            // The client is the API's when the one who logs in has no secret for it.
+            let client_secret = match &password {
+                None => Some(main.clone()),
+                Some(_) => part_of(from, "clientSecret").or_else(|| part_of(api, "clientSecret")),
+            };
+            let also: Vec<String> = password
+                .iter()
+                .flat_map(|(u, p)| [u.clone(), p.clone()])
+                .chain(client_secret.clone())
+                .filter(|v| *v != main)
+                .collect();
+            let fingerprint = {
+                let mut hash = Sha256::new();
+                hash.update(serde_json::to_vec(scheme).unwrap_or_default());
+                for part in [Some(whose.as_str()), Some(main.as_str())]
+                    .into_iter()
+                    .chain([password.as_ref().map(|(u, _)| u.as_str())])
+                    .chain([client_secret.as_deref()])
+                {
+                    hash.update([0]);
+                    hash.update(part.unwrap_or_default());
+                }
+                hex(&hash.finalize())
+            };
+            Ok(Prepared {
+                applied: Applied {
+                    scheme: Some(name.to_owned()),
+                    whose,
+                    place: None,
+                    secret: Some(main),
+                },
+                also,
+                sign: None,
+                login: Some(super::tokens::Login {
+                    settings: settings.clone(),
+                    password,
+                    client_secret,
+                    fingerprint,
                 }),
             })
         }

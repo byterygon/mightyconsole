@@ -76,7 +76,17 @@ async fn echo_site() -> u16 {
                 }
                 let body = String::from_utf8_lossy(&data[head_end..]).into_owned();
                 let (method, target) = (first[0], first.get(1).copied().unwrap_or_default());
+                let authorization = headers
+                    .iter()
+                    .find(|(k, _)| k == "authorization")
+                    .map(|(_, v)| v.as_str());
                 let (status, extra, payload): (&str, String, Vec<u8>) = match target {
+                    // An OAuth 2 token endpoint (RFC 6749): each grant is kept in GRANTS.
+                    "/token" => token_answer(&body, authorization),
+                    "/v1/needs-token" if authorization == Some("Bearer tok-1") => {
+                        ("401 Unauthorized", String::new(), b"{}".to_vec())
+                    }
+                    "/v1/always401" => ("401 Unauthorized", String::new(), b"{}".to_vec()),
                     "/openapi.json" => ("200 OK", String::new(), spec().to_string().into_bytes()),
                     "/v1/redirect" => (
                         "302 Found",
@@ -121,6 +131,36 @@ async fn echo_site() -> u16 {
         }
     });
     port
+}
+
+/// The grants the token endpoint of [`echo_site`] was asked for: `grant_type`, and `basic` when
+/// the client came in the header.
+static GRANTS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn token_answer(body: &str, authorization: Option<&str>) -> (&'static str, String, Vec<u8>) {
+    let form: std::collections::HashMap<String, String> =
+        url::form_urlencoded::parse(body.as_bytes())
+            .into_owned()
+            .collect();
+    let grant = form.get("grant_type").cloned().unwrap_or_default();
+    let basic = authorization.is_some_and(|a| a.starts_with("Basic "));
+    let n = {
+        let mut grants = GRANTS.lock().unwrap();
+        grants.push(format!("{grant}{}", if basic { " basic" } else { "" }));
+        grants.len()
+    };
+    if grant == "password" && form.get("password").map(String::as_str) != Some("right") {
+        let user = form.get("username").cloned().unwrap_or_default();
+        let answer = json!({ "error": "invalid_grant", "error_description": format!("bad password for {user}") });
+        return (
+            "400 Bad Request",
+            String::new(),
+            answer.to_string().into_bytes(),
+        );
+    }
+    let answer = json!({ "access_token": format!("tok-{n}"), "token_type": "Bearer",
+                         "expires_in": 3600, "refresh_token": format!("ref-{n}") });
+    ("200 OK", String::new(), answer.to_string().into_bytes())
 }
 
 async fn person(t: &TestServer, admin: &mut Tab, n: u32, user: &str, role: &str) -> Tab {
@@ -1113,5 +1153,142 @@ async fn extra_schemes_are_signed_on_the_server_and_masked_in_the_timeline() {
         for leak in [&token, &auth, &key_id, &secret, &key] {
             assert!(!kept.contains(leak.as_str()), "{kept}");
         }
+    }
+}
+
+#[tokio::test]
+async fn an_oauth_token_is_asked_for_by_the_server_kept_and_asked_again_after_a_401() {
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        mightyconsole_server::StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+            ..mightyconsole_server::StartOptions::default()
+        },
+    )
+    .await;
+    let port = echo_site().await;
+    let admin_id = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .unwrap()
+        .principal_id();
+    let mut admin = t.tab(&t.browser_as(&admin_id, &[]).await).await;
+    let token_url = format!("http://127.0.0.1:{port}/token");
+    let client_secret = "c".repeat(24);
+    admin
+        .call(
+            1,
+            "profiles.create",
+            json!({ "tool": "api", "name": "OAuth", "owner": { "kind": "shared" }, "fields": {
+                "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://127.0.0.1:{port}/v1") }],
+                "extraSchemes": [
+                    { "type": "oauth2ClientCredentials", "name": "cc", "tokenUrl": token_url,
+                      "clientId": "app", "scopes": ["read"] },
+                    { "type": "oauth2Password", "name": "pw", "tokenUrl": token_url,
+                      "clientId": "app", "clientAuth": "body" }],
+                "onServerHost": true },
+                "secrets": { "environments.dev.schemes.cc.clientSecret": client_secret,
+                             "environments.dev.schemes.pw.clientSecret": client_secret } }),
+        )
+        .await;
+    let id = admin.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut bob = person(&t, &mut admin, 2, "human:oidc:bob", "viewer").await;
+    bob.call(10, "api.connect", json!({ "profileId": id }))
+        .await;
+    let conn = bob.result(10).await["connId"].clone();
+    let send = |scheme: &str, path: &str| {
+        json!({ "connId": conn, "environment": "dev", "request": {
+            "kind": "request", "name": "r", "method": "GET", "path": path, "params": [],
+            "headers": [], "auth": { "kind": "scheme", "scheme": scheme }, "variables": {} } })
+    };
+    let grants = || GRANTS.lock().unwrap().clone();
+
+    // The first token is refused: one login more and one send more.
+    bob.call(11, "api.send.read", send("cc", "/needs-token"))
+        .await;
+    let out = bob.result(11).await;
+    assert_eq!(out["status"], 200, "{out}");
+    assert_eq!(header(&echoed(&out), "authorization"), Some("Bearer tok-2"));
+    assert_eq!(out["credential"]["whose"], "api");
+    assert_eq!(out["credential"]["login"]["resent"], true);
+    assert_eq!(out["credential"]["login"]["unencrypted"], true);
+    assert_eq!(
+        grants(),
+        ["client_credentials basic", "client_credentials basic"]
+    );
+    // Kept: the next send asks for nothing.
+    bob.call(12, "api.send.read", send("cc", "/needs-token"))
+        .await;
+    let out = bob.result(12).await;
+    assert_eq!(out["credential"]["login"]["resent"], false);
+    assert_eq!(grants().len(), 2);
+    let timeline = out["timeline"].to_string();
+    assert!(!timeline.contains("tok-2"), "{timeline}");
+    // A second 401 is shown as it is, after one login more.
+    bob.call(13, "api.send.read", send("cc", "/always401"))
+        .await;
+    assert_eq!(bob.result(13).await["status"], 401);
+    assert_eq!(grants().len(), 3);
+
+    // The password grant with my own login: a wrong password is said with my name masked.
+    let username = format!("bob-{}", "u".repeat(8));
+    for (n, (part, value)) in [("username", username.as_str()), ("password", "wrong")]
+        .into_iter()
+        .enumerate()
+    {
+        let field = format!("environments.dev.schemes.pw.{part}");
+        bob.call(
+            20 + n as u32,
+            "api.mine.secrets.set",
+            json!({ "connId": conn, "field": field, "value": value }),
+        )
+        .await;
+        bob.result(20 + n as u32).await;
+    }
+    bob.call(22, "api.send.read", send("pw", "/needs-token"))
+        .await;
+    let err = bob.error(22, Code::Unavailable).await;
+    assert!(err.message.contains("invalid_grant"), "{}", err.message);
+    assert!(!err.message.contains(&username), "{}", err.message);
+    // The client's secret is the API's, in the form (`clientAuth: body`).
+    assert_eq!(grants()[3], "password");
+
+    // Every request to the token endpoint is in the audit log, identifiers only.
+    let logins: Vec<_> = log
+        .entries()
+        .into_iter()
+        .filter(|e| e.action.name == "api.send.login")
+        .collect();
+    assert_eq!(logins.len(), 4);
+    let all = format!("{:?}", log.entries());
+    for leak in [
+        client_secret.as_str(),
+        "tok-1",
+        "tok-2",
+        "ref-1",
+        &username,
+        "wrong",
+    ] {
+        assert!(!all.contains(leak), "{leak} in the audit log");
+    }
+    assert!(all.contains("credential") && all.contains("login"));
+
+    // History holds no token.
+    bob.call(30, "api.history.list", json!({ "connId": conn }))
+        .await;
+    let list = bob.result(30).await["entries"].clone();
+    for (n, entry) in list.as_array().unwrap().iter().enumerate() {
+        let n = 31 + n as u32;
+        bob.call(
+            n,
+            "api.history.get",
+            json!({ "connId": conn, "id": entry["id"] }),
+        )
+        .await;
+        let kept = bob.result(n).await.to_string();
+        assert!(!kept.contains("tok-"), "{kept}");
     }
 }

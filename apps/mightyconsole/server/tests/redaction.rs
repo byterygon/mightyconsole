@@ -125,7 +125,9 @@ fn drafts(tool: &str) -> Vec<Value> {
                     "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://{closed}") }],
                     "extraSchemes": [
                         { "type": "jwtBearer", "name": "jwt", "algorithm": "HS256" },
-                        { "type": "awsSigV4", "name": "aws", "region": "us-east-1", "service": "s3" }] }),
+                        { "type": "awsSigV4", "name": "aws", "region": "us-east-1", "service": "s3" },
+                        { "type": "oauth2Password", "name": "pw", "tokenUrl": format!("http://{closed}/token"),
+                          "clientId": "app" }] }),
             json!({ "spec": { "link": format!("https://{closed}/docs"), "credential": "header", "headerName": "X-Seed" },
                     "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("https://{closed}") }] }),
         ],
@@ -135,11 +137,14 @@ fn drafts(tool: &str) -> Vec<Value> {
 
 /// An API's credentials of an environment: a spec scheme's value and the parts of its extra
 /// schemes (DOC-30 §3.9.2, OQ 66).
-const API_SCHEME_SECRETS: [&str; 4] = [
+const API_SCHEME_SECRETS: [&str; 7] = [
     "environments.dev.schemes.bearerAuth",
     "environments.dev.schemes.jwt.privateKey",
     "environments.dev.schemes.aws.accessKeyId",
     "environments.dev.schemes.aws.secretAccessKey",
+    "environments.dev.schemes.pw.username",
+    "environments.dev.schemes.pw.password",
+    "environments.dev.schemes.pw.clientSecret",
 ];
 
 /// Every answer frame's payload, as text.
@@ -330,7 +335,9 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
                 // and the credential it adds stays on the server, on the error path too.
                 let sends = [("api.send.read", "GET"), ("api.send.write", "POST")]
                     .into_iter()
-                    .flat_map(|send| ["bearerAuth", "jwt", "aws"].map(|scheme| (send, scheme)));
+                    .flat_map(|send| {
+                        ["bearerAuth", "jwt", "aws", "pw"].map(|scheme| (send, scheme))
+                    });
                 for ((procedure, method), scheme) in sends {
                     id += 1;
                     let (header, cookie, text, form) = (

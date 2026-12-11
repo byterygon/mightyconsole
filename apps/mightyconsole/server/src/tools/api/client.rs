@@ -73,11 +73,19 @@ fn sensitive(text: &str, field: &str) -> Result<HeaderValue, ToolError> {
 /// system's trust store is needed only for https: a plain HTTP API on a machine without one
 /// still works.
 pub fn tls_config(profile: &ConnectApiProfile) -> Result<rustls::ClientConfig, ToolError> {
+    // A token endpoint is reached as the API is: its pinned CA, expected name and client
+    // certificate hold there too (DOC-30 OQ 66).
+    let token_urls = profile.extra_schemes.iter().filter_map(|s| match s {
+        super::schemes::ApiExtraScheme::Oauth2ClientCredentials(o)
+        | super::schemes::ApiExtraScheme::Oauth2Password(o) => Some(o.token_url.as_str()),
+        _ => None,
+    });
     let https = profile
         .spec
         .iter()
         .map(|s| s.link.as_str())
         .chain(profile.environments.iter().map(|e| e.base_url.as_str()))
+        .chain(token_urls)
         .any(|u| u.trim_start().starts_with("https:"));
     if !https {
         return Ok(plain_config());

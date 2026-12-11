@@ -79,6 +79,22 @@ pub struct ApiCredentialUsed {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub scheme: Option<String>,
+    /// The token the server asked for (DOC-30 §3.17.1): "Token from login, refreshed 2 min ago".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub login: Option<ApiLoginUsed>,
+}
+
+/// A token from a token endpoint, never its value.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiLoginUsed {
+    /// When it was got, in ms since the epoch.
+    pub fetched_at: u64,
+    /// The token endpoint is plain `http://` (DOC-30 OQ 4).
+    pub unencrypted: bool,
+    /// The API answered 401: the server logged in again and sent once more.
+    pub resent: bool,
 }
 
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
@@ -375,6 +391,8 @@ struct Built {
     rules: Vec<super::rules::Placed>,
     /// AWS Signature v4, added when the request is whole (after the jar's cookies).
     sign: Option<super::schemes::SigV4>,
+    /// OAuth 2: the token is asked for when the request is sent.
+    login: Option<super::tokens::Login>,
 }
 
 /// Builds the request `draft` for the environment `env` of `profile` (§3.7, §3.8.1, §3.8.3,
@@ -578,7 +596,7 @@ fn build_request(
     }
 
     // The credential, added by the server after the rest (§3.8.4).
-    let (mut also, mut sign) = (Vec::new(), None);
+    let (mut also, mut sign, mut login) = (Vec::new(), None, None);
     let applied = match auth::chosen(&draft.auth, &inherited.auth, root, op.as_ref()) {
         None => Applied::none(None),
         Some(name) if mine.extra.iter().any(|s| s.name() == name) => {
@@ -589,7 +607,7 @@ fn build_request(
                 &env.schemes,
                 time::OffsetDateTime::now_utc(),
             )?;
-            (also, sign) = (prepared.also, prepared.sign);
+            (also, sign, login) = (prepared.also, prepared.sign, prepared.login);
             prepared.applied
         }
         Some(name) => {
@@ -718,6 +736,7 @@ fn build_request(
     Ok(Built {
         rules,
         sign,
+        login,
         url,
         headers,
         body: body_pieces,
@@ -797,6 +816,191 @@ async fn run_rules(rules: &[super::rules::Placed], value: Vec<u8>) -> Vec<Value>
     }
 }
 
+/// The request `built`, as hyper sends it: credentials and cookies marked sensitive, a body with
+/// files said by its length (`streamed`).
+fn request_of(
+    method: &str,
+    built: &Built,
+    bytes_out: u64,
+    streamed: bool,
+) -> Result<hyper::Request<super::http::SendBody>, ToolError> {
+    let mut request = hyper::Request::builder()
+        .method(method)
+        .uri(built.url.path_query.as_str())
+        .header(hyper::header::HOST, host_header(&built.url.base));
+    for (name, value) in &built.headers {
+        let mut value = hyper::header::HeaderValue::from_str(value).map_err(|_| {
+            ToolError::invalid(
+                TOOL,
+                "request.headers",
+                format!("{name}: not a header value"),
+            )
+        })?;
+        if name.eq_ignore_ascii_case("cookie")
+            || built
+                .secrets
+                .iter()
+                .any(|s| s == value.to_str().unwrap_or_default())
+            || built
+                .applied
+                .place
+                .as_ref()
+                .is_some_and(|(p, _)| matches!(p, Place::Header(h) if h.eq_ignore_ascii_case(name)))
+        {
+            value.set_sensitive(true);
+        }
+        request = request.header(name.as_str(), value);
+    }
+    if streamed {
+        // Streamed: the length is said, not chunked (many servers refuse chunked multipart).
+        request = request.header(hyper::header::CONTENT_LENGTH, bytes_out);
+    }
+    request
+        .body(super::http::body(built.body.clone()))
+        .map_err(|e| ToolError::invalid(TOOL, "request", e.to_string()))
+}
+
+/// Who asks for a token and for what: the send's context, for the request and its audit.
+struct Asked<'a> {
+    hub: &'a Arc<Hub>,
+    ctx: &'a Ctx,
+    profile: &'a ConnectApiProfile,
+    profile_id: &'a str,
+    via: &'a crate::core::route::Via,
+    target: &'a security_types::TargetRef,
+    env: &'a super::ApiEnvironmentTarget,
+    scheme: &'a str,
+    whose: auth::Whose,
+    parent: &'a str,
+}
+
+/// The token of `login` for a send: held, else asked of its token endpoint, each request
+/// audited as `api.send.login` (DOC-30 §3.17.1). `again`: the API answered 401 to the held one.
+async fn token(
+    asked: &Asked<'_>,
+    tokens: &super::tokens::Tokens,
+    login: &super::tokens::Login,
+    again: bool,
+    left: Duration,
+) -> Result<super::tokens::Got, ToolError> {
+    use super::tokens::{Failed, Grant, read};
+    let url = Url::parse(login.settings.token_url.trim()).map_err(|_| {
+        ToolError::invalid(
+            TOOL,
+            "request.auth.scheme",
+            "the token URL is not an address",
+        )
+    })?;
+    let tls = match url.scheme() {
+        "https" => Some(Arc::new(super::client::tls_config(asked.profile)?)),
+        _ => None,
+    };
+    let secrets: Vec<&str> = login
+        .password
+        .iter()
+        .flat_map(|(u, p)| [u.as_str(), p.as_str()])
+        .chain(login.client_secret.as_deref())
+        .collect();
+    // Another base URL is another place: its token is not reused (OQ 35).
+    let fingerprint = format!("{}:{}", login.fingerprint, asked.env.base_url.trim());
+    let (url, tls, secrets) = (&url, &tls, &secrets);
+    let fetch = |grant: Grant| async move {
+        let (form, basic) = login.form(&grant);
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(&form)
+            .finish();
+        let mut request = hyper::Request::builder()
+            .method("POST")
+            .uri(match url.query() {
+                Some(query) => format!("{}?{query}", url.path()),
+                None => url.path().to_owned(),
+            })
+            .header(hyper::header::HOST, host_header(url))
+            .header(
+                hyper::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .header(hyper::header::ACCEPT, "application/json")
+            .header(
+                hyper::header::USER_AGENT,
+                concat!("Mightyconsole/", env!("CARGO_PKG_VERSION")),
+            );
+        if let Some(basic) = basic {
+            let mut value = hyper::header::HeaderValue::from_str(&basic).map_err(|_| Failed {
+                message: "the client id or secret cannot go in a header".into(),
+                code: "client".into(),
+            })?;
+            value.set_sensitive(true);
+            request = request.header(hyper::header::AUTHORIZATION, value);
+        }
+        let request = request
+            .body(super::http::body(vec![Piece::Bytes(body.into_bytes())]))
+            .map_err(|e| Failed {
+                message: e.to_string(),
+                code: "request".into(),
+            })?;
+        let connector = super::client::connector(asked.profile, asked.via.clone());
+        let (result, status) =
+            match super::http::exchange(connector, tls.clone(), url, request, left).await {
+                Ok(answer) => (
+                    read(
+                        answer.status,
+                        &answer.body,
+                        super::cookies::now_ms(),
+                        secrets,
+                    ),
+                    Some(answer.status),
+                ),
+                Err(e) => (
+                    Err(Failed {
+                        message: format!("the token endpoint: {}", e.message),
+                        code: "unreachable".into(),
+                    }),
+                    None,
+                ),
+            };
+        let mut fields = vec![
+            ("profile", asked.profile_id.to_owned()),
+            ("environment", asked.env.id.clone()),
+            ("scheme", asked.scheme.to_owned()),
+            ("whose", asked.whose.as_str().to_owned()),
+            ("grant", grant.name(login).to_owned()),
+            ("token_origin", url.origin().ascii_serialization()),
+        ];
+        if let Some(status) = status {
+            fields.push(("status", status.to_string()));
+        }
+        asked.hub.audit_event(&crate::audit::Event::ApiLogin {
+            principal: asked.ctx.principal().clone(),
+            target: Some(asked.target.clone()),
+            parent: asked.parent.to_owned(),
+            fields,
+            error: result.as_ref().err().map(|f| f.code.clone()),
+        });
+        result
+    };
+    // The wait for the slot, a refresh and a login all count to the send's deadline.
+    let got = tokens.get(
+        &asked.env.id,
+        asked.scheme,
+        &fingerprint,
+        super::cookies::now_ms,
+        again,
+        fetch,
+    );
+    match tokio::time::timeout(left, got).await {
+        Ok(got) => got.map_err(|f| ToolError::new(ToolErrorKind::Remote, TOOL, f.message)),
+        Err(_) => Err(ToolError::new(
+            ToolErrorKind::Connect,
+            TOOL,
+            format!(
+                "the token endpoint did not answer within the send's {} s",
+                left.as_secs()
+            ),
+        )),
+    }
+}
+
 async fn send(
     hub: &Arc<Hub>,
     uploads: &super::uploads::Uploads,
@@ -831,7 +1035,7 @@ async fn send_noted(
         return Err(ToolError::invalid(TOOL, "request.kind", "a folder is not sent").into());
     }
     build::check_method(&method, write).map_err(refused)?;
-    let (profile, _, via) = hub
+    let (profile, target, via) = hub
         .connect_profile_via::<ConnectApiProfile>(ctx, TOOL, profile_id.clone())
         .await?;
     let env = profile
@@ -933,33 +1137,6 @@ async fn send_noted(
     notes.push(("credential", built.applied.whose.as_str().to_owned()));
     let _flight = Flight::start(&user, &profile_id)?;
 
-    let mut request = hyper::Request::builder()
-        .method(method.as_str())
-        .uri(built.url.path_query.as_str())
-        .header(hyper::header::HOST, host_header(&built.url.base));
-    for (name, value) in &built.headers {
-        let mut value = hyper::header::HeaderValue::from_str(value).map_err(|_| {
-            ToolError::invalid(
-                TOOL,
-                "request.headers",
-                format!("{name}: not a header value"),
-            )
-        })?;
-        if name.eq_ignore_ascii_case("cookie")
-            || built
-                .secrets
-                .iter()
-                .any(|s| s == value.to_str().unwrap_or_default())
-            || built
-                .applied
-                .place
-                .as_ref()
-                .is_some_and(|(p, _)| matches!(p, Place::Header(h) if h.eq_ignore_ascii_case(name)))
-        {
-            value.set_sensitive(true);
-        }
-        request = request.header(name.as_str(), value);
-    }
     let bytes_out: u64 = built
         .body
         .iter()
@@ -978,12 +1155,8 @@ async fn send_noted(
         .collect();
     if !files.is_empty() {
         notes.push(("files", files.join(", ")));
-        // Streamed: the length is said, not chunked (many servers refuse chunked multipart).
-        request = request.header(hyper::header::CONTENT_LENGTH, bytes_out);
     }
-    let request = request
-        .body(super::http::body(built.body.clone()))
-        .map_err(|e| ToolError::invalid(TOOL, "request", e.to_string()))?;
+    // One deadline for the login, the send and a send again after a 401.
     let deadline = Duration::from_millis(
         input
             .timeout_ms
@@ -991,6 +1164,8 @@ async fn send_noted(
             .unwrap_or(DEFAULT_TIMEOUT_MS)
             .clamp(1, MAX_TIMEOUT_MS),
     );
+    let started = Instant::now();
+    let left = || deadline.saturating_sub(started.elapsed());
     let tls = match built.url.scheme() {
         "https" => Some(Arc::new(super::client::tls_config(&profile)?)),
         _ => None,
@@ -1004,9 +1179,68 @@ async fn send_noted(
                 .collect()
         })
         .unwrap_or_default();
-    let connector = super::client::connector(&profile, via);
-    let sent_at = u64::try_from(super::cookies::now_ms()).unwrap_or(0);
-    let answer = super::http::exchange(connector, tls, &built.url.url(), request, deadline).await?;
+    if built.login.is_some()
+        && built
+            .headers
+            .iter()
+            .any(|(h, _)| h.eq_ignore_ascii_case("authorization"))
+    {
+        built.replaced.push("Authorization".into());
+    }
+    let parent = ambidex::CallScope::current()
+        .map(|s| s.correlation_id().to_owned())
+        .unwrap_or_default();
+    let mut login_used = None;
+    let mut sent_at = 0;
+    let mut answer = None;
+    for again in [false, true] {
+        if let Some(login) = &built.login {
+            let got = token(
+                &Asked {
+                    hub,
+                    ctx,
+                    profile: &profile,
+                    profile_id: &profile_id,
+                    via: &via,
+                    target: &target,
+                    env: &env,
+                    scheme: built.applied.scheme.as_deref().unwrap_or_default(),
+                    whose: built.applied.whose,
+                    parent: &parent,
+                },
+                &handle.value.tokens,
+                login,
+                again,
+                left(),
+            )
+            .await?;
+            let bearer = format!("Bearer {}", got.access);
+            built
+                .headers
+                .retain(|(h, _)| !h.eq_ignore_ascii_case("authorization"));
+            built.headers.push(("Authorization".into(), bearer.clone()));
+            built.secrets.extend([got.access, bearer]);
+            built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+            login_used = Some(ApiLoginUsed {
+                fetched_at: u64::try_from(got.fetched_at_ms).unwrap_or(0),
+                unencrypted: login.settings.token_url.trim_start().starts_with("http:"),
+                resent: again,
+            });
+        }
+        let request = request_of(&method, &built, bytes_out, !files.is_empty())?;
+        sent_at = u64::try_from(super::cookies::now_ms()).unwrap_or(0);
+        let connector = super::client::connector(&profile, via.clone());
+        let got = super::http::exchange(connector, tls.clone(), &built.url.url(), request, left())
+            .await?;
+        // A 401 to a token from a login: log in once more and send again once (§3.17.1).
+        let resend = !again && built.login.is_some() && got.status == 401;
+        answer = Some(got);
+        if !resend {
+            break;
+        }
+        notes.push(("resent", "after 401, with a new login".to_owned()));
+    }
+    let answer = answer.expect("sent at least once");
     notes.push(("status", answer.status.to_string()));
     notes.push(("bytes_out", bytes_out.to_string()));
     notes.push(("bytes_in", answer.bytes_in.to_string()));
@@ -1075,6 +1309,7 @@ async fn send_noted(
         credential: ApiCredentialUsed {
             whose: built.applied.whose.as_str().to_owned(),
             scheme: built.applied.scheme.clone(),
+            login: login_used,
         },
         unencrypted: built.url.scheme() == "http",
         replaced: built.replaced.clone(),
