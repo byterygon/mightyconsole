@@ -9,6 +9,7 @@
 //!   (§3.2) and a GET of each environment's base URL, without credentials.
 
 pub mod auth;
+pub mod background;
 pub mod build;
 pub mod changes;
 pub mod check;
@@ -373,6 +374,14 @@ async fn announce(hub: &Arc<Hub>, store: Arc<Store>, profile_id: String, out: &A
         .await;
 }
 
+/// Confirmed by a sync within [`STALE_MS`] (an unchanged one too), or tried within the spacing.
+fn is_fresh(row: Option<&SpecRow>, now: u64) -> bool {
+    row.and_then(|r| r.last_attempt.as_ref()).is_some_and(|a| {
+        let age = now.saturating_sub(a.at);
+        age < sync::SPACING_MS || (a.outcome != "failed" && age < STALE_MS)
+    })
+}
+
 async fn sync_if_stale(
     hub: &Arc<Hub>,
     ctx: &Ctx,
@@ -389,16 +398,7 @@ async fn sync_if_stale(
     let Ok(Ok(row)) = row else {
         return;
     };
-    let now = security_types::unix_now_ms();
-    // Fresh: confirmed by a sync within STALE_MS (an unchanged one too), or tried within the spacing.
-    let fresh = row
-        .as_ref()
-        .and_then(|r| r.last_attempt.as_ref())
-        .is_some_and(|a| {
-            let age = now.saturating_sub(a.at);
-            age < sync::SPACING_MS || (a.outcome != "failed" && age < STALE_MS)
-        });
-    if fresh {
+    if is_fresh(row.as_ref(), security_types::unix_now_ms()) {
         return;
     }
     let hub = Arc::clone(hub);

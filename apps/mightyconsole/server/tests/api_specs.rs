@@ -372,3 +372,115 @@ async fn a_breaking_version_is_told_to_who_opened_the_api_lately() {
     let changed = a.result(7).await;
     assert_eq!(changed["removed"][0]["key"], "GET /items/{}", "{changed}");
 }
+
+#[tokio::test]
+async fn the_background_check_syncs_what_was_opened_lately_reached_directly_only() {
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        mightyconsole_server::StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+            ..mightyconsole_server::StartOptions::default()
+        },
+    )
+    .await;
+    let (port, version, _) = spec_site().await;
+    let admin_id = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .unwrap()
+        .principal_id();
+    let mut a = t.tab(&t.browser_as(&admin_id, &[]).await).await;
+    let fields = json!({
+        "spec": { "link": format!("http://127.0.0.1:{port}/openapi.json") },
+        "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://127.0.0.1:{port}") }],
+        "onServerHost": true });
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Direct", "owner": { "kind": "shared" }, "fields": fields,
+                "secrets": { "environments.dev.schemes.bearer": "env-tok" } }),
+    )
+    .await;
+    let direct = a.result(1).await["id"].as_str().unwrap().to_owned();
+    a.call(
+        2,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Routed", "owner": { "kind": "shared" }, "fields": fields,
+                "line": { "from": { "kind": "server" }, "method": "command",
+                          "program": "/bin/true", "args": [] } }),
+    )
+    .await;
+    let routed = a.result(2).await["id"].as_str().unwrap().to_owned();
+    let mut vic = viewer(&t, &mut a, 3, "human:oidc:vic").await;
+    vic.subscribe_events(1).await;
+    vic.call(2, "api.connect", json!({ "profileId": direct }))
+        .await;
+    vic.result(2).await;
+    let store = t.server.store();
+    let now = security_types::unix_now_ms();
+    store
+        .note_api_opened(&routed, "human:oidc:vic", now)
+        .unwrap();
+    eventually("the sync on open", || {
+        store
+            .api_spec(&direct)
+            .unwrap()
+            .is_some_and(|r| r.current == Some(1))
+    })
+    .await;
+
+    // What the check opens: never an environment's credential.
+    let (seen, _) = t
+        .server
+        .hub()
+        .api_for_sync::<Value>("api", direct.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(seen["environments"][0]["schemes"], json!({}), "{seen}");
+    assert!(!seen.to_string().contains("env-tok"));
+    assert!(
+        t.server
+            .hub()
+            .api_for_sync::<Value>("api", routed.clone())
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Synced just now: the check leaves it alone.
+    let check = mightyconsole_server::tools::api::background::check_due;
+    assert_eq!(check(t.server.hub(), now).await, 0);
+
+    // Later, a version that breaks callers: synced by the check, audited, announced.
+    let mut row = store.api_spec(&direct).unwrap().unwrap();
+    row.last_attempt.as_mut().unwrap().at = 0;
+    store.put_api_spec(&direct, &row).unwrap();
+    version.store(3, Ordering::SeqCst);
+    assert_eq!(check(t.server.hub(), now).await, 1);
+    let event = vic.event(1, |e| e["kind"] == "ApiSpecChanged").await;
+    assert_eq!(event["profile"], direct.as_str());
+    let entries = log.entries();
+    let synced = entries
+        .iter()
+        .filter(|e| {
+            e.action.name == "api.spec.sync" && e.principal_chain[0].id == "system:api-sync"
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(synced.len(), 1, "{synced:?}");
+    let entry = serde_json::to_value(synced[0]).unwrap();
+    assert_eq!(entry["detail"]["trigger"], "background", "{entry}");
+    assert_eq!(entry["detail"]["version"], "2", "{entry}");
+    // The API with a Reached from is never fetched by the check (OQ 70).
+    assert!(store.api_spec(&routed).unwrap().is_none());
+
+    // Nobody opened it within 14 days: not checked.
+    let mut row = store.api_spec(&direct).unwrap().unwrap();
+    row.last_attempt.as_mut().unwrap().at = 0;
+    store.put_api_spec(&direct, &row).unwrap();
+    let later = now + 15 * 24 * 60 * 60 * 1000;
+    assert_eq!(check(t.server.hub(), later).await, 0);
+}

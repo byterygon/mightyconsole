@@ -562,6 +562,8 @@ pub struct Server {
     task: JoinHandle<io::Result<()>>,
     sweep: Option<JoinHandle<()>>,
     codec_task: Option<JoinHandle<()>>,
+    /// The API client's background check of specs (DOC-30 §3.17.6).
+    api_check: Option<JoinHandle<()>>,
 }
 
 impl Server {
@@ -1029,6 +1031,7 @@ impl Server {
                 }
             })
         });
+        let api_check = Some(tools::api::background::spawn(Arc::clone(&hub)));
         events.record(&Event::ServerStart {
             version: VERSION.to_owned(),
             mode: match (config.auth.accounts, config.auth.oidc.is_some()) {
@@ -1060,6 +1063,7 @@ impl Server {
             stop: Some(stop),
             task,
             sweep,
+            api_check,
             codec_task,
         })
     }
@@ -1144,6 +1148,9 @@ impl Server {
     pub async fn shutdown(mut self) -> io::Result<()> {
         if let Some(sweep) = self.sweep.take() {
             sweep.abort();
+        }
+        if let Some(check) = self.api_check.take() {
+            check.abort();
         }
         if let Some(retention) = self.retention_task.take() {
             retention.abort();

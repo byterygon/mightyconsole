@@ -465,8 +465,9 @@ pub enum Event {
         fields: Vec<Note>,
     },
     /// `api.spec.sync` started by `api.connect` (DOC-30 §3.4, OQ 53): recorded as the person who
-    /// connected, the connect's call as its parent, once it ended. `fields`: identifiers and
-    /// counts (`version`, `changed`); `error` when it failed.
+    /// connected, the connect's call as its parent, once it ended (trigger `connect`). Started by
+    /// the background check (§3.17.6): `system:api-sync`, no parent, trigger `background`.
+    /// `fields`: identifiers and counts (`version`, `changed`); `error` when it failed.
     ApiSync {
         principal: Principal,
         target: Option<security_types::TargetRef>,
@@ -759,10 +760,9 @@ impl Event {
                     error,
                     ..
                 } => {
-                    let mut all = vec![
-                        ("tool", "api".to_owned()),
-                        ("trigger", "connect".to_owned()),
-                    ];
+                    let background = principal.kind == PrincipalKind::System;
+                    let trigger = if background { "background" } else { "connect" };
+                    let mut all = vec![("tool", "api".to_owned()), ("trigger", trigger.to_owned())];
                     all.extend(fields.iter().map(|(k, v)| (*k, clip(v))));
                     let outcome = match error {
                         None => Outcome::Success,
@@ -773,12 +773,12 @@ impl Event {
                             }
                         }
                     };
-                    (
-                        AuditPrincipal::chain_of(principal),
-                        AuditDecision::Allow,
-                        outcome,
-                        all,
-                    )
+                    let chain = if background {
+                        vec![system(&principal.id)]
+                    } else {
+                        AuditPrincipal::chain_of(principal)
+                    };
+                    (chain, AuditDecision::Allow, outcome, all)
                 }
             };
         let name = self.name();
