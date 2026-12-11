@@ -716,9 +716,52 @@
       ],
       "type": "object"
     },
+    "ApiBreak": {
+      "description": "One breaking change on an endpoint.",
+      "properties": {
+        "at": {
+          "description": "Where: `query page`, `body.user.email`, a media type (`200 application/xml`), an enum\nvalue after its place (`query sort \"name\"`), a security scheme.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiBreakKind"
+        }
+      },
+      "required": [
+        "kind",
+        "at"
+      ],
+      "type": "object"
+    },
+    "ApiBreakKind": {
+      "description": "The breaking changes of DOC-30 §3.17.6 below an endpoint (one removed is in `removed`). What\nis sent is compared: the parameters and the request body; of the answers, their media types.",
+      "oneOf": [
+        {
+          "enum": [
+            "requiredProperty",
+            "typeChanged",
+            "enumValueRemoved",
+            "mediaTypeRemoved",
+            "securityAdded"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "requiredParam",
+          "description": "New and required, or made required.",
+          "type": "string"
+        }
+      ]
+    },
     "ApiChangeCounts": {
       "properties": {
         "added": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "breaking": {
+          "description": "Endpoints a caller of the older version sees break (DOC-30 §3.17.6).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -743,7 +786,8 @@
         "added",
         "removed",
         "moved",
-        "changed"
+        "changed",
+        "breaking"
       ],
       "type": "object"
     },
@@ -1202,6 +1246,14 @@
           "description": "The body's media types or schemas.",
           "type": "boolean"
         },
+        "breaking": {
+          "default": [],
+          "description": "What breaks a caller of the older version (DOC-30 §3.17.6); versions kept before this\nwas counted have none.",
+          "items": {
+            "$ref": "#/$defs/ApiBreak"
+          },
+          "type": "array"
+        },
         "key": {
           "type": "string"
         },
@@ -1241,7 +1293,8 @@
         "paramsRetyped",
         "body",
         "responses",
-        "security"
+        "security",
+        "breaking"
       ],
       "type": "object"
     },
@@ -4209,6 +4262,36 @@
             "kind",
             "id",
             "tool"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A new version of an API's spec breaks callers of the one before (DOC-30 §3.17.6): sent to\nthe sessions of the people who opened the API in the last 14 days and may still read it.",
+          "properties": {
+            "breaking": {
+              "description": "Endpoints that break.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "ApiSpecChanged",
+              "type": "string"
+            },
+            "profile": {
+              "type": "string"
+            },
+            "version": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "profile",
+            "version",
+            "breaking"
           ],
           "type": "object"
         },
@@ -34460,5 +34543,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:81f9d932833c9533500bdb4cf16a6400dcf779ab77b06ac68c25a9dc6a8c9b0e"
+  "schema_hash": "sha256:37dd88354a73e9b7e8366d5ed1f6c491016d43ce0eb31a5976e6049b27674d2c"
 }

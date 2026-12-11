@@ -953,6 +953,14 @@ impl StoredProfiles for ProfileService {
         }
     }
 
+    fn may_read(&self, p: &Principal, profile_id: &str) -> Result<bool, ToolError> {
+        match self.get(p, profile_id) {
+            Ok(_) => Ok(true),
+            Err(super::ProfileError::NotFound) => Ok(false),
+            Err(e) => Err(tool_error("api", e)),
+        }
+    }
+
     fn test_registry(
         &self,
         p: &Principal,

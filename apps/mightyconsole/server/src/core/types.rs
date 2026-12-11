@@ -56,6 +56,14 @@ pub enum AppEvent {
     /// A stored profile was made, changed or deleted (DOC-25 §3.4.2): sent to the sessions that
     /// may see it, which read it again.
     ProfileChanged { id: String, tool: String },
+    /// A new version of an API's spec breaks callers of the one before (DOC-30 §3.17.6): sent to
+    /// the sessions of the people who opened the API in the last 14 days and may still read it.
+    ApiSpecChanged {
+        profile: String,
+        version: u64,
+        /// Endpoints that break.
+        breaking: u32,
+    },
     /// A saved SSH host was made, changed or deleted (DOC-23 §4.3): sent to the sessions that may
     /// see it, which read the hosts again.
     SshHostChanged { id: String },

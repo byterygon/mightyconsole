@@ -65,6 +65,9 @@ pub trait StoredProfiles: Send + Sync {
     /// samples, DOC-30 §3.6).
     fn may_edit(&self, p: &Principal, profile_id: &str) -> Result<bool, ToolError>;
 
+    /// Whether `p` may read the stored profile `profile_id`.
+    fn may_read(&self, p: &Principal, profile_id: &str) -> Result<bool, ToolError>;
+
     /// The Schema Registry of a draft of `tool`, filled as [`StoredProfiles::test`] fills it.
     fn test_registry(
         &self,
@@ -191,6 +194,26 @@ impl Hub {
         let store = self.stored_profiles(tool)?;
         let p = ctx.principal().clone();
         blocking(tool, move || store.may_edit(&p, &profile_id)).await
+    }
+
+    /// Sends `event` to the sessions whose principal passes `also` and may read the stored
+    /// profile `profile_id`.
+    pub async fn publish_to_readers(
+        self: &Arc<Self>,
+        tool: &'static str,
+        profile_id: String,
+        event: crate::core::AppEvent,
+        also: impl Fn(&Principal) -> bool + Send + 'static,
+    ) -> Result<(), ToolError> {
+        let store = self.stored_profiles(tool)?;
+        let hub = Arc::clone(self);
+        blocking(tool, move || {
+            hub.publish_where(&event, |p| {
+                also(p) && store.may_read(p, &profile_id).unwrap_or(false)
+            });
+            Ok(())
+        })
+        .await
     }
 
     /// The stored profile a `<tool>.connect` names, built into the tool's connect profile, with
