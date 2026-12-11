@@ -223,3 +223,59 @@ async fn sends_at_once_wait_for_one_login() {
     );
     assert_eq!(idp.grants.lock().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn sends_at_once_make_one_failed_login_not_one_each() {
+    let grants = Mutex::new(0);
+    let tokens = Tokens::default();
+    let failing = |_: Grant| async {
+        *grants.lock().unwrap() += 1;
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        Err::<Answer, _>(Failed {
+            message: "wrong password".into(),
+            code: "invalid_grant".into(),
+        })
+    };
+    let clock = AtomicI64::new(5);
+    let now = || clock.load(Ordering::SeqCst);
+    let (a, b) = tokio::join!(
+        tokens.get("dev", "pw", "f", now, false, failing),
+        tokens.get("dev", "pw", "f", now, false, failing)
+    );
+    assert!(a.is_err() && b.is_err());
+    assert_eq!(*grants.lock().unwrap(), 1);
+    // A send made afterwards on purpose tries again.
+    clock.store(6, Ordering::SeqCst);
+    assert!(
+        tokens
+            .get("dev", "pw", "f", now, false, failing)
+            .await
+            .is_err()
+    );
+    assert_eq!(*grants.lock().unwrap(), 2);
+}
+
+#[test]
+fn the_audit_code_is_rfc_6749s_and_a_secret_is_masked_before_the_cut() {
+    let e = read(
+        400,
+        &body(json!({ "error": "ann-is-locked", "error_description": "x" })),
+        0,
+        &[],
+    )
+    .err()
+    .unwrap();
+    assert_eq!(e.code, "status 400");
+    // The secret straddles character 200 of the description.
+    let description = format!("{}{}", "d".repeat(195), "hunter2-secret");
+    let e = read(
+        400,
+        &body(json!({ "error": "invalid_grant", "error_description": description })),
+        0,
+        &["hunter2-secret"],
+    )
+    .err()
+    .unwrap();
+    assert!(!e.message.contains("hunter"), "{}", e.message);
+    assert!(e.message.contains("•••"), "{}", e.message);
+}

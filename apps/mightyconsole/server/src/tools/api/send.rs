@@ -979,17 +979,26 @@ async fn token(
         });
         result
     };
-    tokens
-        .get(
-            &asked.env.id,
-            asked.scheme,
-            &fingerprint,
-            super::cookies::now_ms,
-            again,
-            fetch,
-        )
-        .await
-        .map_err(|f| ToolError::new(ToolErrorKind::Remote, TOOL, f.message))
+    // The wait for the slot, a refresh and a login all count to the send's deadline.
+    let got = tokens.get(
+        &asked.env.id,
+        asked.scheme,
+        &fingerprint,
+        super::cookies::now_ms,
+        again,
+        fetch,
+    );
+    match tokio::time::timeout(left, got).await {
+        Ok(got) => got.map_err(|f| ToolError::new(ToolErrorKind::Remote, TOOL, f.message)),
+        Err(_) => Err(ToolError::new(
+            ToolErrorKind::Connect,
+            TOOL,
+            format!(
+                "the token endpoint did not answer within the send's {} s",
+                left.as_secs()
+            ),
+        )),
+    }
 }
 
 async fn send(

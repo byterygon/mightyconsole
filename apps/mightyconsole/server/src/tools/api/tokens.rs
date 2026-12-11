@@ -17,6 +17,15 @@ use super::schemes::{ClientAuth, OAuth2};
 const EARLY_MS: i64 = 30_000;
 /// The lifetime of a token whose answer says none (§3.17.1).
 const DEFAULT_LIFETIME_MS: i64 = 15 * 60 * 1000;
+/// The `error` codes of RFC 6749 §5.2.
+const RFC_6749_ERRORS: [&str; 6] = [
+    "invalid_request",
+    "invalid_client",
+    "invalid_grant",
+    "unauthorized_client",
+    "unsupported_grant_type",
+    "invalid_scope",
+];
 /// The part of the endpoint's `error_description` shown.
 const MAX_DESCRIPTION: usize = 200;
 
@@ -119,11 +128,14 @@ fn jwt_exp_ms(token: &str) -> Option<i64> {
 /// Reads the answer `status` `body` of the token endpoint at `now_ms`; text it echoes is masked
 /// with `secrets`.
 pub fn read(status: u16, body: &[u8], now_ms: i64, secrets: &[&str]) -> Result<Answer, Failed> {
-    let failed = |message: String, code: &str| Failed {
-        message: secrets
+    let mask = |text: &str| {
+        secrets
             .iter()
             .filter(|s| !s.is_empty())
-            .fold(message, |m, s| m.replace(s, "•••")),
+            .fold(text.to_owned(), |m, s| m.replace(s, "•••"))
+    };
+    let failed = |message: String, code: &str| Failed {
+        message: mask(&message),
         code: code.to_owned(),
     };
     if (300..400).contains(&status) {
@@ -140,10 +152,14 @@ pub fn read(status: u16, body: &[u8], now_ms: i64, secrets: &[&str]) -> Result<A
         if let Some(error) = error {
             message.push_str(&format!(": {}", clip(error, 64)));
         }
+        // Masked before it is cut, so that a secret across the cut does not show in part.
         if let Some(description) = description {
-            message.push_str(&format!(" ({})", clip(description, MAX_DESCRIPTION)));
+            message.push_str(&format!(" ({})", clip(&mask(description), MAX_DESCRIPTION)));
         }
-        let code = error.map_or_else(|| format!("status {status}"), |e| clip(e, 64));
+        // The audit records RFC 6749's codes only, never the endpoint's own text.
+        let code = error
+            .filter(|e| RFC_6749_ERRORS.contains(e))
+            .map_or_else(|| format!("status {status}"), str::to_owned);
         return Err(failed(message, &code));
     }
     let Some(json) = json.filter(Value::is_object) else {
@@ -205,6 +221,15 @@ struct Held {
     fetched_at_ms: i64,
 }
 
+/// A slot: its token, and its last failed login (for which fingerprint, when).
+#[derive(Default)]
+struct State {
+    held: Option<Held>,
+    failed: Option<(String, i64, Failed)>,
+}
+
+type Slot = Arc<tokio::sync::Mutex<State>>;
+
 /// A token for a send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Got {
@@ -215,12 +240,14 @@ pub struct Got {
 /// The tokens of one connection, by (environment, scheme). Each slot has its own lock, so that
 /// sends at once wait for one login rather than each logging in (and locking the account).
 #[derive(Default)]
-pub struct Tokens(Mutex<HashMap<(String, String), Arc<tokio::sync::Mutex<Option<Held>>>>>);
+pub struct Tokens(Mutex<HashMap<(String, String), Slot>>);
 
 impl Tokens {
     /// The token of `scheme` in `env` for `fingerprint`: the one held, else got by `fetch` (a
     /// refresh first when one was given, a login when it fails). `again`: the API refused the
-    /// held one, so a login is made whatever is held.
+    /// held one, so a login is made whatever is held. A login that failed while this call waited
+    /// for the slot is its answer too: sends at once make one failed login, not one each (a
+    /// password grant failing again and again can lock the account).
     pub async fn get<F, Fut>(
         &self,
         env: &str,
@@ -238,7 +265,15 @@ impl Tokens {
             let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
             Arc::clone(all.entry((env.to_owned(), scheme.to_owned())).or_default())
         };
-        let mut held = slot.lock().await;
+        let asked_at = now_ms();
+        let mut state = slot.lock().await;
+        if let Some((failed_for, at, failed)) = &state.failed
+            && failed_for == fingerprint
+            && *at >= asked_at
+        {
+            return Err(failed.clone());
+        }
+        let held = &mut state.held;
         let mine = held.take().filter(|h| h.fingerprint == fingerprint);
         if let Some(h) = &mine
             && !again
@@ -257,18 +292,26 @@ impl Tokens {
                 // A refresh answer that gives no new refresh token keeps the old one.
                 Ok(mut a) => {
                     a.refresh = a.refresh.or(refresh);
-                    a
+                    Ok(a)
                 }
-                Err(_) => fetch(Grant::Login).await?,
+                Err(_) => fetch(Grant::Login).await,
             },
-            None => fetch(Grant::Login).await?,
+            None => fetch(Grant::Login).await,
         };
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(failed) => {
+                state.failed = Some((fingerprint.to_owned(), now_ms(), failed.clone()));
+                return Err(failed);
+            }
+        };
+        state.failed = None;
         let fetched_at_ms = now_ms();
         let got = Got {
             access: answer.access.clone(),
             fetched_at_ms,
         };
-        *held = Some(Held {
+        state.held = Some(Held {
             answer,
             fingerprint: fingerprint.to_owned(),
             fetched_at_ms,
