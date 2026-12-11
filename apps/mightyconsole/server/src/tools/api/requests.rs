@@ -208,6 +208,11 @@ pub struct ApiItemDraft {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub timeout_ms: Option<u64>,
+    /// After-response rules: set my variables, assert (DOC-30 §3.16). A folder's run for what it
+    /// holds, before the request's own.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub after: Option<Vec<super::rules::ApiAfterRule>>,
 }
 
 /// A request or folder as kept.
@@ -243,6 +248,8 @@ pub struct ApiItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub after: Vec<super::rules::ApiAfterRule>,
     /// The types it was saved against, set by the server (DOC-30 §3.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -436,6 +443,21 @@ pub fn inherited(all: &BTreeMap<String, ApiItem>, item: &ApiItem) -> ApiInherite
     out
 }
 
+/// The after-response rules of the folders above `item`, outermost first: each with its folder
+/// and its place there.
+pub fn folder_rules(all: &BTreeMap<String, ApiItem>, item: &ApiItem) -> Vec<super::rules::Placed> {
+    ancestors(all, item)
+        .iter()
+        .rev()
+        .flat_map(|f| {
+            f.after.iter().enumerate().map(|(n, r)| {
+                let on = super::rules::ApiRuleOn::Folder;
+                (on, Some(f.id.clone()), n as u32, r.clone())
+            })
+        })
+        .collect()
+}
+
 /// How deep `folder` is: 1 at the top.
 fn depth(all: &BTreeMap<String, ApiItem>, folder: &ApiItem) -> usize {
     1 + ancestors(all, folder).len()
@@ -453,6 +475,7 @@ fn levels_below(all: &BTreeMap<String, ApiItem>, folder: &str) -> usize {
 /// Checks a draft on its own: the values it holds for its kind.
 fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
     check_text("request.name", &draft.name, MAX_NAME)?;
+    super::rules::check(draft.after.as_deref().unwrap_or_default())?;
     if draft.params.len() > MAX_PARAMS || draft.headers.len() > MAX_PARAMS {
         return Err(invalid(
             "request.params",
@@ -589,6 +612,7 @@ pub fn save(
         auth: draft.auth,
         variables: draft.variables,
         timeout_ms: draft.timeout_ms,
+        after: draft.after.unwrap_or_default(),
         basis: before.as_ref().and_then(|b| b.basis.clone()),
         etag: random_id(),
         created_at: before.as_ref().map_or(now, |b| b.created_at),
@@ -877,6 +901,7 @@ mod tests {
             auth: ApiAuthChoice::Inherit,
             variables: BTreeMap::new(),
             timeout_ms: None,
+            after: None,
         }
     }
 

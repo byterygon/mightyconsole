@@ -477,6 +477,94 @@
       ],
       "type": "object"
     },
+    "ApiAfterRule": {
+      "description": "A rule run after the answer.",
+      "oneOf": [
+        {
+          "description": "Sets my variable `name` for the environment: the expression's first value, a string as\nit is, anything else as JSON text. A secret one goes to my secret store.",
+          "properties": {
+            "expression": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "setVariable",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "secret": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "expression",
+            "secret"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Checks the expression's first value against `value` (JSON, else text).",
+          "properties": {
+            "expression": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "assert",
+              "type": "string"
+            },
+            "op": {
+              "$ref": "#/$defs/ApiAssertOp"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "expression",
+            "op",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ApiAssertOp": {
+      "oneOf": [
+        {
+          "enum": [
+            "equals",
+            "notEquals",
+            "lessThan",
+            "greaterThan"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "contains",
+          "description": "A string holds the text, an array holds the value, an object has the key.",
+          "type": "string"
+        },
+        {
+          "const": "matches",
+          "description": "The value as text matches the regex.",
+          "type": "string"
+        },
+        {
+          "const": "exists",
+          "description": "The expression gave a value other than null.",
+          "type": "string"
+        },
+        {
+          "const": "isType",
+          "description": "`null`, `boolean`, `number`, `string`, `array` or `object`.",
+          "type": "string"
+        }
+      ]
+    },
     "ApiAttempt": {
       "properties": {
         "at": {
@@ -1796,6 +1884,13 @@
     "ApiItem": {
       "description": "A request or folder as kept.",
       "properties": {
+        "after": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ApiAfterRule"
+          },
+          "type": "array"
+        },
         "auth": {
           "$ref": "#/$defs/ApiAuthChoice",
           "default": {
@@ -1909,6 +2004,7 @@
         "headers",
         "auth",
         "variables",
+        "after",
         "etag",
         "createdAt",
         "updatedAt"
@@ -1918,6 +2014,17 @@
     "ApiItemDraft": {
       "description": "A request or a folder as the caller writes it. `id` left out makes a new one.",
       "properties": {
+        "after": {
+          "default": null,
+          "description": "After-response rules: set my variables, assert (DOC-30 §3.16). A folder's run for what it\nholds, before the request's own.",
+          "items": {
+            "$ref": "#/$defs/ApiAfterRule"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "auth": {
           "$ref": "#/$defs/ApiAuthChoice"
         },
@@ -2018,6 +2125,17 @@
     "ApiItemDraft.Output": {
       "description": "A request or a folder as the caller writes it. `id` left out makes a new one.",
       "properties": {
+        "after": {
+          "default": null,
+          "description": "After-response rules: set my variables, assert (DOC-30 §3.16). A folder's run for what it\nholds, before the request's own.",
+          "items": {
+            "$ref": "#/$defs/ApiAfterRule"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "auth": {
           "$ref": "#/$defs/ApiAuthChoice"
         },
@@ -2118,7 +2236,8 @@
         "body",
         "auth",
         "variables",
-        "timeoutMs"
+        "timeoutMs",
+        "after"
       ],
       "type": "object"
     },
@@ -2944,6 +3063,66 @@
       ],
       "type": "object"
     },
+    "ApiRuleOn": {
+      "description": "Where a rule is: on the API (editors set it), a folder or the request; run in that order.",
+      "enum": [
+        "api",
+        "folder",
+        "request"
+      ],
+      "type": "string"
+    },
+    "ApiRuleResult": {
+      "description": "What a rule gave.",
+      "properties": {
+        "actual": {
+          "description": "What the expression gave, as JSON text (cut at 1 KiB); `•••` for a secret variable.",
+          "type": "string"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "folder": {
+          "description": "The folder the rule is on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "Its place in that list.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "on": {
+          "$ref": "#/$defs/ApiRuleOn"
+        },
+        "passed": {
+          "description": "For an assertion.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "variable": {
+          "description": "The variable set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "on",
+        "index",
+        "actual"
+      ],
+      "type": "object"
+    },
     "ApiSample": {
       "description": "A sample as kept.",
       "properties": {
@@ -3302,6 +3481,13 @@
           },
           "type": "array"
         },
+        "rules": {
+          "description": "The after-response rules' results: the folders' first, then the request's (§3.16).",
+          "items": {
+            "$ref": "#/$defs/ApiRuleResult"
+          },
+          "type": "array"
+        },
         "status": {
           "format": "uint16",
           "maximum": 65535,
@@ -3332,6 +3518,7 @@
         "replaced",
         "cookiesSet",
         "inHistory",
+        "rules",
         "timeline"
       ],
       "type": "object"
@@ -34273,5 +34460,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:9848c882ac35aa5ff467047f53e5bb3e7857d74b0e215ed4aaa02ce579c86d55"
+  "schema_hash": "sha256:81f9d932833c9533500bdb4cf16a6400dcf779ab77b06ac68c25a9dc6a8c9b0e"
 }

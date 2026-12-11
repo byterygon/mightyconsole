@@ -38,6 +38,9 @@ struct Fields {
     #[serde(default)]
     #[allow(dead_code, reason = "only its shape is checked here")]
     on_server_host: bool,
+    /// The API's after-response rules, before every folder's (DOC-30 §3.16).
+    #[serde(default)]
+    after: Vec<crate::tools::api::rules::ApiAfterRule>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -189,6 +192,11 @@ pub fn check_fields(fields: &mut Value) -> Result<(), ProfileError> {
         if let Some(definition) = &spec.definition {
             check_text("fields.spec.definition", definition)?;
         }
+    }
+    if let Err(crate::store::api_mine::MineError::Invalid { field, message }) =
+        crate::tools::api::rules::check(&fields.after)
+    {
+        return Err(invalid(&field.replacen("request.", "fields.", 1), message));
     }
     let count = fields.environments.len();
     if count == 0 || count > MAX_ENVIRONMENTS {
@@ -449,6 +457,16 @@ mod tests {
         let mut extra = fields();
         extra["environments"][0]["token"] = json!("t");
         assert!(check_fields(&mut extra).is_err());
+        // The API's after-response rules are checked as a request's.
+        let mut rules = fields();
+        rules["after"] =
+            json!([{ "kind": "setVariable", "name": "{{x}}", "expression": ".", "secret": false }]);
+        match check_fields(&mut rules) {
+            Err(ProfileError::Invalid { field, .. }) => assert_eq!(field, "fields.after.0.name"),
+            other => panic!("{other:?}"),
+        }
+        rules["after"][0]["name"] = json!("x");
+        check_fields(&mut rules).unwrap();
     }
 
     #[test]

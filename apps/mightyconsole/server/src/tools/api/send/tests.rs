@@ -79,6 +79,7 @@ fn draft() -> ApiItemDraft {
         auth: ApiAuthChoice::Inherit,
         variables: BTreeMap::new(),
         timeout_ms: None,
+        after: None,
     }
 }
 
@@ -462,6 +463,7 @@ fn a_moved_endpoint_is_sent_to_its_new_path() {
         auth: ApiAuthChoice::Inherit,
         variables: BTreeMap::new(),
         timeout_ms: None,
+        after: Vec::new(),
         basis: None,
         etag: String::new(),
         created_at: 0,
@@ -497,4 +499,16 @@ fn a_person_runs_at_most_four_sends_on_one_api() {
     assert!(Flight::start("u-flight", "other").is_ok());
     drop(flights);
     assert!(Flight::start("u-flight", "p").is_ok());
+}
+
+#[test]
+fn a_draft_rule_whose_name_is_no_variable_refuses_the_send() {
+    let mut d = draft();
+    d.after = Some(vec![crate::tools::api::rules::ApiAfterRule::SetVariable {
+        name: "{{x}}".into(),
+        expression: ".status".into(),
+        secret: true,
+    }]);
+    let e = build_request(&d, &env(), &mine()).err().unwrap();
+    assert_eq!(e.field, "request.after.0.name");
 }

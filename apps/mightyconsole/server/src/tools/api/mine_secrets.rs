@@ -18,6 +18,47 @@ use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult};
 use crate::profiles::api_tool::{is_id, is_variable};
 use crate::secrets::{Owner, OwnerKind, Secret, SecretError};
 
+/// Sets my secret `field` of `profile` (a field `check_field` takes, of an environment the API
+/// has): also how an after-response rule keeps a secret variable (§3.16).
+pub fn put(
+    store: &crate::store::Store,
+    profile: &str,
+    user: &str,
+    field: &str,
+    value: String,
+) -> Result<ApiMineSecret, ToolError> {
+    let vault = store
+        .vault()
+        .map_err(|e| ToolError::new(ToolErrorKind::Remote, TOOL, e.0))?;
+    let owner = owner(profile, user);
+    // shortcut: counted outside the write, so two calls at once may pass 200 by one; the write
+    // budget bounds it.
+    let mine = vault.status(store, &owner).map_err(secret_error)?;
+    if mine.len() >= MAX_PER_PERSON && !mine.iter().any(|s| s.field == field) {
+        return Err(ToolError::new(
+            ToolErrorKind::Conflict,
+            TOOL,
+            format!("you keep {MAX_PER_PERSON} secrets for this API: remove one first"),
+        ));
+    }
+    let s = vault
+        .set(
+            store,
+            &owner,
+            field,
+            &Secret::new(value.into_bytes()),
+            user,
+            security_types::unix_now_ms(),
+        )
+        .map_err(secret_error)?;
+    Ok(ApiMineSecret {
+        field: s.field,
+        version: s.version,
+        set_at: s.set_at,
+        size: s.size,
+    })
+}
+
 /// My secrets per API (DOC-30 §3.9.2).
 pub const MAX_PER_PERSON: usize = 200;
 const MAX_SCHEME: usize = 128;
@@ -164,36 +205,7 @@ impl ApiMineSecretsApi {
                     format!("this API has no environment {env:?}"),
                 ));
             }
-            let vault = store
-                .vault()
-                .map_err(|e| ToolError::new(ToolErrorKind::Remote, TOOL, e.0))?;
-            let owner = owner(&profile, &user);
-            // shortcut: counted outside the write, so two calls at once may pass 200 by one; the
-            // write budget bounds it.
-            let mine = vault.status(&store, &owner).map_err(secret_error)?;
-            if mine.len() >= MAX_PER_PERSON && !mine.iter().any(|s| s.field == input.field) {
-                return Err(ToolError::new(
-                    ToolErrorKind::Conflict,
-                    TOOL,
-                    format!("you keep {MAX_PER_PERSON} secrets for this API: remove one first"),
-                ));
-            }
-            let s = vault
-                .set(
-                    &store,
-                    &owner,
-                    &input.field,
-                    &Secret::new(input.value.into_bytes()),
-                    &user,
-                    security_types::unix_now_ms(),
-                )
-                .map_err(secret_error)?;
-            Ok(ApiMineSecret {
-                field: s.field,
-                version: s.version,
-                set_at: s.set_at,
-                size: s.size,
-            })
+            put(&store, &profile, &user, &input.field, input.value)
         })
         .await?;
         self.0.audit_notes().add(&ctx, vec![("field", field)]);

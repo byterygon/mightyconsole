@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:9848c882ac35aa5ff467047f53e5bb3e7857d74b0e215ed4aaa02ce579c86d55";
+export const SCHEMA_HASH = "sha256:81f9d932833c9533500bdb4cf16a6400dcf779ab77b06ac68c25a9dc6a8c9b0e";
 
 // ---- Types
 
@@ -128,6 +128,13 @@ export type AdminView = {
  * The principal id.
  */
 id: string, displayName: string, sinceMs?: number, by?: Person, };
+
+/**
+ * A rule run after the answer.
+ */
+export type ApiAfterRule = { "kind": "setVariable", name: string, expression: string, secret: boolean, } | { "kind": "assert", expression: string, op: ApiAssertOp, value: string, };
+
+export type ApiAssertOp = "equals" | "notEquals" | "contains" | "matches" | "exists" | "isType" | "lessThan" | "greaterThan";
 
 export type ApiAttempt = { at: number, by: string, outcome: string, error?: string, };
 
@@ -496,7 +503,7 @@ authFrom?: string, headers: Array<ApiHeaderValue>, variables: { [key in string]:
 /**
  * A request or folder as kept.
  */
-export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, 
+export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, after: Array<ApiAfterRule>, 
 /**
  * The types it was saved against, set by the server (DOC-30 §3.5).
  */
@@ -529,7 +536,12 @@ path?: string | null, params: Array<ApiParamValue>, headers: Array<ApiHeaderValu
 /**
  * A folder's variables, inherited by what it holds. Not secret: stored in plain text.
  */
-variables: { [key in string]: string }, timeoutMs?: number | null, };
+variables: { [key in string]: string }, timeoutMs?: number | null, 
+/**
+ * After-response rules: set my variables, assert (DOC-30 §3.16). A folder's run for what it
+ * holds, before the request's own.
+ */
+after?: Array<ApiAfterRule> | null, };
 
 export type ApiItemKind = "request" | "folder";
 
@@ -760,6 +772,36 @@ base64: string, offset: number, total: number, end: boolean, };
 export type ApiResponseReadInput = { connId: string, responseId: string, offset: number, };
 
 /**
+ * Where a rule is: on the API (editors set it), a folder or the request; run in that order.
+ */
+export type ApiRuleOn = "api" | "folder" | "request";
+
+/**
+ * What a rule gave.
+ */
+export type ApiRuleResult = { on: ApiRuleOn, 
+/**
+ * The folder the rule is on.
+ */
+folder?: string, 
+/**
+ * Its place in that list.
+ */
+index: number, 
+/**
+ * For an assertion.
+ */
+passed?: boolean, 
+/**
+ * The variable set.
+ */
+variable?: string, 
+/**
+ * What the expression gave, as JSON text (cut at 1 KiB); `•••` for a secret variable.
+ */
+actual: string, error?: string, };
+
+/**
  * A sample as kept.
  */
 export type ApiSample = { id: string, name: string, description: string, 
@@ -872,7 +914,11 @@ inHistory: boolean,
 /**
  * The answer against the spec; none for a request outside it (DOC-30 §3.8.5).
  */
-check?: ApiResponseCheck, timeline: ApiTimeline, };
+check?: ApiResponseCheck, 
+/**
+ * The after-response rules' results: the folders' first, then the request's (§3.16).
+ */
+rules: Array<ApiRuleResult>, timeline: ApiTimeline, };
 
 /**
  * A server the spec lists: information only, never adopted (DOC-30 §3.9.2).

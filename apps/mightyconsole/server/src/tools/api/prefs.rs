@@ -287,6 +287,41 @@ impl ApiPrefsApi {
     }
 }
 
+/// Sets my variables `values` for the environment `env` (an after-response rule, DOC-30 §3.16),
+/// within the limits a person's settings keep.
+pub fn set_variables(
+    store: &crate::store::Store,
+    profile: &str,
+    user: &str,
+    env: &str,
+    values: &[(String, String)],
+) -> Result<(), ToolError> {
+    let envs = envs_of(store, profile)?;
+    store
+        .change_api_prefs(profile, user, |before| {
+            let prefs = decode(before)?;
+            let mut all = prefs.variables.clone();
+            let mine = all.entry(env.to_owned()).or_default();
+            for (name, value) in values {
+                mine.insert(name.clone(), value.clone());
+            }
+            let input = ApiPrefsSetInput {
+                conn_id: String::new(),
+                active_environment: None,
+                variables: Some(all),
+                seen_version: None,
+                favourites: None,
+                recent: None,
+                history_bodies: None,
+            };
+            let prefs = apply(prefs, input, &envs)?;
+            let bytes = serde_json::to_vec(&prefs)
+                .map_err(|e| MineError::Store(StoreError(e.to_string())))?;
+            Ok((Some(bytes), ()))
+        })
+        .map_err(mine_error)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

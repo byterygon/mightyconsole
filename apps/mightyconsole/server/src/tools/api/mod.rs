@@ -25,6 +25,7 @@ pub mod page;
 pub mod prefs;
 pub mod read;
 pub mod requests;
+pub mod rules;
 pub mod samples;
 pub mod send;
 mod swagger2;
@@ -138,6 +139,9 @@ pub struct ConnectApiProfile {
     /// "On this server's machine": loopback may be reached (DOC-30 OQ 2).
     #[serde(default)]
     pub on_server_host: bool,
+    /// The API's after-response rules (DOC-30 §3.16), checked when the profile is saved.
+    #[serde(default)]
+    pub after: Vec<rules::ApiAfterRule>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]

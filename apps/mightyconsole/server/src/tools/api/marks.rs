@@ -545,6 +545,7 @@ mod tests {
             auth: ApiAuthChoice::Inherit,
             variables: BTreeMap::new(),
             timeout_ms: None,
+            after: Vec::new(),
             basis: None,
             etag: String::new(),
             created_at: 0,
