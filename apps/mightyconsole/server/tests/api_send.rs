@@ -975,3 +975,107 @@ async fn after_rules_set_my_variables_and_assert_and_the_next_send_uses_them() {
         .await;
     assert_eq!(bob.result(18).await["variables"]["dev"]["m"], "GET");
 }
+
+#[tokio::test]
+async fn extra_schemes_are_signed_on_the_server_and_masked_in_the_timeline() {
+    let t = start().await;
+    let port = echo_site().await;
+    let admin_id = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .unwrap()
+        .principal_id();
+    let mut admin = t.tab(&t.browser_as(&admin_id, &[]).await).await;
+    // Built at run time: no credential-shaped text in the history (gitleaks).
+    let (key, key_id, secret) = (
+        "k".repeat(40),
+        format!("AKID{}", "Q".repeat(12)),
+        "s".repeat(40),
+    );
+    admin
+        .call(
+            1,
+            "profiles.create",
+            json!({ "tool": "api", "name": "Signed", "owner": { "kind": "shared" }, "fields": {
+                "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://127.0.0.1:{port}/v1") }],
+                "extraSchemes": [
+                    { "type": "jwtBearer", "name": "jwt", "algorithm": "HS256", "issuer": "mc", "audience": "echo" },
+                    { "type": "awsSigV4", "name": "aws", "region": "eu-west-1", "service": "execute-api" }],
+                "onServerHost": true },
+                "secrets": { "environments.dev.schemes.jwt.privateKey": key,
+                             "environments.dev.schemes.aws.accessKeyId": key_id,
+                             "environments.dev.schemes.aws.secretAccessKey": secret } }),
+        )
+        .await;
+    let id = admin.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut bob = person(&t, &mut admin, 2, "human:oidc:bob", "operator").await;
+    bob.call(10, "api.connect", json!({ "profileId": id }))
+        .await;
+    let conn = bob.result(10).await["connId"].clone();
+    let send = |scheme: &str, method: &str| {
+        json!({ "connId": conn, "environment": "dev", "request": {
+            "kind": "request", "name": "r", "method": method, "path": "/signed",
+            "params": [{ "in": "query", "name": "b", "value": "2", "sendAnyway": false },
+                       { "in": "query", "name": "a", "value": "1 2", "sendAnyway": false }],
+            "headers": [{ "name": "Authorization", "value": "Bearer pasted" }],
+            "body": { "mediaType": "application/json", "text": "{\"n\":1}", "form": [] },
+            "auth": { "kind": "scheme", "scheme": scheme }, "variables": {} } })
+    };
+    let timeline_auth = |out: &Value| {
+        out["timeline"]["requestHeaders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["name"] == "Authorization")
+            .map(|h| h["value"].clone())
+    };
+
+    // A JWT signed for this send with the API's key, in place of the typed header.
+    bob.call(11, "api.send.read", send("jwt", "GET")).await;
+    let out = bob.result(11).await;
+    let echo = echoed(&out);
+    let token = header(&echo, "authorization")
+        .and_then(|a| a.strip_prefix("Bearer "))
+        .expect("a bearer token")
+        .to_owned();
+    let mut check = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
+    check.set_audience(&["echo"]);
+    check.set_issuer(&["mc"]);
+    jsonwebtoken::decode::<Value>(
+        &token,
+        &jsonwebtoken::DecodingKey::from_secret(key.as_bytes()).unwrap(),
+        &check,
+    )
+    .unwrap();
+    assert_eq!(timeline_auth(&out), Some(json!("•••")));
+    assert!(!out["timeline"].to_string().contains(&token));
+
+    // AWS: the body's hash and the signature, with the API's whole credential.
+    bob.call(12, "api.send.write", send("aws", "POST")).await;
+    let out = bob.result(12).await;
+    let echo = echoed(&out);
+    let auth = header(&echo, "authorization").unwrap();
+    assert!(
+        auth.starts_with(&format!("AWS4-HMAC-SHA256 Credential={key_id}/")),
+        "{auth}"
+    );
+    assert!(auth.contains("/eu-west-1/execute-api/aws4_request, SignedHeaders="));
+    use sha2::Digest as _;
+    let body_hash: String = sha2::Sha256::digest(b"{\"n\":1}")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(
+        header(&echo, "x-amz-content-sha256"),
+        Some(body_hash.as_str())
+    );
+    assert!(header(&echo, "x-amz-date").is_some());
+    assert_eq!(timeline_auth(&out), Some(json!("•••")));
+    let timeline = out["timeline"].to_string();
+    assert!(
+        !timeline.contains(&key_id) && !timeline.contains(&secret),
+        "{timeline}"
+    );
+}

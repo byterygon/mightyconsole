@@ -49,6 +49,7 @@ fn mine() -> Mine {
         variables: BTreeMap::new(),
         spec_version: 1,
         files: BTreeMap::new(),
+        extra: Vec::new(),
     }
 }
 
@@ -511,4 +512,47 @@ fn a_draft_rule_whose_name_is_no_variable_refuses_the_send() {
     }]);
     let e = build_request(&d, &env(), &mine()).err().unwrap();
     assert_eq!(e.field, "request.after.0.name");
+}
+
+#[test]
+fn an_extra_scheme_hides_the_spec_scheme_of_its_name_and_owns_its_dotted_names() {
+    let mut mine = mine();
+    mine.extra = serde_json::from_value(json!([
+        { "type": "jwtBearer", "name": "bearerAuth", "algorithm": "HS256" },
+        { "type": "awsSigV4", "name": "key", "region": "eu-west-1", "service": "s3" },
+    ]))
+    .unwrap();
+    let mut e = env();
+    e.schemes
+        .insert("bearerAuth.privateKey".into(), "x".repeat(40));
+    // The spec's bearerAuth is hidden: the API's token is not sent, a JWT signed with its key is.
+    let built = build_request(&draft(), &e, &mine).unwrap();
+    let auth = header(&built, "authorization").unwrap();
+    assert!(
+        auth.starts_with("Bearer ") && auth != "Bearer api-token",
+        "{auth}"
+    );
+    assert!(built.secrets.contains(&"x".repeat(40)));
+    assert!(built.sign.is_none());
+    // A spec scheme named `key.anything` would read the parts of the extra scheme `key`.
+    let mut root = spec();
+    root["components"]["securitySchemes"]["key.v2"] = json!({ "type": "http", "scheme": "bearer" });
+    mine.spec = Some(Arc::new(root));
+    let mut d = draft();
+    d.auth = ApiAuthChoice::Scheme {
+        scheme: "key.v2".into(),
+    };
+    let refused = build_request(&d, &e, &mine).err().unwrap();
+    assert_eq!(refused.field, "request.auth.scheme");
+    // AWS signs later, once the request is whole: nothing is added yet.
+    e.schemes.insert("key.accessKeyId".into(), "id-1".into());
+    e.schemes
+        .insert("key.secretAccessKey".into(), "s".repeat(40));
+    d.auth = ApiAuthChoice::Scheme {
+        scheme: "key".into(),
+    };
+    let built = build_request(&d, &e, &mine).unwrap();
+    assert!(built.sign.is_some());
+    assert_eq!(header(&built, "authorization"), None);
+    assert!(built.secrets.contains(&"id-1".to_owned()));
 }

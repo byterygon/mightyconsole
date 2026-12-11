@@ -115,6 +115,9 @@ serde_json = "1.0.154"
 # budget bounds aliases, nesting and size.
 serde-saphyr = { version = "2.2.0", default-features = false, features = ["deserialize"] }
 hmac = "0.13.0"
+# JWT bearer signed by the server (tools/api/schemes.rs, DOC-30 §3.16): already in the tree
+# through ambidex-axum, with the same features.
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 sha2 = "0.11"
 time = { version = "0.3.55", default-features = false, features = ["std", "formatting", "parsing"] }
 tokio = { version = "1.54.1", default-features = false, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }

@@ -303,6 +303,8 @@ struct Mine {
     spec_version: u64,
     /// The files the draft names, by upload id: uploaded by this session on this connection.
     files: BTreeMap<String, super::uploads::Ready>,
+    /// The API's extra schemes (DOC-30 OQ 66), from its profile.
+    extra: Vec<super::schemes::ApiExtraScheme>,
 }
 
 fn read_mine(
@@ -355,6 +357,7 @@ fn read_mine(
             .and_then(|r| r.current)
             .unwrap_or(0),
         files: BTreeMap::new(),
+        extra: Vec::new(),
     })
 }
 
@@ -370,6 +373,8 @@ struct Built {
     endpoint: String,
     /// The after-response rules: the folders', outermost first, then the request's own.
     rules: Vec<super::rules::Placed>,
+    /// AWS Signature v4, added when the request is whole (after the jar's cookies).
+    sign: Option<super::schemes::SigV4>,
 }
 
 /// Builds the request `draft` for the environment `env` of `profile` (§3.7, §3.8.1, §3.8.3,
@@ -573,9 +578,35 @@ fn build_request(
     }
 
     // The credential, added by the server after the rest (§3.8.4).
+    let (mut also, mut sign) = (Vec::new(), None);
     let applied = match auth::chosen(&draft.auth, &inherited.auth, root, op.as_ref()) {
         None => Applied::none(None),
+        Some(name) if mine.extra.iter().any(|s| s.name() == name) => {
+            let extra = mine.extra.iter().find(|s| s.name() == name);
+            let prepared = super::schemes::prepare(
+                extra.expect("found above"),
+                &mine.schemes,
+                &env.schemes,
+                time::OffsetDateTime::now_utc(),
+            )?;
+            (also, sign) = (prepared.also, prepared.sign);
+            prepared.applied
+        }
         Some(name) => {
+            // Its secrets would be stored under the extra scheme's parts.
+            if let Some(extra) = mine
+                .extra
+                .iter()
+                .find(|s| name.starts_with(&format!("{}.", s.name())))
+            {
+                return Err(Refused {
+                    field: "request.auth.scheme".into(),
+                    message: format!(
+                        "{name} reads as a part of the scheme {}: rename that one",
+                        extra.name()
+                    ),
+                });
+            }
             let scheme = auth::scheme(root, &name)?;
             let value = match (mine.schemes.get(&name), env.schemes.get(&name)) {
                 (Some(v), _) if !v.is_empty() => Some((v.clone(), auth::Whose::Mine)),
@@ -659,6 +690,7 @@ fn build_request(
     }
     let mut secrets = vars.secrets_used.clone();
     secrets.extend(applied.secret.clone());
+    secrets.extend(also);
     if let Some((_, value)) = &applied.place {
         secrets.push(value.clone());
     }
@@ -685,6 +717,7 @@ fn build_request(
     );
     Ok(Built {
         rules,
+        sign,
         url,
         headers,
         body: body_pieces,
@@ -838,6 +871,7 @@ async fn send_noted(
             mine.files.insert(id, file);
         }
     }
+    mine.extra = profile.extra_schemes.clone();
     let mut built = build_request(&draft, &env, &mine).map_err(refused)?;
     let api_rules = profile.after.iter().enumerate();
     let api_rules =
@@ -854,6 +888,34 @@ async fn send_noted(
         if let Some(value) = super::cookies::merge(&jar, typed.as_deref()) {
             built.headers.push(("Cookie".into(), value));
         }
+    }
+    if let Some(sign) = built.sign.take() {
+        let hash = super::schemes::payload_hash(built.body.clone())
+            .await
+            .map_err(|e| {
+                ToolError::invalid(
+                    TOOL,
+                    "request.body",
+                    format!("a file could not be read: {e}"),
+                )
+            })?;
+        if built
+            .headers
+            .iter()
+            .any(|(h, _)| h.eq_ignore_ascii_case("authorization"))
+        {
+            built.replaced.push("Authorization".into());
+        }
+        let authorization = sign.sign(
+            &method,
+            &built.url.path_query,
+            &host_header(&built.url.base),
+            &mut built.headers,
+            &hash,
+            time::OffsetDateTime::now_utc(),
+        );
+        built.secrets.push(authorization);
+        built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
     }
     notes.push(("endpoint", built.endpoint.clone()));
     if write && env.protected && input.protected_confirmed != Some(true) {

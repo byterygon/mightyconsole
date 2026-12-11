@@ -122,13 +122,25 @@ fn drafts(tool: &str) -> Vec<Value> {
             .into(),
         "api" => vec![
             json!({ "spec": { "link": format!("http://{closed}/docs"), "credential": "basic", "username": "u" },
-                    "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://{closed}") }] }),
+                    "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://{closed}") }],
+                    "extraSchemes": [
+                        { "type": "jwtBearer", "name": "jwt", "algorithm": "HS256" },
+                        { "type": "awsSigV4", "name": "aws", "region": "us-east-1", "service": "s3" }] }),
             json!({ "spec": { "link": format!("https://{closed}/docs"), "credential": "header", "headerName": "X-Seed" },
                     "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("https://{closed}") }] }),
         ],
         _ => unreachable!(),
     }
 }
+
+/// An API's credentials of an environment: a spec scheme's value and the parts of its extra
+/// schemes (DOC-30 §3.9.2, OQ 66).
+const API_SCHEME_SECRETS: [&str; 4] = [
+    "environments.dev.schemes.bearerAuth",
+    "environments.dev.schemes.jwt.privateKey",
+    "environments.dev.schemes.aws.accessKeyId",
+    "environments.dev.schemes.aws.secretAccessKey",
+];
 
 /// Every answer frame's payload, as text.
 async fn answer(tab: &mut Tab, id: u32) -> String {
@@ -236,8 +248,9 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
                 .collect();
             // An API's environment has secrets of its own (DOC-30 §3.9.2).
             if spec.tool == "api" {
-                let field = "environments.dev.schemes.bearerAuth";
-                secrets.insert(field.to_owned(), seeds.for_field(field));
+                for field in API_SCHEME_SECRETS {
+                    secrets.insert(field.to_owned(), seeds.for_field(field));
+                }
             }
             id += 1;
             tab.call(
@@ -295,10 +308,10 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
             let conn =
                 serde_json::from_str::<Value>(&connected).unwrap_or(Value::Null)["connId"].clone();
             if spec.tool == "api" && conn.is_string() {
-                for field in [
-                    "environments.dev.schemes.bearerAuth",
-                    "environments.nowhere.variables.x",
-                ] {
+                for field in API_SCHEME_SECRETS
+                    .into_iter()
+                    .chain(["environments.nowhere.variables.x"])
+                {
                     id += 1;
                     let value = seeds.for_field(field);
                     tab.call(
@@ -315,7 +328,10 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
                 answers.push(answer(&mut tab, id).await);
                 // A send's header values, cookie values and body are redacted (DOC-30 §3.9.4),
                 // and the credential it adds stays on the server, on the error path too.
-                for (procedure, method) in [("api.send.read", "GET"), ("api.send.write", "POST")] {
+                let sends = [("api.send.read", "GET"), ("api.send.write", "POST")]
+                    .into_iter()
+                    .flat_map(|send| ["bearerAuth", "jwt", "aws"].map(|scheme| (send, scheme)));
+                for ((procedure, method), scheme) in sends {
                     id += 1;
                     let (header, cookie, text, form) = (
                         seeds.plain("send header"),
@@ -324,7 +340,7 @@ async fn no_seeded_secret_leaves_the_server_anywhere() {
                         seeds.plain("send form"),
                     );
                     let request = json!({ "kind": "request", "name": "r", "method": method,
-                        "path": "/x", "auth": { "kind": "scheme", "scheme": "bearerAuth" },
+                        "path": "/x", "auth": { "kind": "scheme", "scheme": scheme },
                         "params": [{ "in": "cookie", "name": "sid", "value": cookie, "sendAnyway": true }],
                         "headers": [{ "name": "X-Token", "value": header }],
                         "body": { "mediaType": "text/plain", "text": text, "form": [{ "name": "f", "value": form }] },

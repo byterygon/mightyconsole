@@ -120,6 +120,66 @@ async fn an_api_s_secrets_stay_with_their_environment() {
 }
 
 #[tokio::test]
+async fn a_changed_extra_scheme_loses_its_own_secrets_only() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let mut fields = api_fields();
+    fields["extraSchemes"] = json!([
+        { "type": "awsSigV4", "name": "aws", "region": "eu-west-1", "service": "s3" },
+        { "type": "jwtBearer", "name": "jwt", "algorithm": "HS256" },
+    ]);
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Pay", "owner": { "kind": "shared" }, "fields": fields,
+                "secrets": { "environments.dev.schemes.aws.secretAccessKey": SECRET,
+                             "environments.prod.schemes.aws.accessKeyId": SECRET,
+                             "environments.dev.schemes.jwt.privateKey": SECRET,
+                             "environments.dev.schemes.bearer": SECRET } }),
+    )
+    .await;
+    let made = a.result(1).await;
+    let id = made["id"].as_str().unwrap().to_owned();
+    // The signing service changes: the AWS credential goes in every environment.
+    fields["extraSchemes"][0]["service"] = json!("execute-api");
+    a.call(
+        2,
+        "profiles.update",
+        json!({ "id": id, "etag": made["etag"], "fields": fields }),
+    )
+    .await;
+    let updated = a.result(2).await;
+    let mut removed: Vec<String> =
+        serde_json::from_value(updated["removedSecrets"].clone()).unwrap();
+    removed.sort();
+    assert_eq!(
+        removed,
+        [
+            "environments.dev.schemes.aws.secretAccessKey",
+            "environments.prod.schemes.aws.accessKeyId"
+        ]
+    );
+    assert_eq!(
+        secret_fields(&updated["profile"]),
+        [
+            "environments.dev.schemes.bearer",
+            "environments.dev.schemes.jwt.privateKey"
+        ]
+    );
+    // A name with a dot would read as another scheme's part.
+    fields["extraSchemes"][1]["name"] = json!("aws.x");
+    a.call(
+        3,
+        "profiles.update",
+        json!({ "id": id, "etag": updated["profile"]["etag"], "fields": fields }),
+    )
+    .await;
+    let err = a.error(3, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "fields.extraSchemes.1.name");
+}
+
+#[tokio::test]
 async fn marking_an_api_on_this_machine_needs_host_access() {
     let t = start().await;
     let admin = t.browser_as(&admin_id(&t), &[]).await;
