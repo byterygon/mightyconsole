@@ -1084,6 +1084,22 @@
       ],
       "type": "object"
     },
+    "ApiCurlInput": {
+      "description": "A cURL command pasted into the URL field (DOC-30 §3.16): resolved against the API, not saved.",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "connId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "command"
+      ],
+      "type": "object"
+    },
     "ApiDefinition": {
       "description": "One of the specs a page lists.",
       "properties": {
@@ -1419,6 +1435,134 @@
       ],
       "type": "object"
     },
+    "ApiExportFile": {
+      "properties": {
+        "base64": {
+          "description": "The first 1 MiB, base64.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "responseId": {
+          "description": "Reads the rest with `api.response.read`, for 5 minutes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "total": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "total",
+        "base64"
+      ],
+      "type": "object"
+    },
+    "ApiExportFinding": {
+      "description": "A value that looks like a secret; the export is refused until it is moved or kept.",
+      "properties": {
+        "key": {
+          "description": "What `kept` takes: `<request id>:<place>`, `variables:<environment>.<name>` (mine) or\n`shared:<environment>.<name>`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The request, folder or variable.",
+          "type": "string"
+        },
+        "why": {
+          "$ref": "#/$defs/ApiFindingWhy"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "why"
+      ],
+      "type": "object"
+    },
+    "ApiExportFormat": {
+      "enum": [
+        "mightyconsole",
+        "postman"
+      ],
+      "type": "string"
+    },
+    "ApiExportInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "environment": {
+          "default": null,
+          "description": "The environment of the Postman environment file; my active one when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiExportFormat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kept": {
+          "default": null,
+          "description": "The `key`s of findings kept on purpose (\"This is not a secret\").",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "samples": {
+          "default": null,
+          "description": "The API's samples too, in a folder `Samples`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "ApiExportOutput": {
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/ApiExportFile"
+          },
+          "type": "array"
+        },
+        "findings": {
+          "description": "Not yet moved or kept: while any is listed, `files` is empty.",
+          "items": {
+            "$ref": "#/$defs/ApiExportFinding"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "findings",
+        "files"
+      ],
+      "type": "object"
+    },
     "ApiFileRef": {
       "description": "A file a body sends (DOC-30 OQ 27, OQ 68): the bytes stay on the server under `uploadId`\nwhile the request is open; a saved request keeps only the name and size.",
       "properties": {
@@ -1448,7 +1592,7 @@
       "description": "A place in a request whose value looks like a secret.",
       "properties": {
         "place": {
-          "description": "`params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,\n`body.graphql.variables`.",
+          "description": "`params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,\n`body.graphql.query`, `body.graphql.variables`, `path`, `after.0`.",
           "type": "string"
         },
         "why": {
@@ -1861,6 +2005,244 @@
       },
       "required": [
         "entries"
+      ],
+      "type": "object"
+    },
+    "ApiImportDropped": {
+      "description": "What was in a file and is not imported.",
+      "properties": {
+        "auth": {
+          "description": "Auth helpers: set the credential on the Auth tab.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entries": {
+          "description": "Entries that are not requests this client sends.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files": {
+          "description": "File parts and bodies: choose the file again before sending.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scripts": {
+          "description": "Pre-request scripts.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tests": {
+          "description": "Tests and assertions.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scripts",
+        "tests",
+        "auth",
+        "files",
+        "entries"
+      ],
+      "type": "object"
+    },
+    "ApiImportFinding": {
+      "description": "A value the secret detector found, and where it went.",
+      "properties": {
+        "id": {
+          "description": "The saved request or folder.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "place": {
+          "type": "string"
+        },
+        "variable": {
+          "description": "The secret variable it was moved to; none when it stays as typed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "why": {
+          "$ref": "#/$defs/ApiFindingWhy"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "place",
+        "why"
+      ],
+      "type": "object"
+    },
+    "ApiImportInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "file": {
+          "description": "A Mightyconsole, HAR, Insomnia or Bruno export, or a cURL command.",
+          "type": "string"
+        },
+        "into": {
+          "default": null,
+          "description": "The environment variables and secrets go into; my active one when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "file"
+      ],
+      "type": "object"
+    },
+    "ApiImportOutput": {
+      "description": "What an import did.",
+      "properties": {
+        "dropped": {
+          "$ref": "#/$defs/ApiImportDropped"
+        },
+        "environment": {
+          "description": "The environment the variables and secrets went into.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/ApiImportFinding"
+          },
+          "type": "array"
+        },
+        "folders": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "keptMine": {
+          "description": "Variables I had already: mine stay.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "matched": {
+          "description": "Requests whose endpoint the spec has.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notInSpec": {
+          "description": "Requests kept as not in the spec.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "problems": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "requests": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "secretVariables": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "secretsToSet": {
+          "description": "Secret variables the file names without a value: set them yourself.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "skipped": {
+          "description": "Requests not imported.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "variables": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "variablesLeftOut": {
+          "description": "Variables left out: a name or value we do not keep, or no such environment.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "requests",
+        "folders",
+        "matched",
+        "notInSpec",
+        "variables",
+        "secretVariables",
+        "keptMine",
+        "variablesLeftOut",
+        "findings",
+        "dropped",
+        "skipped",
+        "problems",
+        "secretsToSet"
+      ],
+      "type": "object"
+    },
+    "ApiImportPostmanInput": {
+      "properties": {
+        "collection": {
+          "description": "A Collection v2.1 file.",
+          "type": "string"
+        },
+        "connId": {
+          "type": "string"
+        },
+        "environment": {
+          "default": null,
+          "description": "An environment file: its variables go into `into`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "globals": {
+          "default": null,
+          "description": "A globals file: its variables are for every environment.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "into": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "collection"
       ],
       "type": "object"
     },
@@ -27842,6 +28224,28 @@
     },
     {
       "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiExportInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.requests.export",
+      "output": {
+        "$ref": "#/$defs/ApiExportOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "deprecated": false,
       "error": {
         "$ref": "#/$defs/ToolError"
@@ -27868,6 +28272,54 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiImportInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.requests.import",
+      "output": {
+        "$ref": "#/$defs/ApiImportOutput"
+      },
+      "perm": "api.read",
+      "redact": [
+        "file"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiImportPostmanInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.requests.importPostman",
+      "output": {
+        "$ref": "#/$defs/ApiImportOutput"
+      },
+      "perm": "api.read",
+      "redact": [
+        "collection",
+        "environment",
+        "globals"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiConnIdInput"
       },
       "kind": "query",
@@ -27878,6 +28330,29 @@
       },
       "perm": "api.read",
       "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiCurlInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.requests.parseCurl",
+      "output": {
+        "$ref": "#/$defs/ApiItemDraft.Output"
+      },
+      "perm": "api.read",
+      "redact": [
+        "command"
+      ],
       "risk": "Read",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
@@ -34776,5 +35251,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:2ab8bcc6cc76b1724442865ff96d9b218a23fac09a36cca5990d69e23ad41f0a"
+  "schema_hash": "sha256:da52a5e3450b308b1dda3275cca07f559598f2e375c240cbf47303a593e8de79"
 }

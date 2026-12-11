@@ -129,7 +129,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, ReadError> {
                 ReadError::NotASpec(format!("not valid JSON: {e}"))
             }
         })?,
-        Some(_) => read_yaml(text)?,
+        Some(_) => read_yaml(text, false)?,
     };
     from_value(value)
 }
@@ -191,20 +191,21 @@ fn too_deep() -> ReadError {
 /// worker thread has, and a document must never end the process.
 const YAML_STACK: usize = 16 * 1024 * 1024;
 
-fn read_yaml(text: &str) -> Result<Value, ReadError> {
+/// `strict_booleans`: only `true` and `false` are booleans (YAML 1.2).
+pub(super) fn read_yaml(text: &str, strict_booleans: bool) -> Result<Value, ReadError> {
     let failed = || ReadError::NotASpec("the YAML reader failed".into());
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("api-yaml".into())
             .stack_size(YAML_STACK)
-            .spawn_scoped(scope, || parse_yaml(text))
+            .spawn_scoped(scope, || parse_yaml(text, strict_booleans))
             .map_err(|_| failed())?
             .join()
             .unwrap_or_else(|_| Err(failed()))
     })
 }
 
-fn parse_yaml(text: &str) -> Result<Value, ReadError> {
+fn parse_yaml(text: &str, strict_booleans: bool) -> Result<Value, ReadError> {
     let limits = serde_saphyr::options! {
         budget: serde_saphyr::budget! {
             max_reader_input_bytes: Some(MAX_DOCUMENT_BYTES),
@@ -221,6 +222,7 @@ fn parse_yaml(text: &str) -> Result<Value, ReadError> {
             enforce_alias_anchor_ratio: false,
         },
         with_snippet: false,
+        strict_booleans: strict_booleans,
     };
     serde_saphyr::from_str_with_options(text, limits).map_err(|e| {
         let said = e.to_string();

@@ -243,6 +243,8 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
         [
             // Reading the log is itself recorded (DOC-25 §3.5.7, TSK-140).
             "api.connect",
+            // An export that keeps a finding on purpose is audited (DOC-30 §3.17.7, TSK-267).
+            "api.requests.export",
             // A send that reads is recorded too (DOC-30 §3.9.4, TSK-266); one that writes is by
             // its risk.
             "api.send.read",

@@ -678,3 +678,161 @@ async fn samples_hold_no_token_and_only_their_author_or_an_editor_deletes_them()
         .await;
     assert_eq!(alice.result(6).await["items"].as_array().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn a_viewer_imports_into_their_own_requests_and_exports_without_secrets() {
+    use audit_jsonl::read_records;
+    use base64::Engine as _;
+    use mightyconsole_server::StartOptions;
+    use mightyconsole_server::audit::log_path;
+
+    let t = start_with_durable_audit(StartOptions::default()).await;
+    let mut admin = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    admin
+        .call(
+            1,
+            "profiles.create",
+            json!({ "tool": "api", "name": "Shop", "owner": { "kind": "shared" }, "fields": {
+                "environments": [
+                    { "id": "staging", "name": "Staging", "baseUrl": "https://staging.shop.example" }] } }),
+        )
+        .await;
+    let id = admin.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut alice = viewer(&t, &mut admin, 2, "human:oidc:alice").await;
+    alice
+        .call(1, "api.connect", json!({ "profileId": id }))
+        .await;
+    let conn = alice.result(1).await["connId"].clone();
+
+    let collection = json!({ "info": { "name": "c" }, "item": [
+        { "name": "One", "request": { "method": "GET", "url": "{{baseUrl}}/users/7",
+            "header": [{ "key": "X-Api-Key", "value": "hdr-s3cr3t" },
+                       { "key": "X-Trace", "value": "Bearer trace-s3cr3t" }] } }] })
+    .to_string();
+    let environment = json!({ "values": [
+        { "key": "tenant", "value": "acme" },
+        { "key": "card", "value": "env-s3cr3t", "type": "secret" }] })
+    .to_string();
+    alice
+        .call(
+            2,
+            "api.requests.importPostman",
+            json!({ "connId": conn, "collection": collection, "environment": environment }),
+        )
+        .await;
+    let done = alice.result(2).await;
+    assert_eq!(
+        (
+            &done["requests"],
+            &done["variables"],
+            &done["secretVariables"]
+        ),
+        (&json!(1), &json!(1), &json!(3)),
+        "{done}"
+    );
+    assert_eq!(done["environment"], "staging");
+    assert!(!done.to_string().contains("s3cr3t"));
+    alice
+        .call(3, "api.mine.secrets.status", json!({ "connId": conn }))
+        .await;
+    let status = alice.result(3).await;
+    let mut fields: Vec<&str> = status["secrets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["field"].as_str().unwrap())
+        .collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        [
+            "environments.staging.variables.X-Api-Key",
+            "environments.staging.variables.X-Trace",
+            "environments.staging.variables.card",
+        ]
+    );
+    alice
+        .call(4, "api.prefs.get", json!({ "connId": conn }))
+        .await;
+    assert_eq!(
+        alice.result(4).await["variables"],
+        json!({ "staging": { "tenant": "acme" } })
+    );
+
+    // A pasted command is answered, not saved.
+    alice
+        .call(
+            5,
+            "api.requests.parseCurl",
+            json!({ "connId": conn,
+                    "command": "curl https://staging.shop.example/a -H 'X-K: curl-s3cr3t'" }),
+        )
+        .await;
+    assert_eq!(alice.result(5).await["path"], "/a");
+
+    // A request that still holds a typed value: refused until it is kept on purpose.
+    let mut leaky = request("Leaky", None);
+    leaky["headers"] = json!([{ "name": "X-Debug", "value": "Bearer kept-value" }]);
+    alice
+        .call(
+            6,
+            "api.requests.save",
+            json!({ "connId": conn, "request": leaky }),
+        )
+        .await;
+    alice.result(6).await;
+    alice
+        .call(7, "api.requests.export", json!({ "connId": conn }))
+        .await;
+    let refused = alice.result(7).await;
+    assert_eq!(refused["files"], json!([]));
+    let keys: Vec<&Value> = refused["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| &f["key"])
+        .collect();
+    assert_eq!(keys.len(), 1, "{refused}");
+    alice
+        .call(
+            8,
+            "api.requests.export",
+            json!({ "connId": conn, "format": "postman", "kept": keys }),
+        )
+        .await;
+    let files = alice.result(8).await["files"].clone();
+    assert_eq!(files.as_array().unwrap().len(), 2);
+    let written: String = files
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(f["base64"].as_str().unwrap())
+                .unwrap();
+            String::from_utf8(bytes).unwrap()
+        })
+        .collect();
+    assert!(written.contains("kept-value") && written.contains("{{X-Api-Key}}"));
+    assert!(!written.contains("s3cr3t"), "{written}");
+
+    alice.disconnect().await;
+    admin.disconnect().await;
+    let path = log_path(t._dir.path());
+    crate::support::log_settled(&path).await;
+    t.server.shutdown().await.unwrap();
+    let records = read_records(&path).unwrap();
+    let log = records
+        .iter()
+        .map(|r| serde_json::to_string(&r.entry).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for action in ["api.requests.importPostman", "api.requests.export"] {
+        assert!(log.contains(action), "{action} is audited");
+    }
+    assert!(log.contains("variables.card"), "the secret's name is noted");
+    assert!(
+        !log.contains("s3cr3t") && !log.contains("kept-value"),
+        "{log}"
+    );
+}

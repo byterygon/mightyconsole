@@ -35,6 +35,7 @@ pub mod send;
 mod swagger2;
 pub mod sync;
 pub mod tokens;
+pub mod transfer;
 pub mod uploads;
 
 use std::fmt;
