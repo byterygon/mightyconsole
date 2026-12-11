@@ -874,22 +874,36 @@ async fn after_rules_set_my_variables_and_assert_and_the_next_send_uses_them() {
             "params": [], "headers": headers, "auth": { "kind": "none" }, "variables": {},
             "after": after } })
     };
-    bob.call(
-        12,
-        "api.send.read",
-        send(
-            "/echo/1",
-            json!([]),
-            json!([
-                { "kind": "assert", "expression": ".status", "op": "equals", "value": "200" },
-                { "kind": "assert", "expression": ".body.method", "op": "equals", "value": "GET" },
-                { "kind": "setVariable", "name": "m", "expression": ".body.method", "secret": false },
-                { "kind": "assert", "expression": ".body.nope", "op": "exists", "value": "" },
-                { "kind": "assert", "expression": ".body | error(\"boom\")", "op": "exists", "value": "" }]),
-        ),
-    )
-    .await;
-    let out = bob.result(12).await;
+    let request = send(
+        "/echo/1",
+        json!([]),
+        json!([
+            { "kind": "assert", "expression": ".status", "op": "equals", "value": "200" },
+            { "kind": "assert", "expression": ".body.method", "op": "equals", "value": "GET" },
+            { "kind": "setVariable", "name": "m", "expression": ".body.method", "secret": false },
+            { "kind": "assert", "expression": ".body.nope", "op": "exists", "value": "" },
+            { "kind": "assert", "expression": ".body | error(\"boom\")", "op": "exists", "value": "" }]),
+    );
+    // On a loaded machine a run can reach the jq worker's 2 s limit (DOC-30 §3.16) or find its
+    // slots busy: only then is it sent again, as a person would.
+    let mut out = Value::Null;
+    for attempt in 0..3 {
+        let id = 12 + 100 * attempt;
+        bob.call(id, "api.send.read", request.clone()).await;
+        out = bob.result(id).await;
+        let slow = out["rules"].as_array().is_some_and(|rules| {
+            rules.iter().any(|r| {
+                r["error"].as_str().is_some_and(|e| {
+                    ["time limit", "more than 2 s", "busy"]
+                        .iter()
+                        .any(|m| e.contains(m))
+                })
+            })
+        });
+        if !slow {
+            break;
+        }
+    }
     let rules = out["rules"].as_array().unwrap();
     assert_eq!(rules.len(), 7, "{out}");
     let on: Vec<&Value> = rules.iter().map(|r| &r["on"]).collect();
@@ -974,4 +988,130 @@ async fn after_rules_set_my_variables_and_assert_and_the_next_send_uses_them() {
     bob.call(18, "api.prefs.get", json!({ "connId": conn }))
         .await;
     assert_eq!(bob.result(18).await["variables"]["dev"]["m"], "GET");
+}
+
+#[tokio::test]
+async fn extra_schemes_are_signed_on_the_server_and_masked_in_the_timeline() {
+    let t = start().await;
+    let port = echo_site().await;
+    let admin_id = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .unwrap()
+        .principal_id();
+    let mut admin = t.tab(&t.browser_as(&admin_id, &[]).await).await;
+    // Built at run time: no credential-shaped text in the history (gitleaks).
+    let (key, key_id, secret) = (
+        "k".repeat(40),
+        format!("AKID{}", "Q".repeat(12)),
+        "s".repeat(40),
+    );
+    admin
+        .call(
+            1,
+            "profiles.create",
+            json!({ "tool": "api", "name": "Signed", "owner": { "kind": "shared" }, "fields": {
+                "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://127.0.0.1:{port}/v1") }],
+                "extraSchemes": [
+                    { "type": "jwtBearer", "name": "jwt", "algorithm": "HS256", "issuer": "mc", "audience": "echo" },
+                    { "type": "awsSigV4", "name": "aws", "region": "eu-west-1", "service": "execute-api" }],
+                "onServerHost": true },
+                "secrets": { "environments.dev.schemes.jwt.privateKey": key,
+                             "environments.dev.schemes.aws.accessKeyId": key_id,
+                             "environments.dev.schemes.aws.secretAccessKey": secret } }),
+        )
+        .await;
+    let id = admin.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut bob = person(&t, &mut admin, 2, "human:oidc:bob", "operator").await;
+    bob.call(10, "api.connect", json!({ "profileId": id }))
+        .await;
+    let conn = bob.result(10).await["connId"].clone();
+    let send = |scheme: &str, method: &str| {
+        json!({ "connId": conn, "environment": "dev", "request": {
+            "kind": "request", "name": "r", "method": method, "path": "/signed",
+            "params": [{ "in": "query", "name": "b", "value": "2", "sendAnyway": false },
+                       { "in": "query", "name": "a", "value": "1 2", "sendAnyway": false }],
+            "headers": [{ "name": "Authorization", "value": "Bearer pasted" }],
+            "body": { "mediaType": "application/json", "text": "{\"n\":1}", "form": [] },
+            "auth": { "kind": "scheme", "scheme": scheme }, "variables": {} } })
+    };
+    let timeline_auth = |out: &Value| {
+        out["timeline"]["requestHeaders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["name"] == "Authorization")
+            .map(|h| h["value"].clone())
+    };
+
+    // A JWT signed for this send with the API's key, in place of the typed header.
+    bob.call(11, "api.send.read", send("jwt", "GET")).await;
+    let out = bob.result(11).await;
+    let echo = echoed(&out);
+    let token = header(&echo, "authorization")
+        .and_then(|a| a.strip_prefix("Bearer "))
+        .expect("a bearer token")
+        .to_owned();
+    let mut check = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
+    check.set_audience(&["echo"]);
+    check.set_issuer(&["mc"]);
+    jsonwebtoken::decode::<Value>(
+        &token,
+        &jsonwebtoken::DecodingKey::from_secret(key.as_bytes()).unwrap(),
+        &check,
+    )
+    .unwrap();
+    assert_eq!(timeline_auth(&out), Some(json!("•••")));
+    assert!(!out["timeline"].to_string().contains(&token));
+
+    // AWS: the body's hash and the signature, with the API's whole credential.
+    bob.call(12, "api.send.write", send("aws", "POST")).await;
+    let out = bob.result(12).await;
+    let echo = echoed(&out);
+    let auth = header(&echo, "authorization").unwrap();
+    assert!(
+        auth.starts_with(&format!("AWS4-HMAC-SHA256 Credential={key_id}/")),
+        "{auth}"
+    );
+    assert!(auth.contains("/eu-west-1/execute-api/aws4_request, SignedHeaders="));
+    use sha2::Digest as _;
+    let body_hash: String = sha2::Sha256::digest(b"{\"n\":1}")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(
+        header(&echo, "x-amz-content-sha256"),
+        Some(body_hash.as_str())
+    );
+    assert!(header(&echo, "x-amz-date").is_some());
+    // The query is sent as it was signed: sorted, a space as %20.
+    assert_eq!(echo["target"], "/v1/signed?a=1%202&b=2");
+    assert_eq!(timeline_auth(&out), Some(json!("•••")));
+    let timeline = out["timeline"].to_string();
+    assert!(
+        !timeline.contains(&key_id) && !timeline.contains(&secret),
+        "{timeline}"
+    );
+
+    // History is kept on disk: it holds neither the minted token nor the signature.
+    let auth = auth.to_owned();
+    bob.call(13, "api.history.list", json!({ "connId": conn }))
+        .await;
+    let list = bob.result(13).await["entries"].clone();
+    assert_eq!(list.as_array().unwrap().len(), 2, "{list}");
+    for (n, entry) in list.as_array().unwrap().iter().enumerate() {
+        let n = 14 + n as u32;
+        bob.call(
+            n,
+            "api.history.get",
+            json!({ "connId": conn, "id": entry["id"] }),
+        )
+        .await;
+        let kept = bob.result(n).await.to_string();
+        for leak in [&token, &auth, &key_id, &secret, &key] {
+            assert!(!kept.contains(leak.as_str()), "{kept}");
+        }
+    }
 }

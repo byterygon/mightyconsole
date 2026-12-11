@@ -1,6 +1,7 @@
 //! The profile of the `api` tool (DOC-30 §3.1): an API's spec link, its environments and how its
 //! servers are reached. Its secrets have names of their own (`environments.<id>.schemes.<scheme>`,
-//! one per environment and security scheme) and are bound to their environment's address, so
+//! one per environment and security scheme; `….schemes.<scheme>.<part>` for an extra scheme, DOC-30
+//! OQ 66) and are bound to their environment's address and their extra scheme's settings, so
 //! their rules are here and not in the table of [`super::spec`] (DOC-30 §3.9.2).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +42,9 @@ struct Fields {
     /// The API's after-response rules, before every folder's (DOC-30 §3.16).
     #[serde(default)]
     after: Vec<crate::tools::api::rules::ApiAfterRule>,
+    /// The schemes the spec cannot declare (DOC-30 OQ 66): target fields, kept by the editors.
+    #[serde(default)]
+    extra_schemes: Vec<crate::tools::api::schemes::ApiExtraScheme>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -198,6 +202,9 @@ pub fn check_fields(fields: &mut Value) -> Result<(), ProfileError> {
     {
         return Err(invalid(&field.replacen("request.", "fields.", 1), message));
     }
+    if let Err((field, message)) = crate::tools::api::schemes::check(&fields.extra_schemes) {
+        return Err(invalid(&format!("fields.{field}"), message));
+    }
     let count = fields.environments.len();
     if count == 0 || count > MAX_ENVIRONMENTS {
         return Err(invalid(
@@ -289,8 +296,12 @@ fn base_urls(fields: &Value) -> BTreeMap<&str, &Value> {
 pub enum Unbound {
     /// How the API is reached changed: every one.
     All,
-    /// These environments' address changed, or they are gone.
-    Environments(BTreeSet<String>),
+    /// These environments' address changed, or they are gone; these extra schemes' settings
+    /// changed, or they are gone (their secrets in every environment).
+    Some {
+        environments: BTreeSet<String>,
+        schemes: BTreeSet<String>,
+    },
 }
 
 impl Unbound {
@@ -305,23 +316,27 @@ impl Unbound {
             return Unbound::All;
         }
         let now = base_urls(after);
-        Unbound::Environments(
-            base_urls(before)
+        Unbound::Some {
+            environments: base_urls(before)
                 .into_iter()
                 .filter(|(id, url)| now.get(id) != Some(url))
                 .map(|(id, _)| id.to_owned())
                 .collect(),
-        )
+            schemes: crate::tools::api::schemes::changed(
+                &before["extraSchemes"],
+                &after["extraSchemes"],
+            ),
+        }
     }
 
     pub fn is_nothing(&self) -> bool {
-        matches!(self, Unbound::Environments(ids) if ids.is_empty())
+        matches!(self, Unbound::Some { environments, schemes } if environments.is_empty() && schemes.is_empty())
     }
 
     /// Whether the secret `field` goes: `environments.<id>.…`, the API's scheme secrets and a
     /// person's scheme secrets and variables alike.
     pub fn covers(&self, field: &str) -> bool {
-        let Some((id, _)) = field
+        let Some((id, rest)) = field
             .strip_prefix("environments.")
             .and_then(|rest| rest.split_once('.'))
         else {
@@ -329,7 +344,16 @@ impl Unbound {
         };
         match self {
             Unbound::All => true,
-            Unbound::Environments(ids) => ids.contains(id),
+            Unbound::Some {
+                environments,
+                schemes,
+            } => {
+                environments.contains(id)
+                    || rest.strip_prefix("schemes.").is_some_and(|scheme| {
+                        let name = scheme.split_once('.').map_or(scheme, |(n, _)| n);
+                        schemes.contains(name)
+                    })
+            }
         }
     }
 }
@@ -520,5 +544,43 @@ mod tests {
         // A person's own variables go with them.
         assert!(Unbound::All.covers("environments.dev.variables.token"));
         assert!(!Unbound::All.covers("spec.secret"), "that is the table's");
+    }
+
+    #[test]
+    fn a_changed_extra_scheme_takes_its_own_secrets_everywhere() {
+        let mut before = fields();
+        before["extraSchemes"] = json!([
+            { "type": "awsSigV4", "name": "aws", "region": "eu-west-1", "service": "s3" },
+            { "type": "awsSigV4", "name": "awsOther", "region": "eu-west-1", "service": "s3" },
+        ]);
+        check_fields(&mut before.clone()).unwrap();
+        let mut after = before.clone();
+        after["extraSchemes"][0]["service"] = json!("execute-api");
+        let unbound = Unbound::of(&before, &after, false);
+        assert!(!unbound.is_nothing());
+        for field in [
+            "environments.dev.schemes.aws.secretAccessKey",
+            "environments.prod.schemes.aws.accessKeyId",
+            "environments.prod.schemes.aws",
+        ] {
+            assert!(unbound.covers(field), "{field}");
+        }
+        for field in [
+            "environments.dev.schemes.awsOther.secretAccessKey",
+            "environments.dev.schemes.awsOther",
+            "environments.dev.schemes.a",
+            "environments.dev.variables.aws",
+        ] {
+            assert!(!unbound.covers(field), "{field}");
+        }
+        assert!(Unbound::of(&before, &before, false).is_nothing());
+        let mut bad = before.clone();
+        bad["extraSchemes"][1]["name"] = json!("aws");
+        match check_fields(&mut bad) {
+            Err(ProfileError::Invalid { field, .. }) => {
+                assert_eq!(field, "fields.extraSchemes.1.name")
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }
