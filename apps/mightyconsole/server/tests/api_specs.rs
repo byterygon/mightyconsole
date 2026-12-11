@@ -20,6 +20,10 @@ fn spec(version: usize) -> Value {
     if version > 1 {
         paths["/items"] = json!({ "post": { "operationId": "addItem" } });
     }
+    // Version 3 drops an endpoint: a breaking change.
+    if version > 2 {
+        paths.as_object_mut().unwrap().remove("/items/{id}");
+    }
     json!({ "openapi": "3.1.0", "info": { "title": "Shop", "version": version.to_string() },
             "paths": paths,
             "components": { "schemas": {
@@ -269,4 +273,102 @@ async fn the_spec_copy_is_synced_kept_by_version_and_forgotten_with_the_api() {
         .await;
     a.result(208).await;
     assert!(store.api_spec(&id).unwrap().is_none());
+}
+
+/// `true` when no `ApiSpecChanged` reaches `tab`'s events (call 1) within 300 ms.
+async fn not_told(tab: &mut Tab) -> bool {
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
+    loop {
+        match tokio::time::timeout_at(deadline, tab.frame(1)).await {
+            Err(_) => return true,
+            Ok(frame) => {
+                let event: Value = serde_json::from_slice(&frame.payload).unwrap_or_default();
+                if event["kind"] == "ApiSpecChanged" {
+                    return false;
+                }
+            }
+        }
+    }
+}
+
+async fn viewer(t: &TestServer, admin: &mut Tab, n: u32, user: &str) -> Tab {
+    t.server
+        .store()
+        .record_oidc_user(user, user, user, None, &[], 1)
+        .unwrap();
+    admin
+        .call(
+            n,
+            "admin.users.setRoles",
+            json!({ "userId": user, "assignments": [{ "role": "viewer" }] }),
+        )
+        .await;
+    admin.result(n).await;
+    t.tab(&t.browser_as(user, &[]).await).await
+}
+
+#[tokio::test]
+async fn a_breaking_version_is_told_to_who_opened_the_api_lately() {
+    let t = start().await;
+    let (port, version, _) = spec_site().await;
+    let admin_id = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .unwrap()
+        .principal_id();
+    let mut a = t.tab(&t.browser_as(&admin_id, &[]).await).await;
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Shop", "owner": { "kind": "shared" }, "fields": {
+            "spec": { "link": format!("http://127.0.0.1:{port}/openapi.json") },
+            "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://127.0.0.1:{port}") }],
+            "onServerHost": true } }),
+    )
+    .await;
+    let id = a.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut vic = viewer(&t, &mut a, 2, "human:oidc:vic").await;
+    let mut wes = viewer(&t, &mut a, 3, "human:oidc:wes").await;
+    vic.subscribe_events(1).await;
+    wes.subscribe_events(1).await;
+    // Vic opened it; Wes may read it but never opened it.
+    vic.call(2, "api.connect", json!({ "profileId": id })).await;
+    vic.result(2).await;
+    a.call(4, "api.connect", json!({ "profileId": id })).await;
+    let conn = a.result(4).await["connId"].clone();
+    let sync = |n: u32| (n, json!({ "connId": conn, "force": true }));
+
+    // Additions break nothing: nobody is told.
+    version.store(2, Ordering::SeqCst);
+    let (n, input) = sync(5);
+    a.call(n, "api.spec.sync", input).await;
+    let out = a.result(n).await;
+    assert_eq!(out["outcome"], "new", "{out}");
+    assert_eq!(out["counts"]["breaking"], 0, "{out}");
+    assert!(not_told(&mut vic).await);
+
+    version.store(3, Ordering::SeqCst);
+    let (n, input) = sync(6);
+    a.call(n, "api.spec.sync", input).await;
+    let out = a.result(n).await;
+    assert_eq!(out["counts"]["breaking"], 1, "{out}");
+    let event = vic.event(1, |e| e["kind"] == "ApiSpecChanged").await;
+    assert_eq!(
+        event,
+        json!({ "kind": "ApiSpecChanged", "profile": id, "version": out["version"], "breaking": 1 })
+    );
+    assert!(
+        wes.quiet(1, Duration::from_millis(300)).await,
+        "Wes never opened it"
+    );
+    a.call(
+        7,
+        "api.spec.changes",
+        json!({ "connId": conn, "from": 2, "to": 3 }),
+    )
+    .await;
+    let changed = a.result(7).await;
+    assert_eq!(changed["removed"][0]["key"], "GET /items/{}", "{changed}");
 }

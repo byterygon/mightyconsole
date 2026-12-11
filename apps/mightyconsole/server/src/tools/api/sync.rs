@@ -73,6 +73,8 @@ pub struct ApiChangeCounts {
     pub removed: u32,
     pub moved: u32,
     pub changed: u32,
+    /// Endpoints a caller of the older version sees break (DOC-30 §3.17.6).
+    pub breaking: u32,
 }
 
 impl ApiChangeCounts {
@@ -82,6 +84,7 @@ impl ApiChangeCounts {
             removed: c.removed.len() as u32,
             moved: c.moved.len() as u32,
             changed: c.changed.len() as u32,
+            breaking: c.breaking(),
         }
     }
 
