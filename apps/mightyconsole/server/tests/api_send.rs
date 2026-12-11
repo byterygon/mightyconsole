@@ -827,3 +827,151 @@ async fn a_file_goes_up_in_parts_and_is_sent_from_disk_by_its_uploader_only() {
     bob.call(61, "api.send.write", post(binary)).await;
     bob.error(61, Code::InvalidArgument).await;
 }
+
+#[tokio::test]
+async fn after_rules_set_my_variables_and_assert_and_the_next_send_uses_them() {
+    let t = start().await;
+    let port = echo_site().await;
+    let admin_id = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .unwrap()
+        .principal_id();
+    let mut admin = t.tab(&t.browser_as(&admin_id, &[]).await).await;
+    let base = format!("http://127.0.0.1:{port}/v1");
+    admin
+        .call(
+            1,
+            "profiles.create",
+            json!({ "tool": "api", "name": "Echo", "owner": { "kind": "shared" }, "fields": {
+                "spec": { "link": format!("http://127.0.0.1:{port}/openapi.json") },
+                "environments": [{ "id": "dev", "name": "dev", "baseUrl": base }],
+                "onServerHost": true,
+                "after": [{ "kind": "assert", "expression": ".headers[\"content-type\"]", "op": "contains", "value": "json" }] } }),
+        )
+        .await;
+    let id = admin.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut bob = person(&t, &mut admin, 2, "human:oidc:bob", "viewer").await;
+    bob.call(10, "api.connect", json!({ "profileId": id }))
+        .await;
+    let conn = bob.result(10).await["connId"].clone();
+
+    // A folder whose rule keeps a secret variable for what it holds.
+    bob.call(
+        11,
+        "api.requests.save",
+        json!({ "connId": conn, "request": { "kind": "folder", "name": "f", "params": [],
+            "headers": [], "auth": { "kind": "inherit" }, "variables": {},
+            "after": [{ "kind": "setVariable", "name": "seen", "expression": ".body.target", "secret": true }] } }),
+    )
+    .await;
+    let folder = bob.result(11).await["id"].clone();
+    let send = |path: &str, headers: Value, after: Value| {
+        json!({ "connId": conn, "environment": "dev", "request": {
+            "kind": "request", "name": "r", "parent": folder, "method": "GET", "path": path,
+            "params": [], "headers": headers, "auth": { "kind": "none" }, "variables": {},
+            "after": after } })
+    };
+    bob.call(
+        12,
+        "api.send.read",
+        send(
+            "/echo/1",
+            json!([]),
+            json!([
+                { "kind": "assert", "expression": ".status", "op": "equals", "value": "200" },
+                { "kind": "assert", "expression": ".body.method", "op": "equals", "value": "GET" },
+                { "kind": "setVariable", "name": "m", "expression": ".body.method", "secret": false },
+                { "kind": "assert", "expression": ".body.nope", "op": "exists", "value": "" },
+                { "kind": "assert", "expression": ".body | error(\"boom\")", "op": "exists", "value": "" }]),
+        ),
+    )
+    .await;
+    let out = bob.result(12).await;
+    let rules = out["rules"].as_array().unwrap();
+    assert_eq!(rules.len(), 7, "{out}");
+    let on: Vec<&Value> = rules.iter().map(|r| &r["on"]).collect();
+    assert_eq!(
+        on[..3],
+        [&json!("api"), &json!("folder"), &json!("request")]
+    );
+    assert_eq!(rules[1]["folder"], folder);
+    assert_eq!(rules[1]["actual"], "•••");
+    let passed: Vec<&Value> = rules.iter().map(|r| &r["passed"]).collect();
+    let (t, f, n) = (&json!(true), &json!(false), &Value::Null);
+    assert_eq!(passed, [t, n, t, t, n, f, f], "{out}");
+    assert!(
+        rules[6]["error"].as_str().unwrap().contains("boom"),
+        "{out}"
+    );
+
+    // Mine: the plain one in my settings, the secret one in my secret store.
+    bob.call(13, "api.prefs.get", json!({ "connId": conn }))
+        .await;
+    assert_eq!(bob.result(13).await["variables"]["dev"]["m"], "GET");
+    bob.call(14, "api.mine.secrets.status", json!({ "connId": conn }))
+        .await;
+    let secrets = bob.result(14).await.to_string();
+    assert!(
+        secrets.contains("environments.dev.variables.seen"),
+        "{secrets}"
+    );
+    assert!(!secrets.contains("/v1/echo/1"), "{secrets}");
+
+    // The next send uses them.
+    bob.call(
+        15,
+        "api.send.read",
+        send(
+            "/echo/2",
+            json!([{ "name": "X-M", "value": "{{m}}" }, { "name": "X-Seen", "value": "{{seen}}" }]),
+            json!([]),
+        ),
+    )
+    .await;
+    let echo = echoed(&bob.result(15).await);
+    assert_eq!(header(&echo, "x-m"), Some("GET"));
+    assert_eq!(header(&echo, "x-seen"), Some("/v1/echo/1"));
+
+    // A rule that does not compile says so alone; the others still run.
+    bob.call(
+        16,
+        "api.send.read",
+        send(
+            "/echo/3",
+            json!([]),
+            json!([
+                { "kind": "assert", "expression": ".status ) (", "op": "exists", "value": "" },
+                { "kind": "assert", "expression": ".status", "op": "lessThan", "value": "300" }]),
+        ),
+    )
+    .await;
+    let out = bob.result(16).await;
+    assert!(out["rules"][2]["error"].is_string(), "{out}");
+    assert_eq!(out["rules"][3]["passed"], true, "{out}");
+
+    // A rule that never ends is stopped, the ones after it are not run, and nothing is kept.
+    bob.call(
+        17,
+        "api.send.read",
+        send(
+            "/echo/4",
+            json!([]),
+            json!([
+                { "kind": "setVariable", "name": "m", "expression": "last(range(1e12))", "secret": false },
+                { "kind": "assert", "expression": ".status", "op": "equals", "value": "200" }]),
+        ),
+    )
+    .await;
+    let out = bob.result(17).await;
+    assert!(
+        out["rules"][2]["error"].as_str().unwrap().contains("2 s"),
+        "{out}"
+    );
+    assert_eq!(out["rules"][3]["passed"], false, "{out}");
+    bob.call(18, "api.prefs.get", json!({ "connId": conn }))
+        .await;
+    assert_eq!(bob.result(18).await["variables"]["dev"]["m"], "GET");
+}

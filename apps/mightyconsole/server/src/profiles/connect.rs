@@ -163,6 +163,7 @@ fn api(v: &View<'_>) -> Value {
             "clientKeyPem": v.secret("tls.clientKeyPem"),
         },
         "onServerHost": v.field(super::api_tool::HOST_FIELD) == &Value::Bool(true),
+        "after": if v.field("after").is_array() { v.field("after").clone() } else { json!([]) },
     })
 }
 

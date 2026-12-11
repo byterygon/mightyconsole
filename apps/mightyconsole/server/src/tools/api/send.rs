@@ -187,6 +187,8 @@ pub struct ApiSendOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub check: Option<super::check::ApiResponseCheck>,
+    /// The after-response rules' results: the folders' first, then the request's (§3.16).
+    pub rules: Vec<super::rules::ApiRuleResult>,
     pub timeline: ApiTimeline,
 }
 
@@ -366,6 +368,8 @@ struct Built {
     secrets: Vec<String>,
     dynamic: Vec<(String, String)>,
     endpoint: String,
+    /// The after-response rules: the folders', outermost first, then the request's own.
+    rules: Vec<super::rules::Placed>,
 }
 
 /// Builds the request `draft` for the environment `env` of `profile` (§3.7, §3.8.1, §3.8.3,
@@ -375,6 +379,12 @@ fn build_request(
     env: &super::ApiEnvironmentTarget,
     mine: &Mine,
 ) -> Result<Built, Refused> {
+    // An unsaved draft's rules are checked as a saved one's are: a kept name becomes a store key.
+    if let Err(crate::store::api_mine::MineError::Invalid { field, message }) =
+        super::rules::check(draft.after.as_deref().unwrap_or_default())
+    {
+        return Err(Refused { field, message });
+    }
     let base = Url::parse(env.base_url.trim()).map_err(|_| Refused {
         field: "environment".into(),
         message: format!("{} has no usable base URL", env.name),
@@ -395,6 +405,7 @@ fn build_request(
         auth: draft.auth.clone(),
         variables: BTreeMap::new(),
         timeout_ms: draft.timeout_ms,
+        after: draft.after.clone().unwrap_or_default(),
         basis: stored.and_then(|s| s.basis.clone()),
         etag: String::new(),
         created_at: 0,
@@ -665,7 +676,15 @@ fn build_request(
     // The longest first, so a secret that holds another is masked whole.
     secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
     secrets.dedup();
+    let mut rules = requests::folder_rules(&mine.items, &item);
+    rules.extend(
+        item.after
+            .iter()
+            .enumerate()
+            .map(|(n, r)| (super::rules::ApiRuleOn::Request, None, n as u32, r.clone())),
+    );
     Ok(Built {
+        rules,
         url,
         headers,
         body: body_pieces,
@@ -691,6 +710,57 @@ fn host_header(url: &Url) -> String {
     match url.port() {
         Some(port) => format!("{host}:{port}"),
         None => host.to_owned(),
+    }
+}
+
+/// The rules' answer: one entry per rule, `{ok, n, v}` or `{ok: false, e}` ([`super::rules`]).
+async fn run_rules(rules: &[super::rules::Placed], value: Vec<u8>) -> Vec<Value> {
+    use super::rules::{RUN_TIMEOUT, program, program_of};
+    // The answer as read (at most 32 MiB) in JSON, escapes and all.
+    const MAX_INPUT: usize = 80 * 1024 * 1024;
+    let failed = |message: &str| serde_json::json!({ "ok": false, "e": message });
+    let all = program(rules.iter().map(|r| &r.3));
+    match crate::core::jq::run(TOOL, &all, value.clone(), MAX_INPUT, RUN_TIMEOUT).await {
+        Ok(out) if out.stopped.is_none() => out
+            .results
+            .into_iter()
+            .next()
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default(),
+        Ok(_) => vec![failed("the rules took more than 2 s or gave more than 1 MiB"); rules.len()],
+        // One does not compile or is too slow: each alone, so each says what is wrong with it,
+        // until one alone reaches the time limit (the rest are not run: a send waits 4 s at most).
+        Err(e) if e.field.as_deref() == Some("jq") => {
+            let mut each = Vec::new();
+            let mut slow = false;
+            for (_, _, _, rule) in rules {
+                if slow {
+                    each.push(failed("not run: a rule before it took more than 2 s"));
+                    continue;
+                }
+                let alone = std::time::Instant::now();
+                let one = crate::core::jq::run(
+                    TOOL,
+                    &program_of(rule),
+                    value.clone(),
+                    MAX_INPUT,
+                    RUN_TIMEOUT,
+                )
+                .await;
+                each.push(match one {
+                    Ok(out) => out
+                        .results
+                        .into_iter()
+                        .next()
+                        .and_then(|v| v.as_array().and_then(|a| a.first().cloned()))
+                        .unwrap_or_else(|| failed("the rule gave nothing")),
+                    Err(e) => failed(&e.message),
+                });
+                slow = alone.elapsed() >= RUN_TIMEOUT;
+            }
+            each
+        }
+        Err(e) => vec![failed(&e.message); rules.len()],
     }
 }
 
@@ -769,6 +839,10 @@ async fn send_noted(
         }
     }
     let mut built = build_request(&draft, &env, &mine).map_err(refused)?;
+    let api_rules = profile.after.iter().enumerate();
+    let api_rules =
+        api_rules.map(|(n, r)| (super::rules::ApiRuleOn::Api, None, n as u32, r.clone()));
+    built.rules.splice(0..0, api_rules);
     // The jar's cookies first; the request's own and the credential's win (DOC-30 OQ 24).
     let jar = handle.value.cookies.pairs(&env.id, &built.url.url());
     if !jar.is_empty() {
@@ -946,6 +1020,7 @@ async fn send_noted(
         cookies_set,
         in_history: false,
         check: None,
+        rules: Vec::new(),
         timeline: ApiTimeline {
             request_line,
             request_headers,
@@ -1027,6 +1102,53 @@ async fn send_noted(
         })
         .await
         .unwrap_or(None);
+    }
+
+    // After-response rules (§3.16): one jq run on the answer; the variables they set are mine.
+    if !built.rules.is_empty() {
+        let cookies: Vec<(String, String)> = out
+            .cookies_set
+            .iter()
+            .map(|c| (c.name.clone(), c.value.clone()))
+            .collect();
+        let value = super::rules::input(answer.status, &answer.headers, &cookies, &body);
+        let ran = run_rules(&built.rules, value).await;
+        let (mut results, set) = super::rules::outcome(&built.rules, &ran);
+        if !set.is_empty() {
+            let names: Vec<&str> = set.iter().map(|s| s.name.as_str()).collect();
+            notes.push(("variables_set", names.join(", ")));
+            let (store, profile_id, user, env_id) = (
+                Arc::clone(&store),
+                profile_id.clone(),
+                user.clone(),
+                env.id.clone(),
+            );
+            let kept = blocking(move || {
+                let plain: Vec<(String, String)> = set
+                    .iter()
+                    .filter(|s| !s.secret)
+                    .map(|s| (s.name.clone(), s.value.clone()))
+                    .collect();
+                if !plain.is_empty() {
+                    super::prefs::set_variables(&store, &profile_id, &user, &env_id, &plain)?;
+                }
+                for s in set.into_iter().filter(|s| s.secret) {
+                    let field = format!("environments.{env_id}.variables.{}", s.name);
+                    super::mine_secrets::put(&store, &profile_id, &user, &field, s.value)?;
+                }
+                Ok(())
+            })
+            .await;
+            if let Err(e) = kept {
+                for r in results
+                    .iter_mut()
+                    .filter(|r| r.variable.is_some() && r.error.is_none())
+                {
+                    r.error = Some(format!("not kept: {}", e.message));
+                }
+            }
+        }
+        out.rules = results;
     }
 
     // History (DOC-30 OQ 23): the request as sent, credentials and cookie values masked; the
