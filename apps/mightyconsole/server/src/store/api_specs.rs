@@ -359,6 +359,25 @@ impl Store {
         Ok(out)
     }
 
+    /// The APIs someone opened at `since` or later (the background check, DOC-30 §3.17.6).
+    pub fn api_opened_profiles(
+        &self,
+        since: u64,
+    ) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        let read = self.db.begin_read().map_err(err)?;
+        let table = read.open_table(API_OPENED).map_err(err)?;
+        let mut out = std::collections::BTreeSet::new();
+        for row in table.iter().map_err(err)? {
+            let (k, at) = row.map_err(err)?;
+            if at.value() >= since
+                && let Some((profile, _)) = k.value().split_once('\0')
+            {
+                out.insert(profile.to_owned());
+            }
+        }
+        Ok(out)
+    }
+
     /// Clears the report of `profile`; returns how many rows went.
     pub fn clear_api_drift(&self, profile: &str) -> Result<usize, StoreError> {
         let write = self.db.begin_write().map_err(err)?;
@@ -489,6 +508,15 @@ mod drift_tests {
         };
         assert_eq!(since(0), ["ann", "bob"]);
         assert_eq!(since(15), ["bob"]);
+        let profiles = |at| {
+            store
+                .api_opened_profiles(at)
+                .unwrap()
+                .into_iter()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(profiles(0), ["p", "p2"]);
+        assert_eq!(profiles(25), ["p2"]);
         let write = store.db.begin_write().unwrap();
         forget_in(&write, "p").unwrap();
         write.commit().unwrap();
