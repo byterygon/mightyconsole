@@ -1,0 +1,399 @@
+// The API's connection form (DOC-30 §3.2, §3.7, §3.14; mockup a-found, a-envs, a-defs,
+// a-nothing, a-plain, a-edit): the Swagger UI or spec link and its credential, what Test found
+// behind it (the spec, the definitions to pick from, or what was tried), the environments (name,
+// base URL, colour, protected, shared variables), the API's own credentials per scheme and
+// environment (write-only), TLS and "On this server's machine". Owner and Reached from are the
+// sheet's. Editing a target field says how many people keep their own data on the API
+// (`api.people`, OQ 51) before the save removes the secrets bound to it (§3.9.2).
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Fold, HintLabel } from "@/app/form-parts";
+import { SecretControl } from "@/app/secret-control";
+import { useHostAccess } from "@/app/network/useHopTree";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
+import { Input } from "@/components/ui/input";
+import { KeyValueEditor } from "@/components/ui/key-value-editor";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectItem } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { ApiFoundVia, ApiTestOutput, ApiTriedReason } from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
+import { Add, Delete } from "@/lib/icons";
+import type { ConnectionFormProps } from "../types";
+import { ENV_COLORS, ENV_TEXT, type Environment, type SpecCredential, environmentId, environmentsOf, envColor, schemeSecret, specOf, storedSchemes } from "./profile";
+
+const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const object = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** What a Test answered, when the sheet's Test was an API's. */
+export function testOutput(tested: unknown): ApiTestOutput | null {
+  const o = object(tested);
+  return Array.isArray(o["tried"]) && Array.isArray(o["environments"]) ? (tested as ApiTestOutput) : null;
+}
+
+/** The fields whose change removes the secrets bound to them (§3.9.2): the link, the base URLs, TLS and the machine mark. */
+function targetOf(fields: Record<string, unknown>): string {
+  const spec = specOf(fields);
+  return JSON.stringify([spec?.link ?? "", spec?.credential ?? "", environmentsOf(fields).map((e) => [e.id, e.baseUrl.trim()]), fields["tls"] ?? null, fields["onServerHost"] === true]);
+}
+
+export function ConnectionForm({ fields, secrets, storedSecrets, errors, onFields, onSecrets, disabled, client, profileId, tested }: ConnectionFormProps) {
+  const { t } = useTranslation("api");
+  const hostAccess = useHostAccess();
+  const spec = specOf(fields);
+  const link = spec?.link ?? "";
+  const envs = environmentsOf(fields);
+  const tls = object(fields["tls"]);
+  const out = testOutput(tested);
+  const found = out?.spec;
+
+  const setSpec = (patch: Partial<NonNullable<typeof spec>>) => {
+    const next = { ...(spec ?? { link: "", credential: "none" as SpecCredential }), ...patch };
+    // An empty link is a plain HTTP API (§3.1); a credential's own fields go only with it.
+    if (next.link === "") return onFields({ spec: null });
+    const kept: Record<string, unknown> = { link: next.link, credential: next.credential };
+    if (next.credential === "basic") kept["username"] = next.username ?? "";
+    if (next.credential === "header") kept["headerName"] = next.headerName ?? "";
+    if (next.definition) kept["definition"] = next.definition;
+    onFields({ spec: kept });
+  };
+  const setEnvs = (next: Environment[]) => onFields({ environments: next });
+  const setEnv = (n: number, patch: Partial<Environment>) => setEnvs(envs.map((e, i) => (i === n ? { ...e, ...patch } : e)));
+  const addEnv = (name: string, baseUrl = "") => setEnvs([...envs, { id: environmentId(name, envs.map((e) => e.id)), name, baseUrl }]);
+  const setTls = (patch: Record<string, unknown>) => {
+    const next = Object.fromEntries(Object.entries({ ...tls, ...patch }).filter(([, v]) => typeof v === "string" && v !== ""));
+    onFields({ tls: Object.keys(next).length > 0 ? next : null });
+  };
+
+  // The servers a Test found become the environments of a new API (proposed, then the editors' own).
+  const proposed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!found || envs.length > 0 || proposed.current === found.url) return;
+    proposed.current = found.url;
+    const taken: string[] = [];
+    const next = found.servers.map((s) => {
+      const name = s.description?.trim() || hostName(s.url);
+      const id = environmentId(name, taken);
+      taken.push(id);
+      return { id, name, baseUrl: s.url };
+    });
+    if (next.length > 0) setEnvs(next);
+    // Only when a new spec is found: the person's own edits are never replaced.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found]);
+  const unused = found ? found.servers.filter((s) => !envs.some((e) => e.baseUrl.trim() === s.url)) : [];
+
+  // Editing: how many people keep their own data, once a target field changes (OQ 51).
+  const initial = useRef(targetOf(fields));
+  const targetChanged = profileId !== undefined && targetOf(fields) !== initial.current;
+  const [people, setPeople] = useState<number | null | undefined>(undefined);
+  useEffect(() => {
+    if (!targetChanged || !client || !profileId || people !== undefined) return;
+    let live = true;
+    client.api.people({ profileId }).then(
+      (o) => live && setPeople(o.people),
+      // Not an editor of it: the rule is said without a number.
+      () => live && setPeople(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [targetChanged, client, profileId, people]);
+
+  const schemes = useMemo(() => [...new Set([...(found?.schemes.map((s) => s.name) ?? []), ...storedSchemes(storedSecrets)])], [found, storedSecrets]);
+  const kinds = new Map(found?.schemes.map((s) => [s.name, s.kind]) ?? []);
+  const plainHttp = envs.some((e) => e.baseUrl.trim().toLowerCase().startsWith("http://"));
+
+  return (
+    <>
+      <Field invalid={errors["spec.link"] !== undefined}>
+        <HintLabel hint={t(($) => $.form.linkHint)}>{t(($) => $.form.link)}</HintLabel>
+        <Input className="font-mono" value={link} onValueChange={(v) => setSpec({ link: v, definition: "" })} placeholder="https://payments.example/swagger-ui/index.html" disabled={disabled} />
+        <FieldDescription>{link === "" ? t(($) => $.form.linkEmpty) : t(($) => $.form.linkLine)}</FieldDescription>
+        {errors["spec.link"] ? <FieldError match>{errors["spec.link"]}</FieldError> : null}
+      </Field>
+
+      {spec ? (
+        <Field>
+          <FieldLabel>{t(($) => $.form.credential)}</FieldLabel>
+          <ToggleGroup aria-label={t(($) => $.form.credential)} size="small" value={[spec.credential]} onValueChange={(v) => v[0] && setSpec({ credential: v[0] as SpecCredential })} disabled={disabled}>
+            <ToggleGroupItem value="none">{t(($) => $.form.credentialNone)}</ToggleGroupItem>
+            <ToggleGroupItem value="basic">{t(($) => $.form.credentialBasic)}</ToggleGroupItem>
+            <ToggleGroupItem value="header">{t(($) => $.form.credentialHeader)}</ToggleGroupItem>
+          </ToggleGroup>
+          <FieldDescription>{t(($) => $.form.credentialLine)}</FieldDescription>
+          {spec.credential === "basic" ? (
+            <Field invalid={errors["spec.username"] !== undefined}>
+              <FieldLabel>{t(($) => $.form.username)}</FieldLabel>
+              <Input value={spec.username ?? ""} onValueChange={(v) => setSpec({ username: v })} autoComplete="off" disabled={disabled} />
+              {errors["spec.username"] ? <FieldError match>{errors["spec.username"]}</FieldError> : null}
+            </Field>
+          ) : null}
+          {spec.credential === "header" ? (
+            <Field invalid={errors["spec.headerName"] !== undefined}>
+              <FieldLabel>{t(($) => $.form.headerName)}</FieldLabel>
+              <Input className="font-mono" value={spec.headerName ?? ""} onValueChange={(v) => setSpec({ headerName: v })} placeholder="X-Docs-Token" disabled={disabled} />
+              {errors["spec.headerName"] ? <FieldError match>{errors["spec.headerName"]}</FieldError> : null}
+            </Field>
+          ) : null}
+          {spec.credential !== "none" ? (
+            <SecretControl secretKey="spec.secret" noun={spec.credential === "basic" ? t(($) => $.form.password) : t(($) => $.form.headerValue)} value={str(secrets["spec.secret"])} onValueChange={(v) => onSecrets({ "spec.secret": v })} disabled={disabled} />
+          ) : null}
+        </Field>
+      ) : null}
+
+      {out && spec ? <Discovery out={out} definition={spec.definition ?? ""} onDefinition={(definition) => setSpec({ definition })} onPlain={() => onFields({ spec: null })} disabled={disabled} /> : null}
+
+      <Field invalid={errors["environments"] !== undefined}>
+        <HintLabel hint={t(($) => $.form.environmentsHint)}>{t(($) => $.form.environments)}</HintLabel>
+        <ul className="flex flex-col gap-stack-md" aria-label={t(($) => $.form.environments)}>
+          {envs.map((e, n) => {
+            const check = out?.environments.find((c) => c.id === e.id);
+            return (
+              <li key={n} className="flex flex-col gap-stack-xs rounded-md border border-border-subtle p-inline-md" data-environment={e.id}>
+                <div className="flex items-start gap-inline-sm">
+                  <Field className="w-field" invalid={errors[`environments.${n}.name`] !== undefined}>
+                    <Input aria-label={t(($) => $.form.envName)} value={e.name} onValueChange={(name) => setEnv(n, { name })} disabled={disabled} />
+                    {errors[`environments.${n}.name`] ? <FieldError match>{errors[`environments.${n}.name`]}</FieldError> : null}
+                  </Field>
+                  <Field className="min-w-0 flex-1" invalid={errors[`environments.${n}.baseUrl`] !== undefined}>
+                    <Input aria-label={t(($) => $.form.baseUrl, { name: e.name })} className="font-mono" value={e.baseUrl} onValueChange={(baseUrl) => setEnv(n, { baseUrl })} placeholder="https://api.example/v1" disabled={disabled} />
+                    {errors[`environments.${n}.baseUrl`] ? <FieldError match>{errors[`environments.${n}.baseUrl`]}</FieldError> : null}
+                  </Field>
+                </div>
+                <div className="flex flex-wrap items-center gap-inline-sm">
+                  <Select aria-label={t(($) => $.form.colour, { name: e.name })} className="w-field" items={ENV_COLORS.map((c) => ({ value: c, label: t(($) => $.colour[c]) }))} value={envColor(e)} onValueChange={(v) => setEnv(n, { color: String(v) })} disabled={disabled}>
+                    {ENV_COLORS.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        <span className="flex items-center gap-inline-xs">
+                          <span aria-hidden="true" className={ENV_TEXT[c]}>●</span>
+                          {t(($) => $.colour[c])}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </Select>
+                  <label className="flex h-control-md items-center gap-inline-sm text-body-1">
+                    <Switch checked={e.protected === true} onCheckedChange={(on) => setEnv(n, { protected: on })} disabled={disabled} /> {t(($) => $.form.protected)}
+                  </label>
+                  <IconButton aria-label={t(($) => $.form.removeEnv, { name: e.name })} appearance="subtle" onClick={() => setEnvs(envs.filter((_, i) => i !== n))} disabled={disabled}>
+                    <Icon icon={Delete} />
+                  </IconButton>
+                </div>
+                {check ? (
+                  <span className={check.error ? "text-caption-1 text-danger-fg" : "text-caption-1 text-fg-muted"}>{check.error ? t(($) => $.form.envFailed, { error: check.error }) : t(($) => $.form.envAnswered, { status: check.status ?? 0 })}</span>
+                ) : null}
+                <Fold title={t(($) => $.form.shared)} value={t(($) => $.form.sharedCount, { count: Object.keys(e.variables ?? {}).length })}>
+                  <p className="text-caption-1 text-fg-muted">{t(($) => $.form.sharedLine)}</p>
+                  <KeyValueEditor
+                    size="small"
+                    keyLabel={t(($) => $.form.variable)}
+                    valueLabel={t(($) => $.form.value)}
+                    addLabel={t(($) => $.form.addVariable)}
+                    value={Object.entries(e.variables ?? {}).map(([key, value]) => ({ key, value }))}
+                    onChange={(rows) => setEnv(n, { variables: Object.fromEntries(rows.map((r) => [r.key, r.value])) })}
+                    readOnly={disabled}
+                  />
+                </Fold>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="flex flex-wrap gap-inline-sm">
+          <Button appearance="subtle" size="small" onClick={() => addEnv(envs.length === 0 ? "default" : t(($) => $.form.newEnv))} disabled={disabled}>
+            <Icon icon={Add} /> {t(($) => $.form.addEnv)}
+          </Button>
+          {envs.length > 0
+            ? unused.map((s) => (
+                <Button key={s.url} appearance="subtle" size="small" onClick={() => addEnv(s.description?.trim() || hostName(s.url), s.url)} disabled={disabled}>
+                  <Icon icon={Add} /> {t(($) => $.form.addServer, { url: s.url })}
+                </Button>
+              ))
+            : null}
+        </div>
+        {errors["environments"] ? <FieldError match>{errors["environments"]}</FieldError> : null}
+      </Field>
+
+      {plainHttp ? (
+        <Alert intent="warning">
+          <AlertTitle>{t(($) => $.form.unencrypted)}</AlertTitle>
+          <AlertDescription>{t(($) => $.form.unencryptedLine)}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {targetChanged ? (
+        <Alert intent="warning" data-testid="people-affected">
+          <AlertTitle>{t(($) => $.form.removedTitle)}</AlertTitle>
+          <AlertDescription>{typeof people === "number" ? t(($) => $.form.removedPeople, { count: people }) : t(($) => $.form.removedRule)}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <Fold title={t(($) => $.form.credentials)} value={schemes.length === 0 ? t(($) => $.form.noSchemes) : schemes.join(", ")}>
+        <p className="text-caption-1 text-fg-muted">{t(($) => $.form.credentialsLine)}</p>
+        {schemes.length === 0 ? <p className="text-body-1 text-fg-muted">{t(($) => $.form.schemesAfterTest)}</p> : null}
+        {schemes.map((scheme) => (
+          <Field key={scheme}>
+            <FieldLabel>
+              <span className="font-mono">{scheme}</span>
+              {kinds.get(scheme) ? <span className="ms-inline-sm text-caption-1 text-fg-muted">{kinds.get(scheme)}</span> : null}
+            </FieldLabel>
+            {envs.map((e) => (
+              <div key={e.id} className="flex flex-col gap-stack-xs">
+                <span className="text-caption-1-strong text-fg-muted">{e.name}</span>
+                <SecretControl secretKey={schemeSecret(e.id, scheme)} noun={t(($) => $.form.schemeNoun, { scheme, env: e.name })} value={str(secrets[schemeSecret(e.id, scheme)])} onValueChange={(v) => onSecrets({ [schemeSecret(e.id, scheme)]: v })} disabled={disabled} />
+              </div>
+            ))}
+          </Field>
+        ))}
+      </Fold>
+
+      <Fold title="TLS" value={str(tls["caPem"]) ? t(($) => $.form.tlsPinned) : t(($) => $.form.tlsSystem)}>
+        <p className="text-caption-1 text-fg-muted">{t(($) => $.form.tlsLine)}</p>
+        <Field>
+          <FieldLabel>{t(($) => $.form.caPem)}</FieldLabel>
+          <Textarea value={str(tls["caPem"])} onValueChange={(v) => setTls({ caPem: v })} rows={3} spellCheck={false} placeholder={PEM_CERTIFICATE} disabled={disabled} />
+        </Field>
+        <Field>
+          <FieldLabel>{t(($) => $.form.serverName)}</FieldLabel>
+          <Input value={str(tls["serverName"])} onValueChange={(v) => setTls({ serverName: v })} disabled={disabled} />
+        </Field>
+        <Field>
+          <FieldLabel>{t(($) => $.form.clientCert)}</FieldLabel>
+          <Textarea value={str(tls["clientCertPem"])} onValueChange={(v) => setTls({ clientCertPem: v })} rows={3} spellCheck={false} placeholder={PEM_CERTIFICATE} disabled={disabled} />
+        </Field>
+        <Field>
+          <FieldLabel>{t(($) => $.form.clientKey)}</FieldLabel>
+          <SecretControl secretKey="tls.clientKeyPem" noun={t(($) => $.form.clientKey)} multiline rows={3} value={str(secrets["tls.clientKeyPem"])} onValueChange={(v) => onSecrets({ "tls.clientKeyPem": v })} disabled={disabled} />
+        </Field>
+      </Fold>
+
+      <Field>
+        <label className="flex items-center gap-inline-md text-body-1">
+          <Switch checked={fields["onServerHost"] === true} onCheckedChange={(on) => onFields({ onServerHost: on })} disabled={disabled || (!hostAccess && fields["onServerHost"] !== true)} /> {t(($) => $.form.onServerHost)}
+        </label>
+        <FieldDescription>{hostAccess ? t(($) => $.form.onServerHostLine) : t(($) => $.form.onServerHostRefused)}</FieldDescription>
+      </Field>
+    </>
+  );
+}
+
+function hostName(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+/** What Test found behind the link (§3.2): the spec, the definitions to pick from, or what was tried. */
+function Discovery({ out, definition, onDefinition, onPlain, disabled }: { out: ApiTestOutput; definition: string; onDefinition(name: string): void; onPlain(): void; disabled?: boolean | undefined }) {
+  const { t } = useTranslation("api");
+  const seconds = (out.elapsedMs / 1000).toFixed(1);
+  if (out.spec) {
+    const s = out.spec;
+    return (
+      <div className="flex flex-col gap-stack-sm" data-testid="discovery-found">
+        <Alert intent="success">
+          <AlertTitle>{t(($) => $.found.title)}</AlertTitle>
+          <AlertDescription>{t(($) => $.found.line, { via: viaLabel(s.via), count: out.fetches, ms: out.elapsedMs })}</AlertDescription>
+        </Alert>
+        <DescriptionList layout="aligned">
+          <DescriptionListItem>
+<DescriptionListTerm>{t(($) => $.found.spec)}</DescriptionListTerm>
+          <DescriptionListDetails className="font-mono break-all">{s.url}</DescriptionListDetails>
+</DescriptionListItem>
+          <DescriptionListItem>
+<DescriptionListTerm>{t(($) => $.found.titleLabel)}</DescriptionListTerm>
+          <DescriptionListDetails>{t(($) => $.found.titleValue, { title: s.title, version: s.version, openapi: s.openapi })}</DescriptionListDetails>
+</DescriptionListItem>
+          <DescriptionListItem>
+<DescriptionListTerm>{t(($) => $.found.endpoints)}</DescriptionListTerm>
+          <DescriptionListDetails>{t(($) => $.found.endpointsValue, { count: s.endpoints, tags: s.tags })}</DescriptionListDetails>
+</DescriptionListItem>
+          <DescriptionListItem>
+<DescriptionListTerm>{t(($) => $.found.servers)}</DescriptionListTerm>
+          <DescriptionListDetails>{t(($) => $.found.serversValue, { count: s.servers.length })}</DescriptionListDetails>
+</DescriptionListItem>
+        </DescriptionList>
+      </div>
+    );
+  }
+  if (out.definitions.length > 0) {
+    return (
+      <div className="flex flex-col gap-stack-sm" data-testid="discovery-definitions">
+        <Alert intent="info">
+          <AlertTitle>{t(($) => $.definitions.title, { count: out.definitions.length })}</AlertTitle>
+          <AlertDescription>{t(($) => $.definitions.line)}</AlertDescription>
+        </Alert>
+        <RadioGroup aria-label={t(($) => $.definitions.pick)} value={definition} onValueChange={(v) => onDefinition(String(v))} disabled={disabled} className="gap-stack-sm">
+          {out.definitions.map((d) => (
+            <label key={d.name} className="flex items-start gap-inline-md">
+              <RadioGroupItem value={d.name} />
+              <span className="flex min-w-0 flex-col">
+                <span className="text-body-1-strong">{d.name}</span>
+                <span className="truncate font-mono text-caption-1 text-fg-muted">{d.url}</span>
+              </span>
+            </label>
+          ))}
+        </RadioGroup>
+        {definition ? <p className="text-caption-1 text-fg-muted">{t(($) => $.definitions.testAgain)}</p> : null}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-stack-sm" data-testid="discovery-nothing">
+      <Alert intent="danger">
+        <AlertTitle>{t(($) => $.nothing.title)}</AlertTitle>
+        <AlertDescription>{t(($) => $.nothing.line, { count: out.tried.length, seconds })}</AlertDescription>
+      </Alert>
+      <ul className="flex flex-col gap-stack-xs text-body-1">
+        {out.tried.map((tr) => (
+          <li key={tr.url} className="flex gap-inline-md">
+            <span className="min-w-0 flex-1 truncate font-mono">{tr.url}</span>
+            <span className="shrink-0 text-fg-muted">{tr.reason === "status" ? String(tr.status ?? "") : triedLabel(tr.reason)}</span>
+          </li>
+        ))}
+      </ul>
+      <Button appearance="subtle" size="small" className="self-start" onClick={onPlain} disabled={disabled}>
+        {t(($) => $.nothing.plain)}
+      </Button>
+    </div>
+  );
+}
+
+function viaLabel(via: ApiFoundVia): string {
+  switch (via) {
+    case "link":
+      return i18n.t(($) => $.via.link, { ns: "api" });
+    case "query":
+      return i18n.t(($) => $.via.query, { ns: "api" });
+    case "page":
+      return i18n.t(($) => $.via.page, { ns: "api" });
+    case "config":
+      return i18n.t(($) => $.via.config, { ns: "api" });
+    case "inline":
+      return i18n.t(($) => $.via.inline, { ns: "api" });
+    case "wellKnown":
+      return i18n.t(($) => $.via.wellKnown, { ns: "api" });
+  }
+}
+
+function triedLabel(reason: Exclude<ApiTriedReason, "status">): string {
+  switch (reason) {
+    case "nothingNamed":
+      return i18n.t(($) => $.tried.nothingNamed, { ns: "api" });
+    case "notASpec":
+      return i18n.t(($) => $.tried.notASpec, { ns: "api" });
+    case "overLimit":
+      return i18n.t(($) => $.tried.overLimit, { ns: "api" });
+    case "unreachable":
+      return i18n.t(($) => $.tried.unreachable, { ns: "api" });
+  }
+}

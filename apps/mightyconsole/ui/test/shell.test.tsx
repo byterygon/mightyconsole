@@ -452,7 +452,7 @@ describe("keyboard, palette, dialogs (spec §3.3, §3.4, §3.6)", () => {
     const fake = createFakeServices();
     await mount(fake);
     // The navigation's order: Messaging (NATS, Kafka), Infrastructure (Docker, Kubernetes),
-    // Workflows and agents (Temporal, LangGraph), then Other (Echo).
+    // Workflows and agents (Temporal, LangGraph), APIs (API client), then Other (Echo).
     await key("!", { altKey: true, shiftKey: true, code: "Digit1" } as KeyboardEventInit, document.body);
     expect(byRole("button", "NATS")?.getAttribute("aria-current")).toBe("page");
     await key("@", { altKey: true, shiftKey: true, code: "Digit2" } as KeyboardEventInit, document.body);
@@ -464,6 +464,8 @@ describe("keyboard, palette, dialogs (spec §3.3, §3.4, §3.6)", () => {
     await key("%", { altKey: true, shiftKey: true, code: "Digit5" } as KeyboardEventInit, document.body);
     expect(byRole("button", "Temporal")?.getAttribute("aria-current")).toBe("page");
     await key("&", { altKey: true, shiftKey: true, code: "Digit7" } as KeyboardEventInit, document.body);
+    expect(byRole("button", "API client")?.getAttribute("aria-current")).toBe("page");
+    await key("*", { altKey: true, shiftKey: true, code: "Digit8" } as KeyboardEventInit, document.body);
     expect(byRole("button", "Echo")?.getAttribute("aria-current")).toBe("page");
     await key("F6", {}, document.body);
     expect(document.activeElement?.closest("[data-pane]")).not.toBeNull();
@@ -494,7 +496,7 @@ describe("keyboard, palette, dialogs (spec §3.3, §3.4, §3.6)", () => {
       const fake = createFakeServices();
       await mount(fake);
       expect(nav().hasAttribute("data-collapsed")).toBe(false);
-      expect(groups()).toEqual(["Messaging", "Infrastructure", "Workflows and agents", "Other"]);
+      expect(groups()).toEqual(["Messaging", "Infrastructure", "Workflows and agents", "APIs", "Other"]);
       expect(nav().textContent).toContain("Temporal");
       await click(byRole("button", "Collapse the tool list")!);
       expect(nav().hasAttribute("data-collapsed")).toBe(true);

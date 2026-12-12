@@ -98,7 +98,7 @@ function treeFields(tool: string, fields: Record<string, unknown>): Record<strin
 }
 
 /** The result of "Test connection". */
-type TestState = { status: "idle" } | { status: "running" } | { status: "ok" } | { status: "failed"; error: DescribedError };
+type TestState = { status: "idle" } | { status: "running" } | { status: "ok"; output?: unknown } | { status: "failed"; error: DescribedError };
 
 export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames, recordState, onSave, name = "", self, owners = [PERSONAL], defaultOwner, audience = null }: ProfileSheetProps) {
   const services = useContext(ServicesContext);
@@ -200,13 +200,13 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   /** Checks the fields, then connects with the draft and disconnects at once. */
   const runTest = async (record = build()) => {
     if (!client) return;
-    const next: FieldErrors = { ...tool.profile.validate(record) };
+    const next: FieldErrors = { ...tool.profile.validate(record, "test") };
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setTest({ status: "running" });
     try {
-      await testProfile(client, record, base && mode !== "add" ? base.id : undefined, mode === "add" || changesWay(base?.line, draft.line) ? draft.line : undefined);
-      setTest({ status: "ok" });
+      const output = await testProfile(client, record, base && mode !== "add" ? base.id : undefined, mode === "add" || changesWay(base?.line, draft.line) ? draft.line : undefined);
+      setTest({ status: "ok", output });
     } catch (e) {
       const error = describeError(e);
       setTest({ status: "failed", error });
@@ -281,6 +281,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
               {...(services ? { client: services.client } : {})}
               owner={lineOwner}
               reachedFrom={draft.line.from}
+              {...(test.status === "ok" && tool.formShowsTest ? { tested: test.output } : {})}
               draft={build}
               onFields={(patch) => setDraft((d) => ({ ...d, fields: { ...d.fields, ...patch } }))}
               onSecrets={(patch) => setDraft((d) => ({ ...d, secrets: { ...d.secrets, ...patch } }))}
@@ -323,7 +324,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
               </Field>
             ) : null}
             {mode === "add" ? <OwnerChoice what="connection" owners={owners.includes(owner) ? owners : [owner, ...owners]} value={owner} onChange={(o) => { setOwner(o); setDraft((d) => ({ ...d, line: directDraft() })); }} disabled={readOnly} describe={(o) => (o === SHARED && audience !== null ? audienceText(audience) : undefined)} /> : null}
-            {test.status === "ok" ? (
+            {test.status === "ok" && !tool.formShowsTest ? (
               <Alert intent="success">
                 <AlertTitle>{t(($) => $.profile.test.worksTitle)}</AlertTitle>
                 <AlertDescription>{draft.name.trim() ? t(($) => $.profile.test.worksNamed, { name: draft.name.trim() }) : t(($) => $.profile.test.works)}</AlertDescription>
@@ -365,7 +366,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   );
 }
 
-export function DeleteProfileDialog({ name, open, onCancel, onDelete }: { name: string; open: boolean; onCancel: () => void; onDelete: () => void }) {
+export function DeleteProfileDialog({ name, note, open, onCancel, onDelete }: { name: string; note?: string | null; open: boolean; onCancel: () => void; onDelete: () => void }) {
   const { t } = useTranslation("dialogs");
   return (
     <AlertDialog open={open} onOpenChange={(o) => !o && onCancel()}>
@@ -373,6 +374,7 @@ export function DeleteProfileDialog({ name, open, onCancel, onDelete }: { name: 
         <AlertDialogHeader>
           <AlertDialogTitle>{t(($) => $.delete.title, { name })}</AlertDialogTitle>
           <AlertDialogDescription>{t(($) => $.delete.line)}</AlertDialogDescription>
+          {note ? <AlertDialogDescription data-testid="delete-note">{note}</AlertDialogDescription> : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>

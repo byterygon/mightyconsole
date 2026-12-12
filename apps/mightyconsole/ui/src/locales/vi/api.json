@@ -1,0 +1,153 @@
+{
+  "badge": {
+    "unencrypted": "Không mã hoá"
+  },
+  "colour": {
+    "amber": "Vàng hổ phách",
+    "blue": "Xanh dương",
+    "green": "Xanh lá",
+    "grey": "Xám",
+    "red": "Đỏ"
+  },
+  "definitions": {
+    "line": "Chọn một. Đồng bộ sẽ theo đúng definition đó theo tên.",
+    "pick": "Definition",
+    "testAgain": "Kiểm tra lại để đọc definition đã chọn.",
+    "title_one": "Trang này liệt kê 1 definition",
+    "title_other": "Trang này liệt kê {{count}} definition"
+  },
+  "deleteNote_one": "1 người có request, cài đặt hoặc thông tin xác thực riêng trên API này: chúng bị xoá cùng API.",
+  "deleteNote_other": "{{count}} người có request, cài đặt hoặc thông tin xác thực riêng trên API này: chúng bị xoá cùng API.",
+  "deleteRule": "Request, cài đặt và thông tin xác thực riêng của mọi người cho API này bị xoá cùng API.",
+  "env": {
+    "pickFirst": "Chọn môi trường mà request của bạn được gửi tới. Môi trường được bảo vệ không bao giờ được chọn sẵn.",
+    "protected": "được bảo vệ"
+  },
+  "form": {
+    "addEnv": "Thêm môi trường",
+    "addServer": "Thêm {{url}}",
+    "addVariable": "Thêm biến",
+    "baseUrl": "URL gốc của {{name}}",
+    "caPem": "Chứng chỉ CA (PEM)",
+    "clientCert": "Chứng chỉ client (PEM)",
+    "clientKey": "Khoá client",
+    "colour": "Màu của {{name}}",
+    "credential": "Thông tin xác thực của liên kết",
+    "credentialBasic": "Basic",
+    "credentialHeader": "Một header",
+    "credentialLine": "Chỉ gửi tới chính nguồn của liên kết.",
+    "credentialNone": "Không có",
+    "credentials": "Thông tin xác thực của API",
+    "credentialsLine": "Chỉ ghi, theo từng security scheme và môi trường. Để trống thì mỗi người dùng thông tin của riêng mình.",
+    "envAnswered": "Đã trả lời {{status}}",
+    "envFailed": "Không trả lời: {{error}}",
+    "environments": "Môi trường",
+    "environmentsHint": "Đề xuất từ các server của spec khi thêm API; sau đó do người sửa API quản lý. Đồng bộ không bao giờ thay đổi chúng.",
+    "envName": "Tên môi trường",
+    "headerName": "Tên header",
+    "headerValue": "giá trị header",
+    "httpAddress": "Một địa chỉ http:// hoặc https://",
+    "link": "Liên kết Swagger UI hoặc spec",
+    "linkEmpty": "Để trống: một API HTTP thuần. Mọi request đều do bạn nhập.",
+    "linkHint": "Trang nơi nhóm bạn đọc API, hoặc chính tệp OpenAPI. Máy chủ tìm spec sau trang bằng cách đọc nội dung; không script nào của trang được chạy.",
+    "linkLine": "Kiểm tra sẽ tìm spec sau trang.",
+    "nameTaken": "Một môi trường khác đã có tên này",
+    "newEnv": "mới",
+    "noQuery": "Không có ? hoặc # trong URL gốc",
+    "noSchemes": "chưa biết scheme nào",
+    "oneEnvironment": "Thêm ít nhất một môi trường",
+    "onServerHost": "Trên máy của máy chủ này",
+    "onServerHostLine": "Cho phép URL gốc hoặc liên kết spec trên 127.0.0.1 hoặc ::1.",
+    "onServerHostRefused": "Cần profiles.hostAccess, vai trò của bạn không có.",
+    "password": "mật khẩu",
+    "protected": "Được bảo vệ",
+    "removedPeople_one": "Thông tin xác thực của API cho phần đó bị xoá, và cả thông tin xác thực riêng của những người đã đặt. 1 người có dữ liệu riêng trên API này.",
+    "removedPeople_other": "Thông tin xác thực của API cho phần đó bị xoá, và cả thông tin xác thực riêng của những người đã đặt. {{count}} người có dữ liệu riêng trên API này.",
+    "removedRule": "Thông tin xác thực của API cho phần đó bị xoá, và cả thông tin xác thực riêng của những người đã đặt: secret gắn với nơi nó được gửi tới.",
+    "removedTitle": "Lưu sẽ xoá các secret gắn với phần đã đổi",
+    "removeEnv": "Bỏ {{name}}",
+    "required": "Bắt buộc",
+    "schemeNoun": "{{scheme}} cho {{env}}",
+    "schemesAfterTest": "Kiểm tra sẽ liệt kê các security scheme của spec.",
+    "serverName": "Tên server",
+    "shared": "Biến dùng chung",
+    "sharedCount_one": "1 biến",
+    "sharedCount_other": "{{count}} biến",
+    "sharedLine": "Mọi người dùng API đều đọc được, và chúng được lưu dạng văn bản thường. Token thuộc về phần thông tin xác thực.",
+    "tlsLine": "Luôn được xác minh. Ghim một CA cho chứng chỉ nội bộ; không có cách bỏ qua xác minh.",
+    "tlsPinned": "CA đã ghim",
+    "tlsSystem": "CA của hệ thống",
+    "unencrypted": "Không mã hoá",
+    "unencryptedLine": "http:// gửi request, và mọi thông tin xác thực, dưới dạng văn bản rõ. Mọi request tới API này được đánh dấu Không mã hoá.",
+    "username": "Tên đăng nhập",
+    "value": "Giá trị",
+    "variable": "Biến"
+  },
+  "found": {
+    "endpoints": "Endpoint",
+    "endpointsValue_one": "1 trong {{tags}} tag",
+    "endpointsValue_other": "{{count}} trong {{tags}} tag",
+    "line_one": "Qua {{via}}, 1 lần tải, {{ms}} ms.",
+    "line_other": "Qua {{via}}, {{count}} lần tải, {{ms}} ms.",
+    "servers": "Server trong spec",
+    "serversValue_one": "1, đề xuất làm môi trường",
+    "serversValue_other": "{{count}}, đề xuất làm môi trường",
+    "spec": "Spec",
+    "title": "Đã tìm thấy spec sau trang",
+    "titleLabel": "Tiêu đề",
+    "titleValue": "{{title}} · {{version}} · OpenAPI {{openapi}}"
+  },
+  "nothing": {
+    "line_one": "Đã thử 1 địa chỉ trong {{seconds}} s. Dán liên kết của chính spec (JSON hoặc YAML), hoặc thêm API không có spec.",
+    "line_other": "Đã thử {{count}} địa chỉ trong {{seconds}} s. Dán liên kết của chính spec (JSON hoặc YAML), hoặc thêm API không có spec.",
+    "plain": "Thêm mà không có spec (HTTP thuần)",
+    "title": "Không tìm thấy spec sau trang này"
+  },
+  "overview": {
+    "activeEnvironment": "Môi trường của tôi",
+    "background": "Kiểm tra nền",
+    "backgroundLine": "15 phút một lần khi có người dùng",
+    "copy": "Bản sao đã lưu",
+    "environments": "Môi trường",
+    "found": "Spec tìm thấy",
+    "link": "Liên kết",
+    "loading": "Đang tải API…",
+    "noCopy": "chưa có",
+    "plain": "HTTP thuần: mọi request đều do bạn nhập.",
+    "spec": "Spec",
+    "subtitle_one": "OpenAPI {{openapi}} · 1 endpoint",
+    "subtitle_other": "OpenAPI {{openapi}} · {{count}} endpoint"
+  },
+  "spec": {
+    "failedKept": "{{error}}. Bản sao v{{version}} được giữ và dùng tiếp.",
+    "failedTitle": "Lần đồng bộ gần nhất thất bại",
+    "loading": "Đang tải…",
+    "none": "Chưa có spec",
+    "noneLine": "Lần đồng bộ đầu tiên chưa lấy được bản sao. Đồng bộ ngay để lấy.",
+    "noneSyncing": "Lần đồng bộ đầu tiên đang lấy spec…",
+    "noneTitle": "Chưa có spec",
+    "syncNow": "Đồng bộ ngay",
+    "version": "Spec v{{version}}"
+  },
+  "tool": {
+    "description": "OpenAPI từ liên kết Swagger, request riêng của mỗi người, gửi từ máy chủ.",
+    "label": "API client"
+  },
+  "tree": {
+    "overview": "Tổng quan"
+  },
+  "tried": {
+    "notASpec": "không phải spec",
+    "nothingNamed": "HTML, trang và script không nêu spec nào",
+    "overLimit": "vượt giới hạn",
+    "unreachable": "không trả lời"
+  },
+  "via": {
+    "config": "swagger-config của trang",
+    "inline": "tài liệu trong trang",
+    "link": "chính liên kết",
+    "page": "các script của trang",
+    "query": "url= của liên kết",
+    "wellKnown": "một đường dẫn quen thuộc"
+  }
+}

@@ -223,6 +223,7 @@
   },
   "nav": {
     "category": {
+      "apis": "API",
       "infrastructure": "Hạ tầng",
       "messaging": "Truyền message",
       "other": "Khác",
@@ -470,6 +471,8 @@
     "imported_other": "Đã nhập {{count, number}} hồ sơ",
     "noStorage": "Hồ sơ không được lưu trong trình duyệt này",
     "noStorageDetail": "Không dùng được IndexedDB ({{reason}}): hồ sơ, tab và cài đặt chỉ còn tới khi đóng trang. Hãy xuất những gì bạn thêm.",
+    "peopleAffected_one": "{{name}}: đã xoá thông tin xác thực riêng của 1 người",
+    "peopleAffected_other": "{{name}}: đã xoá thông tin xác thực riêng của {{count}} người",
     "profilesUnreadable": "Không đọc được hồ sơ",
     "saved": "Đã lưu {{name}}",
     "savedDetail": "Kết nối khi bạn sẵn sàng.",

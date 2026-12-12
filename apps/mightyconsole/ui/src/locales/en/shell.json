@@ -228,6 +228,7 @@
   },
   "nav": {
     "category": {
+      "apis": "APIs",
       "infrastructure": "Infrastructure",
       "messaging": "Messaging",
       "other": "Other",
@@ -481,6 +482,8 @@
     "imported_other": "Imported {{count, number}} profiles",
     "noStorage": "Profiles are not saved in this browser",
     "noStorageDetail": "IndexedDB is unavailable ({{reason}}): profiles, tabs and settings last until this page closes. Export what you add.",
+    "peopleAffected_one": "{{name}}: 1 person's own credentials removed",
+    "peopleAffected_other": "{{name}}: the own credentials of {{count}} people removed",
     "profilesUnreadable": "Could not read the profiles",
     "saved": "{{name}} saved",
     "savedDetail": "Connect when you are ready.",

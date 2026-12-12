@@ -594,6 +594,14 @@
       { "path": "fluent/search-24-regular.svg", "size": 24, "style": "regular", "sha256": "a09febaf14b2488924e8dcb35000c8acdb8ea0718ac3ca48d1bc275a77191771", "upstreamSha256": "7616f8b854157e435a4c7556eebe10a4be065b3380913aba4b1f77f6aeb32ee6" },
       { "path": "fluent/search-24-filled.svg", "size": 24, "style": "filled", "sha256": "58cbed5d5f314f12b1893601788c9673c3ba0116217a99315e0dec51a126cc26", "upstreamSha256": "63d745080c83c07f1ad6d39dcbe6400432e97348d7d7490c2fa59716c3945c24" }
     ] },
+    { "name": "send", "files": [
+      { "path": "fluent/send-16-regular.svg", "size": 16, "style": "regular", "sha256": "a3d069d3bc18c6330a5206142ae9e602c927da600d5b624b4a06cc29d6277236", "upstreamSha256": "57e031d34c7ef10e19af890a78d53b9dc65a7ede67bb1880131e0491990b3211" },
+      { "path": "fluent/send-16-filled.svg", "size": 16, "style": "filled", "sha256": "b22253a04a0bb05321bb5fa18bde3d59c41044d2a1d2356af73fee4fe5e072da", "upstreamSha256": "0c14a33d269c1a26dce2a8b0a8091d61679fd9a3b6993f765e1127d951ef290b" },
+      { "path": "fluent/send-20-regular.svg", "size": 20, "style": "regular", "sha256": "b5c689aa3c36e54947d2527f6e79f288cb92e2843534656de61b275472872587", "upstreamSha256": "0f36811ec1b48569da2ed30f95692176615b55c525e373ba4977f777537b0d1b" },
+      { "path": "fluent/send-20-filled.svg", "size": 20, "style": "filled", "sha256": "9dda94e9a662ea04b49777a68acd600400fc8b42ca4015851542d84befee0787", "upstreamSha256": "913e0807f9c4021757c0e662f7a9ad1cd5e50f6300ae26f80ea8fca68d0f41df" },
+      { "path": "fluent/send-24-regular.svg", "size": 24, "style": "regular", "sha256": "9e40913b522aa3ca36d6512a4c632ed1d2161adfb8cd7c66d006cbeb09d6ee0d", "upstreamSha256": "07b5e8efb6739d3c5956bb8a1f84e40cde7bb5418a57dac01f2a1ed497ae2bdb" },
+      { "path": "fluent/send-24-filled.svg", "size": 24, "style": "filled", "sha256": "e4ed501cee1a00cab9edd6e17e13d681369d47f0472d6fd44e353fe94a41b034", "upstreamSha256": "828e9149fa17cc44e0c83b88aede65d05b873e89120cc327568529b0d2b6bf46" }
+    ] },
     { "name": "server", "files": [
       { "path": "fluent/server-16-regular.svg", "size": 16, "style": "regular", "sha256": "38dcbcd6a5b4804f5541e573e517b707ad3bdac38e3078d70d6be9a57e083522", "upstreamSha256": "37bd0d66e817433ab3f4a0d2cd01e6bd5f3077dc88b81de0a2df2b752adcf50b" },
       { "path": "fluent/server-16-filled.svg", "size": 16, "style": "filled", "sha256": "e9a2a4e1c07c3ca315d73069b4330ba991d4c6a050ea7bba52b46f13d99f770e", "upstreamSha256": "1234cc1066d7e2340e2864b4a1f1aa3397fc0732744a00eeda494441176faa71" },

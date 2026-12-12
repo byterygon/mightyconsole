@@ -28,6 +28,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 - Connections: token, secret, fingerprint, host key, route, hop, TLS, SSH, proxy, SSH host, host, passphrase, keepalive, ssh-agent
 - Brands and tool names: Mightyconsole, Echo, Ping, NATS, Kafka, Docker, Temporal, LangGraph
 - The UI's own: tab
+- API client (DOC-30 OQ 48): request, response, endpoint, spec, header, body, params, cookie, scheme, security scheme, definition, OpenAPI, Swagger UI; text from the spec and text people wrote stay as written
 - Access (TSK-168): tenant, IdP (as in "quản trị viên tenant", "nhóm IdP")
 - Support ids: correlation id
 
@@ -37,19 +38,26 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | --- | --- |
 | account | tài khoản |
 | apply | áp dụng |
+| assert | kiểm tra |
 | assigned (to a workspace) | được gán |
 | assignment (who, role, where in a workspace) | phân quyền |
 | auto | tự động |
+| base URL | URL gốc |
 | bytes | byte |
 | cancel | huỷ |
+| change log | nhật ký thay đổi |
+| clean up | dọn dẹp |
 | clear (a list) | xoá |
 | close | đóng |
 | Composer | Trình soạn |
 | connect / disconnect | kết nối / ngắt kết nối |
 | copy / copied | sao chép / đã sao chép |
 | detail (pane) | chi tiết |
+| drift report | báo cáo lệch spec |
 | edit | sửa |
+| environment (API client) | môi trường |
 | export | xuất |
+| favourites | yêu thích |
 | folder (a person's, in the sidebar) | thư mục |
 | field (of a record) | trường |
 | filter | bộ lọc |
@@ -69,8 +77,11 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | port (network) | cổng |
 | private key | khoá riêng |
 | profile (connection) | hồ sơ |
+| protected (environment) | được bảo vệ |
 | Reached from (the connection tree) | Truy cập từ |
+| sample (API client) | request mẫu |
 | user name (to log in) | tên đăng nhập |
+| variable (API client) | biến |
 | write-only (a secret) | chỉ ghi |
 | query | truy vấn |
 | refresh | làm mới |
