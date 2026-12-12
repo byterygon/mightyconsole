@@ -1,0 +1,413 @@
+//! Exports of my requests (DOC-30 §3.13, §3.16): our own format, or a Postman v2.1 collection
+//! with its environment. Credentials are not part of a request and secret variables go by name
+//! only; what the secret detector finds must be moved or kept on purpose first (§3.17.7), which
+//! the caller does with `kept`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use ts_rs::TS;
+
+use super::super::ApiEnvironmentTarget;
+use super::super::detect::{self, ApiFindingWhy};
+use super::super::prefs::EVERY_ENVIRONMENT;
+use super::super::requests::{ApiBody, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, inherited};
+use super::native;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ApiExportFormat {
+    #[default]
+    Mightyconsole,
+    Postman,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiExportInput {
+    pub conn_id: String,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub format: Option<ApiExportFormat>,
+    /// The API's samples too, in a folder `Samples`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub samples: Option<bool>,
+    /// The environment of the Postman environment file; my active one when left out.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub environment: Option<String>,
+    /// The `key`s of findings kept on purpose ("This is not a secret").
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub kept: Option<Vec<String>>,
+}
+
+/// A value that looks like a secret; the export is refused until it is moved or kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiExportFinding {
+    /// What `kept` takes: `<request id>:<place>`, `variables:<environment>.<name>` (mine) or
+    /// `shared:<environment>.<name>`.
+    pub key: String,
+    /// The request, folder or variable.
+    pub name: String,
+    pub why: ApiFindingWhy,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiExportFile {
+    pub name: String,
+    pub total: u64,
+    /// The first 1 MiB, base64.
+    pub base64: String,
+    /// Reads the rest with `api.response.read`, for 5 minutes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub response_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiExportOutput {
+    /// Not yet moved or kept: while any is listed, `files` is empty.
+    pub findings: Vec<ApiExportFinding>,
+    pub files: Vec<ApiExportFile>,
+}
+
+/// What an export holds, gathered from the store.
+pub struct Export<'a> {
+    /// The API's name.
+    pub api: &'a str,
+    pub environments: &'a [ApiEnvironmentTarget],
+    /// The environment of the Postman environment file.
+    pub environment: Option<&'a str>,
+    /// My requests and folders, and the samples asked for, by id.
+    pub items: BTreeMap<String, ApiItem>,
+    /// My variables by environment id and `*`.
+    pub variables: &'a BTreeMap<String, BTreeMap<String, String>>,
+    /// My secret variables: `(environment id, name)`.
+    pub secrets: Vec<(String, String)>,
+}
+
+impl Export<'_> {
+    fn environment_name(&self, id: &str) -> String {
+        self.environments
+            .iter()
+            .find(|e| e.id == id)
+            .map_or_else(|| id.to_owned(), |e| e.name.clone())
+    }
+
+    /// Every value that looks like a secret in what would be written.
+    pub fn findings(&self, format: ApiExportFormat) -> Vec<ApiExportFinding> {
+        let mut out = Vec::new();
+        for item in self.items.values() {
+            for found in detect::scan(item) {
+                out.push(ApiExportFinding {
+                    key: format!("{}:{}", item.id, found.place),
+                    name: item.name.clone(),
+                    why: found.why,
+                });
+            }
+        }
+        let mine = self
+            .variables
+            .iter()
+            .map(|(id, values)| ("variables", self.environment_name(id), values));
+        // A Postman environment file holds the environment's shared variables too.
+        let shared = self
+            .environments
+            .iter()
+            .filter(|e| {
+                format == ApiExportFormat::Postman && Some(e.id.as_str()) == self.environment
+            })
+            .map(|e| ("shared", e.name.clone(), &e.variables));
+        for (whose, at, variables) in mine.chain(shared) {
+            for (name, value) in variables {
+                if let Some(why) = detect::why(value) {
+                    out.push(ApiExportFinding {
+                        key: format!("{whose}:{at}.{name}"),
+                        name: format!("{name} ({at})"),
+                        why,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// The files, as `(name, content)`.
+    pub fn files(&self, format: ApiExportFormat) -> Vec<(String, Value)> {
+        let api: String = self
+            .api
+            .chars()
+            .map(|c| match c {
+                c if c.is_control() || "/\\:*?\"<>|".contains(c) => '-',
+                c => c,
+            })
+            .take(100)
+            .collect();
+        match format {
+            ApiExportFormat::Mightyconsole => {
+                vec![(format!("{api}.api-requests.json"), self.native())]
+            }
+            ApiExportFormat::Postman => vec![
+                (format!("{api}.postman_collection.json"), self.collection()),
+                (
+                    format!("{api}.postman_environment.json"),
+                    self.postman_environment(),
+                ),
+            ],
+        }
+    }
+
+    fn native(&self) -> Value {
+        let file = native::File {
+            format: native::FORMAT.to_owned(),
+            version: 1,
+            requests: self.items.values().map(draft).collect(),
+            variables: self
+                .variables
+                .iter()
+                .map(|(id, v)| {
+                    let at = match id.as_str() {
+                        EVERY_ENVIRONMENT => id.clone(),
+                        _ => self.environment_name(id),
+                    };
+                    (at, v.clone())
+                })
+                .collect(),
+            secret_variables: self
+                .secrets
+                .iter()
+                .map(|(id, name)| native::SecretName {
+                    environment: self.environment_name(id),
+                    name: name.clone(),
+                })
+                .collect(),
+        };
+        json!(file)
+    }
+
+    fn collection(&self) -> Value {
+        // Postman keeps variables for a collection, not for a folder of it: the folders' go
+        // there, the first of a name winning.
+        let mut variables: BTreeMap<&str, &str> = BTreeMap::new();
+        for item in self.items.values() {
+            for (name, value) in &item.variables {
+                variables.entry(name).or_insert(value);
+            }
+        }
+        json!({
+            "info": {
+                "name": self.api,
+                "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+            },
+            "item": self.postman_items(None, 0),
+            "variable": variables
+                .into_iter()
+                .map(|(key, value)| json!({ "key": key, "value": value }))
+                .collect::<Vec<_>>(),
+        })
+    }
+
+    fn postman_items(&self, parent: Option<&str>, depth: usize) -> Vec<Value> {
+        // One level past the folders there can be, so a loop of parents ends.
+        if depth > super::super::requests::MAX_DEPTH + 1 {
+            return Vec::new();
+        }
+        self.items
+            .values()
+            .filter(|i| i.parent.as_deref() == parent)
+            .map(|item| match item.kind {
+                ApiItemKind::Folder => json!({
+                    "name": item.name,
+                    "item": self.postman_items(Some(&item.id), depth + 1),
+                }),
+                ApiItemKind::Request => {
+                    json!({ "name": item.name, "request": self.postman_request(item) })
+                }
+            })
+            .collect()
+    }
+
+    fn postman_request(&self, item: &ApiItem) -> Value {
+        let value_of = |at: ApiParamIn, name: &str| {
+            item.params
+                .iter()
+                .find(|p| p.location == at && p.name == name)
+                .map(|p| p.value.as_str())
+        };
+        // `{id}` is Postman's `:id`; a parameter inside a segment is written as its value.
+        let segments: Vec<String> = item
+            .path
+            .as_deref()
+            .unwrap_or_default()
+            .trim_start_matches('/')
+            .split('/')
+            .map(
+                |s| match s.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                    Some(name) if !name.contains(['{', '}']) => format!(":{name}"),
+                    _ => item
+                        .params
+                        .iter()
+                        .filter(|p| p.location == ApiParamIn::Path && !p.value.is_empty())
+                        .fold(s.to_owned(), |s, p| {
+                            s.replace(&format!("{{{}}}", p.name), &p.value)
+                        }),
+                },
+            )
+            .collect();
+        let query: Vec<(&str, &str)> = item
+            .params
+            .iter()
+            .filter(|p| p.location == ApiParamIn::Query)
+            .map(|p| (p.name.as_str(), p.value.as_str()))
+            .collect();
+        let mut raw = format!("{{{{baseUrl}}}}/{}", segments.join("/"));
+        if !query.is_empty() {
+            let pairs: Vec<String> = query.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            raw = format!("{raw}?{}", pairs.join("&"));
+        }
+        let pair = |(key, value): (&str, &str)| json!({ "key": key, "value": value });
+        let variables: Vec<Value> = segments
+            .iter()
+            .filter_map(|s| s.strip_prefix(':'))
+            .map(|name| pair((name, value_of(ApiParamIn::Path, name).unwrap_or_default())))
+            .collect();
+
+        let mut headers: Vec<Value> = inherited(&self.items, item)
+            .headers
+            .iter()
+            .chain(&item.headers)
+            .map(|h| pair((&h.name, &h.value)))
+            .collect();
+        headers.extend(
+            item.params
+                .iter()
+                .filter(|p| p.location == ApiParamIn::Header)
+                .map(|p| pair((&p.name, &p.value))),
+        );
+        let cookies: Vec<String> = item
+            .params
+            .iter()
+            .filter(|p| p.location == ApiParamIn::Cookie)
+            .map(|p| format!("{}={}", p.name, p.value))
+            .collect();
+        if !cookies.is_empty() {
+            headers.push(pair(("Cookie", &cookies.join("; "))));
+        }
+        let mut request = json!({
+            "method": item.method,
+            "url": {
+                "raw": raw,
+                "host": ["{{baseUrl}}"],
+                "path": segments,
+                "query": query.into_iter().map(pair).collect::<Vec<_>>(),
+                "variable": variables,
+            },
+        });
+        if let Some(body) = &item.body {
+            let (made, content_type) = postman_body(body);
+            if let Some(media) = content_type {
+                headers.push(pair(("Content-Type", media)));
+            }
+            request["body"] = made;
+        }
+        request["header"] = Value::Array(headers);
+        request
+    }
+
+    fn postman_environment(&self) -> Value {
+        let environment = self
+            .environments
+            .iter()
+            .find(|e| Some(e.id.as_str()) == self.environment);
+        // The environment's shared variables, mine for every environment, mine for this one.
+        let mut values: BTreeMap<&str, &str> = BTreeMap::new();
+        if let Some(e) = environment {
+            values.extend(e.variables.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+            values.insert("baseUrl", &e.base_url);
+        }
+        for at in [Some(EVERY_ENVIRONMENT), self.environment]
+            .into_iter()
+            .flatten()
+        {
+            let mine = self.variables.get(at).into_iter().flatten();
+            values.extend(mine.map(|(k, v)| (k.as_str(), v.as_str())));
+        }
+        let secrets: BTreeSet<&str> = self.secrets.iter().map(|(_, n)| n.as_str()).collect();
+        let row = |key: &str, value: &str, kind: &str| json!({ "key": key, "value": value, "type": kind, "enabled": true });
+        let rows: Vec<Value> = values
+            .iter()
+            .filter(|(k, _)| !secrets.contains(**k))
+            .map(|(k, v)| row(k, v, "default"))
+            .chain(secrets.iter().map(|k| row(k, "", "secret")))
+            .collect();
+        let name = environment.map_or(self.api.to_owned(), |e| format!("{} {}", self.api, e.name));
+        json!({ "name": name, "values": rows, "_postman_variable_scope": "environment" })
+    }
+}
+
+/// A body as Postman writes it, and the `Content-Type` it needs said.
+fn postman_body(body: &ApiBody) -> (Value, Option<&str>) {
+    if let Some(g) = &body.graphql {
+        let graphql = json!({ "query": g.query, "variables": g.variables });
+        return (json!({ "mode": "graphql", "graphql": graphql }), None);
+    }
+    if let Some(file) = &body.file {
+        let made = json!({ "mode": "file", "file": { "src": file.file_name } });
+        return (made, Some(&body.media_type));
+    }
+    if !body.form.is_empty() {
+        let multipart = body.media_type.starts_with("multipart/");
+        let mode = if multipart { "formdata" } else { "urlencoded" };
+        let rows: Vec<Value> = body
+            .form
+            .iter()
+            .map(|f| match &f.file {
+                Some(file) => json!({ "key": f.name, "type": "file", "src": file.file_name }),
+                None => json!({ "key": f.name, "value": f.value, "type": "text" }),
+            })
+            .collect();
+        let mut made = json!({ "mode": mode });
+        made[mode] = Value::Array(rows);
+        return (made, None);
+    }
+    let language = match body.media_type.as_str() {
+        m if m.contains("json") => "json",
+        m if m.contains("xml") => "xml",
+        m if m.contains("html") => "html",
+        m if m.contains("javascript") => "javascript",
+        _ => "text",
+    };
+    let made = json!({
+        "mode": "raw",
+        "raw": body.text,
+        "options": { "raw": { "language": language } },
+    });
+    (made, Some(&body.media_type))
+}
+
+/// An item as a file holds it: what a save takes, without the server's basis, etag and times.
+fn draft(item: &ApiItem) -> ApiItemDraft {
+    ApiItemDraft {
+        id: Some(item.id.clone()),
+        kind: item.kind,
+        name: item.name.clone(),
+        parent: item.parent.clone(),
+        endpoint: item.endpoint.clone(),
+        method: item.method.clone(),
+        path: item.path.clone(),
+        params: item.params.clone(),
+        headers: item.headers.clone(),
+        body: item.body.clone(),
+        auth: item.auth.clone(),
+        variables: item.variables.clone(),
+        timeout_ms: item.timeout_ms,
+        after: (!item.after.is_empty()).then(|| item.after.clone()),
+    }
+}

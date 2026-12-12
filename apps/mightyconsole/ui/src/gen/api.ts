@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:2ab8bcc6cc76b1724442865ff96d9b218a23fac09a36cca5990d69e23ad41f0a";
+export const SCHEMA_HASH = "sha256:da52a5e3450b308b1dda3275cca07f559598f2e375c240cbf47303a593e8de79";
 
 // ---- Types
 
@@ -271,6 +271,11 @@ scheme?: string,
 login?: ApiLoginUsed, };
 
 /**
+ * A cURL command pasted into the URL field (DOC-30 §3.16): resolved against the API, not saved.
+ */
+export type ApiCurlInput = { connId: string, command: string, };
+
+/**
  * One of the specs a page lists.
  */
 export type ApiDefinition = { name: string, url: string, };
@@ -386,6 +391,52 @@ status?: number,
  */
 error?: string, };
 
+export type ApiExportFile = { name: string, total: number, 
+/**
+ * The first 1 MiB, base64.
+ */
+base64: string, 
+/**
+ * Reads the rest with `api.response.read`, for 5 minutes.
+ */
+responseId?: string, };
+
+/**
+ * A value that looks like a secret; the export is refused until it is moved or kept.
+ */
+export type ApiExportFinding = { 
+/**
+ * What `kept` takes: `<request id>:<place>`, `variables:<environment>.<name>` (mine) or
+ * `shared:<environment>.<name>`.
+ */
+key: string, 
+/**
+ * The request, folder or variable.
+ */
+name: string, why: ApiFindingWhy, };
+
+export type ApiExportFormat = "mightyconsole" | "postman";
+
+export type ApiExportInput = { connId: string, format?: ApiExportFormat | null, 
+/**
+ * The API's samples too, in a folder `Samples`.
+ */
+samples?: boolean | null, 
+/**
+ * The environment of the Postman environment file; my active one when left out.
+ */
+environment?: string | null, 
+/**
+ * The `key`s of findings kept on purpose ("This is not a secret").
+ */
+kept?: Array<string> | null, };
+
+export type ApiExportOutput = { 
+/**
+ * Not yet moved or kept: while any is listed, `files` is empty.
+ */
+findings: Array<ApiExportFinding>, files: Array<ApiExportFile>, };
+
 /**
  * A file a body sends (DOC-30 OQ 27, OQ 68): the bytes stay on the server under `uploadId`
  * while the request is open; a saved request keeps only the name and size.
@@ -402,7 +453,7 @@ uploadId?: string | null, fileName: string, size: number, };
 export type ApiFinding = { 
 /**
  * `params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,
- * `body.graphql.variables`.
+ * `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`.
  */
 place: string, why: ApiFindingWhy, };
 
@@ -517,6 +568,101 @@ export type ApiHistoryList = {
  * The newest first.
  */
 entries: Array<ApiHistoryEntry>, };
+
+/**
+ * What was in a file and is not imported.
+ */
+export type ApiImportDropped = { 
+/**
+ * Pre-request scripts.
+ */
+scripts: number, 
+/**
+ * Tests and assertions.
+ */
+tests: number, 
+/**
+ * Auth helpers: set the credential on the Auth tab.
+ */
+auth: number, 
+/**
+ * File parts and bodies: choose the file again before sending.
+ */
+files: number, 
+/**
+ * Entries that are not requests this client sends.
+ */
+entries: number, };
+
+/**
+ * A value the secret detector found, and where it went.
+ */
+export type ApiImportFinding = { 
+/**
+ * The saved request or folder.
+ */
+id: string, name: string, place: string, why: ApiFindingWhy, 
+/**
+ * The secret variable it was moved to; none when it stays as typed.
+ */
+variable?: string, };
+
+export type ApiImportInput = { connId: string, 
+/**
+ * A Mightyconsole, HAR, Insomnia or Bruno export, or a cURL command.
+ */
+file: string, 
+/**
+ * The environment variables and secrets go into; my active one when left out.
+ */
+into?: string | null, };
+
+/**
+ * What an import did.
+ */
+export type ApiImportOutput = { requests: number, folders: number, 
+/**
+ * Requests whose endpoint the spec has.
+ */
+matched: number, 
+/**
+ * Requests kept as not in the spec.
+ */
+notInSpec: number, 
+/**
+ * The environment the variables and secrets went into.
+ */
+environment?: string, variables: number, secretVariables: number, 
+/**
+ * Variables I had already: mine stay.
+ */
+keptMine: number, 
+/**
+ * Variables left out: a name or value we do not keep, or no such environment.
+ */
+variablesLeftOut: number, findings: Array<ApiImportFinding>, dropped: ApiImportDropped, 
+/**
+ * Requests not imported.
+ */
+skipped: number, problems: Array<string>, 
+/**
+ * Secret variables the file names without a value: set them yourself.
+ */
+secretsToSet: Array<string>, };
+
+export type ApiImportPostmanInput = { connId: string, 
+/**
+ * A Collection v2.1 file.
+ */
+collection: string, 
+/**
+ * An environment file: its variables go into `into`.
+ */
+environment?: string | null, 
+/**
+ * A globals file: its variables are for every environment.
+ */
+globals?: string | null, into?: string | null, };
 
 export type ApiIndexInput = { connId: string, 
 /**
@@ -7714,8 +7860,12 @@ export interface Procedures {
   readonly "api.prefs.set": ProcedureDef<"mutation", ApiPrefsSetInput, ApiPrefsOutput, ToolError>;
   readonly "api.requests.attach": ProcedureDef<"mutation", ApiRequestAttachInput, ApiRequestDetail, ToolError>;
   readonly "api.requests.delete": ProcedureDef<"mutation", ApiRequestIdInput, Empty, ToolError>;
+  readonly "api.requests.export": ProcedureDef<"query", ApiExportInput, ApiExportOutput, ToolError>;
   readonly "api.requests.get": ProcedureDef<"query", ApiRequestIdInput, ApiRequestDetail, ToolError>;
+  readonly "api.requests.import": ProcedureDef<"mutation", ApiImportInput, ApiImportOutput, ToolError>;
+  readonly "api.requests.importPostman": ProcedureDef<"mutation", ApiImportPostmanInput, ApiImportOutput, ToolError>;
   readonly "api.requests.list": ProcedureDef<"query", ApiConnIdInput, ApiRequestsListOutput, ToolError>;
+  readonly "api.requests.parseCurl": ProcedureDef<"mutation", ApiCurlInput, ApiItemDraft, ToolError>;
   readonly "api.requests.save": ProcedureDef<"mutation", ApiRequestSaveInput, ApiSaveOutput, ToolError>;
   readonly "api.response.read": ProcedureDef<"query", ApiResponseReadInput, ApiResponsePart, ToolError>;
   readonly "api.samples.copy": ProcedureDef<"mutation", ApiSampleIdInput, ApiItem, ToolError>;
@@ -8116,8 +8266,12 @@ export interface Api {
     readonly requests: {
       readonly attach: Procedures["api.requests.attach"];
       readonly delete: Procedures["api.requests.delete"];
+      readonly export: Procedures["api.requests.export"];
       readonly get: Procedures["api.requests.get"];
+      readonly import: Procedures["api.requests.import"];
+      readonly importPostman: Procedures["api.requests.importPostman"];
       readonly list: Procedures["api.requests.list"];
+      readonly parseCurl: Procedures["api.requests.parseCurl"];
       readonly save: Procedures["api.requests.save"];
     };
     readonly response: {
@@ -9103,6 +9257,16 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+      export: {
+        name: "api.requests.export",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       get: {
         name: "api.requests.get",
         kind: "query",
@@ -9113,9 +9277,39 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+      import: {
+        name: "api.requests.import",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      importPostman: {
+        name: "api.requests.importPostman",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       list: {
         name: "api.requests.list",
         kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      parseCurl: {
+        name: "api.requests.parseCurl",
+        kind: "mutation",
         perm: "api.read",
         risk: "Read",
         agent: "hidden",

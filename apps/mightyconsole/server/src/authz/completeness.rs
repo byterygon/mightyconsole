@@ -35,11 +35,11 @@ use super::catalogue::{self, TargetKind};
 use super::confirm;
 
 /// Tool procedures whose permission is a tool permission other than the risk rule's.
-pub const EXCEPTIONS: [(&str, &str); 17] = [
+pub const EXCEPTIONS: [(&str, &str); 19] = [
     // The API client's procedures that change only the caller's own rows or secrets, keyed by
     // their own principal: a viewer keeps their own requests, settings and credentials and
     // copies a sample into their requests (DOC-30 §3.10), and manages the cookies and history
-    // of their own sends (§3.16, TSK-266).
+    // of their own sends (§3.16, TSK-266), and imports requests into their own (TSK-267).
     ("api.cookies.delete", "api.read"),
     ("api.cookies.set", "api.read"),
     ("api.history.delete", "api.read"),
@@ -48,6 +48,8 @@ pub const EXCEPTIONS: [(&str, &str); 17] = [
     ("api.prefs.set", "api.read"),
     ("api.requests.attach", "api.read"),
     ("api.requests.delete", "api.read"),
+    ("api.requests.import", "api.read"),
+    ("api.requests.importPostman", "api.read"),
     ("api.requests.save", "api.read"),
     ("api.samples.copy", "api.read"),
     ("docker.compose.up", catalogue::COMPOSE_UP),

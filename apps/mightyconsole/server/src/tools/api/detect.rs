@@ -2,8 +2,9 @@
 //! only a secret variable should be. A save is warned (its findings come back with it); a sample
 //! is published only when each finding is moved or kept on purpose (OQ 38).
 //!
-//! Scanned: header names and every typed value (params, headers, variables, the body's text, form
-//! fields and GraphQL variables), with each `{{variable}}` taken out first, since a variable is
+//! Scanned: header names and every typed value (params, cookies, headers, variables, the body's
+//! text, form fields, GraphQL query and variables, a path outside the spec and what an assertion
+//! expects), with each `{{variable}}` taken out first, since a variable is
 //! the right place. Never a value in a finding: only where it is and why.
 
 use base64::Engine as _;
@@ -12,7 +13,8 @@ use serde::Serialize;
 use serde_json::Value;
 use ts_rs::TS;
 
-use super::requests::ApiItem;
+use super::requests::{ApiItem, ApiParamIn};
+use super::rules::ApiAfterRule;
 
 /// Findings listed for one request.
 const MAX_FINDINGS: usize = 50;
@@ -51,7 +53,7 @@ pub enum ApiFindingWhy {
 #[serde(rename_all = "camelCase")]
 pub struct ApiFinding {
     /// `params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,
-    /// `body.graphql.variables`.
+    /// `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`.
     pub place: String,
     pub why: ApiFindingWhy,
 }
@@ -67,16 +69,19 @@ pub fn scan(item: &ApiItem) -> Vec<ApiFinding> {
         }
     };
     for (n, p) in item.params.iter().enumerate() {
-        add(format!("params.{n}"), why(&p.value));
+        // A header of the spec is a header, and a typed cookie is a session whatever its name.
+        let named = match p.location {
+            ApiParamIn::Header => typed(&p.value) && secret_header(&p.name),
+            ApiParamIn::Cookie => typed(&p.value),
+            _ => false,
+        };
+        add(
+            format!("params.{n}"),
+            why(&p.value).or(named.then_some(ApiFindingWhy::SecretHeader)),
+        );
     }
     for (n, h) in item.headers.iter().enumerate() {
-        // `Bearer {{token}}`: the scheme's word alone is no secret.
-        let rest = without_variables(&h.value).trim().to_ascii_lowercase();
-        let rest = ["bearer", "basic", "token"]
-            .iter()
-            .fold(rest.as_str(), |r, w| r.strip_prefix(w).unwrap_or(r));
-        let typed = !rest.trim().is_empty();
-        let named = typed && SECRET_HEADERS.contains(&h.name.trim().to_ascii_lowercase().as_str());
+        let named = typed(&h.value) && secret_header(&h.name);
         add(
             format!("headers.{n}"),
             why(&h.value).or(named.then_some(ApiFindingWhy::SecretHeader)),
@@ -91,14 +96,38 @@ pub fn scan(item: &ApiItem) -> Vec<ApiFinding> {
             add(format!("body.form.{n}"), why(&f.value));
         }
         if let Some(g) = &body.graphql {
+            add("body.graphql.query".into(), why(&g.query));
             add("body.graphql.variables".into(), why(&g.variables));
+        }
+    }
+    // A path of the spec is the spec's; one typed for a request outside it may hold anything.
+    if item.endpoint.is_none() {
+        let segments = item.path.as_deref().unwrap_or_default().split('/');
+        add("path".into(), segments.filter_map(why).next());
+    }
+    for (n, rule) in item.after.iter().enumerate() {
+        if let ApiAfterRule::Assert { value, .. } = rule {
+            add(format!("after.{n}"), why(value));
         }
     }
     out
 }
 
+fn secret_header(name: &str) -> bool {
+    SECRET_HEADERS.contains(&name.trim().to_ascii_lowercase().as_str())
+}
+
+/// Whether something is typed beside variables: `Bearer {{token}}` types only the scheme's word.
+fn typed(value: &str) -> bool {
+    let rest = without_variables(value).trim().to_ascii_lowercase();
+    let rest = ["bearer", "basic", "token"]
+        .iter()
+        .fold(rest.as_str(), |r, w| r.strip_prefix(w).unwrap_or(r));
+    !rest.trim().is_empty()
+}
+
 /// Why `value` looks like a secret, once its variables are taken out.
-fn why(value: &str) -> Option<ApiFindingWhy> {
+pub(super) fn why(value: &str) -> Option<ApiFindingWhy> {
     let value = without_variables(value);
     let words = value
         .split(|c: char| c.is_whitespace() || "\"'`,;&=<>()[]{}".contains(c))

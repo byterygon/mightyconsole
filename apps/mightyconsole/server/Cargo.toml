@@ -133,6 +133,9 @@ tonic = { version = "0.14.9", default-features = false, features = ["transport",
 tonic-prost = "0.14.9"
 ts-rs = { version = "12.0.1", default-features = false, features = ["serde-compat", "serde-json-impl", "no-serde-warnings"] }
 url = "2.5.8"
+# API client imports (DOC-30 §3.13): a cURL command line and the segments of a URL's path.
+percent-encoding = "2.3.2"
+shlex = "2.0.1"
 zeroize = "1.9.1"
 
 # The jq worker limits its own memory and CPU time (spec §5.4.1, Linux); core dumps off, the key

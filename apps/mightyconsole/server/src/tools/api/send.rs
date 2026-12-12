@@ -241,7 +241,7 @@ impl Held {
         }
     }
 
-    fn keep(&self, body: Arc<Vec<u8>>) -> String {
+    pub(super) fn keep(&self, body: Arc<Vec<u8>>) -> String {
         let id = random_id();
         let mut list = self.0.lock().unwrap_or_else(|e| e.into_inner());
         list.push_back((id.clone(), Instant::now(), body));
