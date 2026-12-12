@@ -23,7 +23,8 @@ export function useServerLevel(client: MightyClient, connId: string, enabled = t
     let stale = false;
     client.nats.server
       .info({ connId })
-      .then((i) => !stale && setOut({ level: i.jetstream?.apiLevel ?? null, version: i.server.version }))
+      // No account answer (JetStream off or a failed read) says nothing about the level: unknown.
+      .then((i) => !stale && i.jetstream && setOut({ level: i.jetstream.apiLevel, version: i.server.version }))
       .catch(() => undefined);
     return () => {
       stale = true;

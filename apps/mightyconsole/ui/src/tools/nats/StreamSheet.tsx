@@ -284,7 +284,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                   {text("duplicateWindow", t(($) => $.streamForm.duplicateWindow), "2m", t(($) => $.streamForm.duplicateWindowDescription))}
                 </div>
               </Fold>
-              <Fold title={t(($) => $.streamForm.publishing)} value={publishingLine(d)} open={!editing}>
+              <Fold title={t(($) => $.streamForm.publishing)} value={publishingLine(d)} open>
                 <p className="text-body-1 text-fg-muted">{t(($) => $.streamForm.publishingDescription)}</p>
                 {flag(
                   "allowCounter",
