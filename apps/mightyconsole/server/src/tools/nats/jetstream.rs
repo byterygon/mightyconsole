@@ -2807,8 +2807,14 @@ impl NatsConsumersApi {
         let mut notes: Vec<crate::audit::Note> = vec![
             ("stream", stream),
             ("consumer", name),
-            ("ack_floor_was", before.ack_floor.stream_sequence.to_string()),
-            ("delivered_was", before.delivered.stream_sequence.to_string()),
+            (
+                "ack_floor_was",
+                before.ack_floor.stream_sequence.to_string(),
+            ),
+            (
+                "delivered_was",
+                before.delivered.stream_sequence.to_string(),
+            ),
             ("reset_seq", out.reset_seq.to_string()),
         ];
         if let Some(n) = seq {
