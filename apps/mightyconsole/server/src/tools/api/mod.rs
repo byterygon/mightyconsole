@@ -168,6 +168,20 @@ pub struct ApiConnectOutput {
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ApiPeopleInput {
+    /// The stored API: no connection is needed, so the edit form and the delete confirmation ask.
+    pub profile_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiPeopleOutput {
+    /// The people with their own requests, settings or credentials on the API.
+    pub people: u32,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ApiConnIdInput {
     pub conn_id: String,
 }
@@ -564,6 +578,29 @@ impl ApiApi {
         }
         out.elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         Ok(out)
+    }
+
+    /// How many people keep their own data on an API (DOC-30 OQ 51, 61): what the edit form says
+    /// before a save that removes their credentials, and the delete confirmation. Editors only.
+    #[rpc::query(perm = "api.read", risk = Risk::Read)]
+    async fn people(&self, ctx: Ctx, input: ApiPeopleInput) -> ToolResult<ApiPeopleOutput> {
+        // A profile the caller cannot see answers as one they may not edit: nothing is revealed.
+        if !self
+            .0
+            .may_edit_profile(&ctx, TOOL, input.profile_id.clone())
+            .await?
+        {
+            return Err(ToolError::new(
+                ToolErrorKind::Forbidden,
+                TOOL,
+                "only an editor of the API sees how many people keep their own data on it",
+            )
+            .into());
+        }
+        let store = store_of(&self.0)?;
+        let people =
+            blocking(move || store.api_people(&input.profile_id).map_err(store_error)).await?;
+        Ok(ApiPeopleOutput { people })
     }
 
     /// Releases the connection; idempotent.

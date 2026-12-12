@@ -3181,6 +3181,32 @@
       ],
       "type": "object"
     },
+    "ApiPeopleInput": {
+      "properties": {
+        "profileId": {
+          "description": "The stored API: no connection is needed, so the edit form and the delete confirmation ask.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profileId"
+      ],
+      "type": "object"
+    },
+    "ApiPeopleOutput": {
+      "properties": {
+        "people": {
+          "description": "The people with their own requests, settings or credentials on the API.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "people"
+      ],
+      "type": "object"
+    },
     "ApiPrefsOutput": {
       "properties": {
         "activeEnvironment": {
@@ -28143,6 +28169,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiPeopleInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.people",
+      "output": {
+        "$ref": "#/$defs/ApiPeopleOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiConnIdInput"
       },
       "kind": "query",
@@ -35251,5 +35298,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:da52a5e3450b308b1dda3275cca07f559598f2e375c240cbf47303a593e8de79"
+  "schema_hash": "sha256:3c43871a650ab61956588dddc37aff459521c44b7c871306f7a46600ca43f8af"
 }

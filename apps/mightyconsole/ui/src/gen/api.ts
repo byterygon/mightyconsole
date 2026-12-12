@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:da52a5e3450b308b1dda3275cca07f559598f2e375c240cbf47303a593e8de79";
+export const SCHEMA_HASH = "sha256:3c43871a650ab61956588dddc37aff459521c44b7c871306f7a46600ca43f8af";
 
 // ---- Types
 
@@ -864,6 +864,18 @@ export type ApiParamValue = { in: ApiParamIn, name: string, value: string,
  * Sent although the spec no longer has it (DOC-30 §3.5, OQ 9).
  */
 sendAnyway: boolean, };
+
+export type ApiPeopleInput = { 
+/**
+ * The stored API: no connection is needed, so the edit form and the delete confirmation ask.
+ */
+profileId: string, };
+
+export type ApiPeopleOutput = { 
+/**
+ * The people with their own requests, settings or credentials on the API.
+ */
+people: number, };
 
 export type ApiPrefsOutput = { 
 /**
@@ -7856,6 +7868,7 @@ export interface Procedures {
   readonly "api.mine.secrets.remove": ProcedureDef<"mutation", ApiMineFieldInput, ApiMineRemoveOutput, ToolError>;
   readonly "api.mine.secrets.set": ProcedureDef<"mutation", ApiMineSecretSetInput, ApiMineSecret, ToolError>;
   readonly "api.mine.secrets.status": ProcedureDef<"query", ApiConnIdInput, ApiMineSecretsOutput, ToolError>;
+  readonly "api.people": ProcedureDef<"query", ApiPeopleInput, ApiPeopleOutput, ToolError>;
   readonly "api.prefs.get": ProcedureDef<"query", ApiConnIdInput, ApiPrefsOutput, ToolError>;
   readonly "api.prefs.set": ProcedureDef<"mutation", ApiPrefsSetInput, ApiPrefsOutput, ToolError>;
   readonly "api.requests.attach": ProcedureDef<"mutation", ApiRequestAttachInput, ApiRequestDetail, ToolError>;
@@ -8259,6 +8272,7 @@ export interface Api {
         readonly status: Procedures["api.mine.secrets.status"];
       };
     };
+    readonly people: Procedures["api.people"];
     readonly prefs: {
       readonly get: Procedures["api.prefs.get"];
       readonly set: Procedures["api.prefs.set"];
@@ -9213,6 +9227,16 @@ export const procedures: Api = {
           timeoutMaxMs: 300000,
         },
       },
+    },
+    people: {
+      name: "api.people",
+      kind: "query",
+      perm: "api.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
     },
     prefs: {
       get: {
