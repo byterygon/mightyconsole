@@ -1,27 +1,33 @@
 // A request (DOC-30 §3.5, §3.16; mockup t-tree, r-params, r-headers): one of my saved requests, or
 // a new one filled from its endpoint and kept once I save it. The URL bar shows where it goes (the
 // active environment's base URL, set by the API's editors, then the path); Params come from the
-// spec; Headers are mine. Ctrl+S saves. Auth, Body, Variables and Send arrive in the next steps of
-// TSK-268.
-import { useEffect, useState, type KeyboardEvent } from "react";
+// spec; Headers, Auth, Body and Variables are mine. Ctrl+S saves; Send (Ctrl+Enter) goes to the
+// active environment through the server (§3.8), and the response shows beside the request.
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Gated, useGateFor } from "@/app/access-ui";
 import { useLeaveGuard } from "@/app/leave-guard";
 import { Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AlertDialog, AlertDialogCancel, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { KeyValueEditor, type KeyValueEntry } from "@/components/ui/key-value-editor";
+import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiAuthChoice, ApiFinding, ApiItem, ApiItemDraft, ApiParamValue } from "@/gen/api";
-import { LockClosed, Save, Warning } from "@/lib/icons";
+import { LockClosed, Save, Send, Shield, Warning } from "@/lib/icons";
+import { useValueQuery } from "@/messaging/query";
 import type { DescribedError, TabProps } from "../types";
 import { AuthPanel } from "./AuthPanel";
 import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
 import { environmentsOf } from "./profile";
+import { ResponsePane, type Shown } from "./ResponsePane";
+import { procedureOf } from "./send";
 import { reloadItems, useApiState } from "./state";
 import { Method } from "./tree";
 import { VariablesPanel } from "./VariablesPanel";
@@ -55,7 +61,7 @@ function withValue(d: Draft, p: Pick<ApiParamValue, "in" | "name">, value: strin
 /** The path with each `{name}` replaced by its value, kept as `{name}` when empty. */
 const filled = (path: string, d: Draft) => path.replace(/\{([^}]+)\}/g, (all, name: string) => valueOf(d, { in: "path", name }) || all);
 
-export function RequestTab({ profile, connId, client, tab, note, navigate }: TabProps) {
+export function RequestTab({ profile, connId, client, tab, note, navigate, updateProfile }: TabProps) {
   const { t } = useTranslation("api");
   const state = useApiState(connId);
   // `new`: a request outside the spec, in the folder it names ("" for none).
@@ -72,6 +78,12 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
   const [saving, setSaving] = useState(false);
   const [findings, setFindings] = useState<ApiFinding[]>([]);
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved ?? start);
+  const [shown, setShown] = useState<Shown>({ kind: "none" });
+  const [confirming, setConfirming] = useState(false);
+  const sending = useRef<AbortController | null>(null);
+  const writeGate = useGateFor("api.send.write", t(($) => $.send.refusal), profile);
+  const jq = useValueQuery({ client, profile, updateProfile });
+  useEffect(() => () => sending.current?.abort(), []);
   useLeaveGuard(dirty);
 
   useEffect(() => {
@@ -131,10 +143,39 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
       setSaving(false);
     }
   };
+  const write = procedureOf(method) === "write";
+  const sendOff = !active || shown.kind === "sending" || (write && writeGate !== null);
+  /** Sends `what` (the draft, or a redirect's GET) to the active environment; a write to a protected one asks first (§3.17.2). */
+  const send = async (what: Draft = draft, confirmed = false) => {
+    if (!active || shown.kind === "sending") return;
+    const procedure = procedureOf(what.method ?? "GET");
+    if (procedure === "write" && active.protected && !confirmed) {
+      setConfirming(true);
+      return;
+    }
+    setConfirming(false);
+    const controller = new AbortController();
+    sending.current = controller;
+    setShown({ kind: "sending", since: Date.now() });
+    const { etag: _etag, ...request } = what;
+    try {
+      const input = { connId, environment: active.id, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
+      // The server's own limit is 300 s; the call waits a little longer for its answer.
+      const out = await client.api.send[procedure](input, { signal: controller.signal, timeoutMs: 310_000 });
+      setShown({ kind: "done", out });
+    } catch (e) {
+      setShown(controller.signal.aborted ? { kind: "none" } : { kind: "error", error: note(e) });
+    } finally {
+      if (sending.current === controller) sending.current = null;
+    }
+  };
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       void save();
+    } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      if (!sendOff) void send();
     }
   };
   const row = (p: SpecParam) => (
@@ -179,8 +220,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
             </Button>
           }
         />
-        <PageRegion className="flex flex-col gap-stack-md overflow-auto p-inset-lg">
-          <div className="flex min-w-0 items-center gap-inline-sm rounded-md border border-border-subtle p-inline-sm font-mono text-body-1" aria-label={t(($) => $.request.url)} role="group">
+        <PageRegion className="flex min-h-0 flex-col gap-stack-md p-inset-lg">
+          <div className="flex min-w-0 items-center gap-inline-sm">
+          <div className="flex min-w-0 flex-1 items-center gap-inline-sm rounded-md border border-border-subtle p-inline-sm font-mono text-body-1" aria-label={t(($) => $.request.url)} role="group">
             {draft.endpoint ? (
               <Method method={method} />
             ) : (
@@ -208,6 +250,16 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
             </span>
             </span>
           </div>
+          <Gated refusal={write ? writeGate : null}>
+            <Button appearance={active?.protected ? "danger" : "primary"} disabled={sendOff} title={active ? t(($) => $.send.keys, { name: active.name }) : t(($) => $.request.noEnvironment)} onClick={() => void send()}>
+              <Icon icon={Send} />
+              <span>
+                {t(($) => $.send.to)} <b>{active?.name ?? "—"}</b>
+              </span>
+              {active?.protected ? <Icon icon={Shield} size="sm" /> : null}
+            </Button>
+          </Gated>
+          </div>
           {saveError ? (
             <Alert intent="danger" data-testid="save-error">
               <AlertTitle>{t(($) => $.request.notSavedTitle)}</AlertTitle>
@@ -220,6 +272,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
               <AlertDescription>{t(($) => $.request.findingsLine, { places: findings.map((f) => f.place).join(", ") })}</AlertDescription>
             </Alert>
           ) : null}
+          <Resizable orientation="horizontal" className="-mx-inset-lg min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)}>
+          <ResizablePanel defaultSize={54} minSize={30} className="flex min-h-0 min-w-0 flex-col overflow-auto px-inset-lg pt-stack-sm">
           <Tabs defaultValue="params">
             <TabsList aria-label={t(($) => $.request.parts)}>
               <TabsTrigger value="params">{t(($) => $.request.params)}</TabsTrigger>
@@ -299,8 +353,30 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
               <VariablesPanel client={client} connId={connId} env={active} />
             </TabsContent>
           </Tabs>
+          </ResizablePanel>
+          <ResizableHandle />
+          <ResizablePanel defaultSize={46} minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
+            <section aria-label={t(($) => $.response.region)} className="flex min-h-0 flex-1 flex-col">
+              <ResponsePane shown={shown} envName={active?.name ?? ""} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", path, params: [], body: null })} />
+            </section>
+          </ResizablePanel>
+          </Resizable>
         </PageRegion>
       </div>
+      <AlertDialog open={confirming} onOpenChange={(open) => !open && setConfirming(false)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(($) => $.send.protectedTitle, { method, path: draft.endpoint ? path : path || "/", name: active?.name ?? "" })}</AlertDialogTitle>
+            <AlertDialogDescription>{t(($) => $.send.protectedLine, { name: active?.name ?? "" })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t(($) => $.auth.cancel)}</AlertDialogCancel>
+            <AlertDialogAction appearance="danger" onClick={() => void send(draft, true)}>
+              <Icon icon={Send} /> {t(($) => $.send.toProtected, { name: active?.name ?? "" })}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Page>
   );
 }
