@@ -40,6 +40,9 @@ function record(): ProfileRecord {
   return { id: "01N", tool: "nats", version: 1, name: "edge-nats", createdAt: "x", updatedAt: "x", ...d };
 }
 
+/** What the Consumer tab asks to know whether Reset (NATS 2.14) is on. */
+const SERVER_214 = { info: vi.fn(async () => ({ server: { version: "2.14.10" }, jetstream: { apiLevel: 4 } })) };
+
 function props(client: unknown, kind: string, params: Record<string, unknown> = {}): TabProps {
   return {
     tab: { id: "t1", tool: "nats", profileId: "01N", kind, params, title: "t", pinned: false },
@@ -440,7 +443,7 @@ describe("Stream (spec §6.3)", () => {
 describe("Consumer (spec §6.3)", () => {
   test("pending, ack pending, redelivered and waiting; the position bar; Pause auto refresh", async () => {
     const consumersInfo = vi.fn(async () => consumer());
-    const c = { nats: { monitor, js: { consumers: { info: consumersInfo, delete: vi.fn(async () => ({})) }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, server: SERVER_214, js: { consumers: { info: consumersInfo, delete: vi.fn(async () => ({})) }, streams: { info: vi.fn(async () => info()) } } } };
     const p = props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" });
     const { container } = render(<ConsumerTab {...p} />);
     await waitFor(() => byText("4,812") !== null, "the state");
@@ -463,7 +466,7 @@ describe("Consumer (spec §6.3)", () => {
   });
 
   test("the health line's Health rules link opens the stream's rules sheet", async () => {
-    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => consumer()) }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, server: SERVER_214, js: { consumers: { info: vi.fn(async () => consumer()) }, streams: { info: vi.fn(async () => info()) } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => byRole("button", "Health rules…") !== null, "the link");
     await click(byRole("button", "Health rules…"));
@@ -484,7 +487,7 @@ describe("Consumer (spec §6.3)", () => {
     let current = consumer();
     const pause = vi.fn(async (i: { untilUs: number }) => (current = consumer({ paused: true, pauseRemainingMs: 3_600_000, config: { ...consumer().config, pauseUntilUs: i.untilUs } })));
     const resume = vi.fn(async () => (current = consumer()));
-    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => current), pause, resume }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, server: SERVER_214, js: { consumers: { info: vi.fn(async () => current), pause, resume }, streams: { info: vi.fn(async () => info()) } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => (byRole("button", "Pause…") as HTMLButtonElement | null)?.disabled === false, "the button");
     const before = Date.now() * 1000;
@@ -505,7 +508,7 @@ describe("Consumer (spec §6.3)", () => {
 
   test("an unfiltered consumer's position is a bar", async () => {
     const all = consumer({ config: { ...consumer().config, filterSubjects: [] } });
-    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => all) }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, server: SERVER_214, js: { consumers: { info: vi.fn(async () => all) }, streams: { info: vi.fn(async () => info()) } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => byRole("img", / acknowledged, .* awaiting ack, .* not delivered yet, of /) !== null, "the bar");
     // The acknowledged part takes nearly all of it: its flex share is the part of the whole.
@@ -516,7 +519,7 @@ describe("Consumer (spec §6.3)", () => {
   test("a filtered consumer's share is drawn against the messages its filter takes (Open question 136)", async () => {
     const filtered = consumer({ config: { ...consumer().config, deliver: "all", filterSubjects: ["orders.eu.>"] }, numPending: 20, numAckPending: 5 });
     const streamsInfo = vi.fn(async () => ({ ...info(), filteredMessages: 100 }));
-    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => filtered) }, streams: { info: streamsInfo } } } };
+    const c = { nats: { monitor, server: SERVER_214, js: { consumers: { info: vi.fn(async () => filtered) }, streams: { info: streamsInfo } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => byRole("img", /75 acknowledged, 5 awaiting ack, 20 not delivered yet, of 100/) !== null, "the share");
     expect(streamsInfo).toHaveBeenCalledWith(expect.objectContaining({ subjectsFilter: ["orders.eu.>"] }));
@@ -592,7 +595,7 @@ describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
   test("Edit opens the sheet filled, locks what NATS cannot change, and sends the update", async () => {
     let current = withBackoff;
     const update = vi.fn(async (i: { config: NatsConsumerInfo["config"] }) => (current = consumer({ config: { ...i.config, metadata: { ...i.config.metadata, "_nats.ver": "2.12.15" } } })));
-    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => current), update }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, server: SERVER_214, js: { consumers: { info: vi.fn(async () => current), update }, streams: { info: vi.fn(async () => info()) } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => (byRole("button", "Edit…") as HTMLButtonElement | null)?.disabled === false, "the button");
     await click(byRole("button", "Edit…"));
@@ -627,7 +630,7 @@ describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
     const update = vi.fn(async () => {
       throw new RpcError("InvalidArgument", "max deliver is required to be > length of backoff values", { details: { kind: "Invalid", system: "nats", message: "max deliver is required to be > length of backoff values", field: "maxDeliver", retryable: false } });
     });
-    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => withBackoff), update }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, server: SERVER_214, js: { consumers: { info: vi.fn(async () => withBackoff), update }, streams: { info: vi.fn(async () => info()) } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => (byRole("button", "Edit…") as HTMLButtonElement | null)?.disabled === false, "the button");
     await click(byRole("button", "Edit…"));
@@ -666,7 +669,7 @@ describe("priority groups (TSK-258, DOC-21 Open questions 149 and 155)", () => {
   test("the tab shows who holds the pin, and Unpin asks first, then sends the group", async () => {
     let current = pinned;
     const unpin = vi.fn(async () => (current = consumer({ ...pinned, priorityGroups: [{ group: "jobs" }] })));
-    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => current), unpin }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, server: SERVER_214, js: { consumers: { info: vi.fn(async () => current), unpin }, streams: { info: vi.fn(async () => info()) } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => byText("pinned to client wUF7y346") !== null, "the pin");
     expect(byText("no pin of its own: NATS keeps one per consumer")).not.toBeNull();
@@ -747,7 +750,7 @@ describe("cluster actions (TSK-259, DOC-21 Open question 145)", () => {
     const led = (leader: string) => consumer({ cluster: { name: "eu", leader, replicas: [{ name: "nats-1", current: true, offline: false, activeMs: 1 }, { name: "nats-3", current: true, offline: false, activeMs: 1 }] } });
     let current = led("nats-2");
     const stepDown = vi.fn(async () => (current = led("nats-3")));
-    const c = { nats: { monitor, js: { consumers: { info: vi.fn(async () => current), stepDown }, streams: { info: vi.fn(async () => info()) } } } };
+    const c = { nats: { monitor, server: SERVER_214, js: { consumers: { info: vi.fn(async () => current), stepDown }, streams: { info: vi.fn(async () => info()) } } } };
     await mountWithStore(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => byRole("button", "Step down leader…") !== null, "the button");
     await click(byRole("button", "Step down leader…"));
@@ -756,6 +759,81 @@ describe("cluster actions (TSK-259, DOC-21 Open question 145)", () => {
     await click(byRole("button", "Step down"));
     await waitFor(() => stepDown.mock.calls.length === 1, "the call");
     expect(stepDown).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", consumer: "billing" });
+  });
+});
+
+describe("resetting a consumer's position (TSK-279, DOC-21 §6.8.7 and Open question 160)", () => {
+  const mount = (current: NatsConsumerInfo, reset: ReturnType<typeof vi.fn>, apiLevel = 4) => {
+    const server = { info: vi.fn(async () => ({ server: { version: apiLevel >= 4 ? "2.14.10" : "2.12.15" }, jetstream: { apiLevel } })) };
+    const c = { nats: { monitor, server, js: { consumers: { info: vi.fn(async () => current), reset }, streams: { info: vi.fn(async () => info()) } } } };
+    return render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
+  };
+  const out = (reset: Partial<NatsConsumerInfo> = {}) => ({ consumer: consumer(reset), resetSeq: 2_281_771 });
+
+  test("the default goes back to the ack floor, with the messages it delivers again", async () => {
+    const reset = vi.fn(async () => out({ numAckPending: 0 }));
+    mount(consumer(), reset);
+    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.disabled === false, "the button");
+    await click(byRole("button", "Reset position…"));
+    await waitFor(() => dialogWith("Reset the position of billing of ORDERS on edge-nats?") !== null, "the dialog");
+    expect(byText("37 messages are delivered again")).not.toBeNull();
+    expect(byText(/Back to the ack floor: the next message delivered is 2,281,771/)).not.toBeNull();
+    expect(reset).not.toHaveBeenCalled();
+    await click(byRole("button", "Reset position"));
+    await waitFor(() => reset.mock.calls.length === 1, "the call");
+    expect(reset).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", consumer: "billing", to: "ackFloor" });
+  });
+
+  test("Skip to the end says how many messages billing never delivers", async () => {
+    const reset = vi.fn(async () => out());
+    mount(consumer(), reset);
+    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.disabled === false, "the button");
+    await click(byRole("button", "Reset position…"));
+    await waitFor(() => dialogWith("Reset the position of billing") !== null, "the dialog");
+    await click(document.querySelectorAll("[role=radio]")[2] ?? null);
+    await waitFor(() => byText("4,849 messages are skipped: billing never delivers them") !== null, "the count");
+    await click(byRole("button", "Reset position"));
+    await waitFor(() => reset.mock.calls.length === 1, "the call");
+    expect(reset).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", consumer: "billing", to: "end" });
+  });
+
+  test("From a sequence sends it; below the start sequence is refused here, and the server's reason shows", async () => {
+    const reset = vi.fn(async () => {
+      throw new RpcError("InvalidArgument", "invalid reset: not allowed");
+    });
+    mount(consumer({ config: { ...consumer().config, deliver: "byStartSequence", startSequence: 2_000_000 } }), reset);
+    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.disabled === false, "the button");
+    await click(byRole("button", "Reset position…"));
+    await waitFor(() => dialogWith("Reset the position of billing") !== null, "the dialog");
+    await click(document.querySelectorAll("[role=radio]")[1] ?? null);
+    const input = byRole("textbox", "Sequence") as HTMLInputElement;
+    await type(input, "1000");
+    await waitFor(() => byText("A sequence of 2,000,000 or later.") !== null, "the refusal");
+    expect((byRole("button", "Reset position") as HTMLButtonElement).disabled).toBe(true);
+    await type(input, "2100000");
+    await waitFor(() => (byRole("button", "Reset position") as HTMLButtonElement).disabled === false, "the button");
+    await click(byRole("button", "Reset position"));
+    await waitFor(() => reset.mock.calls.length === 1, "the call");
+    expect(reset).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", consumer: "billing", to: "sequence", sequence: 2_100_000 });
+    await waitFor(() => byText(/invalid reset: not allowed/) !== null, "the server's reason");
+  });
+
+  test("a consumer that delivers new takes no sequence: the options are off with the reason", async () => {
+    mount(consumer({ config: { ...consumer().config, deliver: "new" } }), vi.fn());
+    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.disabled === false, "the button");
+    await click(byRole("button", "Reset position…"));
+    await waitFor(() => dialogWith("Reset the position of billing") !== null, "the dialog");
+    const radios = [...document.querySelectorAll("[role=radio]")];
+    expect(radios.map((r) => r.getAttribute("aria-disabled") === "true" || r.hasAttribute("data-disabled"))).toEqual([false, true, true]);
+    expect(document.body.textContent?.split("Off for a consumer that delivers new: NATS takes no sequence for it.").length).toBe(3);
+  });
+
+  test("on NATS 2.12 Reset is off with the version and nothing is sent", async () => {
+    const reset = vi.fn();
+    mount(consumer(), reset, 3);
+    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.title === "Needs NATS 2.14; edge-nats runs 2.12.15.", "the reason");
+    expect((byRole("button", "Reset position…") as HTMLButtonElement).disabled).toBe(true);
+    expect(reset).not.toHaveBeenCalled();
   });
 });
 

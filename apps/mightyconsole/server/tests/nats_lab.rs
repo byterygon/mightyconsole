@@ -4013,6 +4013,178 @@ async fn a_pinned_client_keeps_a_group_until_unpin_moves_the_pin() {
     js.delete_stream(&stream).await.unwrap();
 }
 
+#[tokio::test]
+async fn a_consumer_starts_again_at_the_ack_floor_a_sequence_or_the_end() {
+    use async_nats::jetstream::consumer::pull;
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let (stream, subject) = scratch("RST");
+    let c = creds();
+    let nc = async_nats::ConnectOptions::with_user_and_password(
+        s(&c["user"]).into(),
+        s(&c["password"]).into(),
+    )
+    .connect(s(&c["url"]))
+    .await
+    .unwrap();
+    let js = async_nats::jetstream::new(nc.clone());
+    js.create_stream(async_nats::jetstream::stream::Config {
+        name: stream.clone(),
+        subjects: vec![subject.clone()],
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    for _ in 0..10 {
+        js.publish(subject.clone(), "m".into())
+            .await
+            .unwrap()
+            .await
+            .unwrap();
+    }
+    let config = |name: &str, deliver: Value| {
+        json!({
+            "name": name, "durable": true, "filterSubjects": [], "deliver": deliver,
+            "ackPolicy": "explicit", "ackWaitMs": 30000, "replay": "instant", "headersOnly": false
+        })
+    };
+    let mut tab_id = 3;
+    let mut id = || {
+        tab_id += 1;
+        tab_id
+    };
+    let mut config_of = config("billing", json!("all"));
+    call(
+        &mut tab,
+        id(),
+        "nats.js.consumers.create",
+        json!({ "connId": conn, "stream": stream, "config": config_of }),
+    )
+    .await;
+    // Delivered 5, acknowledged the first 3.
+    let consumer = js
+        .get_stream(&stream)
+        .await
+        .unwrap()
+        .get_consumer::<pull::Config>("billing")
+        .await
+        .unwrap();
+    let mut batch = consumer.fetch().max_messages(5).messages().await.unwrap();
+    let mut n = 0;
+    while let Some(Ok(m)) = futures_util::StreamExt::next(&mut batch).await {
+        n += 1;
+        if n <= 3 {
+            m.double_ack().await.unwrap();
+        }
+        if n == 5 {
+            break;
+        }
+    }
+    let target = json!({ "connId": conn, "stream": stream, "consumer": "billing" });
+    let info = call(&mut tab, id(), "nats.js.consumers.info", target.clone()).await;
+    assert_eq!(info["ackFloor"]["stream"], 3, "{info}");
+    assert_eq!(info["delivered"]["stream"], 5, "{info}");
+    assert_eq!(info["numAckPending"], 2, "{info}");
+    // A pause stays through a reset (the dialog says so).
+    let until = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_micros() as i64
+        + 600_000_000;
+    let mut pause = target.clone();
+    pause["untilUs"] = json!(until);
+    call(&mut tab, id(), "nats.js.consumers.pause", pause).await;
+
+    let reset = |to: &str, sequence: Option<u64>| {
+        let mut v = target.clone();
+        v["to"] = json!(to);
+        if let Some(n) = sequence {
+            v["sequence"] = json!(n);
+        }
+        v
+    };
+    // Back to the ack floor: what was delivered and not acknowledged comes again.
+    let out = call(
+        &mut tab,
+        id(),
+        "nats.js.consumers.reset",
+        reset("ackFloor", None),
+    )
+    .await;
+    assert_eq!(out["resetSeq"], 4, "{out}");
+    assert_eq!(out["consumer"]["ackFloor"]["stream"], 3, "{out}");
+    assert_eq!(out["consumer"]["delivered"]["consumer"], 0, "{out}");
+    assert_eq!(out["consumer"]["numAckPending"], 0, "{out}");
+    assert_eq!(out["consumer"]["numPending"], 7, "{out}");
+    assert_eq!(out["consumer"]["paused"], true, "{out}");
+    // A sequence is the next message delivered.
+    let out = call(
+        &mut tab,
+        id(),
+        "nats.js.consumers.reset",
+        reset("sequence", Some(8)),
+    )
+    .await;
+    assert_eq!(out["resetSeq"], 8, "{out}");
+    assert_eq!(out["consumer"]["numPending"], 3, "{out}");
+    // The end: the last sequence plus one.
+    let out = call(
+        &mut tab,
+        id(),
+        "nats.js.consumers.reset",
+        reset("end", None),
+    )
+    .await;
+    assert_eq!(out["resetSeq"], 11, "{out}");
+    assert_eq!(out["consumer"]["numPending"], 0, "{out}");
+    // A sequence is from 1; a missing consumer is NotFound.
+    let id1 = id();
+    tab.confirmed(id1, "nats.js.consumers.reset", reset("sequence", Some(0)))
+        .await;
+    tab.error(id1, Code::InvalidArgument).await;
+    let mut missing = reset("ackFloor", None);
+    missing["consumer"] = json!("nobody");
+    let id2 = id();
+    tab.confirmed(id2, "nats.js.consumers.reset", missing).await;
+    tab.error(id2, Code::NotFound).await;
+
+    // The server refuses a sequence for "new" and one below the start sequence (10204), and the
+    // refusal keeps its reason on `sequence`.
+    config_of = config("fresh", json!("new"));
+    call(
+        &mut tab,
+        id(),
+        "nats.js.consumers.create",
+        json!({ "connId": conn, "stream": stream, "config": config_of }),
+    )
+    .await;
+    let mut fresh = reset("sequence", Some(3));
+    fresh["consumer"] = json!("fresh");
+    let id3 = id();
+    tab.confirmed(id3, "nats.js.consumers.reset", fresh).await;
+    let err = tab.error(id3, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "sequence");
+    assert!(err.message.contains("invalid reset"), "{}", err.message);
+    config_of = config("late", json!("byStartSequence"));
+    config_of["startSequence"] = json!(5);
+    call(
+        &mut tab,
+        id(),
+        "nats.js.consumers.create",
+        json!({ "connId": conn, "stream": stream, "config": config_of }),
+    )
+    .await;
+    let mut late = reset("sequence", Some(3));
+    late["consumer"] = json!("late");
+    let id4 = id();
+    tab.confirmed(id4, "nats.js.consumers.reset", late).await;
+    let err = tab.error(id4, Code::InvalidArgument).await;
+    assert!(err.message.contains("below start seq"), "{}", err.message);
+
+    js.delete_stream(&stream).await.unwrap();
+}
+
 /// The lab's three-server cluster `edge` (`lab up nats`): host ports 14222 to 14224, user `lab`.
 const EDGE: [&str; 3] = [
     "nats://127.0.0.1:14222",

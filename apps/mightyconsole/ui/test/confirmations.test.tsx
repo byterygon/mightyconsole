@@ -97,6 +97,39 @@ describe("a destroy whose own dialog names what goes", () => {
     expect(calls).toEqual(["deleteMessage", "confirm 7", "deleteMessage"]);
     expect(document.querySelector("input")).toBeNull();
   });
+
+  test("a consumer reset is answered with its phrase too (DOC-21 Open question 160)", async () => {
+    const calls: string[] = [];
+    let confirmed = false;
+    const client = {
+      nats: {
+        js: {
+          consumers: {
+            reset: async () => {
+              calls.push("reset");
+              if (!confirmed) throw refused();
+              return {};
+            },
+          },
+        },
+      },
+      app: {
+        confirmations: {
+          get: async () => ({ ...CHALLENGE, action: "nats.js.consumers.reset", resourceKind: "consumer", resourceName: "billing", phrase: "billing" }),
+          confirm: async ({ typed }: { typed: string }) => {
+            calls.push(`confirm ${typed}`);
+            confirmed = true;
+            return {};
+          },
+        },
+      },
+    } as unknown as MightyClient;
+    const gate = new ConfirmationGate();
+    render(<ConfirmationHost gate={gate} client={client} />);
+    await withConfirmations(client, gate).nats.js.consumers.reset({ connId: "c", stream: "ORDERS", consumer: "billing", to: "ackFloor" });
+    expect(calls).toEqual(["reset", "confirm billing", "reset"]);
+    expect(document.querySelector("input")).toBeNull();
+  });
 });
 
 describe("withConfirmations", () => {

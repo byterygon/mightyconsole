@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:1caa354002b66f187ae010ecd26d05ad6c3d920c992ac4578fc635224a39f5b3";
+export const SCHEMA_HASH = "sha256:ece08e86d3e34281c5803f3cb46c16c7e8c9172a7b629df187711e8a2388b99e";
 
 // ---- Types
 
@@ -4397,6 +4397,22 @@ export type NatsConsumerPauseInput = { connId: string, stream: string, consumer:
  */
 untilUs: number, };
 
+export type NatsConsumerResetInput = { connId: string, stream: string, consumer: string, to: NatsResetTo, 
+/**
+ * With `to: sequence`: from 1.
+ */
+sequence?: number | null, };
+
+export type NatsConsumerResetOutput = { 
+/**
+ * The consumer after the reset: consumer sequences start again from 1.
+ */
+consumer: NatsConsumerInfo, 
+/**
+ * The next stream sequence it delivers.
+ */
+resetSeq: number, };
+
 export type NatsConsumerUnpinInput = { connId: string, stream: string, consumer: string, 
 /**
  * One of the consumer's priority groups.
@@ -4865,6 +4881,11 @@ export type NatsRequestOutput = { reply: MessageRecord, elapsedMs: number,
  * Request payload bytes sent.
  */
 bytes: number, };
+
+/**
+ * Where a consumer starts again after a reset (DOC-21 §6.8.7).
+ */
+export type NatsResetTo = "ackFloor" | "sequence" | "end";
 
 export type NatsRetention = "limits" | "interest" | "workQueue";
 
@@ -8103,6 +8124,7 @@ export interface Procedures {
   readonly "nats.js.consumers.info": ProcedureDef<"query", NatsConsumerInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.list": ProcedureDef<"query", NatsStreamInput, Array<NatsConsumerInfo>, ToolError>;
   readonly "nats.js.consumers.pause": ProcedureDef<"mutation", NatsConsumerPauseInput, NatsConsumerInfo, ToolError>;
+  readonly "nats.js.consumers.reset": ProcedureDef<"mutation", NatsConsumerResetInput, NatsConsumerResetOutput, ToolError>;
   readonly "nats.js.consumers.resume": ProcedureDef<"mutation", NatsConsumerInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.stepDown": ProcedureDef<"mutation", NatsConsumerInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.unpin": ProcedureDef<"mutation", NatsConsumerUnpinInput, NatsConsumerInfo, ToolError>;
@@ -8621,6 +8643,7 @@ export interface Api {
         readonly info: Procedures["nats.js.consumers.info"];
         readonly list: Procedures["nats.js.consumers.list"];
         readonly pause: Procedures["nats.js.consumers.pause"];
+        readonly reset: Procedures["nats.js.consumers.reset"];
         readonly resume: Procedures["nats.js.consumers.resume"];
         readonly stepDown: Procedures["nats.js.consumers.stepDown"];
         readonly unpin: Procedures["nats.js.consumers.unpin"];
@@ -11345,6 +11368,16 @@ export const procedures: Api = {
           kind: "mutation",
           perm: "nats.write",
           risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        reset: {
+          name: "nats.js.consumers.reset",
+          kind: "mutation",
+          perm: "nats.destroy",
+          risk: "Destructive",
           agent: "hidden",
           deprecated: false,
           timeoutDefaultMs: 30000,

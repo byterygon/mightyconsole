@@ -15320,6 +15320,58 @@
       ],
       "type": "object"
     },
+    "NatsConsumerResetInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "consumer": {
+          "type": "string"
+        },
+        "sequence": {
+          "default": null,
+          "description": "With `to: sequence`: from 1.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stream": {
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/$defs/NatsResetTo"
+        }
+      },
+      "required": [
+        "connId",
+        "stream",
+        "consumer",
+        "to"
+      ],
+      "type": "object"
+    },
+    "NatsConsumerResetOutput": {
+      "properties": {
+        "consumer": {
+          "$ref": "#/$defs/NatsConsumerInfo",
+          "description": "The consumer after the reset: consumer sequences start again from 1."
+        },
+        "resetSeq": {
+          "description": "The next stream sequence it delivers.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "consumer",
+        "resetSeq"
+      ],
+      "type": "object"
+    },
     "NatsConsumerUnpinInput": {
       "properties": {
         "connId": {
@@ -17336,6 +17388,26 @@
         "bytes"
       ],
       "type": "object"
+    },
+    "NatsResetTo": {
+      "description": "Where a consumer starts again after a reset (DOC-21 §6.8.7).",
+      "oneOf": [
+        {
+          "const": "ackFloor",
+          "description": "Back to the ack floor: what is not acknowledged is delivered again.",
+          "type": "string"
+        },
+        {
+          "const": "sequence",
+          "description": "`sequence` is the next message delivered.",
+          "type": "string"
+        },
+        {
+          "const": "end",
+          "description": "The stream's last sequence plus one: nothing waiting is delivered.",
+          "type": "string"
+        }
+      ]
     },
     "NatsRetention": {
       "enum": [
@@ -32542,6 +32614,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsConsumerResetInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.consumers.reset",
+      "output": {
+        "$ref": "#/$defs/NatsConsumerResetOutput"
+      },
+      "perm": "nats.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsConsumerInput"
       },
       "kind": "mutation",
@@ -35370,5 +35463,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:1caa354002b66f187ae010ecd26d05ad6c3d920c992ac4578fc635224a39f5b3"
+  "schema_hash": "sha256:ece08e86d3e34281c5803f3cb46c16c7e8c9172a7b629df187711e8a2388b99e"
 }
