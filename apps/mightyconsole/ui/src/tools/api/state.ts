@@ -96,7 +96,11 @@ export const apiTreeData: SidebarData = {
     // No copy yet: the connect started the first sync; this waits for it (the server's lock and
     // spacing keep it to one fetch), then reads again (mockup st-firstsync).
     void reload(client, connId).then(() => {
-      if (specOf(profile.fields) && stateOf(connId).versions?.current === undefined && !stateOf(connId).error) void syncNow(client, connId);
+      if (!specOf(profile.fields) || stateOf(connId).versions?.current !== undefined || stateOf(connId).error) return;
+      // Not syncNow: a refusal or a timeout here keeps the page (the last attempt shows on it).
+      set(connId, { syncing: true });
+      const again = () => reload(client, connId, true).finally(() => set(connId, { syncing: false }));
+      void client.api.spec.sync({ connId, force: null }).then(again, again);
     });
   },
   subscribe(listener) {

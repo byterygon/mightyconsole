@@ -199,13 +199,18 @@ describe("Vietnamese", () => {
 
 describe("the API's page", () => {
   const index = { version: 7, title: "Payments API", infoVersion: "2.4.0", openapi: "3.0.3", servers: [], tags: [], endpoints: [], page: 0, pages: 1, total: 21 };
-  function fakeClient(over: { current?: number; failed?: boolean } = {}) {
+  function fakeClient(over: { current?: number; failed?: boolean; syncRefused?: boolean } = {}) {
     const chosen: unknown[] = [];
     const syncs: unknown[] = [];
     const versions = { ...(over.current !== undefined ? { current: over.current } : {}), resolvedUrl: "https://payments.example/v3/api-docs", versions: over.current !== undefined ? [{ version: 7, fetchedAt: Date.now() - 240_000, fetchedBy: "human:oidc:carol", title: "Payments API", infoVersion: "2.4.0", endpoints: 21 }] : [], ...(over.failed ? { lastAttempt: { at: Date.now() - 180_000, by: "human:oidc:carol", outcome: "failed", error: "payments.staging.example answered 503" } } : {}) };
     const client = {
       api: {
-        spec: { versions: async () => versions, index: async () => index, sync: async (input: unknown) => (syncs.push(input), { outcome: "unchanged", at: Date.now() }) },
+        spec: { versions: async () => versions, index: async () => index, sync: async (input: unknown) => {
+          syncs.push(input);
+          if (over.syncRefused) throw new Error("timed out");
+          return { outcome: "unchanged", at: Date.now() };
+        },
+      },
         prefs: { get: async () => ({ environmentChosen: false, variables: {}, favourites: [], recent: [] }), set: async (input: { activeEnvironment: string }) => (chosen.push(input.activeEnvironment), { activeEnvironment: input.activeEnvironment, environmentChosen: true, variables: {}, favourites: [], recent: [] }) },
       },
     };
@@ -242,6 +247,12 @@ describe("the API's page", () => {
     expect(byTestId("first-sync")).not.toBeNull();
     // The connect's first sync is waited for once, so the page reads the copy when it lands.
     expect(none.syncs).toEqual([{ connId: "c3", force: null }]);
+    cleanup();
+    // A first sync that throws keeps the page; it does not turn into the error state.
+    const refused = fakeClient({ syncRefused: true });
+    await page("c4", refused.client);
+    expect(refused.syncs).toHaveLength(1);
+    expect(byTestId("first-sync")).not.toBeNull();
   });
 });
 

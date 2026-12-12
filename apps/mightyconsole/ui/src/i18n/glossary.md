@@ -41,154 +41,154 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | assert | kiểm tra |
 | assigned (to a workspace) | được gán |
 | assignment (who, role, where in a workspace) | phân quyền |
-| attempt | lần (thử) |
-| audit log | nhật ký kiểm toán |
 | auto | tự động |
-| backup (a copy kept before a change) | sao lưu / bản sao lưu |
 | base URL | URL gốc |
-| bookmark | đánh dấu |
-| breadcrumb | đường dẫn điều hướng |
-| browse | duyệt |
-| built-in (account, role) | tích hợp |
 | bytes | byte |
 | cancel | huỷ |
-| catch-up window | cửa sổ chạy bù |
-| chain (of the audit log) | chuỗi băm |
 | change log | nhật ký thay đổi |
-| chart / graph (nodes and edges) / legend | biểu đồ / đồ thị / chú giải |
-| checkpoint (of the audit log) | điểm kiểm |
 | clean up | dọn dẹp |
 | clear (a list) | xoá |
 | close | đóng |
-| command palette | bảng lệnh |
-| compile (a schema) | biên dịch |
-| completed / failed / canceled / timed out | hoàn thành / thất bại / đã huỷ / hết thời gian |
 | Composer | Trình soạn |
-| config / context (of an assistant or run) | cấu hình / ngữ cảnh |
 | connect / disconnect | kết nối / ngắt kết nối |
-| continue as new | tiếp tục thành run mới |
 | copy / copied | sao chép / đã sao chép |
-| decode | giải mã |
-| deliver again | gửi lại |
 | detail (pane) | chi tiết |
-| detection (of a codec) | tự nhận dạng |
-| diagnostics | chẩn đoán |
-| digest / hash | mã băm |
-| discard (changes) | bỏ (thay đổi) |
-| dismiss (a message) | đóng |
 | drift report | báo cáo lệch spec |
-| duplicate (a profile) | nhân bản |
 | edit | sửa |
-| editor (code, jq, JSON) | trình chỉnh sửa (the Composer stays "Trình soạn") |
-| encoding | mã hoá |
-| entry (of the audit log) | mục |
 | environment (API client) | môi trường |
-| environment variable | biến môi trường |
 | export | xuất |
 | favourites | yêu thích |
-| field (of a record) | trường |
-| file | tệp |
-| filter | bộ lọc |
-| fire (a timer) | kích hoạt |
-| fold / unfold (rows) | gập / mở nhóm |
 | folder (a person's, in the sidebar) | thư mục |
-| follow (a stream) | theo dõi |
-| fork / branch (of a thread's history) | rẽ nhánh / nhánh |
+| field (of a record) | trường |
+| filter | bộ lọc |
 | greeting | lời chào |
 | group (of people) | nhóm |
-| health check | kiểm tra sức khoẻ |
-| health rules | quy tắc tình trạng |
-| health status: OK / warning / critical | ổn / cảnh báo / nghiêm trọng |
 | identity provider | nhà cung cấp danh tính |
-| idle (a worker) | nhàn rỗi |
-| import (profiles) | nhập |
-| import root | gốc import |
-| inflow (messages per second) | lượng vào |
-| input / output | đầu vào / đầu ra |
-| keep both / replace / skip (an import's choice) | giữ cả hai / thay thế / bỏ qua |
 | language | ngôn ngữ |
-| licence | giấy phép |
 | live | trực tiếp |
 | loading | đang tải |
 | local group / IdP group | nhóm cục bộ / nhóm IdP |
-| log | nhật ký |
 | mapping (a group to a role) | ánh xạ |
 | member (of a group) | thành viên |
-| member / viewer / operator / admin (built-in roles) | thành viên / người xem / người vận hành / quản trị viên |
 | metadata | siêu dữ liệu |
-| model (of a language model) | mô hình |
-| Monitor (NATS, DOC-28) | Giám sát |
-| mountpoint | điểm gắn |
-| node / edge (of a graph) | nút / cạnh |
-| notification | thông báo |
-| outcome: allowed / refused / failed | kết quả: được phép / bị từ chối / thất bại |
-| overlap (policy) | chồng lấn (chính sách chồng lấn) |
 | owner (of a connection) | chủ sở hữu |
-| pagination | phân trang |
-| parent / child workflow | workflow cha / workflow con |
-| pattern (of a subject) | mẫu khớp |
-| pause / resume | tạm dừng / tiếp tục |
-| pending | đang chờ |
 | personal / shared (owners) | cá nhân / dùng chung |
+| pause / resume | tạm dừng / tiếp tục |
 | port (network) | cổng |
 | private key | khoá riêng |
-| problems only | chỉ hiện vấn đề |
-| processes | tiến trình |
 | profile (connection) | hồ sơ |
 | protected (environment) | được bảo vệ |
-| query | truy vấn |
 | Reached from (the connection tree) | Truy cập từ |
-| reclaimable (disk) | thu hồi được |
+| sample (API client) | request mẫu |
+| user name (to log in) | tên đăng nhập |
+| variable (API client) | biến |
+| write-only (a secret) | chỉ ghi |
+| query | truy vấn |
 | refresh | làm mới |
-| relations (between workflows) | quan hệ |
 | remove (someone from a list) | gỡ |
-| replica | bản sao (a count in a sentence); Replica elsewhere |
 | reset | đặt lại |
-| result | kết quả |
-| resume (a run, LangGraph) | tiếp tục |
-| retention | thời gian lưu giữ |
-| retry policy | chính sách thử lại |
 | retry | thử lại |
-| risk: read / write / destroy | rủi ro: đọc / ghi / phá huỷ |
 | role | vai trò |
 | run (a program) | chạy |
-| sample (API client) | request mẫu |
-| saved query | truy vấn đã lưu |
 | send | gửi |
-| sensitive read | lượt đọc nhạy cảm |
 | server (Mightyconsole's) | máy chủ |
 | settings | cài đặt |
-| setup link | liên kết thiết lập |
-| sidebar | thanh bên |
 | sign in / sign out | đăng nhập / đăng xuất |
 | snippet | đoạn mẫu |
-| standalone activity | activity độc lập |
 | start / restart / stop | bắt đầu / bắt đầu lại / dừng |
-| stats (of a container) | số liệu |
-| status: success / danger / warning / neutral | thành công / lỗi / cảnh báo / bình thường |
-| subscribe | đăng ký |
 | target (the system a profile connects to) | hệ thống đích |
 | template | mẫu |
 | tenant administrator | quản trị viên tenant |
-| terminal | cửa sổ dòng lệnh |
-| terminate | chấm dứt |
 | text | văn bản |
-| time to drain | thời gian xử lý hết |
-| timeline | dòng thời gian |
-| timeout | thời gian chờ |
-| trigger (a schedule) | kích hoạt ngay |
-| trust (a host key) | tin cậy |
-| turn on / turn off (an account) | bật / tắt |
-| unlock | mở khoá |
-| unpause | tiếp tục |
-| unused | không dùng |
-| upload / download | tải lên / tải xuống |
-| user name (to log in) | tên đăng nhập |
 | validate | kiểm tra |
 | value | giá trị |
-| variable (API client) | biến |
-| wildcard | ký tự đại diện |
-| workspace admin | quản trị viên không gian làm việc |
 | workspace | không gian làm việc |
-| write-only (a secret) | chỉ ghi |
+| workspace admin | quản trị viên không gian làm việc |
+| browse | duyệt |
+| breadcrumb | đường dẫn điều hướng |
+| chart / graph (nodes and edges) / legend | biểu đồ / đồ thị / chú giải |
+| command palette | bảng lệnh |
+| dismiss (a message) | đóng |
+| editor (code, jq, JSON) | trình chỉnh sửa (the Composer stays "Trình soạn") |
+| encoding | mã hoá |
+| file | tệp |
+| log | nhật ký |
+| node / edge (of a graph) | nút / cạnh |
+| notification | thông báo |
+| pagination | phân trang |
+| sidebar | thanh bên |
+| status: success / danger / warning / neutral | thành công / lỗi / cảnh báo / bình thường |
+| terminal | cửa sổ dòng lệnh |
 | zoom / fit | thu phóng / vừa khung |
+| bookmark | đánh dấu |
+| stats (of a container) | số liệu |
+| processes | tiến trình |
+| health check | kiểm tra sức khoẻ |
+| environment variable | biến môi trường |
+| mountpoint | điểm gắn |
+| reclaimable (disk) | thu hồi được |
+| unused | không dùng |
+| follow (a stream) | theo dõi |
+| replica | bản sao (a count in a sentence); Replica elsewhere |
+| subscribe | đăng ký |
+| upload / download | tải lên / tải xuống |
+| Monitor (NATS, DOC-28) | Giám sát |
+| health rules | quy tắc tình trạng |
+| health status: OK / warning / critical | ổn / cảnh báo / nghiêm trọng |
+| problems only | chỉ hiện vấn đề |
+| inflow (messages per second) | lượng vào |
+| time to drain | thời gian xử lý hết |
+| deliver again | gửi lại |
+| backup (a copy kept before a change) | sao lưu / bản sao lưu |
+| diagnostics | chẩn đoán |
+| discard (changes) | bỏ (thay đổi) |
+| duplicate (a profile) | nhân bản |
+| import (profiles) | nhập |
+| keep both / replace / skip (an import's choice) | giữ cả hai / thay thế / bỏ qua |
+| licence | giấy phép |
+| trust (a host key) | tin cậy |
+| built-in (account, role) | tích hợp |
+| member / viewer / operator / admin (built-in roles) | thành viên / người xem / người vận hành / quản trị viên |
+| audit log | nhật ký kiểm toán |
+| risk: read / write / destroy | rủi ro: đọc / ghi / phá huỷ |
+| outcome: allowed / refused / failed | kết quả: được phép / bị từ chối / thất bại |
+| chain (of the audit log) | chuỗi băm |
+| digest / hash | mã băm |
+| checkpoint (of the audit log) | điểm kiểm |
+| sensitive read | lượt đọc nhạy cảm |
+| entry (of the audit log) | mục |
+| setup link | liên kết thiết lập |
+| turn on / turn off (an account) | bật / tắt |
+| unlock | mở khoá |
+| compile (a schema) | biên dịch |
+| decode | giải mã |
+| detection (of a codec) | tự nhận dạng |
+| import root | gốc import |
+| pattern (of a subject) | mẫu khớp |
+| wildcard | ký tự đại diện |
+| timeline | dòng thời gian |
+| relations (between workflows) | quan hệ |
+| parent / child workflow | workflow cha / workflow con |
+| pending | đang chờ |
+| attempt | lần (thử) |
+| terminate | chấm dứt |
+| fire (a timer) | kích hoạt |
+| saved query | truy vấn đã lưu |
+| result | kết quả |
+| fold / unfold (rows) | gập / mở nhóm |
+| completed / failed / canceled / timed out | hoàn thành / thất bại / đã huỷ / hết thời gian |
+| continue as new | tiếp tục thành run mới |
+| resume (a run, LangGraph) | tiếp tục |
+| fork / branch (of a thread's history) | rẽ nhánh / nhánh |
+| config / context (of an assistant or run) | cấu hình / ngữ cảnh |
+| input / output | đầu vào / đầu ra |
+| model (of a language model) | mô hình |
+| standalone activity | activity độc lập |
+| trigger (a schedule) | kích hoạt ngay |
+| unpause | tiếp tục |
+| overlap (policy) | chồng lấn (chính sách chồng lấn) |
+| catch-up window | cửa sổ chạy bù |
+| retry policy | chính sách thử lại |
+| timeout | thời gian chờ |
+| retention | thời gian lưu giữ |
+| idle (a worker) | nhàn rỗi |
