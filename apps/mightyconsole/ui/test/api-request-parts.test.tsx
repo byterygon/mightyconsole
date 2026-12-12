@@ -8,6 +8,7 @@ import { apiTool } from "@/tools/api";
 import { AuthPanel } from "@/tools/api/AuthPanel";
 import { bodyOfKind, kindOf, upload } from "@/tools/api/BodyPanel";
 import { FolderTab } from "@/tools/api/FolderTab";
+import { RequestTab } from "@/tools/api/RequestTab";
 import { apiTreeData, release } from "@/tools/api/state";
 import type { ResourceNode } from "@/tools/types";
 import { axeViolations, byText, cleanup, click, render, settle, type, useLanguage } from "./support/render";
@@ -38,6 +39,7 @@ function fakeClient() {
         index: async () => ({ version: 1, title: "Payments", infoVersion: "1", openapi: "3.0.3", servers: [], tags: [], endpoints: [], page: 0, pages: 1, total: 0 }),
         schema: async () => ({ value: { bearerAuth: { type: "http", scheme: "bearer" } } }),
         sync: async () => ({ outcome: "unchanged", at: 1 }),
+        endpoint: async () => ({ version: 1, key: "POST /payments", method: "POST", path: "/payments", pathParameters: [], operation: { requestBody: { content: { "application/json": {}, "multipart/form-data": {} } } }, refs: {}, leftOut: [], external: [] }),
       },
       prefs: { get: async () => ({ activeEnvironment: "staging", environmentChosen: true, variables: {}, favourites: [], recent: [], historyBodies: false }) },
       requests: { list: async () => ({ items: ITEMS }), get: log("get", { request: FOLDER, inherited: { auth: { kind: "none" }, headers: [], variables: {} }, fit }), save: log("save", { ...FOLDER, findings: [] }), delete: log("delete") },
@@ -84,6 +86,16 @@ describe("a body", () => {
     await expect(upload(client as never, "c1", new File(["01234"], "b.bin"))).rejects.toThrow("too large");
     expect(calls.some(([n]) => n === "abort")).toBe(true);
   });
+});
+
+test("a new request starts with the spec's first media type", async () => {
+  const fake = await loaded();
+  const props = { profile: p, connId: "c1", client: fake.client, tab: { params: { endpoint: "POST /payments" } }, note: (e: unknown) => ({ title: String(e) }), navigate: () => undefined };
+  render(<RequestTab {...(props as unknown as Parameters<typeof RequestTab>[0])} />);
+  await settle(8);
+  await click([...document.querySelectorAll("[role=tab]")].find((b) => b.textContent === "Body") ?? null);
+  await settle(4);
+  expect([...document.querySelectorAll("input")].map((i) => i.value)).toContain("application/json");
 });
 
 describe("the tree's actions", () => {
