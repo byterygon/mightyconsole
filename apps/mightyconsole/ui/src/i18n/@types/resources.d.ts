@@ -642,6 +642,7 @@ export default interface Resources {
       "timeline": "Timeline",
       "timelineLine": "Credentials and secret values show as •••.",
       "timings": "Timings",
+      "tlsFacts": "TLS {{version}} · {{cipher}} · {{chain}} · SHA-256 {{sha}}…",
       "unchecked": "Not checked against the spec",
       "unencrypted": "Unencrypted",
       "value": "Value",

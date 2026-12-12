@@ -277,6 +277,7 @@
     "timeline": "Dòng thời gian",
     "timelineLine": "Thông tin xác thực và giá trị secret hiển thị là •••.",
     "timings": "Thời gian",
+    "tlsFacts": "TLS {{version}} · {{cipher}} · {{chain}} · SHA-256 {{sha}}…",
     "unchecked": "Chưa kiểm tra theo spec",
     "unencrypted": "Không mã hoá",
     "value": "Giá trị",

@@ -316,7 +316,7 @@ function Timeline({ out, ms }: { out: ApiSendOutput; ms: (n: number) => string }
       </Table>
       {tl.tls ? (
         <p className="text-body-1">
-          TLS <b>{tl.tls.version}</b> · {tl.tls.cipher} · {t(($) => $.response.chain, { count: tl.tls.chain })} · <span className="font-mono text-caption-1">SHA-256 {tl.tls.certificateSha256.slice(0, 16)}…</span>
+          {t(($) => $.response.tlsFacts, { version: tl.tls.version, cipher: tl.tls.cipher, chain: t(($) => $.response.chain, { count: tl.tls.chain }), sha: tl.tls.certificateSha256.slice(0, 16) })}
         </p>
       ) : null}
       <pre className="overflow-auto rounded-md border border-border-subtle p-inset-md font-mono text-caption-1" aria-label={t(($) => $.response.exchange)}>
