@@ -21,7 +21,8 @@ import type { ValueQuery } from "@/messaging/query";
 import type { DescribedError } from "../types";
 import { readBody, shownHeader, toneOf, viewOf } from "./send";
 
-export type Shown = { kind: "none" } | { kind: "sending"; since: number } | { kind: "error"; error: DescribedError } | { kind: "done"; out: ApiSendOutput };
+/** What the pane shows; `env` is the environment it went to, which stays when the active one changes. */
+export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput };
 
 const TONE_TEXT = { success: "text-success-fg", info: "text-info-fg", warning: "text-warning-fg", danger: "text-danger-fg" } as const;
 
@@ -34,9 +35,10 @@ function Elapsed({ since }: { since: number }) {
   return <span className="font-mono text-body-1 text-fg-muted">{((now - since) / 1000).toFixed(1)} s</span>;
 }
 
-export function ResponsePane({ shown, envName, client, connId, query, onCancel, onFollow }: {
+export function ResponsePane({ shown, envNameOf, client, connId, query, onCancel, onFollow }: {
   shown: Shown;
-  envName: string;
+  /** An environment's name by its id. */
+  envNameOf(id: string): string;
   client: MightyClient;
   connId: string;
   query: ValueQuery;
@@ -65,7 +67,7 @@ export function ResponsePane({ shown, envName, client, connId, query, onCancel, 
           <span className="text-body-1-strong">{t(($) => $.response.sending)}</span>
           <Elapsed since={shown.since} />
           <span className="flex-1" />
-          <span className="text-body-1 text-fg-muted">{envName}</span>
+          <span className="text-body-1 text-fg-muted">{envNameOf(shown.env)}</span>
         </div>
         <span className="text-body-1 text-fg-muted">{t(($) => $.response.waiting)}</span>
         <div>
@@ -79,7 +81,7 @@ export function ResponsePane({ shown, envName, client, connId, query, onCancel, 
         <div className="flex items-center gap-inline-md">
           <span className="text-body-1-strong text-danger-fg">{t(($) => $.response.notSent)}</span>
           <span className="flex-1" />
-          <span className="text-body-1 text-fg-muted">{envName}</span>
+          <span className="text-body-1 text-fg-muted">{envNameOf(shown.env)}</span>
         </div>
         <Alert intent="danger">
           <AlertTitle>{shown.error.title}</AlertTitle>
@@ -123,20 +125,20 @@ export function ResponsePane({ shown, envName, client, connId, query, onCancel, 
         {out.unencrypted ? <Badge variant="warning">{t(($) => $.response.unencrypted)}</Badge> : null}
         <span className="flex-1" />
         <span className="text-body-1 text-fg-muted" data-testid="response-source">
-          {envName} · {whose}
+          {envNameOf(out.environment)} · {whose}
           {out.credential.scheme ? ` (${out.credential.scheme})` : ""}
         </span>
       </div>
       {out.replaced.length > 0 ? <p className="px-inset-lg text-caption-1 text-fg-muted">{t(($) => $.response.replaced, { names: out.replaced.join(", ") })}</p> : null}
       {!out.inHistory ? <p className="px-inset-lg text-caption-1 text-fg-muted">{t(($) => $.response.notInHistory)}</p> : null}
-      <Tabs defaultValue="body" className="flex min-h-0 flex-1 flex-col">
+      <Tabs defaultValue="body" size="small" className="flex min-h-0 flex-1 flex-col">
         <TabsList aria-label={t(($) => $.response.parts)} className="px-inset-lg">
           <TabsTrigger value="body">{t(($) => $.response.body)}</TabsTrigger>
-          <TabsTrigger value="headers">
-            {t(($) => $.response.headers)} <span className="text-fg-muted">{out.headers.length}</span>
+          <TabsTrigger value="headers" count={out.headers.length}>
+            {t(($) => $.response.headers)}
           </TabsTrigger>
-          <TabsTrigger value="cookies">
-            {t(($) => $.response.cookies)} <span className="text-fg-muted">{out.cookiesSet.length}</span>
+          <TabsTrigger value="cookies" count={out.cookiesSet.length}>
+            {t(($) => $.response.cookies)}
           </TabsTrigger>
           <TabsTrigger value="timeline">{t(($) => $.response.timeline)}</TabsTrigger>
           <TabsTrigger value="checks">{t(($) => $.response.checks)}</TabsTrigger>
