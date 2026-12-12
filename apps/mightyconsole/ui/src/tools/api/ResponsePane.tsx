@@ -19,7 +19,7 @@ import type { MightyClient } from "@/app/client";
 import { ValueExplorer } from "@/messaging/ValueExplorer";
 import type { ValueQuery } from "@/messaging/query";
 import type { DescribedError } from "../types";
-import { CookieJar } from "./CookieJar";
+import { CookieJar, CookieName } from "./CookieJar";
 import { readBody, toneOf, viewOf } from "./send";
 
 /** What the pane shows; `env` is the environment it went to, which stays when the active one changes. */
@@ -182,7 +182,7 @@ export function ResponsePane({ shown, envNameOf, client, connId, query, onCancel
               {out.headers.map((h, i) => (
                 <TableRow key={`${h.name}-${i}`}>
                   <TableCell className="font-mono">{h.name}</TableCell>
-                  <TableCell className="font-mono break-all">{h.value}</TableCell>
+                  <TableCell className="font-mono break-all whitespace-normal">{h.value}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -198,19 +198,17 @@ export function ResponsePane({ shown, envNameOf, client, connId, query, onCancel
                 <TableRow>
                   <TableHead>{t(($) => $.response.name)}</TableHead>
                   <TableHead>{t(($) => $.response.value)}</TableHead>
-                  <TableHead>{t(($) => $.response.domainPath)}</TableHead>
                   <TableHead>{t(($) => $.response.expires)}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {out.cookiesSet.map((c) => (
                   <TableRow key={`${c.name} ${c.domain} ${c.path}`}>
-                    <TableCell className="font-mono">{c.name}</TableCell>
-                    <TableCell className="font-mono break-all">{c.value}</TableCell>
-                    <TableCell className="font-mono">
-                      {c.domain} {c.path}
+                    <TableCell>
+                      <CookieName cookie={c} />
                     </TableCell>
-                    <TableCell>{c.expires ? new Date(c.expires).toLocaleString(i18n.language) : t(($) => $.response.session)}</TableCell>
+                    <TableCell className="font-mono break-all whitespace-normal">{c.value}</TableCell>
+                    <TableCell className="whitespace-normal">{c.expires ? new Date(c.expires).toLocaleString(i18n.language, { dateStyle: "short", timeStyle: "short" }) : t(($) => $.response.session)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

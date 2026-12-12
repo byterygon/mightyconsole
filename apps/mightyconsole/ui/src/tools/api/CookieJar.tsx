@@ -16,6 +16,20 @@ import { Delete, Edit } from "@/lib/icons";
 
 const keyOf = (c: ApiCookie) => `${c.name} ${c.domain} ${c.path}`;
 
+/** A cookie's name, with the domain and path it is sent to beneath. */
+export function CookieName({ cookie }: { cookie: ApiCookie }) {
+  const { t } = useTranslation("api");
+  return (
+    <span className="flex flex-col">
+      <span className="font-mono">{cookie.name}</span>
+      <span className="font-mono text-caption-1 text-fg-muted" title={t(($) => $.response.domainPath)}>
+        {cookie.domain}
+        {cookie.path}
+      </span>
+    </span>
+  );
+}
+
 export function CookieJar({ client, connId, env, envName, version }: {
   client: MightyClient;
   connId: string;
@@ -75,7 +89,6 @@ export function CookieJar({ client, connId, env, envName, version }: {
             <TableRow>
               <TableHead>{t(($) => $.response.name)}</TableHead>
               <TableHead>{t(($) => $.response.value)}</TableHead>
-              <TableHead>{t(($) => $.response.domainPath)}</TableHead>
               <TableHead>
                 <span className="sr-only">{t(($) => $.response.actions)}</span>
               </TableHead>
@@ -87,8 +100,10 @@ export function CookieJar({ client, connId, env, envName, version }: {
               const open = editing?.key === key;
               return (
                 <TableRow key={key}>
-                  <TableCell className="font-mono">{c.name}</TableCell>
-                  <TableCell className="font-mono break-all">
+                  <TableCell>
+                    <CookieName cookie={c} />
+                  </TableCell>
+                  <TableCell className="font-mono break-all whitespace-normal">
                     {open ? (
                       <Input
                         aria-label={t(($) => $.response.valueOf, { name: c.name })}
@@ -103,9 +118,6 @@ export function CookieJar({ client, connId, env, envName, version }: {
                     ) : (
                       c.value
                     )}
-                  </TableCell>
-                  <TableCell className="font-mono">
-                    {c.domain} {c.path}
                   </TableCell>
                   <TableCell className="text-end whitespace-nowrap">
                     {open ? (
