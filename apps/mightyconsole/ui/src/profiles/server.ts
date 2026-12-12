@@ -99,6 +99,8 @@ export interface Saved {
   record: ProfileRecord;
   /** Secrets the server removed because a target field changed (DOC-25 §3.4.8), browser keys. */
   removedSecrets: string[];
+  /** How many people lost their own credentials for an API (DOC-30 §3.9.2). */
+  peopleAffected?: number;
 }
 
 /**
@@ -125,7 +127,7 @@ export async function saveProfile(client: MightyClient, record: ProfileRecord, o
       await client.secrets.remove({ owner: { kind: "profile", id: base.id }, field: serverKey(record.tool, key) });
     }
     const after = options.remove?.length ? await client.profiles.get({ id: base.id }) : out.profile;
-    return { record: fromView(after), removedSecrets: out.removedSecrets.map((f) => browserKey(record.tool, f)) };
+    return { record: fromView(after), removedSecrets: out.removedSecrets.map((f) => browserKey(record.tool, f)), peopleAffected: out.peopleAffected };
   }
   if (options.mode === "duplicate" && options.base) {
     // The server copies the stored secrets only when the caller may edit the source and the copy
@@ -198,7 +200,7 @@ export async function importRecord(client: MightyClient, record: ProfileRecord, 
  * nothing is kept. `basedOn` is the stored profile the form edits, whose secrets fill the ones
  * left empty while the draft keeps its target.
  */
-export async function testProfile(client: MightyClient, record: ProfileRecord, basedOn?: string, line?: LineDraft): Promise<void> {
+export async function testProfile(client: MightyClient, record: ProfileRecord, basedOn?: string, line?: LineDraft): Promise<unknown> {
   const input = { draft: { ...testDraft(record), ...(line ? { line: lineInput(line) } : {}) }, ...(basedOn ? { basedOn } : {}) };
   switch (record.tool) {
     case "echo":
@@ -220,6 +222,9 @@ export async function testProfile(client: MightyClient, record: ProfileRecord, b
       // The profile's default context; the others are tested when the tree opens them.
       await client.k8s.test({ ...input, context: null });
       return;
+    case "api":
+      // What discovery found and whether each environment answers: the API's form shows it.
+      return client.api.test(input);
     default:
       throw new Error(`${record.tool} has no Test connection`);
   }

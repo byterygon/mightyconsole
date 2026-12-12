@@ -722,7 +722,7 @@ impl ProfileService {
         let extras = draft.extras.unwrap_or_else(|| json!({}));
         check_record(spec, &draft.fields, &extras)?;
         if tool == super::api_tool::TOOL {
-            super::api_tool::check_fields(&mut draft.fields)?;
+            super::api_tool::check_draft(&mut draft.fields)?;
         }
         if tool == "docker" {
             super::docker::refuse_ssh_shape(&draft.fields)?;

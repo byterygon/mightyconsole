@@ -259,6 +259,8 @@ export function categoryLabel(t: TFunction<"shell">, category: ToolCategory): st
       return t(($) => $.nav.category.infrastructure);
     case "Workflows and agents":
       return t(($) => $.nav.category.workflows);
+    case "APIs":
+      return t(($) => $.nav.category.apis);
     case "Other":
       return t(($) => $.nav.category.other);
   }

@@ -176,6 +176,16 @@ fn normalise(fields: &mut Value) {
 
 /// The record's rules, after writing it the one way (`normalise`).
 pub fn check_fields(fields: &mut Value) -> Result<(), ProfileError> {
+    check(fields, 1)
+}
+
+/// The rules of a draft before Test: no environment yet is fine, since Test proposes them from the
+/// spec's servers (DOC-30 §3.14); a saved API needs one.
+pub fn check_draft(fields: &mut Value) -> Result<(), ProfileError> {
+    check(fields, 0)
+}
+
+fn check(fields: &mut Value, least: usize) -> Result<(), ProfileError> {
     normalise(fields);
     let fields = parse(fields)?;
     if let Some(spec) = &fields.spec {
@@ -206,10 +216,10 @@ pub fn check_fields(fields: &mut Value) -> Result<(), ProfileError> {
         return Err(invalid(&format!("fields.{field}"), message));
     }
     let count = fields.environments.len();
-    if count == 0 || count > MAX_ENVIRONMENTS {
+    if count < least || count > MAX_ENVIRONMENTS {
         return Err(invalid(
             "fields.environments",
-            format!("1 to {MAX_ENVIRONMENTS} environments"),
+            format!("{least} to {MAX_ENVIRONMENTS} environments"),
         ));
     }
     let mut ids = BTreeSet::new();
@@ -431,6 +441,9 @@ mod tests {
             "spec": { "link": "http://h:1/docs", "credential": "none" },
         });
         check_fields(&mut plain).expect("a plain HTTP API");
+        let mut first = json!({ "environments": [], "spec": { "link": "http://h:1/docs" } });
+        check_draft(&mut first).expect("Test before any environment");
+        assert!(check_fields(&mut first).is_err(), "a saved API needs one");
         assert_eq!(
             plain,
             json!({

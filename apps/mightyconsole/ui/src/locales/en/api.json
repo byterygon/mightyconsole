@@ -1,0 +1,153 @@
+{
+  "badge": {
+    "unencrypted": "Unencrypted"
+  },
+  "colour": {
+    "amber": "Amber",
+    "blue": "Blue",
+    "green": "Green",
+    "grey": "Grey",
+    "red": "Red"
+  },
+  "definitions": {
+    "line": "Pick one. A sync follows the same definition by its name.",
+    "pick": "Definition",
+    "testAgain": "Test again to read the definition picked.",
+    "title_one": "This page lists 1 definition",
+    "title_other": "This page lists {{count}} definitions"
+  },
+  "deleteNote_one": "1 person keeps their own requests, settings or credentials on this API: they are deleted with it.",
+  "deleteNote_other": "{{count}} people keep their own requests, settings or credentials on this API: they are deleted with it.",
+  "deleteRule": "Every person's own requests, settings and credentials for this API are deleted with it.",
+  "env": {
+    "pickFirst": "Pick the environment your requests go to. A protected one is never picked for you.",
+    "protected": "protected"
+  },
+  "form": {
+    "addEnv": "Add an environment",
+    "addServer": "Add {{url}}",
+    "addVariable": "Add a variable",
+    "baseUrl": "Base URL of {{name}}",
+    "caPem": "CA certificate (PEM)",
+    "clientCert": "Client certificate (PEM)",
+    "clientKey": "Client key",
+    "colour": "Colour of {{name}}",
+    "credential": "The link's credential",
+    "credentialBasic": "Basic",
+    "credentialHeader": "One header",
+    "credentialLine": "Sent only to the link's own origin.",
+    "credentialNone": "None",
+    "credentials": "The API's credentials",
+    "credentialsLine": "Write-only, per security scheme and environment. Left empty, each person uses their own.",
+    "envAnswered": "Answered {{status}}",
+    "envFailed": "Did not answer: {{error}}",
+    "environments": "Environments",
+    "environmentsHint": "Proposed from the spec's servers when the API is added; owned by the API's editors after that. A sync never changes them.",
+    "envName": "Environment name",
+    "headerName": "Header name",
+    "headerValue": "header value",
+    "httpAddress": "An http:// or https:// address",
+    "link": "Swagger UI or spec link",
+    "linkEmpty": "Empty: a plain HTTP API. Every request is one you type.",
+    "linkHint": "The page where your team reads the API, or the OpenAPI file itself. The server finds the spec behind the page by reading its text; no script of the page runs.",
+    "linkLine": "Test finds the spec behind the page.",
+    "nameTaken": "Another environment has this name",
+    "newEnv": "new",
+    "noQuery": "No ? or # in a base URL",
+    "noSchemes": "no scheme known yet",
+    "oneEnvironment": "Add at least one environment",
+    "onServerHost": "On this server's machine",
+    "onServerHostLine": "Allows a base URL or spec link on 127.0.0.1 or ::1.",
+    "onServerHostRefused": "Needs profiles.hostAccess, which your roles lack.",
+    "password": "password",
+    "protected": "Protected",
+    "removedPeople_one": "The API's credentials for it go, and so do the own credentials of the people who set them. 1 person keeps their own data on this API.",
+    "removedPeople_other": "The API's credentials for it go, and so do the own credentials of the people who set them. {{count}} people keep their own data on this API.",
+    "removedRule": "The API's credentials for it go, and so do the own credentials of the people who set them: a secret is bound to where it is sent.",
+    "removedTitle": "Saving removes the secrets bound to what changed",
+    "removeEnv": "Remove {{name}}",
+    "required": "Required",
+    "schemeNoun": "{{scheme}} for {{env}}",
+    "schemesAfterTest": "Test lists the spec's security schemes.",
+    "serverName": "Server name",
+    "shared": "Shared variables",
+    "sharedCount_one": "1 variable",
+    "sharedCount_other": "{{count}} variables",
+    "sharedLine": "Everyone who uses the API reads them, and they are stored in plain text. Tokens belong in the credentials.",
+    "tlsLine": "Always verified. Pin a CA for internal certificates; there is no way to skip verification.",
+    "tlsPinned": "Pinned CA",
+    "tlsSystem": "System CAs",
+    "unencrypted": "Unencrypted",
+    "unencryptedLine": "http:// sends requests, and any credential, in clear text. Every request to this API is marked Unencrypted.",
+    "username": "User name",
+    "value": "Value",
+    "variable": "Variable"
+  },
+  "found": {
+    "endpoints": "Endpoints",
+    "endpointsValue_one": "1 in {{tags}} tags",
+    "endpointsValue_other": "{{count}} in {{tags}} tags",
+    "line_one": "Through {{via}}, 1 fetch, {{ms}} ms.",
+    "line_other": "Through {{via}}, {{count}} fetches, {{ms}} ms.",
+    "servers": "Servers in the spec",
+    "serversValue_one": "1, proposed as an environment",
+    "serversValue_other": "{{count}}, proposed as environments",
+    "spec": "Spec",
+    "title": "Found the spec behind the page",
+    "titleLabel": "Title",
+    "titleValue": "{{title}} · {{version}} · OpenAPI {{openapi}}"
+  },
+  "nothing": {
+    "line_one": "Tried 1 address in {{seconds}} s. Paste the link of the spec itself (JSON or YAML), or add the API without a spec.",
+    "line_other": "Tried {{count}} addresses in {{seconds}} s. Paste the link of the spec itself (JSON or YAML), or add the API without a spec.",
+    "plain": "Add it without a spec (plain HTTP)",
+    "title": "No spec found behind this page"
+  },
+  "overview": {
+    "activeEnvironment": "My environment",
+    "background": "Background check",
+    "backgroundLine": "every 15 minutes while someone uses it",
+    "copy": "Stored copy",
+    "environments": "Environments",
+    "found": "Spec found",
+    "link": "Link",
+    "loading": "Loading the API…",
+    "noCopy": "none yet",
+    "plain": "Plain HTTP: every request is one you type.",
+    "spec": "Spec",
+    "subtitle_one": "OpenAPI {{openapi}} · 1 endpoint",
+    "subtitle_other": "OpenAPI {{openapi}} · {{count}} endpoints"
+  },
+  "spec": {
+    "failedKept": "{{error}}. The copy v{{version}} is kept and used.",
+    "failedTitle": "The last sync failed",
+    "loading": "Loading…",
+    "none": "No spec yet",
+    "noneLine": "The first sync has not brought a copy yet. Sync now fetches it.",
+    "noneSyncing": "The first sync is fetching the spec…",
+    "noneTitle": "No spec yet",
+    "syncNow": "Sync now",
+    "version": "Spec v{{version}}"
+  },
+  "tool": {
+    "description": "OpenAPI from a Swagger link, each person's own requests, sent from the server.",
+    "label": "API client"
+  },
+  "tree": {
+    "overview": "Overview"
+  },
+  "tried": {
+    "notASpec": "not a spec",
+    "nothingNamed": "HTML, no spec named in the page or its scripts",
+    "overLimit": "over the limit",
+    "unreachable": "did not answer"
+  },
+  "via": {
+    "config": "the page's swagger-config",
+    "inline": "the document in the page",
+    "link": "the link itself",
+    "page": "the page's scripts",
+    "query": "the link's url=",
+    "wellKnown": "a well-known path"
+  }
+}

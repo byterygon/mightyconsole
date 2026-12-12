@@ -1,0 +1,248 @@
+// The API client's profile and connection form (DOC-30 §3.2, §3.7, §3.14; mockup a-found,
+// a-defs, a-nothing, a-plain, a-edit): what is valid, Test's answer shown in the form (the spec
+// found and its servers proposed as environments, the definitions to pick from, what was tried),
+// a plain HTTP API and its Unencrypted mark, and the edit that says how many people keep their own
+// data before the save removes the secrets bound to what changed (OQ 51); the delete note (OQ 61).
+// English and Vietnamese, axe.
+import { useState } from "react";
+import { afterEach, describe, expect, test } from "vitest";
+import type { ApiTestOutput } from "@/gen/api";
+import type { ProfileRecord } from "@/profiles/record";
+import { apiTool } from "@/tools/api";
+import { ConnectionForm } from "@/tools/api/ConnectionForm";
+import { environmentId, envColor, profile } from "@/tools/api/profile";
+import { axeViolations, byRole, byText, cleanup, click, render, settle, type, useLanguage, waitFor } from "./support/render";
+
+afterEach(async () => {
+  cleanup();
+  await useLanguage("en");
+});
+
+function record(fields: Record<string, unknown>, patch: Partial<ProfileRecord> = {}): ProfileRecord {
+  return { id: "01API", tool: "api", version: 1, name: "payments", createdAt: "2026-12-12T10:00:00.000Z", updatedAt: "2026-12-12T10:00:00.000Z", fields, secrets: {}, extras: {}, ...patch };
+}
+
+const STAGING = { id: "staging", name: "staging", baseUrl: "https://payments.staging.example/api" };
+
+const FOUND: ApiTestOutput = {
+  spec: {
+    url: "https://payments.example/v3/api-docs",
+    via: "config",
+    title: "Payments API",
+    version: "2.4.0",
+    openapi: "3.0.3",
+    endpoints: 21,
+    tags: 5,
+    servers: [
+      { url: "https://payments.dev.example/api", description: "dev" },
+      { url: "https://payments.example/api", description: "production" },
+    ],
+    schemes: [{ name: "bearerAuth", kind: "http bearer" }],
+  },
+  definitions: [],
+  tried: [],
+  fetches: 3,
+  elapsedMs: 640,
+  environments: [],
+};
+
+function Harness({ initial, tested, client, profileId, onChange = () => undefined }: { initial: Record<string, unknown>; tested?: unknown; client?: unknown; profileId?: string; onChange?(fields: Record<string, unknown>): void }) {
+  const [fields, setFields] = useState(initial);
+  const [secrets, setSecrets] = useState<Record<string, unknown>>({});
+  return (
+    <form aria-label="API">
+      <ConnectionForm
+        fields={fields}
+        secrets={secrets}
+        storedSecrets={new Set()}
+        errors={profile.validate(record(fields, { secrets }))}
+        {...(tested ? { tested } : {})}
+        {...(client ? { client: client as never } : {})}
+        {...(profileId ? { profileId } : {})}
+        onFields={(patch) =>
+          setFields((f) => {
+            const next = { ...f, ...patch };
+            onChange(next);
+            return next;
+          })
+        }
+        onSecrets={(patch) => setSecrets((s) => ({ ...s, ...patch }))}
+      />
+    </form>
+  );
+}
+
+describe("profile", () => {
+  test("an API needs an environment with an http(s) base URL, without ? or #; an empty link is plain HTTP", () => {
+    expect(Object.keys(profile.validate(record({ spec: null, environments: [] })))).toEqual(["environments"]);
+    expect(profile.validate(record({ spec: null, environments: [STAGING] }))).toEqual({});
+    // Test comes before the environments: it proposes them from the spec's servers.
+    expect(profile.validate(record({ spec: { link: "https://a.example/docs", credential: "none" }, environments: [] }), "test")).toEqual({});
+    const bad = profile.validate(record({ spec: { link: "ftp://x", credential: "none" }, environments: [{ ...STAGING, baseUrl: "https://a.example/?x=1" }, { id: "b", name: "staging", baseUrl: "nope" }] }));
+    expect(Object.keys(bad).sort()).toEqual(["environments.0.baseUrl", "environments.1.baseUrl", "environments.1.name", "spec.link"]);
+    expect(Object.keys(profile.validate(record({ spec: { link: "https://a.example/docs", credential: "header", headerName: "bad name" }, environments: [STAGING] })))).toEqual(["spec.headerName"]);
+  });
+
+  test("environment ids come from names, once in the API; production is red unless coloured", () => {
+    expect(environmentId("Production EU", [])).toBe("production-eu");
+    expect(environmentId("dev", ["dev"])).toBe("dev-2");
+    expect(envColor({ name: "prod-eu" })).toBe("red");
+    expect(envColor({ name: "prod-eu", color: "amber" })).toBe("amber");
+    expect(envColor({ name: "dev" })).toBe("green");
+  });
+
+  test("an http:// base URL carries the Unencrypted badge", () => {
+    expect(apiTool.profileBadges?.(record({ environments: [{ ...STAGING, baseUrl: "http://billing.corp.example:8080" }] }))).toEqual([expect.objectContaining({ label: "Unencrypted", tone: "warning" })]);
+    expect(apiTool.profileBadges?.(record({ environments: [STAGING] }))).toEqual([]);
+  });
+});
+
+describe("the form", () => {
+  test("Test found the spec: what it found, its servers proposed as environments, its schemes for the API's credentials", async () => {
+    let fields: Record<string, unknown> = {};
+    render(<Harness initial={{ spec: { link: "https://payments.example/swagger-ui/index.html", credential: "none" }, environments: [] }} tested={FOUND} onChange={(f) => (fields = f)} />);
+    await settle();
+    expect(byText("Found the spec behind the page")).not.toBeNull();
+    expect(byText(/Through the page's swagger-config, 3 fetches, 640 ms/)).not.toBeNull();
+    expect(byText("21 in 5 tags")).not.toBeNull();
+    expect(fields["environments"]).toEqual([
+      { id: "dev", name: "dev", baseUrl: "https://payments.dev.example/api" },
+      { id: "production", name: "production", baseUrl: "https://payments.example/api" },
+    ]);
+    expect(byText("bearerAuth")).not.toBeNull();
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  test("several definitions: one is picked, and the sync follows it by name", async () => {
+    let fields: Record<string, unknown> = {};
+    const tested = { ...FOUND, spec: undefined, definitions: [{ name: "payments-public", url: "/v3/api-docs/payments-public" }, { name: "actuator", url: "/v3/api-docs/actuator" }] };
+    render(<Harness initial={{ spec: { link: "https://payments.example/swagger-ui.html", credential: "none" }, environments: [STAGING] }} tested={tested} onChange={(f) => (fields = f)} />);
+    await settle();
+    expect(byText("This page lists 2 definitions")).not.toBeNull();
+    await click(byRole("radio", /payments-public/));
+    expect((fields["spec"] as Record<string, unknown>)["definition"]).toBe("payments-public");
+    expect(byText(/Test again/)).not.toBeNull();
+  });
+
+  test("nothing found: what was tried, and the API can be added without a spec", async () => {
+    let fields: Record<string, unknown> = {};
+    const tested = { ...FOUND, spec: undefined, fetches: 2, elapsedMs: 2100, tried: [{ url: "https://billing.corp.example/docs", reason: "nothingNamed" as const }, { url: "https://billing.corp.example/openapi.json", reason: "status" as const, status: 404 }] };
+    render(<Harness initial={{ spec: { link: "https://billing.corp.example/docs", credential: "none" }, environments: [STAGING] }} tested={tested} onChange={(f) => (fields = f)} />);
+    await settle();
+    expect(byText("No spec found behind this page")).not.toBeNull();
+    expect(byText(/Tried 2 addresses in 2\.1 s/)).not.toBeNull();
+    expect(byText("404")).not.toBeNull();
+    expect(byText("HTML, no spec named in the page or its scripts")).not.toBeNull();
+    await click(byRole("button", "Add it without a spec (plain HTTP)"));
+    expect(fields["spec"]).toBeNull();
+  });
+
+  test("a plain HTTP API on http:// says Unencrypted; the link's credential shows only with a link", async () => {
+    render(<Harness initial={{ spec: null, environments: [{ id: "default", name: "default", baseUrl: "http://billing.corp.example:8080" }] }} />);
+    await settle();
+    expect(byText(/Empty: a plain HTTP API/)).not.toBeNull();
+    expect(byRole("group", "The link's credential")).toBeNull();
+    expect(byText(/sends requests, and any credential, in clear text/)).not.toBeNull();
+    await type(byRole("textbox", "Swagger UI or spec link") as HTMLInputElement, "https://billing.corp.example/docs");
+    expect(byRole("group", "The link's credential")).not.toBeNull();
+  });
+
+  test("editing a base URL says how many people keep their own data before the save", async () => {
+    const asked: unknown[] = [];
+    const client = { api: { people: async (input: unknown) => (asked.push(input), { people: 4 }) } };
+    render(<Harness initial={{ spec: null, environments: [STAGING] }} client={client} profileId="01API" />);
+    await settle();
+    expect(byText(/Saving removes the secrets/)).toBeNull();
+    expect(asked).toEqual([]);
+    await type(byRole("textbox", "Base URL of staging") as HTMLInputElement, "https://payments-v2.staging.example/api");
+    await waitFor(() => byText(/4 people keep their own data on this API/) !== null, "the count");
+    expect(asked).toEqual([{ profileId: "01API" }]);
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  test("not an editor: the rule without a number", async () => {
+    const client = { api: { people: async () => Promise.reject(new Error("forbidden")) } };
+    render(<Harness initial={{ spec: null, environments: [STAGING] }} client={client} profileId="01API" />);
+    await type(byRole("textbox", "Base URL of staging") as HTMLInputElement, "https://other.example/api");
+    await waitFor(() => byText(/a secret is bound to where it is sent/) !== null, "the rule");
+  });
+});
+
+describe("the delete note", () => {
+  test("an editor sees how many people keep data; anyone else the rule", async () => {
+    const editor = { api: { people: async () => ({ people: 1 }) } } as never;
+    expect(await apiTool.deleteNote?.(editor, record({}))).toMatch(/^1 person keeps their own requests/);
+    const other = { api: { people: async () => Promise.reject(new Error("forbidden")) } } as never;
+    expect(await apiTool.deleteNote?.(other, record({}))).toMatch(/^Every person's own requests/);
+  });
+});
+
+describe("Vietnamese", () => {
+  test("Test's answer and the environments in Vietnamese; spec and endpoint stay English (glossary)", async () => {
+    await useLanguage("vi");
+    render(<Harness initial={{ spec: { link: "https://payments.example/swagger-ui/index.html", credential: "none" }, environments: [] }} tested={FOUND} />);
+    await settle();
+    expect(byText("Đã tìm thấy spec sau trang")).not.toBeNull();
+    expect(byText("21 trong 5 tag")).not.toBeNull();
+    expect(byRole("textbox", "URL gốc của dev")).not.toBeNull();
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  test("pseudo: every word of the form is translated", async () => {
+    await useLanguage("pseudo");
+    render(<Harness initial={{ spec: { link: "https://payments.example/docs", credential: "basic", username: "u" }, environments: [STAGING] }} tested={FOUND} />);
+    await settle();
+    expect(byText("Found the spec behind the page")).toBeNull();
+    expect(byText("The link's credential")).toBeNull();
+  });
+});
+
+describe("the API's page", () => {
+  const index = { version: 7, title: "Payments API", infoVersion: "2.4.0", openapi: "3.0.3", servers: [], tags: [], endpoints: [], page: 0, pages: 1, total: 21 };
+  function fakeClient(over: { current?: number; failed?: boolean } = {}) {
+    const chosen: unknown[] = [];
+    const syncs: unknown[] = [];
+    const versions = { ...(over.current !== undefined ? { current: over.current } : {}), resolvedUrl: "https://payments.example/v3/api-docs", versions: over.current !== undefined ? [{ version: 7, fetchedAt: Date.now() - 240_000, fetchedBy: "human:oidc:carol", title: "Payments API", infoVersion: "2.4.0", endpoints: 21 }] : [], ...(over.failed ? { lastAttempt: { at: Date.now() - 180_000, by: "human:oidc:carol", outcome: "failed", error: "payments.staging.example answered 503" } } : {}) };
+    const client = {
+      api: {
+        spec: { versions: async () => versions, index: async () => index, sync: async (input: unknown) => (syncs.push(input), { outcome: "unchanged", at: Date.now() }) },
+        prefs: { get: async () => ({ environmentChosen: false, variables: {}, favourites: [], recent: [] }), set: async (input: { activeEnvironment: string }) => (chosen.push(input.activeEnvironment), { activeEnvironment: input.activeEnvironment, environmentChosen: true, variables: {}, favourites: [], recent: [] }) },
+      },
+    };
+    return { client, chosen, syncs };
+  }
+  async function page(connId: string, client: unknown) {
+    const { OverviewTab } = await import("@/tools/api/OverviewTab");
+    const { apiTreeData } = await import("@/tools/api/state");
+    const p = record({ spec: { link: "https://payments.example/swagger-ui/index.html", credential: "none" }, environments: [STAGING, { id: "prod", name: "production", baseUrl: "https://payments.example/api", protected: true }] });
+    apiTreeData.load({ profile: p, connId, client: client as never });
+    render(<OverviewTab {...({ profile: p, connId, client, note: (e: unknown) => ({ title: String(e) }) } as unknown as Parameters<typeof OverviewTab>[0])} />);
+    await settle(8);
+  }
+
+  test("the stored copy, the environments, and my pick kept on the server; protected is never picked for me", async () => {
+    const { client, chosen } = fakeClient({ current: 7 });
+    await page("c1", client);
+    expect(byText("Payments API 2.4.0")).not.toBeNull();
+    expect(byTestId("spec-copy")?.textContent).toMatch(/^Spec v7 · /);
+    expect(byText(/Pick the environment your requests go to/)).not.toBeNull();
+    expect(document.querySelector('[role="radio"][aria-checked="true"]')).toBeNull();
+    await click(byRole("radio", /staging/));
+    await settle();
+    expect(chosen).toEqual(["staging"]);
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  test("a failed sync keeps the old copy; no copy yet says the first sync", async () => {
+    await page("c2", fakeClient({ current: 7, failed: true }).client);
+    expect(byTestId("sync-failed")?.textContent).toMatch(/payments\.staging\.example answered 503\. The copy v7 is kept and used\./);
+    cleanup();
+    const none = fakeClient();
+    await page("c3", none.client);
+    expect(byTestId("first-sync")).not.toBeNull();
+    // The connect's first sync is waited for once, so the page reads the copy when it lands.
+    expect(none.syncs).toEqual([{ connId: "c3", force: null }]);
+  });
+});
+
+const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);

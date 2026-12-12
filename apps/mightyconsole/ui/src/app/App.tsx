@@ -1352,6 +1352,20 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   const takenNames = new Set(profiles.filter((p) => p.tool === sheetTool.id && !(sheetMode === "edit" && p.id === sheetBase?.id)).map((p) => p.name));
   const exportCount = dialog.kind === "export" ? (dialog.ids ?? profiles.map((p) => p.id)).length : 0;
   const deleting = dialog.kind === "deleteProfile" ? profiles.find((p) => p.id === dialog.id) : undefined;
+  // What the tool adds to the delete confirmation (an API: how many people keep data on it, DOC-30 OQ 61).
+  const [deleteNote, setDeleteNote] = useState<{ id: string; note: string | null } | null>(null);
+  useEffect(() => {
+    const tool = deleting ? toolById(tools, deleting.tool) : undefined;
+    if (!deleting || !tool?.deleteNote) return;
+    let live = true;
+    tool.deleteNote(client, deleting).then(
+      (note) => live && setDeleteNote({ id: deleting.id, note }),
+      () => live && setDeleteNote({ id: deleting.id, note: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [deleting, tools, client]);
   const closing = dialog.kind === "closeTab" ? state.tabs.find((t) => t.id === dialog.id) : undefined;
 
   const doExport = (includeSecrets: boolean) => {
@@ -1936,6 +1950,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
           if (saved.removedSecrets.length > 0) {
             toast.add({ title: ts(($) => $.toast.secretsRemoved, { name: record.name, secrets: saved.removedSecrets.join(", ") }), description: ts(($) => $.toast.secretsRemovedDetail), type: "warning" });
           }
+          if (saved.peopleAffected) {
+            toast.add({ title: ts(($) => $.toast.peopleAffected, { name: record.name, count: saved.peopleAffected }), description: ts(($) => $.toast.secretsRemovedDetail), type: "warning" });
+          }
           dispatch({ type: "select", nodeId: profileNodeId(saved.record.id) });
           toast.add({ title: ts(($) => $.toast.saved, { name: record.name }), description: ts(($) => $.toast.savedDetail), type: "success" });
         }}
@@ -1955,7 +1972,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
           />
         );
       })()}
-      <DeleteProfileDialog open={deleting !== undefined} name={deleting?.name ?? ""} onCancel={closeDialog} onDelete={() => deleting && void doDelete(deleting.id)} />
+      <DeleteProfileDialog open={deleting !== undefined} name={deleting?.name ?? ""} note={deleteNote && deleteNote.id === deleting?.id ? deleteNote.note : null} onCancel={closeDialog} onDelete={() => deleting && void doDelete(deleting.id)} />
       <DiscardChangesDialog open={leaving !== null || blocker.status === "blocked"} onKeep={keepEditing} onDiscard={discardChanges} />
       <CloseTabDialog open={closing !== undefined} title={closing ? ts(($) => $.strip.tabTitle, { title: titleOf(closing), profile: profileById(closing.profileId)?.name ?? "" }) : ""} onCancel={closeDialog} onClose={() => closing && closeTab(closing.id, true)} />
       <ExportDialog open={dialog.kind === "export"} onOpenChange={(open) => !open && closeDialog()} count={exportCount} onExport={doExport} />

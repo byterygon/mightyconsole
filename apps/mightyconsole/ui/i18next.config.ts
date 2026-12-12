@@ -51,6 +51,14 @@ export default defineConfig({
     // messages the glossary keeps in English (src/i18n/glossary.md). Anything else identical to
     // English is copied English, and fails.
     ignoreKeys: [
+      // API client (glossary, DOC-30 OQ 48): spec, definition, OpenAPI, Basic and the tool's name stay English.
+      "api:definitions.pick",
+      "api:form.credentialBasic",
+      "api:found.spec",
+      "api:found.titleValue",
+      "api:overview.spec",
+      "api:spec.version",
+      "api:tool.label",
       "echo:profile.token",
       "echo:profile.tokenNoun",
       "echo:ticks.tick",

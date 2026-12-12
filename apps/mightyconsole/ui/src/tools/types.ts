@@ -17,8 +17,8 @@ export interface ProfileSchema {
   readonly version: number;
   /** A new profile's fields, secrets and extras. */
   defaults(): Pick<ProfileRecord, "fields" | "secrets" | "extras">;
-  /** Field errors of a record; empty when it is valid. */
-  validate(record: ProfileRecord): FieldErrors;
+  /** Field errors of a record; empty when it is valid. `purpose` "test" checks it before Test, which may need less than Save. */
+  validate(record: ProfileRecord, purpose?: "test" | "save"): FieldErrors;
   /** `migrations[n]` turns a version-n record into version n + 1. */
   readonly migrations: Readonly<Record<number, (record: ProfileRecord) => ProfileRecord>>;
   /**
@@ -49,6 +49,8 @@ export interface ConnectionFormProps {
   owner?: string;
   /** Where the form's Reached from starts (`null`: nothing chosen yet). */
   reachedFrom?: import("@/gen/api").Parent | null;
+  /** What the sheet's last Test answered, for a tool whose form shows it (`formShowsTest`). */
+  tested?: unknown;
 }
 
 /** A node under a connected profile in the sidebar (the tool's resource tree). */
@@ -247,7 +249,7 @@ export interface ToolAction {
  * The navigation's groups (DOC-21 Open question 45 (a)): what a tool is for. A tool without one
  * sits under "Other".
  */
-export type ToolCategory = "Messaging" | "Infrastructure" | "Workflows and agents" | "Other";
+export type ToolCategory = "Messaging" | "Infrastructure" | "Workflows and agents" | "APIs" | "Other";
 
 export interface ToolModule {
   /** The server namespace: `echo`, `nats`, `kafka`, `k8s`, `temporal`, `docker`, `langgraph`. */
@@ -305,6 +307,13 @@ export interface ToolModule {
    * Unencrypted (DOC-23 (u)). None when absent.
    */
   profileBadges?(record: ProfileRecord): readonly ProfileBadge[];
+  /**
+   * The form shows what Test found (the API client's discovery, DOC-30 §3.2): the sheet passes it
+   * as `tested` and says nothing of its own when the Test answered.
+   */
+  readonly formShowsTest?: boolean;
+  /** A sentence the delete confirmation adds (how many people keep data on an API, DOC-30 OQ 61); null for none. */
+  deleteNote?(client: MightyClient, record: ProfileRecord): Promise<string | null>;
 }
 
 /** A badge on a profile's row: a short label in a warning or neutral tint, with a longer hint. */
