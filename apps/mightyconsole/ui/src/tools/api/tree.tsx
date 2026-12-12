@@ -1,0 +1,196 @@
+// The open API's tree (DOC-30 §3.14, §3.17.4; mockup t-tree): my environment, the spec's version
+// with Sync now, the spec's tags with their endpoints, my requests under their endpoint (the first
+// is its default), my folders, and my requests the spec no longer has. Favourites, Recent and
+// Samples are row F (TSK-269).
+import type { ReactNode } from "react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
+import { RelativeTime } from "@/components/ui/relative-time";
+import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
+import { ArrowClockwise, ChevronDown, Document, Folder, Info, Shield, Warning } from "@/lib/icons";
+import type { ProfileRecord } from "@/profiles/record";
+import type { ResourceNode } from "../types";
+import { ENV_TEXT, environmentsOf, envColor } from "./profile";
+import { chooseEnvironment, clientOf, stateOf, syncNow } from "./state";
+
+const t = i18n.t;
+const METHOD_TEXT: Record<string, string> = { GET: "text-success-fg", POST: "text-info-fg", PUT: "text-warning-fg", PATCH: "text-warning-fg", DELETE: "text-danger-fg" };
+
+/** An HTTP method in its colour, in the row's icon place. */
+export function Method({ method }: { method: string }) {
+  return <span className={`min-w-control-sm font-mono text-caption-1-strong ${METHOD_TEXT[method] ?? "text-fg-muted"}`}>{method}</span>;
+}
+
+/** The node ids under a profile; the tabs map back to them (`nodeOfTab`). */
+export const node = {
+  env: (p: string) => `${p}/env`,
+  spec: (p: string) => `${p}/overview`,
+  tag: (p: string, tag: string) => `${p}/tag/${tag}`,
+  endpoint: (p: string, key: string) => `${p}/ep/${key}`,
+  request: (p: string, id: string) => `${p}/rq/${id}`,
+  folders: (p: string) => `${p}/folders`,
+  folder: (p: string, id: string) => `${p}/fd/${id}`,
+  notInSpec: (p: string) => `${p}/notin`,
+};
+
+/** The tag an endpoint is drawn under: its first, or the group of endpoints without one. */
+export const tagOf = (e: Pick<ApiEndpoint, "tags">): string => e.tags[0] ?? "";
+
+/** A request's tab: its saved copy, or a new one filled from the endpoint (§3.5). */
+export function openRequest(item: ApiItemSummary): NonNullable<ResourceNode["open"]> {
+  return { kind: "api.request", params: { request: item.id, name: item.name }, title: item.name };
+}
+export function openEndpoint(e: ApiEndpoint): NonNullable<ResourceNode["open"]> {
+  return { kind: "api.request", params: { endpoint: e.key, name: `${e.method} ${e.path}` }, title: `${e.method} ${e.path}` };
+}
+
+function envNode(p: ProfileRecord, connId: string): ResourceNode {
+  const envs = environmentsOf(p.fields);
+  const active = envs.find((e) => e.id === stateOf(connId).prefs?.activeEnvironment);
+  const choose = (id: string) => {
+    const client = clientOf(connId);
+    if (client) void chooseEnvironment(client, connId, id);
+  };
+  const label = active ? active.name : t(($) => $.tree.pickEnvironment, { ns: "api" });
+  const meta: ReactNode = (
+    <span className="flex items-center gap-inline-xs">
+      {active?.protected ? <Icon icon={Shield} size="sm" aria-label={t(($) => $.env.protected, { ns: "api" })} /> : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<IconButton tabIndex={-1} size="small" appearance="subtle" aria-label={t(($) => $.tree.chooseEnvironment, { ns: "api" })} onClick={(e) => e.stopPropagation()} />}>
+          <Icon icon={ChevronDown} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent aria-label={t(($) => $.tree.chooseEnvironment, { ns: "api" })}>
+          <DropdownMenuRadioGroup value={active?.id ?? ""} onValueChange={(v) => choose(String(v))}>
+            {envs.map((e) => (
+              <DropdownMenuRadioItem key={e.id} value={e.id}>
+                <span aria-hidden="true" className={ENV_TEXT[envColor(e)]}>
+                  ●
+                </span>{" "}
+                {e.name}
+                {e.protected ? <Icon icon={Shield} size="sm" /> : null}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
+  );
+  return {
+    id: node.env(p.id),
+    label,
+    icon: active ? <span className={ENV_TEXT[envColor(active)]}>●</span> : <Icon icon={Warning} />,
+    meta,
+    open: { kind: "api.overview", params: {}, title: t(($) => $.tree.overview, { ns: "api" }) },
+    // The keyboard's way to the same choice: the row's context menu.
+    actions: envs.map((e) => ({ label: t(($) => $.tree.useEnvironment, { ns: "api", name: e.name }), run: () => choose(e.id) })),
+  };
+}
+
+function specNode(p: ProfileRecord, connId: string): ResourceNode {
+  const { versions, loading, syncing } = stateOf(connId);
+  const current = versions?.versions.find((v) => v.version === versions.current);
+  const label = current
+    ? t(($) => $.spec.version, { ns: "api", version: current.version })
+    : syncing
+      ? t(($) => $.tree.reading, { ns: "api" })
+      : loading
+        ? t(($) => $.spec.loading, { ns: "api" })
+        : t(($) => $.spec.none, { ns: "api" });
+  const sync = () => {
+    const client = clientOf(connId);
+    if (client) void syncNow(client, connId);
+  };
+  return {
+    id: node.spec(p.id),
+    label,
+    icon: <Icon icon={syncing ? ArrowClockwise : Info} />,
+    meta: (
+      <span className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+        {current ? <RelativeTime date={current.fetchedAt} /> : null}
+        <IconButton tabIndex={-1} size="small" appearance="subtle" aria-label={t(($) => $.spec.syncNow, { ns: "api" })} disabled={syncing} onClick={(e) => (e.stopPropagation(), sync())}>
+          <Icon icon={ArrowClockwise} />
+        </IconButton>
+      </span>
+    ),
+    open: { kind: "api.overview", params: {}, title: t(($) => $.tree.overview, { ns: "api" }) },
+    actions: [{ label: t(($) => $.spec.syncNow, { ns: "api" }), run: sync }],
+  };
+}
+
+const requestNode = (p: string, item: ApiItemSummary): ResourceNode => ({
+  id: node.request(p, item.id),
+  label: item.name,
+  keywords: [item.method, item.path].filter(Boolean).join(" "),
+  icon: item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
+  ...(item.fit.marks.length > 0 ? { meta: <Icon icon={Warning} size="sm" className="text-warning-fg" aria-label={t(($) => $.tree.marks, { ns: "api", count: item.fit.marks.length })} /> } : {}),
+  open: openRequest(item),
+});
+
+/** The whole tree under a connected API. */
+export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
+  const { index, items } = stateOf(connId);
+  const rows: ResourceNode[] = [envNode(p, connId), specNode(p, connId)];
+  if (!index) return rows;
+  const requests = items.filter((i) => i.kind === "request");
+  const mine = new Map<string, ApiItemSummary[]>();
+  for (const r of requests) if (!r.parent && r.endpoint && r.fit.match.state !== "notInSpec") mine.set(r.endpoint, [...(mine.get(r.endpoint) ?? []), r]);
+  const tags = new Map<string, ApiEndpoint[]>();
+  for (const e of index.endpoints) tags.set(tagOf(e), [...(tags.get(tagOf(e)) ?? []), e]);
+  for (const [tag, endpoints] of tags) {
+    rows.push({
+      id: node.tag(p.id, tag),
+      label: tag || t(($) => $.tree.untagged, { ns: "api" }),
+      icon: <Icon icon={Folder} />,
+      meta: <span className="text-caption-1 text-fg-muted">{endpoints.length}</span>,
+      children: endpoints.map((e) => {
+        const own = mine.get(e.key) ?? [];
+        return {
+          id: node.endpoint(p.id, e.key),
+          label: e.path,
+          keywords: [e.method, e.summary, e.operationId].filter(Boolean).join(" "),
+          icon: <Method method={e.method} />,
+          ...(e.deprecated ? { meta: <span className="text-caption-1 text-fg-muted line-through">{t(($) => $.tree.deprecated, { ns: "api" })}</span> } : {}),
+          open: own[0] ? openRequest(own[0]) : openEndpoint(e),
+          ...(own.length > 0 ? { children: own.map((r) => requestNode(p.id, r)) } : {}),
+        };
+      }),
+    });
+  }
+  const folders = items.filter((i) => i.kind === "folder");
+  const inFolder = (parent: string | undefined): ResourceNode[] => [
+    ...folders.filter((f) => f.parent === parent).map((f) => ({ id: node.folder(p.id, f.id), label: f.name, icon: <Icon icon={Folder} />, children: inFolder(f.id) })),
+    ...(parent ? requests.filter((r) => r.parent === parent).map((r) => requestNode(p.id, r)) : []),
+  ];
+  if (folders.length > 0) rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, children: inFolder(undefined) });
+  const outside = requests.filter((r) => !r.parent && (!r.endpoint || r.fit.match.state === "notInSpec"));
+  if (outside.length > 0)
+    rows.push({
+      id: node.notInSpec(p.id),
+      label: t(($) => $.tree.notInSpec, { ns: "api" }),
+      icon: <Icon icon={Warning} />,
+      meta: <span className="text-caption-1 text-fg-muted">{outside.length}</span>,
+      children: outside.map((r) => requestNode(p.id, r)),
+    });
+  return rows;
+}
+
+/** The node lineage of a request tab, from under the profile down (`nodeOfTab`). */
+export function lineageOf(p: ProfileRecord, connId: string, params: Record<string, unknown>): string[] {
+  const { index, items } = stateOf(connId);
+  const byKey = (key: unknown) => index?.endpoints.find((e) => e.key === key);
+  if (typeof params["request"] === "string") {
+    const item = items.find((i) => i.id === params["request"]);
+    if (!item) return [];
+    if (item.parent) {
+      const up: string[] = [];
+      for (let f = items.find((i) => i.id === item.parent); f; f = f.parent ? items.find((i) => i.id === f!.parent) : undefined) up.unshift(node.folder(p.id, f.id));
+      return [node.folders(p.id), ...up, node.request(p.id, item.id)];
+    }
+    const e = item.fit.match.state === "notInSpec" ? undefined : byKey(item.endpoint);
+    return e ? [node.tag(p.id, tagOf(e)), node.endpoint(p.id, e.key), node.request(p.id, item.id)] : [node.notInSpec(p.id), node.request(p.id, item.id)];
+  }
+  const e = byKey(params["endpoint"]);
+  return e ? [node.tag(p.id, tagOf(e)), node.endpoint(p.id, e.key)] : [];
+}

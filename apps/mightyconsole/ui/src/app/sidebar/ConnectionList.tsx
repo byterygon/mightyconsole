@@ -80,6 +80,7 @@ function resourceNodes(profileId: string, nodes: readonly ResourceNode[], rowBut
     const out: TreeNode = { id: `p:${profileId}/${n.id}`, label: n.label };
     if (n.icon !== undefined) out.icon = n.icon;
     if (n.meta !== undefined) out.meta = n.meta;
+    if (n.keywords !== undefined) out.keywords = n.keywords;
     if (n.open && rowButton) out.action = rowButton(n);
     if (n.children) out.children = resourceNodes(profileId, n.children, rowButton);
     return out;

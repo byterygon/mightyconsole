@@ -118,6 +118,39 @@
     "subtitle_one": "OpenAPI {{openapi}} · 1 endpoint",
     "subtitle_other": "OpenAPI {{openapi}} · {{count}} endpoint"
   },
+  "request": {
+    "addHeader": "Thêm header",
+    "addParam": "Thêm param",
+    "baseHint": "URL gốc của {{name}}, do người sửa API đặt. Request chỉ tới được địa chỉ này và các đường dẫn bên dưới.",
+    "colName": "Tên",
+    "colType": "Kiểu",
+    "colValue": "Giá trị",
+    "empty": "trống",
+    "findingsLine": "Hãy chuyển sang biến secret: {{places}}.",
+    "findingsTitle_other": "Đã lưu. {{count}} giá trị trông như secret",
+    "gone": "Không còn trong spec",
+    "headers": "Header",
+    "inCookie": "Cookie",
+    "inHeader": "Header",
+    "inPath": "Path",
+    "inQuery": "Query",
+    "loading": "Đang tải request…",
+    "name": "Tên request",
+    "noEnvironment": "Hãy chọn một môi trường trước",
+    "noParams": "Endpoint này không nhận param nào.",
+    "notSaved": "chưa lưu",
+    "outsideNote": "Ngoài spec: gửi đúng như gõ, không kiểm tra. Path vẫn nằm dưới URL gốc của môi trường.",
+    "params": "Params",
+    "paramsNote": "Path, query, header và cookie param đến từ spec. Header thêm nằm ở Header.",
+    "parts": "Các phần của request",
+    "queryParams": "Query param",
+    "required": "bắt buộc",
+    "save": "Lưu",
+    "saveKeys": "Lưu (Ctrl+S)",
+    "untitled": "Request",
+    "url": "Nơi gửi tới",
+    "valueOf": "Giá trị của {{name}}"
+  },
   "spec": {
     "failedKept": "{{error}}. Bản sao v{{version}} được giữ và dùng tiếp.",
     "failedTitle": "Lần đồng bộ gần nhất thất bại",
@@ -134,7 +167,16 @@
     "label": "API client"
   },
   "tree": {
-    "overview": "Tổng quan"
+    "chooseEnvironment": "Chọn môi trường của tôi",
+    "deprecated": "không dùng nữa",
+    "folders": "Thư mục",
+    "marks_other": "{{count}} trường không còn khớp spec",
+    "notInSpec": "Không có trong spec",
+    "overview": "Tổng quan",
+    "pickEnvironment": "Chọn một môi trường",
+    "reading": "Đang đọc spec…",
+    "untagged": "Endpoint khác",
+    "useEnvironment": "Dùng {{name}}"
   },
   "tried": {
     "notASpec": "không phải spec",

@@ -483,6 +483,39 @@ export default interface Resources {
       "spec": "Spec",
       "subtitle": "OpenAPI {{openapi}} · 1 endpoint" | "OpenAPI {{openapi}} · {{count}} endpoints"
     },
+    "request": {
+      "addHeader": "Add a header",
+      "addParam": "Add a param",
+      "baseHint": "The base URL of {{name}}, set by the API's editors. Requests reach only this address and below it.",
+      "colName": "Name",
+      "colType": "Type",
+      "colValue": "Value",
+      "empty": "empty",
+      "findingsLine": "Move it to a secret variable: {{places}}.",
+      "findingsTitle": "Saved. {{count}} value looks like a secret" | "Saved. {{count}} values look like secrets",
+      "gone": "Not in the spec any more",
+      "headers": "Headers",
+      "inCookie": "Cookie",
+      "inHeader": "Header",
+      "inPath": "Path",
+      "inQuery": "Query",
+      "loading": "Loading the request…",
+      "name": "Request name",
+      "noEnvironment": "Pick an environment first",
+      "noParams": "This endpoint takes no params.",
+      "notSaved": "not saved",
+      "outsideNote": "Outside the spec: sent as typed, not checked. The path stays under the environment's base URL.",
+      "params": "Params",
+      "paramsNote": "Path, query, header and cookie params come from the spec. Extra headers are on Headers.",
+      "parts": "Parts of the request",
+      "queryParams": "Query params",
+      "required": "required",
+      "save": "Save",
+      "saveKeys": "Save (Ctrl+S)",
+      "untitled": "Request",
+      "url": "Where it goes",
+      "valueOf": "Value of {{name}}"
+    },
     "spec": {
       "failedKept": "{{error}}. The copy v{{version}} is kept and used.",
       "failedTitle": "The last sync failed",
@@ -499,7 +532,16 @@ export default interface Resources {
       "label": "API client"
     },
     "tree": {
-      "overview": "Overview"
+      "chooseEnvironment": "Choose my environment",
+      "deprecated": "deprecated",
+      "folders": "Folders",
+      "marks": "{{count}} field no longer fits the spec" | "{{count}} fields no longer fit the spec",
+      "notInSpec": "Not in the spec",
+      "overview": "Overview",
+      "pickEnvironment": "Pick an environment",
+      "reading": "Reading the spec…",
+      "untagged": "Other endpoints",
+      "useEnvironment": "Use {{name}}"
     },
     "tried": {
       "notASpec": "not a spec",
