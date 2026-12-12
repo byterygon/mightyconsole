@@ -320,6 +320,8 @@ fn the_procedures_of_the_spec() {
             Risk::Read,
             defaults,
         ),
+        // Editors only, checked in the procedure (DOC-30 OQ 51, 61).
+        ("api.people", Query, "api.read", Risk::Read, defaults),
         ("api.prefs.get", Query, "api.read", Risk::Read, defaults),
         ("api.prefs.set", Mutation, "api.read", Risk::Write, defaults),
         (
