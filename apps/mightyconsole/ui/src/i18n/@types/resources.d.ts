@@ -574,6 +574,7 @@ export default interface Resources {
       "noEnvironment": "Pick an environment first",
       "noParams": "This endpoint takes no params.",
       "notSaved": "not saved",
+      "notSavedTitle": "Not saved",
       "outsideNote": "Outside the spec: sent as typed, not checked. The path stays under the environment's base URL.",
       "params": "Params",
       "paramsNote": "Path, query, header and cookie params come from the spec. Extra headers are on Headers.",

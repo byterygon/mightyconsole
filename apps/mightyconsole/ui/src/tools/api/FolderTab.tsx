@@ -12,7 +12,8 @@ import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiAuthChoice, ApiItem } from "@/gen/api";
 import { Add, Folder, Save } from "@/lib/icons";
-import type { TabProps } from "../types";
+import type { DescribedError, TabProps } from "../types";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AuthPanel } from "./AuthPanel";
 import { environmentsOf } from "./profile";
 import { reloadItems, useApiState } from "./state";
@@ -28,6 +29,7 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
   const [saved, setSaved] = useState<Draft | null>(null);
   const [inherited, setInherited] = useState<ApiAuthChoice | undefined>(undefined);
   const [error, setError] = useState<unknown>(null);
+  const [saveError, setSaveError] = useState<DescribedError | null>(null);
   const [saving, setSaving] = useState(false);
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
   useLeaveGuard(dirty);
@@ -56,6 +58,7 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
 
   const save = async () => {
     setSaving(true);
+    setSaveError(null);
     try {
       const out = await client.api.requests.save({ connId, request: draft, etag: draft.etag });
       const { findings: _f, basis: _b, createdAt: _c, updatedAt: _u, ...next } = out;
@@ -63,7 +66,7 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
       setSaved(next);
       void reloadItems(client, connId);
     } catch (e) {
-      setError(e);
+      setSaveError(note(e));
     } finally {
       setSaving(false);
     }
@@ -97,6 +100,12 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
           }
         />
         <PageRegion className="flex flex-col gap-stack-md overflow-auto p-inset-lg">
+          {saveError ? (
+            <Alert intent="danger" data-testid="save-error">
+              <AlertTitle>{t(($) => $.request.notSavedTitle)}</AlertTitle>
+              <AlertDescription>{saveError.title}</AlertDescription>
+            </Alert>
+          ) : null}
           <Tabs defaultValue="auth">
             <TabsList aria-label={t(($) => $.folder.parts)}>
               <TabsTrigger value="requests">{t(($) => $.folder.requests)}</TabsTrigger>

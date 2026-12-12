@@ -17,7 +17,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiAuthChoice, ApiFinding, ApiItem, ApiItemDraft, ApiParamValue } from "@/gen/api";
 import { LockClosed, Save, Warning } from "@/lib/icons";
-import type { TabProps } from "../types";
+import type { DescribedError, TabProps } from "../types";
 import { AuthPanel } from "./AuthPanel";
 import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
@@ -62,13 +62,16 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
   const params = tab.params as { request?: string; endpoint?: string; new?: string };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saved, setSaved] = useState<Draft | null>(null);
+  // A new request as it opened: a preview until the person changes it (§3.1).
+  const [start, setStart] = useState<Draft | null>(null);
+  const [saveError, setSaveError] = useState<DescribedError | null>(null);
   const [spec, setSpec] = useState<SpecParam[] | null>(null);
   const [bodyTypes, setBodyTypes] = useState<string[]>([]);
   const [inherited, setInherited] = useState<ApiAuthChoice | undefined>(undefined);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [findings, setFindings] = useState<ApiFinding[]>([]);
-  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved ?? start);
   useLeaveGuard(dirty);
 
   useEffect(() => {
@@ -88,6 +91,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
       const outside = params.new !== undefined ? { ...blank("", "GET", "/", t(($) => $.folder.newRequest)), endpoint: null, ...(params.new ? { parent: params.new } : {}) } : null;
       const d = item ? fromItem(item) : detail ? { ...blank(detail.key, detail.method, detail.path, summaryOf(detail) || `${detail.method} ${detail.path}`), body: types[0] ? bodyOfKind(kindOf({ mediaType: types[0], text: "", form: [] }), types) : null } : outside;
       setDraft(d);
+      setStart(d);
       setSaved(item ? d : null);
     })().catch((e: unknown) => !gone && setError(e));
     return () => {
@@ -111,6 +115,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
   const save = async () => {
     if (saving) return;
     setSaving(true);
+    setSaveError(null);
     try {
       const { etag, ...request } = draft;
       const out = await client.api.requests.save({ connId, request, etag: etag ?? null });
@@ -121,7 +126,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
       void reloadItems(client, connId);
       if (!params.request) navigate?.({ kind: "api.request", params: { request: out.id, name: out.name }, title: out.name }, { replace: true });
     } catch (e) {
-      setError(e);
+      setSaveError(note(e));
     } finally {
       setSaving(false);
     }
@@ -203,6 +208,12 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
             </span>
             </span>
           </div>
+          {saveError ? (
+            <Alert intent="danger" data-testid="save-error">
+              <AlertTitle>{t(($) => $.request.notSavedTitle)}</AlertTitle>
+              <AlertDescription>{saveError.title}</AlertDescription>
+            </Alert>
+          ) : null}
           {findings.length > 0 ? (
             <Alert intent="warning" data-testid="secret-findings">
               <AlertTitle>{t(($) => $.request.findingsTitle, { count: findings.length })}</AlertTitle>

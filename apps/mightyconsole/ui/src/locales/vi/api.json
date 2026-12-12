@@ -209,6 +209,7 @@
     "noEnvironment": "Hãy chọn một môi trường trước",
     "noParams": "Endpoint này không nhận param nào.",
     "notSaved": "chưa lưu",
+    "notSavedTitle": "Chưa lưu",
     "outsideNote": "Ngoài spec: gửi đúng như gõ, không kiểm tra. Path vẫn nằm dưới URL gốc của môi trường.",
     "params": "Params",
     "paramsNote": "Path, query, header và cookie param đến từ spec. Header thêm nằm ở Header.",
