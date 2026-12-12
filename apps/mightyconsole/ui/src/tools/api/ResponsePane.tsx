@@ -1,0 +1,383 @@
+// The response of a send (DOC-30 §3.8.5, §3.16; mockup s-*, e-*): its status, time and size, the
+// spec check, which environment and credential the server used; the body shown as data (JSON in the
+// JSON view with its Query bar, text in a read-only editor, the rest as hex with Save), headers,
+// the cookies it set, the timeline and the checks. A send that failed keeps the request in view.
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { CodeEditor } from "@/components/ui/code-editor";
+import { EmptyState, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
+import { HexView } from "@/components/ui/hex-view";
+import { Icon } from "@/components/ui/icon";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { ApiSendOutput } from "@/gen/api";
+import { ArrowDownload, ArrowRight, CheckmarkCircle, Info, Send, Warning } from "@/lib/icons";
+import type { MightyClient } from "@/app/client";
+import { ValueExplorer } from "@/messaging/ValueExplorer";
+import type { ValueQuery } from "@/messaging/query";
+import type { DescribedError } from "../types";
+import { readBody, shownHeader, toneOf, viewOf } from "./send";
+
+export type Shown = { kind: "none" } | { kind: "sending"; since: number } | { kind: "error"; error: DescribedError } | { kind: "done"; out: ApiSendOutput };
+
+const TONE_TEXT = { success: "text-success-fg", info: "text-info-fg", warning: "text-warning-fg", danger: "text-danger-fg" } as const;
+
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(id);
+  }, []);
+  return <span className="font-mono text-body-1 text-fg-muted">{((now - since) / 1000).toFixed(1)} s</span>;
+}
+
+export function ResponsePane({ shown, envName, client, connId, query, onCancel, onFollow }: {
+  shown: Shown;
+  envName: string;
+  client: MightyClient;
+  connId: string;
+  query: ValueQuery;
+  onCancel(): void;
+  /** Sends a GET to the path a redirect may be followed to. */
+  onFollow(path: string): void;
+}) {
+  const { t, i18n } = useTranslation("api");
+  const size = (n: number) => new Intl.NumberFormat(i18n.language, { style: "unit", unit: n >= 1_048_576 ? "megabyte" : n >= 1024 ? "kilobyte" : "byte", unitDisplay: "narrow", maximumFractionDigits: 1 }).format(n >= 1_048_576 ? n / 1_048_576 : n >= 1024 ? n / 1024 : n);
+  const ms = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);
+
+  if (shown.kind === "none")
+    return (
+      <EmptyState className="flex-1">
+        <EmptyStateIcon>
+          <Icon icon={Send} />
+        </EmptyStateIcon>
+        <EmptyStateTitle>{t(($) => $.response.noneTitle)}</EmptyStateTitle>
+        <EmptyStateDescription>{t(($) => $.response.noneLine)}</EmptyStateDescription>
+      </EmptyState>
+    );
+  if (shown.kind === "sending")
+    return (
+      <div className="flex flex-col gap-stack-md p-inset-lg" role="status">
+        <div className="flex items-center gap-inline-md">
+          <span className="text-body-1-strong">{t(($) => $.response.sending)}</span>
+          <Elapsed since={shown.since} />
+          <span className="flex-1" />
+          <span className="text-body-1 text-fg-muted">{envName}</span>
+        </div>
+        <span className="text-body-1 text-fg-muted">{t(($) => $.response.waiting)}</span>
+        <div>
+          <Button onClick={onCancel}>{t(($) => $.response.cancel)}</Button>
+        </div>
+      </div>
+    );
+  if (shown.kind === "error")
+    return (
+      <div className="flex flex-col gap-stack-md p-inset-lg" data-testid="send-error">
+        <div className="flex items-center gap-inline-md">
+          <span className="text-body-1-strong text-danger-fg">{t(($) => $.response.notSent)}</span>
+          <span className="flex-1" />
+          <span className="text-body-1 text-fg-muted">{envName}</span>
+        </div>
+        <Alert intent="danger">
+          <AlertTitle>{shown.error.title}</AlertTitle>
+          {shown.error.description ? <AlertDescription>{shown.error.description}</AlertDescription> : null}
+        </Alert>
+      </div>
+    );
+
+  const { out } = shown;
+  const tone = toneOf(out.status);
+  const differences = out.check?.mismatches.length ?? 0;
+  const whose = out.credential.whose === "mine" ? t(($) => $.response.credMine) : out.credential.whose === "api" ? t(($) => $.response.credApi) : t(($) => $.response.credNone);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="response">
+      <div className="flex flex-wrap items-center gap-inline-md px-inset-lg py-stack-sm">
+        <span className={`text-body-1-strong ${TONE_TEXT[tone]}`} data-testid="response-status">
+          {out.status} {out.reason}
+        </span>
+        <span className="font-mono text-body-1 text-fg-muted">{ms(out.timeline.timings.totalMs)}</span>
+        <span className="font-mono text-body-1 text-fg-muted">{size(out.body.bytes)}</span>
+        {out.check ? (
+          out.check.unchecked ? (
+            <span className="flex items-center gap-inline-xs text-body-1 text-fg-muted">
+              <Icon icon={Info} size="sm" /> {t(($) => $.response.unchecked)}
+            </span>
+          ) : differences === 0 ? (
+            <span className="flex items-center gap-inline-xs text-body-1 text-success-fg">
+              <Icon icon={CheckmarkCircle} size="sm" /> {t(($) => $.response.matches)}
+            </span>
+          ) : (
+            <span className="flex items-center gap-inline-xs text-body-1 text-warning-fg">
+              <Icon icon={Warning} size="sm" /> {t(($) => $.response.differences, { count: differences })}
+            </span>
+          )
+        ) : (
+          <span className="flex items-center gap-inline-xs text-body-1 text-fg-muted">
+            <Icon icon={Info} size="sm" /> {t(($) => $.response.notInSpec)}
+          </span>
+        )}
+        {out.body.cut ? <Badge variant="warning">{t(($) => $.response.cut, { size: size(out.body.bytes) })}</Badge> : null}
+        {out.unencrypted ? <Badge variant="warning">{t(($) => $.response.unencrypted)}</Badge> : null}
+        <span className="flex-1" />
+        <span className="text-body-1 text-fg-muted" data-testid="response-source">
+          {envName} · {whose}
+          {out.credential.scheme ? ` (${out.credential.scheme})` : ""}
+        </span>
+      </div>
+      {out.replaced.length > 0 ? <p className="px-inset-lg text-caption-1 text-fg-muted">{t(($) => $.response.replaced, { names: out.replaced.join(", ") })}</p> : null}
+      {!out.inHistory ? <p className="px-inset-lg text-caption-1 text-fg-muted">{t(($) => $.response.notInHistory)}</p> : null}
+      <Tabs defaultValue="body" className="flex min-h-0 flex-1 flex-col">
+        <TabsList aria-label={t(($) => $.response.parts)} className="px-inset-lg">
+          <TabsTrigger value="body">{t(($) => $.response.body)}</TabsTrigger>
+          <TabsTrigger value="headers">
+            {t(($) => $.response.headers)} <span className="text-fg-muted">{out.headers.length}</span>
+          </TabsTrigger>
+          <TabsTrigger value="cookies">
+            {t(($) => $.response.cookies)} <span className="text-fg-muted">{out.cookiesSet.length}</span>
+          </TabsTrigger>
+          <TabsTrigger value="timeline">{t(($) => $.response.timeline)}</TabsTrigger>
+          <TabsTrigger value="checks">{t(($) => $.response.checks)}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="body" className="flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg">
+          {out.redirect ? (
+            <Alert intent="info" data-testid="redirect">
+              <AlertTitle>{t(($) => $.response.redirectTitle)}</AlertTitle>
+              <AlertDescription>
+                <span className="font-mono">{out.redirect.location}</span>
+                <br />
+                {out.redirect.follow ? t(($) => $.response.redirectLine) : t(($) => $.response.redirectOther)}
+              </AlertDescription>
+              {out.redirect.follow ? (
+                <div className="pt-stack-sm">
+                  <Button size="small" onClick={() => onFollow(out.redirect!.follow!)}>
+                    <Icon icon={ArrowRight} /> {t(($) => $.response.follow)}
+                  </Button>
+                </div>
+              ) : null}
+            </Alert>
+          ) : null}
+          {out.body.cut ? (
+            <Alert intent="warning">
+              <AlertTitle>{t(($) => $.response.cutTitle)}</AlertTitle>
+              <AlertDescription>{t(($) => $.response.cutLine)}</AlertDescription>
+            </Alert>
+          ) : null}
+          <Body out={out} client={client} connId={connId} query={query} />
+        </TabsContent>
+        <TabsContent value="headers" className="overflow-auto p-inset-lg">
+          <Table aria-label={t(($) => $.response.headers)}>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t(($) => $.response.name)}</TableHead>
+                <TableHead>{t(($) => $.response.value)}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {out.headers.map((h, i) => (
+                <TableRow key={`${h.name}-${i}`}>
+                  <TableCell className="font-mono">{h.name}</TableCell>
+                  <TableCell className="font-mono break-all">{shownHeader(h)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TabsContent>
+        <TabsContent value="cookies" className="flex flex-col gap-stack-sm overflow-auto p-inset-lg">
+          <span className="text-body-1-strong">{t(($) => $.response.cookiesSet)}</span>
+          {out.cookiesSet.length === 0 ? (
+            <p className="text-body-1 text-fg-muted">{t(($) => $.response.noCookies)}</p>
+          ) : (
+            <Table aria-label={t(($) => $.response.cookiesSet)}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t(($) => $.response.name)}</TableHead>
+                  <TableHead>{t(($) => $.response.domainPath)}</TableHead>
+                  <TableHead>{t(($) => $.response.expires)}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {out.cookiesSet.map((c) => (
+                  <TableRow key={`${c.name} ${c.domain} ${c.path}`}>
+                    <TableCell className="font-mono">{c.name}</TableCell>
+                    <TableCell className="font-mono">
+                      {c.domain} {c.path}
+                    </TableCell>
+                    <TableCell>{c.expires ? new Date(c.expires).toLocaleString(i18n.language) : t(($) => $.response.session)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          <p className="text-caption-1 text-fg-muted">{t(($) => $.response.cookiesLine)}</p>
+        </TabsContent>
+        <TabsContent value="timeline" className="flex flex-col gap-stack-md overflow-auto p-inset-lg">
+          <Timeline out={out} ms={ms} />
+        </TabsContent>
+        <TabsContent value="checks" className="flex flex-col gap-stack-sm overflow-auto p-inset-lg">
+          <Checks out={out} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function Body({ out, client, connId, query }: { out: ApiSendOutput; client: MightyClient; connId: string; query: ValueQuery }) {
+  const { t } = useTranslation("api");
+  const [bytes, setBytes] = useState<Uint8Array | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    setBytes(null);
+    setError(null);
+    readBody(client, connId, out.body, controller.signal)
+      .then(setBytes)
+      .catch((e: unknown) => !controller.signal.aborted && setError(e instanceof Error ? e.message : String(e)));
+    return () => controller.abort();
+  }, [client, connId, out]);
+  if (error)
+    return (
+      <Alert intent="danger">
+        <AlertTitle>{t(($) => $.response.readFailed)}</AlertTitle>
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+    );
+  if (!bytes) return <span className="text-body-1 text-fg-muted">{t(($) => $.response.reading)}</span>;
+  const { view, text, language } = viewOf(out.headers, bytes);
+  const save = () => {
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "response";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  if (view === "empty") return <p className="text-body-1 text-fg-muted">{t(($) => $.response.emptyBody)}</p>;
+  if (view === "json") return <ValueExplorer text={text} label={t(($) => $.response.body)} query={query} modeKey="api.response.body" className="min-h-0 flex-1" />;
+  if (view === "text") return <CodeEditor aria-label={t(($) => $.response.body)} value={text} language={language} readOnly className="min-h-panel-sm flex-1" />;
+  const type = out.headers.find((h) => h.name.toLowerCase() === "content-type")?.value ?? "";
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-stack-sm">
+      <div className="flex items-center gap-inline-sm">
+        <span className="text-body-1 text-fg-muted">{t(($) => $.response.asHex, { type: type || "application/octet-stream" })}</span>
+        <span className="flex-1" />
+        <Button size="small" onClick={save}>
+          <Icon icon={ArrowDownload} /> {t(($) => $.response.save)}
+        </Button>
+      </div>
+      <HexView bytes={bytes} aria-label={t(($) => $.response.body)} className="min-h-panel-sm flex-1" />
+    </div>
+  );
+}
+
+function Timeline({ out, ms }: { out: ApiSendOutput; ms: (n: number) => string }) {
+  const { t } = useTranslation("api");
+  const tl = out.timeline;
+  const total = Math.max(tl.timings.totalMs, 1);
+  const tlsEnd = tl.timings.tlsMs !== undefined ? tl.timings.connectMs + tl.timings.tlsMs : tl.timings.connectMs;
+  const bars: [string, number, number][] = [
+    [t(($) => $.response.connect), 0, tl.timings.connectMs],
+    ...(tl.timings.tlsMs !== undefined ? ([["TLS", tl.timings.connectMs, tlsEnd]] as [string, number, number][]) : []),
+    [t(($) => $.response.firstByte), tlsEnd, tl.timings.firstByteMs],
+    [t(($) => $.response.download), tl.timings.firstByteMs, tl.timings.totalMs],
+  ];
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-inline-sm text-body-1" aria-label={t(($) => $.response.path)}>
+        <span className="text-body-1-strong">{t(($) => $.response.path)}</span>
+        <span>{t(($) => $.response.thisServer)}</span>
+        {tl.hops.map((h) => (
+          <span key={h} className="flex items-center gap-inline-xs">
+            <Icon icon={ArrowRight} size="sm" /> {h}
+          </span>
+        ))}
+        <span className="flex items-center gap-inline-xs">
+          <Icon icon={ArrowRight} size="sm" /> <span className="font-mono">{out.url.replace(/^(https?:\/\/[^/]+).*$/, "$1")}</span>
+        </span>
+      </div>
+      <Table aria-label={t(($) => $.response.timings)} data-testid="timings">
+        <TableBody>
+          {bars.map(([name, from, to]) => (
+            <TableRow key={name}>
+              <TableCell className="whitespace-nowrap">{name}</TableCell>
+              <TableCell className="w-full">
+                <span className="relative block h-stack-sm rounded-sm bg-neutral-subtle">
+                  <span className="absolute inset-y-0 rounded-sm bg-accent-solid" style={{ insetInlineStart: `${(from / total) * 100}%`, width: `${Math.max(1, ((to - from) / total) * 100)}%` }} />
+                </span>
+              </TableCell>
+              <TableCell className="text-end font-mono whitespace-nowrap">{ms(Math.max(0, to - from))}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {tl.tls ? (
+        <p className="text-body-1">
+          TLS <b>{tl.tls.version}</b> · {tl.tls.cipher} · {t(($) => $.response.chain, { count: tl.tls.chain })} · <span className="font-mono text-caption-1">SHA-256 {tl.tls.certificateSha256.slice(0, 16)}…</span>
+        </p>
+      ) : null}
+      <pre className="overflow-auto rounded-md border border-border-subtle p-inset-md font-mono text-caption-1" aria-label={t(($) => $.response.exchange)}>
+        {[tl.requestLine, ...tl.requestHeaders.map((h) => `${h.name}: ${h.value}`), "", tl.responseLine, ...out.headers.map((h) => `${h.name}: ${shownHeader(h)}`)].join("\n")}
+      </pre>
+      {tl.dynamic.length > 0 ? (
+        <div className="flex flex-col gap-stack-xs">
+          <span className="text-body-1-strong">{t(($) => $.response.dynamic)}</span>
+          {tl.dynamic.map((d) => (
+            <span key={d.name} className="font-mono text-caption-1">
+              {`{{${d.name}}}`} = {d.value}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <p className="text-caption-1 text-fg-muted">{t(($) => $.response.timelineLine)}</p>
+    </>
+  );
+}
+
+function Checks({ out }: { out: ApiSendOutput }) {
+  const { t } = useTranslation("api");
+  const check = out.check;
+  return (
+    <>
+      <span className="text-body-1-strong">{t(($) => $.response.theSpec)}</span>
+      {!check ? (
+        <p className="text-body-1 text-fg-muted">{t(($) => $.response.notInSpec)}</p>
+      ) : check.unchecked ? (
+        <p className="text-body-1 text-fg-muted">
+          {t(($) => $.response.unchecked)}: {check.unchecked}
+        </p>
+      ) : check.mismatches.length === 0 ? (
+        <p className="flex items-center gap-inline-xs text-body-1 text-success-fg">
+          <Icon icon={CheckmarkCircle} size="sm" /> {t(($) => $.response.matches)}
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-stack-xs" data-testid="mismatches">
+          {check.mismatches.map((m, i) => (
+            <li key={`${m.path}-${i}`} className="flex flex-col rounded-md border border-border-subtle p-inset-sm">
+              <span className="flex items-center gap-inline-xs font-mono text-body-1-strong">
+                <Icon icon={Warning} size="sm" className="text-warning-fg" /> {m.path || "$"}
+              </span>
+              <span className="text-body-1">{m.message}</span>
+            </li>
+          ))}
+          {check.more ? <li className="text-caption-1 text-fg-muted">{t(($) => $.response.moreDifferences)}</li> : null}
+        </ul>
+      )}
+      {out.rules.length > 0 ? (
+        <>
+          <span className="pt-stack-sm text-body-1-strong">{t(($) => $.response.rules)}</span>
+          <ul className="flex flex-col gap-stack-xs">
+            {out.rules.map((r) => (
+              <li key={`${r.on}-${r.folder ?? ""}-${r.index}`} className="flex items-center gap-inline-xs font-mono text-caption-1">
+                {r.passed === false || r.error ? <Icon icon={Warning} size="sm" className="text-danger-fg" /> : <Icon icon={CheckmarkCircle} size="sm" className="text-success-fg" />}
+                {r.variable ? `${r.variable} = ${r.actual}` : r.actual}
+                {r.error ? ` · ${r.error}` : ""}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </>
+  );
+}
