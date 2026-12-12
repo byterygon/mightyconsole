@@ -136,6 +136,8 @@ describe("Send", () => {
     await click([...dialog!.querySelectorAll("button")].find((b) => b.textContent?.includes("Send to production")) ?? null);
     await settle(8);
     expect(calls).toEqual([["write", expect.objectContaining({ environment: "prod", protectedConfirmed: true })]]);
+    // The response names the environment it came from (here the fake's), not the active one.
+    expect(document.querySelector("[data-testid=response-source]")?.textContent).toMatch(/^staging ·/);
   });
 
   test("a viewer: POST is off with the reason, a GET is sent", async () => {

@@ -156,15 +156,16 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
     setConfirming(false);
     const controller = new AbortController();
     sending.current = controller;
-    setShown({ kind: "sending", since: Date.now() });
+    const env = active.id;
+    setShown({ kind: "sending", since: Date.now(), env });
     const { etag: _etag, ...request } = what;
     try {
-      const input = { connId, environment: active.id, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
+      const input = { connId, environment: env, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
       // The server's own limit is 300 s; the call waits a little longer for its answer.
       const out = await client.api.send[procedure](input, { signal: controller.signal, timeoutMs: 310_000 });
       setShown({ kind: "done", out });
     } catch (e) {
-      setShown(controller.signal.aborted ? { kind: "none" } : { kind: "error", error: note(e) });
+      setShown(controller.signal.aborted ? { kind: "none" } : { kind: "error", error: note(e), env });
     } finally {
       if (sending.current === controller) sending.current = null;
     }
@@ -220,7 +221,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
             </Button>
           }
         />
-        <PageRegion className="flex min-h-0 flex-col gap-stack-md p-inset-lg">
+        <PageRegion className="flex min-h-0 flex-col gap-stack-md pt-inset-lg">
+          <div className="flex flex-col gap-stack-md px-inset-lg">
           <div className="flex min-w-0 items-center gap-inline-sm">
           <div className="flex min-w-0 flex-1 items-center gap-inline-sm rounded-md border border-border-subtle p-inline-sm font-mono text-body-1" aria-label={t(($) => $.request.url)} role="group">
             {draft.endpoint ? (
@@ -238,7 +240,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
             {active ? (
               <span className="flex shrink-0 items-center gap-inline-xs text-fg-muted" title={t(($) => $.request.baseHint, { name: active.name })}>
                 <Icon icon={active.baseUrl.startsWith("http://") ? Warning : LockClosed} size="sm" />
-                {active.baseUrl}
+                {active.baseUrl.replace(/\/+$/, "")}
               </span>
             ) : (
               <span className="shrink-0 pe-inline-sm text-warning-fg">{t(($) => $.request.noEnvironment)}</span>
@@ -272,8 +274,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
               <AlertDescription>{t(($) => $.request.findingsLine, { places: findings.map((f) => f.place).join(", ") })}</AlertDescription>
             </Alert>
           ) : null}
-          <Resizable orientation="horizontal" className="-mx-inset-lg min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)}>
-          <ResizablePanel defaultSize={54} minSize={30} className="flex min-h-0 min-w-0 flex-col overflow-auto px-inset-lg pt-stack-sm">
+          </div>
+          <Resizable orientation="horizontal" className="min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)}>
+          <ResizablePanel defaultSize={50} minSize={30} className="flex min-h-0 min-w-0 flex-col overflow-auto px-inset-lg pt-stack-sm">
           <Tabs defaultValue="params">
             <TabsList aria-label={t(($) => $.request.parts)}>
               <TabsTrigger value="params">{t(($) => $.request.params)}</TabsTrigger>
@@ -355,9 +358,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
           </Tabs>
           </ResizablePanel>
           <ResizableHandle />
-          <ResizablePanel defaultSize={46} minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
+          <ResizablePanel defaultSize={50} minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
             <section aria-label={t(($) => $.response.region)} className="flex min-h-0 flex-1 flex-col">
-              <ResponsePane shown={shown} envName={active?.name ?? ""} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", path, params: [], body: null })} />
+              <ResponsePane shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", path, params: [], body: null })} />
             </section>
           </ResizablePanel>
           </Resizable>
