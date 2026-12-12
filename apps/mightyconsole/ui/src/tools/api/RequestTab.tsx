@@ -19,7 +19,7 @@ import type { ApiAuthChoice, ApiFinding, ApiItem, ApiItemDraft, ApiParamValue } 
 import { LockClosed, Save, Warning } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { AuthPanel } from "./AuthPanel";
-import { BodyPanel } from "./BodyPanel";
+import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
 import { environmentsOf } from "./profile";
 import { reloadItems, useApiState } from "./state";
@@ -82,10 +82,11 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
       const detail = key ? await client.api.spec.endpoint({ connId, key, version: null }).catch(() => null) : null;
       if (gone) return;
       setSpec(detail ? paramsOf(detail) : null);
-      setBodyTypes(detail ? bodyTypesOf(detail) : []);
+      const types = detail ? bodyTypesOf(detail) : [];
+      setBodyTypes(types);
       setInherited(got?.inherited.auth);
       const outside = params.new !== undefined ? { ...blank("", "GET", "/", t(($) => $.folder.newRequest)), endpoint: null, ...(params.new ? { parent: params.new } : {}) } : null;
-      const d = item ? fromItem(item) : detail ? blank(detail.key, detail.method, detail.path, summaryOf(detail) || `${detail.method} ${detail.path}`) : outside;
+      const d = item ? fromItem(item) : detail ? { ...blank(detail.key, detail.method, detail.path, summaryOf(detail) || `${detail.method} ${detail.path}`), body: types[0] ? bodyOfKind(kindOf({ mediaType: types[0], text: "", form: [] }), types) : null } : outside;
       setDraft(d);
       setSaved(item ? d : null);
     })().catch((e: unknown) => !gone && setError(e));
