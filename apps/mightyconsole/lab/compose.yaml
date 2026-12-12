@@ -25,7 +25,7 @@ services:
     profiles: [tools]
 
   nats:
-    image: nats:2.12-alpine@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6
+    image: nats:2.14-alpine@sha256:311da47e2f31c26e99c623cd78d486a1e8ab039c49b32652770bb91a4f70512e
     command: ["-c", "/generated/nats.conf"]
     volumes: ["./.generated:/generated:ro", "nats-data:/data"]
     ports: ["127.0.0.1:4222:4222", "127.0.0.1:8222:8222"]
@@ -38,7 +38,7 @@ services:
   # A cluster of three JetStream servers, for the cluster actions of a stream and a consumer
   # (TSK-259). Host ports 14222 to 14224; the user and password are `lab`.
   nats-c1: &nats-cluster
-    image: nats:2.12-alpine@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6
+    image: nats:2.14-alpine@sha256:311da47e2f31c26e99c623cd78d486a1e8ab039c49b32652770bb91a4f70512e
     command: ["-c", "/nats.conf"]
     volumes: ["./nats-cluster/nats.conf:/nats.conf:ro"]
     environment: { SERVER_NAME: nats-c1 }
@@ -59,7 +59,7 @@ services:
 
   # Token and `.creds` (operator mode) authentication, each on a server of its own (TSK-85).
   nats-token:
-    image: nats:2.12-alpine@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6
+    image: nats:2.14-alpine@sha256:311da47e2f31c26e99c623cd78d486a1e8ab039c49b32652770bb91a4f70512e
     command: ["-c", "/generated/nats-token.conf"]
     volumes: ["./.generated:/generated:ro"]
     ports: ["127.0.0.1:4223:4223"]
@@ -70,7 +70,7 @@ services:
     profiles: [nats, all]
 
   nats-jwt:
-    image: nats:2.12-alpine@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6
+    image: nats:2.14-alpine@sha256:311da47e2f31c26e99c623cd78d486a1e8ab039c49b32652770bb91a4f70512e
     command: ["-c", "/generated/nats-jwt.conf"]
     volumes: ["./.generated:/generated:ro"]
     ports: ["127.0.0.1:4224:4224"]
@@ -299,7 +299,7 @@ services:
     profiles: [routes, all]
 
   routes-nats:
-    image: nats:2.12-alpine@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6
+    image: nats:2.14-alpine@sha256:311da47e2f31c26e99c623cd78d486a1e8ab039c49b32652770bb91a4f70512e
     command: ["-p", "4222", "-m", "8222"]
     networks:
       routes-internal: { aliases: [nats.routes.internal] }

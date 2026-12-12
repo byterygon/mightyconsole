@@ -34,7 +34,7 @@ use std::collections::BTreeMap;
 use time::OffsetDateTime;
 use ts_rs::TS;
 
-use super::client::{NatsClient, headers_of, remote, subscribe_subject};
+use super::client::{LEVEL_2_12, LEVEL_2_14, NatsClient, headers_of, remote, subscribe_subject};
 use super::{TOOL, handle};
 use crate::core::messaging::decode_row;
 use crate::core::messaging::record::MessageRecord;
@@ -179,6 +179,15 @@ pub struct NatsStreamConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub subject_delete_marker_ttl_ms: Option<u64>,
+    /// Counters (`allow_msg_counter`, NATS 2.12): only at create (DOC-21 §6.8.3).
+    pub allow_counter: bool,
+    /// Message schedules (`allow_msg_schedules`, NATS 2.12): never off again (§6.8.4).
+    pub allow_schedules: bool,
+    /// Atomic batch publish (`allow_atomic`, NATS 2.12).
+    pub allow_atomic: bool,
+    /// Batch publish, fast ingest (`allow_batched`, NATS 2.14): shown and kept, not used to
+    /// publish (OQ 161). NATS 2.12 refuses the field (10025), so it is sent only when on.
+    pub allow_batched: bool,
     pub compression: NatsCompression,
     /// Labels for people and tools. The server adds `_nats.*` keys: they are shown, never sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -322,6 +331,11 @@ pub struct NatsStreamSummary {
     pub sealed: bool,
     /// Whether a message may carry `Nats-TTL`: the Publish tab shows its TTL field only then.
     pub allow_message_ttl: bool,
+    /// The NATS 2.12 and 2.14 switches, as in `NatsStreamConfig` (DOC-21 §6.8.8).
+    pub allow_counter: bool,
+    pub allow_schedules: bool,
+    pub allow_atomic: bool,
+    pub allow_batched: bool,
     /// The stream it mirrors.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -762,6 +776,10 @@ mod code {
 fn field_of(description: &str) -> Option<&'static str> {
     let d = description.to_ascii_lowercase();
     let rules: &[(&[&str], &str)] = &[
+        // NATS 2.14.10's words (10052): "counter stream cannot use message TTLs", "can not change
+        // message counter setting", "message schedules can not be disabled".
+        (&["counter"], "allowCounter"),
+        (&["message schedul"], "allowSchedules"),
         (&["transform"], "subjectTransform"),
         (&["republish"], "republish"),
         (&["metadata"], "metadata"),
@@ -965,6 +983,10 @@ impl From<&stream::Config> for NatsStreamConfig {
             deny_purge: c.deny_purge,
             allow_message_ttl: c.allow_message_ttl,
             subject_delete_marker_ttl_ms: c.subject_delete_marker_ttl.map(ms),
+            allow_counter: c.allow_message_counter,
+            allow_schedules: c.allow_message_schedules,
+            allow_atomic: c.allow_atomic_publish,
+            allow_batched: c.allow_batch_publish,
             compression: match c.compression {
                 Some(Compression::S2) => NatsCompression::S2,
                 _ => NatsCompression::None,
@@ -1076,8 +1098,28 @@ fn summary(i: &stream::Info) -> NatsStreamSummary {
         retention: c.retention,
         sealed: c.sealed,
         allow_message_ttl: c.allow_message_ttl,
+        allow_counter: c.allow_counter,
+        allow_schedules: c.allow_schedules,
+        allow_atomic: c.allow_atomic,
+        allow_batched: c.allow_batched,
         mirror: c.mirror.map(|m| m.name),
     }
+}
+
+/// Refuses a NATS 2.12 or 2.14 switch the server's API level does not know, as `Conflict` before
+/// anything is sent (DOC-21 §6.8.2, OQ 156).
+async fn check_switches(c: &NatsClient, s: &NatsStreamConfig) -> Result<(), ToolError> {
+    for (on, need, field) in [
+        (s.allow_counter, LEVEL_2_12, "allowCounter"),
+        (s.allow_schedules, LEVEL_2_12, "allowSchedules"),
+        (s.allow_atomic, LEVEL_2_12, "allowAtomic"),
+        (s.allow_batched, LEVEL_2_14, "allowBatched"),
+    ] {
+        if on {
+            c.need_level(need, field).await?;
+        }
+    }
+    Ok(())
 }
 
 /// A stream or consumer name: not empty, none of `. * > / \` or spaces (nats-server's rule).
@@ -1189,6 +1231,10 @@ fn apply(target: &mut stream::Config, c: &NatsStreamConfig) -> Result<(), ToolEr
     target.deny_delete = c.deny_delete;
     target.deny_purge = c.deny_purge;
     target.allow_message_ttl = c.allow_message_ttl;
+    target.allow_message_counter = c.allow_counter;
+    target.allow_message_schedules = c.allow_schedules;
+    target.allow_atomic_publish = c.allow_atomic;
+    target.allow_batch_publish = c.allow_batched;
     target.subject_delete_marker_ttl =
         match positive_u("subjectDeleteMarkerTtlMs", c.subject_delete_marker_ttl_ms)? {
             Some(v) if v < MIN_TTL_MS => {
@@ -1901,6 +1947,7 @@ impl NatsStreamsApi {
         };
         apply(&mut config, &input.config)?;
         config.first_sequence = positive_u("firstSequence", input.config.first_sequence)?;
+        check_switches(&h.value, &input.config).await?;
         let info: stream::Info = api(
             &h.value,
             "create stream",
@@ -1930,6 +1977,7 @@ impl NatsStreamsApi {
         }
         let mut config = current.config.clone();
         apply(&mut config, &input.config)?;
+        check_switches(&h.value, &input.config).await?;
         let info: stream::Info = api(
             &h.value,
             "update stream",
@@ -2869,6 +2917,10 @@ mod tests {
             deny_purge: false,
             allow_message_ttl: true,
             subject_delete_marker_ttl_ms: Some(600_000),
+            allow_counter: false,
+            allow_schedules: true,
+            allow_atomic: true,
+            allow_batched: false,
             compression: NatsCompression::S2,
             metadata: Some(BTreeMap::from([("team".into(), "orders".into())])),
             subject_transform: Some(NatsSubjectTransform {
@@ -2906,6 +2958,21 @@ mod tests {
         assert_eq!(c.compression, Some(Compression::S2));
         let back = NatsStreamConfig::from(&c);
         assert_eq!(back, form());
+    }
+
+    #[test]
+    fn a_switch_that_is_off_is_not_sent() {
+        // NATS 2.12 refuses `allow_batched` as an unknown field (10025, DOC-21 §6.8.1).
+        let mut c = stream::Config {
+            name: "ORDERS".into(),
+            ..stream::Config::default()
+        };
+        apply(&mut c, &form()).unwrap();
+        let json = serde_json::to_value(&c).unwrap();
+        assert_eq!(json["allow_msg_schedules"], true);
+        assert_eq!(json["allow_atomic"], true);
+        assert!(json.get("allow_batched").is_none(), "{json}");
+        assert!(json.get("allow_msg_counter").is_none(), "{json}");
     }
 
     #[test]

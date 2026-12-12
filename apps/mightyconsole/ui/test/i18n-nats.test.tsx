@@ -68,7 +68,7 @@ async function mount(ui: ReactNode) {
 /** A fixed instant (microseconds, November 2026): a month's name on screen does not change with the day the test runs. */
 const now = 1_794_000_000_000_000;
 const STREAM: NatsStreamInfo = {
-  config: { name: "ORDERS", subjects: ["orders.>"], storage: "file", retention: "limits", discard: "old", discardNewPerSubject: false, maxBytes: 1024 ** 3, replicas: 3, duplicateWindowMs: 120_000, allowDirect: true, allowRollup: false, denyDelete: false, denyPurge: false, allowMessageTtl: false, compression: "s2", sealed: false, sources: [] },
+  config: { name: "ORDERS", subjects: ["orders.>"], storage: "file", retention: "limits", discard: "old", discardNewPerSubject: false, maxBytes: 1024 ** 3, replicas: 3, duplicateWindowMs: 120_000, allowDirect: true, allowRollup: false, denyDelete: false, denyPurge: false, allowMessageTtl: false, allowCounter: false, allowSchedules: false, allowAtomic: false, allowBatched: false, compression: "s2", sealed: false, sources: [] },
   createdUs: now,
   state: { messages: 1_284_507, bytes: 1024, firstSequence: 1_002_113, firstUs: now, lastSequence: 2_286_619, lastUs: now, consumers: 1, subjects: 1, deleted: 2 },
   cluster: { name: "eu", leader: "nats-2", replicas: [{ name: "nats-1", current: true, offline: false, lag: 3, activeMs: 10 }] },
@@ -93,7 +93,7 @@ const SERVER: NatsServerInfoOutput = {
   server: { serverId: "NCQ4XKZ", serverName: "nats-2", version: "2.12.1", go: "go1.24", host: "0.0.0.0", port: 4222, maxPayload: 1_048_576, proto: 1, clientId: 1182, clientIp: "127.0.0.1", connectUrls: ["nats-1:4222"], headers: true, authRequired: true, tlsRequired: false, jetstream: true, lameDuckMode: false, cluster: "eu" },
   rttMs: 0.6,
   connection: { name: "mightyconsole", servers: ["nats://127.0.0.1:4222"], tls: true, auth: "nkey", state: "connected", inMessages: 10, outMessages: 4, inBytes: 2048, outBytes: 512, connects: 1 },
-  jetstream: { memory: 120 * 1024 * 1024, storage: 1900 * 1024 * 1024, streams: 3, consumers: 7, limits: { maxStorage: 10 * 1024 * 1024 * 1024, maxStreams: 50 }, apiTotal: 18204, apiErrors: 2 },
+  jetstream: { memory: 120 * 1024 * 1024, storage: 1900 * 1024 * 1024, streams: 3, consumers: 7, limits: { maxStorage: 10 * 1024 * 1024 * 1024, maxStreams: 50 }, apiTotal: 18204, apiErrors: 2, apiLevel: 4 },
 };
 const entry = (rev: number): MessageRecord => ({ source: "config", subject: "feature.checkout", sequence: String(rev), timestampUs: now, timestampKind: "stored", operation: "put", payloadRaw: btoa("hello"), payloadSize: 5, payloadTruncated: false, payloadText: "hello", payloadCodec: "utf8" });
 const BUCKET = { bucket: "config", values: 7, bytes: 546, history: 5, storage: "file" as const, replicas: 1, compression: false, createdUs: now };

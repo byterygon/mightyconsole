@@ -31,6 +31,11 @@ export interface StreamDraft {
   allowMessageTtl: boolean;
   /** How long a delete marker stays when a TTL removes a subject's last message; empty: none. */
   subjectDeleteMarkerTtl: string;
+  /** The NATS 2.12 and 2.14 switches (DOC-21 §6.8): counters only at create, schedules one way. */
+  allowCounter: boolean;
+  allowSchedules: boolean;
+  allowAtomic: boolean;
+  allowBatched: boolean;
   compression: NatsCompression;
   /** Labels a person sets; the server's own `_nats.*` ones are never in it. */
   metadata: { key: string; value: string }[];
@@ -49,7 +54,7 @@ export interface StreamDraft {
 export type StreamField = keyof StreamDraft;
 
 /** Fixed once the stream exists (nats-server refuses to change them). */
-export const FIXED_AFTER_CREATE: readonly StreamField[] = ["name", "storage", "retention", "firstSequence"];
+export const FIXED_AFTER_CREATE: readonly StreamField[] = ["name", "storage", "retention", "firstSequence", "allowCounter"];
 
 /** Metadata keys the server writes itself: shown, never sent. */
 export const SERVER_LABEL = /^_nats\./;
@@ -76,6 +81,10 @@ export const EMPTY_STREAM: StreamDraft = {
   denyPurge: false,
   allowMessageTtl: false,
   subjectDeleteMarkerTtl: "",
+  allowCounter: false,
+  allowSchedules: false,
+  allowAtomic: false,
+  allowBatched: false,
   compression: "none",
   metadata: [],
   transformSource: "",
@@ -145,6 +154,10 @@ export function draftOf(c: NatsStreamConfig): StreamDraft {
     denyPurge: c.denyPurge,
     allowMessageTtl: c.allowMessageTtl,
     subjectDeleteMarkerTtl: durationText(c.subjectDeleteMarkerTtlMs),
+    allowCounter: c.allowCounter,
+    allowSchedules: c.allowSchedules,
+    allowAtomic: c.allowAtomic,
+    allowBatched: c.allowBatched,
     compression: c.compression,
     metadata: Object.entries(c.metadata ?? {})
       .filter(([key]) => !SERVER_LABEL.test(key))
@@ -221,6 +234,10 @@ export function configOf(d: StreamDraft, base?: NatsStreamConfig): NatsStreamCon
     denyDelete: d.denyDelete,
     denyPurge: d.denyPurge,
     allowMessageTtl: d.allowMessageTtl,
+    allowCounter: d.allowCounter,
+    allowSchedules: d.allowSchedules,
+    allowAtomic: d.allowAtomic,
+    allowBatched: d.allowBatched,
     compression: d.compression,
     sealed: base?.sealed ?? false,
     sources: base?.sources ?? [],
@@ -273,4 +290,15 @@ export function deleteMessageReason(c: NatsStreamConfig): string | null {
   if (c.denyDelete) return i18n.t(($) => $.readOnly.denyDelete, { ns: "nats" });
   if (c.mirror) return i18n.t(($) => $.readOnly.mirrorDelete, { ns: "nats", name: c.mirror.name });
   return null;
+}
+
+/** The NATS 2.12 and 2.14 switches that are on, by name (the Publishing line of the form and of Info). */
+export function publishingLine(c: Pick<NatsStreamConfig, "allowCounter" | "allowSchedules" | "allowAtomic" | "allowBatched">): string {
+  const on = [
+    c.allowCounter && i18n.t(($) => $.streamForm.allowCounter, { ns: "nats" }),
+    c.allowSchedules && i18n.t(($) => $.streamForm.allowSchedules, { ns: "nats" }),
+    c.allowAtomic && i18n.t(($) => $.streamForm.allowAtomic, { ns: "nats" }),
+    c.allowBatched && i18n.t(($) => $.streamForm.allowBatched, { ns: "nats" }),
+  ].filter(Boolean);
+  return on.length > 0 ? on.join(" · ") : i18n.t(($) => $.value.none, { ns: "nats" });
 }

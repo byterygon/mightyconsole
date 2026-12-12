@@ -3,8 +3,9 @@
 // their values. On edit, what the server cannot change after creation is read only with a lock
 // and says so. The server's error marks the field it names and keeps the rest of the form.
 import { useSheetGuard } from "@/app/leave-guard";
-import { useEffect, useState } from "react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { useEffect, useState, type ReactNode } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { JsonView } from "@/app/json-view";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -22,7 +23,8 @@ import type { NatsStreamConfig, NatsStreamInfo } from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
 import { Code, LockClosed, Save } from "@/lib/icons";
 import { SubjectsInput } from "./SubjectsInput";
-import { EMPTY_STREAM, FIXED_AFTER_CREATE, SERVER_LABEL, configOf, draftField, draftOf, streamErrors, type StreamDraft, type StreamField } from "./stream-form";
+import { EMPTY_STREAM, FIXED_AFTER_CREATE, SERVER_LABEL, configOf, draftField, draftOf, publishingLine, streamErrors, type StreamDraft, type StreamField } from "./stream-form";
+import { levelReason, useServerLevel, type NatsVersion } from "./api-level";
 import { HintLabel } from "@/app/form-parts";
 import { useTranslation } from "react-i18next";
 
@@ -47,6 +49,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
   const editing = stream !== undefined;
   const [d, setD] = useState<StreamDraft>(EMPTY_STREAM);
   const releaseGuard = useSheetGuard(open, d);
+  const level = useServerLevel(client, connId, open);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState<{ title: string; field: StreamField | null } | null>(null);
@@ -99,6 +102,9 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
 
   // Message TTL cannot be turned off once on (DOC-21 OQ 144, checked in the lab: 10052).
   const ttlLocked = editing && stream.allowMessageTtl;
+  // A counter stream needs limits retention and discard old and rules out TTL and schedules (10052).
+  const counter = d.allowCounter;
+  const ttlBlocked = !ttlLocked && counter;
   const ttlLine = d.allowMessageTtl ? (d.subjectDeleteMarkerTtl ? t(($) => $.streamForm.line.ttlMarker, { marker: d.subjectDeleteMarkerTtl }) : t(($) => $.streamForm.line.ttlOn)) : t(($) => $.streamForm.line.ttlOff);
 
   const serverLabels = Object.entries(stream?.metadata ?? {}).filter(([key]) => SERVER_LABEL.test(key));
@@ -143,6 +149,34 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
       {errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null}
     </Field>
   );
+
+  // Schedules: one way (10052), and NATS refuses them with discard new, with sources and on a counter stream.
+  const schedulesLocked = editing && stream.allowSchedules;
+  // A reason never traps a switch that is on: it can always be turned off before Save.
+  const schedulesWhy = schedulesLocked ? t(($) => $.streamForm.schedulesLocked) : d.allowSchedules ? null : counter ? t(($) => $.streamForm.notWithCounter) : d.discard === "new" ? t(($) => $.streamForm.schedulesNotWithDiscardNew) : editing && stream.sources.length > 0 ? t(($) => $.streamForm.schedulesNotWithSources) : null;
+  // A switch of NATS 2.12 or 2.14: off with the version below the server's level (DOC-21 OQ 156), never hidden.
+  const flag = (f: "allowCounter" | "allowSchedules" | "allowAtomic" | "allowBatched", need: NatsVersion, label: string, description: string, hint: string, blocked: string | null = null, locked = false, extra: ReactNode = null) => {
+    const why = (locked ? blocked : null) ?? levelReason(need, level, profileName) ?? blocked;
+    return (
+      <Field invalid={errorOf(f) !== null}>
+        <HintLabel hint={hint} about={label}>
+          <Switch
+            checked={d[f]}
+            onCheckedChange={(v) => set(f === "allowCounter" && v ? { allowCounter: true, retention: "limits", discard: "old", allowMessageTtl: false, allowSchedules: false } : ({ [f]: v } as Partial<StreamDraft>))}
+            disabled={why !== null}
+          />{" "}
+          {label}{" "}
+          <Badge title={t(($) => $.level.badge, { version: need })} className="font-mono">
+            {need}
+          </Badge>{" "}
+          <Locked on={locked} />
+        </HintLabel>
+        <FieldDescription>{why ?? description}</FieldDescription>
+        {extra}
+        {errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null}
+      </Field>
+    );
+  };
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} size="lg">
@@ -204,14 +238,14 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                 <Field invalid={errorOf("retention") !== null}>
                   <HintLabel hint={t(($) => $.streamForm.retentionHint)}>{t(($) => $.term.retention)}</HintLabel>
                   <div className="flex items-center gap-inline-sm">
-                    <ToggleGroup aria-label={t(($) => $.term.retention)} value={[d.retention]} onValueChange={(v) => v[0] && set({ retention: v[0] as StreamDraft["retention"] })} disabled={fixed("retention")}>
+                    <ToggleGroup aria-label={t(($) => $.term.retention)} value={[d.retention]} onValueChange={(v) => v[0] && set({ retention: v[0] as StreamDraft["retention"] })} disabled={fixed("retention") || counter}>
                       <ToggleGroupItem value="limits">{t(($) => $.field.limits)}</ToggleGroupItem>
                       <ToggleGroupItem value="interest">{t(($) => $.term.interest)}</ToggleGroupItem>
                       <ToggleGroupItem value="workQueue">{t(($) => $.term.workQueueTitle)}</ToggleGroupItem>
                     </ToggleGroup>
                     <Locked on={fixed("retention")} />
                   </div>
-                  <FieldDescription>{fixed("retention") ? t(($) => $.streamForm.fixedDescription) : t(($) => $.streamForm.retentionDescription)}</FieldDescription>
+                  <FieldDescription>{counter ? t(($) => $.streamForm.retentionByCounter) : fixed("retention") ? t(($) => $.streamForm.fixedDescription) : t(($) => $.streamForm.retentionDescription)}</FieldDescription>
                   {errorOf("retention") ? <FieldError match>{errorOf("retention")}</FieldError> : null}
                 </Field>
               </div>
@@ -234,11 +268,12 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                       ]}
                       value={d.discard}
                       onValueChange={(discard) => set({ discard: discard ?? "old" })}
+                      disabled={counter}
                     >
                       <SelectItem value="old">{t(($) => $.streamForm.discardOld)}</SelectItem>
                       <SelectItem value="new">{t(($) => $.streamForm.discardNew)}</SelectItem>
                     </Select>
-                    <FieldDescription>{t(($) => $.streamForm.discardDescription)}</FieldDescription>
+                    <FieldDescription>{counter ? t(($) => $.streamForm.discardByCounter) : t(($) => $.streamForm.discardDescription)}</FieldDescription>
                   </Field>
                   {d.discard === "new" ? toggle("discardNewPerSubject", t(($) => $.streamForm.perSubjectToo), t(($) => $.streamForm.perSubjectTooDescription)) : null}
                 </div>
@@ -249,12 +284,47 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                   {text("duplicateWindow", t(($) => $.streamForm.duplicateWindow), "2m", t(($) => $.streamForm.duplicateWindowDescription))}
                 </div>
               </Fold>
+              <Fold title={t(($) => $.streamForm.publishing)} value={publishingLine(d)} open>
+                <p className="text-body-1 text-fg-muted">{t(($) => $.streamForm.publishingDescription)}</p>
+                {flag(
+                  "allowCounter",
+                  "2.12",
+                  t(($) => $.streamForm.allowCounter),
+                  t(($) => $.streamForm.allowCounterDescription),
+                  t(($) => $.streamForm.allowCounterHint),
+                  editing ? t(($) => $.streamForm.counterLocked) : null,
+                  editing,
+                  counter && !editing ? (
+                    <>
+                      <FieldDescription>{t(($) => $.streamForm.counterLocked)}</FieldDescription>
+                      <FieldDescription>{t(($) => $.streamForm.counterTotalHint)}</FieldDescription>
+                    </>
+                  ) : null,
+                )}
+                {flag(
+                  "allowSchedules",
+                  "2.12",
+                  t(($) => $.streamForm.allowSchedules),
+                  t(($) => $.streamForm.allowSchedulesDescription),
+                  t(($) => $.streamForm.allowSchedulesHint),
+                  schedulesWhy,
+                  schedulesLocked,
+                  d.allowSchedules && !schedulesLocked ? (
+                    <Alert intent="warning" className="mt-stack-xs">
+                      <AlertTitle>{t(($) => $.streamForm.schedulesOneWayTitle)}</AlertTitle>
+                      <AlertDescription>{t(($) => $.streamForm.schedulesOneWay)}</AlertDescription>
+                    </Alert>
+                  ) : null,
+                )}
+                {flag("allowAtomic", "2.12", t(($) => $.streamForm.allowAtomic), t(($) => $.streamForm.allowAtomicDescription), t(($) => $.streamForm.allowAtomicHint))}
+                {flag("allowBatched", "2.14", t(($) => $.streamForm.allowBatched), t(($) => $.streamForm.allowBatchedDescription), t(($) => $.streamForm.allowBatchedHint))}
+              </Fold>
               <Fold title={t(($) => $.streamForm.messageTtl)} value={ttlLine}>
                 <Field invalid={errorOf("allowMessageTtl") !== null}>
                   <FieldLabel>
-                    <Switch checked={d.allowMessageTtl} onCheckedChange={(allowMessageTtl) => set({ allowMessageTtl })} disabled={ttlLocked} /> {t(($) => $.streamForm.allowMessageTtl)} <Locked on={ttlLocked} />
+                    <Switch checked={d.allowMessageTtl} onCheckedChange={(allowMessageTtl) => set({ allowMessageTtl })} disabled={ttlLocked || ttlBlocked} /> {t(($) => $.streamForm.allowMessageTtl)} <Locked on={ttlLocked} />
                   </FieldLabel>
-                  <FieldDescription>{ttlLocked ? t(($) => $.streamForm.ttlLocked) : t(($) => $.streamForm.allowMessageTtlDescription)}</FieldDescription>
+                  <FieldDescription>{ttlLocked ? t(($) => $.streamForm.ttlLocked) : ttlBlocked ? t(($) => $.streamForm.notWithCounter) : t(($) => $.streamForm.allowMessageTtlDescription)}</FieldDescription>
                   {d.allowMessageTtl && !ttlLocked ? (
                     <Alert intent="warning" className="mt-stack-xs">
                       <AlertDescription>{t(($) => $.streamForm.ttlOneWay)}</AlertDescription>

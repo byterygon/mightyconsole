@@ -107,7 +107,7 @@ const serverInfo = (patch: Partial<NatsServerInfoOutput> = {}): NatsServerInfoOu
   server: { serverId: "NCQ4XKZ", serverName: "nats-2", version: "2.12.1", go: "go1.24", host: "0.0.0.0", port: 4222, maxPayload: 1_048_576, proto: 1, clientId: 1182, clientIp: "127.0.0.1", connectUrls: ["nats-1:4222"], headers: true, authRequired: true, tlsRequired: false, jetstream: true, lameDuckMode: false, cluster: "eu" },
   rttMs: 0.6,
   connection: { name: "mightyconsole", servers: ["nats://127.0.0.1:4222"], tls: true, auth: "nkey", state: "connected", inMessages: 10, outMessages: 4, inBytes: 2048, outBytes: 512, connects: 1 },
-  jetstream: { memory: 120 * 1024 * 1024, storage: 1900 * 1024 * 1024, streams: 3, consumers: 7, limits: { maxStorage: 10 * 1024 * 1024 * 1024, maxStreams: 50 }, apiTotal: 18204, apiErrors: 2 },
+  jetstream: { memory: 120 * 1024 * 1024, storage: 1900 * 1024 * 1024, streams: 3, consumers: 7, limits: { maxStorage: 10 * 1024 * 1024 * 1024, maxStreams: 50 }, apiTotal: 18204, apiErrors: 2, apiLevel: 4 },
   ...patch,
 });
 
@@ -374,7 +374,7 @@ describe("a step of the mounted tab (DOC-21 §3.2.1)", () => {
   });
 
   const empty = vi.fn(async () => []);
-  const client = { nats: { js: { streams: { list: empty } }, kv: { buckets: { list: empty } }, obj: { buckets: { list: empty } } } };
+  const client = { nats: { server: { info: vi.fn(async () => ({ server: { version: "2.14.10" }, jetstream: { apiLevel: 4 } })) }, js: { streams: { list: empty } }, kv: { buckets: { list: empty } }, obj: { buckets: { list: empty } } } };
   test.each([
     ["Streams", StreamsTab, "nats.streams", true],
     ["Key-Value", KvBucketsTab, "nats.kvs", true],

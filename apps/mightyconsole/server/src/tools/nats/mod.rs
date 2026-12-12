@@ -190,10 +190,13 @@ pub struct NatsAccountInfo {
     /// JetStream API calls of the account, and how many failed.
     pub api_total: u64,
     pub api_errors: u64,
+    /// The JetStream API level (3 on NATS 2.12, 4 on 2.14); `null` before 2.11 (DOC-21 §6.8.2).
+    pub api_level: Option<u32>,
 }
 
 impl From<async_nats::jetstream::account::Account> for NatsAccountInfo {
     fn from(a: async_nats::jetstream::account::Account) -> Self {
+        let api_level = client::level_of(&a);
         NatsAccountInfo {
             memory: a.memory,
             storage: a.storage,
@@ -208,6 +211,7 @@ impl From<async_nats::jetstream::account::Account> for NatsAccountInfo {
             },
             api_total: a.requests.total,
             api_errors: a.requests.errors,
+            api_level,
         }
     }
 }
@@ -596,7 +600,11 @@ impl NatsServerApi {
             )
         } else {
             match c.jetstream.query_account().await {
-                Ok(a) => (Some(NatsAccountInfo::from(a)), None),
+                Ok(a) => {
+                    // The level read here is the connection's (read once, DOC-21 §6.8.2).
+                    let _ = c.api_level.set(client::level_of(&a));
+                    (Some(NatsAccountInfo::from(a)), None)
+                }
                 Err(e) => (
                     None,
                     Some(format!("JetStream is not available to this account: {e}")),

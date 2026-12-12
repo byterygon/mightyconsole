@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:794fbf4c41f7dab90f99c29655e19e0ede0deb089718eae64ec8b426cb20d36a";
+export const SCHEMA_HASH = "sha256:1caa354002b66f187ae010ecd26d05ad6c3d920c992ac4578fc635224a39f5b3";
 
 // ---- Types
 
@@ -4191,7 +4191,11 @@ export type NatsAccountInfo = { memory: number, storage: number, streams: number
 /**
  * JetStream API calls of the account, and how many failed.
  */
-apiTotal: number, apiErrors: number, };
+apiTotal: number, apiErrors: number, 
+/**
+ * The JetStream API level (3 on NATS 2.12, 4 on 2.14); `null` before 2.11 (DOC-21 §6.8.2).
+ */
+apiLevel: number | null, };
 
 /**
  * A JetStream limit; absent means unlimited.
@@ -4965,7 +4969,24 @@ allowMessageTtl: boolean,
  * How long a delete marker stays when a TTL removes a subject's last message, at least 1 s;
  * absent: no marker.
  */
-subjectDeleteMarkerTtlMs?: number, compression: NatsCompression, 
+subjectDeleteMarkerTtlMs?: number, 
+/**
+ * Counters (`allow_msg_counter`, NATS 2.12): only at create (DOC-21 §6.8.3).
+ */
+allowCounter: boolean, 
+/**
+ * Message schedules (`allow_msg_schedules`, NATS 2.12): never off again (§6.8.4).
+ */
+allowSchedules: boolean, 
+/**
+ * Atomic batch publish (`allow_atomic`, NATS 2.12).
+ */
+allowAtomic: boolean, 
+/**
+ * Batch publish, fast ingest (`allow_batched`, NATS 2.14): shown and kept, not used to
+ * publish (OQ 161). NATS 2.12 refuses the field (10025), so it is sent only when on.
+ */
+allowBatched: boolean, compression: NatsCompression, 
 /**
  * Labels for people and tools. The server adds `_nats.*` keys: they are shown, never sent.
  */
@@ -5059,6 +5080,10 @@ export type NatsStreamSummary = { name: string, description?: string, subjects: 
  * Whether a message may carry `Nats-TTL`: the Publish tab shows its TTL field only then.
  */
 allowMessageTtl: boolean, 
+/**
+ * The NATS 2.12 and 2.14 switches, as in `NatsStreamConfig` (DOC-21 §6.8.8).
+ */
+allowCounter: boolean, allowSchedules: boolean, allowAtomic: boolean, allowBatched: boolean, 
 /**
  * The stream it mirrors.
  */

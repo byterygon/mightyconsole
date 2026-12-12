@@ -14553,6 +14553,15 @@
           "minimum": 0,
           "type": "integer"
         },
+        "apiLevel": {
+          "description": "The JetStream API level (3 on NATS 2.12, 4 on 2.14); `null` before 2.11 (DOC-21 §6.8.2).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "apiTotal": {
           "description": "JetStream API calls of the account, and how many failed.",
           "format": "uint64",
@@ -14596,7 +14605,8 @@
         "consumers",
         "limits",
         "apiTotal",
-        "apiErrors"
+        "apiErrors",
+        "apiLevel"
       ],
       "type": "object"
     },
@@ -17711,6 +17721,18 @@
     "NatsStreamConfig": {
       "description": "A stream's configuration as the form edits it (spec §6.3, Stream form). Limits are absent\nwhen there is none. `sealed`, `mirror` and `sources` are read only: `update` keeps the\nserver's values.",
       "properties": {
+        "allowAtomic": {
+          "description": "Atomic batch publish (`allow_atomic`, NATS 2.12).",
+          "type": "boolean"
+        },
+        "allowBatched": {
+          "description": "Batch publish, fast ingest (`allow_batched`, NATS 2.14): shown and kept, not used to\npublish (OQ 161). NATS 2.12 refuses the field (10025), so it is sent only when on.",
+          "type": "boolean"
+        },
+        "allowCounter": {
+          "description": "Counters (`allow_msg_counter`, NATS 2.12): only at create (DOC-21 §6.8.3).",
+          "type": "boolean"
+        },
         "allowDirect": {
           "type": "boolean"
         },
@@ -17719,6 +17741,10 @@
           "type": "boolean"
         },
         "allowRollup": {
+          "type": "boolean"
+        },
+        "allowSchedules": {
+          "description": "Message schedules (`allow_msg_schedules`, NATS 2.12): never off again (§6.8.4).",
           "type": "boolean"
         },
         "compression": {
@@ -17923,6 +17949,10 @@
         "denyDelete",
         "denyPurge",
         "allowMessageTtl",
+        "allowCounter",
+        "allowSchedules",
+        "allowAtomic",
+        "allowBatched",
         "compression",
         "sealed",
         "sources"
@@ -18248,8 +18278,21 @@
     "NatsStreamSummary": {
       "description": "One line of the stream list (spec §6.5, `StreamSummary`).",
       "properties": {
+        "allowAtomic": {
+          "type": "boolean"
+        },
+        "allowBatched": {
+          "type": "boolean"
+        },
+        "allowCounter": {
+          "description": "The NATS 2.12 and 2.14 switches, as in `NatsStreamConfig` (DOC-21 §6.8.8).",
+          "type": "boolean"
+        },
         "allowMessageTtl": {
           "description": "Whether a message may carry `Nats-TTL`: the Publish tab shows its TTL field only then.",
+          "type": "boolean"
+        },
+        "allowSchedules": {
           "type": "boolean"
         },
         "bytes": {
@@ -18313,7 +18356,11 @@
         "storage",
         "retention",
         "sealed",
-        "allowMessageTtl"
+        "allowMessageTtl",
+        "allowCounter",
+        "allowSchedules",
+        "allowAtomic",
+        "allowBatched"
       ],
       "type": "object"
     },
@@ -35323,5 +35370,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:794fbf4c41f7dab90f99c29655e19e0ede0deb089718eae64ec8b426cb20d36a"
+  "schema_hash": "sha256:1caa354002b66f187ae010ecd26d05ad6c3d920c992ac4578fc635224a39f5b3"
 }

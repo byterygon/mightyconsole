@@ -4,7 +4,7 @@
 #   docker compose -f compose.yaml down -v
 name: mc-nats-monitor-checks
 x-node: &node
-  image: nats:2.12-alpine@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6
+  image: nats:2.14-alpine@sha256:311da47e2f31c26e99c623cd78d486a1e8ab039c49b32652770bb91a4f70512e
   command: ["-c", "/nats.conf"]
   volumes: ["./nats.conf:/nats.conf:ro"]
 services:
