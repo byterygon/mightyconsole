@@ -162,17 +162,19 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
         <PageRegion className="flex flex-col gap-stack-md overflow-auto p-inset-lg">
           <div className="flex min-w-0 items-center gap-inline-sm rounded-md border border-border-subtle p-inline-sm font-mono text-body-1" aria-label={t(($) => $.request.url)} role="group">
             <Method method={method} />
+            <span className="flex min-w-0 items-center">
             {active ? (
-              <span className="flex min-w-0 items-center gap-inline-xs text-fg-muted" title={t(($) => $.request.baseHint, { name: active.name })}>
+              <span className="flex shrink-0 items-center gap-inline-xs text-fg-muted" title={t(($) => $.request.baseHint, { name: active.name })}>
                 <Icon icon={active.baseUrl.startsWith("http://") ? Warning : LockClosed} size="sm" />
                 {active.baseUrl}
               </span>
             ) : (
-              <span className="text-warning-fg">{t(($) => $.request.noEnvironment)}</span>
+              <span className="shrink-0 pe-inline-sm text-warning-fg">{t(($) => $.request.noEnvironment)}</span>
             )}
             <span className="min-w-0 truncate">
               {filled(path, draft)}
               {query.length > 0 ? `?${query.map((q) => `${q.name}=${q.value}`).join("&")}` : ""}
+            </span>
             </span>
           </div>
           {findings.length > 0 ? (

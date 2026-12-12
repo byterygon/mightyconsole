@@ -27,7 +27,8 @@ export function OverviewTab({ profile, connId, client, note }: TabProps) {
   const current = versions?.versions.find((v) => v.version === versions.current);
   const last = versions?.lastAttempt;
   const failed = last !== undefined && last.outcome === "failed";
-  const active = prefs?.environmentChosen ? prefs.activeEnvironment : undefined;
+  // The server's default until I choose: the first that is not protected (§3.17.2, mockup t-first).
+  const active = prefs?.activeEnvironment;
 
   return (
     <Page>
