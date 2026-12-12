@@ -152,13 +152,14 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
 
   // Schedules: one way (10052), and NATS refuses them with discard new, with sources and on a counter stream.
   const schedulesLocked = editing && stream.allowSchedules;
-  const schedulesWhy = schedulesLocked ? t(($) => $.streamForm.schedulesLocked) : counter ? t(($) => $.streamForm.notWithCounter) : d.discard === "new" ? t(($) => $.streamForm.schedulesNotWithDiscardNew) : editing && stream.sources.length > 0 ? t(($) => $.streamForm.schedulesNotWithSources) : null;
+  // A reason never traps a switch that is on: it can always be turned off before Save.
+  const schedulesWhy = schedulesLocked ? t(($) => $.streamForm.schedulesLocked) : d.allowSchedules ? null : counter ? t(($) => $.streamForm.notWithCounter) : d.discard === "new" ? t(($) => $.streamForm.schedulesNotWithDiscardNew) : editing && stream.sources.length > 0 ? t(($) => $.streamForm.schedulesNotWithSources) : null;
   // A switch of NATS 2.12 or 2.14: off with the version below the server's level (DOC-21 OQ 156), never hidden.
-  const flag = (f: "allowCounter" | "allowSchedules" | "allowAtomic" | "allowBatched", need: NatsVersion, label: string, description: string, blocked: string | null = null, locked = false, extra: ReactNode = null) => {
+  const flag = (f: "allowCounter" | "allowSchedules" | "allowAtomic" | "allowBatched", need: NatsVersion, label: string, description: string, hint: string, blocked: string | null = null, locked = false, extra: ReactNode = null) => {
     const why = (locked ? blocked : null) ?? levelReason(need, level, profileName) ?? blocked;
     return (
       <Field invalid={errorOf(f) !== null}>
-        <FieldLabel>
+        <HintLabel hint={hint} about={label}>
           <Switch
             checked={d[f]}
             onCheckedChange={(v) => set(f === "allowCounter" && v ? { allowCounter: true, retention: "limits", discard: "old", allowMessageTtl: false, allowSchedules: false } : ({ [f]: v } as Partial<StreamDraft>))}
@@ -169,7 +170,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
             {need}
           </Badge>{" "}
           <Locked on={locked} />
-        </FieldLabel>
+        </HintLabel>
         <FieldDescription>{why ?? description}</FieldDescription>
         {extra}
         {errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null}
@@ -290,6 +291,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                   "2.12",
                   t(($) => $.streamForm.allowCounter),
                   t(($) => $.streamForm.allowCounterDescription),
+                  t(($) => $.streamForm.allowCounterHint),
                   editing ? t(($) => $.streamForm.counterLocked) : null,
                   editing,
                   counter && !editing ? (
@@ -304,6 +306,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                   "2.12",
                   t(($) => $.streamForm.allowSchedules),
                   t(($) => $.streamForm.allowSchedulesDescription),
+                  t(($) => $.streamForm.allowSchedulesHint),
                   schedulesWhy,
                   schedulesLocked,
                   d.allowSchedules && !schedulesLocked ? (
@@ -313,8 +316,8 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                     </Alert>
                   ) : null,
                 )}
-                {flag("allowAtomic", "2.12", t(($) => $.streamForm.allowAtomic), t(($) => $.streamForm.allowAtomicDescription))}
-                {flag("allowBatched", "2.14", t(($) => $.streamForm.allowBatched), t(($) => $.streamForm.allowBatchedDescription))}
+                {flag("allowAtomic", "2.12", t(($) => $.streamForm.allowAtomic), t(($) => $.streamForm.allowAtomicDescription), t(($) => $.streamForm.allowAtomicHint))}
+                {flag("allowBatched", "2.14", t(($) => $.streamForm.allowBatched), t(($) => $.streamForm.allowBatchedDescription), t(($) => $.streamForm.allowBatchedHint))}
               </Fold>
               <Fold title={t(($) => $.streamForm.messageTtl)} value={ttlLine}>
                 <Field invalid={errorOf("allowMessageTtl") !== null}>
