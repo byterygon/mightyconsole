@@ -58,7 +58,7 @@ export default defineConfig({
       "api:found.titleValue",
       "api:overview.spec",
       "api:spec.version",
-      "api:tool.label", "api:request.inPath", "api:request.inQuery", "api:request.inHeader", "api:request.inCookie", "api:request.params", "api:request.untitled", "api:response.region", "api:response.body", "api:response.path", "api:response.tlsFacts", "api:history.request", "api:history.status", "api:request.path", "api:request.body", "api:body.kind", "api:body.kindForm", "api:body.kindMultipart", "api:body.kindGraphql", "api:body.mediaType",
+      "api:tool.label", "api:request.inPath", "api:request.inQuery", "api:request.inHeader", "api:request.inCookie", "api:request.params", "api:request.untitled", "api:response.region", "api:response.body", "api:response.path", "api:response.tlsFacts", "api:history.request", "api:history.status", "api:request.path", "api:request.body", "api:body.kind", "api:body.kindForm", "api:body.kindMultipart", "api:body.kindGraphql", "api:body.mediaType", "api:extra.types.jwtBearer", "api:extra.types.awsSigV4", "api:extra.types.oauth2ClientCredentials", "api:extra.types.digest", "api:extra.parts.accessKeyId", "api:extra.parts.secretAccessKey", "api:extra.parts.sessionToken", "api:extra.parts.clientSecret",
       "echo:profile.token",
       "echo:profile.tokenNoun",
       "echo:ticks.tick",

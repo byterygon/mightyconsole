@@ -133,6 +133,33 @@ describe("auth", () => {
   });
 });
 
+describe("an extra scheme's parts", () => {
+  test("one my-own control per part; the main part decides whose value a send uses", async () => {
+    const { client, calls } = fakeClient();
+    const set = async (arg: { field: string }) => (calls.push(["set", arg]), { field: arg.field, setAt: 1 });
+    const fake = { api: { ...client.api, mine: { secrets: { ...client.api.mine.secrets, set } } } };
+    const aws = { ...p, fields: { ...p.fields, extraSchemes: [{ type: "awsSigV4", name: "aws", region: "eu-west-1", service: "execute-api" }] }, storedSecrets: ["environments.staging.schemes.aws.accessKeyId"] };
+    render(<AuthPanel client={fake as never} connId="c1" profile={aws} env={STAGING} auth={{ kind: "scheme", scheme: "aws" }} onChange={() => undefined} />);
+    await settle(6);
+    const source = () => document.querySelector("[data-testid=auth-source]")?.textContent;
+    // The API has only the key id: without the secret access key (the main part) nothing is used.
+    expect(source()).toBe("Sending to staging sends no credential: neither you nor the API's editors set one.");
+    expect([...document.querySelectorAll("[data-field]")].map((e) => e.getAttribute("data-field"))).toEqual([
+      "environments.staging.schemes.aws.secretAccessKey",
+      "environments.staging.schemes.aws.accessKeyId",
+      "environments.staging.schemes.aws.sessionToken",
+    ]);
+    const row = document.querySelector("[data-field='environments.staging.schemes.aws.secretAccessKey']")!;
+    await click([...row.querySelectorAll("button")].find((b) => b.textContent === "Set my own…")!);
+    await type(document.querySelector("input[aria-label='Your aws.secretAccessKey value for staging']") as HTMLInputElement, "s3cr3t");
+    await click(button("Set"));
+    await settle(4);
+    expect(calls).toContainEqual(["set", { connId: "c1", field: "environments.staging.schemes.aws.secretAccessKey", value: "s3cr3t" }]);
+    expect(source()).toBe("Sending to staging uses your own value.");
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+});
+
 describe("a folder's page", () => {
   test("what it holds, and a request added to it", async () => {
     const fake = await loaded();

@@ -27,7 +27,8 @@ import type { ApiFoundVia, ApiTestOutput, ApiTriedReason } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { Add, Delete } from "@/lib/icons";
 import type { ConnectionFormProps } from "../types";
-import { ENV_COLORS, ENV_TEXT, type Environment, type SpecCredential, environmentId, environmentsOf, envColor, schemeSecret, specOf, storedSchemes } from "./profile";
+import { ExtraSchemesFold } from "./ExtraSchemesFold";
+import { ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemeSecret, specOf, storedSchemes } from "./profile";
 
 const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -39,10 +40,10 @@ export function testOutput(tested: unknown): ApiTestOutput | null {
   return Array.isArray(o["tried"]) && Array.isArray(o["environments"]) ? (tested as ApiTestOutput) : null;
 }
 
-/** The fields whose change removes the secrets bound to them (§3.9.2): the link, the base URLs, TLS and the machine mark. */
+/** The fields whose change removes the secrets bound to them (§3.9.2): the link, the base URLs, TLS, the machine mark and the extra schemes' settings (OQ 66). */
 function targetOf(fields: Record<string, unknown>): string {
   const spec = specOf(fields);
-  return JSON.stringify([spec?.link ?? "", spec?.credential ?? "", environmentsOf(fields).map((e) => [e.id, e.baseUrl.trim()]), fields["tls"] ?? null, fields["onServerHost"] === true]);
+  return JSON.stringify([spec?.link ?? "", spec?.credential ?? "", environmentsOf(fields).map((e) => [e.id, e.baseUrl.trim()]), fields["tls"] ?? null, fields["onServerHost"] === true, fields["extraSchemes"] ?? null]);
 }
 
 export function ConnectionForm({ fields, secrets, storedSecrets, errors, onFields, onSecrets, disabled, client, profileId, tested }: ConnectionFormProps) {
@@ -108,7 +109,10 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
     };
   }, [targetChanged, client, profileId, people]);
 
-  const schemes = useMemo(() => [...new Set([...(found?.schemes.map((s) => s.name) ?? []), ...storedSchemes(storedSecrets)])], [found, storedSecrets]);
+  const extra = extraSchemesOf(fields);
+  const extraNames = new Set(extra.map((x) => x.name));
+  const allSchemes = useMemo(() => [...new Set([...(found?.schemes.map((s) => s.name) ?? []), ...storedSchemes(storedSecrets)])], [found, storedSecrets]);
+  const schemes = allSchemes.filter((s) => !extraNames.has(s));
   const kinds = new Map(found?.schemes.map((s) => [s.name, s.kind]) ?? []);
   const plainHttp = envs.some((e) => e.baseUrl.trim().toLowerCase().startsWith("http://"));
 
@@ -235,9 +239,11 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
         </Alert>
       ) : null}
 
-      <Fold title={t(($) => $.form.credentials)} value={schemes.length === 0 ? t(($) => $.form.noSchemes) : schemes.join(", ")}>
+      <ExtraSchemesFold fields={fields} errors={errors} onFields={onFields} disabled={disabled} />
+
+      <Fold title={t(($) => $.form.credentials)} value={schemes.length + extra.length === 0 ? t(($) => $.form.noSchemes) : [...schemes, ...extra.map((x) => x.name)].join(", ")}>
         <p className="text-caption-1 text-fg-muted">{t(($) => $.form.credentialsLine)}</p>
-        {schemes.length === 0 ? <p className="text-body-1 text-fg-muted">{t(($) => $.form.schemesAfterTest)}</p> : null}
+        {schemes.length + extra.length === 0 ? <p className="text-body-1 text-fg-muted">{t(($) => $.form.schemesAfterTest)}</p> : null}
         {schemes.map((scheme) => (
           <Field key={scheme}>
             <FieldLabel>
@@ -248,6 +254,33 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
               <div key={e.id} className="flex flex-col gap-stack-xs">
                 <span className="text-caption-1-strong text-fg-muted">{e.name}</span>
                 <SecretControl secretKey={schemeSecret(e.id, scheme)} noun={t(($) => $.form.schemeNoun, { scheme, env: e.name })} value={str(secrets[schemeSecret(e.id, scheme)])} onValueChange={(v) => onSecrets({ [schemeSecret(e.id, scheme)]: v })} disabled={disabled} />
+              </div>
+            ))}
+          </Field>
+        ))}
+        {extra.map((x) => (
+          <Field key={`extra-${x.name}`} data-credential={x.name}>
+            <FieldLabel>
+              <span className="font-mono">{x.name}</span>
+              <span className="ms-inline-sm text-caption-1 text-fg-muted">{t(($) => $.extra.types[x.type])}</span>
+            </FieldLabel>
+            {envs.map((e) => (
+              <div key={e.id} className="flex flex-col gap-stack-xs">
+                <span className="text-caption-1-strong text-fg-muted">{e.name}</span>
+                {PARTS[x.type].map(({ part, optional, multiline }) => {
+                  const key = partSecret(e.id, x.name, part);
+                  return (
+                    <SecretControl
+                      key={part}
+                      secretKey={key}
+                      noun={t(($) => $.extra.partNoun, { part: optional ? t(($) => $.extra.partOptional, { part: t(($) => $.extra.parts[part]) }) : t(($) => $.extra.parts[part]), scheme: x.name, env: e.name })}
+                      multiline={multiline === true}
+                      value={str(secrets[key])}
+                      onValueChange={(v) => onSecrets({ [key]: v })}
+                      disabled={disabled}
+                    />
+                  );
+                })}
               </div>
             ))}
           </Field>
