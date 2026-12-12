@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:da52a5e3450b308b1dda3275cca07f559598f2e375c240cbf47303a593e8de79";
+export const SCHEMA_HASH = "sha256:794fbf4c41f7dab90f99c29655e19e0ede0deb089718eae64ec8b426cb20d36a";
 
 // ---- Types
 
@@ -496,7 +496,11 @@ openapi: string, endpoints: number, tags: number,
  * The servers it lists, resolved against its URL with their variables at their defaults:
  * what the form proposes as environments.
  */
-servers: Array<ApiServer>, };
+servers: Array<ApiServer>, 
+/**
+ * Its security schemes: what the API's credentials are set for, per environment.
+ */
+schemes: Array<ApiSchemeFound>, };
 
 /**
  * How the spec was found.
@@ -865,6 +869,18 @@ export type ApiParamValue = { in: ApiParamIn, name: string, value: string,
  */
 sendAnyway: boolean, };
 
+export type ApiPeopleInput = { 
+/**
+ * The stored API: no connection is needed, so the edit form and the delete confirmation ask.
+ */
+profileId: string, };
+
+export type ApiPeopleOutput = { 
+/**
+ * The people with their own requests, settings or credentials on the API.
+ */
+people: number, };
+
 export type ApiPrefsOutput = { 
 /**
  * The environment my requests go to: the one I chose while the API still has it, else the
@@ -1104,6 +1120,15 @@ export type ApiSchemaInput = { connId: string,
  * An internal reference, `#/components/schemas/User`.
  */
 ref: string, version?: number | null, };
+
+/**
+ * A security scheme of the spec, as the add form lists it.
+ */
+export type ApiSchemeFound = { name: string, 
+/**
+ * `http bearer`, `apiKey header X-API-Key`, `oauth2`: the spec's words, shown as they are.
+ */
+kind: string, };
 
 export type ApiSendInput = { connId: string, 
 /**
@@ -7856,6 +7881,7 @@ export interface Procedures {
   readonly "api.mine.secrets.remove": ProcedureDef<"mutation", ApiMineFieldInput, ApiMineRemoveOutput, ToolError>;
   readonly "api.mine.secrets.set": ProcedureDef<"mutation", ApiMineSecretSetInput, ApiMineSecret, ToolError>;
   readonly "api.mine.secrets.status": ProcedureDef<"query", ApiConnIdInput, ApiMineSecretsOutput, ToolError>;
+  readonly "api.people": ProcedureDef<"query", ApiPeopleInput, ApiPeopleOutput, ToolError>;
   readonly "api.prefs.get": ProcedureDef<"query", ApiConnIdInput, ApiPrefsOutput, ToolError>;
   readonly "api.prefs.set": ProcedureDef<"mutation", ApiPrefsSetInput, ApiPrefsOutput, ToolError>;
   readonly "api.requests.attach": ProcedureDef<"mutation", ApiRequestAttachInput, ApiRequestDetail, ToolError>;
@@ -8259,6 +8285,7 @@ export interface Api {
         readonly status: Procedures["api.mine.secrets.status"];
       };
     };
+    readonly people: Procedures["api.people"];
     readonly prefs: {
       readonly get: Procedures["api.prefs.get"];
       readonly set: Procedures["api.prefs.set"];
@@ -9213,6 +9240,16 @@ export const procedures: Api = {
           timeoutMaxMs: 300000,
         },
       },
+    },
+    people: {
+      name: "api.people",
+      kind: "query",
+      perm: "api.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
     },
     prefs: {
       get: {

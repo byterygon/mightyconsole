@@ -168,6 +168,20 @@ pub struct ApiConnectOutput {
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ApiPeopleInput {
+    /// The stored API: no connection is needed, so the edit form and the delete confirmation ask.
+    pub profile_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiPeopleOutput {
+    /// The people with their own requests, settings or credentials on the API.
+    pub people: u32,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ApiConnIdInput {
     pub conn_id: String,
 }
@@ -191,6 +205,37 @@ pub struct ApiFound {
     /// The servers it lists, resolved against its URL with their variables at their defaults:
     /// what the form proposes as environments.
     pub servers: Vec<ApiServer>,
+    /// Its security schemes: what the API's credentials are set for, per environment.
+    pub schemes: Vec<ApiSchemeFound>,
+}
+
+/// A security scheme of the spec, as the add form lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiSchemeFound {
+    pub name: String,
+    /// `http bearer`, `apiKey header X-API-Key`, `oauth2`: the spec's words, shown as they are.
+    pub kind: String,
+}
+
+/// The security schemes of a document, by name.
+fn schemes_of(doc: &Value) -> Vec<ApiSchemeFound> {
+    let all = doc["components"]["securitySchemes"].as_object();
+    all.into_iter()
+        .flatten()
+        .map(|(name, s)| {
+            let words = [&s["type"], &s["scheme"], &s["in"], &s["name"]];
+            let kind = words
+                .iter()
+                .filter_map(|w| w.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            ApiSchemeFound {
+                name: name.clone(),
+                kind,
+            }
+        })
+        .collect()
 }
 
 /// Whether an environment's base URL answers.
@@ -542,6 +587,7 @@ impl ApiApi {
                         endpoints: index.endpoints.len() as u32,
                         tags: index.tags.len() as u32,
                         servers: resolved_servers(&spec.document, &spec.url),
+                        schemes: schemes_of(&spec.document.value),
                     });
                 }
                 Outcome::Definitions(list) => out.definitions = list,
@@ -564,6 +610,29 @@ impl ApiApi {
         }
         out.elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         Ok(out)
+    }
+
+    /// How many people keep their own data on an API (DOC-30 OQ 51, 61): what the edit form says
+    /// before a save that removes their credentials, and the delete confirmation. Editors only.
+    #[rpc::query(perm = "api.read", risk = Risk::Read)]
+    async fn people(&self, ctx: Ctx, input: ApiPeopleInput) -> ToolResult<ApiPeopleOutput> {
+        // A profile the caller cannot see answers as one they may not edit: nothing is revealed.
+        if !self
+            .0
+            .may_edit_profile(&ctx, TOOL, input.profile_id.clone())
+            .await?
+        {
+            return Err(ToolError::new(
+                ToolErrorKind::Forbidden,
+                TOOL,
+                "only an editor of the API sees how many people keep their own data on it",
+            )
+            .into());
+        }
+        let store = store_of(&self.0)?;
+        let people =
+            blocking(move || store.api_people(&input.profile_id).map_err(store_error)).await?;
+        Ok(ApiPeopleOutput { people })
     }
 
     /// Releases the connection; idempotent.
@@ -602,6 +671,28 @@ mod tests {
             .map(|s| s.url)
             .collect();
         assert_eq!(urls, ["https://h.example/v1", "https://eu.example/api"]);
+    }
+
+    #[test]
+    fn schemes_are_listed_in_the_spec_s_words() {
+        let doc = json!({ "components": { "securitySchemes": {
+            "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
+            "key": { "type": "apiKey", "in": "header", "name": "X-API-Key" },
+            "oidc": { "type": "openIdConnect", "openIdConnectUrl": "https://id.example" },
+        } } });
+        let kinds: Vec<(String, String)> = schemes_of(&doc)
+            .into_iter()
+            .map(|s| (s.name, s.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("bearerAuth".into(), "http bearer".into()),
+                ("key".into(), "apiKey header X-API-Key".into()),
+                ("oidc".into(), "openIdConnect".into()),
+            ]
+        );
+        assert!(schemes_of(&json!({})).is_empty());
     }
 }
 

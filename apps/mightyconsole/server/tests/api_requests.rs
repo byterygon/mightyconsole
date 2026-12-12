@@ -836,3 +836,106 @@ async fn a_viewer_imports_into_their_own_requests_and_exports_without_secrets() 
         "{log}"
     );
 }
+
+#[tokio::test]
+async fn only_editors_count_the_people_with_their_own_data_on_an_api() {
+    let t = start().await;
+    let mut a = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Shop", "owner": { "kind": "shared" }, "fields": {
+            "environments": [{ "id": "staging", "name": "staging", "baseUrl": "https://staging.shop.example" }] } }),
+    )
+    .await;
+    let id = a.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut alice = viewer(&t, &mut a, 2, "human:oidc:alice").await;
+    let mut bob = viewer(&t, &mut a, 3, "human:oidc:bob").await;
+    let mut carol = viewer(&t, &mut a, 4, "human:oidc:carol").await;
+    let mut dave = person(&t, &mut a, 5, "human:oidc:dave", "operator").await;
+    let mut conns = Vec::new();
+    for tab in [&mut alice, &mut bob, &mut carol, &mut dave] {
+        tab.call(90, "api.connect", json!({ "profileId": id }))
+            .await;
+        conns.push(tab.result(90).await["connId"].clone());
+    }
+    let [cl, cb, cc, cd] = <[Value; 4]>::try_from(conns).unwrap();
+    let count = |n: u32| (n, json!({ "profileId": id }));
+    let (n, input) = count(10);
+    a.call(n, "api.people", input).await;
+    assert_eq!(
+        a.result(n).await["people"],
+        0,
+        "opening an API keeps nothing of one's own"
+    );
+
+    // Each source on its own: a request (Alice), settings (Bob), an own credential (Carol).
+    alice
+        .call(
+            1,
+            "api.requests.save",
+            json!({ "connId": cl, "request": request("Mine", None) }),
+        )
+        .await;
+    alice.result(1).await;
+    bob.call(
+        1,
+        "api.prefs.set",
+        json!({ "connId": cb, "activeEnvironment": "staging" }),
+    )
+    .await;
+    bob.result(1).await;
+    carol
+        .call(
+            1,
+            "api.mine.secrets.set",
+            json!({ "connId": cc, "field": "environments.staging.schemes.bearerAuth", "value": "tok" }),
+        )
+        .await;
+    carol.result(1).await;
+    // Alice with all three is one person.
+    alice
+        .call(
+            2,
+            "api.prefs.set",
+            json!({ "connId": cl, "activeEnvironment": "staging" }),
+        )
+        .await;
+    alice.result(2).await;
+    alice
+        .call(
+            3,
+            "api.mine.secrets.set",
+            json!({ "connId": cl, "field": "environments.staging.schemes.bearerAuth", "value": "tok" }),
+        )
+        .await;
+    alice.result(3).await;
+    // Dave keeps only a sample: the API's, not his own data.
+    dave.call(
+        1,
+        "api.requests.save",
+        json!({ "connId": cd, "request": request("Shared", None) }),
+    )
+    .await;
+    let rid = dave.result(1).await["id"].clone();
+    dave.call(
+        2,
+        "api.samples.publish",
+        json!({ "connId": cd, "requestId": rid, "name": "One user", "description": "" }),
+    )
+    .await;
+    dave.result(2).await;
+    dave.call(3, "api.requests.delete", json!({ "connId": cd, "id": rid }))
+        .await;
+    dave.result(3).await;
+
+    let (n, input) = count(11);
+    a.call(n, "api.people", input).await;
+    assert_eq!(a.result(n).await["people"], 3);
+
+    // Only an editor asks: a viewer and an operator of a shared API are refused.
+    for (tab, n) in [(&mut alice, 20), (&mut dave, 21)] {
+        tab.call(n, "api.people", json!({ "profileId": id })).await;
+        tab.error(n, Code::PermissionDenied).await;
+    }
+}

@@ -328,6 +328,35 @@ impl Store {
         let table = read.open_table(API_USAGE).map_err(err)?;
         Ok(table.get(user).map_err(err)?.map_or(0, |v| v.value()))
     }
+
+    /// How many people keep their own data on `profile`: requests or folders, settings, or own
+    /// credentials (DOC-30 OQ 51). Samples are the API's, not their author's own data.
+    pub fn api_people(&self, profile: &str) -> Result<u32, StoreError> {
+        use crate::secrets::{OwnerKind, table};
+        let prefix = format!("{}{SEP}", checked(profile).map_err(|_| err("not an id"))?);
+        let read = self.db.begin_read().map_err(err)?;
+        let mut people = std::collections::BTreeSet::new();
+        for def in [API_REQUESTS, API_PREFS] {
+            let rows = read.open_table(def).map_err(err)?;
+            for row in rows.range(prefix.as_str()..).map_err(err)? {
+                let (key, _) = row.map_err(err)?;
+                let Some(rest) = key.value().strip_prefix(&prefix) else {
+                    break;
+                };
+                people.insert(rest.split(SEP).next().unwrap_or_default().to_owned());
+            }
+        }
+        let owner_prefix = format!("{profile}/");
+        let secrets = read.open_table(table::SECRETS).map_err(err)?;
+        let owners =
+            table::owners_in(&secrets, OwnerKind::ApiPerson, &owner_prefix).map_err(err)?;
+        people.extend(
+            owners
+                .iter()
+                .filter_map(|id| id.strip_prefix(&owner_prefix).map(str::to_owned)),
+        );
+        Ok(u32::try_from(people.len()).unwrap_or(u32::MAX))
+    }
 }
 
 /// Removes every person's rows of an API, in a transaction the caller holds (the profile's
