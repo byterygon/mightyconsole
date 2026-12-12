@@ -1,0 +1,197 @@
+// Sending a request and its response (DOC-30 §3.8, §3.9.3, §3.17.2; mockup s-*, e-protected,
+// st-viewer-post, st-viewer-get): the procedure a method needs, a protected environment that asks
+// once, a viewer's POST off and GET sent, the body as JSON or hex and read in parts, Follow only
+// where the server allows it, and a failed send that keeps the request.
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, test } from "vitest";
+import { AccessProvider } from "@/app/access-ui";
+import { Toast } from "@/components/ui/toast";
+import type { Me } from "@/gen/api";
+import type { ProfileRecord } from "@/profiles/record";
+import { RequestTab } from "@/tools/api/RequestTab";
+import { procedureOf, readBody, shownHeader, viewOf } from "@/tools/api/send";
+import { apiTreeData, release } from "@/tools/api/state";
+import { axeViolations, byText, cleanup, click, key, render, settle, useLanguage } from "./support/render";
+
+afterEach(async () => {
+  cleanup();
+  release("c1");
+  await useLanguage("en");
+});
+
+const STAGING = { id: "staging", name: "staging", baseUrl: "https://payments.staging.example/api" };
+const PROD = { id: "prod", name: "production", baseUrl: "https://payments.example/api", protected: true };
+const profileWith = (active: string): [ProfileRecord, string] => [{ id: "01API", tool: "api", version: 1, name: "payments", createdAt: "", updatedAt: "", fields: { spec: { link: "https://payments.example/docs" }, environments: [STAGING, PROD] }, secrets: {}, extras: {} }, active];
+const b64 = (s: string) => btoa(s);
+
+const OUT = {
+  status: 201,
+  reason: "Created",
+  headers: [
+    { name: "content-type", value: "application/json" },
+    { name: "set-cookie", value: "pay_session=abc123; Path=/api; HttpOnly" },
+  ],
+  body: { base64: b64('{"id":"pay_8Kd2mQ","status":"pending"}'), bytes: 38, cut: false },
+  url: "https://payments.staging.example/api/payments",
+  environment: "staging",
+  credential: { whose: "api", scheme: "bearerAuth" },
+  unencrypted: false,
+  replaced: [],
+  cookiesSet: [{ name: "pay_session", value: "abc123", domain: "payments.staging.example", hostOnly: true, path: "/api", secure: true, httpOnly: true, expires: null }],
+  inHistory: true,
+  check: { mismatches: [], more: false },
+  rules: [],
+  timeline: { requestLine: "POST /api/payments HTTP/1.1", requestHeaders: [{ name: "authorization", value: "Bearer •••" }], bytesOut: 10, responseLine: "HTTP/1.1 201 Created", timings: { connectMs: 18, tlsMs: 39, firstByteMs: 178, totalMs: 184 }, hops: [], dynamic: [] },
+};
+
+function fakeClient(active: string, out: Record<string, unknown> = OUT) {
+  const calls: [string, Record<string, unknown>][] = [];
+  const client = {
+    api: {
+      spec: {
+        versions: async () => ({ current: 1, versions: [{ version: 1, fetchedAt: 1, fetchedBy: "human:oidc:carol", title: "Payments", infoVersion: "1", endpoints: 1 }] }),
+        index: async () => ({ version: 1, title: "Payments", infoVersion: "1", openapi: "3.0.3", servers: [], tags: [], endpoints: [], page: 0, pages: 1, total: 0 }),
+        endpoint: async ({ key: k }: { key: string }) => ({ version: 1, key: k, method: k.split(" ")[0], path: "/payments", pathParameters: [], operation: {}, refs: {}, leftOut: [], external: [] }),
+        schema: async () => ({ value: {} }),
+        sync: async () => ({ outcome: "unchanged", at: 1 }),
+      },
+      prefs: { get: async () => ({ activeEnvironment: active, environmentChosen: true, variables: {}, favourites: [], recent: [], historyBodies: false }) },
+      requests: { list: async () => ({ items: [] }) },
+      mine: { secrets: { status: async () => ({ secrets: [] }) } },
+      send: {
+        read: async (input: Record<string, unknown>) => (calls.push(["read", input]), out),
+        write: async (input: Record<string, unknown>) => (calls.push(["write", input]), out),
+      },
+    },
+  };
+  return { client, calls };
+}
+
+async function open(endpoint: string, { active = "staging", out, wrap }: { active?: string; out?: Record<string, unknown>; wrap?: (n: ReactNode) => ReactNode } = {}) {
+  const [p] = profileWith(active);
+  const fake = fakeClient(active, out);
+  apiTreeData.load({ profile: p, connId: "c1", client: fake.client as never });
+  await settle(8);
+  const props = { profile: p, connId: "c1", client: fake.client, tab: { params: { endpoint } }, note: (e: unknown) => ({ title: e instanceof Error ? e.message : String(e) }), navigate: () => undefined };
+  const tab = <RequestTab {...(props as unknown as Parameters<typeof RequestTab>[0])} />;
+  render(wrap ? wrap(tab) : tab);
+  await settle(8);
+  return fake;
+}
+const sendButton = () => [...document.querySelectorAll("button")].find((b) => /^Send to/.test(b.textContent?.trim() ?? "")) ?? null;
+
+describe("what a send is", () => {
+  test("GET, HEAD and OPTIONS read; POST, PUT, PATCH and DELETE write", () => {
+    expect(["GET", "head", "OPTIONS"].map(procedureOf)).toEqual(["read", "read", "read"]);
+    expect(["POST", "PUT", "PATCH", "DELETE"].map(procedureOf)).toEqual(["write", "write", "write", "write"]);
+  });
+
+  test("a body as JSON, text or hex; a cookie's value hidden in the headers", () => {
+    const enc = (s: string) => new TextEncoder().encode(s);
+    expect(viewOf([{ name: "Content-Type", value: "application/json" }], enc('{"a":1}'))).toEqual({ view: "json", text: '{\n  "a": 1\n}', language: "json" });
+    expect(viewOf([{ name: "content-type", value: "text/html" }], enc("<b>hi</b>")).view).toBe("text");
+    expect(viewOf([{ name: "content-type", value: "application/pdf" }], new Uint8Array([0x25, 0x50, 0xff, 0xfe])).view).toBe("hex");
+    expect(viewOf([], new Uint8Array()).view).toBe("empty");
+    expect(shownHeader({ name: "Set-Cookie", value: "pay_session=abc123; Path=/api" })).toBe("pay_session=•••; Path=/api");
+  });
+
+  test("a large body is read in parts while the server holds it", async () => {
+    const offsets: number[] = [];
+    const parts = ["world", "!"];
+    const client = { api: { response: { read: async ({ offset }: { offset: number }) => (offsets.push(offset), { base64: b64(parts.shift()!), offset, total: 12, end: parts.length === 0 }) } } };
+    const bytes = await readBody(client as never, "c1", { base64: b64("hello "), bytes: 12, cut: false, responseId: "r1" });
+    expect(new TextDecoder().decode(bytes)).toBe("hello world!");
+    expect(offsets).toEqual([6, 11]);
+  });
+});
+
+describe("Send", () => {
+  test("a GET goes to api.send.read and its response shows beside the request", async () => {
+    const { calls } = await open("GET /payments");
+    expect(byText("No response yet")).not.toBeNull();
+    await click(sendButton());
+    await settle(8);
+    expect(calls).toEqual([["read", expect.objectContaining({ connId: "c1", environment: "staging", protectedConfirmed: null, request: expect.objectContaining({ method: "GET", endpoint: "GET /payments" }) })]]);
+    expect(document.querySelector("[data-testid=response-status]")?.textContent).toBe("201 Created");
+    expect(document.querySelector("[data-testid=response-source]")?.textContent).toContain("the API's credential (bearerAuth)");
+    expect(byText("Matches the spec")).not.toBeNull();
+    expect(document.body.textContent).not.toContain("abc123");
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  test("Ctrl+Enter sends", async () => {
+    const { calls } = await open("GET /payments");
+    await key("Enter", { ctrlKey: true }, document.querySelector("input[aria-label='Request name']"));
+    await settle(8);
+    expect(calls.map(([p]) => p)).toEqual(["read"]);
+  });
+
+  test("a write to a protected environment asks once, then the server is told it was confirmed", async () => {
+    const { calls } = await open("POST /payments", { active: "prod" });
+    await click(sendButton());
+    await settle(4);
+    expect(calls).toEqual([]);
+    const dialog = document.querySelector("[role=alertdialog]");
+    expect(dialog?.textContent).toContain("Send POST /payments to production?");
+    await click([...dialog!.querySelectorAll("button")].find((b) => b.textContent?.includes("Send to production")) ?? null);
+    await settle(8);
+    expect(calls).toEqual([["write", expect.objectContaining({ environment: "prod", protectedConfirmed: true })]]);
+    // The response names the environment it came from (here the fake's), not the active one.
+    expect(document.querySelector("[data-testid=response-source]")?.textContent).toMatch(/^staging ·/);
+  });
+
+  test("a viewer: POST is off with the reason, a GET is sent", async () => {
+    const viewer = { user: "human:oidc:bob", displayName: "Bob", roles: [{ role: "viewer", scope: null, via: "direct" }], permissions: [{ perm: "api.read", everywhere: true, scope: [] }], workspaces: [], groups: [] } as unknown as Me;
+    const wrap = (n: ReactNode) => (
+      <Toast>
+        <AccessProvider value={{ me: viewer, admins: null, openMyAccess: () => undefined }}>{n}</AccessProvider>
+      </Toast>
+    );
+    await open("POST /payments", { wrap });
+    expect(sendButton()?.getAttribute("data-denied")).toBe("api.write");
+    cleanup();
+    release("c1");
+    const { calls } = await open("GET /payments", { wrap });
+    expect(sendButton()?.hasAttribute("data-denied")).toBe(false);
+    await click(sendButton());
+    await settle(8);
+    expect(calls.map(([p]) => p)).toEqual(["read"]);
+  });
+
+  test("a redirect: Follow only when the server allows it, and it sends a GET there", async () => {
+    const { calls } = await open("GET /payments", { out: { ...OUT, status: 302, reason: "Found", body: { base64: "", bytes: 0, cut: false }, redirect: { location: "/api/payments/p1/receipt", follow: "/payments/p1/receipt" } } });
+    await click(sendButton());
+    await settle(8);
+    expect(document.querySelector("[data-testid=redirect]")?.textContent).toContain("/api/payments/p1/receipt");
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Follow") ?? null);
+    await settle(8);
+    expect(calls[1]).toEqual(["read", expect.objectContaining({ request: expect.objectContaining({ method: "GET", endpoint: null, path: "/payments/p1/receipt" }) })]);
+  });
+
+  test("another origin is shown without Follow", async () => {
+    await open("GET /payments", { out: { ...OUT, status: 302, reason: "Found", body: { base64: "", bytes: 0, cut: false }, redirect: { location: "https://sso.example.org/login" } } });
+    await click(sendButton());
+    await settle(8);
+    expect(document.querySelector("[data-testid=redirect]")?.textContent).toContain("https://sso.example.org/login");
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Follow")).toBe(false);
+  });
+
+  test("a send that fails says so in the response pane, and the request stays", async () => {
+    const fake = await open("GET /payments");
+    fake.client.api.send.read = async () => {
+      throw new Error("payments.staging.example did not answer");
+    };
+    await click(sendButton());
+    await settle(8);
+    expect(document.querySelector("[data-testid=send-error]")?.textContent).toContain("did not answer");
+    expect(document.querySelector("input[aria-label='Request name']")).not.toBeNull();
+  });
+
+  test("Vietnamese", async () => {
+    await useLanguage("vi");
+    await open("GET /payments");
+    expect(byText("Chưa có response")).not.toBeNull();
+    expect(sendButton()).toBeNull();
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.includes("Gửi tới"))).toBe(true);
+  });
+});
