@@ -9,9 +9,9 @@ import { Toast } from "@/components/ui/toast";
 import type { Me } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { RequestTab } from "@/tools/api/RequestTab";
-import { procedureOf, readBody, shownHeader, viewOf } from "@/tools/api/send";
+import { procedureOf, readBody, viewOf } from "@/tools/api/send";
 import { apiTreeData, release } from "@/tools/api/state";
-import { axeViolations, byText, cleanup, click, key, render, settle, useLanguage } from "./support/render";
+import { axeViolations, byText, cleanup, click, key, render, settle, type, useLanguage } from "./support/render";
 
 afterEach(async () => {
   cleanup();
@@ -46,6 +46,10 @@ const OUT = {
 
 function fakeClient(active: string, out: Record<string, unknown> = OUT) {
   const calls: [string, Record<string, unknown>][] = [];
+  let jar = [
+    { name: "pay_session", value: "abc123", domain: "payments.staging.example", hostOnly: true, path: "/api", secure: true, httpOnly: true, expires: null },
+    { name: "locale", value: "en-GB", domain: "payments.staging.example", hostOnly: true, path: "/", secure: false, httpOnly: false, expires: null },
+  ];
   const client = {
     api: {
       spec: {
@@ -58,6 +62,11 @@ function fakeClient(active: string, out: Record<string, unknown> = OUT) {
       prefs: { get: async () => ({ activeEnvironment: active, environmentChosen: true, variables: {}, favourites: [], recent: [], historyBodies: false }) },
       requests: { list: async () => ({ items: [] }) },
       mine: { secrets: { status: async () => ({ secrets: [] }) } },
+      cookies: {
+        list: async () => ({ cookies: jar }),
+        set: async (input: { cookie: { name: string; value: string } }) => (calls.push(["cookies.set", input]), (jar = jar.map((c) => (c.name === input.cookie.name ? input.cookie : c)) as typeof jar), { cookies: jar }),
+        delete: async (input: { name: string | null }) => (calls.push(["cookies.delete", input]), (jar = jar.filter((c) => input.name !== null && c.name !== input.name)), { deleted: 1 }),
+      },
       send: {
         read: async (input: Record<string, unknown>) => (calls.push(["read", input]), out),
         write: async (input: Record<string, unknown>) => (calls.push(["write", input]), out),
@@ -86,13 +95,12 @@ describe("what a send is", () => {
     expect(["POST", "PUT", "PATCH", "DELETE"].map(procedureOf)).toEqual(["write", "write", "write", "write"]);
   });
 
-  test("a body as JSON, text or hex; a cookie's value hidden in the headers", () => {
+  test("a body as JSON, text or hex", () => {
     const enc = (s: string) => new TextEncoder().encode(s);
     expect(viewOf([{ name: "Content-Type", value: "application/json" }], enc('{"a":1}'))).toEqual({ view: "json", text: '{\n  "a": 1\n}', language: "json" });
     expect(viewOf([{ name: "content-type", value: "text/html" }], enc("<b>hi</b>")).view).toBe("text");
     expect(viewOf([{ name: "content-type", value: "application/pdf" }], new Uint8Array([0x25, 0x50, 0xff, 0xfe])).view).toBe("hex");
     expect(viewOf([], new Uint8Array()).view).toBe("empty");
-    expect(shownHeader({ name: "Set-Cookie", value: "pay_session=abc123; Path=/api" })).toBe("pay_session=•••; Path=/api");
   });
 
   test("a large body is read in parts while the server holds it", async () => {
@@ -115,7 +123,37 @@ describe("Send", () => {
     expect(document.querySelector("[data-testid=response-status]")?.textContent).toBe("201 Created");
     expect(document.querySelector("[data-testid=response-source]")?.textContent).toContain("the API's credential (bearerAuth)");
     expect(byText("Matches the spec")).not.toBeNull();
-    expect(document.body.textContent).not.toContain("abc123");
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  test("cookies: values shown to their person (OQ 78); the jar edits, deletes and clears", async () => {
+    const { calls } = await open("GET /payments");
+    await click(sendButton());
+    await settle(8);
+    await click([...document.querySelectorAll("[role=tab]")].filter((b) => b.textContent?.startsWith("Headers")).at(-1) ?? null);
+    await settle(2);
+    expect(document.body.textContent).toContain("pay_session=abc123; Path=/api; HttpOnly");
+    await click([...document.querySelectorAll("[role=tab]")].find((b) => b.textContent?.startsWith("Cookies")) ?? null);
+    await settle(6);
+    const jar = () => document.querySelector("[data-testid=cookie-jar]")!;
+    expect(jar().textContent).toContain("Cookie jar · staging");
+    expect(jar().textContent).toContain("abc123");
+    expect(jar().textContent).toContain("en-GB");
+    await click(jar().querySelector("button[aria-label='Edit locale']"));
+    const input = jar().querySelector("input[aria-label='Value of locale']") as HTMLInputElement;
+    await type(input, "vi-VN");
+    await click([...jar().querySelectorAll("button")].find((b) => b.textContent === "Save") ?? null);
+    await settle(4);
+    expect(calls).toContainEqual(["cookies.set", { connId: "c1", environment: "staging", cookie: expect.objectContaining({ name: "locale", value: "vi-VN", path: "/" }) }]);
+    expect(jar().textContent).toContain("vi-VN");
+    await click(jar().querySelector("button[aria-label='Delete pay_session']"));
+    await settle(4);
+    expect(calls).toContainEqual(["cookies.delete", { connId: "c1", environment: "staging", name: "pay_session", domain: "payments.staging.example", path: "/api" }]);
+    expect(jar().textContent).not.toContain("pay_session");
+    await click([...jar().querySelectorAll("button")].find((b) => b.textContent?.includes("Clear all")) ?? null);
+    await settle(4);
+    expect(calls).toContainEqual(["cookies.delete", { connId: "c1", environment: "staging", name: null, domain: null, path: null }]);
+    expect(jar().textContent).toContain("No cookies kept for staging.");
     expect(await axeViolations(document.body)).toEqual([]);
   });
 

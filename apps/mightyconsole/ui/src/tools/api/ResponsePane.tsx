@@ -1,7 +1,7 @@
 // The response of a send (DOC-30 §3.8.5, §3.16; mockup s-*, e-*): its status, time and size, the
 // spec check, which environment and credential the server used; the body shown as data (JSON in the
 // JSON view with its Query bar, text in a read-only editor, the rest as hex with Save), headers,
-// the cookies it set, the timeline and the checks. A send that failed keeps the request in view.
+// the cookies it set and the jar (values shown to their person, OQ 78), the timeline and the checks. A send that failed keeps the request in view.
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -19,7 +19,8 @@ import type { MightyClient } from "@/app/client";
 import { ValueExplorer } from "@/messaging/ValueExplorer";
 import type { ValueQuery } from "@/messaging/query";
 import type { DescribedError } from "../types";
-import { readBody, shownHeader, toneOf, viewOf } from "./send";
+import { CookieJar } from "./CookieJar";
+import { readBody, toneOf, viewOf } from "./send";
 
 /** What the pane shows; `env` is the environment it went to, which stays when the active one changes. */
 export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput };
@@ -181,7 +182,7 @@ export function ResponsePane({ shown, envNameOf, client, connId, query, onCancel
               {out.headers.map((h, i) => (
                 <TableRow key={`${h.name}-${i}`}>
                   <TableCell className="font-mono">{h.name}</TableCell>
-                  <TableCell className="font-mono break-all">{shownHeader(h)}</TableCell>
+                  <TableCell className="font-mono break-all">{h.value}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -196,6 +197,7 @@ export function ResponsePane({ shown, envNameOf, client, connId, query, onCancel
               <TableHeader>
                 <TableRow>
                   <TableHead>{t(($) => $.response.name)}</TableHead>
+                  <TableHead>{t(($) => $.response.value)}</TableHead>
                   <TableHead>{t(($) => $.response.domainPath)}</TableHead>
                   <TableHead>{t(($) => $.response.expires)}</TableHead>
                 </TableRow>
@@ -204,6 +206,7 @@ export function ResponsePane({ shown, envNameOf, client, connId, query, onCancel
                 {out.cookiesSet.map((c) => (
                   <TableRow key={`${c.name} ${c.domain} ${c.path}`}>
                     <TableCell className="font-mono">{c.name}</TableCell>
+                    <TableCell className="font-mono break-all">{c.value}</TableCell>
                     <TableCell className="font-mono">
                       {c.domain} {c.path}
                     </TableCell>
@@ -213,7 +216,7 @@ export function ResponsePane({ shown, envNameOf, client, connId, query, onCancel
               </TableBody>
             </Table>
           )}
-          <p className="text-caption-1 text-fg-muted">{t(($) => $.response.cookiesLine)}</p>
+          <CookieJar client={client} connId={connId} env={out.environment} envName={envNameOf(out.environment)} version={out} />
         </TabsContent>
         <TabsContent value="timeline" className="flex flex-col gap-stack-md overflow-auto p-inset-lg">
           <Timeline out={out} ms={ms} />
@@ -320,7 +323,7 @@ function Timeline({ out, ms }: { out: ApiSendOutput; ms: (n: number) => string }
         </p>
       ) : null}
       <pre className="overflow-auto rounded-md border border-border-subtle p-inset-md font-mono text-caption-1" aria-label={t(($) => $.response.exchange)}>
-        {[tl.requestLine, ...tl.requestHeaders.map((h) => `${h.name}: ${h.value}`), "", tl.responseLine, ...out.headers.map((h) => `${h.name}: ${shownHeader(h)}`)].join("\n")}
+        {[tl.requestLine, ...tl.requestHeaders.map((h) => `${h.name}: ${h.value}`), "", tl.responseLine, ...out.headers.map((h) => `${h.name}: ${h.value}`)].join("\n")}
       </pre>
       {tl.dynamic.length > 0 ? (
         <div className="flex flex-col gap-stack-xs">

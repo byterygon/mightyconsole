@@ -69,9 +69,4 @@ export function viewOf(headers: readonly ApiHeaderValue[], bytes: Uint8Array): {
   return { view: "hex", text: "", language: "plaintext" };
 }
 
-/** A header's value as shown: a cookie's value is hidden (§3.16, OQ 24). */
-export function shownHeader(h: ApiHeaderValue): string {
-  return h.name.toLowerCase() === "set-cookie" ? h.value.replace(/^([^=]*)=[^;]*/, "$1=•••") : h.value;
-}
-
 export const toneOf = (status: number): "success" | "info" | "warning" | "danger" => (status >= 500 ? "danger" : status >= 400 ? "warning" : status >= 300 ? "info" : "success");
