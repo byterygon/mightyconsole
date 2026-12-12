@@ -36,7 +36,7 @@ import { formatAgo, formatCount, formatDuration, formatShortCount, formatSize, f
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { Fact, Usage } from "./parts";
-import { SERVER_LABEL, deleteMessageReason, readOnlyReason } from "./stream-form";
+import { SERVER_LABEL, deleteMessageReason, publishingLine, readOnlyReason } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 
@@ -151,6 +151,7 @@ function InfoView({ info, onSubject, cluster }: { info: NatsStreamInfo; onSubjec
               <Fact term={t(($) => $.streamForm.messageTtl)}>
                 {c.allowMessageTtl ? (c.subjectDeleteMarkerTtlMs !== undefined ? t(($) => $.streamForm.line.ttlMarker, { marker: formatDuration(c.subjectDeleteMarkerTtlMs!) }) : t(($) => $.streamForm.line.ttlOn)) : t(($) => $.streamForm.line.ttlOff)}
               </Fact>
+              <Fact term={t(($) => $.streamForm.publishing)}>{publishingLine(c)}</Fact>
             </DescriptionList>
           </section>
         </div>

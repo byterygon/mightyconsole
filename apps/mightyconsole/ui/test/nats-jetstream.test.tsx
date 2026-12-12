@@ -87,6 +87,10 @@ const ORDERS: NatsStreamConfig = {
   denyDelete: false,
   denyPurge: false,
   allowMessageTtl: false,
+  allowCounter: false,
+  allowSchedules: false,
+  allowAtomic: false,
+  allowBatched: false,
   compression: "s2",
   sealed: false,
   sources: [],
@@ -131,7 +135,7 @@ describe("the stream form's model (spec §6.3)", () => {
     expect(parseSize("512mb")).toBe(512 * 1024 ** 2);
     expect(parseSize("lots")).toBeNaN();
     expect(parseCount("5,000,000")).toBe(5_000_000);
-    expect(FIXED_AFTER_CREATE).toEqual(["name", "storage", "retention", "firstSequence"]);
+    expect(FIXED_AFTER_CREATE).toEqual(["name", "storage", "retention", "firstSequence", "allowCounter"]);
   });
 
   test("names, subjects, limits and replicas are checked before sending", () => {
@@ -197,8 +201,8 @@ describe("the stream form's model (spec §6.3)", () => {
 
 describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
   const list: NatsStreamSummary[] = [
-    { name: "KV_config", subjects: ["$KV.config.>"], messages: 7, bytes: 546, consumers: 0, createdUs: Date.now() * 1000, storage: "file", retention: "limits", sealed: false, allowMessageTtl: false },
-    { name: "ORDERS", subjects: ["orders.>"], messages: 1051, bytes: 1_700_000, consumers: 1, createdUs: Date.now() * 1000, storage: "file", retention: "limits", sealed: false, allowMessageTtl: false },
+    { name: "KV_config", subjects: ["$KV.config.>"], messages: 7, bytes: 546, consumers: 0, createdUs: Date.now() * 1000, storage: "file", retention: "limits", sealed: false, allowMessageTtl: false, allowCounter: false, allowSchedules: false, allowAtomic: false, allowBatched: false },
+    { name: "ORDERS", subjects: ["orders.>"], messages: 1051, bytes: 1_700_000, consumers: 1, createdUs: Date.now() * 1000, storage: "file", retention: "limits", sealed: false, allowMessageTtl: false, allowCounter: false, allowSchedules: false, allowAtomic: false, allowBatched: false },
   ];
 
   test("the streams behind KV buckets and object stores are listed apart", async () => {
@@ -243,7 +247,9 @@ describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
       created = config;
       return info({}, config);
     });
-    const p = props({ nats: { js: { streams: { list: streamsList, create }, consumers: { list: vi.fn(async () => []) } } } }, "nats.streams");
+    // A NATS 2.12 server (API level 3): batch publish needs 2.14 (DOC-21 OQ 156).
+    const serverInfo = vi.fn(async () => ({ server: { version: "2.12.15" }, jetstream: { apiLevel: 3 } }));
+    const p = props({ nats: { server: { info: serverInfo }, js: { streams: { list: streamsList, create }, consumers: { list: vi.fn(async () => []) } } } }, "nats.streams");
     const { container } = render(<StreamsTab {...p} />);
     await waitFor(() => byRole("button", "ORDERS") !== null, "the list");
     expect(byText("1,051")).not.toBeNull();
@@ -253,6 +259,16 @@ describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
 
     await click(byRole("button", "New stream"));
     await waitFor(() => document.querySelector("form[aria-label='New stream']") !== null, "the sheet");
+    await waitFor(() => byText("Needs NATS 2.14; edge-nats runs 2.12.15.") !== null, "the level");
+    const sw = (name: string) => byRole("switch", new RegExp(`^${name.replace(/[()]/g, "\\$&")}`)) as HTMLElement;
+    expect(sw("Batch publish (fast ingest)").hasAttribute("data-disabled")).toBe(true);
+    expect(sw("Atomic batch publish").hasAttribute("data-disabled")).toBe(false);
+    // A counter stream sets limits and discard old and rules out message TTL and schedules.
+    await click(sw("Counter stream"));
+    expect(sw("Message schedules").hasAttribute("data-disabled")).toBe(true);
+    expect(byText("Set by Counter stream: NATS allows only limits.")).not.toBeNull();
+    await click(sw("Counter stream"));
+    expect(sw("Message schedules").hasAttribute("data-disabled")).toBe(false);
     await click(byRole("button", "Create stream"));
     await waitFor(() => byText("A stream name is required.") !== null, "the form's check");
     expect(create).not.toHaveBeenCalled();

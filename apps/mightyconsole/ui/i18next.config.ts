@@ -201,6 +201,8 @@ export default defineConfig({
       "nats:stream.purge",
       "nats:stream.replicasLeader",
       "nats:stream.seqAt",
+      "nats:streamForm.allowAtomic",
+      "nats:streamForm.allowCounter",
       "nats:streamForm.line.denyDelete",
       "nats:streamForm.line.denyPurge",
       "nats:streamForm.line.directGet",

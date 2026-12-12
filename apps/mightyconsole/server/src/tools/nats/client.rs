@@ -471,6 +471,42 @@ pub struct NatsClient {
     pub monitor: super::monitor::Shared,
     /// What recent Deliver again calls delivered (DOC-28 OQ 2).
     pub redeliveries: super::dead_letters::Redeliveries,
+    /// The server's JetStream API level, read once (DOC-21 §6.8.2); `None` before NATS 2.11.
+    pub api_level: tokio::sync::OnceCell<Option<u32>>,
+}
+
+/// The JetStream API level of NATS 2.12 (`api.level` in `$JS.API.INFO`): counters, schedules at a
+/// time, atomic batch publish.
+pub const LEVEL_2_12: u32 = 3;
+/// NATS 2.14's level: consumer reset, repeating schedules, batch publish (fast ingest).
+pub const LEVEL_2_14: u32 = 4;
+
+/// The level an account's `$JS.API.INFO` reports; `None` before NATS 2.11 (no level, read as 0).
+pub fn level_of(a: &async_nats::jetstream::account::Account) -> Option<u32> {
+    u32::try_from(a.requests.level).ok().filter(|l| *l > 0)
+}
+
+/// Refuses a feature of level `need` on a server of level `have` as `Conflict` on `field`, which
+/// is not retryable (DOC-21 OQ 156: 2.12 refuses unknown stream fields and does not answer a reset,
+/// so the call is never sent).
+pub fn check_level(
+    have: Option<u32>,
+    need: u32,
+    version: &str,
+    field: &str,
+) -> Result<(), ToolError> {
+    if have.unwrap_or(0) >= need {
+        return Ok(());
+    }
+    let wanted = if need >= LEVEL_2_14 { "2.14" } else { "2.12" };
+    Err(ToolError {
+        field: Some(field.into()),
+        ..ToolError::new(
+            ToolErrorKind::Conflict,
+            TOOL,
+            format!("needs NATS {wanted}; this server runs {version}"),
+        )
+    })
 }
 
 impl NatsClient {
@@ -500,7 +536,29 @@ impl NatsClient {
                 super::monitor::rules::parse(profile.monitor.as_ref()).unwrap_or_default(),
             ),
             redeliveries: Default::default(),
+            api_level: Default::default(),
         }
+    }
+
+    /// The server's JetStream API level, read from `$JS.API.INFO` on first use and kept.
+    pub async fn api_level(&self) -> Result<Option<u32>, ToolError> {
+        self.api_level
+            .get_or_try_init(|| async {
+                let a = self
+                    .jetstream
+                    .query_account()
+                    .await
+                    .map_err(|e| remote("JetStream API level", e))?;
+                Ok(level_of(&a))
+            })
+            .await
+            .copied()
+    }
+
+    /// `Conflict` on `field` before sending when the server's level is below `need`.
+    pub async fn need_level(&self, need: u32, field: &str) -> Result<(), ToolError> {
+        let have = self.api_level().await?;
+        check_level(have, need, &self.client.server_info().version, field)
     }
 
     /// A round trip through the server: a message to a fresh inbox and back.
@@ -652,6 +710,20 @@ pub fn header_map(inputs: &[HeaderInput]) -> Result<Option<HeaderMap>, ToolError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_feature_above_the_server_level_is_a_conflict_on_its_field() {
+        assert!(check_level(Some(4), LEVEL_2_14, "2.14.10", "allowBatched").is_ok());
+        assert!(check_level(Some(3), LEVEL_2_12, "2.12.15", "allowCounter").is_ok());
+        let e = check_level(Some(3), LEVEL_2_14, "2.12.15", "allowBatched").unwrap_err();
+        assert_eq!(e.kind, ToolErrorKind::Conflict);
+        assert!(!e.retryable);
+        assert_eq!(e.field.as_deref(), Some("allowBatched"));
+        assert_eq!(e.message, "needs NATS 2.14; this server runs 2.12.15");
+        // Before 2.11 there is no level at all.
+        let e = check_level(None, LEVEL_2_12, "2.10.24", "allowAtomic").unwrap_err();
+        assert_eq!(e.message, "needs NATS 2.12; this server runs 2.10.24");
+    }
     use serde_json::json;
 
     fn profile(v: serde_json::Value) -> ConnectNatsProfile {

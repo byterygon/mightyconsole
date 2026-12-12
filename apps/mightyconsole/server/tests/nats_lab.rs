@@ -206,6 +206,8 @@ async fn server_info_and_the_jetstream_account() {
     let js = &info["jetstream"];
     assert!(js["streams"].as_u64().unwrap() >= 1, "{info}");
     assert!(js["storage"].as_u64().unwrap() > 0);
+    // The lab runs NATS 2.14 (DOC-21 OQ 162): JetStream API level 4.
+    assert_eq!(js["apiLevel"], 4, "{info}");
     // The token server runs without JetStream and says so.
     let c = creds();
     let out = connect(
@@ -490,7 +492,9 @@ pub(crate) fn stream_form(name: &str, subjects: &[String]) -> Value {
         "name": name, "subjects": subjects, "storage": "memory", "retention": "limits",
         "discard": "old", "discardNewPerSubject": false, "maxMessages": 100, "replicas": 1,
         "allowDirect": true, "allowRollup": false, "denyDelete": false, "denyPurge": false,
-        "allowMessageTtl": false, "compression": "none", "sealed": false, "sources": []
+        "allowMessageTtl": false, "allowCounter": false, "allowSchedules": false,
+        "allowAtomic": false, "allowBatched": false, "compression": "none", "sealed": false,
+        "sources": []
     })
 }
 
@@ -1560,6 +1564,111 @@ async fn an_edited_consumer_keeps_its_place_its_pause_and_what_the_form_lacks() 
         .await;
     let err = tab.error(24, Code::NotFound).await;
     assert_eq!(err.details.unwrap()["resource"], "consumer");
+}
+
+/// The NATS 2.12 and 2.14 stream switches (DOC-21 §6.8.2): set at create, shown in Info and the
+/// list, kept by an update, and the server's one-way refusals marked on the switch.
+#[tokio::test]
+async fn the_nats_2_12_and_2_14_stream_switches() {
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let (name, subject) = scratch("switches");
+    let mut form = stream_form(&name, &[format!("{subject}.>")]);
+    form["allowAtomic"] = json!(true);
+    form["allowBatched"] = json!(true);
+    let created = call(
+        &mut tab,
+        3,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": form }),
+    )
+    .await;
+    assert_eq!(created["config"]["allowAtomic"], true, "{created}");
+    assert_eq!(created["config"]["allowBatched"], true, "{created}");
+    let list = call(
+        &mut tab,
+        4,
+        "nats.js.streams.list",
+        json!({ "connId": conn, "subject": format!("{subject}.x") }),
+    )
+    .await;
+    assert_eq!(list[0]["allowAtomic"], true, "{list}");
+    assert_eq!(list[0]["allowBatched"], true, "{list}");
+    assert_eq!(list[0]["allowCounter"], false, "{list}");
+
+    // An edit keeps them; schedules go on later (and the server turns rollup on with them).
+    form["description"] = json!("edited");
+    form["allowSchedules"] = json!(true);
+    let updated = call(
+        &mut tab,
+        5,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": form }),
+    )
+    .await;
+    let c = &updated["config"];
+    assert_eq!(c["description"], "edited", "{updated}");
+    assert_eq!(c["allowAtomic"], true);
+    assert_eq!(c["allowBatched"], true);
+    assert_eq!(c["allowSchedules"], true);
+    assert_eq!(c["allowRollup"], true);
+
+    // Schedules never go off again, and counters only at create (10052): the switch is marked.
+    let mut off = form.clone();
+    off["allowSchedules"] = json!(false);
+    tab.call(
+        6,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": off }),
+    )
+    .await;
+    let err = tab.error(6, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "allowSchedules");
+    let mut counter = form.clone();
+    counter["allowCounter"] = json!(true);
+    counter["allowSchedules"] = json!(true);
+    tab.call(
+        7,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": counter }),
+    )
+    .await;
+    let err = tab.error(7, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "allowCounter");
+
+    // A counter stream is made with its switch, and refuses message TTL beside it.
+    let (cname, csubject) = scratch("counter");
+    let mut cform = stream_form(&cname, &[format!("{csubject}.>")]);
+    cform["allowCounter"] = json!(true);
+    cform["allowMessageTtl"] = json!(true);
+    tab.call(
+        8,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": cform }),
+    )
+    .await;
+    let err = tab.error(8, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "allowCounter");
+    cform["allowMessageTtl"] = json!(false);
+    let made = call(
+        &mut tab,
+        9,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": cform }),
+    )
+    .await;
+    assert_eq!(made["config"]["allowCounter"], true, "{made}");
+
+    for (id, n) in [(10, &name), (11, &cname)] {
+        call(
+            &mut tab,
+            id,
+            "nats.js.streams.delete",
+            json!({ "connId": conn, "stream": n }),
+        )
+        .await;
+    }
 }
 
 #[tokio::test]
