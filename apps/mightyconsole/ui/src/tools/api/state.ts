@@ -4,7 +4,7 @@
 // connection; a quiet reload keeps what is shown until the answer comes.
 import { useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
-import type { ApiEndpoint, ApiIndexPage, ApiPrefsOutput, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
+import type { ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiPrefsOutput, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
 import type { SidebarData } from "../types";
 import { specOf } from "./profile";
 
@@ -13,6 +13,8 @@ export interface ApiState {
   /** The current version's index, every page joined; null before the first copy or while loading. */
   index: (Omit<ApiIndexPage, "page" | "pages"> & { endpoints: ApiEndpoint[] }) | null;
   prefs: ApiPrefsOutput | null;
+  /** My requests and folders (§3.5, §3.16), each with how it fits the current spec. */
+  items: ApiItemSummary[];
   loading: boolean;
   /** A sync in flight (Sync now, or the first one). */
   syncing: boolean;
@@ -21,7 +23,7 @@ export interface ApiState {
   error: unknown;
 }
 
-const EMPTY: ApiState = { versions: null, index: null, prefs: null, loading: true, syncing: false, synced: null, error: null };
+const EMPTY: ApiState = { versions: null, index: null, prefs: null, items: [], loading: true, syncing: false, synced: null, error: null };
 const states = new Map<string, ApiState>();
 const listeners = new Set<() => void>();
 let generation = 0;
@@ -49,9 +51,9 @@ async function readIndex(client: MightyClient, connId: string, current: number |
 export async function reload(client: MightyClient, connId: string, quiet = false): Promise<void> {
   if (!quiet) set(connId, { loading: true, error: null });
   try {
-    const [versions, prefs] = await Promise.all([client.api.spec.versions({ connId }), client.api.prefs.get({ connId })]);
+    const [versions, prefs, { items }] = await Promise.all([client.api.spec.versions({ connId }), client.api.prefs.get({ connId }), client.api.requests.list({ connId })]);
     const index = await readIndex(client, connId, versions.current);
-    set(connId, { versions, prefs, index, loading: false, error: null });
+    set(connId, { versions, prefs, items, index, loading: false, error: null });
   } catch (e) {
     set(connId, { loading: false, error: e });
   }
@@ -83,16 +85,33 @@ export async function chooseEnvironment(client: MightyClient, connId: string, id
 export function release(connId: string): void {
   states.delete(connId);
   started.delete(connId);
+  clients.delete(connId);
+  for (const [p, c] of conns) if (c === connId) conns.delete(p);
   generation++;
   for (const l of listeners) l();
 }
 
 const started = new Set<string>();
+const clients = new Map<string, MightyClient>();
+
+const conns = new Map<string, string>();
+
+/** The connection a profile was last loaded under (the tree that follows a tab needs it). */
+export function connOf(profileId: string): string | undefined {
+  return conns.get(profileId);
+}
+
+/** The client a connection was loaded with: the tree's menus call the server with it. */
+export function clientOf(connId: string): MightyClient | undefined {
+  return clients.get(connId);
+}
 
 export const apiTreeData: SidebarData = {
   load({ profile, connId, client }) {
     if (started.has(connId)) return;
     started.add(connId);
+    clients.set(connId, client);
+    conns.set(profile.id, connId);
     // No copy yet: the connect started the first sync; this waits for it (the server's lock and
     // spacing keep it to one fetch), then reads again (mockup st-firstsync).
     void reload(client, connId).then(() => {
@@ -113,4 +132,10 @@ export const apiTreeData: SidebarData = {
 /** The state of `connId` for a component; the empty one while not connected. */
 export function useApiState(connId: string | null): ApiState {
   return useSyncExternalStore(apiTreeData.subscribe, () => (connId ? stateOf(connId) : EMPTY));
+}
+
+/** My requests and folders read again, after a save or a delete. */
+export async function reloadItems(client: MightyClient, connId: string): Promise<void> {
+  const { items } = await client.api.requests.list({ connId });
+  set(connId, { items });
 }

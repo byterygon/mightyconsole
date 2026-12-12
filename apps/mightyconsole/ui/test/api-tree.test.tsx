@@ -1,0 +1,157 @@
+// The open API's tree and a request (DOC-30 §3.5, §3.14, §3.17.4; mockup t-tree, t-search,
+// r-params, r-headers): my environment and the spec's version, the tags with their endpoints, my
+// requests under their endpoint, folders and what the spec no longer has, the tab that follows the
+// tree; a request filled from its endpoint, its params from the spec, Save and the secret warning.
+import { afterEach, describe, expect, test } from "vitest";
+import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
+import type { ProfileRecord } from "@/profiles/record";
+import { apiTool } from "@/tools/api";
+import { paramsOf } from "@/tools/api/operation";
+import { RequestTab } from "@/tools/api/RequestTab";
+import { apiTreeData, release } from "@/tools/api/state";
+import type { ResourceNode } from "@/tools/types";
+import { axeViolations, byText, cleanup, click, render, settle, type, useLanguage } from "./support/render";
+
+afterEach(async () => {
+  cleanup();
+  release("c1");
+  await useLanguage("en");
+});
+
+const STAGING = { id: "staging", name: "staging", baseUrl: "https://payments.staging.example/api" };
+const PROD = { id: "prod", name: "production", baseUrl: "https://payments.example/api", protected: true };
+const p: ProfileRecord = { id: "01API", tool: "api", version: 1, name: "payments", createdAt: "", updatedAt: "", fields: { spec: { link: "https://payments.example/docs" }, environments: [STAGING, PROD] }, secrets: {}, extras: {} };
+
+const ep = (method: string, path: string, tags: string[], more: Partial<ApiEndpoint> = {}): ApiEndpoint => ({ key: `${method} ${path.replace(/\{[^}]+\}/g, "{}")}`, method, path, tags, deprecated: false, ...more });
+const ENDPOINTS = [ep("POST", "/payments", ["payments"], { summary: "Create a payment", operationId: "createPayment" }), ep("GET", "/payments/{paymentId}", ["payments"]), ep("POST", "/refunds", ["refunds"], { deprecated: true }), ep("GET", "/health", [])];
+const fit = (state: "attached" | "moved" | "notInSpec" = "attached") => ({ match: { state }, marks: [] }) as unknown as ApiItemSummary["fit"];
+const ITEMS: ApiItemSummary[] = [
+  { id: "r1", kind: "request", name: "Card payment, 10 EUR", endpoint: "POST /payments", method: "POST", path: "/payments", updatedAt: 1, fit: fit() },
+  { id: "r2", kind: "request", name: "Bank transfer", endpoint: "POST /payments", method: "POST", path: "/payments", updatedAt: 2, fit: fit() },
+  { id: "f1", kind: "folder", name: "Checkout flow", updatedAt: 3, fit: fit() },
+  { id: "r3", kind: "request", name: "Log in as Carol", parent: "f1", endpoint: "POST /payments", method: "POST", path: "/payments", updatedAt: 4, fit: fit() },
+  { id: "r4", kind: "request", name: "Close test account", method: "DELETE", path: "/accounts/acc_TEST9", updatedAt: 5, fit: fit("notInSpec") },
+];
+
+const DETAIL = {
+  version: 7,
+  key: "GET /payments/{}",
+  method: "GET",
+  path: "/payments/{paymentId}",
+  pathParameters: [{ $ref: "#/components/parameters/PaymentId" }],
+  operation: { summary: "Last payment", parameters: [{ name: "expand", in: "query", schema: { type: "string", enum: ["events", "refunds"] } }, { name: "X-Request-Id", in: "header", schema: { type: "string", format: "uuid" } }] },
+  refs: { "#/components/parameters/PaymentId": { name: "paymentId", in: "path", schema: { type: "string" } } },
+  leftOut: [],
+  external: [],
+};
+
+function fakeClient() {
+  const saved: unknown[] = [];
+  const client = {
+    api: {
+      spec: {
+        versions: async () => ({ current: 7, versions: [{ version: 7, fetchedAt: Date.now() - 60_000, fetchedBy: "human:oidc:carol", title: "Payments API", infoVersion: "2.4.0", endpoints: 4 }] }),
+        index: async () => ({ version: 7, title: "Payments API", infoVersion: "2.4.0", openapi: "3.0.3", servers: [], tags: [], endpoints: ENDPOINTS, page: 0, pages: 1, total: 4 }),
+        endpoint: async () => DETAIL,
+        sync: async () => ({ outcome: "unchanged", at: Date.now() }),
+      },
+      prefs: { get: async () => ({ activeEnvironment: "staging", environmentChosen: true, variables: {}, favourites: [], recent: [], historyBodies: false }) },
+      requests: {
+        list: async () => ({ items: ITEMS }),
+        save: async ({ request }: { request: Record<string, unknown> }) => {
+          saved.push(request);
+          return { ...request, id: "r9", etag: "e1", createdAt: 1, updatedAt: 1, findings: [{ place: "headers.0", why: "jwt" }] };
+        },
+      },
+    },
+  };
+  return { client, saved };
+}
+
+async function loaded() {
+  const fake = fakeClient();
+  apiTreeData.load({ profile: p, connId: "c1", client: fake.client as never });
+  await settle(8);
+  return fake;
+}
+const labels = (nodes: readonly ResourceNode[]) => nodes.map((n) => n.label);
+const find = (nodes: readonly ResourceNode[], id: string): ResourceNode | undefined => {
+  for (const n of nodes) {
+    if (n.id === id) return n;
+    const inner = n.children ? find(n.children, id) : undefined;
+    if (inner) return inner;
+  }
+  return undefined;
+};
+
+describe("the tree", () => {
+  test("my environment, the spec's version, the tags, my requests under their endpoint, folders, and not in the spec", async () => {
+    await loaded();
+    const tree = apiTool.sidebarTree({ profile: p, connId: "c1" });
+    expect(labels(tree)).toEqual(["staging", "Spec v7", "payments", "refunds", "Other endpoints", "Folders", "Not in the spec"]);
+    const create = find(tree, "01API/ep/POST /payments")!;
+    expect(create.label).toBe("/payments");
+    expect(create.keywords).toContain("createPayment");
+    // The first of my requests is the endpoint's default; the one in a folder is drawn there only.
+    expect(labels(create.children!)).toEqual(["Card payment, 10 EUR", "Bank transfer"]);
+    expect(create.open).toEqual({ kind: "api.request", params: { request: "r1", name: "Card payment, 10 EUR" }, title: "Card payment, 10 EUR" });
+    expect(find(tree, "01API/ep/GET /payments/{}")!.open?.params).toEqual({ endpoint: "GET /payments/{}", name: "GET /payments/{paymentId}" });
+    expect(labels(find(tree, "01API/folders")!.children!)).toEqual(["Checkout flow"]);
+    expect(labels(find(tree, "01API/fd/f1")!.children!)).toEqual(["Log in as Carol"]);
+    expect(labels(find(tree, "01API/notin")!.children!)).toEqual(["Close test account"]);
+    // The keyboard's way to another environment: the row's context menu.
+    expect(find(tree, "01API/env")!.actions?.map((a) => a.label)).toEqual(["Use staging", "Use production"]);
+  });
+
+  test("the tab follows the tree: a request under its endpoint, in its folder, or outside the spec", async () => {
+    await loaded();
+    expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r2" } }, p)).toEqual(["01API/tag/payments", "01API/ep/POST /payments", "01API/rq/r2"]);
+    expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r3" } }, p)).toEqual(["01API/folders", "01API/fd/f1", "01API/rq/r3"]);
+    expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r4" } }, p)).toEqual(["01API/notin", "01API/rq/r4"]);
+    expect(apiTool.nodeOfTab({ kind: "api.request", params: { endpoint: "GET /health" } }, p)).toEqual(["01API/tag/", "01API/ep/GET /health"]);
+    expect(apiTool.nodeOfTab({ kind: "api.overview", params: {} }, p)).toEqual(["01API/overview"]);
+  });
+});
+
+test("an operation's params: the path item's merged in, references resolved, the operation's win", () => {
+  expect(paramsOf(DETAIL)).toEqual([
+    { in: "path", name: "paymentId", required: true, type: "string", description: "", deprecated: false },
+    { in: "query", name: "expand", required: false, type: "enum events, refunds", description: "", deprecated: false },
+    { in: "header", name: "X-Request-Id", required: false, type: "string · uuid", description: "", deprecated: false },
+  ]);
+});
+
+describe("a request", () => {
+  async function open(params: Record<string, unknown>) {
+    const fake = await loaded();
+    const steps: unknown[] = [];
+    const props = { profile: p, connId: "c1", client: fake.client, tab: { params }, note: (e: unknown) => ({ title: String(e) }), navigate: (place: unknown, o: unknown) => steps.push([place, o]) };
+    render(<RequestTab {...(props as unknown as Parameters<typeof RequestTab>[0])} />);
+    await settle(8);
+    return { ...fake, steps };
+  }
+
+  test("filled from its endpoint: the base URL of my environment, the params from the spec; Save keeps it and warns of a secret", async () => {
+    const { saved, steps } = await open({ endpoint: "GET /payments/{}" });
+    expect((document.querySelector("input[aria-label='Request name']") as HTMLInputElement).value).toBe("Last payment");
+    expect(byText(/not saved/)).not.toBeNull();
+    const url = document.querySelector("[role=group][aria-label='Where it goes']")!;
+    expect(url.textContent).toContain("https://payments.staging.example/api/payments/{paymentId}");
+    await type(document.querySelector("input[aria-label='Value of paymentId']") as HTMLInputElement, "pay_8Kd2mQ");
+    expect(url.textContent).toContain("/payments/pay_8Kd2mQ");
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save") ?? null);
+    await settle(6);
+    expect(saved).toEqual([expect.objectContaining({ kind: "request", endpoint: "GET /payments/{}", method: "GET", params: [{ in: "path", name: "paymentId", value: "pay_8Kd2mQ", sendAnyway: false }] })]);
+    expect(document.querySelector("[data-testid=secret-findings]")?.textContent).toContain("headers.0");
+    // The new request's tab becomes the saved one, in place.
+    expect(steps).toEqual([[{ kind: "api.request", params: { request: "r9" }, title: "Last payment" }, { replace: true }]]);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  test("Vietnamese", async () => {
+    await useLanguage("vi");
+    await open({ endpoint: "GET /payments/{}" });
+    expect(byText(/chưa lưu/)).not.toBeNull();
+    expect(byText("Giá trị")).not.toBeNull();
+  });
+});

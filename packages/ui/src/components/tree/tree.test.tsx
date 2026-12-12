@@ -216,6 +216,11 @@ describe("Tree", () => {
     expect(active()).not.toBeNull();
   });
 
+  test("filter matches a node's keywords too, without showing them", () => {
+    render(<Tree nodes={[{ id: "a", label: "POST /payments", keywords: "Create a payment createPayment" }, { id: "b", label: "GET /users" }]} filter="createpay" aria-label="Endpoints" />);
+    expect(labels()).toEqual(["POST /payments"]);
+  });
+
   test("filter keeps matches and their ancestors; disabled nodes cannot be selected", async () => {
     render(<Tree nodes={[...nodes, { id: "x", label: "archive", disabled: true }]} filter="id" aria-label="Schema" />);
     expect(labels()).toEqual(["public", "orders", "idbigint"]);
