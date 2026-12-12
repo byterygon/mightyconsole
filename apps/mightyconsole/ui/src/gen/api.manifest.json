@@ -1705,6 +1705,13 @@
           "description": "The version the document was written in (`3.1.0`, `2.0`).",
           "type": "string"
         },
+        "schemes": {
+          "description": "Its security schemes: what the API's credentials are set for, per environment.",
+          "items": {
+            "$ref": "#/$defs/ApiSchemeFound"
+          },
+          "type": "array"
+        },
         "servers": {
           "description": "The servers it lists, resolved against its URL with their variables at their defaults:\nwhat the form proposes as environments.",
           "items": {
@@ -1739,7 +1746,8 @@
         "openapi",
         "endpoints",
         "tags",
-        "servers"
+        "servers",
+        "schemes"
       ],
       "type": "object"
     },
@@ -4074,6 +4082,23 @@
       "required": [
         "connId",
         "ref"
+      ],
+      "type": "object"
+    },
+    "ApiSchemeFound": {
+      "description": "A security scheme of the spec, as the add form lists it.",
+      "properties": {
+        "kind": {
+          "description": "`http bearer`, `apiKey header X-API-Key`, `oauth2`: the spec's words, shown as they are.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
       ],
       "type": "object"
     },
@@ -35298,5 +35323,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:3c43871a650ab61956588dddc37aff459521c44b7c871306f7a46600ca43f8af"
+  "schema_hash": "sha256:794fbf4c41f7dab90f99c29655e19e0ede0deb089718eae64ec8b426cb20d36a"
 }

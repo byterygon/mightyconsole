@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:3c43871a650ab61956588dddc37aff459521c44b7c871306f7a46600ca43f8af";
+export const SCHEMA_HASH = "sha256:794fbf4c41f7dab90f99c29655e19e0ede0deb089718eae64ec8b426cb20d36a";
 
 // ---- Types
 
@@ -496,7 +496,11 @@ openapi: string, endpoints: number, tags: number,
  * The servers it lists, resolved against its URL with their variables at their defaults:
  * what the form proposes as environments.
  */
-servers: Array<ApiServer>, };
+servers: Array<ApiServer>, 
+/**
+ * Its security schemes: what the API's credentials are set for, per environment.
+ */
+schemes: Array<ApiSchemeFound>, };
 
 /**
  * How the spec was found.
@@ -1116,6 +1120,15 @@ export type ApiSchemaInput = { connId: string,
  * An internal reference, `#/components/schemas/User`.
  */
 ref: string, version?: number | null, };
+
+/**
+ * A security scheme of the spec, as the add form lists it.
+ */
+export type ApiSchemeFound = { name: string, 
+/**
+ * `http bearer`, `apiKey header X-API-Key`, `oauth2`: the spec's words, shown as they are.
+ */
+kind: string, };
 
 export type ApiSendInput = { connId: string, 
 /**
