@@ -269,16 +269,19 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
                 <span className="text-caption-1-strong text-fg-muted">{e.name}</span>
                 {PARTS[x.type].map(({ part, optional, multiline }) => {
                   const key = partSecret(e.id, x.name, part);
+                  const name = optional ? t(($) => $.extra.partOptional, { part: t(($) => $.extra.parts[part]) }) : t(($) => $.extra.parts[part]);
                   return (
-                    <SecretControl
-                      key={part}
-                      secretKey={key}
-                      noun={t(($) => $.extra.partNoun, { part: optional ? t(($) => $.extra.partOptional, { part: t(($) => $.extra.parts[part]) }) : t(($) => $.extra.parts[part]), scheme: x.name, env: e.name })}
-                      multiline={multiline === true}
-                      value={str(secrets[key])}
-                      onValueChange={(v) => onSecrets({ [key]: v })}
-                      disabled={disabled}
-                    />
+                    <div key={part} className="flex flex-col gap-stack-xs ps-inset-md">
+                      <span className="text-caption-1 text-fg-muted">{name}</span>
+                      <SecretControl
+                        secretKey={key}
+                        noun={t(($) => $.extra.partNoun, { part: name, scheme: x.name, env: e.name })}
+                        multiline={multiline === true}
+                        value={str(secrets[key])}
+                        onValueChange={(v) => onSecrets({ [key]: v })}
+                        disabled={disabled}
+                      />
+                    </div>
                   );
                 })}
               </div>

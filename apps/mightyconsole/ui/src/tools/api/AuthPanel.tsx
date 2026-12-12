@@ -188,7 +188,7 @@ function MineRow({ client, connId, field, label, inputLabel, multiline, mine, se
       ) : (
         <div className="flex items-center gap-inline-sm rounded-md border border-border-subtle p-inline-sm text-body-1">
           <Icon icon={LockClosed} size="sm" />
-          {label ? <span className="font-mono text-caption-1">{label}</span> : null}
+          {label ? <span className="w-field shrink-0 text-body-1-strong">{label}</span> : null}
           <span className="me-auto">{myOwn ? t(($) => $.auth.mineSet) : t(($) => $.auth.mineNotSet)}</span>
           <Button size="small" onClick={() => setTyping("")}>
             {myOwn ? t(($) => $.auth.replace) : t(($) => $.auth.setMine)}

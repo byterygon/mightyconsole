@@ -88,10 +88,6 @@ export function HistoryTab({ profile, connId, client, note, openTab, tab, active
         subtitle={t(($) => $.history.subtitle)}
         actions={
           <>
-            <label className="flex items-center gap-inline-sm text-body-1">
-              <Switch checked={state.prefs?.historyBodies === true} disabled={!state.prefs} onCheckedChange={(on) => void setHistoryBodies(client, connId, on).catch((e: unknown) => setError(e))} />
-              {t(($) => $.history.keepBodies)}
-            </label>
             <AutoRefreshControl auto={auto} />
             <Button appearance="subtle" onClick={() => void load()}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.history.refresh)}
@@ -103,7 +99,13 @@ export function HistoryTab({ profile, connId, client, note, openTab, tab, active
         }
       />
       <PageRegion className="flex flex-col gap-stack-md overflow-auto p-inset-lg">
-        <SearchInput aria-label={t(($) => $.history.search)} placeholder={t(($) => $.history.search)} value={search} onValueChange={setSearch} className="w-field" />
+        <div className="flex flex-wrap items-center gap-inline-lg">
+          <SearchInput aria-label={t(($) => $.history.search)} placeholder={t(($) => $.history.search)} value={search} onValueChange={setSearch} className="w-panel-sm" />
+          <label className="flex items-center gap-inline-sm text-body-1">
+            <Switch checked={state.prefs?.historyBodies === true} disabled={!state.prefs} onCheckedChange={(on) => void setHistoryBodies(client, connId, on).catch((e: unknown) => setError(e))} />
+            {t(($) => $.history.keepBodies)}
+          </label>
+        </div>
         {error ? <ErrorState error={note(error)} /> : null}
         {!entries && !error ? <LoadingRows label={t(($) => $.history.loading)} /> : null}
         {entries && entries.length === 0 ? <p className="text-body-1 text-fg-muted">{t(($) => $.history.empty)}</p> : null}
