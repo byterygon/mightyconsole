@@ -55,3 +55,6 @@ export const summaryOf = (detail: Pick<ApiEndpointDetail, "operation">): string 
   const s = obj(detail.operation)["summary"];
   return typeof s === "string" ? s : "";
 };
+
+/** The media types the operation's request body takes, as the spec lists them. */
+export const bodyTypesOf = (detail: Pick<ApiEndpointDetail, "operation" | "refs">): string[] => Object.keys(obj(deref(obj(detail.operation)["requestBody"], detail.refs)["content"]));

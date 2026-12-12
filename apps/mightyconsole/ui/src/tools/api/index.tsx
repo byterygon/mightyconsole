@@ -10,6 +10,7 @@ import { Send } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ToolModule } from "../types";
 import { ConnectionForm } from "./ConnectionForm";
+import { FolderTab } from "./FolderTab";
 import { OverviewTab } from "./OverviewTab";
 import { profile, unencrypted } from "./profile";
 import { RequestTab } from "./RequestTab";
@@ -48,11 +49,12 @@ export const apiTool: ToolModule = {
   nodeOfTab: ({ kind, params }, p) => {
     if (kind === "api.overview") return [node.spec(p.id)];
     const connId = connOf(p.id);
-    return kind === "api.request" && connId ? lineageOf(p, connId, params) : [];
+    return (kind === "api.request" || kind === "api.folder") && connId ? lineageOf(p, connId, params) : [];
   },
   tabKinds: {
     "api.overview": { title: () => k((t) => t(($) => $.tree.overview, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.tree.overview, { ns: "api" })), Component: OverviewTab },
     "api.request": { title: requestTitle, renderTitle: requestTitle, Component: RequestTab },
+    "api.folder": { title: requestTitle, renderTitle: requestTitle, Component: FolderTab },
   },
   actions: [],
   profileBadges: (record) => (unencrypted(record) ? [{ label: i18n.t(($) => $.badge.unencrypted, { ns: "api" }), tone: "warning", hint: i18n.t(($) => $.form.unencryptedLine, { ns: "api" }) }] : []),
