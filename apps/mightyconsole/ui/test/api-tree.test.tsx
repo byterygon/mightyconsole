@@ -144,7 +144,7 @@ describe("a request", () => {
     expect(saved).toEqual([expect.objectContaining({ kind: "request", endpoint: "GET /payments/{}", method: "GET", params: [{ in: "path", name: "paymentId", value: "pay_8Kd2mQ", sendAnyway: false }] })]);
     expect(document.querySelector("[data-testid=secret-findings]")?.textContent).toContain("headers.0");
     // The new request's tab becomes the saved one, in place.
-    expect(steps).toEqual([[{ kind: "api.request", params: { request: "r9" }, title: "Last payment" }, { replace: true }]]);
+    expect(steps).toEqual([[{ kind: "api.request", params: { request: "r9", name: "Last payment" }, title: "Last payment" }, { replace: true }]]);
     expect(await axeViolations(document.body)).toEqual([]);
   });
 

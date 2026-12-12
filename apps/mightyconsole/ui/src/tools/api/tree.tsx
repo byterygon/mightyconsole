@@ -11,9 +11,9 @@ import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { ArrowClockwise, ChevronDown, Document, Folder, Info, Shield, Warning } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
-import type { ResourceNode } from "../types";
+import type { ResourceAction, ResourceNode } from "../types";
 import { ENV_TEXT, environmentsOf, envColor } from "./profile";
-import { chooseEnvironment, clientOf, stateOf, syncNow } from "./state";
+import { chooseEnvironment, clientOf, reloadItems, stateOf, syncNow } from "./state";
 
 const t = i18n.t;
 const METHOD_TEXT: Record<string, string> = { GET: "text-success-fg", POST: "text-info-fg", PUT: "text-warning-fg", PATCH: "text-warning-fg", DELETE: "text-danger-fg" };
@@ -119,13 +119,58 @@ function specNode(p: ProfileRecord, connId: string): ResourceNode {
   };
 }
 
-const requestNode = (p: string, item: ApiItemSummary): ResourceNode => ({
+/** A folder's or a request's context menu: Rename and Delete; a folder also New folder inside. */
+function itemActions(connId: string, item: ApiItemSummary): ResourceAction[] {
+  const client = () => clientOf(connId);
+  const rename = async (name: string) => {
+    const c = client();
+    if (!c) return;
+    const { request } = await c.api.requests.get({ connId, id: item.id });
+    const { basis: _b, createdAt: _c, updatedAt: _u, etag, ...draft } = request;
+    await c.api.requests.save({ connId, request: { ...draft, name }, etag });
+    await reloadItems(c, connId);
+  };
+  const remove = async () => {
+    const c = client();
+    if (!c) return;
+    await c.api.requests.delete({ connId, id: item.id });
+    await reloadItems(c, connId);
+  };
+  const named = (v: string) => (v.trim() === "" ? t(($) => $.tree.nameRequired, { ns: "api" }) : null);
+  return [
+    ...(item.kind === "folder" ? [newFolder(connId, item.id)] : []),
+    { label: t(($) => $.tree.rename, { ns: "api" }), prompt: { title: t(($) => $.tree.renameTitle, { ns: "api", name: item.name }), label: t(($) => $.tree.name, { ns: "api" }), value: item.name, submit: t(($) => $.tree.rename, { ns: "api" }), validate: named }, run: ({ value }) => rename(value.trim()) },
+    {
+      label: t(($) => $.tree.delete, { ns: "api" }),
+      danger: true,
+      confirm: { title: t(($) => $.tree.deleteTitle, { ns: "api", name: item.name }), description: item.kind === "folder" ? t(($) => $.tree.deleteFolderLine, { ns: "api" }) : t(($) => $.tree.deleteLine, { ns: "api" }), submit: t(($) => $.tree.delete, { ns: "api" }) },
+      run: remove,
+    },
+  ];
+}
+
+/** New folder, at the top or inside a folder (§3.16). */
+function newFolder(connId: string, parent: string | null): ResourceAction {
+  return {
+    label: t(($) => $.tree.newFolder, { ns: "api" }),
+    prompt: { title: t(($) => $.tree.newFolder, { ns: "api" }), label: t(($) => $.tree.name, { ns: "api" }), value: "", submit: t(($) => $.tree.create, { ns: "api" }), validate: (v) => (v.trim() === "" ? t(($) => $.tree.nameRequired, { ns: "api" }) : null) },
+    run: async ({ value }) => {
+      const c = clientOf(connId);
+      if (!c) return;
+      await c.api.requests.save({ connId, request: { kind: "folder", name: value.trim(), parent, params: [], headers: [], auth: { kind: "inherit" }, variables: {}, after: [] }, etag: null });
+      await reloadItems(c, connId);
+    },
+  };
+}
+
+const requestNode = (p: string, item: ApiItemSummary, connId: string): ResourceNode => ({
   id: node.request(p, item.id),
   label: item.name,
   keywords: [item.method, item.path].filter(Boolean).join(" "),
   icon: item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
   ...(item.fit.marks.length > 0 ? { meta: <Icon icon={Warning} size="sm" className="text-warning-fg" aria-label={t(($) => $.tree.marks, { ns: "api", count: item.fit.marks.length })} /> } : {}),
   open: openRequest(item),
+  actions: itemActions(connId, item),
 });
 
 /** The whole tree under a connected API. */
@@ -153,17 +198,17 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
           icon: <Method method={e.method} />,
           ...(e.deprecated ? { meta: <span className="text-caption-1 text-fg-muted line-through">{t(($) => $.tree.deprecated, { ns: "api" })}</span> } : {}),
           open: own[0] ? openRequest(own[0]) : openEndpoint(e),
-          ...(own.length > 0 ? { children: own.map((r) => requestNode(p.id, r)) } : {}),
+          ...(own.length > 0 ? { children: own.map((r) => requestNode(p.id, r, connId)) } : {}),
         };
       }),
     });
   }
   const folders = items.filter((i) => i.kind === "folder");
   const inFolder = (parent: string | undefined): ResourceNode[] => [
-    ...folders.filter((f) => f.parent === parent).map((f) => ({ id: node.folder(p.id, f.id), label: f.name, icon: <Icon icon={Folder} />, children: inFolder(f.id) })),
-    ...(parent ? requests.filter((r) => r.parent === parent).map((r) => requestNode(p.id, r)) : []),
+    ...folders.filter((f) => f.parent === parent).map((f) => ({ id: node.folder(p.id, f.id), label: f.name, icon: <Icon icon={Folder} />, open: { kind: "api.folder", params: { folder: f.id, name: f.name }, title: f.name }, actions: itemActions(connId, f), children: inFolder(f.id) })),
+    ...(parent ? requests.filter((r) => r.parent === parent).map((r) => requestNode(p.id, r, connId)) : []),
   ];
-  if (folders.length > 0) rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, children: inFolder(undefined) });
+  rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, actions: [newFolder(connId, null)], children: inFolder(undefined) });
   const outside = requests.filter((r) => !r.parent && (!r.endpoint || r.fit.match.state === "notInSpec"));
   if (outside.length > 0)
     rows.push({
@@ -171,23 +216,26 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
       label: t(($) => $.tree.notInSpec, { ns: "api" }),
       icon: <Icon icon={Warning} />,
       meta: <span className="text-caption-1 text-fg-muted">{outside.length}</span>,
-      children: outside.map((r) => requestNode(p.id, r)),
+      children: outside.map((r) => requestNode(p.id, r, connId)),
     });
   return rows;
 }
 
-/** The node lineage of a request tab, from under the profile down (`nodeOfTab`). */
+/** The node lineage of a request or folder tab, from under the profile down (`nodeOfTab`). */
 export function lineageOf(p: ProfileRecord, connId: string, params: Record<string, unknown>): string[] {
   const { index, items } = stateOf(connId);
+  const folderLine = (id: string | undefined): string[] => {
+    const up: string[] = [];
+    for (let f = items.find((i) => i.id === id); f; f = f.parent ? items.find((i) => i.id === f!.parent) : undefined) up.unshift(node.folder(p.id, f.id));
+    return [node.folders(p.id), ...up];
+  };
+  if (typeof params["folder"] === "string") return folderLine(params["folder"]);
+  if (typeof params["new"] === "string") return params["new"] ? folderLine(params["new"]) : [node.folders(p.id)];
   const byKey = (key: unknown) => index?.endpoints.find((e) => e.key === key);
   if (typeof params["request"] === "string") {
     const item = items.find((i) => i.id === params["request"]);
     if (!item) return [];
-    if (item.parent) {
-      const up: string[] = [];
-      for (let f = items.find((i) => i.id === item.parent); f; f = f.parent ? items.find((i) => i.id === f!.parent) : undefined) up.unshift(node.folder(p.id, f.id));
-      return [node.folders(p.id), ...up, node.request(p.id, item.id)];
-    }
+    if (item.parent) return [...folderLine(item.parent), node.request(p.id, item.id)];
     const e = item.fit.match.state === "notInSpec" ? undefined : byKey(item.endpoint);
     return e ? [node.tag(p.id, tagOf(e)), node.endpoint(p.id, e.key), node.request(p.id, item.id)] : [node.notInSpec(p.id), node.request(p.id, item.id)];
   }
