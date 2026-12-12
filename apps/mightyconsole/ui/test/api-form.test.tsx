@@ -211,6 +211,7 @@ describe("the API's page", () => {
           return { outcome: "unchanged", at: Date.now() };
         },
       },
+        requests: { list: async () => ({ items: [] }) },
         prefs: { get: async () => ({ environmentChosen: false, variables: {}, favourites: [], recent: [] }), set: async (input: { activeEnvironment: string }) => (chosen.push(input.activeEnvironment), { activeEnvironment: input.activeEnvironment, environmentChosen: true, variables: {}, favourites: [], recent: [] }) },
       },
     };

@@ -35,6 +35,8 @@ export interface TreeNode {
   id: string;
   /** The node's name, shown and matched by type-ahead and `filter`. */
   label: string;
+  /** More text `filter` matches, not shown (an endpoint's summary and operation id). */
+  keywords?: string;
   /** A leading icon (aria-hidden). */
   icon?: ReactNode;
   /** Trailing content: a type, a badge, a status. */
@@ -103,7 +105,7 @@ function filterNodes(nodes: readonly TreeNode[], query: string): { nodes: TreeNo
     const out: TreeNode[] = [];
     for (const node of list) {
       const children = node.children ? walk(node.children) : [];
-      if (node.label.toLowerCase().includes(needle)) out.push(node);
+      if (node.label.toLowerCase().includes(needle) || node.keywords?.toLowerCase().includes(needle)) out.push(node);
       else if (children.length > 0) {
         open.add(node.id);
         out.push({ ...node, children });

@@ -58,7 +58,7 @@ export default defineConfig({
       "api:found.titleValue",
       "api:overview.spec",
       "api:spec.version",
-      "api:tool.label",
+      "api:tool.label", "api:request.inPath", "api:request.inQuery", "api:request.inHeader", "api:request.inCookie", "api:request.params", "api:request.untitled",
       "echo:profile.token",
       "echo:profile.tokenNoun",
       "echo:ticks.tick",

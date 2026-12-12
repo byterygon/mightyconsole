@@ -57,6 +57,8 @@ export interface ConnectionFormProps {
 export interface ResourceNode {
   id: string;
   label: string;
+  /** More text the pane's filter matches, not shown (an endpoint's summary and operation id). */
+  keywords?: string;
   icon?: ReactNode;
   meta?: ReactNode;
   /** The tab this node opens on Enter or double-click. */
