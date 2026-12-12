@@ -7,6 +7,7 @@ import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { apiTool } from "@/tools/api";
 import { paramsOf } from "@/tools/api/operation";
+import { LeaveGuardContext } from "@/app/leave-guard";
 import { RequestTab } from "@/tools/api/RequestTab";
 import { apiTreeData, release } from "@/tools/api/state";
 import type { ResourceNode } from "@/tools/types";
@@ -122,14 +123,41 @@ test("an operation's params: the path item's merged in, references resolved, the
 });
 
 describe("a request", () => {
-  async function open(params: Record<string, unknown>) {
+  async function open(params: Record<string, unknown>, change?: (c: ReturnType<typeof fakeClient>["client"]) => void) {
     const fake = await loaded();
+    change?.(fake.client);
     const steps: unknown[] = [];
-    const props = { profile: p, connId: "c1", client: fake.client, tab: { params }, note: (e: unknown) => ({ title: String(e) }), navigate: (place: unknown, o: unknown) => steps.push([place, o]) };
-    render(<RequestTab {...(props as unknown as Parameters<typeof RequestTab>[0])} />);
+    const guards = new Map<object, boolean>();
+    const props = { profile: p, connId: "c1", client: fake.client, tab: { params }, note: (e: unknown) => ({ title: e instanceof Error ? e.message : String(e) }), navigate: (place: unknown, o: unknown) => steps.push([place, o]) };
+    render(
+      <LeaveGuardContext value={(key, dirty) => void guards.set(key, dirty)}>
+        <RequestTab {...(props as unknown as Parameters<typeof RequestTab>[0])} />
+      </LeaveGuardContext>,
+    );
     await settle(8);
-    return { ...fake, steps };
+    const guarded = () => [...guards.values()].some(Boolean);
+    return { ...fake, steps, guarded };
   }
+
+  test("an endpoint opened and not touched is a preview: leaving it asks nothing", async () => {
+    const { guarded } = await open({ endpoint: "GET /payments/{}" });
+    expect(guarded()).toBe(false);
+    await type(document.querySelector("input[aria-label='Value of paymentId']") as HTMLInputElement, "pay_1");
+    expect(guarded()).toBe(true);
+  });
+
+  test("a save the server refuses is said above the tabs, and the request stays", async () => {
+    await open({ endpoint: "GET /payments/{}" }, (c) => {
+      (c.api.requests as { save: unknown }).save = async () => {
+        throw new Error("Changed since you opened it");
+      };
+    });
+    await type(document.querySelector("input[aria-label='Value of paymentId']") as HTMLInputElement, "pay_1");
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save") ?? null);
+    await settle(6);
+    expect(document.querySelector("[data-testid=save-error]")?.textContent).toContain("Changed since you opened it");
+    expect((document.querySelector("input[aria-label='Value of paymentId']") as HTMLInputElement).value).toBe("pay_1");
+  });
 
   test("filled from its endpoint: the base URL of my environment, the params from the spec; Save keeps it and warns of a secret", async () => {
     const { saved, steps } = await open({ endpoint: "GET /payments/{}" });
@@ -144,7 +172,7 @@ describe("a request", () => {
     expect(saved).toEqual([expect.objectContaining({ kind: "request", endpoint: "GET /payments/{}", method: "GET", params: [{ in: "path", name: "paymentId", value: "pay_8Kd2mQ", sendAnyway: false }] })]);
     expect(document.querySelector("[data-testid=secret-findings]")?.textContent).toContain("headers.0");
     // The new request's tab becomes the saved one, in place.
-    expect(steps).toEqual([[{ kind: "api.request", params: { request: "r9" }, title: "Last payment" }, { replace: true }]]);
+    expect(steps).toEqual([[{ kind: "api.request", params: { request: "r9", name: "Last payment" }, title: "Last payment" }, { replace: true }]]);
     expect(await axeViolations(document.body)).toEqual([]);
   });
 

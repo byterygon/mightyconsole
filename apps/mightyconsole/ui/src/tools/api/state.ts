@@ -81,6 +81,12 @@ export async function chooseEnvironment(client: MightyClient, connId: string, id
   set(connId, { prefs });
 }
 
+/** My variables (§3.7), every scope at once; kept on the server. */
+export async function setVariables(client: MightyClient, connId: string, variables: Record<string, Record<string, string>>): Promise<void> {
+  const prefs = await client.api.prefs.set({ connId, variables });
+  set(connId, { prefs });
+}
+
 /** Forgets a connection's data (at disconnect). */
 export function release(connId: string): void {
   states.delete(connId);

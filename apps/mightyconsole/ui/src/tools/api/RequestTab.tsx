@@ -13,16 +13,22 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { KeyValueEditor, type KeyValueEntry } from "@/components/ui/key-value-editor";
+import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ApiFinding, ApiItem, ApiItemDraft, ApiParamValue } from "@/gen/api";
+import type { ApiAuthChoice, ApiFinding, ApiItem, ApiItemDraft, ApiParamValue } from "@/gen/api";
 import { LockClosed, Save, Warning } from "@/lib/icons";
-import type { TabProps } from "../types";
-import { paramsOf, summaryOf, type SpecParam } from "./operation";
+import type { DescribedError, TabProps } from "../types";
+import { AuthPanel } from "./AuthPanel";
+import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
+import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
 import { environmentsOf } from "./profile";
 import { reloadItems, useApiState } from "./state";
 import { Method } from "./tree";
+import { VariablesPanel } from "./VariablesPanel";
 
 type Draft = ApiItemDraft & { etag?: string };
+
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
 const blank = (key: string, method: string, path: string, name: string): Draft => ({
   kind: "request",
@@ -52,14 +58,20 @@ const filled = (path: string, d: Draft) => path.replace(/\{([^}]+)\}/g, (all, na
 export function RequestTab({ profile, connId, client, tab, note, navigate }: TabProps) {
   const { t } = useTranslation("api");
   const state = useApiState(connId);
-  const params = tab.params as { request?: string; endpoint?: string };
+  // `new`: a request outside the spec, in the folder it names ("" for none).
+  const params = tab.params as { request?: string; endpoint?: string; new?: string };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saved, setSaved] = useState<Draft | null>(null);
+  // A new request as it opened: a preview until the person changes it (§3.1).
+  const [start, setStart] = useState<Draft | null>(null);
+  const [saveError, setSaveError] = useState<DescribedError | null>(null);
   const [spec, setSpec] = useState<SpecParam[] | null>(null);
+  const [bodyTypes, setBodyTypes] = useState<string[]>([]);
+  const [inherited, setInherited] = useState<ApiAuthChoice | undefined>(undefined);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [findings, setFindings] = useState<ApiFinding[]>([]);
-  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved ?? start);
   useLeaveGuard(dirty);
 
   useEffect(() => {
@@ -67,19 +79,26 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
     let gone = false;
     setError(null);
     (async () => {
-      const item = params.request ? (await client.api.requests.get({ connId, id: params.request })).request : null;
+      const got = params.request ? await client.api.requests.get({ connId, id: params.request }) : null;
+      const item = got?.request ?? null;
       const key = item?.endpoint ?? params.endpoint ?? null;
       const detail = key ? await client.api.spec.endpoint({ connId, key, version: null }).catch(() => null) : null;
       if (gone) return;
       setSpec(detail ? paramsOf(detail) : null);
-      const d = item ? fromItem(item) : detail ? blank(detail.key, detail.method, detail.path, summaryOf(detail) || `${detail.method} ${detail.path}`) : null;
+      const types = detail ? bodyTypesOf(detail) : [];
+      setBodyTypes(types);
+      setInherited(got?.inherited.auth);
+      const outside = params.new !== undefined ? { ...blank("", "GET", "/", t(($) => $.folder.newRequest)), endpoint: null, ...(params.new ? { parent: params.new } : {}) } : null;
+      const d = item ? fromItem(item) : detail ? { ...blank(detail.key, detail.method, detail.path, summaryOf(detail) || `${detail.method} ${detail.path}`), body: types[0] ? bodyOfKind(kindOf({ mediaType: types[0], text: "", form: [] }), types) : null } : outside;
       setDraft(d);
+      setStart(d);
       setSaved(item ? d : null);
     })().catch((e: unknown) => !gone && setError(e));
     return () => {
       gone = true;
     };
-  }, [client, connId, params.request, params.endpoint]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- t only names a new request
+  }, [client, connId, params.request, params.endpoint, params.new]);
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   if (error) return <ErrorState error={note(error)} />;
@@ -96,6 +115,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
   const save = async () => {
     if (saving) return;
     setSaving(true);
+    setSaveError(null);
     try {
       const { etag, ...request } = draft;
       const out = await client.api.requests.save({ connId, request, etag: etag ?? null });
@@ -104,9 +124,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
       setDraft(next);
       setSaved(next);
       void reloadItems(client, connId);
-      if (!params.request) navigate?.({ kind: "api.request", params: { request: out.id }, title: out.name }, { replace: true });
+      if (!params.request) navigate?.({ kind: "api.request", params: { request: out.id, name: out.name }, title: out.name }, { replace: true });
     } catch (e) {
-      setError(e);
+      setSaveError(note(e));
     } finally {
       setSaving(false);
     }
@@ -161,7 +181,17 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
         />
         <PageRegion className="flex flex-col gap-stack-md overflow-auto p-inset-lg">
           <div className="flex min-w-0 items-center gap-inline-sm rounded-md border border-border-subtle p-inline-sm font-mono text-body-1" aria-label={t(($) => $.request.url)} role="group">
-            <Method method={method} />
+            {draft.endpoint ? (
+              <Method method={method} />
+            ) : (
+              <Select size="small" aria-label={t(($) => $.request.method)} className="w-control-xl" items={METHODS.map((m) => ({ value: m, label: m }))} value={method} onValueChange={(m) => setDraft({ ...draft, method: String(m) })}>
+                {METHODS.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    <Method method={m} />
+                  </SelectItem>
+                ))}
+              </Select>
+            )}
             <span className="flex min-w-0 items-center">
             {active ? (
               <span className="flex shrink-0 items-center gap-inline-xs text-fg-muted" title={t(($) => $.request.baseHint, { name: active.name })}>
@@ -171,12 +201,19 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
             ) : (
               <span className="shrink-0 pe-inline-sm text-warning-fg">{t(($) => $.request.noEnvironment)}</span>
             )}
+            {draft.endpoint ? null : <Input size="small" aria-label={t(($) => $.request.path)} className="min-w-0 flex-1 font-mono" value={path} onValueChange={(p) => setDraft({ ...draft, path: p })} />}
             <span className="min-w-0 truncate">
-              {filled(path, draft)}
+              {draft.endpoint ? filled(path, draft) : ""}
               {query.length > 0 ? `?${query.map((q) => `${q.name}=${q.value}`).join("&")}` : ""}
             </span>
             </span>
           </div>
+          {saveError ? (
+            <Alert intent="danger" data-testid="save-error">
+              <AlertTitle>{t(($) => $.request.notSavedTitle)}</AlertTitle>
+              <AlertDescription>{saveError.title}</AlertDescription>
+            </Alert>
+          ) : null}
           {findings.length > 0 ? (
             <Alert intent="warning" data-testid="secret-findings">
               <AlertTitle>{t(($) => $.request.findingsTitle, { count: findings.length })}</AlertTitle>
@@ -187,6 +224,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
             <TabsList aria-label={t(($) => $.request.parts)}>
               <TabsTrigger value="params">{t(($) => $.request.params)}</TabsTrigger>
               <TabsTrigger value="headers">{t(($) => $.request.headers)}</TabsTrigger>
+              <TabsTrigger value="auth">{t(($) => $.request.auth)}</TabsTrigger>
+              <TabsTrigger value="body">{t(($) => $.request.body)}</TabsTrigger>
+              <TabsTrigger value="variables">{t(($) => $.request.variables)}</TabsTrigger>
             </TabsList>
             <TabsContent value="params" className="pt-stack-md">
               {inSpec ? (
@@ -248,6 +288,15 @@ export function RequestTab({ profile, connId, client, tab, note, navigate }: Tab
                 addLabel={t(($) => $.request.addHeader)}
                 size="small"
               />
+            </TabsContent>
+            <TabsContent value="auth" className="pt-stack-md">
+              <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited} onChange={(auth) => setDraft({ ...draft, auth })} />
+            </TabsContent>
+            <TabsContent value="body" className="pt-stack-md">
+              <BodyPanel client={client} connId={connId} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
+            </TabsContent>
+            <TabsContent value="variables" className="pt-stack-md">
+              <VariablesPanel client={client} connId={connId} env={active} />
             </TabsContent>
           </Tabs>
         </PageRegion>
