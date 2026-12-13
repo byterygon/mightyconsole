@@ -347,11 +347,11 @@ describe("the shell for a person with narrow roles", () => {
     const page = document.querySelector('[data-testid="access-page"]')!;
     expect(page.textContent).toContain("docker.read");
     expect(page.querySelector("h2")?.textContent).toBe("You can't use Docker");
-    // The workspace shows why (TSK-172), not "Add a Docker connection" and its button; the
+    // The workspace shows why (TSK-172), not "Add a connection to Docker" and its button; the
     // sidebar's Add connection stays, off, with the reason.
     expect(page.closest('[data-pane="tab"]')).not.toBeNull();
     expect(document.querySelectorAll('[data-testid="access-page"]')).toHaveLength(1);
-    expect(document.body.textContent).not.toContain("Add a Docker connection");
+    expect(document.body.textContent).not.toContain("Add a connection to Docker");
     expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Add connection")).toBe(false);
     const add = document.querySelector<HTMLButtonElement>('[data-pane="sidebar"] button[aria-label="Add connection"]')!;
     expect(add.getAttribute("data-denied")).toBe("docker.read");
@@ -389,7 +389,7 @@ describe("the shell for a person with narrow roles", () => {
     expect(document.getElementById(add.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Adding a connection needs profiles.personal");
     // Nothing invites them to add one: the workspace names no Add, and its key list leaves the binding out.
     expect(workspace.textContent).toContain("No Echo connections yet");
-    expect(workspace.textContent).not.toContain("Add a Echo connection");
+    expect(workspace.textContent).not.toContain("Add a connection to Echo");
     expect([...workspace.querySelectorAll("dd")].map((d) => d.textContent)).not.toContain("Add connection");
     expect(await axeViolations()).toEqual([]);
     // The shortcut says why instead of opening the sheet.

@@ -118,7 +118,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const [confirming, setConfirming] = useState(false);
   const sending = useRef<AbortController | null>(null);
   const writeGate = useGateFor("api.send.write", t(($) => $.send.refusal), profile);
-  const publishGate = useGateFor("api.write", t(($) => $.publish.refusal), profile);
+  const publishGate = useGateFor("api.samples.publish", t(($) => $.publish.refusal), profile);
   const links = usePlaceLinks();
   const [publishing, setPublishing] = useState(false);
   const [savingAs, setSavingAs] = useState(false);
@@ -602,7 +602,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               />
             </TabsContent>
             <TabsContent value="auth" className="pt-stack-md">
-              <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited} onChange={(auth) => setDraft({ ...draft, auth })} />
+              <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited} operation={operation?.operation} onChange={(auth) => setDraft({ ...draft, auth })} />
             </TabsContent>
             <TabsContent value="body" className="pt-stack-md">
               <BodyPanel client={client} connId={connId} detail={operation} variables={variableNames} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />

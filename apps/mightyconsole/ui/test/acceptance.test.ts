@@ -62,6 +62,8 @@ describe("acceptance checklists", () => {
       // TSK-139's import and backup, the limits, outbound, the browser rules, every destroy and the
       // codec endpoint; TSK-168 the workspace walk.
       ["security", "TSK-141", 35],
+      // DOC-30 section 8 (TSK-270): the API client's sixteen items, with the lab walk.
+      ["api", "TSK-270", 16],
     ]);
   });
 

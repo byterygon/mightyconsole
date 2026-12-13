@@ -27,7 +27,6 @@ import { chooseEnvironment, syncNow, useApiState } from "./state";
 export function OverviewTab({ profile, connId, client, note, openTab }: TabProps) {
   const { t } = useTranslation("api");
   const state = useApiState(connId);
-  if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const spec = specOf(profile.fields);
   const envs = environmentsOf(profile.fields);
   const { versions, index, prefs } = state;
@@ -76,6 +75,8 @@ export function OverviewTab({ profile, connId, client, note, openTab }: TabProps
   );
   const sampleEndpoints = new Set(state.samples.map((x) => x.endpoint)).size;
   const cleanable = candidates(state.items, Date.now()).length;
+  // After every hook: the page opens before the connection is up and must keep its hooks when it is.
+  if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
   return (
     <Page>
@@ -169,6 +170,7 @@ export function OverviewTab({ profile, connId, client, note, openTab }: TabProps
           </section>
         </div>
         <div className="grid gap-stack-md md:grid-cols-3" aria-label={t(($) => $.overview.more)}>
+          {spec ? card(History, t(($) => $.overview.changeLog), t(($) => $.overview.changesLine, { count: versions?.versions.length ?? 0 }), "api.changes", "changes") : null}
           {spec ? card(BookOpen, t(($) => $.docs.tab), t(($) => $.overview.docsLine, { count: index?.total ?? 0 }), "api.docs", "docs") : null}
           {spec ? card(Flash, t(($) => $.drift.tab), drift ? t(($) => $.overview.driftLine, { count: drift.rows, endpoints: drift.endpoints }) : t(($) => $.overview.driftNone), "api.drift", "drift") : null}
           {card(BoxMultiple, t(($) => $.sample.title), t(($) => $.overview.samplesLine, { count: state.samples.length, endpoints: sampleEndpoints }), "api.samples", "samples")}

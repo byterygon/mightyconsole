@@ -83,7 +83,7 @@ const groups = (tools) => labGroups(tools).map(({ id, tools, lists, routes }) =>
 
 test("a full run is three jobs: foundation brings up every tool and runs the routes tests (TSK-234)", () => {
   assert.deepEqual(groups("all"), [
-    "foundation / all / foundation security / all",
+    "foundation / all / foundation security api / all",
     "messaging / k8s kafka nats / nats messaging kafka k8s / ",
     "temporal / langgraph temporal / temporal temporal-more temporal-detail langgraph / ",
   ]);
@@ -103,7 +103,8 @@ test("a scoped run starts only the jobs whose checklists it switches on, each wi
 
 test("a tool with no checklist in CI is still brought up, by the foundation job", () => {
   assert.deepEqual(groups(["docker"]), ["foundation / docker /  / "]);
-  assert.deepEqual(groups(["routes"]), ["foundation / routes /  / net"]);
+  // TSK-270: the routes profile holds the API client's stand-in, so its checklist (which needs the idp) runs too.
+  assert.deepEqual(groups(["routes"]), ["foundation / idp routes / api / net"]);
   assert.deepEqual(groups(["docker", "langgraph"]), ["foundation / docker /  / ", "temporal / langgraph / langgraph / "]);
 });
 

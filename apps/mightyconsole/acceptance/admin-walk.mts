@@ -311,11 +311,11 @@ async function main(server: string, evidence: string): Promise<number> {
     check(locks["temporal"] === null && locks["nats"] === "nats.read" && locks["docker"] === "docker.read", `Carol's tools: Temporal open, the others locked by their read permission (${JSON.stringify(locks)})`);
     await run(carol, `document.querySelector('[data-nav-item][data-tool="nats"]').click()`);
     check(await until(carol, `document.querySelector('[data-testid="access-page"][data-perm="nats.read"]') && __mc.has("nats.read")`, 10_000), "a locked tool's page names the permission it needs and why");
-    // TSK-172: the workspace says why, with no "Add a NATS connection"; every Add connection is
+    // TSK-172: the workspace says why, with no "Add a connection to NATS"; every Add connection is
     // off with the reason; and the profiles list, though her role keeps no personal profiles.
     const addButtons = `[...document.querySelectorAll("button")].filter((b) => b.checkVisibility() && ((b.textContent || "").trim().endsWith("Add connection") || b.getAttribute("aria-label") === "Add connection"))`;
     check(
-      await run<boolean>(carol, `Boolean(document.querySelector('[data-pane="tab"] [data-testid="access-page"][data-perm="nats.read"]')) && !__mc.has("Add a NATS connection") && ${addButtons}.length > 0 && ${addButtons}.every((b) => b.dataset.denied === "nats.read")`),
+      await run<boolean>(carol, `Boolean(document.querySelector('[data-pane="tab"] [data-testid="access-page"][data-perm="nats.read"]')) && !__mc.has("Add a connection to NATS") && ${addButtons}.length > 0 && ${addButtons}.every((b) => b.dataset.denied === "nats.read")`),
       "the locked tool's workspace shows why it is locked, and Add connection is off with the reason",
     );
     check(!(await run<boolean>(carol, `__mc.has("Could not read the profiles")`)), "Carol's shell reads the profiles: no Could not read the profiles toast");

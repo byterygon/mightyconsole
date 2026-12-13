@@ -342,8 +342,8 @@ async fn my_requests_are_matched_again_after_each_sync_and_attached_by_hand() {
     assert_eq!(attached["fit"]["match"]["state"], "attached");
     assert_eq!(
         attached["fit"]["marks"],
-        json!([{ "field": "header:X-Tenant", "kind": "new", "required": true }]),
-        "the basis is the new endpoint's: limit is no longer retyped"
+        json!([]),
+        "the basis is the new endpoint's: limit is no longer retyped, and X-Tenant, which the endpoint has now, is not new to it (the required check before sending still lists it)"
     );
     a.call(
         10,

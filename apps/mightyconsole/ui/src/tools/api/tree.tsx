@@ -219,7 +219,11 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
   if (pinned.length > 0) rows.push({ id: node.favourites(p.id), label: t(($) => $.tree.favourites, { ns: "api" }), icon: <Icon icon={Star} />, meta: <span className="text-caption-1 text-fg-muted">{pinned.length}</span>, children: pinned });
   if (lately.length > 0) rows.push({ id: node.recent(p.id), label: t(($) => $.tree.recent, { ns: "api" }), icon: <Icon icon={Clock} />, meta: <span className="text-caption-1 text-fg-muted">{lately.length}</span>, children: lately });
   const mine = new Map<string, ApiItemSummary[]>();
-  for (const r of requests) if (!r.parent && r.endpoint && r.fit.match.state !== "notInSpec") mine.set(r.endpoint, [...(mine.get(r.endpoint) ?? []), r]);
+  // A moved request (the same operationId at another path) sits under the endpoint it is attached to now.
+  for (const r of requests) {
+    const at = r.fit.match.key ?? r.endpoint;
+    if (!r.parent && at && r.fit.match.state !== "notInSpec") mine.set(at, [...(mine.get(at) ?? []), r]);
+  }
   const tags = new Map<string, ApiEndpoint[]>();
   for (const e of index.endpoints) tags.set(tagOf(e), [...(tags.get(tagOf(e)) ?? []), e]);
   for (const [tag, endpoints] of tags) {
@@ -305,7 +309,7 @@ export function lineageOf(p: ProfileRecord, connId: string, params: Record<strin
     const item = items.find((i) => i.id === params["request"]);
     if (!item) return [];
     if (item.parent) return [...folderLine(item.parent), node.request(p.id, item.id)];
-    const e = item.fit.match.state === "notInSpec" ? undefined : byKey(item.endpoint);
+    const e = item.fit.match.state === "notInSpec" ? undefined : byKey(item.fit.match.key ?? item.endpoint);
     return e ? [node.tag(p.id, tagOf(e)), node.endpoint(p.id, e.key), node.request(p.id, item.id)] : [node.notInSpec(p.id), node.request(p.id, item.id)];
   }
   const e = byKey(params["endpoint"]);

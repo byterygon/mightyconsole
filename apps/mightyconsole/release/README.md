@@ -194,6 +194,30 @@ new chain that names it). Beyond that:
   max_streams = 2000
   max_consumers = 10000
   ```
+- **API client: the server's own machine.** An API whose base URL or spec link is on `127.0.0.1`
+  or `::1` must be marked **On this server's machine**, which only someone with
+  `profiles.hostAccess` (the `admin` role) can save: a member who signs up cannot send HTTP to a
+  service that listens only on this machine. The check is on the address the server connects to,
+  so an API reached through a proxy or an SSH host that runs on this machine gets no mark; add a
+  `deny` rule to `[outbound]` above (`127.0.0.0/8`, `::1`) if that matters to you, or only allow
+  the networks the APIs live on. Requests go only to the active environment's base URL and below,
+  redirects are not followed, and TLS is always verified: an internal certificate needs the API's
+  **Pinned CA**, there is no way to skip it. Every send, sync, connect and Test is in the audit
+  log with the method, endpoint, status and sizes, never a header, cookie, query or body value.
+- **API client: limits.** Per person, 120 sends a minute over all APIs and 4 in flight per API;
+  Test (a discovery with typed credentials) 20 a minute. A request body is at most 1 MiB; a
+  response's headers at most 256 KiB and its body 32 MiB (a longer one is cut and marked, and
+  `gzip` and `deflate` are undone within the same limit); the call takes at most 30 s unless the
+  request sets another (up to 300 s), 10 s to connect; the server holds a large response for 5
+  minutes so the page can read it in parts, and never stores it. A spec document is at most
+  32 MiB, 127 levels deep, 20,000 endpoints and 10,000 YAML alias expansions; finding it behind a
+  Swagger page takes at most 16 fetches. The server keeps the last 20 versions of a spec (at most
+  128 MiB compressed), checks the APIs people opened in the last 14 days every 15 minutes as
+  `system:api-sync`, and syncs one when it is opened after 10 minutes. A person keeps at most 500
+  requests per API, each at most 1 MiB, and 64 MiB over all APIs; an API holds at most 1,000
+  samples. A sync never moves a request: the spec's `servers` are shown to the API's editors and
+  never become environments by themselves, and changing a base URL removes that environment's
+  secrets, the API's and every person's own.
 - **Limits.** Sign-in is limited per account (5 wrong passwords lock it for 15 minutes) and per
   client address; Test connection with typed credentials is limited to 20 a minute per person;
   a person keeps at most 200 personal profiles (64 MiB). Behind a reverse proxy every request

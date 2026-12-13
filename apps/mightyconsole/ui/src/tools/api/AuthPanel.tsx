@@ -38,7 +38,34 @@ export function useSchemes(client: MightyClient, connId: string, profile: Profil
   return names;
 }
 
-export function AuthPanel({ client, connId, profile, env, auth, onChange, inherited }: {
+/**
+ * The scheme Inherit gives a request nothing above it chose for: the first requirement of the
+ * endpoint's `security` (the document's own when the endpoint has none) whose schemes the spec
+ * defines, as the server picks it (auth.rs `chosen`). `undefined` until the document's is read.
+ */
+function useDefaultScheme(client: MightyClient, connId: string, names: string[], operation: unknown): string | undefined {
+  const [root, setRoot] = useState<unknown>(undefined);
+  useEffect(() => {
+    let gone = false;
+    client.api.spec
+      .schema({ connId, ref: "#/security", version: null })
+      .then((s) => s.value)
+      .catch(() => null)
+      .then((value) => !gone && setRoot(value));
+    return () => {
+      gone = true;
+    };
+  }, [client, connId]);
+  const own = (operation as { security?: unknown } | null | undefined)?.security;
+  const security = Array.isArray(own) ? own : Array.isArray(root) ? root : [];
+  for (const requirement of security) {
+    const keys = requirement && typeof requirement === "object" ? Object.keys(requirement) : [];
+    if (keys.length > 0 && keys.every((k) => names.includes(k))) return keys[0];
+  }
+  return undefined;
+}
+
+export function AuthPanel({ client, connId, profile, env, auth, onChange, inherited, operation }: {
   client: MightyClient;
   connId: string;
   profile: ProfileRecord;
@@ -47,9 +74,12 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
   onChange: (auth: ApiAuthChoice) => void;
   /** What Inherit gives, when known (a saved request's folder or the API). */
   inherited?: ApiAuthChoice | undefined;
+  /** The endpoint's operation: its `security` is what Inherit gives when no folder or API choice does. */
+  operation?: unknown;
 }) {
   const { t } = useTranslation("api");
   const schemes = useSchemes(client, connId, profile);
+  const fallback = useDefaultScheme(client, connId, schemes, operation);
   const [mine, setMine] = useState<ApiMineSecret[] | null>(null);
   useEffect(() => {
     let gone = false;
@@ -63,7 +93,9 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
   }, [client, connId]);
 
   const value = auth.kind === "inherit" ? INHERIT : auth.kind === "none" ? NONE : auth.scheme;
-  const effective = auth.kind === "inherit" ? inherited : auth;
+  // Inherit: the folders' choice, else the endpoint's own security (what the server sends with).
+  const given: ApiAuthChoice | undefined = inherited?.kind === "inherit" || inherited === undefined ? (fallback ? { kind: "scheme", scheme: fallback } : inherited) : inherited;
+  const effective = auth.kind === "inherit" ? given : auth;
   const scheme = effective?.kind === "scheme" ? effective.scheme : null;
   // An extra scheme's secret is in parts; its main part decides whose credential a send uses (§3.16).
   const extra = scheme ? extraSchemesOf(profile.fields).find((x) => x.name === scheme) : undefined;
@@ -73,7 +105,7 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
   const myOwn = field ? mine?.find((m) => m.field === field) : undefined;
   const apiHas = field ? (profile.storedSecrets ?? []).includes(field) : false;
   const items = [
-    { value: INHERIT, label: inherited?.kind === "scheme" ? t(($) => $.auth.inheritScheme, { scheme: inherited.scheme }) : t(($) => $.auth.inherit) },
+    { value: INHERIT, label: given?.kind === "scheme" ? t(($) => $.auth.inheritScheme, { scheme: given.scheme }) : t(($) => $.auth.inherit) },
     { value: NONE, label: t(($) => $.auth.none) },
     ...schemes.map((s) => ({ value: s, label: s })),
   ];

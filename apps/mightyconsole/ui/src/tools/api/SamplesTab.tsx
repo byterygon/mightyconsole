@@ -28,7 +28,7 @@ export function SamplesTab({ profile, connId, client, tab, note, openTab }: TabP
   const [error, setError] = useState<unknown>(null);
   const [deleting, setDeleting] = useState<ApiSampleSummary | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
-  const writeGate = useGateFor("api.write", t(($) => $.sample.deleteNeeds), profile);
+  const writeGate = useGateFor("api.samples.delete", t(($) => $.sample.deleteNeeds), profile);
   const all = state.samples.filter((s) => endpoint === null || s.endpoint === endpoint);
   const shown = picked !== null ? (all.find((s) => s.id === picked) ?? all[0]) : all[0];
   const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" });
