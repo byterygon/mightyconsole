@@ -2,7 +2,8 @@
 // schedules that wait under a subject filter (remembered per stream in this browser), when each
 // fires (in the browser's zone, UTC on hover; a repeat in words), where it sends, its size and a
 // repeat's last run. Auto refresh, Off by default. New schedule… and Replace… open the sheet;
-// Show payload and headers opens the message in Messages; Cancel schedule… purges its subject
+// Show payload and headers opens the message in Messages; Copy as a new schedule fills the sheet
+// without its subject; Cancel schedule… purges its subject
 // after the server checks it still holds a schedule (Write, `nats.write`, a confirmation).
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { NatsConsumerInfo, NatsSchedule, NatsSchedulesListOutput } from "@/gen/api";
 import { useFormat } from "@/i18n/format";
-import { Add, Code, DismissCircle, Edit, MoreHorizontal } from "@/lib/icons";
+import { Add, Code, Copy, DismissCircle, Edit, MoreHorizontal } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import { subjectMatches } from "@/messaging/schemas/model";
 import type { ProfileRecord } from "@/profiles/record";
@@ -185,6 +186,9 @@ export function SchedulesView({ stream, show, ttlAllowed, consumers, active, pro
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem onClick={() => onShowMessage(s)}>
                           <Icon icon={Code} /> {t(($) => $.schedules.showMessage)}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setSheet({ initial: { ...draftOf(s), subject: "" } })} {...deniedItem(createGate)}>
+                          <Icon icon={Copy} /> {t(($) => $.schedules.copyAsNew)}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onClick={() => setCancelling(s)} {...deniedItem(cancelGate)}>
