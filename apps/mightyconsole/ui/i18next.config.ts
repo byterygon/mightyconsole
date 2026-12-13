@@ -55,6 +55,8 @@ export default defineConfig({
       "api:attach.endpoint",
       "api:definitions.pick",
       "api:routes.request",
+      "api:setup.scheme",
+      "api:vars.asSecret",
       "api:import.bruno",
       "api:import.cardLine",
       "api:import.curl",

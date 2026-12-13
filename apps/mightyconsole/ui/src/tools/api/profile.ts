@@ -201,3 +201,25 @@ export const profile: ProfileSchema = {
   migrations: {},
 };
 
+
+// --- The set-up list (DOC-30 §3.17.8, OQ 81) -----------------------------------------------------
+
+/** What the API's editors ask each person to set for an environment. */
+export type SetupKind = "variable" | "secret" | "credential";
+export interface SetupItem {
+  kind: SetupKind;
+  /** A variable's name, or a security scheme's. */
+  name: string;
+  note?: string;
+}
+export const MAX_SETUP = 50;
+
+export function setupOf(fields: Record<string, unknown>): SetupItem[] {
+  const all = Array.isArray(fields["setup"]) ? (fields["setup"] as unknown[]) : [];
+  return all.flatMap((raw): SetupItem[] => {
+    const o = object(raw);
+    const kind = o["kind"];
+    const name = str(o["name"]);
+    return (kind === "variable" || kind === "secret" || kind === "credential") && name !== "" ? [{ kind, name, ...(typeof o["note"] === "string" && o["note"] !== "" ? { note: o["note"] } : {}) }] : [];
+  });
+}

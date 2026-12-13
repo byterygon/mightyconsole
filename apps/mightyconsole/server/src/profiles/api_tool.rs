@@ -22,6 +22,9 @@ const MAX_VARIABLES: usize = 200;
 const MAX_VARIABLE_BYTES: usize = 64 * 1024;
 const MAX_URL: usize = 2048;
 const MAX_NAME: usize = 128;
+/// Items on the set-up list (DOC-30 OQ 81).
+const MAX_SETUP: usize = 50;
+const MAX_NOTE: usize = 200;
 
 /// An API's `fields`. A field it does not know is refused, so that a value typed for a secret
 /// never lands in the record.
@@ -45,6 +48,33 @@ struct Fields {
     /// The schemes the spec cannot declare (DOC-30 OQ 66): target fields, kept by the editors.
     #[serde(default)]
     extra_schemes: Vec<crate::tools::api::schemes::ApiExtraScheme>,
+    /// What the editors ask each person to set for an environment (DOC-30 §3.17.8, OQ 81): the set-up
+    /// list a newcomer sees. Only names and notes, never a value.
+    #[serde(default)]
+    setup: Vec<SetupItem>,
+}
+
+/// An item of the set-up list.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetupItem {
+    kind: SetupKind,
+    /// A variable's name, or a security scheme's.
+    name: String,
+    /// Where to find the value, for the person who sets it.
+    #[serde(default)]
+    note: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum SetupKind {
+    /// One of my variables for the environment.
+    Variable,
+    /// One of my secret variables for the environment.
+    Secret,
+    /// My own credential for a security scheme.
+    Credential,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -174,6 +204,42 @@ fn normalise(fields: &mut Value) {
     }
 }
 
+/// The set-up list's rules: a few items, each a variable name or a scheme's name, once.
+fn check_setup(items: &[SetupItem]) -> Result<(), ProfileError> {
+    if items.len() > MAX_SETUP {
+        return Err(invalid(
+            "fields.setup",
+            format!("at most {MAX_SETUP} items"),
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for (n, item) in items.iter().enumerate() {
+        let at = |field: &str| format!("fields.setup.{n}.{field}");
+        match item.kind {
+            SetupKind::Variable | SetupKind::Secret if !is_variable(&item.name) => {
+                return Err(invalid(
+                    &at("name"),
+                    "a letter or _ and up to 63 letters, digits, _ . -",
+                ));
+            }
+            SetupKind::Credential => check_text(&at("name"), &item.name)?,
+            _ => {}
+        }
+        if !seen.insert((item.kind as u8, item.name.as_str())) {
+            return Err(invalid(&at("name"), "already on the list"));
+        }
+        if let Some(note) = &item.note
+            && (note.chars().count() > MAX_NOTE || note.chars().any(char::is_control))
+        {
+            return Err(invalid(
+                &at("note"),
+                format!("at most {MAX_NOTE} characters, no control characters"),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The record's rules, after writing it the one way (`normalise`).
 pub fn check_fields(fields: &mut Value) -> Result<(), ProfileError> {
     check(fields, 1)
@@ -215,6 +281,7 @@ fn check(fields: &mut Value, least: usize) -> Result<(), ProfileError> {
     if let Err((field, message)) = crate::tools::api::schemes::check(&fields.extra_schemes) {
         return Err(invalid(&format!("fields.{field}"), message));
     }
+    check_setup(&fields.setup)?;
     let count = fields.environments.len();
     if count < least || count > MAX_ENVIRONMENTS {
         return Err(invalid(
@@ -504,6 +571,63 @@ mod tests {
         }
         rules["after"][0]["name"] = json!("x");
         check_fields(&mut rules).unwrap();
+    }
+
+    #[test]
+    fn the_set_up_list_is_checked() {
+        let mut ok = fields();
+        ok["setup"] = json!([
+            { "kind": "variable", "name": "accountId", "note": "your test account" },
+            { "kind": "secret", "name": "cardToken" },
+            { "kind": "credential", "name": "bearerAuth" },
+        ]);
+        check_fields(&mut ok).unwrap();
+        for (items, field) in [
+            (
+                json!([{ "kind": "variable", "name": "1bad" }]),
+                "fields.setup.0.name",
+            ),
+            (
+                json!([{ "kind": "secret", "name": "a b" }]),
+                "fields.setup.0.name",
+            ),
+            (
+                json!([{ "kind": "credential", "name": "" }]),
+                "fields.setup.0.name",
+            ),
+            (
+                json!([{ "kind": "variable", "name": "a" }, { "kind": "variable", "name": "a" }]),
+                "fields.setup.1.name",
+            ),
+            (
+                json!([{ "kind": "variable", "name": "a", "note": "x".repeat(201) }]),
+                "fields.setup.0.note",
+            ),
+            (json!([{ "kind": "other", "name": "a" }]), "fields"),
+            (
+                json!([{ "kind": "variable", "name": "a", "value": "x" }]),
+                "fields",
+            ),
+        ] {
+            let mut bad = fields();
+            bad["setup"] = items;
+            match check_fields(&mut bad) {
+                Err(ProfileError::Invalid { field: got, .. }) => assert_eq!(got, field),
+                other => panic!("{field}: {other:?}"),
+            }
+        }
+        // The same name as a variable and as a secret are two items.
+        let mut both = fields();
+        both["setup"] =
+            json!([{ "kind": "variable", "name": "a" }, { "kind": "secret", "name": "a" }]);
+        check_fields(&mut both).unwrap();
+        let mut many = fields();
+        many["setup"] = json!(
+            (0..=MAX_SETUP)
+                .map(|n| json!({ "kind": "variable", "name": format!("v{n}") }))
+                .collect::<Vec<_>>()
+        );
+        assert!(check_fields(&mut many).is_err());
     }
 
     #[test]

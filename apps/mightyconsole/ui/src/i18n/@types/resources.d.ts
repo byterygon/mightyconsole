@@ -528,6 +528,8 @@ export default interface Resources {
     "checks": {
       "body": "The body has {{count}} problem against the schema." | "The body has {{count}} problems against the schema.",
       "empty": "Required and empty: {{names}}.",
+      "notSetUp": "Not set up for {{env}}: {{names}}",
+      "notSetUpLine": "A variable with no value is never sent empty: the send is refused and names it. Set them on the Variables tab.",
       "still": "You can still send.",
       "title": "Before sending: {{count}} problem" | "Before sending: {{count}} problems"
     },
@@ -1078,6 +1080,29 @@ export default interface Resources {
       "to": "Send to",
       "toProtected": "Send to {{name}}"
     },
+    "setup": {
+      "add": "Add an item",
+      "credential": "your own credential",
+      "eachLine": "Newcomers get these as a set-up list.",
+      "eachPerson": "Each person sets, per environment",
+      "hint": "The API's editors list what each person sets for an environment. Sending says which item blocks it.",
+      "hintLabel": "About the set-up list",
+      "kind": "Kind",
+      "kinds": {
+        "credential": "Credential",
+        "secret": "Secret variable",
+        "variable": "Variable"
+      },
+      "note": "Note",
+      "onAuth": "Set it on the Auth tab",
+      "progress": "{{done}} of {{total}} done",
+      "remove": "Remove item {{n}}",
+      "scheme": "Security scheme",
+      "secretOf": "Secret value of {{name}}",
+      "setSecret": "Set secret…",
+      "title": "Set up {{env}}",
+      "valueOf": "Value of {{name}}"
+    },
     "share": {
       "copyEndpoint": "Copy link to the endpoint",
       "menu": "Share",
@@ -1162,15 +1187,22 @@ export default interface Resources {
     },
     "vars": {
       "add": "Add a variable",
-      "addSecret": "Add a secret variable",
-      "forAll": "Mine for every environment",
-      "forEnv": "Mine for {{env}}",
-      "order": "Order at send: my secret, mine for {{env}}, mine for every environment, then the environment's shared value. Values that are not secret are stored in plain text on the server.",
+      "asSecret": "Secret",
+      "from": "From",
+      "mine": "mine",
+      "mySecret": "my secret",
+      "newValue": "Value of the new variable",
+      "notSet": "not set",
+      "order": "Order at send: my secret, mine for {{env}}, mine for every environment, then the shared value. Values that are not secret are stored in plain text on the server.",
+      "over": "mine, over shared",
+      "remove": "Remove {{name}}",
       "removeSecret": "Remove {{name}}",
+      "reset": "Reset to shared",
       "secretName": "Secret variable name",
-      "secretSet": "set, write-only",
       "secretValue": "Secret variable value",
-      "secrets": "My secrets for {{env}}"
+      "shared": "shared",
+      "valueOf": "Value of {{name}}",
+      "valuesFor": "Values for {{env}}"
     },
     "via": {
       "config": "the page's swagger-config",
