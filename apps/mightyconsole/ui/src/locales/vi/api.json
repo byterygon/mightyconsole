@@ -1,4 +1,35 @@
 {
+  "after": {
+    "add": "Thêm rule",
+    "assert": "Kiểm tra",
+    "count_other": "{{count}} rule",
+    "expression": "Biểu thức của rule {{n}}",
+    "folderLine": "Rule của thư mục chạy cho mọi request trong đó, sau rule của API và trước rule của chính request.",
+    "from": "từ",
+    "inherited_other": "Kế thừa: {{count}} rule từ API.",
+    "kind": "Loại của rule {{n}}",
+    "line": "Rule chạy trên response mà không cần code: đặt biến, hoặc kiểm tra. Biểu thức là jq trên .status, .headers, .cookies và .body.",
+    "name": "Tên biến của rule {{n}}",
+    "namePlaceholder": "biến",
+    "none": "không có",
+    "op": "Toán tử của rule {{n}}",
+    "ops": {
+      "contains": "chứa",
+      "equals": "bằng",
+      "exists": "tồn tại",
+      "greaterThan": "lớn hơn",
+      "isType": "có kiểu",
+      "lessThan": "nhỏ hơn",
+      "matches": "khớp",
+      "notEquals": "không bằng"
+    },
+    "remove": "Bỏ rule {{n}}",
+    "secret": "Rule {{n}}: giữ biến là secret",
+    "secretShort": "Secret",
+    "set": "Đặt biến",
+    "title": "Sau response",
+    "value": "Giá trị của rule {{n}}"
+  },
   "attach": {
     "endpoint": "Endpoint",
     "line": "Giá trị của bạn được chuyển sang theo tên trường.",
@@ -456,6 +487,7 @@
   "request": {
     "addHeader": "Thêm header",
     "addParam": "Thêm param",
+    "after": "Sau response",
     "auth": "Xác thực",
     "baseHint": "URL gốc của {{name}}, do người sửa API đặt. Request chỉ tới được địa chỉ này và các đường dẫn bên dưới.",
     "body": "Body",
@@ -622,6 +654,16 @@
     "copyEndpoint": "Chép liên kết tới endpoint",
     "menu": "Chia sẻ",
     "publish": "Đăng thành request mẫu…"
+  },
+  "snippets": {
+    "button": "Code",
+    "close": "Đóng",
+    "code": "Request dạng code",
+    "copied": "Đã chép",
+    "copy": "Sao chép",
+    "language": "Ngôn ngữ",
+    "line": "Request này bằng ngôn ngữ khác, secret chỉ là chỗ giữ chỗ.",
+    "title": "Code"
   },
   "spec": {
     "failedKept": "{{error}}. Bản sao v{{version}} được giữ và dùng tiếp.",

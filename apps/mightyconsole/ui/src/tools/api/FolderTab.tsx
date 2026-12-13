@@ -14,8 +14,9 @@ import type { ApiAuthChoice, ApiItem } from "@/gen/api";
 import { Add, Folder, Save } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AfterPanel } from "./AfterPanel";
 import { AuthPanel } from "./AuthPanel";
-import { environmentsOf } from "./profile";
+import { afterOf, environmentsOf } from "./profile";
 import { reloadItems, useApiState } from "./state";
 import { Method, openRequest } from "./tree";
 
@@ -112,6 +113,7 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
               <TabsTrigger value="auth">{t(($) => $.request.auth)}</TabsTrigger>
               <TabsTrigger value="headers">{t(($) => $.request.headers)}</TabsTrigger>
               <TabsTrigger value="variables">{t(($) => $.request.variables)}</TabsTrigger>
+              <TabsTrigger value="after">{t(($) => $.request.after)}</TabsTrigger>
             </TabsList>
             <TabsContent value="requests" className="pt-stack-md">
               {held.length === 0 ? (
@@ -134,6 +136,10 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
             </TabsContent>
             <TabsContent value="headers" className="pt-stack-md">
               <KeyValueEditor aria-label={t(($) => $.request.headers)} keyLabel={t(($) => $.request.colName)} allowDuplicates value={draft.headers.map((h) => ({ key: h.name, value: h.value }))} onChange={(rows) => setDraft({ ...draft, headers: rows.map((r) => ({ name: r.key, value: r.value })) })} addLabel={t(($) => $.request.addHeader)} size="small" />
+            </TabsContent>
+            <TabsContent value="after" className="pt-stack-md">
+              <AfterPanel rules={draft.after} onChange={(after) => setDraft({ ...draft, after })} inherited={afterOf(profile.fields).length} />
+              <p className="pt-stack-sm text-caption-1 text-fg-muted">{t(($) => $.after.folderLine)}</p>
             </TabsContent>
             <TabsContent value="variables" className="pt-stack-md">
               <KeyValueEditor aria-label={t(($) => $.folder.variables)} keyLabel={t(($) => $.request.colName)} value={Object.entries(draft.variables).map(([key, value]) => ({ key, value }))} onChange={(rows) => setDraft({ ...draft, variables: Object.fromEntries(rows.map((r) => [r.key, r.value])) })} addLabel={t(($) => $.vars.add)} size="small" />

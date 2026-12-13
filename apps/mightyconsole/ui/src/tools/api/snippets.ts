@@ -1,0 +1,159 @@
+// A request in another language (DOC-30 §3.16 "Code snippets"; mockup x-snippets): curl, raw HTTP,
+// JavaScript fetch, Python requests, Go, Java and C#, made in the browser from what the request
+// shows. Secret variables stay `{{name}}` and the credential is a placeholder: the browser never has
+// their values. shortcut: the credential is drawn as `Authorization: Bearer <token>` whatever the
+// scheme, since the browser does not know how the server applies it; refine when snippets need to
+// follow Basic, API key and the others.
+import type { ApiAuthChoice, ApiBody, ApiItemDraft } from "@/gen/api";
+
+export const LANGUAGES = ["curl", "http", "fetch", "python", "go", "java", "csharp"] as const;
+export type SnippetLanguage = (typeof LANGUAGES)[number];
+
+export interface Shape {
+  method: string;
+  url: string;
+  headers: [string, string][];
+  /** The body as text, or null; a file is drawn as `@name`. */
+  body: string | null;
+  /** Multipart parts, for languages that have a form builder (curl); else the text carries them. */
+  parts: { name: string; value: string; file: boolean }[] | null;
+}
+
+const hasAuth = (a: ApiAuthChoice) => a.kind !== "none";
+
+/** What the request sends, as text. `base` is the active environment's base URL. */
+export function shapeOf(draft: ApiItemDraft, base: string, inherited: readonly { name: string; value: string }[] = []): Shape {
+  const method = draft.method ?? "GET";
+  const path = (draft.path ?? "").replace(/\{([^}]+)\}/g, (all, name: string) => draft.params.find((p) => p.in === "path" && p.name === name)?.value || all);
+  const query = draft.params.filter((p) => p.in === "query" && p.value !== "").map((p) => `${encodeURIComponent(p.name)}=${p.value}`);
+  const headers: [string, string][] = [];
+  const add = (name: string, value: string) => {
+    if (!headers.some(([n]) => n.toLowerCase() === name.toLowerCase())) headers.push([name, value]);
+  };
+  for (const h of draft.headers) add(h.name, h.value);
+  for (const p of draft.params) if (p.in === "header" && p.value !== "") add(p.name, p.value);
+  for (const h of inherited) add(h.name, h.value);
+  if (hasAuth(draft.auth)) add("Authorization", "Bearer <token>");
+  const body: ApiBody | null | undefined = draft.body;
+  let text: string | null = null;
+  let parts: Shape["parts"] = null;
+  if (body) {
+    if (body.graphql) {
+      text = JSON.stringify({ query: body.graphql.query, variables: body.graphql.variables.trim() === "" ? {} : safeJson(body.graphql.variables) });
+      add("Content-Type", "application/json");
+    } else if (body.mediaType.startsWith("multipart/")) {
+      parts = body.form.map((f) => ({ name: f.name, value: f.file !== undefined ? (f.file?.fileName ?? "file") : f.value, file: f.file !== undefined }));
+      text = parts.map((p) => `${p.name}=${p.file ? `@${p.value}` : p.value}`).join("\n");
+    } else if (body.mediaType === "application/x-www-form-urlencoded") {
+      text = body.form.map((f) => `${encodeURIComponent(f.name)}=${f.value}`).join("&");
+      add("Content-Type", body.mediaType);
+    } else if (body.file !== undefined) {
+      text = `@${body.file?.fileName ?? "file"}`;
+      add("Content-Type", body.mediaType);
+    } else if (body.text !== "") {
+      text = body.text;
+      add("Content-Type", body.mediaType);
+    }
+  }
+  return { method, url: `${base.replace(/\/+$/, "")}${path}${query.length > 0 ? `?${query.join("&")}` : ""}`, headers, body: text, parts };
+}
+
+const safeJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
+
+const q = JSON.stringify;
+const sq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+
+export function snippet(language: SnippetLanguage, s: Shape): string {
+  const withBody = s.body !== null;
+  switch (language) {
+    case "curl": {
+      const lines = [`curl -X ${s.method} ${sq(s.url)}`, ...s.headers.map(([n, v]) => `  -H ${sq(`${n}: ${v}`)}`)];
+      if (s.parts) lines.push(...s.parts.map((p) => `  -F ${sq(`${p.name}=${p.file ? "@" : ""}${p.value}`)}`));
+      else if (withBody) lines.push(`  --data-raw ${sq(s.body!)}`);
+      return lines.join(" \\\n");
+    }
+    case "http": {
+      const url = new URL(s.url.replace(/\{[^}]*\}/g, "x"));
+      // The request target keeps the spec's `{name}` placeholders that no value filled.
+      const target = s.url.slice(s.url.indexOf(url.host) + url.host.length) || "/";
+      return [`${s.method} ${target} HTTP/1.1`, `Host: ${url.host}`, ...s.headers.map(([n, v]) => `${n}: ${v}`), ...(withBody ? ["", s.body!] : [])].join("\n");
+    }
+    case "fetch":
+      return [
+        `const response = await fetch(${q(s.url)}, {`,
+        `  method: ${q(s.method)},`,
+        ...(s.headers.length > 0 ? [`  headers: {`, ...s.headers.map(([n, v]) => `    ${q(n)}: ${q(v)},`), `  },`] : []),
+        ...(withBody ? [`  body: ${q(s.body)},`] : []),
+        `});`,
+        `console.log(response.status, await response.text());`,
+      ].join("\n");
+    case "python":
+      return [
+        `import requests`,
+        ``,
+        `response = requests.request(`,
+        `    ${q(s.method)},`,
+        `    ${q(s.url)},`,
+        ...(s.headers.length > 0 ? [`    headers={`, ...s.headers.map(([n, v]) => `        ${q(n)}: ${q(v)},`), `    },`] : []),
+        ...(withBody ? [`    data=${q(s.body)},`] : []),
+        `)`,
+        `print(response.status_code, response.text)`,
+      ].join("\n");
+    case "go":
+      return [
+        `package main`,
+        ``,
+        `import (`,
+        `\t"fmt"`,
+        `\t"io"`,
+        `\t"net/http"`,
+        ...(withBody ? [`\t"strings"`] : []),
+        `)`,
+        ``,
+        `func main() {`,
+        `\treq, _ := http.NewRequest(${q(s.method)}, ${q(s.url)}, ${withBody ? `strings.NewReader(${q(s.body)})` : "nil"})`,
+        ...s.headers.map(([n, v]) => `\treq.Header.Set(${q(n)}, ${q(v)})`),
+        `\tres, err := http.DefaultClient.Do(req)`,
+        `\tif err != nil {`,
+        `\t\tpanic(err)`,
+        `\t}`,
+        `\tdefer res.Body.Close()`,
+        `\tbody, _ := io.ReadAll(res.Body)`,
+        `\tfmt.Println(res.StatusCode, string(body))`,
+        `}`,
+      ].join("\n");
+    case "java":
+      return [
+        `import java.net.URI;`,
+        `import java.net.http.HttpClient;`,
+        `import java.net.http.HttpRequest;`,
+        `import java.net.http.HttpResponse;`,
+        ``,
+        `public class Main {`,
+        `    public static void main(String[] args) throws Exception {`,
+        `        HttpRequest request = HttpRequest.newBuilder(URI.create(${q(s.url)}))`,
+        ...s.headers.map(([n, v]) => `            .header(${q(n)}, ${q(v)})`),
+        `            .method(${q(s.method)}, ${withBody ? `HttpRequest.BodyPublishers.ofString(${q(s.body)})` : "HttpRequest.BodyPublishers.noBody()"})`,
+        `            .build();`,
+        `        HttpResponse<String> response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());`,
+        `        System.out.println(response.statusCode() + " " + response.body());`,
+        `    }`,
+        `}`,
+      ].join("\n");
+    case "csharp":
+      return [
+        `using var client = new HttpClient();`,
+        `using var request = new HttpRequestMessage(new HttpMethod(${q(s.method)}), ${q(s.url)});`,
+        ...s.headers.filter(([n]) => n.toLowerCase() !== "content-type").map(([n, v]) => `request.Headers.TryAddWithoutValidation(${q(n)}, ${q(v)});`),
+        ...(withBody ? [`request.Content = new StringContent(${q(s.body)}, System.Text.Encoding.UTF8, ${q(s.headers.find(([n]) => n.toLowerCase() === "content-type")?.[1] ?? "text/plain")});`] : []),
+        `using var response = await client.SendAsync(request);`,
+        `Console.WriteLine($"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");`,
+      ].join("\n");
+  }
+}
