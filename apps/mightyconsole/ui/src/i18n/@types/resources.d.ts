@@ -557,6 +557,13 @@ export default interface Resources {
         "oauth2Password": "OAuth 2 password"
       }
     },
+    "finding": {
+      "credential": "starts with Bearer or Basic",
+      "jwt": "looks like a JWT",
+      "keyPrefix": "starts like a known key",
+      "random": "is long and looks random",
+      "secretHeader": "is a header that usually holds a secret"
+    },
     "folder": {
       "addRequest": "Add a request",
       "authLine": "Requests in this folder whose auth is Inherit use it.",
@@ -702,6 +709,26 @@ export default interface Resources {
       "spec": "Spec",
       "subtitle": "OpenAPI {{openapi}} · 1 endpoint" | "OpenAPI {{openapi}} · {{count}} endpoints"
     },
+    "publish": {
+      "description": "Description",
+      "descriptionHint": "At most {{max}} characters.",
+      "done": "Published as {{name}}.",
+      "finding": "{{place}} {{why}}.",
+      "findingsTitle": "{{count}} value looks like a secret" | "{{count}} values look like a secret",
+      "goesIn": "What goes in",
+      "goesInLine": "Params, headers, body and rules as they are now. Secret variables travel as their names, such as {{example}}.",
+      "keep": "This is not a secret",
+      "leftOut": "Left out",
+      "leftOutLine": "Your credentials, and headers like Authorization, Cookie and X-API-Key, never go into a sample.",
+      "line": "A copy for everyone who sees the API. Later edits do not change it.",
+      "move": "Move to a secret variable",
+      "name": "Name",
+      "noEnvironment": "Pick an environment first: the secret is kept for it.",
+      "refusal": "Publishing a sample",
+      "saveFirst": "Save the request first: a sample is a copy of what is saved.",
+      "submit": "Publish",
+      "title": "Publish as sample"
+    },
     "request": {
       "addHeader": "Add a header",
       "addParam": "Add a param",
@@ -712,7 +739,7 @@ export default interface Resources {
       "colType": "Type",
       "colValue": "Value",
       "empty": "empty",
-      "findingsLine": "Move it to a secret variable: {{places}}.",
+      "findingAt": "{{place}} looks like a secret.",
       "findingsTitle": "Saved. {{count}} value looks like a secret" | "Saved. {{count}} values look like secrets",
       "gone": "Not in the spec any more",
       "headers": "Headers",
@@ -808,6 +835,34 @@ export default interface Resources {
       "valueOf": "Value of {{name}}",
       "waiting": "Waiting for the answer. Cancel drops the connection."
     },
+    "routes": {
+      "endpoints": "routes.endpoints",
+      "request": "routes.request",
+      "sample": "routes.sample"
+    },
+    "sample": {
+      "bannerLine": "Read-only. It holds no secret: secret variables show as their names, and the publisher's credentials are not part of it.",
+      "bannerTitle": "{{who}}'s sample",
+      "copied": "Copied as {{name}}. It is a request of your own now.",
+      "copy": "Copy to my requests",
+      "copyLink": "Copy link",
+      "delete": "Delete",
+      "deleteLine": "Copies people already made are not touched.",
+      "deleteNeeds": "Deleting a sample",
+      "deleteTitle": "Delete {{name}}?",
+      "empty": "No samples yet",
+      "emptyLine": "Publish one of your requests from its Share menu: people who see this API can then copy it.",
+      "headers": "Headers",
+      "marks": "{{count}} mark after spec v{{version}}" | "{{count}} marks after spec v{{version}}",
+      "matches": "Matches the current spec.",
+      "open": "Open",
+      "params": "Params",
+      "readOnly": "read-only",
+      "subtitle": "Requests people published for everyone who sees {{name}}",
+      "tabTitle": "Samples · {{name}}",
+      "title": "Samples",
+      "variables": "Variables"
+    },
     "send": {
       "keys": "Send to {{name}} (Ctrl+Enter)",
       "protectedLine": "{{name}} is protected by the API's editors: every POST, PUT, PATCH and DELETE asks first.",
@@ -816,6 +871,11 @@ export default interface Resources {
       "split": "Request and response",
       "to": "Send to",
       "toProtected": "Send to {{name}}"
+    },
+    "share": {
+      "copyEndpoint": "Copy link to the endpoint",
+      "menu": "Share",
+      "publish": "Publish as sample…"
     },
     "spec": {
       "failedKept": "{{error}}. The copy v{{version}} is kept and used.",
@@ -858,6 +918,7 @@ export default interface Resources {
       "reading": "Reading the spec…",
       "rename": "Rename",
       "renameTitle": "Rename {{name}}",
+      "samples": "Samples",
       "untagged": "Other endpoints",
       "useEnvironment": "Use {{name}}"
     },

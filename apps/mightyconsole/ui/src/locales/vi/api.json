@@ -185,6 +185,13 @@
       "oauth2Password": "OAuth 2 mật khẩu"
     }
   },
+  "finding": {
+    "credential": "bắt đầu bằng Bearer hoặc Basic",
+    "jwt": "trông như JWT",
+    "keyPrefix": "bắt đầu như một khoá quen thuộc",
+    "random": "dài và trông ngẫu nhiên",
+    "secretHeader": "là header thường chứa secret"
+  },
   "folder": {
     "addRequest": "Thêm request",
     "authLine": "Các request trong thư mục này có xác thực là Kế thừa sẽ dùng nó.",
@@ -337,6 +344,26 @@
     "subtitle_one": "OpenAPI {{openapi}} · 1 endpoint",
     "subtitle_other": "OpenAPI {{openapi}} · {{count}} endpoint"
   },
+  "publish": {
+    "description": "Mô tả",
+    "descriptionHint": "Tối đa {{max}} ký tự.",
+    "done": "Đã đăng thành request mẫu {{name}}.",
+    "finding": "{{place}} {{why}}.",
+    "findingsTitle_other": "{{count}} giá trị trông như secret",
+    "goesIn": "Những gì được đưa vào",
+    "goesInLine": "Param, header, body và rule như hiện tại. Biến secret đi kèm bằng tên, ví dụ {{example}}.",
+    "keep": "Đây không phải secret",
+    "leftOut": "Những gì bị bỏ ra",
+    "leftOutLine": "Thông tin xác thực của bạn, và các header như Authorization, Cookie và X-API-Key không bao giờ vào request mẫu.",
+    "line": "Bản sao cho mọi người thấy API. Sửa sau này không đổi bản mẫu.",
+    "move": "Chuyển sang biến secret",
+    "name": "Tên",
+    "noEnvironment": "Hãy chọn môi trường trước: secret được giữ cho môi trường đó.",
+    "refusal": "Đăng request mẫu",
+    "saveFirst": "Hãy lưu request trước: request mẫu là bản sao của bản đã lưu.",
+    "submit": "Đăng",
+    "title": "Đăng thành request mẫu"
+  },
   "request": {
     "addHeader": "Thêm header",
     "addParam": "Thêm param",
@@ -347,7 +374,7 @@
     "colType": "Kiểu",
     "colValue": "Giá trị",
     "empty": "trống",
-    "findingsLine": "Hãy chuyển sang biến secret: {{places}}.",
+    "findingAt": "{{place}} trông như secret.",
     "findingsTitle_other": "Đã lưu. {{count}} giá trị trông như secret",
     "gone": "Không còn trong spec",
     "headers": "Header",
@@ -443,6 +470,34 @@
     "valueOf": "Giá trị của {{name}}",
     "waiting": "Đang chờ trả lời. Huỷ sẽ ngắt kết nối."
   },
+  "routes": {
+    "endpoints": "Endpoint",
+    "request": "Request",
+    "sample": "Request mẫu"
+  },
+  "sample": {
+    "bannerLine": "Chỉ đọc. Không chứa secret: biến secret hiện bằng tên, và thông tin xác thực của người đăng không thuộc bản mẫu.",
+    "bannerTitle": "Request mẫu của {{who}}",
+    "copied": "Đã chép thành {{name}}. Giờ nó là request của riêng bạn.",
+    "copy": "Chép vào request của tôi",
+    "copyLink": "Chép liên kết",
+    "delete": "Xoá",
+    "deleteLine": "Các bản đã chép trước đó không bị ảnh hưởng.",
+    "deleteNeeds": "Xoá request mẫu",
+    "deleteTitle": "Xoá {{name}}?",
+    "empty": "Chưa có request mẫu",
+    "emptyLine": "Đăng một request của bạn từ menu Chia sẻ: người thấy API này sẽ chép được.",
+    "headers": "Header",
+    "marks_other": "{{count}} dấu sau spec v{{version}}",
+    "matches": "Khớp spec hiện tại.",
+    "open": "Mở",
+    "params": "Param",
+    "readOnly": "chỉ đọc",
+    "subtitle": "Các request mọi người đăng cho tất cả ai thấy {{name}}",
+    "tabTitle": "Request mẫu · {{name}}",
+    "title": "Request mẫu",
+    "variables": "Biến"
+  },
   "send": {
     "keys": "Gửi tới {{name}} (Ctrl+Enter)",
     "protectedLine": "{{name}} được người sửa API bảo vệ: mỗi POST, PUT, PATCH và DELETE đều hỏi trước.",
@@ -451,6 +506,11 @@
     "split": "Request và response",
     "to": "Gửi tới",
     "toProtected": "Gửi tới {{name}}"
+  },
+  "share": {
+    "copyEndpoint": "Chép liên kết tới endpoint",
+    "menu": "Chia sẻ",
+    "publish": "Đăng thành request mẫu…"
   },
   "spec": {
     "failedKept": "{{error}}. Bản sao v{{version}} được giữ và dùng tiếp.",
@@ -493,6 +553,7 @@
     "reading": "Đang đọc spec…",
     "rename": "Đổi tên",
     "renameTitle": "Đổi tên {{name}}",
+    "samples": "Request mẫu",
     "untagged": "Endpoint khác",
     "useEnvironment": "Dùng {{name}}"
   },

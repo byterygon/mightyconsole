@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { RelativeTime } from "@/components/ui/relative-time";
 import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
-import { ArrowClockwise, ChevronDown, Document, Folder, Info, Shield, Warning } from "@/lib/icons";
+import { ArrowClockwise, BoxMultiple, ChevronDown, Document, Folder, Info, Shield, Warning } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
 import { treeMarks } from "./changes";
@@ -35,6 +35,7 @@ export const node = {
   folders: (p: string) => `${p}/folders`,
   folder: (p: string, id: string) => `${p}/fd/${id}`,
   notInSpec: (p: string) => `${p}/notin`,
+  samples: (p: string, key: string) => `${p}/smp/${key}`,
 };
 
 /** "new", "changed" or "moved" after a sync (mockup c-banner). */
@@ -184,7 +185,7 @@ const requestNode = (p: string, item: ApiItemSummary, connId: string): ResourceN
 
 /** The whole tree under a connected API. */
 export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
-  const { index, items, changes } = stateOf(connId);
+  const { index, items, samples, changes } = stateOf(connId);
   const marks = treeMarks(changes);
   const rows: ResourceNode[] = [envNode(p, connId), specNode(p, connId)];
   if (!index) return rows;
@@ -201,6 +202,21 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
       meta: <span className="text-caption-1 text-fg-muted">{endpoints.length}</span>,
       children: endpoints.map((e) => {
         const own = mine.get(e.key) ?? [];
+        const shared = samples.filter((x) => x.endpoint === e.key).length;
+        const children: ResourceNode[] = [
+          ...own.map((r) => requestNode(p.id, r, connId)),
+          ...(shared > 0
+            ? [
+                {
+                  id: node.samples(p.id, e.key),
+                  label: t(($) => $.tree.samples, { ns: "api" }),
+                  icon: <Icon icon={BoxMultiple} />,
+                  meta: <span className="text-caption-1 text-fg-muted">{shared}</span>,
+                  open: { kind: "api.samples", params: { endpoint: e.key, name: `${e.method} ${e.path}` }, title: `${e.method} ${e.path}` },
+                },
+              ]
+            : []),
+        ];
         return {
           id: node.endpoint(p.id, e.key),
           label: e.path,
@@ -212,7 +228,7 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
               ? { meta: <span className="text-caption-1 text-fg-muted line-through">{t(($) => $.tree.deprecated, { ns: "api" })}</span> }
               : {}),
           open: own[0] ? openRequest(own[0]) : openEndpoint(e),
-          ...(own.length > 0 ? { children: own.map((r) => requestNode(p.id, r, connId)) } : {}),
+          ...(children.length > 0 ? { children } : {}),
         };
       }),
     });
@@ -255,4 +271,10 @@ export function lineageOf(p: ProfileRecord, connId: string, params: Record<strin
   }
   const e = byKey(params["endpoint"]);
   return e ? [node.tag(p.id, tagOf(e)), node.endpoint(p.id, e.key)] : [];
+}
+
+/** The lineage of a samples tab: under its endpoint (`nodeOfTab`). */
+export function samplesLineage(p: ProfileRecord, connId: string, params: Record<string, unknown>): string[] {
+  const e = stateOf(connId).index?.endpoints.find((x) => x.key === params["endpoint"]);
+  return e ? [node.tag(p.id, tagOf(e)), node.endpoint(p.id, e.key), node.samples(p.id, e.key)] : [];
 }
