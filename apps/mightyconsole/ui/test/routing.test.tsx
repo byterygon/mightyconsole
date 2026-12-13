@@ -128,6 +128,12 @@ describe("URLs (DOC-21 §3.7)", () => {
     { tool: "docker", place: { kind: "docker.project", params: { project: "shop", view: "containers" } }, href: "/docker/prod.eu%2F1/projects/shop/containers" },
     { tool: "docker", place: { kind: "docker.project", params: { project: "shop", view: "stats" } }, href: "/docker/prod.eu%2F1/projects/shop/stats" },
     { tool: "docker", place: { kind: "docker.stats", params: {} }, href: "/docker/prod.eu%2F1/stats" },
+    { tool: "api", place: { kind: "api.overview", params: {} }, href: "/api/prod.eu%2F1/overview" },
+    { tool: "api", place: { kind: "api.history", params: {} }, href: "/api/prod.eu%2F1/history" },
+    { tool: "api", place: { kind: "api.changes", params: {} }, href: "/api/prod.eu%2F1/changes" },
+    { tool: "api", place: { kind: "api.request", params: { endpoint: "GET /users/{}" } }, href: "/api/prod.eu%2F1/endpoints/GET%20%2Fusers%2F%7B%7D/request" },
+    { tool: "api", place: { kind: "api.samples", params: { endpoint: "POST /payments" } }, href: "/api/prod.eu%2F1/endpoints/POST%20%2Fpayments/samples" },
+    { tool: "api", place: { kind: "api.sample", params: { sample: "s1" } }, href: "/api/prod.eu%2F1/samples/s1/sample" },
   ];
 
   test.each(cases)("$place.kind → $href → the place", ({ tool: id, place, href, back }) => {

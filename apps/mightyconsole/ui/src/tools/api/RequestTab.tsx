@@ -5,7 +5,7 @@
 // active environment through the server (§3.8), and the response shows beside the request.
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Gated, useGateFor } from "@/app/access-ui";
+import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 import { useLeaveGuard } from "@/app/leave-guard";
 import { Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
@@ -13,6 +13,7 @@ import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/
 import { AlertDialog, AlertDialogCancel, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { KeyValueEditor, type KeyValueEntry } from "@/components/ui/key-value-editor";
@@ -20,7 +21,8 @@ import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resi
 import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiAuthChoice, ApiFinding, ApiFit, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
-import { LockClosed, Save, Send, Shield, Warning } from "@/lib/icons";
+import { usePlaceLinks } from "@/app/place-link";
+import { BoxMultiple, ChevronDown, Link, LockClosed, Save, Send, Shield, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
 import type { DescribedError, TabProps } from "../types";
 import { AttachDialog } from "./AttachDialog";
@@ -30,8 +32,10 @@ import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
 import { environmentsOf } from "./profile";
 import { SpecBanner } from "./SpecBanner";
 import { ResponsePane, type Shown } from "./ResponsePane";
+import { PublishDialog } from "./PublishDialog";
+import { moveToSecret, placeLabel, whereOf } from "./secrets";
 import { procedureOf } from "./send";
-import { reloadItems, useApiState } from "./state";
+import { reloadItems, reloadSamples, useApiState } from "./state";
 import { Method } from "./tree";
 import { VariablesPanel } from "./VariablesPanel";
 
@@ -92,6 +96,11 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const [confirming, setConfirming] = useState(false);
   const sending = useRef<AbortController | null>(null);
   const writeGate = useGateFor("api.send.write", t(($) => $.send.refusal), profile);
+  const publishGate = useGateFor("api.write", t(($) => $.publish.refusal), profile);
+  const links = usePlaceLinks();
+  const [publishing, setPublishing] = useState(false);
+  const [published, setPublished] = useState<string | null>(null);
+  const [notSecret, setNotSecret] = useState<string[]>([]);
   const jq = useValueQuery({ client, profile, updateProfile });
   useEffect(() => () => sending.current?.abort(), []);
   // Send again from History: once, when the request and my environment are known.
@@ -149,24 +158,34 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const query = draft.params.filter((p) => p.in === "query" && p.value !== "");
   const gone = inSpec ? draft.params.filter((v) => !spec.some((p) => p.in === v.in && p.name === v.name)) : [];
 
-  const save = async () => {
-    if (saving) return;
+  const save = async (what: Draft = draft): Promise<{ findings: ApiFinding[]; next: Draft } | null> => {
+    if (saving) return null;
     setSaving(true);
     setSaveError(null);
     try {
-      const { etag, ...request } = draft;
+      const { etag, ...request } = what;
       const out = await client.api.requests.save({ connId, request, etag: etag ?? null });
       const next = fromItem({ ...out, kind: out.kind });
       setFindings(out.findings);
+      setNotSecret([]);
       setDraft(next);
       setSaved(next);
       void reloadItems(client, connId);
       if (!params.request) navigate?.({ kind: "api.request", params: { request: out.id, name: out.name }, title: out.name }, { replace: true });
+      return { findings: out.findings, next };
     } catch (e) {
       setSaveError(note(e));
+      return null;
     } finally {
       setSaving(false);
     }
+  };
+  /** Moves a finding's value to my secret variable of the active environment, then saves again (§3.17.7). */
+  const move = async (place: string): Promise<ApiFinding[]> => {
+    if (!active) return findings;
+    const moved = await moveToSecret(client, connId, active.id, draft, place);
+    const out = await save({ ...draft, ...moved });
+    return out?.findings ?? findings;
   };
   const write = procedureOf(method) === "write";
   const sendOff = !active || shown.kind === "sending" || (write && writeGate !== null);
@@ -283,9 +302,26 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             </span>
           }
           actions={
-            <Button appearance="subtle" loading={saving} disabled={!dirty && saved !== null} title={t(($) => $.request.saveKeys)} onClick={() => void save()}>
-              <Icon icon={Save} /> {t(($) => $.request.save)}
-            </Button>
+            <>
+              <Button appearance="subtle" loading={saving} disabled={!dirty && saved !== null} title={t(($) => $.request.saveKeys)} onClick={() => void save()}>
+                <Icon icon={Save} /> {t(($) => $.request.save)}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<Button appearance="subtle" />}>
+                  <Icon icon={BoxMultiple} /> {t(($) => $.share.menu)} <Icon icon={ChevronDown} size="sm" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent aria-label={t(($) => $.share.menu)}>
+                  <DropdownMenuItem {...deniedItem(publishGate)} onClick={() => setPublishing(true)}>
+                    <Icon icon={BoxMultiple} /> {t(($) => $.share.publish)}
+                  </DropdownMenuItem>
+                  {links && draft.endpoint ? (
+                    <DropdownMenuItem onClick={() => links.copy({ kind: "api.request", params: { endpoint: draft.endpoint!, name: `${method} ${path}` }, title: `${method} ${path}` })}>
+                      <Icon icon={Link} /> {t(($) => $.share.copyEndpoint)}
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
           }
         />
         <PageRegion className="flex min-h-0 flex-col gap-stack-md pt-inset-lg">
@@ -352,10 +388,34 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               </AlertActions>
             </Alert>
           ) : null}
-          {findings.length > 0 ? (
+
+          {published ? (
+            <Alert intent="success" data-testid="published" onDismiss={() => setPublished(null)}>
+              <AlertTitle>{t(($) => $.publish.done, { name: published })}</AlertTitle>
+            </Alert>
+          ) : null}
+          {findings.filter((f) => !notSecret.includes(f.place)).length > 0 ? (
             <Alert intent="warning" data-testid="secret-findings">
-              <AlertTitle>{t(($) => $.request.findingsTitle, { count: findings.length })}</AlertTitle>
-              <AlertDescription>{t(($) => $.request.findingsLine, { places: findings.map((f) => f.place).join(", ") })}</AlertDescription>
+              <AlertTitle>{t(($) => $.request.findingsTitle, { count: findings.filter((f) => !notSecret.includes(f.place)).length })}</AlertTitle>
+              <AlertDescription>
+                <ul className="flex flex-col gap-stack-xs">
+                  {findings
+                    .filter((f) => !notSecret.includes(f.place))
+                    .map((f) => (
+                      <li key={f.place} className="flex flex-wrap items-center gap-inline-md">
+                        <span>{t(($) => $.request.findingAt, { place: placeLabel(draft, f) })}</span>
+                        {whereOf(draft, f.place) && active ? (
+                          <Button size="small" onClick={() => void move(f.place)}>
+                            <Icon icon={LockClosed} /> {t(($) => $.publish.move)}
+                          </Button>
+                        ) : null}
+                        <Button size="small" appearance="subtle" onClick={() => setNotSecret([...notSecret, f.place])}>
+                          {t(($) => $.publish.keep)}
+                        </Button>
+                      </li>
+                    ))}
+                </ul>
+              </AlertDescription>
             </Alert>
           ) : null}
           </div>
@@ -456,6 +516,26 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           </Resizable>
         </PageRegion>
       </div>
+      <PublishDialog
+        open={publishing}
+        onOpenChange={setPublishing}
+        draft={draft}
+        canMove={active !== undefined}
+        onCheck={async () => {
+          // The sample is a copy of what is saved: save first, which also runs the detector.
+          const out = await save();
+          if (!out) throw new Error(t(($) => $.publish.saveFirst));
+          return out.findings;
+        }}
+        onMove={move}
+        onPublish={async ({ name, description, kept }) => {
+          const id = draft.id;
+          if (!id) throw new Error(t(($) => $.publish.saveFirst));
+          const out = await client.api.samples.publish({ connId, requestId: id, sampleId: null, name, description, kept: kept.length > 0 ? kept : null });
+          await reloadSamples(client, connId);
+          setPublished(out.sample.name);
+        }}
+      />
       <AlertDialog open={confirming} onOpenChange={(open) => !open && setConfirming(false)}>
         <AlertDialogContent>
           <AlertDialogHeader>

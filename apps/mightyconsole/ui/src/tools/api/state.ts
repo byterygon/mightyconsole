@@ -4,7 +4,7 @@
 // connection; a quiet reload keeps what is shown until the answer comes.
 import { useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
-import type { ApiChanges, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiPrefsOutput, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
+import type { ApiChanges, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiPrefsOutput, ApiSampleSummary, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
 import type { SidebarData } from "../types";
 import { specOf } from "./profile";
 
@@ -17,6 +17,8 @@ export interface ApiState {
   items: ApiItemSummary[];
   /** What changed since the version I last looked at (§3.4); null when nothing did. */
   changes: ApiChanges | null;
+  /** The samples people published for everyone who sees the API (§3.6). */
+  samples: ApiSampleSummary[];
   loading: boolean;
   /** A sync in flight (Sync now, or the first one). */
   syncing: boolean;
@@ -25,7 +27,7 @@ export interface ApiState {
   error: unknown;
 }
 
-const EMPTY: ApiState = { versions: null, index: null, prefs: null, items: [], changes: null, loading: true, syncing: false, synced: null, error: null };
+const EMPTY: ApiState = { versions: null, index: null, prefs: null, items: [], changes: null, samples: [], loading: true, syncing: false, synced: null, error: null };
 const states = new Map<string, ApiState>();
 const listeners = new Set<() => void>();
 let generation = 0;
@@ -55,6 +57,10 @@ export async function reload(client: MightyClient, connId: string, quiet = false
   try {
     const [versions, prefs, { items }] = await Promise.all([client.api.spec.versions({ connId }), client.api.prefs.get({ connId }), client.api.requests.list({ connId })]);
     const index = await readIndex(client, connId, versions.current);
+    // A refusal to list samples leaves the API usable, without them.
+    const { samples } = await Promise.resolve()
+      .then(() => client.api.samples.list({ connId }))
+      .catch(() => ({ samples: [] as ApiSampleSummary[] }));
     // The first time I open an API there is nothing to compare with: today's version is the one I have seen.
     let seen = prefs.seenVersion;
     if (seen === undefined && versions.current !== undefined) {
@@ -65,7 +71,7 @@ export async function reload(client: MightyClient, connId: string, quiet = false
         .catch(() => undefined);
     }
     const changes = seen !== undefined && versions.current !== undefined && seen < versions.current ? await client.api.spec.changes({ connId, from: seen, to: versions.current }).catch(() => null) : null;
-    set(connId, { versions, prefs: seen === undefined || seen === prefs.seenVersion ? prefs : { ...prefs, seenVersion: seen }, items, index, changes, loading: false, error: null });
+    set(connId, { versions, prefs: seen === undefined || seen === prefs.seenVersion ? prefs : { ...prefs, seenVersion: seen }, items, samples, index, changes, loading: false, error: null });
   } catch (e) {
     set(connId, { loading: false, error: e });
   }
@@ -193,3 +199,9 @@ export function clearNotice(profileId: string): void {
 }
 
 export const noticeOf = (profileId: string) => notices.get(profileId);
+
+/** The samples read again, after one was published, copied or deleted. */
+export async function reloadSamples(client: MightyClient, connId: string): Promise<void> {
+  const { samples } = await client.api.samples.list({ connId });
+  set(connId, { samples });
+}
