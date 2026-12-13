@@ -17678,6 +17678,269 @@
       ],
       "type": "string"
     },
+    "NatsSchedule": {
+      "description": "A schedule waiting in a stream.",
+      "properties": {
+        "atUs": {
+          "description": "When an `@at` schedule fires, microseconds since the epoch.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lastRunUs": {
+          "description": "A repeating schedule's last run: the target's last message, when this schedule sent it.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pattern": {
+          "description": "`Nats-Schedule` as stored: `@at …`, `@every …`, a cron pattern, `@hourly`, `@daily`.",
+          "type": "string"
+        },
+        "sequence": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size": {
+          "description": "The payload's size in bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subject": {
+          "description": "The schedule's own subject (one schedule per subject).",
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "timeUs": {
+          "description": "When the schedule was stored.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "timeZone": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ttl": {
+          "description": "`Nats-Schedule-TTL` as stored.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "subject",
+        "sequence",
+        "pattern",
+        "target",
+        "size",
+        "timeUs"
+      ],
+      "type": "object"
+    },
+    "NatsScheduleCancelInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        },
+        "subject": {
+          "description": "The schedule's subject (a whole subject).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "stream",
+        "subject"
+      ],
+      "type": "object"
+    },
+    "NatsScheduleCancelOutput": {
+      "properties": {
+        "cancelled": {
+          "description": "`false` when the subject no longer held a schedule (it had fired): nothing was removed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cancelled"
+      ],
+      "type": "object"
+    },
+    "NatsScheduleCreateInput": {
+      "description": "A new schedule. Exactly one of `atUs`, `everyMs` and `cron` says when.",
+      "properties": {
+        "atUs": {
+          "default": null,
+          "description": "Once, at this time (microseconds since the epoch; sent as UTC to the second).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "cron": {
+          "default": null,
+          "description": "A six-field cron pattern (seconds first), `@hourly` or `@daily` (NATS 2.14).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "everyMs": {
+          "default": null,
+          "description": "Every so often, at least a second (NATS 2.14).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "headers": {
+          "default": null,
+          "description": "`Nats-Schedule*` are the form's to set and are refused here.",
+          "items": {
+            "$ref": "#/$defs/HeaderInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/ComposePayload"
+        },
+        "source": {
+          "default": null,
+          "description": "Each run sends this subject's last message in place of `payload` (NATS 2.14).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stream": {
+          "type": "string"
+        },
+        "subject": {
+          "description": "The schedule's subject: a whole subject of the stream. A schedule already there is replaced.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Where it sends: a whole subject of the stream, not `subject`.",
+          "type": "string"
+        },
+        "timeZone": {
+          "default": null,
+          "description": "The cron pattern's time zone (IANA name); UTC when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ttlMs": {
+          "default": null,
+          "description": "The sent message's TTL, whole seconds; needs per-message TTL on the stream.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "stream",
+        "subject",
+        "target",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "NatsScheduleCreateOutput": {
+      "properties": {
+        "replaced": {
+          "description": "The subject held a schedule, which this one replaced.",
+          "type": "boolean"
+        },
+        "sequence": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sequence",
+        "replaced"
+      ],
+      "type": "object"
+    },
+    "NatsSchedulesListInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        },
+        "subject": {
+          "default": null,
+          "description": "The schedule subjects to look under (wildcards allowed); `>` when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "stream"
+      ],
+      "type": "object"
+    },
+    "NatsSchedulesListOutput": {
+      "properties": {
+        "schedules": {
+          "description": "In subject order.",
+          "items": {
+            "$ref": "#/$defs/NatsSchedule"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "description": "More subjects matched than were read ([`MAX_SCHEDULE_SUBJECTS`]): narrow the filter.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schedules",
+        "truncated"
+      ],
+      "type": "object"
+    },
     "NatsSequencePair": {
       "description": "A consumer sequence and the stream sequence it stands for.",
       "properties": {
@@ -33064,6 +33327,69 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsScheduleCancelInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.schedules.cancel",
+      "output": {
+        "$ref": "#/$defs/NatsScheduleCancelOutput"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsScheduleCreateInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.schedules.create",
+      "output": {
+        "$ref": "#/$defs/NatsScheduleCreateOutput"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsSchedulesListInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "nats.js.schedules.list",
+      "output": {
+        "$ref": "#/$defs/NatsSchedulesListOutput"
+      },
+      "perm": "nats.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsBrowseInput"
       },
       "kind": "stream",
@@ -35787,5 +36113,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:37969dc1644ad4f299a18596a2da7910d1275995f941238fe560506550a51517"
+  "schema_hash": "sha256:58aac4ac6fc7b2450c3deda18ee3cfe42c842178fc805d291996700706894eb2"
 }

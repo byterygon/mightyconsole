@@ -115,6 +115,8 @@ function streamViewLabel(view: (typeof STREAM_VIEWS)[number]): string {
       return i18n.t(($) => $.term.info, { ns: "nats" });
     case "counters":
       return i18n.t(($) => $.counters.tab, { ns: "nats" });
+    case "schedules":
+      return i18n.t(($) => $.schedules.title, { ns: "nats" });
     case "messages":
       return i18n.t(($) => $.term.messagesTitle, { ns: "nats" });
     case "consumers":

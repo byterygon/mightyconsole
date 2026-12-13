@@ -27,7 +27,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useFormat } from "@/i18n/format";
 import { useGridWords } from "@/i18n/provider";
-import { MessageDetail, type SchemaLoader } from "./MessageDetail";
+import { type HeaderLink, MessageDetail, type SchemaLoader } from "./MessageDetail";
 import type { ValueQuery } from "./query";
 import type { DecodeAs } from "./schemas/DecodeAs";
 import { exportObject, toJsonLines } from "./export";
@@ -73,6 +73,8 @@ export interface MessageViewerProps {
   query?: ValueQuery;
   /** Names this kind of view in the settings: its detail pane's side, size and maximized state are kept under it. */
   paneKey?: string;
+  /** A header value that links to a place of the tool (the detail's Headers tab). */
+  headerLink?: HeaderLink;
 }
 
 /**
@@ -94,7 +96,7 @@ export function RunButton({ tail, label, fresh = false, disabled = false }: { ta
 }
 
 /** A message list with a detail pane, on a live or finite message stream. */
-export function MessageViewer({ system, tail, maxMessages = DEFAULT_MAX_MESSAGES, maxBytes = DEFAULT_MAX_BYTES, controls, onCompose, onLoadFull, loadSchema, rowActions, onPositions, decodeAs, paneKey, query }: MessageViewerProps) {
+export function MessageViewer({ system, tail, maxMessages = DEFAULT_MAX_MESSAGES, maxBytes = DEFAULT_MAX_BYTES, controls, onCompose, onLoadFull, loadSchema, rowActions, onPositions, decodeAs, paneKey, query, headerLink }: MessageViewerProps) {
   const { t } = useTranslation("messaging");
   const fmt = useFormat();
   const words = systemWords(t, system);
@@ -290,6 +292,7 @@ export function MessageViewer({ system, tail, maxMessages = DEFAULT_MAX_MESSAGES
                 rowActions={rowActions}
                 decodeAs={decodeAs}
                 query={query}
+                headerLink={headerLink}
               />
             ) : (
               <EmptyLine>{words.select}</EmptyLine>

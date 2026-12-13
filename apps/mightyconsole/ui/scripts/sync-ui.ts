@@ -39,6 +39,8 @@ export const ITEMS = [
   "ui-strings",
   // TSK-168 (workspaces): picking people and groups, a group's members and a workspace's admins.
   "multi-select",
+  // TSK-277 (NATS schedules): the date and time a schedule fires.
+  "date-picker", "time-picker",
 ];
 
 interface Item {

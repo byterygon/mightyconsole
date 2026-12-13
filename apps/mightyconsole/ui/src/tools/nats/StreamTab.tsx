@@ -30,6 +30,7 @@ import { ClusterPart, RemovePeerDialog, StepDownDialog, type ClusterPartProps } 
 import { ConsumersView, consumerPlace } from "./ConsumersList";
 import { CountersView } from "./CountersView";
 import { DeleteMessageDialog, DeleteStreamDialog, PurgeDialog, useAction } from "./JetStreamDialogs";
+import { SchedulesView } from "./SchedulesView";
 import { StreamMessages } from "./StreamMessages";
 import { subjectPlace, useViewDecoding } from "./SchemasTab";
 import { StreamSheet } from "./StreamSheet";
@@ -42,7 +43,7 @@ import { reloadStreams } from "./tree-data";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 
 /** The stream's views, the last word of its URL (DOC-21 §3.7). */
-export const STREAM_VIEWS = ["info", "counters", "messages", "consumers"] as const;
+export const STREAM_VIEWS = ["info", "counters", "schedules", "messages", "consumers"] as const;
 type Section = (typeof STREAM_VIEWS)[number];
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -224,9 +225,11 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
   const [loading, setLoading] = useState(false);
   // Tabs saved before the routes kept the view as `section`.
   const [section, setSection] = useTabView({ tab, navigate }, STREAM_VIEWS, viewOf({ view: tab.params["section"] }, STREAM_VIEWS, "info"));
-  const [subject, setSubject] = useState<{ value: string; key: number }>({ value: "", key: 0 });
-  // The Counters view is only on a counter stream: a place that names it on another stream shows Info.
-  const shown: Section = section === "counters" && info !== null && !info.config.allowCounter ? "info" : section;
+  const [subject, setSubject] = useState<{ value: string; key: number; sequence?: number }>({ value: "", key: 0 });
+  const [scheduler, setScheduler] = useState<{ subject: string; key: number } | undefined>(undefined);
+  // A view a stream does not have (a place naming it on another stream) shows Info.
+  const shown: Section =
+    info !== null && ((section === "counters" && !info.config.allowCounter) || (section === "schedules" && !info.config.allowSchedules)) ? "info" : section;
   const [dialog, setDialog] = useState<Dialog>(null);
   const [editedConsumer, setEditedConsumer] = useState<NatsConsumerInfo | undefined>(undefined);
   const [messageToDelete, setMessageToDelete] = useState(0);
@@ -392,6 +395,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
           <TabsList aria-label={t(($) => $.stream.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
             <TabsTrigger value="info">{t(($) => $.term.info)}</TabsTrigger>
             {c?.allowCounter ? <TabsTrigger value="counters">{t(($) => $.counters.tab)}</TabsTrigger> : null}
+            {info.config.allowSchedules ? <TabsTrigger value="schedules">{t(($) => $.schedules.title)}</TabsTrigger> : null}
             <TabsTrigger value="messages">{t(($) => $.term.messagesTitle)}</TabsTrigger>
             <TabsTrigger value="consumers" count={consumers?.length ?? info.state.consumers} countLabel={[t(($) => $.term.consumerNoun, { count: 1 }), t(($) => $.term.consumerNoun, { count: 2 })]} showZero>
               {t(($) => $.term.consumersTitle)}
@@ -428,6 +432,14 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               />
             </TabsContent>
           ) : null}
+          {info.config.allowSchedules ? (
+            <TabsContent value="schedules" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+              <SchedulesView stream={name} show={scheduler} ttlAllowed={info.config.allowMessageTtl} consumers={consumers} active={active && shown === "schedules"} profile={profile} connId={connId} client={client} note={note} onShowMessage={(s) => {
+                  setSubject((x) => ({ value: s.subject, key: x.key + 1, sequence: s.sequence }));
+                  setSection("messages");
+                }} />
+            </TabsContent>
+          ) : null}
           <TabsContent value="messages" keepMounted className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <StreamMessages
               key={subject.key}
@@ -440,7 +452,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               onLive={onLive}
               active={active && shown === "messages"}
               subject={subject.value}
-              {...(typeof tab.params["seq"] === "number" ? { sequence: tab.params["seq"] } : {})}
+              {...(subject.sequence !== undefined ? { sequence: subject.sequence } : typeof tab.params["seq"] === "number" ? { sequence: tab.params["seq"] } : {})}
               decoding={decoding}
               remove={{
                 reason: (c ? deleteMessageReason(c) : null) ?? (deleteMessageGate ? t(($) => $.refusal.deleteMessage) : null),
@@ -451,6 +463,10 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               }}
               registerActions={(a) => {
                 live.current = a;
+              }}
+              onScheduler={(s) => {
+                setScheduler((x) => ({ subject: s, key: (x?.key ?? 0) + 1 }));
+                setSection("schedules");
               }}
             />
           </TabsContent>
