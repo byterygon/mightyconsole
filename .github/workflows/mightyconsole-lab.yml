@@ -157,7 +157,7 @@ jobs:
           kafka_only=""
           for id in $GROUP_LISTS; do
             case "$id" in
-              foundation|langgraph|messaging|temporal|security) lists="${lists:+$lists }$id" ;;
+              foundation|langgraph|messaging|temporal|security|api) lists="${lists:+$lists }$id" ;;
               temporal-more) more="all" ;;
               temporal-detail) detail="relations,schedule-detail" ;;
               nats) nats_only="stored-profile,connect,core,streams,consumers,kv-objects,services,schemas,audit,monitor-list,monitor-rates,monitor-ack-saturated,monitor-thresholds,monitor-polling,monitor-limits,monitor-i18n,dead-letters-advisories,dead-letters-capture,dead-letters-redeliver,dead-letters-no-destroy,dead-letters-gone" ;;

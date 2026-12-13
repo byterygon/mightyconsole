@@ -56,7 +56,7 @@ export function DriftTab({ profile, connId, client, tab, note, navigate, active 
   const [error, setError] = useState<unknown>(null);
   const [clearing, setClearing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const clearGate = useGateFor("api.write", t(($) => $.drift.clearNeeds), profile);
+  const clearGate = useGateFor("api.drift.clear", t(($) => $.drift.clearNeeds), profile);
   const load = async (quiet = false) => {
     if (connId === null) return;
     try {

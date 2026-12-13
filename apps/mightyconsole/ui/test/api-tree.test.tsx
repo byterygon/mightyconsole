@@ -25,13 +25,15 @@ const p: ProfileRecord = { id: "01API", tool: "api", version: 1, name: "payments
 
 const ep = (method: string, path: string, tags: string[], more: Partial<ApiEndpoint> = {}): ApiEndpoint => ({ key: `${method} ${path.replace(/\{[^}]+\}/g, "{}")}`, method, path, tags, deprecated: false, ...more });
 const ENDPOINTS = [ep("POST", "/payments", ["payments"], { summary: "Create a payment", operationId: "createPayment" }), ep("GET", "/payments/{paymentId}", ["payments"]), ep("POST", "/refunds", ["refunds"], { deprecated: true }), ep("GET", "/health", [])];
-const fit = (state: "attached" | "moved" | "notInSpec" = "attached") => ({ match: { state }, marks: [] }) as unknown as ApiItemSummary["fit"];
+const fit = (state: "attached" | "moved" | "notInSpec" = "attached", key?: string) => ({ match: { state, ...(key ? { key } : {}) }, marks: [] }) as unknown as ApiItemSummary["fit"];
 const ITEMS: ApiItemSummary[] = [
   { id: "r1", kind: "request", name: "Card payment, 10 EUR", endpoint: "POST /payments", method: "POST", path: "/payments", updatedAt: 1, fit: fit() },
   { id: "r2", kind: "request", name: "Bank transfer", endpoint: "POST /payments", method: "POST", path: "/payments", updatedAt: 2, fit: fit() },
   { id: "f1", kind: "folder", name: "Checkout flow", updatedAt: 3, fit: fit() },
   { id: "r3", kind: "request", name: "Log in as Carol", parent: "f1", endpoint: "POST /payments", method: "POST", path: "/payments", updatedAt: 4, fit: fit() },
   { id: "r4", kind: "request", name: "Close test account", method: "DELETE", path: "/accounts/acc_TEST9", updatedAt: 5, fit: fit("notInSpec") },
+  // Saved against GET /v1/payments/{}; the spec moved that operation to GET /payments/{} (TSK-270).
+  { id: "r5", kind: "request", name: "Last payment", endpoint: "GET /v1/payments/{}", method: "GET", path: "/v1/payments/{paymentId}", updatedAt: 6, fit: fit("moved", "GET /payments/{}") },
 ];
 
 const DETAIL = {
@@ -96,7 +98,9 @@ describe("the tree", () => {
     // The first of my requests is the endpoint's default; the one in a folder is drawn there only.
     expect(labels(create.children!)).toEqual(["Card payment, 10 EUR", "Bank transfer"]);
     expect(create.open).toEqual({ kind: "api.request", params: { request: "r1", name: "Card payment, 10 EUR" }, title: "Card payment, 10 EUR" });
-    expect(find(tree, "01API/ep/GET /payments/{}")!.open?.params).toEqual({ endpoint: "GET /payments/{}", name: "GET /payments/{paymentId}" });
+    // A request that moved with its operation is under the endpoint it is attached to now, not lost with the old key.
+    expect(labels(find(tree, "01API/ep/GET /payments/{}")!.children!)).toEqual(["Last payment"]);
+    expect(find(tree, "01API/ep/GET /payments/{}")!.open?.params).toEqual({ request: "r5", name: "Last payment" });
     expect(labels(find(tree, "01API/folders")!.children!)).toEqual(["Checkout flow"]);
     expect(labels(find(tree, "01API/fd/f1")!.children!)).toEqual(["Log in as Carol"]);
     expect(labels(find(tree, "01API/notin")!.children!)).toEqual(["Close test account"]);
@@ -109,6 +113,7 @@ describe("the tree", () => {
     expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r2" } }, p)).toEqual(["01API/tag/payments", "01API/ep/POST /payments", "01API/rq/r2"]);
     expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r3" } }, p)).toEqual(["01API/folders", "01API/fd/f1", "01API/rq/r3"]);
     expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r4" } }, p)).toEqual(["01API/notin", "01API/rq/r4"]);
+    expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r5" } }, p)).toEqual(["01API/tag/payments", "01API/ep/GET /payments/{}", "01API/rq/r5"]);
     expect(apiTool.nodeOfTab({ kind: "api.request", params: { endpoint: "GET /health" } }, p)).toEqual(["01API/tag/", "01API/ep/GET /health"]);
     expect(apiTool.nodeOfTab({ kind: "api.overview", params: {} }, p)).toEqual(["01API/overview"]);
   });

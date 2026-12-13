@@ -133,6 +133,37 @@ describe("auth", () => {
   });
 });
 
+describe("auth that inherits", () => {
+  // The document's own `security`, as the server picks the scheme (auth.rs `chosen`): Inherit names it
+  // and lets me set my own, whether the endpoint or only the document says it (TSK-270).
+  const inheriting = async (operation: unknown, root: unknown) => {
+    const { client } = fakeClient();
+    const schema = async ({ ref }: { ref: string }) => ({ value: ref === "#/security" ? root : { bearerAuth: { type: "http", scheme: "bearer" } } });
+    const fake = { api: { ...client.api, spec: { ...client.api.spec, schema } } };
+    render(<AuthPanel client={fake as never} connId="c1" profile={p} env={STAGING} auth={{ kind: "inherit" }} inherited={{ kind: "inherit" }} operation={operation} onChange={() => undefined} />);
+    await settle(6);
+  };
+
+  test("the endpoint's security names the scheme: Inherit · bearerAuth, whose value is used, and Set my own", async () => {
+    await inheriting({ security: [{ bearerAuth: [] }] }, null);
+    expect(document.body.textContent).toContain("Inherit · bearerAuth");
+    expect(document.querySelector("[data-testid=auth-source]")?.textContent).toBe("Sending to staging uses the API's value.");
+    expect(button("Set my own…")).not.toBeNull();
+  });
+
+  test("the document's security, when the endpoint has none", async () => {
+    await inheriting({}, [{ bearerAuth: [] }]);
+    expect(document.body.textContent).toContain("Inherit · bearerAuth");
+    expect(button("Set my own…")).not.toBeNull();
+  });
+
+  test("no security anywhere: plain Inherit and nothing to set", async () => {
+    await inheriting({}, null);
+    expect(document.body.textContent).not.toContain("Inherit · bearerAuth");
+    expect(document.querySelector("[data-testid=auth-source]")).toBeNull();
+  });
+});
+
 describe("an extra scheme's parts", () => {
   test("one my-own control per part; the main part decides whose value a send uses", async () => {
     const { client, calls } = fakeClient();

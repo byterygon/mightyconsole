@@ -877,6 +877,8 @@ export default interface Resources {
       "activeEnvironment": "My environment",
       "background": "Background check",
       "backgroundLine": "every 15 minutes while someone uses it",
+      "changeLog": "Change log",
+      "changesLine": "{{count}} version kept" | "{{count}} versions kept",
       "cleanupLine": "{{count}} of your requests" | "{{count}} of your requests",
       "copy": "Stored copy",
       "docsLine": "{{count}} endpoint, read like Swagger UI" | "{{count}} endpoints, read like Swagger UI",
@@ -1025,9 +1027,9 @@ export default interface Resources {
       "waiting": "Waiting for the answer. Cancel drops the connection."
     },
     "routes": {
-      "endpoints": "routes.endpoints",
-      "request": "routes.request",
-      "sample": "routes.sample"
+      "endpoints": "Endpoint",
+      "request": "Request",
+      "sample": "Sample"
     },
     "sample": {
       "bannerLine": "Read-only. It holds no secret: secret variables show as their names, and the publisher's credentials are not part of it.",
@@ -6569,7 +6571,7 @@ export default interface Resources {
     },
     "sidebarAndWorkspace": "Sidebar and workspace",
     "start": {
-      "add": "Add a {{tool}} connection",
+      "add": "Add a connection to {{tool}}",
       "detail": "Connect a profile on the left, then open what you need from its tree or the command palette.",
       "label": "Start",
       "locked": "You can't use {{tool}}",

@@ -406,6 +406,10 @@ pub fn fit(root: Option<&Value>, item: &ApiItem) -> ApiFit {
             }
             continue;
         }
+        // A field the spec already had when this request was saved, and that I left empty, is not new.
+        if basis.fields.contains_key(field) {
+            continue;
+        }
         // A path parameter renamed: the old name in the same place, typed and gone.
         let renamed = field.strip_prefix("path:").and_then(|name| {
             let at = new_path.iter().position(|n| *n == name)?;
@@ -622,6 +626,39 @@ mod tests {
                 },
                 mark("query:expand".into(), ApiMarkKind::New),
             ]
+        );
+    }
+
+    #[test]
+    fn a_field_i_left_empty_is_new_only_when_the_spec_added_it_after_i_saved() {
+        let v1 = spec(
+            "/users/{id}",
+            "getUser",
+            &[
+                ("path", "id", "string", true),
+                ("query", "limit", "string", false),
+                ("header", "X-Request-Id", "string", false),
+            ],
+        );
+        let item = typed();
+        // The same spec again, and one that adds a field: only the added one is new.
+        assert_eq!(fit_after(&v1, &v1, item.clone()).marks, []);
+        let v2 = spec(
+            "/users/{id}",
+            "getUser",
+            &[
+                ("path", "id", "string", true),
+                ("query", "limit", "string", false),
+                ("header", "X-Request-Id", "string", false),
+                ("query", "region", "string", true),
+            ],
+        );
+        assert_eq!(
+            fit_after(&v1, &v2, item).marks,
+            [ApiMark {
+                required: true,
+                ..mark("query:region".into(), ApiMarkKind::New)
+            }]
         );
     }
 

@@ -511,6 +511,8 @@
     "activeEnvironment": "Môi trường của tôi",
     "background": "Kiểm tra nền",
     "backgroundLine": "15 phút một lần khi có người dùng",
+    "changeLog": "Nhật ký thay đổi",
+    "changesLine_other": "Giữ {{count}} phiên bản",
     "cleanupLine_other": "{{count}} request của bạn",
     "copy": "Bản sao đã lưu",
     "docsLine_other": "{{count}} endpoint, đọc như Swagger UI",

@@ -410,7 +410,7 @@
   },
   "sidebarAndWorkspace": "Sidebar and workspace",
   "start": {
-    "add": "Add a {{tool}} connection",
+    "add": "Add a connection to {{tool}}",
     "detail": "Connect a profile on the left, then open what you need from its tree or the command palette.",
     "label": "Start",
     "locked": "You can't use {{tool}}",

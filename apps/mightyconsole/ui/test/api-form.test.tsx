@@ -4,7 +4,7 @@
 // a plain HTTP API and its Unencrypted mark, and the edit that says how many people keep their own
 // data before the save removes the secrets bound to what changed (OQ 51); the delete note (OQ 61).
 // English and Vietnamese, axe.
-import { useState } from "react";
+import { act, useState } from "react";
 import { afterEach, describe, expect, test } from "vitest";
 import type { ApiTestOutput } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
@@ -237,6 +237,27 @@ describe("the API's page", () => {
     await settle();
     expect(chosen).toEqual(["staging"]);
     expect(await axeViolations()).toEqual([]);
+  });
+
+  test("opened before the connection is up, the page keeps its hooks when it is", async () => {
+    // A link opens the page while the profile still connects: connId goes from null to a value.
+    const { OverviewTab } = await import("@/tools/api/OverviewTab");
+    const { apiTreeData } = await import("@/tools/api/state");
+    const { client } = fakeClient({ current: 7 });
+    const p = record({ spec: { link: "https://payments.example/swagger-ui/index.html", credential: "none" }, environments: [STAGING] });
+    const props = (connId: string | null) => ({ profile: p, connId, client, note: (e: unknown) => ({ title: String(e) }) }) as unknown as Parameters<typeof OverviewTab>[0];
+    let connect: (id: string) => void = () => undefined;
+    function Late() {
+      const [id, setId] = useState<string | null>(null);
+      connect = setId;
+      return <OverviewTab {...props(id)} />;
+    }
+    render(<Late />);
+    await settle(2);
+    apiTreeData.load({ profile: p, connId: "c9", client: client as never });
+    act(() => connect("c9"));
+    await settle(8);
+    expect(byTestId("spec-copy")?.textContent).toMatch(/^Spec v7 · /);
   });
 
   test("a failed sync keeps the old copy; no copy yet says the first sync", async () => {

@@ -546,6 +546,9 @@
     "activeEnvironment": "My environment",
     "background": "Background check",
     "backgroundLine": "every 15 minutes while someone uses it",
+    "changeLog": "Change log",
+    "changesLine_one": "{{count}} version kept",
+    "changesLine_other": "{{count}} versions kept",
     "cleanupLine_one": "{{count}} of your requests",
     "cleanupLine_other": "{{count}} of your requests",
     "copy": "Stored copy",
@@ -703,9 +706,9 @@
     "waiting": "Waiting for the answer. Cancel drops the connection."
   },
   "routes": {
-    "endpoints": "routes.endpoints",
-    "request": "routes.request",
-    "sample": "routes.sample"
+    "endpoints": "Endpoint",
+    "request": "Request",
+    "sample": "Sample"
   },
   "sample": {
     "bannerLine": "Read-only. It holds no secret: secret variables show as their names, and the publisher's credentials are not part of it.",

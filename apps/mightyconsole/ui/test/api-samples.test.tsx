@@ -2,8 +2,11 @@
 // sm-publish, sm-linked, sm-empty, e-refused, e-secret): the samples of an endpoint, a sample read-only
 // with Copy to my requests, Publish as sample with the secret detector's findings moved or kept, the
 // links of an API's places, and Move to a secret variable on a saved request.
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, test } from "vitest";
-import type { ApiSampleSummary } from "@/gen/api";
+import { AccessProvider } from "@/app/access-ui";
+import { Toast } from "@/components/ui/toast";
+import type { ApiSampleSummary, Me } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { apiTool } from "@/tools/api";
 import { PublishDialog } from "@/tools/api/PublishDialog";
@@ -102,6 +105,24 @@ describe("the samples of an endpoint", () => {
     expect(calls["delete"]).toEqual([{ connId: "c1", id: "s1" }]);
     expect(document.querySelectorAll("[data-testid=sample]")).toHaveLength(1);
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  test("a viewer's Delete is off with the reason: the gate names the procedure, not a permission", async () => {
+    const viewer = { user: "human:oidc:bob", displayName: "Bob", roles: [{ role: "viewer", scope: null, via: "direct" }], permissions: [{ perm: "api.read", everywhere: true, scope: [] }], workspaces: [], groups: [] } as unknown as Me;
+    const wrap = (n: ReactNode) => (
+      <Toast>
+        <AccessProvider value={{ me: viewer, admins: null, openMyAccess: () => undefined }}>{n}</AccessProvider>
+      </Toast>
+    );
+    const { client, calls } = await loaded();
+    render(wrap(<SamplesTab {...props(client, { kind: "api.samples", params: { endpoint: "POST /payments", name: "POST /payments" } })} />));
+    await settle(8);
+    const del = button("Delete");
+    expect(del?.getAttribute("data-denied")).toBe("api.write");
+    await click(del);
+    await settle();
+    expect(document.querySelector("[role=alertdialog]")).toBeNull();
+    expect(calls["delete"]).toEqual([]);
   });
 
   test("no samples yet says how to publish one", async () => {
