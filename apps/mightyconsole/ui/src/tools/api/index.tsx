@@ -10,7 +10,9 @@ import { Send } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ToolModule } from "../types";
 import { ChangesTab } from "./ChangesTab";
+import { CleanupTab } from "./CleanupTab";
 import { ConnectionForm } from "./ConnectionForm";
+import { DriftTab } from "./DriftTab";
 import { FolderTab } from "./FolderTab";
 import { HistoryTab } from "./HistoryTab";
 import { OverviewTab } from "./OverviewTab";
@@ -58,7 +60,7 @@ export const apiTool: ToolModule = {
   sidebarTree: ({ profile: p, connId }) => apiTree(p, connId),
   sidebarData: apiTreeData,
   nodeOfTab: ({ kind, params }, p) => {
-    if (kind === "api.overview" || kind === "api.history" || kind === "api.changes") return [node.spec(p.id)];
+    if (kind === "api.overview" || kind === "api.history" || kind === "api.changes" || kind === "api.drift" || kind === "api.cleanup") return [node.spec(p.id)];
     const connId = connOf(p.id);
     if (kind === "api.samples" && connId) return samplesLineage(p, connId, params);
     return (kind === "api.request" || kind === "api.folder") && connId ? lineageOf(p, connId, params) : [];
@@ -70,6 +72,8 @@ export const apiTool: ToolModule = {
     "api.sample": { title: sampleTitle, renderTitle: sampleTitle, Component: SampleTab, href: apiHrefs["api.sample"]! },
     "api.folder": { title: requestTitle, renderTitle: requestTitle, Component: FolderTab },
     "api.changes": { title: () => k((t) => t(($) => $.changes.tab, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.changes.tab, { ns: "api" })), Component: ChangesTab, href: apiHrefs["api.changes"]! },
+    "api.drift": { title: () => k((t) => t(($) => $.drift.tab, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.drift.tab, { ns: "api" })), Component: DriftTab, href: apiHrefs["api.drift"]! },
+    "api.cleanup": { title: () => k((t) => t(($) => $.cleanup.tab, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.cleanup.tab, { ns: "api" })), Component: CleanupTab, href: apiHrefs["api.cleanup"]! },
     "api.history": { title: () => k((t) => t(($) => $.history.tab, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.history.tab, { ns: "api" })), Component: HistoryTab, href: apiHrefs["api.history"]! },
   },
   actions: [],

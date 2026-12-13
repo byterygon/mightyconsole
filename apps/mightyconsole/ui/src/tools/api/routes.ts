@@ -3,6 +3,9 @@
 //   overview                         the API's page
 //   changes                          the change log
 //   history                          my sends
+//   drift                            where responses differed from the spec
+//   cleanup                          my requests to clean up
+//   samples                          every sample of the API
 //   endpoints/<key>/request          an endpoint's request (the key is `GET /users/{}`, encoded)
 //   endpoints/<key>/samples          an endpoint's samples
 //   samples/<id>/sample              one sample, read-only
@@ -21,9 +24,11 @@ export const apiHrefs: Record<string, (params: Record<string, unknown>) => Place
   "api.overview": () => ({ path: "overview" }),
   "api.history": () => ({ path: "history" }),
   "api.changes": () => ({ path: "changes" }),
+  "api.drift": () => ({ path: "drift" }),
+  "api.cleanup": () => ({ path: "cleanup" }),
   // A request that is mine has no link; an endpoint's request does.
   "api.request": (p) => (str(p["endpoint"]) && !str(p["request"]) && !str(p["history"]) ? { path: path("endpoints", str(p["endpoint"]), "request") } : null),
-  "api.samples": (p) => (str(p["endpoint"]) ? { path: path("endpoints", str(p["endpoint"]), "samples") } : null),
+  "api.samples": (p) => (str(p["endpoint"]) ? { path: path("endpoints", str(p["endpoint"]), "samples") } : { path: "samples" }),
   "api.sample": (p) => (str(p["sample"]) ? { path: path("samples", str(p["sample"]), "sample") } : null),
 };
 
@@ -41,8 +46,10 @@ export function apiRoutes(parent: AnyRoute): AnyRoute[] {
         placeRoute(level, "samples", () => t(($) => $.sample.title, { ns: "api" }), (p) => ({ kind: "api.samples", params: { endpoint: keyOf(p) } })),
       ]),
     ]),
-    levelRoute(parent, "samples", () => t(($) => $.sample.title, { ns: "api" }), (samples) => [
-      levelRoute(samples, "$sample", (p) => p["sample"] ?? "", (level) => [placeRoute(level, "sample", () => t(($) => $.routes.sample, { ns: "api" }), (p) => ({ kind: "api.sample", params: { sample: p["sample"] ?? "" } }))]),
-    ]),
+    placeRoute(parent, "drift", () => t(($) => $.drift.tab, { ns: "api" }), () => ({ kind: "api.drift", params: {} })),
+    placeRoute(parent, "cleanup", () => t(($) => $.cleanup.tab, { ns: "api" }), () => ({ kind: "api.cleanup", params: {} })),
+    placeRoute(parent, "samples", () => t(($) => $.sample.title, { ns: "api" }), () => ({ kind: "api.samples", params: {} }), {
+      children: (samples) => [levelRoute(samples, "$sample", (p) => p["sample"] ?? "", (level) => [placeRoute(level, "sample", () => t(($) => $.routes.sample, { ns: "api" }), (p) => ({ kind: "api.sample", params: { sample: p["sample"] ?? "" } }))])],
+    }),
   ];
 }

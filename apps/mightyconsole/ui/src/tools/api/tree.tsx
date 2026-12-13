@@ -10,12 +10,12 @@ import { Badge } from "@/components/ui/badge";
 import { RelativeTime } from "@/components/ui/relative-time";
 import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
-import { ArrowClockwise, BoxMultiple, ChevronDown, Document, Folder, Info, Shield, Warning } from "@/lib/icons";
+import { ArrowClockwise, BoxMultiple, ChevronDown, Clock, Document, Folder, Info, Shield, Star, Warning } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
 import { treeMarks } from "./changes";
 import { ENV_TEXT, environmentsOf, envColor } from "./profile";
-import { chooseEnvironment, clientOf, reloadItems, stateOf, syncNow } from "./state";
+import { chooseEnvironment, clientOf, reloadItems, stateOf, syncNow, toggleFavourite } from "./state";
 
 const t = i18n.t;
 const METHOD_TEXT: Record<string, string> = { GET: "text-success-fg", POST: "text-info-fg", PUT: "text-warning-fg", PATCH: "text-warning-fg", DELETE: "text-danger-fg" };
@@ -36,6 +36,10 @@ export const node = {
   folder: (p: string, id: string) => `${p}/fd/${id}`,
   notInSpec: (p: string) => `${p}/notin`,
   samples: (p: string, key: string) => `${p}/smp/${key}`,
+  favourites: (p: string) => `${p}/favourites`,
+  recent: (p: string) => `${p}/recent`,
+  /** A row of Favourites or Recent: its own id, so a place may show twice in the tree. */
+  listed: (p: string, group: "fav" | "recent", id: string) => `${p}/${group}/${id}`,
 };
 
 /** "new", "changed" or "moved" after a sync (mockup c-banner). */
@@ -148,6 +152,7 @@ function itemActions(connId: string, item: ApiItemSummary): ResourceAction[] {
   };
   const named = (v: string) => (v.trim() === "" ? t(($) => $.tree.nameRequired, { ns: "api" }) : null);
   return [
+    ...(item.kind === "request" ? [favouriteAction(connId, item.id)] : []),
     ...(item.kind === "folder" ? [newFolder(connId, item.id)] : []),
     { label: t(($) => $.tree.rename, { ns: "api" }), prompt: { title: t(($) => $.tree.renameTitle, { ns: "api", name: item.name }), label: t(($) => $.tree.name, { ns: "api" }), value: item.name, submit: t(($) => $.tree.rename, { ns: "api" }), validate: named }, run: ({ value }) => rename(value.trim()) },
     {
@@ -157,6 +162,18 @@ function itemActions(connId: string, item: ApiItemSummary): ResourceAction[] {
       run: remove,
     },
   ];
+}
+
+/** Pin or unpin an endpoint (its key) or one of my requests (its id), per person (§3.17.4). */
+function favouriteAction(connId: string, id: string): ResourceAction {
+  const pinned = stateOf(connId).prefs?.favourites.includes(id) === true;
+  return {
+    label: pinned ? t(($) => $.tree.unpin, { ns: "api" }) : t(($) => $.tree.pin, { ns: "api" }),
+    run: async () => {
+      const c = clientOf(connId);
+      if (c) await toggleFavourite(c, connId, id);
+    },
+  };
 }
 
 /** New folder, at the top or inside a folder (§3.16). */
@@ -173,8 +190,8 @@ function newFolder(connId: string, parent: string | null): ResourceAction {
   };
 }
 
-const requestNode = (p: string, item: ApiItemSummary, connId: string): ResourceNode => ({
-  id: node.request(p, item.id),
+const requestNode = (p: string, item: ApiItemSummary, connId: string, id: string = node.request(p, item.id)): ResourceNode => ({
+  id,
   label: item.name,
   keywords: [item.method, item.path].filter(Boolean).join(" "),
   icon: item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
@@ -185,11 +202,22 @@ const requestNode = (p: string, item: ApiItemSummary, connId: string): ResourceN
 
 /** The whole tree under a connected API. */
 export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
-  const { index, items, samples, changes } = stateOf(connId);
+  const { index, items, samples, prefs, changes } = stateOf(connId);
   const marks = treeMarks(changes);
   const rows: ResourceNode[] = [envNode(p, connId), specNode(p, connId)];
   if (!index) return rows;
   const requests = items.filter((i) => i.kind === "request");
+  const listed = (group: "fav" | "recent", ids: readonly string[]): ResourceNode[] =>
+    ids.flatMap((id): ResourceNode[] => {
+      const item = requests.find((r) => r.id === id);
+      if (item) return [requestNode(p.id, item, connId, node.listed(p.id, group, id))];
+      const e = index.endpoints.find((x) => x.key === id);
+      return e ? [{ id: node.listed(p.id, group, id), label: e.path, keywords: [e.method, e.summary, e.operationId].filter(Boolean).join(" "), icon: <Method method={e.method} />, open: openEndpoint(e), actions: [favouriteAction(connId, e.key)] }] : [];
+    });
+  const pinned = listed("fav", prefs?.favourites ?? []);
+  const lately = listed("recent", prefs?.recent ?? []);
+  if (pinned.length > 0) rows.push({ id: node.favourites(p.id), label: t(($) => $.tree.favourites, { ns: "api" }), icon: <Icon icon={Star} />, meta: <span className="text-caption-1 text-fg-muted">{pinned.length}</span>, children: pinned });
+  if (lately.length > 0) rows.push({ id: node.recent(p.id), label: t(($) => $.tree.recent, { ns: "api" }), icon: <Icon icon={Clock} />, meta: <span className="text-caption-1 text-fg-muted">{lately.length}</span>, children: lately });
   const mine = new Map<string, ApiItemSummary[]>();
   for (const r of requests) if (!r.parent && r.endpoint && r.fit.match.state !== "notInSpec") mine.set(r.endpoint, [...(mine.get(r.endpoint) ?? []), r]);
   const tags = new Map<string, ApiEndpoint[]>();
@@ -213,6 +241,16 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
                   icon: <Icon icon={BoxMultiple} />,
                   meta: <span className="text-caption-1 text-fg-muted">{shared}</span>,
                   open: { kind: "api.samples", params: { endpoint: e.key, name: `${e.method} ${e.path}` }, title: `${e.method} ${e.path}` },
+                  // Each sample is a row of its own, so the tree's search finds it by name (mockup t-search).
+                  children: samples
+                    .filter((x) => x.endpoint === e.key)
+                    .map((x) => ({
+                      id: `${node.samples(p.id, e.key)}/${x.id}`,
+                      label: x.name,
+                      icon: <Icon icon={BoxMultiple} />,
+                      meta: <span className="text-caption-1 text-fg-muted">{x.authorName || x.author}</span>,
+                      open: { kind: "api.sample", params: { sample: x.id, name: x.name }, title: x.name },
+                    })),
                 },
               ]
             : []),
@@ -222,6 +260,7 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
           label: e.path,
           keywords: [e.method, e.summary, e.operationId].filter(Boolean).join(" "),
           icon: <Method method={e.method} />,
+          actions: [favouriteAction(connId, e.key)],
           ...(marks.has(e.key)
             ? { meta: markBadge(marks.get(e.key)!) }
             : e.deprecated
