@@ -21,6 +21,7 @@ pub mod jetstream;
 pub mod kv;
 pub mod monitor;
 pub mod objects;
+pub mod schedules;
 pub mod services;
 
 use std::sync::Arc;
@@ -903,6 +904,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(monitor::watch::NatsMonitorApi(Arc::clone(hub)))?;
     router.mount(dead_letters::NatsDeadLettersApi(Arc::clone(hub)))?;
     objects::mount(router, hub)?;
+    schedules::mount(router, hub)?;
     services::mount(router, hub)?;
     decoding::mount(router, hub)?;
     Ok(())

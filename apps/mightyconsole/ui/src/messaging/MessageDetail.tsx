@@ -71,6 +71,15 @@ function ExpiryNote({ value, storedUs }: { value: string; storedUs: string }) {
   return <span className="text-caption-1 text-fg-muted">{t(($) => $.detail.ttlGoes, { time: fmt.dateTime(new Date(Number(storedUs) / 1000 + secs * 1000)) })}</span>;
 }
 
+function HeaderLinkButton({ link }: { link: ReturnType<HeaderLink> }) {
+  if (!link) return null;
+  return (
+    <Button appearance="transparent" size="small" onClick={link.open}>
+      {link.label}
+    </Button>
+  );
+}
+
 /** Whole seconds of a Go-style duration (`1h30m`), or null. */
 function ttlSeconds(text: string): number | null {
   const parts = [...text.matchAll(/(\d+)([hms])/g)];
@@ -90,9 +99,14 @@ export interface MessageDetailProps {
   decodeAs?: DecodeAs | undefined;
   /** jq on the value, on the server (TSK-113): the Value tab's Query bar. */
   query?: ValueQuery | undefined;
+  /** A header whose value names a place of the tool (NATS's `Nats-Scheduler`): a link there, or null. */
+  headerLink?: HeaderLink | undefined;
 }
 
-export function MessageDetail({ message: m, words, onCompose, onLoadFull, loadSchema, rowActions, decodeAs, query }: MessageDetailProps) {
+/** The link a header's value opens: its words and what it does. */
+export type HeaderLink = (name: string, value: string) => { label: string; open(): void } | null;
+
+export function MessageDetail({ message: m, words, onCompose, onLoadFull, loadSchema, rowActions, decodeAs, query, headerLink }: MessageDetailProps) {
   const { t } = useTranslation("messaging");
   const fmt = useFormat();
   const [full, setFull] = useState<Uint8Array | null>(null);
@@ -199,6 +213,7 @@ export function MessageDetail({ message: m, words, onCompose, onLoadFull, loadSc
                   <DescriptionListDetails>
                     <span className="font-mono">{value}</span> {encoding === "base64" ? <Badge appearance="tint" variant="neutral">base64</Badge> : null}
                     {name === "Nats-TTL" ? <ExpiryNote value={value} storedUs={m.timestampUs} /> : null}
+                    {headerLink ? <HeaderLinkButton link={headerLink(name, value)} /> : null}
                   </DescriptionListDetails>
                 </DescriptionListItem>
               ))}

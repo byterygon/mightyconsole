@@ -1582,6 +1582,27 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "nats.js.schedules.cancel",
+            Mutation,
+            "nats.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "nats.js.schedules.create",
+            Mutation,
+            "nats.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "nats.js.schedules.list",
+            Query,
+            "nats.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "nats.js.streams.browse",
             Stream,
             "nats.read",

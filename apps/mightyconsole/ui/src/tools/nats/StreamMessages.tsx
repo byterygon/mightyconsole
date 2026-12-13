@@ -87,6 +87,8 @@ export interface StreamMessagesProps {
   decoding?: ViewDecoding;
   /** Delete one message (DOC-21 OQ 143): `reason` says why it is off; `run` opens the confirmation. */
   remove?: { reason: string | null; run(sequence: number): void };
+  /** A sent message's `Nats-Scheduler` opens that schedule (DOC-21 §6.8.4). */
+  onScheduler?: (subject: string) => void;
 }
 
 /** What a stream read without a consumer shows (TSK-195), `null` for a limits stream. */
@@ -95,7 +97,7 @@ export function consumerlessNote(retention: api.NatsRetention): string | null {
   return retention === "workQueue" ? i18n.t(($) => $.browse.consumerlessWorkQueue, { ns: "nats" }) : i18n.t(($) => $.browse.consumerlessInterest, { ns: "nats" });
 }
 
-export function StreamMessages({ stream, retention, lastSequence, connId, client, note, onLive, subject: initialSubject, sequence: initialSequence, registerActions, decoding, active, remove }: StreamMessagesProps) {
+export function StreamMessages({ stream, retention, lastSequence, connId, client, note, onLive, subject: initialSubject, sequence: initialSequence, registerActions, decoding, active, remove, onScheduler }: StreamMessagesProps) {
   const { t } = useTranslation("nats");
   const services = useServices();
   const { state } = useStore();
@@ -219,7 +221,7 @@ export function StreamMessages({ stream, retention, lastSequence, connId, client
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <MessageViewer paneKey="nats.stream" system="jetstream" tail={tail} maxMessages={state.settings.liveBuffer} controls={controls} onLoadFull={loadFull} loadSchema={loadSchema} {...(rowActions ? { rowActions } : {})} {...(decoding?.decodeAs ? { decodeAs: decoding.decodeAs } : {})} {...(decoding ? { query: decoding.query } : {})} />
+      <MessageViewer paneKey="nats.stream" system="jetstream" tail={tail} maxMessages={state.settings.liveBuffer} controls={controls} onLoadFull={loadFull} loadSchema={loadSchema} {...(rowActions ? { rowActions } : {})} {...(decoding?.decodeAs ? { decodeAs: decoding.decodeAs } : {})} {...(decoding ? { query: decoding.query } : {})} {...(onScheduler ? { headerLink: (name: string, value: string) => (name === "Nats-Scheduler" ? { label: t(($) => $.schedules.openSchedule), open: () => onScheduler(value) } : null) } : {})} />
       <PageFooter>
         <span>{footer}</span>
       </PageFooter>

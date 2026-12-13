@@ -41,10 +41,12 @@
     "@xterm/xterm": "6.0.0",
     "apache-arrow": "21.2.0",
     "cn": "0.5.2",
+    "date-fns": "4.4.0",
     "i18next": "27.2.2",
     "idb": "8.0.4",
     "monaco-editor": "0.57.0",
     "react": "19.3.1",
+    "react-day-picker": "10.0.2",
     "react-dom": "19.3.1",
     "react-i18next": "18.0.3",
     "yaml": "2.9.1"

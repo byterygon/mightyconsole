@@ -47,10 +47,12 @@ export interface ConfirmDialogProps {
   children?: ReactNode;
   /** The confirm button is the red one (Destructive); false for a Write such as "Put revision n back". */
   danger?: boolean;
+  /** The dismiss button's words ("Keep it"); Cancel by default. */
+  cancelLabel?: string;
 }
 
 /** An alert dialog naming what it acts on, with Cancel and the action; the server's error shows in place. */
-export function ConfirmDialog({ open, onOpenChange, title, description, confirm, disabled, busy, error, onConfirm, children, danger = true }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, onOpenChange, title, description, confirm, disabled, busy, error, onConfirm, children, danger = true, cancelLabel }: ConfirmDialogProps) {
   const { t } = useTranslation("nats");
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -71,7 +73,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirm,
             {error ? <ErrorState error={error} /> : null}
           </AlertDialogBody>
           <AlertDialogFooter>
-            <AlertDialogCancel>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
+            <AlertDialogCancel>{cancelLabel ?? t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             <AlertDialogAction type="submit" appearance={danger ? "danger" : "primary"} disabled={disabled} loading={busy}>
               {confirm}
             </AlertDialogAction>

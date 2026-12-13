@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:37969dc1644ad4f299a18596a2da7910d1275995f941238fe560506550a51517";
+export const SCHEMA_HASH = "sha256:58aac4ac6fc7b2450c3deda18ee3cfe42c842178fc805d291996700706894eb2";
 
 // ---- Types
 
@@ -4984,6 +4984,114 @@ export type NatsResetTo = "ackFloor" | "sequence" | "end";
 export type NatsRetention = "limits" | "interest" | "workQueue";
 
 /**
+ * A schedule waiting in a stream.
+ */
+export type NatsSchedule = { 
+/**
+ * The schedule's own subject (one schedule per subject).
+ */
+subject: string, sequence: number, 
+/**
+ * `Nats-Schedule` as stored: `@at …`, `@every …`, a cron pattern, `@hourly`, `@daily`.
+ */
+pattern: string, 
+/**
+ * When an `@at` schedule fires, microseconds since the epoch.
+ */
+atUs?: number, target: string, source?: string, timeZone?: string, 
+/**
+ * `Nats-Schedule-TTL` as stored.
+ */
+ttl?: string, 
+/**
+ * The payload's size in bytes.
+ */
+size: number, 
+/**
+ * When the schedule was stored.
+ */
+timeUs: number, 
+/**
+ * A repeating schedule's last run: the target's last message, when this schedule sent it.
+ */
+lastRunUs?: number, };
+
+export type NatsScheduleCancelInput = { connId: string, stream: string, 
+/**
+ * The schedule's subject (a whole subject).
+ */
+subject: string, };
+
+export type NatsScheduleCancelOutput = { 
+/**
+ * `false` when the subject no longer held a schedule (it had fired): nothing was removed.
+ */
+cancelled: boolean, };
+
+/**
+ * A new schedule. Exactly one of `atUs`, `everyMs` and `cron` says when.
+ */
+export type NatsScheduleCreateInput = { connId: string, stream: string, 
+/**
+ * The schedule's subject: a whole subject of the stream. A schedule already there is replaced.
+ */
+subject: string, 
+/**
+ * Where it sends: a whole subject of the stream, not `subject`.
+ */
+target: string, 
+/**
+ * Once, at this time (microseconds since the epoch; sent as UTC to the second).
+ */
+atUs?: number | null, 
+/**
+ * Every so often, at least a second (NATS 2.14).
+ */
+everyMs?: number | null, 
+/**
+ * A six-field cron pattern (seconds first), `@hourly` or `@daily` (NATS 2.14).
+ */
+cron?: string | null, 
+/**
+ * The cron pattern's time zone (IANA name); UTC when absent.
+ */
+timeZone?: string | null, 
+/**
+ * Each run sends this subject's last message in place of `payload` (NATS 2.14).
+ */
+source?: string | null, 
+/**
+ * The sent message's TTL, whole seconds; needs per-message TTL on the stream.
+ */
+ttlMs?: number | null, 
+/**
+ * `Nats-Schedule*` are the form's to set and are refused here.
+ */
+headers?: Array<HeaderInput> | null, payload: ComposePayload, };
+
+export type NatsScheduleCreateOutput = { sequence: number, 
+/**
+ * The subject held a schedule, which this one replaced.
+ */
+replaced: boolean, };
+
+export type NatsSchedulesListInput = { connId: string, stream: string, 
+/**
+ * The schedule subjects to look under (wildcards allowed); `>` when absent.
+ */
+subject?: string | null, };
+
+export type NatsSchedulesListOutput = { 
+/**
+ * In subject order.
+ */
+schedules: Array<NatsSchedule>, 
+/**
+ * More subjects matched than were read ([`MAX_SCHEDULE_SUBJECTS`]): narrow the filter.
+ */
+truncated: boolean, };
+
+/**
  * A consumer sequence and the stream sequence it stands for.
  */
 export type NatsSequencePair = { consumer: number, stream: number, lastActiveUs?: number, };
@@ -8227,6 +8335,9 @@ export interface Procedures {
   readonly "nats.js.counters.list": ProcedureDef<"query", NatsCountersListInput, NatsCountersList, ToolError>;
   readonly "nats.js.publish": ProcedureDef<"mutation", NatsJsPublishInput, NatsJsPublishOutput, ToolError>;
   readonly "nats.js.publishBatch": ProcedureDef<"mutation", NatsJsPublishBatchInput, NatsJsPublishBatchOutput, ToolError>;
+  readonly "nats.js.schedules.cancel": ProcedureDef<"mutation", NatsScheduleCancelInput, NatsScheduleCancelOutput, ToolError>;
+  readonly "nats.js.schedules.create": ProcedureDef<"mutation", NatsScheduleCreateInput, NatsScheduleCreateOutput, ToolError>;
+  readonly "nats.js.schedules.list": ProcedureDef<"query", NatsSchedulesListInput, NatsSchedulesListOutput, ToolError>;
   readonly "nats.js.streams.browse": ProcedureDef<"stream", NatsBrowseInput, TailSummary, ToolError>;
   readonly "nats.js.streams.create": ProcedureDef<"mutation", NatsStreamConfigInput, NatsStreamInfo, ToolError>;
   readonly "nats.js.streams.delete": ProcedureDef<"mutation", NatsStreamInput, Empty, ToolError>;
@@ -8752,6 +8863,11 @@ export interface Api {
       };
       readonly publish: Procedures["nats.js.publish"];
       readonly publishBatch: Procedures["nats.js.publishBatch"];
+      readonly schedules: {
+        readonly cancel: Procedures["nats.js.schedules.cancel"];
+        readonly create: Procedures["nats.js.schedules.create"];
+        readonly list: Procedures["nats.js.schedules.list"];
+      };
       readonly streams: {
         readonly browse: Procedures["nats.js.streams.browse"];
         readonly create: Procedures["nats.js.streams.create"];
@@ -11567,6 +11683,38 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
+      },
+      schedules: {
+        cancel: {
+          name: "nats.js.schedules.cancel",
+          kind: "mutation",
+          perm: "nats.write",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        create: {
+          name: "nats.js.schedules.create",
+          kind: "mutation",
+          perm: "nats.write",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        list: {
+          name: "nats.js.schedules.list",
+          kind: "query",
+          perm: "nats.read",
+          risk: "Read",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
       },
       streams: {
         browse: {

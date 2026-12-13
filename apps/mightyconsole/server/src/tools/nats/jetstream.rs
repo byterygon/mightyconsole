@@ -1803,12 +1803,12 @@ struct Purged {
 }
 
 #[derive(Deserialize)]
-struct RawGet {
-    message: RawStored,
+pub(super) struct RawGet {
+    pub(super) message: RawStored,
 }
 
 #[derive(Deserialize)]
-struct RawStored {
+pub(super) struct RawStored {
     subject: String,
     seq: u64,
     #[serde(default)]
@@ -2619,7 +2619,7 @@ impl PullSource for Peek {
 }
 
 /// A message the `STREAM.MSG.GET` API answered (payload and headers in base64).
-fn raw_message(stream: &str, m: RawStored) -> Result<Message, ToolError> {
+pub(super) fn raw_message(stream: &str, m: RawStored) -> Result<Message, ToolError> {
     use base64::Engine as _;
     let b64 = base64::engine::general_purpose::STANDARD;
     let payload = b64

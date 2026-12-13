@@ -4764,3 +4764,245 @@ async fn an_atomic_batch_is_stored_whole_or_not_at_all() {
         js.delete_stream(n).await.unwrap();
     }
 }
+
+/// DOC-21 §6.8.4 (TSK-277): a schedule at a time, every so often and by cron in a zone with a
+/// source; the one it replaced; the sent message names its scheduler; Cancel on a deny-delete
+/// stream, and after an `@at` fired; what is refused before anything is sent.
+#[tokio::test]
+async fn message_schedules_listed_created_replaced_sent_and_cancelled() {
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let (name, p) = scratch("sched");
+    let mut form = stream_form(&name, &[format!("{p}.>")]);
+    form["allowSchedules"] = json!(true);
+    form["allowMessageTtl"] = json!(true);
+    form["denyDelete"] = json!(true);
+    call(
+        &mut tab,
+        3,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": form }),
+    )
+    .await;
+    let now_us = || {
+        i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_micros(),
+        )
+        .unwrap()
+    };
+    let new = |subject: &str, when: Value| {
+        let mut v = json!({ "connId": conn, "stream": name, "subject": format!("{p}.sched.{subject}"),
+            "target": format!("{p}.due.{subject}"), "headers": [{ "key": "Reminder", "value": subject }],
+            "payload": { "codec": "utf8", "text": "hello" } });
+        v.as_object_mut()
+            .unwrap()
+            .extend(when.as_object().unwrap().clone());
+        v
+    };
+    let in_an_hour = now_us() + 3_600_000_000;
+    let made = call(
+        &mut tab,
+        4,
+        "nats.js.schedules.create",
+        new("trial", json!({ "atUs": in_an_hour })),
+    )
+    .await;
+    assert_eq!(made["replaced"], false, "{made}");
+    let again = call(
+        &mut tab,
+        5,
+        "nats.js.schedules.create",
+        new(
+            "trial",
+            json!({ "atUs": in_an_hour + 60_000_000, "ttlMs": 60_000 }),
+        ),
+    )
+    .await;
+    assert_eq!(again["replaced"], true, "{again}");
+    call(
+        &mut tab,
+        6,
+        "nats.js.schedules.create",
+        new("beat", json!({ "everyMs": 1000 })),
+    )
+    .await;
+    call(
+        &mut tab,
+        7,
+        "nats.js.schedules.create",
+        new(
+            "digest",
+            json!({ "cron": "0 0 9 * * *", "timeZone": "Asia/Ho_Chi_Minh", "source": format!("{p}.due.beat") }),
+        ),
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+
+    let list = call(
+        &mut tab,
+        8,
+        "nats.js.schedules.list",
+        json!({ "connId": conn, "stream": name, "subject": format!("{p}.sched.>") }),
+    )
+    .await;
+    let rows = list["schedules"].as_array().unwrap();
+    assert_eq!(rows.len(), 3, "{list}");
+    assert_eq!(list["truncated"], false);
+    let row = |tail: &str| {
+        rows.iter()
+            .find(|r| r["subject"] == format!("{p}.sched.{tail}"))
+            .unwrap()
+    };
+    let trial = row("trial");
+    assert_eq!(
+        trial["atUs"].as_i64(),
+        Some((in_an_hour + 60_000_000) / 1_000_000 * 1_000_000)
+    );
+    assert_eq!(trial["target"], format!("{p}.due.trial"));
+    assert_eq!(trial["ttl"], "60");
+    assert_eq!(trial["size"], 5);
+    assert_eq!(row("beat")["pattern"], "@every 1s");
+    assert!(row("beat")["lastRunUs"].as_i64().is_some(), "{list}");
+    assert_eq!(row("digest")["timeZone"], "Asia/Ho_Chi_Minh");
+    assert_eq!(row("digest")["source"], format!("{p}.due.beat"));
+
+    // The sent message keeps the person's header and names its scheduler.
+    let js = async_nats::jetstream::new(
+        async_nats::ConnectOptions::with_user_and_password(
+            s(&creds()["user"]).into(),
+            s(&creds()["password"]).into(),
+        )
+        .connect(s(&creds()["url"]))
+        .await
+        .unwrap(),
+    );
+    let sent = js
+        .get_stream(&name)
+        .await
+        .unwrap()
+        .get_last_raw_message_by_subject(&format!("{p}.due.beat"))
+        .await
+        .unwrap();
+    let hdrs = sent.headers;
+    assert_eq!(
+        hdrs.get("Nats-Scheduler").map(|v| v.as_str().to_owned()),
+        Some(format!("{p}.sched.beat"))
+    );
+    assert_eq!(
+        hdrs.get("Reminder").map(|v| v.as_str().to_owned()),
+        Some("beat".into())
+    );
+
+    // Cancel purges the subject, though the stream denies deletes.
+    let cancelled = call(
+        &mut tab,
+        9,
+        "nats.js.schedules.cancel",
+        json!({ "connId": conn, "stream": name, "subject": format!("{p}.sched.trial") }),
+    )
+    .await;
+    assert_eq!(cancelled["cancelled"], true, "{cancelled}");
+    // An `@at` that has fired holds nothing to cancel.
+    call(
+        &mut tab,
+        10,
+        "nats.js.schedules.create",
+        new("soon", json!({ "atUs": now_us() + 1_500_000 })),
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
+    let late = call(
+        &mut tab,
+        11,
+        "nats.js.schedules.cancel",
+        json!({ "connId": conn, "stream": name, "subject": format!("{p}.sched.soon") }),
+    )
+    .await;
+    assert_eq!(late["cancelled"], false, "{late}");
+    let list = call(
+        &mut tab,
+        12,
+        "nats.js.schedules.list",
+        json!({ "connId": conn, "stream": name, "subject": format!("{p}.sched.>") }),
+    )
+    .await;
+    assert_eq!(list["schedules"].as_array().unwrap().len(), 2, "{list}");
+
+    // Refused before sending, or by the server on the field it names.
+    let refusals: [(u32, &str, Value, &str); 7] = [
+        (
+            20,
+            "nats.js.schedules.cancel",
+            json!({ "connId": conn, "stream": name, "subject": format!("{p}.sched.>") }),
+            "subject",
+        ),
+        (
+            21,
+            "nats.js.schedules.create",
+            new("x", json!({ "atUs": now_us() - 1_000_000 })),
+            "when",
+        ),
+        (
+            22,
+            "nats.js.schedules.create",
+            new("x", json!({ "everyMs": 500 })),
+            "when",
+        ),
+        (
+            23,
+            "nats.js.schedules.create",
+            {
+                let mut v = new("x", json!({ "everyMs": 1000 }));
+                v["target"] = json!(format!("{p}.sched.x"));
+                v
+            },
+            "target",
+        ),
+        (
+            24,
+            "nats.js.schedules.create",
+            {
+                let mut v = new("x", json!({ "everyMs": 1000 }));
+                v["headers"] = json!([{ "key": "Nats-Schedule-TTL", "value": "5" }]);
+                v
+            },
+            "headers",
+        ),
+        (
+            25,
+            "nats.js.schedules.create",
+            {
+                let mut v = new("x", json!({ "everyMs": 1000 }));
+                v["subject"] = json!("mc.labtest.nobody.x");
+                v
+            },
+            "subject",
+        ),
+        (
+            26,
+            "nats.js.schedules.create",
+            new(
+                "x",
+                json!({ "cron": "0 0 9 * * *", "timeZone": "Nowhere/Else" }),
+            ),
+            "timeZone",
+        ),
+    ];
+    for (id, procedure, input, field) in refusals {
+        tab.call(id, procedure, input).await;
+        let err = tab.error(id, Code::InvalidArgument).await;
+        assert_eq!(err.details.unwrap()["field"], field, "call {id}");
+    }
+
+    call(
+        &mut tab,
+        30,
+        "nats.js.streams.delete",
+        json!({ "connId": conn, "stream": name }),
+    )
+    .await;
+}
