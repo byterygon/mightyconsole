@@ -154,6 +154,8 @@
   "checks": {
     "body_other": "Body có {{count}} lỗi so với schema.",
     "empty": "Bắt buộc mà còn trống: {{names}}.",
+    "notSetUp": "Chưa thiết lập cho {{env}}: {{names}}",
+    "notSetUpLine": "Biến chưa có giá trị không bao giờ được gửi trống: lần gửi bị từ chối và nêu tên biến. Hãy đặt ở tab Biến.",
     "still": "Bạn vẫn có thể gửi.",
     "title_other": "Trước khi gửi: {{count}} vấn đề"
   },
@@ -713,6 +715,29 @@
     "to": "Gửi tới",
     "toProtected": "Gửi tới {{name}}"
   },
+  "setup": {
+    "add": "Thêm một mục",
+    "credential": "thông tin xác thực của bạn",
+    "eachLine": "Người mới nhận danh sách này như một danh sách thiết lập.",
+    "eachPerson": "Mỗi người tự đặt, theo môi trường",
+    "hint": "Người sửa API liệt kê những gì mỗi người đặt cho một môi trường. Khi gửi sẽ nói mục nào đang chặn.",
+    "hintLabel": "Về danh sách thiết lập",
+    "kind": "Loại",
+    "kinds": {
+      "credential": "Thông tin xác thực",
+      "secret": "Biến secret",
+      "variable": "Biến"
+    },
+    "note": "Ghi chú",
+    "onAuth": "Đặt ở tab Xác thực",
+    "progress": "đã xong {{done}} trên {{total}}",
+    "remove": "Bỏ mục {{n}}",
+    "scheme": "Security scheme",
+    "secretOf": "Giá trị secret của {{name}}",
+    "setSecret": "Đặt secret…",
+    "title": "Thiết lập {{env}}",
+    "valueOf": "Giá trị của {{name}}"
+  },
   "share": {
     "copyEndpoint": "Chép liên kết tới endpoint",
     "menu": "Chia sẻ",
@@ -797,15 +822,22 @@
   },
   "vars": {
     "add": "Thêm biến",
-    "addSecret": "Thêm biến secret",
-    "forAll": "Của tôi cho mọi môi trường",
-    "forEnv": "Của tôi cho {{env}}",
+    "asSecret": "Secret",
+    "from": "Từ",
+    "mine": "của tôi",
+    "mySecret": "secret của tôi",
+    "newValue": "Giá trị của biến mới",
+    "notSet": "chưa đặt",
     "order": "Thứ tự lúc gửi: secret của tôi, của tôi cho {{env}}, của tôi cho mọi môi trường, rồi giá trị dùng chung của môi trường. Giá trị không phải secret được lưu dạng văn bản rõ trên máy chủ.",
+    "over": "của tôi, đè lên dùng chung",
+    "remove": "Bỏ {{name}}",
     "removeSecret": "Gỡ {{name}}",
+    "reset": "Đặt lại về dùng chung",
     "secretName": "Tên biến secret",
-    "secrets": "Secret của tôi cho {{env}}",
-    "secretSet": "đã đặt, chỉ ghi",
-    "secretValue": "Giá trị biến secret"
+    "secretValue": "Giá trị biến secret",
+    "shared": "dùng chung",
+    "valueOf": "Giá trị của {{name}}",
+    "valuesFor": "Giá trị cho {{env}}"
   },
   "via": {
     "config": "swagger-config của trang",

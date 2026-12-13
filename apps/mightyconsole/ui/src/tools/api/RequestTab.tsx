@@ -21,7 +21,7 @@ import { KeyValueEditor, type KeyValueEntry } from "@/components/ui/key-value-ed
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ApiAuthChoice, ApiEndpointDetail, ApiFinding, ApiFit, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
+import type { ApiAuthChoice, ApiMineSecret, ApiEndpointDetail, ApiFinding, ApiFit, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
 import { usePlaceLinks } from "@/app/place-link";
 import { BoxMultiple, ChevronDown, Code, Link, LockClosed, MoreHorizontal, Save, Send, Shield, Star, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
@@ -32,7 +32,8 @@ import { AuthPanel } from "./AuthPanel";
 import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
 import { EndpointDocs } from "./EndpointDocs";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
-import { afterOf, environmentsOf } from "./profile";
+import { afterOf, environmentsOf, setupOf } from "./profile";
+import { progressOf } from "./SetupList";
 import { SpecBanner } from "./SpecBanner";
 import { ResponsePane, type Shown } from "./ResponsePane";
 import { PublishDialog } from "./PublishDialog";
@@ -90,6 +91,19 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const [bodyTypes, setBodyTypes] = useState<string[]>([]);
   const [operation, setOperation] = useState<ApiEndpointDetail | null>(null);
   const [bodyProblems, setBodyProblems] = useState(0);
+  // My secrets, for the set-up list: what is still missing for this environment (§3.17.8).
+  const [mineSecrets, setMineSecrets] = useState<ApiMineSecret[]>([]);
+  useEffect(() => {
+    if (connId === null) return;
+    let gone = false;
+    Promise.resolve()
+      .then(() => client.api.mine.secrets.status({ connId }))
+      .then((s) => !gone && setMineSecrets(s.secrets))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [client, connId]);
   // How the request fits the spec now (§3.5): where it is attached and the fields that no longer fit.
   const [fit, setFit] = useState<ApiFit | null>(null);
   const [specPath, setSpecPath] = useState<string | null>(null);
@@ -209,6 +223,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   // Checks before sending (§3.16): a required param with no value; the body's schema problems come from its editor. Sending is still allowed.
   const emptyRequired = inSpec ? spec.filter((p) => p.required && valueOf(draft, p) === "") : [];
   const checks = emptyRequired.length + bodyProblems;
+  // The set-up items still missing: sending says which one blocks it (§3.17.8).
+  const notSetUp = active ? progressOf(setupOf(profile.fields), active, state.prefs?.variables ?? {}, mineSecrets, profile.storedSecrets ?? []).filter((x) => !x.done).map((x) => x.item.name) : [];
   /** A cURL command pasted into the URL becomes the request (§3.16); anything else pastes as text. */
   const pasteCurl = (pasted: string, claim: () => void) => {
     if (!/^\s*curl\s/.test(pasted)) return;
@@ -414,6 +430,12 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             </Button>
           </Gated>
           </div>
+          {notSetUp.length > 0 ? (
+            <Alert intent="info" data-testid="not-set-up">
+              <AlertTitle>{t(($) => $.checks.notSetUp, { env: active?.name ?? "", names: notSetUp.join(", ") })}</AlertTitle>
+              <AlertDescription>{t(($) => $.checks.notSetUpLine)}</AlertDescription>
+            </Alert>
+          ) : null}
           {checks > 0 ? (
             <Alert intent="warning" data-testid="checks">
               <AlertTitle>{t(($) => $.checks.title, { count: checks })}</AlertTitle>
@@ -592,7 +614,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               {operation ? <EndpointDocs detail={operation} /> : <p className="text-body-1 text-fg-muted">{t(($) => $.request.noDocs)}</p>}
             </TabsContent>
             <TabsContent value="variables" className="pt-stack-md">
-              <VariablesPanel client={client} connId={connId} env={active} />
+              <VariablesPanel client={client} connId={connId} env={active} profile={profile} />
             </TabsContent>
           </Tabs>
           </ResizablePanel>

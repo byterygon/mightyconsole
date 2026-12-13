@@ -15,10 +15,12 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { ArrowClockwise, ArrowExport, ArrowImport, BookOpen, BoxMultiple, Delete, Flash, History, Shield } from "@/lib/icons";
 import type { IconDefinition } from "@/lib/icons";
+import type { ApiMineSecret } from "@/gen/api";
 import type { TabProps } from "../types";
 import { candidates } from "./CleanupTab";
 import { ExportDialog, ImportDialog } from "./ImportExport";
-import { ENV_TEXT, environmentsOf, envColor, specOf } from "./profile";
+import { SetupList } from "./SetupList";
+import { ENV_TEXT, environmentsOf, envColor, setupOf, specOf } from "./profile";
 import { SpecBanner } from "./SpecBanner";
 import { chooseEnvironment, syncNow, useApiState } from "./state";
 
@@ -35,6 +37,20 @@ export function OverviewTab({ profile, connId, client, note, openTab }: TabProps
   // The server's default until I choose: the first that is not protected (§3.17.2, mockup t-first).
   const active = prefs?.activeEnvironment;
   // The drift report's size, for its card; a refusal leaves the card without a number.
+  // My secrets, for the set-up list's "done" marks.
+  const [mineSecrets, setMineSecrets] = useState<ApiMineSecret[]>([]);
+  useEffect(() => {
+    if (connId === null) return;
+    let gone = false;
+    Promise.resolve()
+      .then(() => client.api.mine.secrets.status({ connId }))
+      .then((s) => !gone && setMineSecrets(s.secrets))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [client, connId]);
+  const activeEnv = envs.find((e) => e.id === active);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [drift, setDrift] = useState<{ rows: number; endpoints: number } | null>(null);
@@ -95,6 +111,7 @@ export function OverviewTab({ profile, connId, client, note, openTab }: TabProps
             <AlertDescription>{state.syncing ? t(($) => $.spec.noneSyncing) : t(($) => $.spec.noneLine)}</AlertDescription>
           </Alert>
         ) : null}
+        {activeEnv ? <SetupList client={client} connId={connId} env={activeEnv} items={setupOf(profile.fields)} fields={profile.fields} mine={mineSecrets} apiHas={profile.storedSecrets ?? []} onSecret={(saved) => setMineSecrets((all) => [...all.filter((m) => m.field !== saved.field), saved])} /> : null}
         <div className="grid gap-stack-lg md:grid-cols-2">
           {spec ? (
             <section className="flex flex-col gap-stack-sm" aria-labelledby="api-spec">
