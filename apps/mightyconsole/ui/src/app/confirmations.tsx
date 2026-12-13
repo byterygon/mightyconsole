@@ -49,6 +49,25 @@ export class ConfirmationGate {
  */
 const ANSWERED_BY_DIALOG: ReadonlySet<string> = new Set(["nats.js.streams.deleteMessage", "nats.js.streams.removePeer", "nats.js.consumers.reset"]);
 
+/** Actions a dialog is sending right now with the resource named in it (see [`namedByDialog`]). */
+const named = new Map<string, number>();
+
+/**
+ * Runs `call` (a Destructive procedure) whose own dialog names what goes, so its challenge is
+ * answered with the phrase without a second dialog (DOC-21 OQ 152): "Start again from 0" on a
+ * counter's subject. The same procedure called from another screen still asks.
+ */
+export async function namedByDialog<T>(action: string, call: () => Promise<T>): Promise<T> {
+  named.set(action, (named.get(action) ?? 0) + 1);
+  try {
+    return await call();
+  } finally {
+    const n = (named.get(action) ?? 1) - 1;
+    if (n <= 0) named.delete(action);
+    else named.set(action, n);
+  }
+}
+
 /** The approval id of an `ApprovalRequired` refusal, if `error` is one. */
 export function approvalIdOf(error: unknown): string | null {
   if (!(error instanceof RpcError) || error.code !== "ApprovalRequired") return null;
@@ -184,7 +203,7 @@ export function ConfirmationHost({ gate, client, onSignInAgain }: ConfirmationHo
       gate.attach(
         async (approvalId) => {
           const c = await client.app.confirmations.get({ approvalId }).catch(() => null);
-          if (c !== null && ANSWERED_BY_DIALOG.has(c.action)) {
+          if (c !== null && (ANSWERED_BY_DIALOG.has(c.action) || named.has(c.action))) {
             try {
               await client.app.confirmations.confirm({ approvalId, typed: c.phrase });
               return true;

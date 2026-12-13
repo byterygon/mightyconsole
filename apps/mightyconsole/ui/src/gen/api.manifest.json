@@ -15423,6 +15423,173 @@
       ],
       "type": "object"
     },
+    "NatsCounter": {
+      "properties": {
+        "lastIncrement": {
+          "description": "The `Nats-Incr` of the last message, as written (`+1`, `-3`); none when the total came from\nthe sources alone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sequence": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/NatsCounterSource"
+          },
+          "type": "array"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "timeUs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "value": {
+          "description": "The total, a decimal string of any size.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject",
+        "value",
+        "timeUs",
+        "sequence",
+        "sources"
+      ],
+      "type": "object"
+    },
+    "NatsCounterAddInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "increment": {
+          "description": "A whole number of any size, with or without a sign (`+25`, `-3`, `1000000000000000000000`).",
+          "type": "string"
+        },
+        "msgId": {
+          "default": null,
+          "description": "The `Nats-Msg-Id`: the same for a retry after a lost answer, so it is not counted twice.\nA fresh one when empty.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "subject",
+        "increment"
+      ],
+      "type": "object"
+    },
+    "NatsCounterAdded": {
+      "properties": {
+        "duplicate": {
+          "description": "The server saw this `Nats-Msg-Id` already and counted nothing.",
+          "type": "boolean"
+        },
+        "sequence": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stream": {
+          "description": "The stream that took the subject.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The new total as the server answered: other publishers' increments may be in it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "stream",
+        "sequence",
+        "value",
+        "duplicate"
+      ],
+      "type": "object"
+    },
+    "NatsCounterSource": {
+      "description": "What a source stream added to a counter that sources it.",
+      "properties": {
+        "stream": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "value": {
+          "description": "The source's total, a decimal string.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "stream",
+        "subject",
+        "value"
+      ],
+      "type": "object"
+    },
+    "NatsCountersList": {
+      "properties": {
+        "counters": {
+          "items": {
+            "$ref": "#/$defs/NatsCounter"
+          },
+          "type": "array"
+        },
+        "total": {
+          "description": "How many subjects match.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncated": {
+          "description": "More subjects match than this answer holds (at most 1,000): narrow with a filter.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "counters",
+        "truncated",
+        "total"
+      ],
+      "type": "object"
+    },
+    "NatsCountersListInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        },
+        "subject": {
+          "default": null,
+          "description": "Only subjects that match (wildcards allowed); all when empty.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "stream"
+      ],
+      "type": "object"
+    },
     "NatsDeadLetter": {
       "properties": {
         "deliveries": {
@@ -15865,6 +16032,13 @@
         "stream": {
           "description": "The stream that stored the message.",
           "type": "string"
+        },
+        "value": {
+          "description": "The subject's new total when the stream counts (a `Nats-Incr` publish), a decimal string.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -32806,6 +32980,48 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsCounterAddInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.counters.add",
+      "output": {
+        "$ref": "#/$defs/NatsCounterAdded"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/NatsCountersListInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "nats.js.counters.list",
+      "output": {
+        "$ref": "#/$defs/NatsCountersList"
+      },
+      "perm": "nats.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsJsPublishInput"
       },
       "kind": "mutation",
@@ -35571,5 +35787,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:5d9efda70bea9d5a02b741f029eda1eae685bc8621656c676ede957cfbc67d24"
+  "schema_hash": "sha256:37969dc1644ad4f299a18596a2da7910d1275995f941238fe560506550a51517"
 }
