@@ -4,7 +4,7 @@
 // Mod+Enter) and Cancel, Snippets for the common questions, the profile's recent programs, and
 // Profile for an array of objects. The program runs on the server (`messaging.query`, §5.4.1);
 // the results replace the value in the same view until Show value.
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { JsonView } from "@/app/json-view";
 import { Button } from "@/components/ui/button";
 import { CodeEditor, type CodeMarker } from "@/components/ui/code-editor";
@@ -30,6 +30,8 @@ export interface ValueExplorerProps {
   /** The JSON view's settings key. */
   modeKey: string;
   className?: string;
+  /** A tool's own toolbar items for the value under the active row (the API client's Use as variable); the row's JSON Pointer and value, or null before one is active. */
+  valueActions?: ((active: { pointer: string; value: unknown } | null) => ReactNode) | undefined;
 }
 
 type Shown = { kind: "value" } | { kind: "results"; out: QueryOutput; jq: string } | { kind: "profile"; result: ProfileResult; out: QueryOutput; path: string };
@@ -94,7 +96,7 @@ function snippetText(t: TFunction<"messaging">, id: SnippetId): { label: string;
   }
 }
 
-export function ValueExplorer({ text, label, query, modeKey, className }: ValueExplorerProps) {
+export function ValueExplorer({ text, label, query, modeKey, className, valueActions }: ValueExplorerProps) {
   const { t } = useTranslation("messaging");
   const fmt = useFormat();
   const value = useMemo(() => {
@@ -105,6 +107,7 @@ export function ValueExplorer({ text, label, query, modeKey, className }: ValueE
     }
   }, [text]);
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState<{ pointer: string; value: unknown } | null>(null);
   const [jq, setJq] = useState("");
   const [running, setRunning] = useState<AbortController | null>(null);
   const [error, setError] = useState<QueryError | null>(null);
@@ -298,7 +301,20 @@ export function ValueExplorer({ text, label, query, modeKey, className }: ValueE
       ) : shown.kind === "results" ? (
         <JsonView key={`results:${shown.jq}`} modeKey={modeKey} aria-label={t(($) => $.explorer.resultsLabel, { label })} value={results} defaultExpandDepth={2} className="min-h-0 flex-1" actions={queryButton} />
       ) : (
-        <JsonView modeKey={modeKey} aria-label={label} text={text} defaultExpandDepth={2} className="min-h-0 flex-1" actions={queryButton} />
+        <JsonView
+          modeKey={modeKey}
+          aria-label={label}
+          text={text}
+          defaultExpandDepth={2}
+          className="min-h-0 flex-1"
+          onActiveChange={(pointer, value) => setActive({ pointer, value })}
+          actions={
+            <>
+              {queryButton}
+              {valueActions?.(active)}
+            </>
+          }
+        />
       )}
     </div>
   );

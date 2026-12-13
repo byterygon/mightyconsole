@@ -13,10 +13,11 @@ import { DescriptionList, DescriptionListDetails, DescriptionListItem, Descripti
 import { Icon } from "@/components/ui/icon";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { RelativeTime } from "@/components/ui/relative-time";
-import { ArrowClockwise, BookOpen, BoxMultiple, Delete, Flash, History, Shield } from "@/lib/icons";
+import { ArrowClockwise, ArrowExport, ArrowImport, BookOpen, BoxMultiple, Delete, Flash, History, Shield } from "@/lib/icons";
 import type { IconDefinition } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { candidates } from "./CleanupTab";
+import { ExportDialog, ImportDialog } from "./ImportExport";
 import { ENV_TEXT, environmentsOf, envColor, specOf } from "./profile";
 import { SpecBanner } from "./SpecBanner";
 import { chooseEnvironment, syncNow, useApiState } from "./state";
@@ -34,6 +35,8 @@ export function OverviewTab({ profile, connId, client, note, openTab }: TabProps
   // The server's default until I choose: the first that is not protected (§3.17.2, mockup t-first).
   const active = prefs?.activeEnvironment;
   // The drift report's size, for its card; a refusal leaves the card without a number.
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [drift, setDrift] = useState<{ rows: number; endpoints: number } | null>(null);
   useEffect(() => {
     if (connId === null || !spec) return;
@@ -153,9 +156,23 @@ export function OverviewTab({ profile, connId, client, note, openTab }: TabProps
           {spec ? card(Flash, t(($) => $.drift.tab), drift ? t(($) => $.overview.driftLine, { count: drift.rows, endpoints: drift.endpoints }) : t(($) => $.overview.driftNone), "api.drift", "drift") : null}
           {card(BoxMultiple, t(($) => $.sample.title), t(($) => $.overview.samplesLine, { count: state.samples.length, endpoints: sampleEndpoints }), "api.samples", "samples")}
           {card(History, t(($) => $.history.tab), t(($) => $.overview.historyLine), "api.history", "history")}
+          <div className="flex flex-col gap-stack-xs rounded-md border border-border-subtle p-inset-md" data-testid="card-transfer">
+            <span className="text-body-1-strong">{t(($) => $.import.card)}</span>
+            <span className="text-caption-1 text-fg-muted">{t(($) => $.import.cardLine)}</span>
+            <span className="flex gap-inline-sm">
+              <Button size="small" appearance="subtle" onClick={() => setImporting(true)}>
+                <Icon icon={ArrowImport} /> {t(($) => $.import.title)}
+              </Button>
+              <Button size="small" appearance="subtle" onClick={() => setExporting(true)}>
+                <Icon icon={ArrowExport} /> {t(($) => $.exportDialog.button)}
+              </Button>
+            </span>
+          </div>
           {card(Delete, t(($) => $.cleanup.tab), t(($) => $.overview.cleanupLine, { count: cleanable }), "api.cleanup", "cleanup")}
         </div>
       </PageRegion>
+      <ImportDialog open={importing} onOpenChange={setImporting} client={client} connId={connId} envs={envs} active={active} />
+      <ExportDialog open={exporting} onOpenChange={setExporting} client={client} connId={connId} name={profile.name} active={active} />
     </Page>
   );
 }

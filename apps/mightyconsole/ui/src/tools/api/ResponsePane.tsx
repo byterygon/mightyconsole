@@ -21,6 +21,7 @@ import type { ValueQuery } from "@/messaging/query";
 import type { DescribedError } from "../types";
 import { CookieJar, CookieName } from "./CookieJar";
 import { readBody, toneOf, viewOf } from "./send";
+import { UseValue } from "./UseValue";
 
 /** What the pane shows; `env` is the environment it went to, which stays when the active one changes. */
 export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput };
@@ -258,7 +259,7 @@ function Body({ out, client, connId, query }: { out: ApiSendOutput; client: Migh
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   if (view === "empty") return <p className="text-body-1 text-fg-muted">{t(($) => $.response.emptyBody)}</p>;
-  if (view === "json") return <ValueExplorer text={text} label={t(($) => $.response.body)} query={query} modeKey="api.response.body" className="min-h-0 flex-1" />;
+  if (view === "json") return <ValueExplorer text={text} label={t(($) => $.response.body)} query={query} modeKey="api.response.body" className="min-h-0 flex-1" valueActions={(active) => <UseValue active={active} client={client} connId={connId} env={out.environment} />} />;
   if (view === "text") return <CodeEditor aria-label={t(($) => $.response.body)} value={text} language={language} readOnly className="min-h-panel-sm flex-1" />;
   const type = out.headers.find((h) => h.name.toLowerCase() === "content-type")?.value ?? "";
   return (
