@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:ece08e86d3e34281c5803f3cb46c16c7e8c9172a7b629df187711e8a2388b99e";
+export const SCHEMA_HASH = "sha256:5d9efda70bea9d5a02b741f029eda1eae685bc8621656c676ede957cfbc67d24";
 
 // ---- Types
 
@@ -4205,6 +4205,15 @@ export type NatsAccountLimits = { maxMemory?: number, maxStorage?: number, maxSt
 export type NatsAckPolicy = "explicit" | "all" | "none";
 
 /**
+ * One message of a batch.
+ */
+export type NatsBatchMessage = { subject: string, 
+/**
+ * `Nats-Msg-Id` and `Nats-Expected-*` are plain headers; `Nats-Batch-*` are set here.
+ */
+headers?: Array<HeaderInput> | null, payload: ComposePayload, };
+
+/**
  * Where a browse stops (the last message read is the one at or before it).
  */
 export type NatsBrowseEnd = { sequence?: number | null, timeUs?: number | null, };
@@ -4487,6 +4496,26 @@ processingTimeNs: number, averageProcessingTimeNs: number, lastError?: string,
 data?: string, };
 
 export type NatsGetMessageInput = { connId: string, stream: string, sequence: number, decode?: DecodeOptions | null, };
+
+export type NatsJsPublishBatchInput = { connId: string, 
+/**
+ * 1 to 1,000 messages, all on subjects of one stream that allows atomic publish.
+ */
+messages: Array<NatsBatchMessage>, };
+
+export type NatsJsPublishBatchOutput = { stream: string, 
+/**
+ * The id this server gave the batch.
+ */
+batchId: string, 
+/**
+ * Messages stored.
+ */
+count: number, firstSequence: number, lastSequence: number, 
+/**
+ * From the first message sent to the commit's answer.
+ */
+elapsedMs: number, };
 
 /**
  * `nats.js.publish`: a core publish that waits for the stream's ack (DOC-21 §6.7, OQ 142).
@@ -8130,6 +8159,7 @@ export interface Procedures {
   readonly "nats.js.consumers.unpin": ProcedureDef<"mutation", NatsConsumerUnpinInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.update": ProcedureDef<"mutation", NatsConsumerCreateInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.publish": ProcedureDef<"mutation", NatsJsPublishInput, NatsJsPublishOutput, ToolError>;
+  readonly "nats.js.publishBatch": ProcedureDef<"mutation", NatsJsPublishBatchInput, NatsJsPublishBatchOutput, ToolError>;
   readonly "nats.js.streams.browse": ProcedureDef<"stream", NatsBrowseInput, TailSummary, ToolError>;
   readonly "nats.js.streams.create": ProcedureDef<"mutation", NatsStreamConfigInput, NatsStreamInfo, ToolError>;
   readonly "nats.js.streams.delete": ProcedureDef<"mutation", NatsStreamInput, Empty, ToolError>;
@@ -8650,6 +8680,7 @@ export interface Api {
         readonly update: Procedures["nats.js.consumers.update"];
       };
       readonly publish: Procedures["nats.js.publish"];
+      readonly publishBatch: Procedures["nats.js.publishBatch"];
       readonly streams: {
         readonly browse: Procedures["nats.js.streams.browse"];
         readonly create: Procedures["nats.js.streams.create"];
@@ -11426,6 +11457,16 @@ export const procedures: Api = {
       },
       publish: {
         name: "nats.js.publish",
+        kind: "mutation",
+        perm: "nats.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      publishBatch: {
+        name: "nats.js.publishBatch",
         kind: "mutation",
         perm: "nats.write",
         risk: "Write",

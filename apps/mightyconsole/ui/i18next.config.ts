@@ -154,6 +154,7 @@ export default defineConfig({
       "kafka:partitions.partition",
             // NATS's own nouns and settings, as its CLI and docs write them (glossary).
       "nats:term.*",
+      "nats:publish.batch.batch", "nats:publish.batch.batchId", "nats:publish.batch.payload", "nats:publish.batch.pasteLabel",
       // Only a placeholder, punctuation and terms that stay English.
       "nats:connection.tokenNoun",
       "nats:deadLetters.codec",

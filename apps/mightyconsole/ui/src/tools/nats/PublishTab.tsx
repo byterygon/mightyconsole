@@ -27,6 +27,7 @@ import { describeError, schemaChoices } from "@/messaging/compose-helpers";
 import type { TabProps } from "../types";
 import { bookmarksOf, requestTimeoutOf, validateSubject } from "./profile";
 import { fixed, fmt, formatCount, formatSize } from "./format";
+import { PublishBatch } from "./PublishBatch";
 import { TtlField } from "./TtlField";
 import { EMPTY_TTL, type TtlDraft, ttlHeader, ttlOf, ttlProblem } from "./ttl";
 import { Info } from "@/lib/icons";
@@ -109,6 +110,8 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
   const [failure, setFailure] = useState<string | null>(null);
   const [history, setHistory] = useState<SendRecord[]>([]);
   const [ttl, setTtl] = useState<TtlDraft>(EMPTY_TTL);
+  // Publish to stream: one message or an atomic batch (PublishBatch, DOC-21 §6.8.5).
+  const [batch, setBatch] = useState(false);
   // The stream that takes the subject (Publish to stream): its TTL field is shown only when it allows per-message TTL.
   const [taker, setTaker] = useState<{ name: string; allowMessageTtl: boolean } | null>(null);
   const subjectText = subject.trim();
@@ -138,7 +141,8 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
   const suggestions = bookmarksOf(profile.extras).filter((s) => validateSubject(s) === null && s !== subject.trim());
   const what = mode === "publish" ? t(($) => $.refusal.publish) : mode === "stream" ? t(($) => $.refusal.publishToStream) : t(($) => $.refusal.request);
   const sendRefusal = useGateFor(mode === "publish" ? "nats.core.publish" : mode === "stream" ? "nats.js.publish" : "nats.core.request", what, profile);
-  useTabActions({ primary: () => document.querySelector<HTMLFormElement>(`[data-tab="${tab.id}"] [data-slot=composer]`)?.requestSubmit() });
+  const inBatch = mode === "stream" && batch;
+  useTabActions({ primary: () => (inBatch ? document.querySelector<HTMLButtonElement>(`[data-tab="${tab.id}"] [data-batch-send]`)?.click() : document.querySelector<HTMLFormElement>(`[data-tab="${tab.id}"] [data-slot=composer]`)?.requestSubmit()) });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
@@ -199,14 +203,23 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
         title={t(($) => $.publish.title)}
         subtitle={t(($) => $.publish.subtitle, { profile: profile.name })}
         actions={
+          <div className="flex items-center gap-inline-md">
+          {mode === "stream" ? (
+            <ToggleGroup aria-label={t(($) => $.publish.batch.how)} value={[batch ? "batch" : "one"]} onValueChange={(v) => v[0] && setBatch(v[0] === "batch")}>
+              <ToggleGroupItem value="one">{t(($) => $.publish.batch.one)}</ToggleGroupItem>
+              <ToggleGroupItem value="batch">{t(($) => $.publish.batch.batch)}</ToggleGroupItem>
+            </ToggleGroup>
+          ) : null}
           <ToggleGroup aria-label={t(($) => $.publish.mode)} value={[mode]} onValueChange={(v) => v[0] && setMode(v[0] as PublishMode)}>
             <ToggleGroupItem value="publish">{t(($) => $.publish.title)}</ToggleGroupItem>
             <ToggleGroupItem value="request">{t(($) => $.publish.request)}</ToggleGroupItem>
             <ToggleGroupItem value="stream">{t(($) => $.publish.toStream)}</ToggleGroupItem>
           </ToggleGroup>
+          </div>
         }
       />
-      <div data-tab={tab.id} className="mt-stack-md flex min-h-0 flex-1 border-t border-border-subtle">
+      {inBatch ? <div data-tab={tab.id} className="flex min-h-0 flex-1 flex-col"><PublishBatch client={client} connId={connId} profile={profile} /></div> : null}
+      <div data-tab={tab.id} className={inBatch ? "hidden" : "mt-stack-md flex min-h-0 flex-1 border-t border-border-subtle"}>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Composer
             target={

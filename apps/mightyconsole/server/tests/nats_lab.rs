@@ -4357,3 +4357,144 @@ async fn the_leader_of_a_stream_and_a_consumer_steps_down_and_a_removed_peer_is_
         js.delete_stream(name).await.unwrap();
     }
 }
+
+/// An atomic batch (DOC-21 §6.8.5): stored as a whole with the batch's headers kept, refused as a
+/// whole with the server's code and nothing stored, and the refusals that need no server.
+#[tokio::test]
+async fn an_atomic_batch_is_stored_whole_or_not_at_all() {
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let (name, prefix) = scratch("batch");
+    let mut form = stream_form(&name, &[format!("{prefix}.>")]);
+    form["allowAtomic"] = json!(true);
+    call(
+        &mut tab,
+        3,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": form }),
+    )
+    .await;
+    let m = |subject: &str, id: Option<&str>| {
+        json!({
+            "subject": format!("{prefix}.{subject}"),
+            "headers": id.map(|i| json!([{ "key": "Nats-Msg-Id", "value": i }])).unwrap_or(json!([])),
+            "payload": { "codec": "utf8", "text": subject },
+        })
+    };
+    async fn count(tab: &mut Tab, id: u32, conn: &str, name: &str) -> u64 {
+        let info = call(
+            tab,
+            id,
+            "nats.js.streams.info",
+            json!({ "connId": conn, "stream": name }),
+        )
+        .await;
+        info["state"]["messages"].as_u64().unwrap()
+    }
+
+    let id = format!("a-{}", std::process::id());
+    let ok = call(
+        &mut tab,
+        4,
+        "nats.js.publishBatch",
+        json!({ "connId": conn, "messages": [m("a", None), m("b", Some(&id)), m("c", None)] }),
+    )
+    .await;
+    assert_eq!(ok["stream"], name.as_str(), "{ok}");
+    assert_eq!(ok["count"], 3, "{ok}");
+    let first = ok["firstSequence"].as_u64().unwrap();
+    assert_eq!(ok["lastSequence"].as_u64().unwrap(), first + 2, "{ok}");
+    assert!(ok["batchId"].as_str().unwrap().starts_with("mc-"), "{ok}");
+    assert_eq!(count(&mut tab, 5, &conn, &name).await, 3);
+
+    // The stored messages keep the batch's headers (6.8.5, Copies).
+    let js = crate::nats_dead_letters_lab::raw_jetstream().await;
+    let raw = js
+        .get_stream(&name)
+        .await
+        .unwrap()
+        .get_raw_message(first)
+        .await
+        .unwrap();
+    let headers = raw.headers;
+    assert_eq!(
+        headers.get("Nats-Batch-Id").map(|v| v.as_str().to_owned()),
+        ok["batchId"].as_str().map(str::to_owned)
+    );
+
+    // An id the stream stored already: the commit is refused, the server's code is 10201, nothing is stored.
+    tab.call(
+        6,
+        "nats.js.publishBatch",
+        json!({ "connId": conn, "messages": [m("a", None), m("d", Some(&id))] }),
+    )
+    .await;
+    let err = tab.error(6, Code::Unavailable).await;
+    let d = err.details.unwrap();
+    assert_eq!(d["kind"], "Remote");
+    assert_eq!(d["remote"]["code"], "10201", "{d}");
+    assert!(
+        d["remote"]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("duplicate message id"),
+        "{d}"
+    );
+    assert_eq!(
+        count(&mut tab, 7, &conn, &name).await,
+        3,
+        "a refused batch stores nothing"
+    );
+
+    // Refused before sending: an id used twice, a header the server sets, a stream without atomic, no stream.
+    tab.call(
+        8,
+        "nats.js.publishBatch",
+        json!({ "connId": conn, "messages": [m("a", Some("x")), m("b", Some("x"))] }),
+    )
+    .await;
+    let err = tab.error(8, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "messages.1.headers");
+    let mut with_batch = m("a", None);
+    with_batch["headers"] = json!([{ "key": "Nats-Batch-Id", "value": "mine" }]);
+    tab.call(
+        9,
+        "nats.js.publishBatch",
+        json!({ "connId": conn, "messages": [with_batch] }),
+    )
+    .await;
+    let err = tab.error(9, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "messages.0.headers");
+    let (plain, plain_prefix) = scratch("batch-plain");
+    call(
+        &mut tab,
+        10,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": stream_form(&plain, &[format!("{plain_prefix}.>")]) }),
+    )
+    .await;
+    let on_plain = json!({ "subject": format!("{plain_prefix}.a"), "payload": { "codec": "utf8", "text": "a" } });
+    tab.call(
+        11,
+        "nats.js.publishBatch",
+        json!({ "connId": conn, "messages": [on_plain] }),
+    )
+    .await;
+    let err = tab.error(11, Code::FailedPrecondition).await;
+    assert_eq!(err.details.unwrap()["field"], "allowAtomic");
+    let nowhere =
+        json!({ "subject": "nobody.takes.this", "payload": { "codec": "utf8", "text": "a" } });
+    tab.call(
+        12,
+        "nats.js.publishBatch",
+        json!({ "connId": conn, "messages": [nowhere] }),
+    )
+    .await;
+    let err = tab.error(12, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "messages.0.subject");
+
+    for n in [&name, &plain] {
+        js.delete_stream(n).await.unwrap();
+    }
+}
