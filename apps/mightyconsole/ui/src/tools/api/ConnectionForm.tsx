@@ -27,8 +27,9 @@ import type { ApiFoundVia, ApiTestOutput, ApiTriedReason } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { Add, Delete } from "@/lib/icons";
 import type { ConnectionFormProps } from "../types";
+import { AfterPanel } from "./AfterPanel";
 import { ExtraSchemesFold } from "./ExtraSchemesFold";
-import { ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemeSecret, specOf, storedSchemes } from "./profile";
+import { ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, afterOf, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemeSecret, specOf, storedSchemes } from "./profile";
 
 const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -240,6 +241,10 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
       ) : null}
 
       <ExtraSchemesFold fields={fields} errors={errors} onFields={onFields} disabled={disabled} />
+      <Fold title={t(($) => $.after.title)} value={afterOf(fields).length === 0 ? t(($) => $.after.none) : t(($) => $.after.count, { count: afterOf(fields).length })}>
+        <AfterPanel rules={afterOf(fields)} onChange={(rules) => onFields({ after: rules.length > 0 ? rules : null })} disabled={disabled} />
+        {Object.entries(errors).find(([k]) => k === "after" || k.startsWith("after.")) ? <p className="text-caption-1 text-danger-fg">{Object.entries(errors).find(([k]) => k === "after" || k.startsWith("after."))![1]}</p> : null}
+      </Fold>
 
       <Fold title={t(($) => $.form.credentials)} value={schemes.length + extra.length === 0 ? t(($) => $.form.noSchemes) : [...schemes, ...extra.map((x) => x.name)].join(", ")}>
         <p className="text-caption-1 text-fg-muted">{t(($) => $.form.credentialsLine)}</p>

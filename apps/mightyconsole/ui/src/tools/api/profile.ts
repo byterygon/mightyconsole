@@ -3,6 +3,7 @@
 // base URL, colour, protected, shared variables), TLS and "On this server's machine". The API's
 // own credentials are secrets `environments.<id>.schemes.<scheme>`; the server names every secret
 // by its field path, so the browser keys are the same.
+import type { ApiAfterRule } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ProfileSchema } from "../types";
@@ -77,6 +78,9 @@ export function environmentsOf(fields: Record<string, unknown>): Environment[] {
     };
   });
 }
+
+/** The API's after-response rules, which run before every folder's and request's (DOC-30 §3.16). */
+export const afterOf = (fields: Record<string, unknown>): ApiAfterRule[] => (Array.isArray(fields["after"]) ? (fields["after"] as ApiAfterRule[]) : []);
 
 /** A new environment id from its name: letters, digits, - and _, once in the API. */
 export function environmentId(name: string, taken: readonly string[]): string {

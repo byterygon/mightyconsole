@@ -1,4 +1,37 @@
 {
+  "after": {
+    "add": "Add a rule",
+    "assert": "Assert",
+    "count_one": "{{count}} rule",
+    "count_other": "{{count}} rules",
+    "expression": "Expression of rule {{n}}",
+    "folderLine": "A folder's rules run for every request in it, after the API's and before the request's own.",
+    "from": "from",
+    "inherited_one": "Inherited: {{count}} rule from the API.",
+    "inherited_other": "Inherited: {{count}} rules from the API.",
+    "kind": "Kind of rule {{n}}",
+    "line": "Rules run on the response without code: set a variable, or assert. Expressions are jq over .status, .headers, .cookies and .body.",
+    "name": "Variable name of rule {{n}}",
+    "namePlaceholder": "variable",
+    "none": "none",
+    "op": "Operator of rule {{n}}",
+    "ops": {
+      "contains": "contains",
+      "equals": "equals",
+      "exists": "exists",
+      "greaterThan": "is greater than",
+      "isType": "is of type",
+      "lessThan": "is less than",
+      "matches": "matches",
+      "notEquals": "does not equal"
+    },
+    "remove": "Remove rule {{n}}",
+    "secret": "Rule {{n}}: keep the variable secret",
+    "secretShort": "Secret",
+    "set": "Set variable",
+    "title": "After the response",
+    "value": "Value of rule {{n}}"
+  },
   "attach": {
     "endpoint": "Endpoint",
     "line": "Your values move across by field name.",
@@ -483,6 +516,7 @@
   "request": {
     "addHeader": "Add a header",
     "addParam": "Add a param",
+    "after": "After response",
     "auth": "Auth",
     "baseHint": "The base URL of {{name}}, set by the API's editors. Requests reach only this address and below it.",
     "body": "Body",
@@ -654,6 +688,16 @@
     "copyEndpoint": "Copy link to the endpoint",
     "menu": "Share",
     "publish": "Publish as sample…"
+  },
+  "snippets": {
+    "button": "Code",
+    "close": "Close",
+    "code": "The request as code",
+    "copied": "Copied",
+    "copy": "Copy",
+    "language": "Language",
+    "line": "This request in another language, with placeholders for secrets.",
+    "title": "Code"
   },
   "spec": {
     "failedKept": "{{error}}. The copy v{{version}} is kept and used.",

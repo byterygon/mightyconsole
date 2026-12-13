@@ -23,19 +23,22 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiAuthChoice, ApiEndpointDetail, ApiFinding, ApiFit, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
 import { usePlaceLinks } from "@/app/place-link";
-import { BoxMultiple, ChevronDown, Link, LockClosed, MoreHorizontal, Save, Send, Shield, Star, Warning } from "@/lib/icons";
+import { BoxMultiple, ChevronDown, Code, Link, LockClosed, MoreHorizontal, Save, Send, Shield, Star, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
 import type { DescribedError, TabProps } from "../types";
+import { AfterPanel } from "./AfterPanel";
 import { AttachDialog } from "./AttachDialog";
 import { AuthPanel } from "./AuthPanel";
 import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
 import { EndpointDocs } from "./EndpointDocs";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
-import { environmentsOf } from "./profile";
+import { afterOf, environmentsOf } from "./profile";
 import { SpecBanner } from "./SpecBanner";
 import { ResponsePane, type Shown } from "./ResponsePane";
 import { PublishDialog } from "./PublishDialog";
 import { SaveAsDialog, findTwin } from "./SaveAsDialog";
+import { SnippetsDialog } from "./SnippetsDialog";
+import { shapeOf } from "./snippets";
 import { moveToSecret, placeLabel, whereOf } from "./secrets";
 import { procedureOf } from "./send";
 import { reloadItems, reloadSamples, toggleFavourite, touchRecent, useApiState } from "./state";
@@ -105,6 +108,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const links = usePlaceLinks();
   const [publishing, setPublishing] = useState(false);
   const [savingAs, setSavingAs] = useState(false);
+  const [coding, setCoding] = useState(false);
   const [published, setPublished] = useState<string | null>(null);
   const [notSecret, setNotSecret] = useState<string[]>([]);
   const jq = useValueQuery({ client, profile, updateProfile });
@@ -344,6 +348,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                   ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
+              <Button appearance="subtle" onClick={() => setCoding(true)}>
+                <Icon icon={Code} /> {t(($) => $.snippets.button)}
+              </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.request.more)} />}>
                   <Icon icon={MoreHorizontal} />
@@ -496,6 +503,10 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                 {bodyMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={t(($) => $.tree.marks, { count: bodyMarks })} /> : null}
               </TabsTrigger>
               <TabsTrigger value="variables">{t(($) => $.request.variables)}</TabsTrigger>
+              <TabsTrigger value="after">
+                {t(($) => $.request.after)}
+                {draft.after && draft.after.length > 0 ? <span className="ps-inline-xs text-caption-1 text-fg-muted">{draft.after.length}</span> : null}
+              </TabsTrigger>
               <TabsTrigger value="docs">{t(($) => $.request.docs)}</TabsTrigger>
             </TabsList>
             <TabsContent value="params" className="pt-stack-md">
@@ -565,6 +576,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             <TabsContent value="body" className="pt-stack-md">
               <BodyPanel client={client} connId={connId} detail={operation} variables={variableNames} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
             </TabsContent>
+            <TabsContent value="after" className="pt-stack-md">
+              <AfterPanel rules={draft.after ?? []} onChange={(after) => setDraft({ ...draft, after })} inherited={afterOf(profile.fields).length} />
+            </TabsContent>
             <TabsContent value="docs" className="pt-stack-md">
               {operation ? <EndpointDocs detail={operation} /> : <p className="text-body-1 text-fg-muted">{t(($) => $.request.noDocs)}</p>}
             </TabsContent>
@@ -582,6 +596,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           </Resizable>
         </PageRegion>
       </div>
+      <SnippetsDialog open={coding} onOpenChange={setCoding} shape={shapeOf(draft, active?.baseUrl ?? "", [])} />
       <SaveAsDialog
         open={savingAs}
         onOpenChange={setSavingAs}
