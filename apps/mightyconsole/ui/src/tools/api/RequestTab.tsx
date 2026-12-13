@@ -209,6 +209,15 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   // Checks before sending (§3.16): a required param with no value; the body's schema problems come from its editor. Sending is still allowed.
   const emptyRequired = inSpec ? spec.filter((p) => p.required && valueOf(draft, p) === "") : [];
   const checks = emptyRequired.length + bodyProblems;
+  /** A cURL command pasted into the URL becomes the request (§3.16); anything else pastes as text. */
+  const pasteCurl = (pasted: string, claim: () => void) => {
+    if (!/^\s*curl\s/.test(pasted)) return;
+    claim();
+    client.api.requests
+      .parseCurl({ connId, command: pasted })
+      .then((parsed) => setDraft({ ...parsed, id: draft.id ?? null, name: draft.name, ...(draft.etag ? { etag: draft.etag } : {}) } as Draft))
+      .catch((e: unknown) => note(e));
+  };
   const write = procedureOf(method) === "write";
   const sendOff = !active || shown.kind === "sending" || (write && writeGate !== null);
   /** Sends `what` (the draft, or a redirect's GET) to the active environment; a write to a protected one asks first (§3.17.2). */
@@ -388,7 +397,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             ) : (
               <span className="shrink-0 pe-inline-sm text-warning-fg">{t(($) => $.request.noEnvironment)}</span>
             )}
-            {draft.endpoint ? null : <Input size="small" aria-label={t(($) => $.request.path)} className="min-w-0 flex-1 font-mono" value={path} onValueChange={(p) => setDraft({ ...draft, path: p })} />}
+            {draft.endpoint ? null : <Input size="small" aria-label={t(($) => $.request.path)} className="min-w-0 flex-1 font-mono" value={path} onValueChange={(p) => setDraft({ ...draft, path: p })} onPaste={(e) => pasteCurl(e.clipboardData.getData("text"), () => e.preventDefault())} />}
             <span className="min-w-0 truncate">
               {draft.endpoint ? filled(path, draft) : ""}
               {query.length > 0 ? `?${query.map((q) => `${q.name}=${q.value}`).join("&")}` : ""}
