@@ -12,6 +12,7 @@
 //! - `nats.core.publish` and `nats.core.request`: a Composer payload encoded by the codecs, with
 //!   headers; a request answers with the reply as one `MessageRecord`.
 
+pub mod batch;
 pub mod client;
 pub mod dead_letters;
 pub mod decoding;
@@ -870,6 +871,17 @@ impl NatsJsApi {
             bytes,
             schema_ref: encoded.schema_ref,
         })
+    }
+
+    /// An atomic batch (DOC-21 §6.8.5): every message is stored in one stream, or none; the commit's
+    /// refusal is `Remote` with the server's code.
+    #[rpc::mutation(name = "publishBatch", perm = "nats.write", risk = Risk::Write, timeout_max = "5m")]
+    async fn publish_batch(
+        &self,
+        ctx: Ctx,
+        input: batch::NatsJsPublishBatchInput,
+    ) -> ToolResult<batch::NatsJsPublishBatchOutput> {
+        batch::publish_batch(&self.0, &ctx, input).await
     }
 }
 

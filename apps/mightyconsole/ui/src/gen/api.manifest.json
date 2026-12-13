@@ -14652,6 +14652,33 @@
       ],
       "type": "string"
     },
+    "NatsBatchMessage": {
+      "description": "One message of a batch.",
+      "properties": {
+        "headers": {
+          "default": null,
+          "description": "`Nats-Msg-Id` and `Nats-Expected-*` are plain headers; `Nats-Batch-*` are set here.",
+          "items": {
+            "$ref": "#/$defs/HeaderInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/ComposePayload"
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject",
+        "payload"
+      ],
+      "type": "object"
+    },
     "NatsBrowseEnd": {
       "description": "Where a browse stops (the last message read is the one at or before it).",
       "properties": {
@@ -15706,6 +15733,66 @@
         "connId",
         "stream",
         "sequence"
+      ],
+      "type": "object"
+    },
+    "NatsJsPublishBatchInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "messages": {
+          "description": "1 to 1,000 messages, all on subjects of one stream that allows atomic publish.",
+          "items": {
+            "$ref": "#/$defs/NatsBatchMessage"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "connId",
+        "messages"
+      ],
+      "type": "object"
+    },
+    "NatsJsPublishBatchOutput": {
+      "properties": {
+        "batchId": {
+          "description": "The id this server gave the batch.",
+          "type": "string"
+        },
+        "count": {
+          "description": "Messages stored.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "elapsedMs": {
+          "description": "From the first message sent to the commit's answer.",
+          "format": "double",
+          "type": "number"
+        },
+        "firstSequence": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lastSequence": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stream": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stream",
+        "batchId",
+        "count",
+        "firstSequence",
+        "lastSequence",
+        "elapsedMs"
       ],
       "type": "object"
     },
@@ -32740,6 +32827,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/NatsJsPublishBatchInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "nats.js.publishBatch",
+      "output": {
+        "$ref": "#/$defs/NatsJsPublishBatchOutput"
+      },
+      "perm": "nats.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/NatsBrowseInput"
       },
       "kind": "stream",
@@ -35463,5 +35571,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:ece08e86d3e34281c5803f3cb46c16c7e8c9172a7b629df187711e8a2388b99e"
+  "schema_hash": "sha256:5d9efda70bea9d5a02b741f029eda1eae685bc8621656c676ede957cfbc67d24"
 }
