@@ -51,7 +51,8 @@ describe("the New schedule draft", () => {
     expect("runs" in runs && runs.runs[0]).toMatch(/13 Dec 2026, 09:00/);
     expect(repeatWords({ pattern: "0 0 9 * * *", timeZone: "Asia/Ho_Chi_Minh" })).toMatch(/09:00 \(Asia\/Ho_Chi_Minh\)$/);
     expect(repeatWords({ pattern: "@every 30s" })).toBe("Every 30s");
-    expect(draftOf(schedule({ atUs: undefined, pattern: "@every 30s" }))).toMatchObject({ kind: "every", every: "30s" });
+    const { atUs: _, ...every } = schedule({ pattern: "@every 30s" });
+    expect(draftOf(every)).toMatchObject({ kind: "every", every: "30s" });
   });
 });
 
