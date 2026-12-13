@@ -1148,6 +1148,18 @@ export default interface Resources {
       "overLimit": "over the limit",
       "unreachable": "did not answer"
     },
+    "use": {
+      "asVariable": "Use as variable",
+      "copyPath": "Copy path",
+      "copyValue": "Copy value",
+      "done": "{{name}} is set for {{env}}",
+      "invalid": "A letter or _, then letters, digits, _ . -, up to 64",
+      "line": "Kept as one of your variables for {{env}}.",
+      "menu": "Use value",
+      "name": "Variable name",
+      "save": "Set",
+      "title": "Use the chosen value"
+    },
     "vars": {
       "add": "Add a variable",
       "addSecret": "Add a secret variable",

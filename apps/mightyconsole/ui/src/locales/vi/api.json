@@ -783,6 +783,18 @@
     "overLimit": "vượt giới hạn",
     "unreachable": "không trả lời"
   },
+  "use": {
+    "asVariable": "Dùng làm biến",
+    "copyPath": "Sao chép đường dẫn",
+    "copyValue": "Sao chép giá trị",
+    "done": "Đã đặt {{name}} cho {{env}}",
+    "invalid": "Một chữ cái hoặc _, rồi chữ, số, _ . -, tối đa 64",
+    "line": "Giữ thành một biến của bạn cho {{env}}.",
+    "menu": "Dùng giá trị",
+    "name": "Tên biến",
+    "save": "Đặt",
+    "title": "Dùng giá trị đang chọn"
+  },
   "vars": {
     "add": "Thêm biến",
     "addSecret": "Thêm biến secret",
