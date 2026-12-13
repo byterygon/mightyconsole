@@ -13,7 +13,7 @@ import { DescriptionList, DescriptionListDetails, DescriptionListItem, Descripti
 import { Icon } from "@/components/ui/icon";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { RelativeTime } from "@/components/ui/relative-time";
-import { ArrowClockwise, BoxMultiple, Delete, Flash, History, Shield } from "@/lib/icons";
+import { ArrowClockwise, BookOpen, BoxMultiple, Delete, Flash, History, Shield } from "@/lib/icons";
 import type { IconDefinition } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { candidates } from "./CleanupTab";
@@ -149,6 +149,7 @@ export function OverviewTab({ profile, connId, client, note, openTab }: TabProps
           </section>
         </div>
         <div className="grid gap-stack-md md:grid-cols-3" aria-label={t(($) => $.overview.more)}>
+          {spec ? card(BookOpen, t(($) => $.docs.tab), t(($) => $.overview.docsLine, { count: index?.total ?? 0 }), "api.docs", "docs") : null}
           {spec ? card(Flash, t(($) => $.drift.tab), drift ? t(($) => $.overview.driftLine, { count: drift.rows, endpoints: drift.endpoints }) : t(($) => $.overview.driftNone), "api.drift", "drift") : null}
           {card(BoxMultiple, t(($) => $.sample.title), t(($) => $.overview.samplesLine, { count: state.samples.length, endpoints: sampleEndpoints }), "api.samples", "samples")}
           {card(History, t(($) => $.history.tab), t(($) => $.overview.historyLine), "api.history", "history")}

@@ -21,7 +21,7 @@ import { KeyValueEditor, type KeyValueEntry } from "@/components/ui/key-value-ed
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ApiAuthChoice, ApiFinding, ApiFit, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
+import type { ApiAuthChoice, ApiEndpointDetail, ApiFinding, ApiFit, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
 import { usePlaceLinks } from "@/app/place-link";
 import { BoxMultiple, ChevronDown, Link, LockClosed, MoreHorizontal, Save, Send, Shield, Star, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
@@ -29,6 +29,7 @@ import type { DescribedError, TabProps } from "../types";
 import { AttachDialog } from "./AttachDialog";
 import { AuthPanel } from "./AuthPanel";
 import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
+import { EndpointDocs } from "./EndpointDocs";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
 import { environmentsOf } from "./profile";
 import { SpecBanner } from "./SpecBanner";
@@ -84,6 +85,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const [saveError, setSaveError] = useState<DescribedError | null>(null);
   const [spec, setSpec] = useState<SpecParam[] | null>(null);
   const [bodyTypes, setBodyTypes] = useState<string[]>([]);
+  const [operation, setOperation] = useState<ApiEndpointDetail | null>(null);
+  const [bodyProblems, setBodyProblems] = useState(0);
   // How the request fits the spec now (§3.5): where it is attached and the fields that no longer fit.
   const [fit, setFit] = useState<ApiFit | null>(null);
   const [specPath, setSpecPath] = useState<string | null>(null);
@@ -130,6 +133,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       const detail = key ? await client.api.spec.endpoint({ connId, key, version: null }).catch(() => null) : null;
       if (gone) return;
       setSpec(detail ? paramsOf(detail) : null);
+      setOperation(detail);
       setFit(got?.fit ?? null);
       setSpecPath(detail && item && got?.fit.match.state === "moved" ? detail.path : null);
       const types = detail ? bodyTypesOf(detail) : [];
@@ -196,6 +200,11 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   // What the star pins: my saved request, or the endpoint of one not saved yet.
   const pin = draft.id ?? (!params.history ? draft.endpoint : null) ?? null;
   const pinned = pin !== null && state.prefs?.favourites.includes(pin) === true;
+  // Names `{{` offers: mine for this environment, mine for every one, and the environment's shared ones (§3.7).
+  const variableNames = [...new Set([...Object.keys(state.prefs?.variables[active?.id ?? ""] ?? {}), ...Object.keys(state.prefs?.variables["*"] ?? {}), ...Object.keys(active?.variables ?? {})])];
+  // Checks before sending (§3.16): a required param with no value; the body's schema problems come from its editor. Sending is still allowed.
+  const emptyRequired = inSpec ? spec.filter((p) => p.required && valueOf(draft, p) === "") : [];
+  const checks = emptyRequired.length + bodyProblems;
   const write = procedureOf(method) === "write";
   const sendOff = !active || shown.kind === "sending" || (write && writeGate !== null);
   /** Sends `what` (the draft, or a redirect's GET) to the active environment; a write to a protected one asks first (§3.17.2). */
@@ -389,6 +398,16 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             </Button>
           </Gated>
           </div>
+          {checks > 0 ? (
+            <Alert intent="warning" data-testid="checks">
+              <AlertTitle>{t(($) => $.checks.title, { count: checks })}</AlertTitle>
+              <AlertDescription>
+                {emptyRequired.length > 0 ? <span className="block">{t(($) => $.checks.empty, { names: emptyRequired.map((p) => p.name).join(", ") })}</span> : null}
+                {bodyProblems > 0 ? <span className="block">{t(($) => $.checks.body, { count: bodyProblems })}</span> : null}
+                <span className="block">{t(($) => $.checks.still)}</span>
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {saveError ? (
             <Alert intent="danger" data-testid="save-error">
               <AlertTitle>{t(($) => $.request.notSavedTitle)}</AlertTitle>
@@ -418,6 +437,25 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               <AlertTitle>{t(($) => $.publish.done, { name: published })}</AlertTitle>
             </Alert>
           ) : null}
+
+          {fit?.match.state === "moved" ? (
+            <Alert intent="info" data-testid="moved-note">
+              <AlertTitle>{t(($) => $.marks.movedTitle)}</AlertTitle>
+              <AlertDescription>{t(($) => $.marks.movedLine, { was: fit.match.was ?? "" })}</AlertDescription>
+            </Alert>
+          ) : null}
+          {fit?.match.state === "notInSpec" && draft.id ? (
+            <Alert intent="warning" data-testid="not-in-spec">
+              <AlertTitle>{t(($) => $.marks.notInTitle)}</AlertTitle>
+              <AlertDescription>{t(($) => $.marks.notInLine)}</AlertDescription>
+              <AlertActions>
+                <Button size="small" onClick={() => setAttaching(true)}>
+                  {t(($) => $.marks.attach)}
+                </Button>
+              </AlertActions>
+            </Alert>
+          ) : null}
+
           {findings.filter((f) => !notSecret.includes(f.place)).length > 0 ? (
             <Alert intent="warning" data-testid="secret-findings">
               <AlertTitle>{t(($) => $.request.findingsTitle, { count: findings.filter((f) => !notSecret.includes(f.place)).length })}</AlertTitle>
@@ -458,6 +496,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                 {bodyMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={t(($) => $.tree.marks, { count: bodyMarks })} /> : null}
               </TabsTrigger>
               <TabsTrigger value="variables">{t(($) => $.request.variables)}</TabsTrigger>
+              <TabsTrigger value="docs">{t(($) => $.request.docs)}</TabsTrigger>
             </TabsList>
             <TabsContent value="params" className="pt-stack-md">
               {inSpec ? (
@@ -524,7 +563,10 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited} onChange={(auth) => setDraft({ ...draft, auth })} />
             </TabsContent>
             <TabsContent value="body" className="pt-stack-md">
-              <BodyPanel client={client} connId={connId} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
+              <BodyPanel client={client} connId={connId} detail={operation} variables={variableNames} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
+            </TabsContent>
+            <TabsContent value="docs" className="pt-stack-md">
+              {operation ? <EndpointDocs detail={operation} /> : <p className="text-body-1 text-fg-muted">{t(($) => $.request.noDocs)}</p>}
             </TabsContent>
             <TabsContent value="variables" className="pt-stack-md">
               <VariablesPanel client={client} connId={connId} env={active} />

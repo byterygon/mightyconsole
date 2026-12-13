@@ -55,6 +55,7 @@ export default defineConfig({
       "api:attach.endpoint",
       "api:definitions.pick",
       "api:routes.request",
+      "api:schemaForm.object",
       "api:cleanup.endpoint",
       "api:drift.endpoint",
       "api:drift.statusCol",

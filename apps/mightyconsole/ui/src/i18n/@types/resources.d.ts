@@ -494,6 +494,12 @@ export default interface Resources {
       "versions": "Versions",
       "yours": "Your requests"
     },
+    "checks": {
+      "body": "The body has {{count}} problem against the schema." | "The body has {{count}} problems against the schema.",
+      "empty": "Required and empty: {{names}}.",
+      "still": "You can still send.",
+      "title": "Before sending: {{count}} problem" | "Before sending: {{count}} problems"
+    },
     "cleanup": {
       "all": "Choose every request",
       "changed": "Last changed",
@@ -528,6 +534,17 @@ export default interface Resources {
     },
     "deleteNote": "1 person keeps their own requests, settings or credentials on this API: they are deleted with it." | "{{count}} people keep their own requests, settings or credentials on this API: they are deleted with it.",
     "deleteRule": "Every person's own requests, settings and credentials for this API are deleted with it.",
+    "docs": {
+      "failed": "This endpoint could not be read.",
+      "inputs": "What the endpoint takes",
+      "noMatch": "No endpoint matches.",
+      "responses": "What the endpoint answers",
+      "search": "Search the docs",
+      "subtitle": "Spec v{{version}} · OpenAPI {{openapi}} · {{count}} endpoint" | "Spec v{{version}} · OpenAPI {{openapi}} · {{count}} endpoints",
+      "tab": "Docs",
+      "title": "Docs · {{name}}",
+      "tryIt": "Try it"
+    },
     "drift": {
       "clear": "Clear",
       "clearLine": "Everyone's counts for this spec version are removed. Responses that differ again are counted again.",
@@ -608,6 +625,19 @@ export default interface Resources {
         "oauth2ClientCredentials": "OAuth 2 client credentials",
         "oauth2Password": "OAuth 2 password"
       }
+    },
+    "fill": {
+      "every": "Made from the schema: every field",
+      "examples": "From the spec's examples",
+      "form": "Form",
+      "matches": "Matches the schema",
+      "menu": "Fill from the spec",
+      "notJson": "The body is not valid JSON: edit it as text.",
+      "problems": "{{count}} problem against the schema" | "{{count}} problems against the schema",
+      "replaces": "Replaces the body.",
+      "required": "Made from the schema: required fields only",
+      "text": "Text",
+      "view": "Body view"
     },
     "finding": {
       "credential": "starts with Bearer or Basic",
@@ -753,6 +783,7 @@ export default interface Resources {
       "backgroundLine": "every 15 minutes while someone uses it",
       "cleanupLine": "{{count}} of your requests" | "{{count}} of your requests",
       "copy": "Stored copy",
+      "docsLine": "{{count}} endpoint, read like Swagger UI" | "{{count}} endpoints, read like Swagger UI",
       "driftLine": "{{count}} difference on {{endpoints}} endpoints" | "{{count}} differences on {{endpoints}} endpoints",
       "driftNone": "Counting differences from the spec",
       "environments": "Environments",
@@ -796,6 +827,7 @@ export default interface Resources {
       "colName": "Name",
       "colType": "Type",
       "colValue": "Value",
+      "docs": "Docs",
       "empty": "empty",
       "findingAt": "{{place}} looks like a secret.",
       "findingsTitle": "Saved. {{count}} value looks like a secret" | "Saved. {{count}} values look like secrets",
@@ -809,6 +841,7 @@ export default interface Resources {
       "method": "Method",
       "more": "More actions",
       "name": "Request name",
+      "noDocs": "A request outside the spec has no docs.",
       "noEnvironment": "Pick an environment first",
       "noParams": "This endpoint takes no params.",
       "notSaved": "not saved",
@@ -932,6 +965,14 @@ export default interface Resources {
       "title": "Save as",
       "twinLine": "{{name}} already has the same method, URL, params, headers, body and auth.",
       "twinTitle": "The same request already exists"
+    },
+    "schemaForm": {
+      "addItem": "Add an item",
+      "asText": "edit this part as text",
+      "items": "{{count}} item" | "{{count}} items",
+      "notObject": "This body is not an object: edit it as text.",
+      "object": "object",
+      "removeItem": "Remove item {{n}} of {{name}}"
     },
     "send": {
       "keys": "Send to {{name}} (Ctrl+Enter)",

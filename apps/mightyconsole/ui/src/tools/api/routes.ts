@@ -3,6 +3,7 @@
 //   overview                         the API's page
 //   changes                          the change log
 //   history                          my sends
+//   docs                             the spec read like Swagger UI
 //   drift                            where responses differed from the spec
 //   cleanup                          my requests to clean up
 //   samples                          every sample of the API
@@ -24,6 +25,7 @@ export const apiHrefs: Record<string, (params: Record<string, unknown>) => Place
   "api.overview": () => ({ path: "overview" }),
   "api.history": () => ({ path: "history" }),
   "api.changes": () => ({ path: "changes" }),
+  "api.docs": () => ({ path: "docs" }),
   "api.drift": () => ({ path: "drift" }),
   "api.cleanup": () => ({ path: "cleanup" }),
   // A request that is mine has no link; an endpoint's request does.
@@ -46,6 +48,7 @@ export function apiRoutes(parent: AnyRoute): AnyRoute[] {
         placeRoute(level, "samples", () => t(($) => $.sample.title, { ns: "api" }), (p) => ({ kind: "api.samples", params: { endpoint: keyOf(p) } })),
       ]),
     ]),
+    placeRoute(parent, "docs", () => t(($) => $.docs.tab, { ns: "api" }), () => ({ kind: "api.docs", params: {} })),
     placeRoute(parent, "drift", () => t(($) => $.drift.tab, { ns: "api" }), () => ({ kind: "api.drift", params: {} })),
     placeRoute(parent, "cleanup", () => t(($) => $.cleanup.tab, { ns: "api" }), () => ({ kind: "api.cleanup", params: {} })),
     placeRoute(parent, "samples", () => t(($) => $.sample.title, { ns: "api" }), () => ({ kind: "api.samples", params: {} }), {

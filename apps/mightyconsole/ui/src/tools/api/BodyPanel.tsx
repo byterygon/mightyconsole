@@ -3,12 +3,14 @@
 // file), a binary file, or GraphQL. A file is uploaded to the server in parts and kept there while
 // it is used; it is never saved with the request: Save keeps the part's name, and the file is
 // chosen again next time.
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MightyClient } from "@/app/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { CodeEditor } from "@/components/ui/code-editor";
+import { CodeEditor, type CodeCompletion, type CodeDiagnostic } from "@/components/ui/code-editor";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { FileInput } from "@/components/ui/file-input";
 import { Icon } from "@/components/ui/icon";
@@ -16,8 +18,10 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { Select, SelectItem } from "@/components/ui/select";
-import type { ApiBody, ApiFileRef, ApiFormField, ApiMark } from "@/gen/api";
-import { Add, Delete, Document, Warning } from "@/lib/icons";
+import type { ApiBody, ApiEndpointDetail, ApiFileRef, ApiFormField, ApiMark } from "@/gen/api";
+import { Add, Checkmark, ChevronDown, Delete, Document, Flash, Warning } from "@/lib/icons";
+import { SchemaForm, fieldKind } from "./SchemaForm";
+import { bodySchema, exampleFromSchema, examplesOf, schemaRoot, textOf } from "./spec";
 
 export type BodyKind = "none" | "raw" | "form" | "multipart" | "binary" | "graphql";
 
@@ -53,6 +57,23 @@ export function bodyOfKind(kind: BodyKind, specTypes: readonly string[]): ApiBod
     case "graphql":
       return { ...empty("application/json"), graphql: { query: "", variables: "" } };
   }
+}
+
+/** The values made at send time (DOC-30 §3.17.3), offered after `{{$`. */
+export const DYNAMIC_VALUES = ["$uuid", "$timestamp", "$isoTimestamp", "$randomInt", "$randomString", "$randomEmail", "$randomName"] as const;
+
+/** `{{` and `{{$` complete to the dynamic values and to my variables. */
+export function variableCompletion(names: readonly string[]): CodeCompletion {
+  return {
+    triggerCharacters: ["{", "$"],
+    provide: ({ text, offset }) => {
+      const typed = /\{\{(\$?[A-Za-z0-9_.-]*)$/.exec(text.slice(0, offset));
+      if (!typed) return [];
+      const start = offset - typed[0].length;
+      const items = [...DYNAMIC_VALUES.map((v) => ({ name: v, kind: "function" as const })), ...names.map((v) => ({ name: v, kind: "variable" as const }))];
+      return items.filter((i) => i.name.startsWith(typed[1]!)).map((i) => ({ label: `{{${i.name}}}`, kind: i.kind, insertText: `{{${i.name}}}`, replace: { start, end: offset } }));
+    },
+  };
 }
 
 /** A new property of the spec put into a JSON body at its pointer (`/user/name`), empty; null when the text is not JSON or the place is inside an array. */
@@ -135,9 +156,24 @@ function FilePick({ client, connId, file, onFile, label }: { client: MightyClien
   );
 }
 
-export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [] }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[] }) {
+export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [], detail = null, variables = [], onProblems }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[]; detail?: Pick<ApiEndpointDetail, "operation" | "refs"> | null; variables?: readonly string[]; onProblems?: (problems: number) => void }) {
   const { t } = useTranslation("api");
   const kind = kindOf(body);
+  const [view, setView] = useState<"text" | "form">("text");
+  const [problems, setProblems] = useState<CodeDiagnostic[]>([]);
+  const schema = detail && body && kind === "raw" && body.mediaType.includes("json") ? bodySchema(detail, body.mediaType) : null;
+  const root = useMemo(() => (schema && detail ? schemaRoot(schema, detail.refs) : null), [schema, detail]);
+  const completion = useMemo(() => variableCompletion(variables), [variables]);
+  const examples = detail && body ? examplesOf(detail, body.mediaType) : [];
+  const fill = (value: unknown) => body && onChange({ ...body, text: textOf(value) });
+  const parsed = (() => {
+    try {
+      return { ok: true as const, value: body && body.text.trim() !== "" ? (JSON.parse(body.text) as unknown) : {} };
+    } catch {
+      return { ok: false as const };
+    }
+  })();
+  const asForm = view === "form" && schema !== null && detail !== null && fieldKind(schema, detail.refs) === "object" && parsed.ok;
   const kinds: { value: BodyKind; label: string }[] = [
     { value: "none", label: t(($) => $.body.kindNone) },
     { value: "raw", label: t(($) => $.body.kindRaw) },
@@ -174,7 +210,59 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
           </Field>
         ) : null}
       </div>
-      {body && kind === "raw" ? <CodeEditor aria-label={t(($) => $.body.text)} language={languageOf(body.mediaType)} value={body.text} onValueChange={(text) => onChange({ ...body, text })} className="min-h-panel-xs" /> : null}
+      {body && kind === "raw" && schema && detail ? (
+        <div className="flex flex-wrap items-center gap-inline-md">
+          {fieldKind(schema, detail.refs) === "object" ? (
+            <ToggleGroup aria-label={t(($) => $.fill.view)} size="small" value={[view]} onValueChange={(v) => v[0] && setView(v[0] as "text" | "form")}>
+              <ToggleGroupItem value="text">{t(($) => $.fill.text)}</ToggleGroupItem>
+              <ToggleGroupItem value="form">{t(($) => $.fill.form)}</ToggleGroupItem>
+            </ToggleGroup>
+          ) : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button appearance="subtle" />}>
+              <Icon icon={Flash} /> {t(($) => $.fill.menu)} <Icon icon={ChevronDown} size="sm" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent aria-label={t(($) => $.fill.menu)}>
+              {examples.length > 0 ? (
+                <>
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>{t(($) => $.fill.examples)}</DropdownMenuLabel>
+                    {examples.map((e) => (
+                      <DropdownMenuItem key={e.name} onClick={() => fill(e.value)}>
+                        {e.name}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                </>
+              ) : null}
+              <DropdownMenuItem onClick={() => fill(exampleFromSchema(schema, detail.refs, "required"))}>{t(($) => $.fill.required)}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => fill(exampleFromSchema(schema, detail.refs, "all"))}>{t(($) => $.fill.every)}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <span className="text-caption-1 text-fg-muted">{t(($) => $.fill.replaces)}</span>
+        </div>
+      ) : null}
+      {body && kind === "raw" && asForm && schema && detail ? <SchemaForm schema={schema} refs={detail.refs} value={parsed.ok ? parsed.value : {}} onChange={fill} /> : null}
+      {body && kind === "raw" && view === "form" && schema && !parsed.ok ? <p className="text-body-1 text-warning-fg">{t(($) => $.fill.notJson)}</p> : null}
+      {body && kind === "raw" && !asForm ? (
+        <CodeEditor
+          aria-label={t(($) => $.body.text)}
+          language={languageOf(body.mediaType)}
+          value={body.text}
+          onValueChange={(text) => onChange({ ...body, text })}
+          className="min-h-panel-xs"
+          completion={completion}
+          {...(root ? { jsonSchema: root } : {})}
+          onDiagnosticsChange={(d) => (setProblems(d), onProblems?.(d.length))}
+        />
+      ) : null}
+      {body && kind === "raw" && root ? (
+        <p className={`flex items-center gap-inline-xs text-caption-1 ${problems.length === 0 ? "text-success-fg" : "text-warning-fg"}`} data-testid="schema-check">
+          <Icon icon={problems.length === 0 ? Checkmark : Warning} size="sm" />
+          {problems.length === 0 ? t(($) => $.fill.matches) : t(($) => $.fill.problems, { count: problems.length })}
+        </p>
+      ) : null}
       {body && kind === "form" ? (
         <KeyValueEditor aria-label={t(($) => $.body.fields)} keyLabel={t(($) => $.request.colName)} allowDuplicates value={parts.map((p) => ({ key: p.name, value: p.value }))} onChange={(rows) => onChange({ ...body, form: rows.map((r) => ({ name: r.key, value: r.value })) })} addLabel={t(($) => $.body.addField)} size="small" />
       ) : null}
