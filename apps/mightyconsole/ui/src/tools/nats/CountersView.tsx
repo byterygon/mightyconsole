@@ -207,7 +207,7 @@ export function CountersView({ client, connId, stream, profileName, version, act
           if (subject === undefined) return;
           void zero.run(
             // The dialog names the stream and the subject: the server's challenge is answered with its phrase (OQ 152).
-            () => namedByDialog("nats.js.streams.purge", () => client.nats.js.streams.purge({ connId, stream, subject })).then(() => undefined),
+            () => namedByDialog("nats.js.streams.purge", stream, () => client.nats.js.streams.purge({ connId, stream, subject })).then(() => undefined),
             () => {
               setZeroing(null);
               void load();

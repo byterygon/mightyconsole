@@ -4,7 +4,7 @@
 import { RpcError } from "@byterygon/ambidex";
 import { afterEach, describe, expect, test } from "vitest";
 import type { MightyClient } from "@/app/client";
-import { approvalIdOf, ConfirmationGate, ConfirmationHost, withConfirmations } from "@/app/confirmations";
+import { approvalIdOf, ConfirmationGate, ConfirmationHost, namedByDialog, withConfirmations } from "@/app/confirmations";
 import type { Confirmation } from "@/gen/api";
 import { axeViolations, byRole, byText, cleanup, click, render, type, waitFor } from "./support/render";
 
@@ -129,6 +129,59 @@ describe("a destroy whose own dialog names what goes", () => {
     await withConfirmations(client, gate).nats.js.consumers.reset({ connId: "c", stream: "ORDERS", consumer: "billing", to: "ackFloor" });
     expect(calls).toEqual(["reset", "confirm billing", "reset"]);
     expect(document.querySelector("input")).toBeNull();
+  });
+});
+
+describe("a purge that a dialog names (Start again from 0)", () => {
+  function purging(calls: string[]) {
+    let confirmed = false;
+    const client = {
+      nats: {
+        js: {
+          streams: {
+            purge: async () => {
+              calls.push("purge");
+              if (!confirmed) throw refused();
+              return { purged: 1 };
+            },
+          },
+        },
+      },
+      app: {
+        confirmations: {
+          get: async () => ({ ...CHALLENGE, action: "nats.js.streams.purge", resourceKind: "stream", resourceName: "PAGEVIEWS", phrase: "PAGEVIEWS" }),
+          confirm: async ({ typed }: { typed: string }) => {
+            calls.push(`confirm ${typed}`);
+            confirmed = true;
+            return {};
+          },
+        },
+      },
+    } as unknown as MightyClient;
+    const gate = new ConfirmationGate();
+    render(<ConfirmationHost gate={gate} client={client} />);
+    return withConfirmations(client, gate);
+  }
+
+  test("is answered with the stream's name without asking, and only for that stream", async () => {
+    const calls: string[] = [];
+    const wrapped = purging(calls);
+    await namedByDialog("nats.js.streams.purge", "PAGEVIEWS", () => wrapped.nats.js.streams.purge({ connId: "c", stream: "PAGEVIEWS", subject: "pageviews.home" }));
+    expect(calls).toEqual(["purge", "confirm PAGEVIEWS", "purge"]);
+    expect(document.querySelector("input")).toBeNull();
+  });
+
+  test("the same purge from elsewhere, or of another stream, still asks for the name", async () => {
+    const calls: string[] = [];
+    const wrapped = purging(calls);
+    void wrapped.nats.js.streams.purge({ connId: "c", stream: "PAGEVIEWS" });
+    await waitFor(() => document.querySelector("input") !== null, "the typed dialog");
+    cleanup();
+    const other: string[] = [];
+    const again = purging(other);
+    void namedByDialog("nats.js.streams.purge", "ORDERS", () => again.nats.js.streams.purge({ connId: "c", stream: "PAGEVIEWS" }));
+    await waitFor(() => document.querySelector("input") !== null, "the typed dialog for another stream");
+    expect(other).toEqual(["purge"]);
   });
 });
 
