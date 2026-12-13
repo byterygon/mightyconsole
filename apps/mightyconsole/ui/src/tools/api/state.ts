@@ -205,3 +205,23 @@ export async function reloadSamples(client: MightyClient, connId: string): Promi
   const { samples } = await client.api.samples.list({ connId });
   set(connId, { samples });
 }
+
+/** The most opened places I keep (§3.17.4). */
+const MAX_RECENT = 20;
+const MAX_FAVOURITES = 200;
+
+/** Pins an endpoint (its key) or one of my requests (its id), or takes the pin away. */
+export async function toggleFavourite(client: MightyClient, connId: string, id: string): Promise<void> {
+  const now = stateOf(connId).prefs?.favourites ?? [];
+  const favourites = now.includes(id) ? now.filter((f) => f !== id) : [id, ...now].slice(0, MAX_FAVOURITES);
+  const prefs = await client.api.prefs.set({ connId, favourites });
+  set(connId, { prefs });
+}
+
+/** Opening an endpoint or a request puts it first among my recent ones; the same one again changes nothing. */
+export async function touchRecent(client: MightyClient, connId: string, id: string): Promise<void> {
+  const now = stateOf(connId).prefs?.recent ?? [];
+  if (now[0] === id) return;
+  const prefs = await client.api.prefs.set({ connId, recent: [id, ...now.filter((r) => r !== id)].slice(0, MAX_RECENT) });
+  set(connId, { prefs });
+}

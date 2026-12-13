@@ -134,6 +134,9 @@ describe("URLs (DOC-21 §3.7)", () => {
     { tool: "api", place: { kind: "api.request", params: { endpoint: "GET /users/{}" } }, href: "/api/prod.eu%2F1/endpoints/GET%20%2Fusers%2F%7B%7D/request" },
     { tool: "api", place: { kind: "api.samples", params: { endpoint: "POST /payments" } }, href: "/api/prod.eu%2F1/endpoints/POST%20%2Fpayments/samples" },
     { tool: "api", place: { kind: "api.sample", params: { sample: "s1" } }, href: "/api/prod.eu%2F1/samples/s1/sample" },
+    { tool: "api", place: { kind: "api.samples", params: {} }, href: "/api/prod.eu%2F1/samples" },
+    { tool: "api", place: { kind: "api.drift", params: {} }, href: "/api/prod.eu%2F1/drift" },
+    { tool: "api", place: { kind: "api.cleanup", params: {} }, href: "/api/prod.eu%2F1/cleanup" },
   ];
 
   test.each(cases)("$place.kind → $href → the place", ({ tool: id, place, href, back }) => {

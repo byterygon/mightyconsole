@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { KeyValueEditor, type KeyValueEntry } from "@/components/ui/key-value-editor";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
@@ -22,7 +23,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiAuthChoice, ApiFinding, ApiFit, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
 import { usePlaceLinks } from "@/app/place-link";
-import { BoxMultiple, ChevronDown, Link, LockClosed, Save, Send, Shield, Warning } from "@/lib/icons";
+import { BoxMultiple, ChevronDown, Link, LockClosed, MoreHorizontal, Save, Send, Shield, Star, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
 import type { DescribedError, TabProps } from "../types";
 import { AttachDialog } from "./AttachDialog";
@@ -33,9 +34,10 @@ import { environmentsOf } from "./profile";
 import { SpecBanner } from "./SpecBanner";
 import { ResponsePane, type Shown } from "./ResponsePane";
 import { PublishDialog } from "./PublishDialog";
+import { SaveAsDialog, findTwin } from "./SaveAsDialog";
 import { moveToSecret, placeLabel, whereOf } from "./secrets";
 import { procedureOf } from "./send";
-import { reloadItems, reloadSamples, useApiState } from "./state";
+import { reloadItems, reloadSamples, toggleFavourite, touchRecent, useApiState } from "./state";
 import { Method } from "./tree";
 import { VariablesPanel } from "./VariablesPanel";
 
@@ -99,6 +101,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const publishGate = useGateFor("api.write", t(($) => $.publish.refusal), profile);
   const links = usePlaceLinks();
   const [publishing, setPublishing] = useState(false);
+  const [savingAs, setSavingAs] = useState(false);
   const [published, setPublished] = useState<string | null>(null);
   const [notSecret, setNotSecret] = useState<string[]>([]);
   const jq = useValueQuery({ client, profile, updateProfile });
@@ -136,6 +139,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       // A send from history is a new request: its id is dropped, so Save never overwrites the one it came from.
       const fromHistory = sent ? (({ id: _id, ...rest }) => ({ ...rest, name: rest.name || t(($) => $.request.untitled) }))(sent) : null;
       const d = item ? fromItem(item) : fromHistory ? fromHistory : detail ? { ...blank(detail.key, detail.method, detail.path, summaryOf(detail) || `${detail.method} ${detail.path}`), body: types[0] ? bodyOfKind(kindOf({ mediaType: types[0], text: "", form: [] }), types) : null } : outside;
+      // Opening it puts it first among my recent ones (§3.17.4).
+      const recent = item?.id ?? (!sent ? params.endpoint : undefined);
+      if (recent) void touchRecent(client, connId, recent).catch(() => undefined);
       setDraft(d);
       setStart(d);
       setSaved(item ? d : null);
@@ -187,6 +193,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     const out = await save({ ...draft, ...moved });
     return out?.findings ?? findings;
   };
+  // What the star pins: my saved request, or the endpoint of one not saved yet.
+  const pin = draft.id ?? (!params.history ? draft.endpoint : null) ?? null;
+  const pinned = pin !== null && state.prefs?.favourites.includes(pin) === true;
   const write = procedureOf(method) === "write";
   const sendOff = !active || shown.kind === "sending" || (write && writeGate !== null);
   /** Sends `what` (the draft, or a redirect's GET) to the active environment; a write to a protected one asks first (§3.17.2). */
@@ -303,6 +312,11 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           }
           actions={
             <>
+              {pin ? (
+                <IconButton appearance="subtle" aria-pressed={pinned} aria-label={pinned ? t(($) => $.tree.unpin) : t(($) => $.tree.pin)} onClick={() => void toggleFavourite(client, connId, pin).catch((e: unknown) => note(e))}>
+                  <Icon icon={Star} tone={pinned ? "warning" : "muted"} />
+                </IconButton>
+              ) : null}
               <Button appearance="subtle" loading={saving} disabled={!dirty && saved !== null} title={t(($) => $.request.saveKeys)} onClick={() => void save()}>
                 <Icon icon={Save} /> {t(($) => $.request.save)}
               </Button>
@@ -319,6 +333,16 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                       <Icon icon={Link} /> {t(($) => $.share.copyEndpoint)}
                     </DropdownMenuItem>
                   ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.request.more)} />}>
+                  <Icon icon={MoreHorizontal} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent aria-label={t(($) => $.request.more)}>
+                  <DropdownMenuItem onClick={() => setSavingAs(true)}>
+                    <Icon icon={Save} /> {t(($) => $.saveAs.menu)}
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </>
@@ -516,6 +540,19 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           </Resizable>
         </PageRegion>
       </div>
+      <SaveAsDialog
+        open={savingAs}
+        onOpenChange={setSavingAs}
+        name={draft.name}
+        onCheck={() => findTwin(client, connId, draft, state.items)}
+        onSave={async (name) => {
+          const { etag: _etag, id: _id, ...rest } = draft;
+          const out = await client.api.requests.save({ connId, request: { ...rest, id: null, name }, etag: null });
+          await reloadItems(client, connId);
+          openTab({ kind: "api.request", params: { request: out.id, name: out.name }, title: out.name });
+        }}
+        onOpen={(item) => openTab({ kind: "api.request", params: { request: item.id, name: item.name }, title: item.name })}
+      />
       <PublishDialog
         open={publishing}
         onOpenChange={setPublishing}
