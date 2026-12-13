@@ -1188,7 +1188,7 @@
     "sentAs": "Múi giờ của bạn, {{zone}}: gửi đi là {{utc}}.",
     "showMessage": "Xem payload và header",
     "source": "Gửi message cuối của",
-    "sourceHint": "Tuỳ chọn: mỗi lần chạy gửi message cuối của subject đó thay cho payload bên dưới.",
+    "sourceHint": "Tuỳ chọn: mỗi lần chạy gửi message cuối của nó làm payload.",
     "subject": "Subject lịch hẹn",
     "subjectHint": "Giữ lịch hẹn tới khi chạy. Mỗi subject một lịch hẹn.",
     "targetHint": "Một subject của {{stream}}, không wildcard, không trùng subject lịch hẹn.",

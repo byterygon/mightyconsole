@@ -1209,7 +1209,7 @@
     "sentAs": "Your zone, {{zone}}: sent as {{utc}}.",
     "showMessage": "Show payload and headers",
     "source": "Send the last message of",
-    "sourceHint": "Optional: each run sends that subject's last message in place of the payload below.",
+    "sourceHint": "Optional: each run sends its last message as the payload.",
     "subject": "Schedule subject",
     "subjectHint": "Holds the schedule until it fires. One schedule per subject.",
     "targetHint": "A subject of {{stream}}, not a wildcard, not the schedule subject.",
