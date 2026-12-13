@@ -729,6 +729,40 @@ pub struct NatsConsumerPauseInput {
     pub until_us: i64,
 }
 
+/// Where a consumer starts again after a reset (DOC-21 §6.8.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum NatsResetTo {
+    /// Back to the ack floor: what is not acknowledged is delivered again.
+    AckFloor,
+    /// `sequence` is the next message delivered.
+    Sequence,
+    /// The stream's last sequence plus one: nothing waiting is delivered.
+    End,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsConsumerResetInput {
+    pub conn_id: String,
+    pub stream: String,
+    pub consumer: String,
+    pub to: NatsResetTo,
+    /// With `to: sequence`: from 1.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub sequence: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NatsConsumerResetOutput {
+    /// The consumer after the reset: consumer sequences start again from 1.
+    pub consumer: NatsConsumerInfo,
+    /// The next stream sequence it delivers.
+    pub reset_seq: u64,
+}
+
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NatsConsumerCreateInput {
@@ -770,6 +804,8 @@ mod code {
     pub const JETSTREAM_NOT_ENABLED_FOR_ACCOUNT: u32 = 10039;
     pub const JETSTREAM_NOT_ENABLED: u32 = 10076;
     pub const CONSUMER_ALREADY_EXISTS: u32 = 10148;
+    /// `CONSUMER.RESET` refused: a sequence the deliver policy or start sequence does not allow.
+    pub const CONSUMER_INVALID_RESET: u32 = 10204;
 }
 
 /// The form field a server's description is about, when it names one.
@@ -850,6 +886,7 @@ fn api_error(what: &str, e: ApiError) -> ToolError {
             c
         }
         code::STREAM_SUBJECT_OVERLAP => ToolError::invalid(TOOL, "subjects", text),
+        code::CONSUMER_INVALID_RESET => ToolError::invalid(TOOL, "sequence", text),
         code::INSUFFICIENT_RESOURCES => {
             let field = field_of(&e.description).unwrap_or("maxBytes");
             ToolError::invalid(TOOL, field, text)
@@ -2733,6 +2770,63 @@ impl NatsConsumersApi {
         ))
     }
 
+    /// Starts a consumer again (NATS 2.14, `CONSUMER.RESET`): at the ack floor, at a sequence, or at
+    /// the end. Below level 4 it is refused as `Conflict` before anything is sent, as 2.12 never
+    /// answers. Consumer sequences start again from 1; a pause stays (DOC-21 OQ 160).
+    #[rpc::mutation(perm = "nats.destroy", risk = Risk::Destructive)]
+    async fn reset(
+        &self,
+        ctx: Ctx,
+        input: NatsConsumerResetInput,
+    ) -> ToolResult<NatsConsumerResetOutput> {
+        let h = handle(&self.0, &ctx, &input.conn_id)?;
+        let c = &h.value;
+        let stream = name_of("stream", "stream", &input.stream)?;
+        let name = name_of("consumer", "consumer", &input.consumer)?;
+        c.need_level(LEVEL_2_14, "consumer").await?;
+        let before = consumer_info_of(c, &stream, &name).await?;
+        let seq = match (input.to, input.sequence) {
+            (NatsResetTo::AckFloor, _) => None,
+            (NatsResetTo::Sequence, Some(n)) if n > 0 => Some(n),
+            (NatsResetTo::Sequence, _) => {
+                return Err(ToolError::invalid(TOOL, "sequence", "a sequence from 1").into());
+            }
+            (NatsResetTo::End, _) => Some(get_info(c, &stream).await?.state.last_sequence + 1),
+        };
+        let body = match seq {
+            Some(n) => serde_json::json!({ "seq": n }),
+            None => serde_json::json!({}),
+        };
+        let out: ResetResponse = api(
+            c,
+            "reset consumer",
+            format!("CONSUMER.RESET.{stream}.{name}"),
+            &body,
+        )
+        .await?;
+        let mut notes: Vec<crate::audit::Note> = vec![
+            ("stream", stream),
+            ("consumer", name),
+            (
+                "ack_floor_was",
+                before.ack_floor.stream_sequence.to_string(),
+            ),
+            (
+                "delivered_was",
+                before.delivered.stream_sequence.to_string(),
+            ),
+            ("reset_seq", out.reset_seq.to_string()),
+        ];
+        if let Some(n) = seq {
+            notes.push(("sequence", n.to_string()));
+        }
+        self.0.audit_notes().add(&ctx, notes);
+        Ok(NatsConsumerResetOutput {
+            consumer: consumer_info(&out.info),
+            reset_seq: out.reset_seq,
+        })
+    }
+
     /// Deletes a consumer (its position goes with it).
     #[rpc::mutation(perm = "nats.destroy", risk = Risk::Destructive)]
     async fn delete(&self, ctx: Ctx, input: NatsConsumerInput) -> ToolResult<Empty> {
@@ -2851,6 +2945,14 @@ async fn consumer_info_of(
         &serde_json::json!({}),
     )
     .await
+}
+
+/// `CONSUMER.RESET`'s answer: the consumer as it is now, and where it starts.
+#[derive(Deserialize)]
+struct ResetResponse {
+    #[serde(flatten)]
+    info: consumer::Info,
+    reset_seq: u64,
 }
 
 /// `CONSUMER.PAUSE`: a time pauses, no time resumes.
@@ -3112,6 +3214,18 @@ mod tests {
         );
         assert_eq!(e.kind, ToolErrorKind::NotFound);
         assert_eq!(e.remote.unwrap().code, "10059");
+        // A reset's refusal keeps the server's reason, on the sequence (its words name no field).
+        let e = api_error(
+            "reset consumer",
+            ApiError {
+                code: 400,
+                err_code: code::CONSUMER_INVALID_RESET,
+                description: "invalid reset: below start seq".into(),
+            },
+        );
+        assert_eq!(e.kind, ToolErrorKind::Invalid);
+        assert_eq!(e.field.as_deref(), Some("sequence"));
+        assert_eq!(e.message, "invalid reset: below start seq");
     }
 
     #[test]

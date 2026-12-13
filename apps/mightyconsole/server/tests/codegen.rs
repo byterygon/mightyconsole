@@ -1519,6 +1519,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "nats.js.consumers.reset",
+            Mutation,
+            "nats.destroy",
+            Risk::Destructive,
+            defaults,
+        ),
+        (
             "nats.js.consumers.resume",
             Mutation,
             "nats.write",

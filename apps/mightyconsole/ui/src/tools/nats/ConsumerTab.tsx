@@ -16,11 +16,13 @@ import type { NatsConsumerInfo, NatsRetention, NatsStreamConfig, NatsStreamState
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useTabView } from "@/app/tab-view";
 import { DeadLettersView } from "./monitor/DeadLetters";
-import { Delete, Edit, Pause, Play } from "@/lib/icons";
+import { ArrowCounterclockwise, Delete, Edit, Pause, Play } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { ConsumerSheet } from "./ConsumerSheet";
 import { ConfirmDialog, DeleteConsumerDialog, PauseDialog, useAction } from "./JetStreamDialogs";
 import { PriorityGroups } from "./PriorityGroups";
+import { ConsumerResetDialog, type ResetChoice } from "./ConsumerResetDialog";
+import { levelReason, useServerLevel } from "./api-level";
 import { consumerKind } from "./StreamTab";
 import { formatAgo, formatCount, formatDuration, formatUs } from "./format";
 import { Trans, useTranslation } from "react-i18next";
@@ -52,6 +54,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const editGate = useGateFor("nats.js.consumers.update", t(($) => $.refusal.editConsumer), profile);
   const unpinGate = useGateFor("nats.js.consumers.unpin", t(($) => $.refusal.unpinConsumer), profile);
   const stepDownGate = useGateFor("nats.js.consumers.stepDown", t(($) => $.refusal.stepDownLeader), profile);
+  const resetGate = useGateFor("nats.js.consumers.reset", t(($) => $.refusal.resetConsumer), profile);
   const stream = text(tab.params["stream"]);
   const name = text(tab.params["consumer"]);
   const notify = useContext(NoticeContext);
@@ -71,6 +74,11 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const [unpinning, setUnpinning] = useState<{ group: string; client: string } | null>(null);
   const unpinAction = useAction(note);
   const [steppingDown, setSteppingDown] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const resetAction = useAction(note);
+  const level = useServerLevel(client, connId ?? "", connId !== null);
+  // Reset is NATS 2.14's (OQ 156): off with the version, never hidden; the server refuses it too.
+  const resetWhy = levelReason("2.14", level, profile.name);
   const stepDownAction = useAction(note);
   const [editing, setEditing] = useState(false);
   const generation = useRef(0);
@@ -165,6 +173,18 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
       () => setSteppingDown(false),
     );
 
+  const reset = (to: ResetChoice, sequence?: number) =>
+    void resetAction.run(
+      async () => {
+        const out = await client.nats.js.consumers.reset({ connId: connId ?? "", stream, consumer: name, to, ...(sequence === undefined ? {} : { sequence }) });
+        setInfo(out.consumer);
+        // The stream's counts move with the consumer's position.
+        setReloads((n) => n + 1);
+        notify({ title: t(($) => $.reset.done, { name, sequence: formatCount(out.resetSeq) }), type: "success" });
+      },
+      () => setResetting(false),
+    );
+
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const c = info?.config;
   const subtitle = c
@@ -220,6 +240,11 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
             <Gated refusal={editGate}>
               <Button appearance="secondary" onClick={() => setEditing(true)} disabled={!info || gone}>
                 <Icon icon={Edit} /> {t(($) => $.action.edit)}
+              </Button>
+            </Gated>
+            <Gated refusal={resetGate}>
+              <Button appearance="secondary" onClick={() => setResetting(true)} disabled={!info || gone || resetWhy !== null} title={resetWhy ?? undefined}>
+                <Icon icon={ArrowCounterclockwise} /> {t(($) => $.reset.action)}
               </Button>
             </Gated>
             <Gated refusal={deleteGate}>
@@ -342,6 +367,23 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
         error={stepDownAction.error}
         onConfirm={stepDown}
       />
+      {info && state && streamConfig ? (
+        <ConsumerResetDialog
+          open={resetting}
+          onOpenChange={(o) => {
+            setResetting(o);
+            resetAction.clear();
+          }}
+          info={info}
+          state={state}
+          retention={streamConfig.retention}
+          stream={stream}
+          profileName={profile.name}
+          busy={resetAction.busy}
+          error={resetAction.error}
+          onReset={reset}
+        />
+      ) : null}
       <DeleteConsumerDialog
         open={deleting}
         onOpenChange={(o) => {
