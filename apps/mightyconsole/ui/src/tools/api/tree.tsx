@@ -6,12 +6,14 @@ import type { ReactNode } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
+import { Badge } from "@/components/ui/badge";
 import { RelativeTime } from "@/components/ui/relative-time";
 import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { ArrowClockwise, ChevronDown, Document, Folder, Info, Shield, Warning } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
+import { treeMarks } from "./changes";
 import { ENV_TEXT, environmentsOf, envColor } from "./profile";
 import { chooseEnvironment, clientOf, reloadItems, stateOf, syncNow } from "./state";
 
@@ -34,6 +36,13 @@ export const node = {
   folder: (p: string, id: string) => `${p}/fd/${id}`,
   notInSpec: (p: string) => `${p}/notin`,
 };
+
+/** "new", "changed" or "moved" after a sync (mockup c-banner). */
+const markBadge = (mark: "new" | "changed" | "moved"): ReactNode => (
+  <Badge variant={mark === "new" ? "success" : "warning"} appearance="tint">
+    {mark === "new" ? t(($) => $.tree.markNew, { ns: "api" }) : mark === "changed" ? t(($) => $.tree.markChanged, { ns: "api" }) : t(($) => $.tree.markMoved, { ns: "api" })}
+  </Badge>
+);
 
 /** The tag an endpoint is drawn under: its first, or the group of endpoints without one. */
 export const tagOf = (e: Pick<ApiEndpoint, "tags">): string => e.tags[0] ?? "";
@@ -175,7 +184,8 @@ const requestNode = (p: string, item: ApiItemSummary, connId: string): ResourceN
 
 /** The whole tree under a connected API. */
 export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
-  const { index, items } = stateOf(connId);
+  const { index, items, changes } = stateOf(connId);
+  const marks = treeMarks(changes);
   const rows: ResourceNode[] = [envNode(p, connId), specNode(p, connId)];
   if (!index) return rows;
   const requests = items.filter((i) => i.kind === "request");
@@ -196,7 +206,11 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
           label: e.path,
           keywords: [e.method, e.summary, e.operationId].filter(Boolean).join(" "),
           icon: <Method method={e.method} />,
-          ...(e.deprecated ? { meta: <span className="text-caption-1 text-fg-muted line-through">{t(($) => $.tree.deprecated, { ns: "api" })}</span> } : {}),
+          ...(marks.has(e.key)
+            ? { meta: markBadge(marks.get(e.key)!) }
+            : e.deprecated
+              ? { meta: <span className="text-caption-1 text-fg-muted line-through">{t(($) => $.tree.deprecated, { ns: "api" })}</span> }
+              : {}),
           open: own[0] ? openRequest(own[0]) : openEndpoint(e),
           ...(own.length > 0 ? { children: own.map((r) => requestNode(p.id, r, connId)) } : {}),
         };

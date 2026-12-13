@@ -14,16 +14,16 @@ export interface SpecParam {
 }
 
 const IN: readonly string[] = ["path", "query", "header", "cookie"];
-const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+export const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
-function deref(v: unknown, refs: Record<string, unknown>): Record<string, unknown> {
+export function deref(v: unknown, refs: Record<string, unknown>): Record<string, unknown> {
   let o = obj(v);
   // A chain of references, at most a few deep; a loop or a missing one gives what is there.
   for (let i = 0; i < 8 && typeof o["$ref"] === "string" && o["$ref"] in refs; i++) o = obj(refs[o["$ref"] as string]);
   return o;
 }
 
-function typeOf(schema: Record<string, unknown>): string {
+export function typeOf(schema: Record<string, unknown>): string {
   if (Array.isArray(schema["enum"])) return `enum ${(schema["enum"] as unknown[]).map(String).join(", ")}`;
   const type = typeof schema["type"] === "string" ? (schema["type"] as string) : "";
   const format = typeof schema["format"] === "string" ? (schema["format"] as string) : "";

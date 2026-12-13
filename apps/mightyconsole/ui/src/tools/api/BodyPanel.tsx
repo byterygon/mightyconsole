@@ -16,8 +16,8 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { Select, SelectItem } from "@/components/ui/select";
-import type { ApiBody, ApiFileRef, ApiFormField } from "@/gen/api";
-import { Add, Delete, Document } from "@/lib/icons";
+import type { ApiBody, ApiFileRef, ApiFormField, ApiMark } from "@/gen/api";
+import { Add, Delete, Document, Warning } from "@/lib/icons";
 
 export type BodyKind = "none" | "raw" | "form" | "multipart" | "binary" | "graphql";
 
@@ -52,6 +52,27 @@ export function bodyOfKind(kind: BodyKind, specTypes: readonly string[]): ApiBod
       return { ...empty(specTypes.find((m) => !m.includes("json") && m !== FORM && !m.startsWith(MULTIPART)) ?? BINARY), file: null };
     case "graphql":
       return { ...empty("application/json"), graphql: { query: "", variables: "" } };
+  }
+}
+
+/** A new property of the spec put into a JSON body at its pointer (`/user/name`), empty; null when the text is not JSON or the place is inside an array. */
+export function insertProperty(text: string, pointer: string): string | null {
+  const path = pointer.split("/").slice(1);
+  if (path.length === 0 || path.includes("*")) return null;
+  try {
+    const root: unknown = text.trim() === "" ? {} : JSON.parse(text);
+    let at = root as Record<string, unknown>;
+    if (typeof at !== "object" || at === null || Array.isArray(at)) return null;
+    for (const key of path.slice(0, -1)) {
+      const next = at[key];
+      if (typeof next === "object" && next !== null && !Array.isArray(next)) at = next as Record<string, unknown>;
+      else if (next === undefined) at = at[key] = {};
+      else return null;
+    }
+    at[path.at(-1)!] = "";
+    return JSON.stringify(root, null, 2);
+  } catch {
+    return null;
   }
 }
 
@@ -114,7 +135,7 @@ function FilePick({ client, connId, file, onFile, label }: { client: MightyClien
   );
 }
 
-export function BodyPanel({ client, connId, body, onChange, specTypes }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[] }) {
+export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [] }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[] }) {
   const { t } = useTranslation("api");
   const kind = kindOf(body);
   const kinds: { value: BodyKind; label: string }[] = [
@@ -213,6 +234,29 @@ export function BodyPanel({ client, connId, body, onChange, specTypes }: { clien
           <AlertTitle>{t(($) => $.body.filesTitle)}</AlertTitle>
           <AlertDescription>{t(($) => $.body.filesLine)}</AlertDescription>
         </Alert>
+      ) : null}
+      {marks.length > 0 ? (
+        <ul className="flex flex-col gap-stack-xs" aria-label={t(($) => $.marks.bodyTitle, { count: marks.length })} data-testid="body-marks">
+          {marks.map((m) => {
+            const name = m.field.replace(/^(body|form):/, "");
+            const text = body && kind === "raw" && m.kind === "new" ? insertProperty(body.text, name) : null;
+            return (
+              <li key={m.field + m.kind} className="flex flex-wrap items-center gap-inline-md text-caption-1 text-warning-fg">
+                <Icon icon={Warning} size="sm" />
+                {m.kind === "new" ? (m.required ? t(($) => $.marks.bodyNewRequired, { name }) : t(($) => $.marks.bodyNew, { name })) : null}
+                {m.kind === "removed" ? t(($) => $.marks.bodyRemoved, { name }) : null}
+                {m.kind === "retyped" ? t(($) => $.marks.bodyRetyped, { name, type: m.expected ?? "" }) : null}
+                {m.kind === "mediaType" ? t(($) => $.marks.bodyMediaType) : null}
+                {m.kind === "uncheckable" ? t(($) => $.marks.bodyUncheckable, { name }) : null}
+                {text !== null && body ? (
+                  <Button size="small" appearance="subtle" onClick={() => onChange({ ...body, text })}>
+                    {t(($) => $.marks.insert)}
+                  </Button>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
       ) : null}
       {kind === "raw" ? <p className="text-caption-1 text-fg-muted">{t(($) => $.body.variablesHint)}</p> : null}
     </div>

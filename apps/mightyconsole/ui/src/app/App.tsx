@@ -28,6 +28,7 @@ import { loadProfiles, recordStatesOf } from "@/profiles/migrate";
 import { browserKey, deleteProfile as deleteServerProfile, importRecord, listProfiles as listServerProfiles, saveProfile as saveServerProfile, updateRecord as updateServerRecord } from "@/profiles/server";
 import type { ProfileRecord } from "@/profiles/record";
 import { applyImport, exportFile, exportFileName, type ImportPlan, planImport, remapHop, importedLine, parentsFirst } from "@/profiles/transfer";
+import { announce } from "@/tools/api/state";
 import { TOOLS, toolById, toolCategory, toolIcon } from "@/tools/registry";
 import type { DescribedError, LiveState, ResourceNode, TabActionHandlers, TabEntry, TabPlace, TabProps, TabRecord, ToolModule } from "@/tools/types";
 import { AccessPage, AccessProvider, type AccessValue, DeniedTab, Gated, deniedItem, refusalToast } from "./access-ui";
@@ -499,6 +500,18 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   const handleEvent = (event: AppEvent) => {
     if (event.kind === "StreamProgress") return services.progress.publish(event);
     if (event.kind === "SshHostChanged" || event.kind === "RouteChanged" || event.kind === "ProxyChanged" || event.kind === "LinkChanged") return reloadHosts();
+    if (event.kind === "ApiSpecChanged") {
+      // A version that breaks callers (DOC-30 §3.17.6): a badge on the API and a toast that opens the change log.
+      announce(event.profile, event.version, event.breaking);
+      const name = profileById(event.profile)?.name ?? "";
+      toast.add({
+        title: i18n.t(($) => $.toast.title, { ns: "api", name, count: event.breaking, version: event.version }),
+        type: "warning",
+        timeout: 0,
+        actionProps: { children: i18n.t(($) => $.banner.see, { ns: "api" }), onClick: () => openTabOf(event.profile, { kind: "api.changes", params: {}, title: i18n.t(($) => $.changes.tab, { ns: "api" }) }) },
+      });
+      return;
+    }
     if (event.kind === "ProfileChanged") {
       // A host lists the profiles that use it.
       reloadHosts();

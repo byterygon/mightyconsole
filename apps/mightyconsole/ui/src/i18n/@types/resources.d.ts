@@ -373,6 +373,12 @@ export default interface Resources {
     }
   },
   "api": {
+    "attach": {
+      "endpoint": "Endpoint",
+      "line": "Your values move across by field name.",
+      "submit": "Attach",
+      "title": "Attach to another endpoint"
+    },
     "auth": {
       "api": "The API's value for {{env}}",
       "apiNotSet": "Not set",
@@ -398,6 +404,17 @@ export default interface Resources {
     },
     "badge": {
       "unencrypted": "Unencrypted"
+    },
+    "banner": {
+      "added": "{{count}} endpoint added" | "{{count}} endpoints added",
+      "changed": "{{count}} changed" | "{{count}} changed",
+      "dismiss": "Dismiss",
+      "missing": "{{count}} of your requests now misses a required field" | "{{count}} of your requests now miss a required field",
+      "moved": "{{count}} moved" | "{{count}} moved",
+      "notIn": "{{count}} of your requests is not in the spec any more" | "{{count}} of your requests are not in the spec any more",
+      "removed": "{{count}} removed" | "{{count}} removed",
+      "see": "See what changed",
+      "title": "Spec updated"
     },
     "body": {
       "addField": "Add a field",
@@ -431,6 +448,51 @@ export default interface Resources {
       "uploading": "Uploading… {{sent}}",
       "variables": "GraphQL variables",
       "variablesHint": "Type {{ for a variable; {{$ for a value made at send time."
+    },
+    "changes": {
+      "added": "New endpoint",
+      "addedGroup": "Added",
+      "back": "Back to the log",
+      "body": "Request body changed",
+      "breaking": "Breaking",
+      "breakingCount": "{{count}} breaking" | "{{count}} breaking",
+      "by": "by {{who}}",
+      "compare": "Compare two versions of an endpoint",
+      "compared": "v{{to}} compared with v{{from}}",
+      "copy": "Copy as Markdown",
+      "enumValueRemoved": "Enum value removed: {{at}}",
+      "first": "The first version kept: there is nothing before it to compare with.",
+      "from": "From version",
+      "infoVersion": "The API's own version went from {{from}} to {{to}}.",
+      "kept": "The last 20 versions are kept.",
+      "mediaTypeRemoved": "Media type removed: {{at}}",
+      "missing": "{{count}} request now misses a required field" | "{{count}} requests now miss a required field",
+      "moved": "Moved: was {{from}} (same operationId {{operationId}})",
+      "movedMine": "{{count}} request moved" | "{{count}} requests moved",
+      "none": "No version yet",
+      "notIn": "{{count}} request is not in the spec any more" | "{{count}} requests are not in the spec any more",
+      "nothing": "Nothing changed.",
+      "other": "Other changes",
+      "paramAdded": "Parameter {{at}} added",
+      "paramRemoved": "Parameter {{at}} removed",
+      "removed": "Endpoint removed",
+      "requiredParam": "Required {{at}} added",
+      "requiredProperty": "Required property {{at}} added",
+      "responses": "Responses changed: {{statuses}}",
+      "retyped": "{{at}} was {{from}}, now {{to}}",
+      "security": "Security changed",
+      "securityAdded": "Security requirement added: {{at}}",
+      "serversAdded": "Servers added: {{servers}}.",
+      "serversRemoved": "Servers removed: {{servers}}.",
+      "tab": "Changes",
+      "title": "Change log · {{name}}",
+      "to": "To version",
+      "touchesBoth": "touches {{requests}} of your requests, {{samples}} samples",
+      "touchesRequests": "touches {{count}} of your requests" | "touches {{count}} of your requests",
+      "touchesSamples": "touches {{count}} sample" | "touches {{count}} samples",
+      "typeChanged": "Type of {{at}} changed",
+      "versions": "Versions",
+      "yours": "Your requests"
     },
     "colour": {
       "amber": "Amber",
@@ -598,6 +660,29 @@ export default interface Resources {
       "title": "History · {{name}}",
       "when": "When"
     },
+    "marks": {
+      "attach": "Attach to another endpoint",
+      "bodyMediaType": "The spec no longer takes this media type.",
+      "bodyNew": "New in the spec: {{name}}",
+      "bodyNewRequired": "New in the spec, required: {{name}}",
+      "bodyRemoved": "{{name}} is not in the spec any more",
+      "bodyRetyped": "{{name}}: the spec now expects {{type}}",
+      "bodyTitle": "{{count}} part no longer fits the spec" | "{{count}} parts no longer fit the spec",
+      "bodyUncheckable": "Can't check this part: {{name}}",
+      "copyValue": "Copy the value of {{was}}",
+      "insert": "Insert",
+      "movedLine": "Found again by its operationId; it was {{was}}. Your values are kept.",
+      "movedTitle": "Moved in the spec",
+      "new": "New in the spec.",
+      "newRequired": "New in the spec, required. Nothing is sent until you fill it.",
+      "notInLine": "Kept as you wrote it and still sendable, outside the spec. Attach it to another endpoint to have the spec check it again.",
+      "notInTitle": "Not in the spec any more",
+      "removed": "Not in the spec any more.",
+      "retyped": "The spec now expects {{type}}.",
+      "sendAnyway": "Send anyway",
+      "sendAnywayOf": "Send {{name}} anyway",
+      "useValue": "Use {{value}}"
+    },
     "nothing": {
       "line": "Tried 1 address in {{seconds}} s. Paste the link of the spec itself (JSON or YAML), or add the API without a spec." | "Tried {{count}} addresses in {{seconds}} s. Paste the link of the spec itself (JSON or YAML), or add the API without a spec.",
       "plain": "Add it without a spec (plain HTTP)",
@@ -743,6 +828,10 @@ export default interface Resources {
       "syncNow": "Sync now",
       "version": "Spec v{{version}}"
     },
+    "toast": {
+      "hint": "{{count}} breaking change in spec v{{version}}" | "{{count}} breaking changes in spec v{{version}}",
+      "title": "{{name}}: spec v{{version}} has {{count}} breaking change" | "{{name}}: spec v{{version}} has {{count}} breaking changes"
+    },
     "tool": {
       "description": "OpenAPI from a Swagger link, each person's own requests, sent from the server.",
       "label": "API client"
@@ -756,6 +845,9 @@ export default interface Resources {
       "deleteTitle": "Delete {{name}}?",
       "deprecated": "deprecated",
       "folders": "Folders",
+      "markChanged": "changed",
+      "markMoved": "moved",
+      "markNew": "new",
       "marks": "{{count}} field no longer fits the spec" | "{{count}} fields no longer fit the spec",
       "name": "Name",
       "nameRequired": "Type a name",

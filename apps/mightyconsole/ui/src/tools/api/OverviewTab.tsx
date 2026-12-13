@@ -15,6 +15,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { ArrowClockwise, History, Shield } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { ENV_TEXT, environmentsOf, envColor, specOf } from "./profile";
+import { SpecBanner } from "./SpecBanner";
 import { chooseEnvironment, syncNow, useApiState } from "./state";
 
 export function OverviewTab({ profile, connId, client, note, openTab }: TabProps) {
@@ -50,6 +51,7 @@ export function OverviewTab({ profile, connId, client, note, openTab }: TabProps
         }
       />
       <PageRegion className="flex flex-col gap-stack-lg overflow-auto p-inset-lg">
+        <SpecBanner connId={connId} client={client} openTab={openTab} note={note} />
         {state.error ? <ErrorState error={note(state.error)} /> : null}
         {state.loading && !versions ? <LoadingRows label={t(($) => $.overview.loading)} /> : null}
         {spec && failed ? (

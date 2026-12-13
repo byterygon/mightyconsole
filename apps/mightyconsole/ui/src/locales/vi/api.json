@@ -1,4 +1,10 @@
 {
+  "attach": {
+    "endpoint": "Endpoint",
+    "line": "Giá trị của bạn được chuyển sang theo tên trường.",
+    "submit": "Gắn",
+    "title": "Gắn vào endpoint khác"
+  },
   "auth": {
     "api": "Giá trị của API cho {{env}}",
     "apiNotSet": "Chưa đặt",
@@ -24,6 +30,17 @@
   },
   "badge": {
     "unencrypted": "Không mã hoá"
+  },
+  "banner": {
+    "added_other": "Thêm {{count}} endpoint",
+    "changed_other": "{{count}} endpoint đổi",
+    "dismiss": "Ẩn",
+    "missing_other": "{{count}} request của bạn giờ thiếu trường bắt buộc",
+    "moved_other": "{{count}} endpoint chuyển chỗ",
+    "notIn_other": "{{count}} request của bạn không còn trong spec",
+    "removed_other": "Bỏ {{count}} endpoint",
+    "see": "Xem thay đổi",
+    "title": "Spec đã cập nhật"
   },
   "body": {
     "addField": "Thêm trường",
@@ -57,6 +74,51 @@
     "uploading": "Đang tải lên… {{sent}}",
     "variables": "Biến GraphQL",
     "variablesHint": "Gõ {{ cho biến; {{$ cho giá trị tạo lúc gửi."
+  },
+  "changes": {
+    "added": "Endpoint mới",
+    "addedGroup": "Thêm mới",
+    "back": "Về nhật ký",
+    "body": "Body của request đã đổi",
+    "breaking": "Gây lỗi",
+    "breakingCount_other": "{{count}} gây lỗi",
+    "by": "bởi {{who}}",
+    "compare": "So sánh hai phiên bản của endpoint",
+    "compared": "v{{to}} so với v{{from}}",
+    "copy": "Sao chép dạng Markdown",
+    "enumValueRemoved": "Đã bỏ giá trị enum: {{at}}",
+    "first": "Đây là phiên bản đầu tiên được giữ: chưa có gì trước nó để so sánh.",
+    "from": "Từ phiên bản",
+    "infoVersion": "Phiên bản của chính API đổi từ {{from}} sang {{to}}.",
+    "kept": "Giữ 20 phiên bản gần nhất.",
+    "mediaTypeRemoved": "Đã bỏ media type: {{at}}",
+    "missing_other": "{{count}} request giờ thiếu trường bắt buộc",
+    "moved": "Chuyển chỗ: trước là {{from}} (cùng operationId {{operationId}})",
+    "movedMine_other": "{{count}} request chuyển chỗ",
+    "none": "Chưa có phiên bản nào",
+    "nothing": "Không có gì đổi.",
+    "notIn_other": "{{count}} request không còn trong spec",
+    "other": "Thay đổi khác",
+    "paramAdded": "Thêm param {{at}}",
+    "paramRemoved": "Bỏ param {{at}}",
+    "removed": "Endpoint đã bị bỏ",
+    "requiredParam": "Thêm {{at}} bắt buộc",
+    "requiredProperty": "Thêm property bắt buộc {{at}}",
+    "responses": "Response đổi: {{statuses}}",
+    "retyped": "{{at}} trước là {{from}}, giờ là {{to}}",
+    "security": "Security đã đổi",
+    "securityAdded": "Thêm yêu cầu security: {{at}}",
+    "serversAdded": "Thêm server: {{servers}}.",
+    "serversRemoved": "Bỏ server: {{servers}}.",
+    "tab": "Thay đổi",
+    "title": "Nhật ký thay đổi · {{name}}",
+    "to": "Đến phiên bản",
+    "touchesBoth": "ảnh hưởng {{requests}} request của bạn, {{samples}} request mẫu",
+    "touchesRequests_other": "ảnh hưởng {{count}} request của bạn",
+    "touchesSamples_other": "ảnh hưởng {{count}} request mẫu",
+    "typeChanged": "Kiểu của {{at}} đã đổi",
+    "versions": "Phiên bản",
+    "yours": "Request của bạn"
   },
   "colour": {
     "amber": "Vàng hổ phách",
@@ -231,6 +293,29 @@
     "title": "Lịch sử · {{name}}",
     "when": "Thời điểm"
   },
+  "marks": {
+    "attach": "Gắn vào endpoint khác",
+    "bodyMediaType": "Spec không còn nhận media type này.",
+    "bodyNew": "Mới trong spec: {{name}}",
+    "bodyNewRequired": "Mới trong spec, bắt buộc: {{name}}",
+    "bodyRemoved": "{{name}} không còn trong spec",
+    "bodyRetyped": "{{name}}: spec giờ mong đợi {{type}}",
+    "bodyTitle_other": "{{count}} phần không còn khớp spec",
+    "bodyUncheckable": "Không kiểm tra được phần này: {{name}}",
+    "copyValue": "Chép giá trị của {{was}}",
+    "insert": "Chèn",
+    "movedLine": "Tìm lại theo operationId; trước là {{was}}. Giá trị của bạn được giữ.",
+    "movedTitle": "Đã chuyển chỗ trong spec",
+    "new": "Mới trong spec.",
+    "newRequired": "Mới trong spec, bắt buộc. Chưa gửi gì cho tới khi bạn điền.",
+    "notInLine": "Giữ nguyên như bạn viết và vẫn gửi được, ngoài spec. Gắn vào endpoint khác để spec kiểm tra lại.",
+    "notInTitle": "Không còn trong spec",
+    "removed": "Không còn trong spec.",
+    "retyped": "Spec giờ mong đợi {{type}}.",
+    "sendAnyway": "Vẫn gửi",
+    "sendAnywayOf": "Vẫn gửi {{name}}",
+    "useValue": "Dùng {{value}}"
+  },
   "nothing": {
     "line_one": "Đã thử 1 địa chỉ trong {{seconds}} s. Dán liên kết của chính spec (JSON hoặc YAML), hoặc thêm API không có spec.",
     "line_other": "Đã thử {{count}} địa chỉ trong {{seconds}} s. Dán liên kết của chính spec (JSON hoặc YAML), hoặc thêm API không có spec.",
@@ -378,6 +463,10 @@
     "syncNow": "Đồng bộ ngay",
     "version": "Spec v{{version}}"
   },
+  "toast": {
+    "hint_other": "{{count}} thay đổi gây lỗi ở spec v{{version}}",
+    "title_other": "{{name}}: spec v{{version}} có {{count}} thay đổi gây lỗi"
+  },
   "tool": {
     "description": "OpenAPI từ liên kết Swagger, request riêng của mỗi người, gửi từ máy chủ.",
     "label": "API client"
@@ -391,6 +480,9 @@
     "deleteTitle": "Xoá {{name}}?",
     "deprecated": "không dùng nữa",
     "folders": "Thư mục",
+    "markChanged": "đổi",
+    "markMoved": "chuyển",
+    "markNew": "mới",
     "marks_other": "{{count}} trường không còn khớp spec",
     "name": "Tên",
     "nameRequired": "Hãy gõ một tên",
