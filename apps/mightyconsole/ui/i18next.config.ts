@@ -52,6 +52,7 @@ export default defineConfig({
     // English is copied English, and fails.
     ignoreKeys: [
       // API client (glossary, DOC-30 OQ 48): spec, definition, OpenAPI, Basic and the tool's name stay English.
+      "api:attach.endpoint",
       "api:definitions.pick",
       "api:form.credentialBasic",
       "api:found.spec",

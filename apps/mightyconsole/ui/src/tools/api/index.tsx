@@ -9,13 +9,14 @@ import { i18n } from "@/i18n/i18n";
 import { Send } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ToolModule } from "../types";
+import { ChangesTab } from "./ChangesTab";
 import { ConnectionForm } from "./ConnectionForm";
 import { FolderTab } from "./FolderTab";
 import { HistoryTab } from "./HistoryTab";
 import { OverviewTab } from "./OverviewTab";
 import { profile, unencrypted } from "./profile";
 import { RequestTab } from "./RequestTab";
-import { apiTreeData, connOf, release } from "./state";
+import { apiTreeData, connOf, noticeOf, release } from "./state";
 import { apiTree, lineageOf, node } from "./tree";
 
 const k = (key: (t: typeof i18n.t) => string) => key(i18n.t);
@@ -48,7 +49,7 @@ export const apiTool: ToolModule = {
   sidebarTree: ({ profile: p, connId }) => apiTree(p, connId),
   sidebarData: apiTreeData,
   nodeOfTab: ({ kind, params }, p) => {
-    if (kind === "api.overview" || kind === "api.history") return [node.spec(p.id)];
+    if (kind === "api.overview" || kind === "api.history" || kind === "api.changes") return [node.spec(p.id)];
     const connId = connOf(p.id);
     return (kind === "api.request" || kind === "api.folder") && connId ? lineageOf(p, connId, params) : [];
   },
@@ -56,10 +57,17 @@ export const apiTool: ToolModule = {
     "api.overview": { title: () => k((t) => t(($) => $.tree.overview, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.tree.overview, { ns: "api" })), Component: OverviewTab },
     "api.request": { title: requestTitle, renderTitle: requestTitle, Component: RequestTab },
     "api.folder": { title: requestTitle, renderTitle: requestTitle, Component: FolderTab },
+    "api.changes": { title: () => k((t) => t(($) => $.changes.tab, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.changes.tab, { ns: "api" })), Component: ChangesTab },
     "api.history": { title: () => k((t) => t(($) => $.history.tab, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.history.tab, { ns: "api" })), Component: HistoryTab },
   },
   actions: [],
-  profileBadges: (record) => (unencrypted(record) ? [{ label: i18n.t(($) => $.badge.unencrypted, { ns: "api" }), tone: "warning", hint: i18n.t(($) => $.form.unencryptedLine, { ns: "api" }) }] : []),
+  profileBadges(record) {
+    const notice = noticeOf(record.id);
+    return [
+      ...(notice ? [{ label: String(notice.breaking), tone: "warning" as const, hint: i18n.t(($) => $.toast.hint, { ns: "api", count: notice.breaking, version: notice.version }) }] : []),
+      ...(unencrypted(record) ? [{ label: i18n.t(($) => $.badge.unencrypted, { ns: "api" }), tone: "warning" as const, hint: i18n.t(($) => $.form.unencryptedLine, { ns: "api" }) }] : []),
+    ];
+  },
   connect: (client, record) => client.api.connect({ profileId: record.id }),
   async disconnect(client, connId) {
     release(connId);

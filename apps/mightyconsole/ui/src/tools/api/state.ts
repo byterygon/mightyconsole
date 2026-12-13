@@ -4,7 +4,7 @@
 // connection; a quiet reload keeps what is shown until the answer comes.
 import { useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
-import type { ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiPrefsOutput, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
+import type { ApiChanges, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiPrefsOutput, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
 import type { SidebarData } from "../types";
 import { specOf } from "./profile";
 
@@ -15,6 +15,8 @@ export interface ApiState {
   prefs: ApiPrefsOutput | null;
   /** My requests and folders (§3.5, §3.16), each with how it fits the current spec. */
   items: ApiItemSummary[];
+  /** What changed since the version I last looked at (§3.4); null when nothing did. */
+  changes: ApiChanges | null;
   loading: boolean;
   /** A sync in flight (Sync now, or the first one). */
   syncing: boolean;
@@ -23,7 +25,7 @@ export interface ApiState {
   error: unknown;
 }
 
-const EMPTY: ApiState = { versions: null, index: null, prefs: null, items: [], loading: true, syncing: false, synced: null, error: null };
+const EMPTY: ApiState = { versions: null, index: null, prefs: null, items: [], changes: null, loading: true, syncing: false, synced: null, error: null };
 const states = new Map<string, ApiState>();
 const listeners = new Set<() => void>();
 let generation = 0;
@@ -53,7 +55,17 @@ export async function reload(client: MightyClient, connId: string, quiet = false
   try {
     const [versions, prefs, { items }] = await Promise.all([client.api.spec.versions({ connId }), client.api.prefs.get({ connId }), client.api.requests.list({ connId })]);
     const index = await readIndex(client, connId, versions.current);
-    set(connId, { versions, prefs, items, index, loading: false, error: null });
+    // The first time I open an API there is nothing to compare with: today's version is the one I have seen.
+    let seen = prefs.seenVersion;
+    if (seen === undefined && versions.current !== undefined) {
+      seen = versions.current;
+      const first = seen;
+      void Promise.resolve()
+        .then(() => client.api.prefs.set({ connId, seenVersion: first }))
+        .catch(() => undefined);
+    }
+    const changes = seen !== undefined && versions.current !== undefined && seen < versions.current ? await client.api.spec.changes({ connId, from: seen, to: versions.current }).catch(() => null) : null;
+    set(connId, { versions, prefs: seen === undefined || seen === prefs.seenVersion ? prefs : { ...prefs, seenVersion: seen }, items, index, changes, loading: false, error: null });
   } catch (e) {
     set(connId, { loading: false, error: e });
   }
@@ -79,6 +91,14 @@ export async function syncNow(client: MightyClient, connId: string): Promise<Api
 export async function chooseEnvironment(client: MightyClient, connId: string, id: string): Promise<void> {
   const prefs = await client.api.prefs.set({ connId, activeEnvironment: id });
   set(connId, { prefs });
+}
+
+/** "Dismiss" on the banner, and opening the change log: the version I have now is the one I have seen. */
+export async function markSeen(client: MightyClient, connId: string): Promise<void> {
+  const current = stateOf(connId).versions?.current;
+  if (current === undefined) return;
+  const prefs = await client.api.prefs.set({ connId, seenVersion: current });
+  set(connId, { prefs, changes: null });
 }
 
 /** My variables (§3.7), every scope at once; kept on the server. */
@@ -151,3 +171,25 @@ export async function reloadItems(client: MightyClient, connId: string): Promise
   const { items } = await client.api.requests.list({ connId });
   set(connId, { items });
 }
+
+// ---- Breaking versions announced on app.events (§3.17.6) -------------------------------------------
+// A badge on the API's row and a toast until the person opens the change log; kept for this page
+// only: the server sends the event to people who opened the API lately, the banner (seenVersion)
+// is what survives a reload.
+const notices = new Map<string, { version: number; breaking: number }>();
+
+/** An `ApiSpecChanged` arrived. */
+export function announce(profileId: string, version: number, breaking: number): void {
+  notices.set(profileId, { version, breaking });
+  generation++;
+  for (const l of listeners) l();
+}
+
+/** The change log was opened: the badge goes. */
+export function clearNotice(profileId: string): void {
+  if (!notices.delete(profileId)) return;
+  generation++;
+  for (const l of listeners) l();
+}
+
+export const noticeOf = (profileId: string) => notices.get(profileId);

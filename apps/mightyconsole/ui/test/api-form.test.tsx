@@ -212,7 +212,7 @@ describe("the API's page", () => {
         },
       },
         requests: { list: async () => ({ items: [] }) },
-        prefs: { get: async () => ({ environmentChosen: false, variables: {}, favourites: [], recent: [] }), set: async (input: { activeEnvironment: string }) => (chosen.push(input.activeEnvironment), { activeEnvironment: input.activeEnvironment, environmentChosen: true, variables: {}, favourites: [], recent: [] }) },
+        prefs: { get: async () => ({ environmentChosen: false, variables: {}, favourites: [], recent: [] }), set: async (input: { activeEnvironment?: string }) => (input.activeEnvironment !== undefined && chosen.push(input.activeEnvironment), { activeEnvironment: input.activeEnvironment, environmentChosen: true, variables: {}, favourites: [], recent: [] }) },
       },
     };
     return { client, chosen, syncs };

@@ -3,29 +3,32 @@
 // active environment's base URL, set by the API's editors, then the path); Params come from the
 // spec; Headers, Auth, Body and Variables are mine. Ctrl+S saves; Send (Ctrl+Enter) goes to the
 // active environment through the server (§3.8), and the response shows beside the request.
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Gated, useGateFor } from "@/app/access-ui";
 import { useLeaveGuard } from "@/app/leave-guard";
 import { Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogCancel, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { KeyValueEditor, type KeyValueEntry } from "@/components/ui/key-value-editor";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ApiAuthChoice, ApiFinding, ApiItem, ApiItemDraft, ApiParamValue } from "@/gen/api";
+import type { ApiAuthChoice, ApiFinding, ApiFit, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
 import { LockClosed, Save, Send, Shield, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
 import type { DescribedError, TabProps } from "../types";
+import { AttachDialog } from "./AttachDialog";
 import { AuthPanel } from "./AuthPanel";
 import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
 import { environmentsOf } from "./profile";
+import { SpecBanner } from "./SpecBanner";
 import { ResponsePane, type Shown } from "./ResponsePane";
 import { procedureOf } from "./send";
 import { reloadItems, useApiState } from "./state";
@@ -55,13 +58,14 @@ const valueOf = (d: Draft, p: Pick<ApiParamValue, "in" | "name">) => d.params.fi
 
 function withValue(d: Draft, p: Pick<ApiParamValue, "in" | "name">, value: string): Draft {
   const rest = d.params.filter((v) => !(v.in === p.in && v.name === p.name));
-  return { ...d, params: value === "" ? rest : [...rest, { in: p.in, name: p.name, value, sendAnyway: false }] };
+  const kept = d.params.find((v) => v.in === p.in && v.name === p.name)?.sendAnyway ?? false;
+  return { ...d, params: value === "" && !kept ? rest : [...rest, { in: p.in, name: p.name, value, sendAnyway: kept }] };
 }
 
 /** The path with each `{name}` replaced by its value, kept as `{name}` when empty. */
 const filled = (path: string, d: Draft) => path.replace(/\{([^}]+)\}/g, (all, name: string) => valueOf(d, { in: "path", name }) || all);
 
-export function RequestTab({ profile, connId, client, tab, note, navigate, updateProfile }: TabProps) {
+export function RequestTab({ profile, connId, client, tab, note, navigate, openTab, updateProfile }: TabProps) {
   const { t } = useTranslation("api");
   const state = useApiState(connId);
   // `new`: a request outside the spec, in the folder it names ("" for none).
@@ -74,6 +78,11 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
   const [saveError, setSaveError] = useState<DescribedError | null>(null);
   const [spec, setSpec] = useState<SpecParam[] | null>(null);
   const [bodyTypes, setBodyTypes] = useState<string[]>([]);
+  // How the request fits the spec now (§3.5): where it is attached and the fields that no longer fit.
+  const [fit, setFit] = useState<ApiFit | null>(null);
+  const [specPath, setSpecPath] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [inherited, setInherited] = useState<ApiAuthChoice | undefined>(undefined);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
@@ -104,10 +113,13 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
       const got = params.request ? await client.api.requests.get({ connId, id: params.request }) : null;
       const item = got?.request ?? null;
       const sent = !item && params.history ? (await client.api.history.get({ connId, id: params.history })).request : null;
-      const key = item?.endpoint ?? sent?.endpoint ?? params.endpoint ?? null;
+      // A moved request is read from the endpoint it was found at now.
+      const key = (item ? (got?.fit.match.key ?? item.endpoint) : null) ?? sent?.endpoint ?? params.endpoint ?? null;
       const detail = key ? await client.api.spec.endpoint({ connId, key, version: null }).catch(() => null) : null;
       if (gone) return;
       setSpec(detail ? paramsOf(detail) : null);
+      setFit(got?.fit ?? null);
+      setSpecPath(detail && item && got?.fit.match.state === "moved" ? detail.path : null);
       const types = detail ? bodyTypesOf(detail) : [];
       setBodyTypes(types);
       setInherited(got?.inherited.auth);
@@ -123,7 +135,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
       gone = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t only names a new request
-  }, [client, connId, params.request, params.endpoint, params.new, params.history]);
+  }, [client, connId, params.request, params.endpoint, params.new, params.history, reloadKey]);
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   if (error) return <ErrorState error={note(error)} />;
@@ -132,7 +144,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
   const envs = environmentsOf(profile.fields);
   const active = envs.find((e) => e.id === state.prefs?.activeEnvironment);
   const method = draft.method ?? "GET";
-  const path = draft.path ?? "";
+  const path = specPath ?? draft.path ?? "";
   const inSpec = spec !== null && draft.endpoint;
   const query = draft.params.filter((p) => p.in === "query" && p.value !== "");
   const gone = inSpec ? draft.params.filter((v) => !spec.some((p) => p.in === v.in && p.name === v.name)) : [];
@@ -193,22 +205,62 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
       if (!sendOff) void send();
     }
   };
-  const row = (p: SpecParam) => (
-    <tr key={`${p.in} ${p.name}`} className="border-b border-border-subtle">
-      <td className="py-stack-xs pe-inline-md font-mono text-body-1">
-        {p.name}
-        {p.required ? (
-          <span className="text-danger-fg" title={t(($) => $.request.required)}>
-            *
-          </span>
+  const bodyMarks = (fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field)).length;
+  const paramMarks = (fit?.marks.length ?? 0) - bodyMarks;
+  const marksOf = (p: Pick<SpecParam, "in" | "name">): ApiMark[] => (fit?.marks ?? []).filter((m) => m.field === `${p.in}:${p.name}`);
+  const setSendAnyway = (p: Pick<ApiParamValue, "in" | "name">, on: boolean) => setDraft({ ...draft, params: draft.params.map((v) => (v.in === p.in && v.name === p.name ? { ...v, sendAnyway: on } : v)) });
+  /** A param's row, and under it what the last sync made of it (§3.5, mockup c-params, c-moved). */
+  const row = (p: SpecParam, notInSpec = false) => {
+    const marks = marksOf(p);
+    const sendAnyway = draft.params.find((v) => v.in === p.in && v.name === p.name)?.sendAnyway ?? false;
+    const fresh = marks.find((m) => m.kind === "new");
+    const retyped = marks.find((m) => m.kind === "retyped");
+    const copyFrom = fresh?.was !== undefined ? valueOf(draft, { in: p.in, name: fresh.was }) : "";
+    const note = notInSpec ? t(($) => $.marks.removed) : fresh ? (fresh.required ? t(($) => $.marks.newRequired) : t(($) => $.marks.new)) : retyped ? t(($) => $.marks.retyped, { type: retyped.expected ?? "" }) : null;
+    return (
+      <Fragment key={`${p.in} ${p.name}`}>
+        <tr className={note ? "" : "border-b border-border-subtle"}>
+          <td className={`py-stack-xs pe-inline-md font-mono text-body-1 ${notInSpec ? "line-through" : ""}`}>
+            {p.name}
+            {p.required ? (
+              <span className="text-danger-fg" title={t(($) => $.request.required)}>
+                *
+              </span>
+            ) : null}
+          </td>
+          <td className="py-stack-xs pe-inline-md">
+            <Input size="small" aria-label={t(($) => $.request.valueOf, { name: p.name })} className="font-mono" value={valueOf(draft, p)} placeholder={t(($) => $.request.empty)} onValueChange={(v) => setDraft(withValue(draft, p, v))} />
+          </td>
+          <td className={`py-stack-xs font-mono text-caption-1 text-fg-muted ${p.deprecated ? "line-through" : ""}`}>{p.type}</td>
+        </tr>
+        {note ? (
+          <tr className="border-b border-border-subtle" data-testid="param-mark">
+            <td colSpan={3} className="pb-stack-xs">
+              <span className="flex flex-wrap items-center gap-inline-md text-caption-1 text-warning-fg">
+                <Icon icon={Warning} size="sm" /> {note}
+                {notInSpec ? (
+                  <label className="flex items-center gap-inline-xs text-fg">
+                    <Checkbox checked={sendAnyway} onCheckedChange={(v) => setSendAnyway(p, v === true)} aria-label={t(($) => $.marks.sendAnywayOf, { name: p.name })} />
+                    {t(($) => $.marks.sendAnyway)}
+                  </label>
+                ) : null}
+                {fresh && fresh.was !== undefined && copyFrom !== "" ? (
+                  <Button size="small" appearance="subtle" onClick={() => setDraft(withValue(draft, p, copyFrom))}>
+                    {t(($) => $.marks.copyValue, { was: fresh.was! })}
+                  </Button>
+                ) : null}
+                {fresh && p.type.includes("uuid") && valueOf(draft, p) === "" ? (
+                  <Button size="small" appearance="subtle" onClick={() => setDraft(withValue(draft, p, "{{$uuid}}"))}>
+                    {t(($) => $.marks.useValue, { value: "{{$uuid}}" })}
+                  </Button>
+                ) : null}
+              </span>
+            </td>
+          </tr>
         ) : null}
-      </td>
-      <td className="py-stack-xs pe-inline-md">
-        <Input size="small" aria-label={t(($) => $.request.valueOf, { name: p.name })} className="font-mono" value={valueOf(draft, p)} placeholder={t(($) => $.request.empty)} onValueChange={(v) => setDraft(withValue(draft, p, v))} />
-      </td>
-      <td className={`py-stack-xs font-mono text-caption-1 text-fg-muted ${p.deprecated ? "line-through" : ""}`}>{p.type}</td>
-    </tr>
-  );
+      </Fragment>
+    );
+  };
   const groups: { in: SpecParam["in"]; label: string }[] = [
     { in: "path", label: t(($) => $.request.inPath) },
     { in: "query", label: t(($) => $.request.inQuery) },
@@ -219,6 +271,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
   return (
     <Page>
       <div onKeyDown={onKeyDown} className="contents">
+        <SpecBanner connId={connId} client={client} openTab={openTab} note={note} className="mx-inset-lg mt-inset-lg" />
         <PageHeader
           title={
             <Input aria-label={t(($) => $.request.name)} className="text-subtitle-2" value={draft.name} onValueChange={(name) => setDraft({ ...draft, name })} />
@@ -282,6 +335,23 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
               <AlertDescription>{saveError.title}</AlertDescription>
             </Alert>
           ) : null}
+          {fit?.match.state === "moved" ? (
+            <Alert intent="info" data-testid="moved-note">
+              <AlertTitle>{t(($) => $.marks.movedTitle)}</AlertTitle>
+              <AlertDescription>{t(($) => $.marks.movedLine, { was: fit.match.was ?? "" })}</AlertDescription>
+            </Alert>
+          ) : null}
+          {fit?.match.state === "notInSpec" && draft.id ? (
+            <Alert intent="warning" data-testid="not-in-spec">
+              <AlertTitle>{t(($) => $.marks.notInTitle)}</AlertTitle>
+              <AlertDescription>{t(($) => $.marks.notInLine)}</AlertDescription>
+              <AlertActions>
+                <Button size="small" onClick={() => setAttaching(true)}>
+                  {t(($) => $.marks.attach)}
+                </Button>
+              </AlertActions>
+            </Alert>
+          ) : null}
           {findings.length > 0 ? (
             <Alert intent="warning" data-testid="secret-findings">
               <AlertTitle>{t(($) => $.request.findingsTitle, { count: findings.length })}</AlertTitle>
@@ -293,10 +363,16 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
           <ResizablePanel defaultSize={50} minSize={30} className="flex min-h-0 min-w-0 flex-col overflow-auto px-inset-lg pt-stack-sm">
           <Tabs defaultValue="params">
             <TabsList aria-label={t(($) => $.request.parts)}>
-              <TabsTrigger value="params">{t(($) => $.request.params)}</TabsTrigger>
+              <TabsTrigger value="params">
+                {t(($) => $.request.params)}
+                {paramMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={t(($) => $.tree.marks, { count: paramMarks })} /> : null}
+              </TabsTrigger>
               <TabsTrigger value="headers">{t(($) => $.request.headers)}</TabsTrigger>
               <TabsTrigger value="auth">{t(($) => $.request.auth)}</TabsTrigger>
-              <TabsTrigger value="body">{t(($) => $.request.body)}</TabsTrigger>
+              <TabsTrigger value="body">
+                {t(($) => $.request.body)}
+                {bodyMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={t(($) => $.tree.marks, { count: bodyMarks })} /> : null}
+              </TabsTrigger>
               <TabsTrigger value="variables">{t(($) => $.request.variables)}</TabsTrigger>
             </TabsList>
             <TabsContent value="params" className="pt-stack-md">
@@ -321,7 +397,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
                               {g.label}
                             </th>
                           </tr>
-                          {rows.map(row)}
+                          {rows.map((p) => row(p))}
                         </tbody>
                       ) : null;
                     })}
@@ -332,7 +408,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
                             {t(($) => $.request.gone)}
                           </th>
                         </tr>
-                        {gone.map((v) => row({ in: v.in, name: v.name, required: false, type: "—", description: "", deprecated: true }))}
+                        {gone.map((v) => row({ in: v.in, name: v.name, required: false, type: "—", description: "", deprecated: true }, true))}
                       </tbody>
                     ) : null}
                   </table>
@@ -364,7 +440,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
               <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited} onChange={(auth) => setDraft({ ...draft, auth })} />
             </TabsContent>
             <TabsContent value="body" className="pt-stack-md">
-              <BodyPanel client={client} connId={connId} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
+              <BodyPanel client={client} connId={connId} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
             </TabsContent>
             <TabsContent value="variables" className="pt-stack-md">
               <VariablesPanel client={client} connId={connId} env={active} />
@@ -394,6 +470,24 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <AttachDialog
+        open={attaching}
+        onOpenChange={setAttaching}
+        endpoints={state.index?.endpoints ?? []}
+        busy={saving}
+        onAttach={(key) => {
+          setSaving(true);
+          client.api.requests
+            .attach({ connId, id: draft.id!, key })
+            .then(async () => {
+              setAttaching(false);
+              await reloadItems(client, connId);
+              setReloadKey((k) => k + 1);
+            })
+            .catch((e: unknown) => (setAttaching(false), setSaveError(note(e))))
+            .finally(() => setSaving(false));
+        }}
+      />
     </Page>
   );
 }
