@@ -273,6 +273,37 @@ fn json_len(value: &Value) -> usize {
     count.0
 }
 
+/// What a save of `current` with `next` fields and the line `planned` (none: it keeps
+/// `stored_line`) unbinds (§3.4.8), for an edit and a move alike: the secrets of each changed
+/// target, every one when its own Reached from takes another way, as a changed route did; an
+/// API's secrets of an environment follow its base URL (DOC-30 §3.9.2).
+fn unbinding(
+    spec: &'static ToolSpec,
+    current: &StoredProfile,
+    next: &Value,
+    stored_line: Option<&tree::LineFields>,
+    planned: Option<&lines::PlannedLine>,
+) -> (Vec<&'static str>, Option<api_tool::Unbound>) {
+    let own_changed = planned.is_some_and(|l| {
+        lines::own_line_changed(
+            stored_line,
+            lines::legacy_line(&current.tool, &current.id, &current.fields).as_ref(),
+            &l.fields,
+        )
+    });
+    let unbind = if own_changed {
+        spec.secrets.to_vec()
+    } else {
+        spec.secrets_to_unbind(&current.fields, next)
+    };
+    let other_way = own_changed
+        || spec::at(&current.fields, spec::ROUTE_FIELD) != spec::at(next, spec::ROUTE_FIELD);
+    let api_unbound = (current.tool == api_tool::TOOL)
+        .then(|| api_tool::Unbound::of(&current.fields, next, other_way))
+        .filter(|u| !u.is_nothing());
+    (unbind, api_unbound)
+}
+
 /// `fields` and `extras` are objects, small enough, and `fields` holds no secret.
 fn check_record(spec: &ToolSpec, fields: &Value, extras: &Value) -> Result<(), ProfileError> {
     if !fields.is_object() {
@@ -941,25 +972,13 @@ impl ProfileService {
             Some(l) => self.may_use_host_by(p, spec, &next.fields, l.from.as_ref(), l.method)?,
             None => self.may_use_host(p, spec, &next.fields)?,
         }
-        // Its own Reached from taking another way unbinds every secret, as a changed route did.
-        let own_changed = planned.as_ref().is_some_and(|l| {
-            lines::own_line_changed(
-                stored_line.as_ref(),
-                lines::legacy_line(&current.tool, id, &current.fields).as_ref(),
-                &l.fields,
-            )
-        });
-        let mut unbind_all = spec.secrets_to_unbind(&current.fields, &next.fields);
-        if own_changed {
-            unbind_all = spec.secrets.to_vec();
-        }
-        // An API's secrets of an environment follow its base URL (DOC-30 §3.9.2).
-        let other_way = own_changed
-            || spec::at(&current.fields, spec::ROUTE_FIELD)
-                != spec::at(&next.fields, spec::ROUTE_FIELD);
-        let api_unbound = (next.tool == api_tool::TOOL)
-            .then(|| api_tool::Unbound::of(&current.fields, &next.fields, other_way))
-            .filter(|u| !u.is_nothing());
+        let (unbind_all, api_unbound) = unbinding(
+            spec,
+            &current,
+            &next.fields,
+            stored_line.as_ref(),
+            planned.as_ref(),
+        );
         let unbind: Vec<&str> = unbind_all
             .into_iter()
             .filter(|f| !secrets.iter().any(|(set, _)| set == f))
@@ -1320,21 +1339,12 @@ impl ProfileService {
         host: Option<&str>,
         line: Option<&tree::LineSpec>,
         now_ms: u64,
-    ) -> Result<StoredProfile, ProfileError> {
+    ) -> Result<(StoredProfile, Vec<String>, u32), ProfileError> {
         let (current, access) = self.get(p, id)?;
         self.may_move(p, &current.owner, &to, access)?;
         let thing = tree::Thing::Connection { id: id.to_owned() };
+        let stored_line = self.line_of(&thing)?;
         let planned = self.moved_line(p, &thing, line, &self.tree()?)?;
-        // An API taking another way loses every secret (DOC-30 §3.9.2).
-        let unbind_api = current.tool == api_tool::TOOL
-            && match &planned {
-                Some(l) => lines::own_line_changed(
-                    self.line_of(&thing)?.as_ref(),
-                    lines::legacy_line(&current.tool, id, &current.fields).as_ref(),
-                    &l.fields,
-                ),
-                None => false,
-            };
         let mut next = current.clone();
         next.owner = to.clone();
         if let Some(fields) = next.fields.as_object_mut()
@@ -1373,9 +1383,20 @@ impl ProfileService {
                 )?;
             }
         }
+        // A move taking another way (a new Reached from, another SSH host) unbinds its secrets as
+        // an edit of the same does (DOC-30 OQ 55).
+        let (unbind, api_unbound) = unbinding(
+            Self::spec(&current.tool)?,
+            &current,
+            &next.fields,
+            stored_line.as_ref(),
+            planned.as_ref(),
+        );
         next.updated_at = now_text(now_ms);
         next.updated_by = p.id.clone();
         let mut refused = None;
+        let mut removed = Vec::new();
+        let mut people = 0;
         // The assignments scoped to it stay with the workspace it leaves: they go (DOC-27 §3.4).
         let (stored, before, after) = self.unassigning(id, || {
             self.store
@@ -1385,9 +1406,11 @@ impl ProfileService {
                     if let Some(planned) = planned {
                         self.write_line_in(write, &p.id, &to, planned, &mut refused, now_ms)?;
                     }
-                    if unbind_api {
-                        api_tool::remove_in(write, &SecretOwner::profile(id), |_| true)?;
-                        api_tool::remove_people_in(write, id, |_| true)?;
+                    let owner = SecretOwner::profile(id);
+                    removed = self.write_secrets(write, &owner, &[], &unbind, &p.id, now_ms)?;
+                    if let Some(unbound) = &api_unbound {
+                        removed.extend(api_tool::remove_in(write, &owner, |f| unbound.covers(f))?);
+                        people = api_tool::remove_people_in(write, id, |f| unbound.covers(f))?;
                     }
                     Ok(())
                 })
@@ -1407,7 +1430,7 @@ impl ProfileService {
         }
         self.changed(&current);
         self.changed(&stored);
-        Ok(stored)
+        Ok((stored, removed, people))
     }
 
     /// `admin.profiles.transfer`: personal profiles change owner; their secrets stay with them.

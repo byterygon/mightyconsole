@@ -555,8 +555,9 @@ async fn moves_follow_the_owners_rules() {
     b.call(2, "profiles.move", json!({ "id": id, "owner": owner(&ws) }))
         .await;
     let moved = b.result(2).await;
-    assert_eq!(moved["owner"], owner(&ws));
-    assert_eq!(moved["secrets"][0]["field"], "password");
+    assert_eq!(moved["profile"]["owner"], owner(&ws));
+    assert_eq!(moved["profile"]["secrets"][0]["field"], "password");
+    assert_eq!(moved["removedSecrets"], json!([]));
     // Not someone else's, by a tenant administrator made admin of the workspace either.
     a.call(
         1,
@@ -631,7 +632,7 @@ async fn moves_follow_the_owners_rules() {
         json!({ "id": docker, "owner": owner(&ws), "line": { "from": { "kind": "sshHost", "id": team }, "method": "sshChannel" } }),
     )
     .await;
-    assert_eq!(b.result(10).await["line"]["from"]["id"], team);
+    assert_eq!(b.result(10).await["profile"]["line"]["from"]["id"], team);
     b.call(
         11,
         "sshHosts.move",
@@ -658,7 +659,10 @@ async fn moves_follow_the_owners_rules() {
         json!({ "id": id, "owner": { "kind": "shared" } }),
     )
     .await;
-    assert_eq!(a.result(3).await["owner"], json!({ "kind": "shared" }));
+    assert_eq!(
+        a.result(3).await["profile"]["owner"],
+        json!({ "kind": "shared" })
+    );
     c.client.expect_goaway().await;
     // Bob ran it as the workspace's admin and does not see shared NATS connections: out too.
     b.client.expect_goaway().await;

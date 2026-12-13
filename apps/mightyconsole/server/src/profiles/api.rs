@@ -314,8 +314,8 @@ impl std::fmt::Debug for ProfileUpdateInput {
 #[serde(rename_all = "camelCase")]
 pub struct ProfileUpdateOutput {
     pub profile: ProfileView,
-    /// Secrets removed because a target field changed and they were not set again (DOC-25
-    /// §3.4.8).
+    /// Secrets removed because a target field or its Reached from changed and they were not set
+    /// again (DOC-25 §3.4.8; a move too, DOC-30 OQ 55).
     pub removed_secrets: Vec<String>,
     /// How many people lost their own credentials for an API with them (DOC-30 §3.9.2).
     pub people_affected: u32,
@@ -693,15 +693,16 @@ impl ProfilesApi {
     /// by its owner); out of a workspace to shared needs `profiles.manage`; a workspace's never
     /// becomes personal. An SSH host of another owner needs a replacement (`sshHostId`). The assignments scoped to it go; its connections end; the people who lose it
     /// are signed out.
+    /// Taking another way unbinds its secrets as an edit does; the answer names them.
     #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write, redact = ["line.env.value"])]
-    async fn move_to(&self, ctx: Ctx, input: ProfileMoveInput) -> ToolResult<ProfileView> {
+    async fn move_to(&self, ctx: Ctx, input: ProfileMoveInput) -> ToolResult<ProfileUpdateOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
         let svc = Arc::clone(&s);
         let (out, from) = blocking(move || {
             let (before, _) = svc.get(&p, &input.id)?;
             let to = input.owner.ownership(&p.id);
-            let moved = svc.move_profile(
+            let (moved, removed, people_affected) = svc.move_profile(
                 &p,
                 &input.id,
                 to,
@@ -710,10 +711,15 @@ impl ProfilesApi {
                 now(),
             )?;
             let access = svc.access(&p, &moved);
-            Ok((view(&svc, moved, access)?, before.owner))
+            let out = ProfileUpdateOutput {
+                profile: view(&svc, moved, access)?,
+                removed_secrets: removed,
+                people_affected,
+            };
+            Ok((out, before.owner))
         })
         .await?;
-        s.note_move(&ctx, &from, &out.owner.ownership(""));
+        s.note_move(&ctx, &from, &out.profile.owner.ownership(""));
         Ok(out)
     }
 

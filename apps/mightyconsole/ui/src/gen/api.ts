@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:58aac4ac6fc7b2450c3deda18ee3cfe42c842178fc805d291996700706894eb2";
+export const SCHEMA_HASH = "sha256:26743d591b79f2bb603cdf980f7de32abbd11add64e035663005e8f80409f7e1";
 
 // ---- Types
 
@@ -5801,8 +5801,8 @@ line?: LineInput | null, };
 
 export type ProfileUpdateOutput = { profile: ProfileView, 
 /**
- * Secrets removed because a target field changed and they were not set again (DOC-25
- * §3.4.8).
+ * Secrets removed because a target field or its Reached from changed and they were not set
+ * again (DOC-25 §3.4.8; a move too, DOC-30 OQ 55).
  */
 removedSecrets: Array<string>, 
 /**
@@ -8392,7 +8392,7 @@ export interface Procedures {
   readonly "profiles.get": ProcedureDef<"query", ProfileIdInput, ProfileView, ToolError>;
   readonly "profiles.import": ProcedureDef<"mutation", ProfileImportInput, ProfileImportOutput, ToolError>;
   readonly "profiles.list": ProcedureDef<"query", ProfilesListInput, ProfilesOutput, ToolError>;
-  readonly "profiles.move": ProcedureDef<"mutation", ProfileMoveInput, ProfileView, ToolError>;
+  readonly "profiles.move": ProcedureDef<"mutation", ProfileMoveInput, ProfileUpdateOutput, ToolError>;
   readonly "profiles.update": ProcedureDef<"mutation", ProfileUpdateInput, ProfileUpdateOutput, ToolError>;
   readonly "proxies.create": ProcedureDef<"mutation", ProxyCreateInput, ProxyView, ToolError>;
   readonly "proxies.delete": ProcedureDef<"mutation", NamedIdInput, Empty, ToolError>;

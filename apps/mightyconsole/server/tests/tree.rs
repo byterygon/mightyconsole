@@ -343,6 +343,93 @@ async fn a_connection_s_own_reached_from_takes_its_secrets_a_change_higher_up_ke
 }
 
 #[tokio::test]
+async fn a_move_to_another_line_takes_a_connection_s_secrets_and_an_ssh_host_keeps_them_as_its_edit_does()
+ {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let port = refusing_proxy(407).await;
+    a.call(
+        1,
+        "admin.workspaces.create",
+        json!({ "name": "Payments", "admins": [admin_id(&t)] }),
+    )
+    .await;
+    let ws = json!({ "kind": "workspace", "id": a.result(1).await["id"] });
+    a.call(
+        2,
+        "proxies.create",
+        json!({ "name": "P", "owner": ws,
+                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": port, "tls": false },
+                "line": direct() }),
+    )
+    .await;
+    let p = a.result(2).await["id"].clone();
+    let mut temporal = Vec::new();
+    for (n, name) in ["kept", "moved"].into_iter().enumerate() {
+        let call = 3 + n as u32;
+        a.call(
+            call,
+            "profiles.create",
+            json!({ "tool": "temporal", "name": name, "owner": { "kind": "personal" },
+                    "fields": { "address": "t.internal:7233" }, "secrets": { "apiKey": "k-1" },
+                    "line": direct() }),
+        )
+        .await;
+        temporal.push(a.result(call).await["id"].clone());
+    }
+    // A move that keeps its line keeps its secrets.
+    a.call(
+        5,
+        "profiles.move",
+        json!({ "id": temporal[0], "owner": ws }),
+    )
+    .await;
+    let kept = a.result(5).await;
+    assert_eq!(kept["removedSecrets"], json!([]));
+    assert_eq!(kept["peopleAffected"], 0);
+    assert_eq!(kept["profile"]["secrets"][0]["field"], "apiKey");
+    // A move to another line removes them, as an edit of its line does (DOC-30 OQ 55).
+    a.call(
+        6,
+        "profiles.move",
+        json!({ "id": temporal[1], "owner": ws, "line": from_proxy(&p) }),
+    )
+    .await;
+    let moved = a.result(6).await;
+    assert_eq!(moved["removedSecrets"], json!(["apiKey"]));
+    assert_eq!(moved["profile"]["secrets"], json!([]));
+    // An SSH host's edit of its line keeps its secrets; so does its move to another line.
+    let login = json!({ "host": "h.lan", "port": 22, "username": "u", "auth": "password" });
+    a.call(
+        7,
+        "sshHosts.create",
+        json!({ "name": "h", "owner": { "kind": "personal" }, "fields": login,
+                "secrets": { "password": "pw" }, "line": direct() }),
+    )
+    .await;
+    let host = a.result(7).await;
+    let mine = proxy(&mut a, 8, "mine", port, direct()).await;
+    a.call(
+        9,
+        "sshHosts.update",
+        json!({ "id": host["id"], "etag": host["etag"], "line": from_proxy(&mine) }),
+    )
+    .await;
+    let edited = a.result(9).await;
+    assert_eq!(edited["removedSecrets"], json!([]));
+    a.call(
+        10,
+        "sshHosts.move",
+        json!({ "id": host["id"], "owner": ws, "line": from_proxy(&p) }),
+    )
+    .await;
+    let moved = a.result(10).await;
+    assert_eq!(moved["line"]["from"]["id"], p);
+    assert_eq!(moved["secrets"][0]["field"], "password");
+}
+
+#[tokio::test]
 async fn a_command_line_needs_host_access_and_a_confirmation() {
     let t = start().await;
     let admin = t.browser_as(&admin_id(&t), &[]).await;
