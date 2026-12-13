@@ -14,7 +14,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Icon } from "@/components/ui/icon";
 import { InfoHint } from "@/components/ui/info-hint";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import type { Me, SshHostView } from "@/gen/api";
+import type { Me, ProfileUpdateOutput, SshHostView } from "@/gen/api";
 import { Copy } from "@/lib/icons";
 import { type LineDraft, draftOfLine, lineInput, parentKey, directDraft } from "@/profiles/tree";
 import { ReachedFrom, draftRefusal } from "../network/ReachedFrom";
@@ -61,7 +61,8 @@ export interface OwnerMoveDialogProps {
   /** What moves: a connection or an SSH host (exactly one). */
   profile?: ProfileRecord;
   host?: SshHostView;
-  onMoved?: () => Promise<void> | void;
+  /** After the move; a connection's gives the answer, which names the secrets it removed. */
+  onMoved?: (out?: ProfileUpdateOutput) => Promise<void> | void;
   /** Opens Add connection with this one's settings, owned by the person (no secrets). */
   onDuplicatePersonal?: (profile: ProfileRecord) => void;
 }
@@ -121,13 +122,14 @@ export function OwnerMoveDialog({ open, onOpenChange, client, profile, host: mov
     setError(null);
     try {
       const moved = needsLine ? { line: lineInput(line) } : {};
+      let out: ProfileUpdateOutput | undefined;
       if (profile) {
-        await client.profiles.move({ id: profile.id, owner: ownerWire(to), ...moved });
+        out = await client.profiles.move({ id: profile.id, owner: ownerWire(to), ...moved });
       } else if (movingHost) {
         await client.sshHosts.move({ id: movingHost.id, owner: ownerWire(to), ...moved });
         await reloadSshHosts(client);
       }
-      await onMoved?.();
+      await onMoved?.(out);
       onOpenChange(false);
     } catch (e) {
       setError(describeError(e));

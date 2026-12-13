@@ -81,7 +81,7 @@ function fakeClient(view: WorkspaceView | null = null) {
       roles: { list: rec("admin.roles.list", () => ({ roles: [{ id: "viewer", permissions: ["echo.read"] }, { id: "operator", permissions: ["echo.read", "echo.write"] }, { id: "admin", permissions: ["admin.roles.write"] }, { id: "maintainer", permissions: ["echo.read"] }] })) },
       workspaces: { update: rec("admin.workspaces.update", (i: { name: string }) => (current = { ...current!, name: i.name })), delete: rec("admin.workspaces.delete", () => ({})) },
     },
-    profiles: { move: rec("profiles.move", () => ({})) },
+    profiles: { move: rec("profiles.move", () => ({ profile: {}, removedSecrets: ["apiKey"], peopleAffected: 0 })) },
     sshHosts: { move: rec("sshHosts.move", () => ({})), list: rec("sshHosts.list", () => ({ hosts: [] })) },
     routes: { move: rec("routes.move", () => ({})), list: rec("routes.list", () => ({ routes: [] })) },
     proxies: { list: rec("proxies.list", () => ({ proxies: [] })) },
@@ -368,10 +368,10 @@ describe("Workspace settings", () => {
   });
 });
 
-function Move({ profile, me = meOf(), client, onDuplicatePersonal }: { profile: ProfileRecord; me?: Me; client: MightyClient; onDuplicatePersonal?: (p: ProfileRecord) => void }) {
+function Move({ profile, me = meOf(), client, onDuplicatePersonal, onMoved = () => undefined }: { profile: ProfileRecord; me?: Me; client: MightyClient; onDuplicatePersonal?: (p: ProfileRecord) => void; onMoved?: (out?: unknown) => void }) {
   return (
     <AccessProvider value={{ me, admins: null, openMyAccess: () => undefined }}>
-      <OwnerMoveDialog open onOpenChange={() => undefined} client={client} profile={profile} onMoved={() => undefined} {...(onDuplicatePersonal ? { onDuplicatePersonal } : {})} />
+      <OwnerMoveDialog open onOpenChange={() => undefined} client={client} profile={profile} onMoved={onMoved} {...(onDuplicatePersonal ? { onDuplicatePersonal } : {})} />
     </AccessProvider>
   );
 }
@@ -382,7 +382,8 @@ describe("Move to…", () => {
     resetSshHosts([host("H1", "lab-jump", { kind: "personal" }), host("H2", "bastion-pay", { kind: "workspace", id: "W1" })]);
     const { client, calls } = fakeClient();
     const line = { from: { kind: "sshHost" as const, id: "H1" }, method: "sshChannel" as const, args: [], env: [], needsConfirmation: false, etag: "1" };
-    render(<Move client={client} profile={rec("P1", "lab-temporal", { kind: "personal" }, { tool: "temporal", line })} />);
+    const answers: unknown[] = [];
+    render(<Move client={client} profile={rec("P1", "lab-temporal", { kind: "personal" }, { tool: "temporal", line })} onMoved={(out) => void answers.push(out)} />);
     await waitFor(() => document.querySelector('[data-testid="owner-move"]') !== null, "the dialog");
     expect(target("personal")).toBeNull();
     expect(target("workspace:W2").textContent).toContain("You are not its workspace admin.");
@@ -399,6 +400,9 @@ describe("Move to…", () => {
     await click(move);
     await waitFor(() => calls.some((c) => c.name === "profiles.move"), "the move");
     expect(calls.find((c) => c.name === "profiles.move")!.input).toEqual({ id: "P1", owner: { kind: "workspace", id: "W1" }, line: { from: { kind: "sshHost", id: "H2" }, method: "sshChannel", program: null, args: null, env: null, cwd: null, command: null } });
+    // Another way took its secrets (DOC-30 OQ 55): the answer goes to the shell, which says so.
+    await waitFor(() => answers.length > 0, "onMoved");
+    expect(answers[0]).toMatchObject({ removedSecrets: ["apiKey"] });
   });
 
   test("a workspace's connection never goes back to Personal: Duplicate as personal instead", async () => {

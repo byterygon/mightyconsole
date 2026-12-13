@@ -25,7 +25,7 @@ import { KeptHeights } from "@/app/json-view";
 import { layerSurface } from "@/lib/control";
 import { Add, ArrowImport, Info, Options, Person, QuestionCircle, Search, Server, Settings as SettingsIcon, Window } from "@/lib/icons";
 import { loadProfiles, recordStatesOf } from "@/profiles/migrate";
-import { deleteProfile as deleteServerProfile, importRecord, listProfiles as listServerProfiles, saveProfile as saveServerProfile, updateRecord as updateServerRecord } from "@/profiles/server";
+import { browserKey, deleteProfile as deleteServerProfile, importRecord, listProfiles as listServerProfiles, saveProfile as saveServerProfile, updateRecord as updateServerRecord } from "@/profiles/server";
 import type { ProfileRecord } from "@/profiles/record";
 import { applyImport, exportFile, exportFileName, type ImportPlan, planImport, remapHop, importedLine, parentsFirst } from "@/profiles/transfer";
 import { TOOLS, toolById, toolCategory, toolIcon } from "@/tools/registry";
@@ -298,6 +298,15 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   const { client, storage } = services;
   const { state, dispatch } = useStore();
   const toast = useToast();
+  // A save or a move that took another way removed secrets (DOC-25 §3.4.8, DOC-30 OQ 55): say which.
+  const warnRemoved = (name: string, removed: readonly string[], people: number | undefined) => {
+    if (removed.length > 0) {
+      toast.add({ title: ts(($) => $.toast.secretsRemoved, { name, secrets: removed.join(", ") }), description: ts(($) => $.toast.secretsRemovedDetail), type: "warning" });
+    }
+    if (people) {
+      toast.add({ title: ts(($) => $.toast.peopleAffected, { name, count: people }), description: ts(($) => $.toast.secretsRemovedDetail), type: "warning" });
+    }
+  };
   const stateRef = useRef(state);
   stateRef.current = state;
   const heldPop = useRef(false);
@@ -1947,12 +1956,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
           const saved = await saveServerProfile(client, record, { mode: sheetMode, base: sheetMode === "add" ? undefined : sheetBase, remove, owner, line });
           await reloadProfiles();
           closeDialog();
-          if (saved.removedSecrets.length > 0) {
-            toast.add({ title: ts(($) => $.toast.secretsRemoved, { name: record.name, secrets: saved.removedSecrets.join(", ") }), description: ts(($) => $.toast.secretsRemovedDetail), type: "warning" });
-          }
-          if (saved.peopleAffected) {
-            toast.add({ title: ts(($) => $.toast.peopleAffected, { name: record.name, count: saved.peopleAffected }), description: ts(($) => $.toast.secretsRemovedDetail), type: "warning" });
-          }
+          warnRemoved(record.name, saved.removedSecrets, saved.peopleAffected);
           dispatch({ type: "select", nodeId: profileNodeId(saved.record.id) });
           toast.add({ title: ts(($) => $.toast.saved, { name: record.name }), description: ts(($) => $.toast.savedDetail), type: "success" });
         }}
@@ -2030,7 +2034,10 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
             onOpenChange={(open) => !open && setMoving(null)}
             client={client}
             profile={record}
-            onMoved={async () => void (await reloadProfiles())}
+            onMoved={async (out) => {
+              await reloadProfiles();
+              if (out) warnRemoved(record.name, out.removedSecrets.map((f) => browserKey(record.tool, f)), out.peopleAffected);
+            }}
             onDuplicatePersonal={(p) => dispatch({ type: "dialog", dialog: { kind: "profile", tool: p.tool, copyOf: p.id, owner: "personal" } })}
           />
         ) : null;
