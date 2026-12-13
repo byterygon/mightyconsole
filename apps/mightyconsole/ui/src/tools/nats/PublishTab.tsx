@@ -29,6 +29,7 @@ import { bookmarksOf, requestTimeoutOf, validateSubject } from "./profile";
 import { fixed, fmt, formatCount, formatSize } from "./format";
 import { PublishBatch } from "./PublishBatch";
 import { TtlField } from "./TtlField";
+import { bigText, isIncrement } from "./CountersView";
 import { EMPTY_TTL, type TtlDraft, ttlHeader, ttlOf, ttlProblem } from "./ttl";
 import { Info } from "@/lib/icons";
 import { Trans, useTranslation } from "react-i18next";
@@ -113,7 +114,9 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
   // Publish to stream: one message or an atomic batch (PublishBatch, DOC-21 §6.8.5).
   const [batch, setBatch] = useState(false);
   // The stream that takes the subject (Publish to stream): its TTL field is shown only when it allows per-message TTL.
-  const [taker, setTaker] = useState<{ name: string; allowMessageTtl: boolean } | null>(null);
+  const [taker, setTaker] = useState<{ name: string; allowMessageTtl: boolean; allowCounter: boolean } | null>(null);
+  // A counter stream's subject: an Increment (sent as Nats-Incr, DOC-21 OQ 157) in place of the payload.
+  const [increment, setIncrement] = useState("+1");
   const subjectText = subject.trim();
   useEffect(() => {
     setTaker(null);
@@ -122,7 +125,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
     const timer = setTimeout(() => {
       client.nats.js.streams
         .list({ connId, subject: subjectText })
-        .then((streams) => !stale && setTaker(streams[0] ? { name: streams[0].name, allowMessageTtl: streams[0].allowMessageTtl } : null))
+        .then((streams) => !stale && setTaker(streams[0] ? { name: streams[0].name, allowMessageTtl: streams[0].allowMessageTtl, allowCounter: streams[0].allowCounter } : null))
         .catch(() => undefined);
     }, 300);
     return () => {
@@ -158,6 +161,11 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
     if (timeoutProblem) throw new Error(timeoutProblem);
     const askedTtl = mode === "stream" && taker?.allowMessageTtl ? ttlOf(ttl) : null;
     if (mode === "stream" && taker?.allowMessageTtl && ttlProblem(ttl) !== null) throw new Error(ttlProblem(ttl) ?? "");
+    const counting = mode === "stream" && taker?.allowCounter === true;
+    if (counting && !isIncrement(increment)) {
+      setFieldError({ field: "increment", message: t(($) => $.counters.incrementProblem) });
+      throw new Error(t(($) => $.counters.incrementProblem));
+    }
     setFieldError(null);
     const base = { id: Date.now(), at: new Date(), mode, subject: s, replyTo: replyTo.trim(), timeoutMs, draft: structuredClone(d) };
     try {
@@ -169,10 +177,11 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
       if (mode === "stream") {
         setAck(null);
         setFailure(null);
-        const out = await client.nats.js.publish({ connId, subject: s, headers: [...headerInputs(d.headers).filter((h) => !askedTtl || h.key.toLowerCase() !== "nats-ttl"), ...(askedTtl ? [{ key: "Nats-TTL", value: ttlHeader(askedTtl), encoding: "text" as const }] : [])], payload: d.value }, { timeoutMs: requestTimeoutOf(profile) + 5000 });
+        const out = await client.nats.js.publish({ connId, subject: s, headers: [...headerInputs(d.headers).filter((h) => !askedTtl || h.key.toLowerCase() !== "nats-ttl"), ...(askedTtl ? [{ key: "Nats-TTL", value: ttlHeader(askedTtl), encoding: "text" as const }] : []), ...(counting ? [{ key: "Nats-Incr", value: increment.trim(), encoding: "text" as const }] : [])], payload: counting ? { codec: "utf8", text: "" } : d.value }, { timeoutMs: requestTimeoutOf(profile) + 5000 });
         setAck(out);
         setHistory((h) => remember(h, { ...base, outcome: out.duplicate ? t(($) => $.publish.duplicateOutcome, { stream: out.stream, sequence: formatCount(out.sequence) }) : t(($) => $.publish.storedOutcome, { stream: out.stream, sequence: formatCount(out.sequence) }), ok: true }));
-        return t(($) => $.publish.storedIn, { stream: out.stream, sequence: formatCount(out.sequence), ms: fixed(out.elapsedMs, 0) });
+        const stored = t(($) => $.publish.storedIn, { stream: out.stream, sequence: formatCount(out.sequence), ms: fixed(out.elapsedMs, 0) });
+        return out.value !== undefined ? `${stored} · ${t(($) => $.counters.nowIs, { subject: s, value: bigText(out.value) })}` : stored;
       }
       setReply(null);
       setFailure(null);
@@ -255,7 +264,14 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
                     {timeoutProblem ? <FieldError match>{timeoutProblem}</FieldError> : null}
                   </Field>
                 ) : mode === "stream" && taker ? (
-                  taker.allowMessageTtl ? (
+                  taker.allowCounter ? (
+                    <Field className="w-auto" invalid={fieldError?.field === "increment"}>
+                      <FieldLabel>{t(($) => $.counters.increment)}</FieldLabel>
+                      <Input value={increment} onValueChange={setIncrement} className="font-mono" spellCheck={false} autoComplete="off" />
+                      <FieldDescription>{t(($) => $.counters.publishHint)}</FieldDescription>
+                      {fieldError?.field === "increment" ? <FieldError match>{fieldError.message}</FieldError> : null}
+                    </Field>
+                  ) : taker.allowMessageTtl ? (
                     <TtlField value={ttl} onChange={setTtl} description={t(($) => $.publish.ttlDescription, { stream: taker.name })} />
                   ) : (
                     <p className="flex items-center gap-inline-xs self-end text-caption-1 text-fg-muted">
@@ -265,6 +281,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
                 ) : null}
               </>
             }
+            withPayload={!(mode === "stream" && taker?.allowCounter)}
             schemas={schemaChoices(profile)}
             draft={draft}
             onDraftChange={setDraft}
@@ -342,6 +359,12 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
                       <DescriptionListTerm>{t(($) => $.publish.duplicate)}</DescriptionListTerm>
                       <DescriptionListDetails>{ack.duplicate ? t(($) => $.value.yes) : t(($) => $.value.no)}</DescriptionListDetails>
                     </DescriptionListItem>
+                    {ack.value !== undefined ? (
+                      <DescriptionListItem>
+                        <DescriptionListTerm>{t(($) => $.counters.total)}</DescriptionListTerm>
+                        <DescriptionListDetails className="font-mono">{bigText(ack.value)}</DescriptionListDetails>
+                      </DescriptionListItem>
+                    ) : null}
                     {ack.domain ? (
                       <DescriptionListItem>
                         <DescriptionListTerm>{t(($) => $.publish.domain)}</DescriptionListTerm>

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:5d9efda70bea9d5a02b741f029eda1eae685bc8621656c676ede957cfbc67d24";
+export const SCHEMA_HASH = "sha256:37969dc1644ad4f299a18596a2da7910d1275995f941238fe560506550a51517";
 
 // ---- Types
 
@@ -4428,6 +4428,67 @@ export type NatsConsumerUnpinInput = { connId: string, stream: string, consumer:
  */
 group: string, };
 
+export type NatsCounter = { subject: string, 
+/**
+ * The total, a decimal string of any size.
+ */
+value: string, 
+/**
+ * The `Nats-Incr` of the last message, as written (`+1`, `-3`); none when the total came from
+ * the sources alone.
+ */
+lastIncrement?: string, timeUs: number, sequence: number, sources: Array<NatsCounterSource>, };
+
+export type NatsCounterAddInput = { connId: string, subject: string, 
+/**
+ * A whole number of any size, with or without a sign (`+25`, `-3`, `1000000000000000000000`).
+ */
+increment: string, 
+/**
+ * The `Nats-Msg-Id`: the same for a retry after a lost answer, so it is not counted twice.
+ * A fresh one when empty.
+ */
+msgId?: string | null, };
+
+export type NatsCounterAdded = { 
+/**
+ * The stream that took the subject.
+ */
+stream: string, sequence: number, 
+/**
+ * The new total as the server answered: other publishers' increments may be in it.
+ */
+value: string, 
+/**
+ * The server saw this `Nats-Msg-Id` already and counted nothing.
+ */
+duplicate: boolean, };
+
+/**
+ * What a source stream added to a counter that sources it.
+ */
+export type NatsCounterSource = { stream: string, subject: string, 
+/**
+ * The source's total, a decimal string.
+ */
+value: string, };
+
+export type NatsCountersList = { counters: Array<NatsCounter>, 
+/**
+ * More subjects match than this answer holds (at most 1,000): narrow with a filter.
+ */
+truncated: boolean, 
+/**
+ * How many subjects match.
+ */
+total: number, };
+
+export type NatsCountersListInput = { connId: string, stream: string, 
+/**
+ * Only subjects that match (wildcards allowed); all when empty.
+ */
+subject?: string | null, };
+
 export type NatsDeadLetter = { streamSeq: number, reason: NatsDeadLetterReason, 
 /**
  * Unix milliseconds of the latest advisory about it.
@@ -4539,6 +4600,10 @@ sequence: number,
  * The server saw this `Nats-Msg-Id` in the stream's duplicate window and stored nothing.
  */
 duplicate: boolean, domain?: string, 
+/**
+ * The subject's new total when the stream counts (a `Nats-Incr` publish), a decimal string.
+ */
+value?: string, 
 /**
  * From the send to the ack.
  */
@@ -8158,6 +8223,8 @@ export interface Procedures {
   readonly "nats.js.consumers.stepDown": ProcedureDef<"mutation", NatsConsumerInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.unpin": ProcedureDef<"mutation", NatsConsumerUnpinInput, NatsConsumerInfo, ToolError>;
   readonly "nats.js.consumers.update": ProcedureDef<"mutation", NatsConsumerCreateInput, NatsConsumerInfo, ToolError>;
+  readonly "nats.js.counters.add": ProcedureDef<"mutation", NatsCounterAddInput, NatsCounterAdded, ToolError>;
+  readonly "nats.js.counters.list": ProcedureDef<"query", NatsCountersListInput, NatsCountersList, ToolError>;
   readonly "nats.js.publish": ProcedureDef<"mutation", NatsJsPublishInput, NatsJsPublishOutput, ToolError>;
   readonly "nats.js.publishBatch": ProcedureDef<"mutation", NatsJsPublishBatchInput, NatsJsPublishBatchOutput, ToolError>;
   readonly "nats.js.streams.browse": ProcedureDef<"stream", NatsBrowseInput, TailSummary, ToolError>;
@@ -8678,6 +8745,10 @@ export interface Api {
         readonly stepDown: Procedures["nats.js.consumers.stepDown"];
         readonly unpin: Procedures["nats.js.consumers.unpin"];
         readonly update: Procedures["nats.js.consumers.update"];
+      };
+      readonly counters: {
+        readonly add: Procedures["nats.js.counters.add"];
+        readonly list: Procedures["nats.js.counters.list"];
       };
       readonly publish: Procedures["nats.js.publish"];
       readonly publishBatch: Procedures["nats.js.publishBatch"];
@@ -11449,6 +11520,28 @@ export const procedures: Api = {
           kind: "mutation",
           perm: "nats.write",
           risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+      },
+      counters: {
+        add: {
+          name: "nats.js.counters.add",
+          kind: "mutation",
+          perm: "nats.write",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        list: {
+          name: "nats.js.counters.list",
+          kind: "query",
+          perm: "nats.read",
+          risk: "Read",
           agent: "hidden",
           deprecated: false,
           timeoutDefaultMs: 30000,

@@ -510,6 +510,15 @@ impl NatsDeadLettersApi {
         };
         let keep_msg_id = input.keep_msg_id.unwrap_or(false);
         let info = get_info(c, &name).await?;
+        // A copy has no `Nats-Incr` and keeps a payload: a counter stream refuses it (10169).
+        if info.config.allow_message_counter {
+            return Err(ToolError::invalid(
+                TOOL,
+                "stream",
+                format!("{name} counts: a copy would carry no increment and the server refuses it"),
+            )
+            .into());
+        }
         let now = now_ms(&self.0);
         let at = OffsetDateTime::from_unix_timestamp_nanos(i128::from(now) * 1_000_000)
             .ok()

@@ -28,6 +28,7 @@ import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
 import { ConsumerSheet } from "./ConsumerSheet";
 import { ClusterPart, RemovePeerDialog, StepDownDialog, type ClusterPartProps } from "./ClusterPart";
 import { ConsumersView, consumerPlace } from "./ConsumersList";
+import { CountersView } from "./CountersView";
 import { DeleteMessageDialog, DeleteStreamDialog, PurgeDialog, useAction } from "./JetStreamDialogs";
 import { StreamMessages } from "./StreamMessages";
 import { subjectPlace, useViewDecoding } from "./SchemasTab";
@@ -41,7 +42,7 @@ import { reloadStreams } from "./tree-data";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 
 /** The stream's views, the last word of its URL (DOC-21 §3.7). */
-export const STREAM_VIEWS = ["info", "messages", "consumers"] as const;
+export const STREAM_VIEWS = ["info", "counters", "messages", "consumers"] as const;
 type Section = (typeof STREAM_VIEWS)[number];
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -208,6 +209,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
   const purgeGate = useGateFor("nats.js.streams.purge", t(($) => $.refusal.purgeStream), profile);
   const deleteGate = useGateFor("nats.js.streams.delete", t(($) => $.refusal.deleteStream), profile);
   const editConsumerGate = useGateFor("nats.js.consumers.update", t(($) => $.refusal.editConsumer), profile);
+  const addCounterGate = useGateFor("nats.js.counters.add", t(($) => $.refusal.addCounter), profile);
   const deleteMessageGate = useGateFor("nats.js.streams.deleteMessage", t(($) => $.refusal.deleteMessage), profile);
   const stepDownGate = useGateFor("nats.js.streams.stepDown", t(($) => $.refusal.stepDownLeader), profile);
   const removePeerGate = useGateFor("nats.js.streams.removePeer", t(($) => $.refusal.removePeer), profile);
@@ -223,6 +225,8 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
   // Tabs saved before the routes kept the view as `section`.
   const [section, setSection] = useTabView({ tab, navigate }, STREAM_VIEWS, viewOf({ view: tab.params["section"] }, STREAM_VIEWS, "info"));
   const [subject, setSubject] = useState<{ value: string; key: number }>({ value: "", key: 0 });
+  // The Counters view is only on a counter stream: a place that names it on another stream shows Info.
+  const shown: Section = section === "counters" && info !== null && !info.config.allowCounter ? "info" : section;
   const [dialog, setDialog] = useState<Dialog>(null);
   const [editedConsumer, setEditedConsumer] = useState<NatsConsumerInfo | undefined>(undefined);
   const [messageToDelete, setMessageToDelete] = useState(0);
@@ -384,9 +388,10 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
       ) : null}
       {!info && loading && !error ? <LoadingRows label={t(($) => $.stream.loading)} /> : null}
       {info ? (
-        <Tabs value={section} onValueChange={(v) => setSection(v as Section)} className="mt-stack-md flex min-h-0 flex-1 flex-col">
+        <Tabs value={shown} onValueChange={(v) => setSection(v as Section)} className="mt-stack-md flex min-h-0 flex-1 flex-col">
           <TabsList aria-label={t(($) => $.stream.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
             <TabsTrigger value="info">{t(($) => $.term.info)}</TabsTrigger>
+            {c?.allowCounter ? <TabsTrigger value="counters">{t(($) => $.counters.tab)}</TabsTrigger> : null}
             <TabsTrigger value="messages">{t(($) => $.term.messagesTitle)}</TabsTrigger>
             <TabsTrigger value="consumers" count={consumers?.length ?? info.state.consumers} countLabel={[t(($) => $.term.consumerNoun, { count: 1 }), t(($) => $.term.consumerNoun, { count: 2 })]} showZero>
               {t(($) => $.term.consumersTitle)}
@@ -405,6 +410,24 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               }}
             />
           </TabsContent>
+          {c?.allowCounter ? (
+            <TabsContent value="counters" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+              <CountersView
+                client={client}
+                connId={connId}
+                stream={name}
+                profileName={profile.name}
+                version={`${info.state.lastSequence}:${refreshes}`}
+                active={active && shown === "counters"}
+                addGate={addCounterGate}
+                zeroGate={purgeGate}
+                zeroBlocked={reasons.purge}
+                note={note}
+                onMessages={showSubject}
+                onChanged={() => void load(true).catch(() => undefined)}
+              />
+            </TabsContent>
+          ) : null}
           <TabsContent value="messages" keepMounted className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             <StreamMessages
               key={subject.key}
@@ -415,7 +438,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               client={client}
               note={note}
               onLive={onLive}
-              active={active && section === "messages"}
+              active={active && shown === "messages"}
               subject={subject.value}
               {...(typeof tab.params["seq"] === "number" ? { sequence: tab.params["seq"] } : {})}
               decoding={decoding}
@@ -437,7 +460,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               navigate={navigate}
               client={client}
               connId={connId}
-              active={active && section === "consumers"}
+              active={active && shown === "consumers"}
               messages={info.state.messages}
               retention={info.config.retention}
               tick={refreshes}

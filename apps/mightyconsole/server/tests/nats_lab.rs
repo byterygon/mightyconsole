@@ -1671,6 +1671,272 @@ async fn the_nats_2_12_and_2_14_stream_switches() {
     }
 }
 
+/// DOC-21 §6.8.3 (TSK-276): the counters of a counter stream, Add with a retry that counts once,
+/// the Increment of Publish to stream, what the sources add, and Start again from 0.
+#[tokio::test]
+async fn counters_are_listed_added_published_sourced_and_started_again_from_0() {
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let (name, prefix) = scratch("cnt");
+    let mut form = stream_form(&name, &[format!("{prefix}.>")]);
+    form["allowCounter"] = json!(true);
+    call(
+        &mut tab,
+        3,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": form }),
+    )
+    .await;
+    let a = format!("{prefix}.a");
+    let b = format!("{prefix}.b");
+    let list = |filter: Option<&str>| json!({ "connId": conn, "stream": name, "subject": filter });
+
+    // Nothing counted yet; a stream that does not count is refused on `stream`.
+    let none = call(&mut tab, 4, "nats.js.counters.list", list(None)).await;
+    assert_eq!(none["counters"], json!([]), "{none}");
+    let (plain, plain_prefix) = scratch("plain");
+    call(
+        &mut tab,
+        5,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": stream_form(&plain, &[format!("{plain_prefix}.>")]) }),
+    )
+    .await;
+    tab.call(
+        6,
+        "nats.js.counters.list",
+        json!({ "connId": conn, "stream": plain }),
+    )
+    .await;
+    let err = tab.error(6, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "stream");
+
+    // Add: totals are strings of any size; a negative takes away.
+    let add = |subject: &str, increment: &str, msg_id: Value| json!({ "connId": conn, "subject": subject, "increment": increment, "msgId": msg_id });
+    let first = call(
+        &mut tab,
+        7,
+        "nats.js.counters.add",
+        add(&a, "+5", Value::Null),
+    )
+    .await;
+    assert_eq!(
+        (
+            first["value"].as_str(),
+            first["stream"].as_str(),
+            first["duplicate"].as_bool()
+        ),
+        (Some("5"), Some(name.as_str()), Some(false)),
+        "{first}"
+    );
+    assert_eq!(
+        call(
+            &mut tab,
+            8,
+            "nats.js.counters.add",
+            add(&a, "-2", Value::Null)
+        )
+        .await["value"],
+        "3"
+    );
+    let big = call(
+        &mut tab,
+        9,
+        "nats.js.counters.add",
+        add(&a, "1000000000000000000000", Value::Null),
+    )
+    .await;
+    assert_eq!(big["value"], "1000000000000000000003", "{big}");
+    call(
+        &mut tab,
+        10,
+        "nats.js.counters.add",
+        add(&b, "7", Value::Null),
+    )
+    .await;
+
+    // The same id again counts nothing: a retry after a lost answer.
+    let id = json!(format!("retry-{}", std::process::id()));
+    let once = call(
+        &mut tab,
+        11,
+        "nats.js.counters.add",
+        add(&b, "1", id.clone()),
+    )
+    .await;
+    assert_eq!(once["value"], "8", "{once}");
+    let twice = call(&mut tab, 12, "nats.js.counters.add", add(&b, "1", id)).await;
+    assert_eq!(twice["duplicate"], true, "{twice}");
+
+    // Refused before sending (increment), or by the server (a subject whose stream does not count).
+    tab.call(13, "nats.js.counters.add", add(&a, "1.5", Value::Null))
+        .await;
+    assert_eq!(
+        tab.error(13, Code::InvalidArgument).await.details.unwrap()["field"],
+        "increment"
+    );
+    tab.call(
+        14,
+        "nats.js.counters.add",
+        add(&format!("{plain_prefix}.x"), "1", Value::Null),
+    )
+    .await;
+    assert_eq!(
+        tab.error(14, Code::InvalidArgument).await.details.unwrap()["field"],
+        "subject"
+    );
+    tab.call(
+        15,
+        "nats.js.counters.add",
+        add("nobody.takes.this", "1", Value::Null),
+    )
+    .await;
+    assert_eq!(
+        tab.error(15, Code::Unavailable).await.details.unwrap()["remote"]["code"],
+        "no_responders"
+    );
+
+    // Publish to stream with Nats-Incr and no payload answers the total; a payload is refused.
+    let published = call(&mut tab, 16, "nats.js.publish", json!({ "connId": conn, "subject": b, "headers": [{ "key": "Nats-Incr", "value": "+10" }], "payload": { "codec": "utf8", "text": "" } })).await;
+    assert_eq!(published["value"], "18", "{published}");
+    tab.call(17, "nats.js.publish", json!({ "connId": conn, "subject": b, "headers": [{ "key": "Nats-Incr", "value": "+1" }], "payload": { "codec": "utf8", "text": "x" } })).await;
+    tab.error(17, Code::Unavailable).await;
+
+    // The list: each subject's total (a string), its last change, sequence; a filter narrows it.
+    let all = call(&mut tab, 18, "nats.js.counters.list", list(None)).await;
+    assert_eq!(
+        (all["total"].as_u64(), all["truncated"].as_bool()),
+        (Some(2), Some(false)),
+        "{all}"
+    );
+    let rows = all["counters"].as_array().unwrap();
+    assert_eq!(
+        (
+            rows[0]["subject"].as_str(),
+            rows[0]["value"].as_str(),
+            rows[0]["lastIncrement"].as_str()
+        ),
+        (
+            Some(a.as_str()),
+            Some("1000000000000000000003"),
+            Some("1000000000000000000000")
+        ),
+        "{all}"
+    );
+    assert_eq!(
+        (
+            rows[1]["subject"].as_str(),
+            rows[1]["value"].as_str(),
+            rows[1]["lastIncrement"].as_str()
+        ),
+        (Some(b.as_str()), Some("18"), Some("+10")),
+        "{all}"
+    );
+    assert!(rows[1]["sequence"].as_u64().unwrap() > rows[0]["sequence"].as_u64().unwrap());
+    let one = call(&mut tab, 19, "nats.js.counters.list", list(Some(&b))).await;
+    assert_eq!(one["counters"].as_array().unwrap().len(), 1, "{one}");
+    tab.call(20, "nats.js.counters.list", list(Some("a..b")))
+        .await;
+    assert_eq!(
+        tab.error(20, Code::InvalidArgument).await.details.unwrap()["field"],
+        "subject"
+    );
+
+    // A counter stream that sources it adds what the source counted, and says where from.
+    // Sources are not set from this form (read only here), so the sink is made with the client.
+    let (sink, sink_prefix) = scratch("cntsink");
+    let c = creds();
+    let nc = async_nats::ConnectOptions::with_user_and_password(
+        s(&c["user"]).into(),
+        s(&c["password"]).into(),
+    )
+    .connect(s(&c["url"]))
+    .await
+    .unwrap();
+    let js = async_nats::jetstream::new(nc);
+    js.create_stream(async_nats::jetstream::stream::Config {
+        name: sink.clone(),
+        subjects: vec![format!("{sink_prefix}.>")],
+        storage: async_nats::jetstream::stream::StorageType::Memory,
+        allow_message_counter: true,
+        sources: Some(vec![async_nats::jetstream::stream::Source {
+            name: name.clone(),
+            ..Default::default()
+        }]),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let mut seen = Value::Null;
+    for n in 0..50 {
+        let l = call(
+            &mut tab,
+            100 + n,
+            "nats.js.counters.list",
+            json!({ "connId": conn, "stream": sink }),
+        )
+        .await;
+        if l["counters"].as_array().is_some_and(|c| c.len() == 2) {
+            seen = l;
+            break;
+        }
+        seen = l;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    let sunk = seen["counters"]
+        .as_array()
+        .unwrap_or_else(|| panic!("the source's counters arrive: {seen}"));
+    assert_eq!(sunk.len(), 2, "{seen}");
+    assert_eq!(sunk[1]["value"], "18", "{seen}");
+    assert_eq!(sunk[1]["sources"][0]["stream"], name.as_str(), "{seen}");
+    assert_eq!(sunk[1]["sources"][0]["value"], "18", "{seen}");
+
+    // Deliver again is refused on a counter stream (a copy has no increment, NATS says 10169).
+    tab.call(
+        22,
+        "nats.deadLetters.redeliver",
+        json!({ "connId": conn, "stream": name, "sequences": [1] }),
+    )
+    .await;
+    assert_eq!(
+        tab.error(22, Code::InvalidArgument).await.details.unwrap()["field"],
+        "stream"
+    );
+
+    // Start again from 0 = the subject's purge; the others keep theirs.
+    let purged = call(
+        &mut tab,
+        23,
+        "nats.js.streams.purge",
+        json!({ "connId": conn, "stream": name, "subject": a }),
+    )
+    .await;
+    assert!(purged["purged"].as_u64().unwrap() >= 1, "{purged}");
+    let after = call(&mut tab, 24, "nats.js.counters.list", list(None)).await;
+    assert_eq!(after["counters"].as_array().unwrap().len(), 1, "{after}");
+    assert_eq!(
+        call(
+            &mut tab,
+            25,
+            "nats.js.counters.add",
+            add(&a, "1", Value::Null)
+        )
+        .await["value"],
+        "1"
+    );
+
+    for (id, n) in [(30, &sink), (31, &name), (32, &plain)] {
+        call(
+            &mut tab,
+            id,
+            "nats.js.streams.delete",
+            json!({ "connId": conn, "stream": n }),
+        )
+        .await;
+    }
+}
+
 #[tokio::test]
 async fn per_message_ttl_on_a_stream_and_per_key_ttl_in_a_bucket() {
     let (_t, mut tab) = setup().await;

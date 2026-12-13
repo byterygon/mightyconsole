@@ -14,6 +14,7 @@
 
 pub mod batch;
 pub mod client;
+pub mod counters;
 pub mod dead_letters;
 pub mod decoding;
 pub mod jetstream;
@@ -312,6 +313,10 @@ pub struct NatsJsPublishOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub domain: Option<String>,
+    /// The subject's new total when the stream counts (a `Nats-Incr` publish), a decimal string.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub value: Option<String>,
     /// From the send to the ack.
     pub elapsed_ms: f64,
     /// Payload bytes sent.
@@ -867,6 +872,7 @@ impl NatsJsApi {
             sequence: ack.sequence,
             duplicate: ack.duplicate,
             domain: Some(ack.domain).filter(|d| !d.is_empty()),
+            value: ack.value,
             elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
             bytes,
             schema_ref: encoded.schema_ref,
@@ -892,6 +898,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(NatsCoreApi(Arc::clone(hub)))?;
     router.mount(NatsJsApi(Arc::clone(hub)))?;
     jetstream::mount(router, hub)?;
+    counters::mount(router, hub)?;
     kv::mount(router, hub)?;
     router.mount(monitor::watch::NatsMonitorApi(Arc::clone(hub)))?;
     router.mount(dead_letters::NatsDeadLettersApi(Arc::clone(hub)))?;

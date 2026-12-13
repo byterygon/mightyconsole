@@ -1554,6 +1554,20 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "nats.js.counters.add",
+            Mutation,
+            "nats.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "nats.js.counters.list",
+            Query,
+            "nats.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "nats.js.publish",
             Mutation,
             "nats.write",

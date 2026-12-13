@@ -70,6 +70,8 @@ export interface ComposerProps {
   withKey?: boolean;
   /** Whether messages carry headers; KV entries do not. */
   withHeaders?: boolean;
+  /** Whether the message has a payload; a NATS counter takes none (only `Nats-Incr`), so the codec and the payload box are not shown. */
+  withPayload?: boolean;
   schemas: readonly SchemaChoice[];
   draft: ComposerDraft;
   onDraftChange(draft: ComposerDraft): void;
@@ -91,7 +93,7 @@ export interface ComposerProps {
   registry?: ComposerRegistry | null;
 }
 
-export function Composer({ target, withKey = false, withHeaders = true, schemas, draft, onDraftChange, encode, inspect, onSend, templates, onSaveTemplate, describe, sendRefusal = null, sendWhat, registry = null }: ComposerProps) {
+export function Composer({ target, withKey = false, withHeaders = true, withPayload = true, schemas, draft, onDraftChange, encode, inspect, onSend, templates, onSaveTemplate, describe, sendRefusal = null, sendWhat, registry = null }: ComposerProps) {
   // A draft changed since the tab showed it is state to lose: a step away from the tab asks first (DOC-21 §3.2.1).
   useKeepTab(useDraftChanged(true, draft), "draft");
   const { t } = useTranslation("messaging");
@@ -250,6 +252,8 @@ export function Composer({ target, withKey = false, withHeaders = true, schemas,
           />
         </Field>
       ) : null}
+      {withPayload ? (
+        <>
       <div className="flex flex-wrap items-end gap-inline-sm">
         <Field className="w-auto">
           <FieldLabel>{t(($) => $.composer.codec)}</FieldLabel>
@@ -337,15 +341,19 @@ export function Composer({ target, withKey = false, withHeaders = true, schemas,
         </FieldDescription>
         {problem ? <FieldError match>{problem.title}</FieldError> : null}
       </Field>
+        </>
+      ) : null}
       <div className="flex flex-wrap items-center gap-inline-sm">
         <Gated refusal={sendRefusal}>
           <Button type="submit" appearance="primary" loading={busy} aria-keyshortcuts="Control+Enter">
             <Icon icon={Send} /> {t(($) => $.action.send, { ns: "common" })}
           </Button>
         </Gated>
-        <Button type="button" appearance="secondary" onClick={() => void validate()}>
-          {t(($) => $.action.validate, { ns: "common" })}
-        </Button>
+        {withPayload ? (
+          <Button type="button" appearance="secondary" onClick={() => void validate()}>
+            {t(($) => $.action.validate, { ns: "common" })}
+          </Button>
+        ) : null}
         {onSaveTemplate ? (
           <>
             <Input aria-label={t(($) => $.composer.templateName)} size="small" value={templateName} placeholder={t(($) => $.composer.templateName)} onValueChange={setTemplateName} className="w-auto" />

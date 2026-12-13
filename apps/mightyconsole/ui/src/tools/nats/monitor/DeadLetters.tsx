@@ -125,6 +125,8 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
   useEffect(() => onCount(rows.length), [rows.length, onCount]);
   const chosen = rows.filter((r) => selected.has(r.streamSeq));
   const deliverable = chosen.filter((r) => r.inStream && kept.delivered[r.streamSeq] === undefined);
+  // A copy has no Nats-Incr and keeps a payload: a counter stream refuses it (DOC-21 §6.8.3).
+  const counter = streamConfig?.allowCounter === true;
   const focused = rows.find((r) => r.streamSeq === focus) ?? null;
 
   if (error) return <ErrorState error={error} onRetry={() => setAgain((n) => n + 1)} />;
@@ -171,7 +173,7 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
             <Icon icon={EyeOff} /> {t(($) => $.deadLetters.dismiss)}
           </Button>
           <Gated refusal={redeliverGate}>
-            <Button appearance="primary" disabled={deliverable.length === 0 || deliverable.length > MAX_REDELIVER} onClick={() => setDelivering(deliverable)}>
+            <Button appearance="primary" disabled={counter || deliverable.length === 0 || deliverable.length > MAX_REDELIVER} title={counter ? t(($) => $.deadLetters.counterStream) : undefined} onClick={() => setDelivering(deliverable)}>
               <Icon icon={ArrowRedo} /> {t(($) => $.deadLetters.deliverAgain)}
             </Button>
           </Gated>

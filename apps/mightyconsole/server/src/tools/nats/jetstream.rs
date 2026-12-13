@@ -775,18 +775,18 @@ pub struct NatsConsumerCreateInput {
 
 /// The error a JetStream API call answers with.
 #[derive(Debug, Clone, Default, Deserialize)]
-struct ApiError {
+pub(super) struct ApiError {
     #[serde(default)]
     code: u16,
     #[serde(default)]
-    err_code: u32,
+    pub(super) err_code: u32,
     #[serde(default)]
     description: String,
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum ApiResponse<T> {
+pub(super) enum ApiResponse<T> {
     Err { error: ApiError },
     Ok(T),
 }
@@ -865,7 +865,7 @@ fn refused_placement(mut e: ToolError, c: &NatsStreamConfig) -> ToolError {
     e
 }
 
-fn api_error(what: &str, e: ApiError) -> ToolError {
+pub(super) fn api_error(what: &str, e: ApiError) -> ToolError {
     let remote = RemoteError {
         code: e.err_code.to_string(),
         name: None,
@@ -1902,6 +1902,31 @@ async fn subject_counts(c: &NatsClient, name: &str) -> Result<Vec<NatsSubjectCou
     Ok(counts)
 }
 
+/// The subjects of a stream that match `filter` (wildcards allowed) in name order, and how many
+/// match in all: more than the list holds when the server pages its answer.
+pub(super) async fn subjects_matching(
+    c: &NatsClient,
+    name: &str,
+    filter: &str,
+) -> Result<(Vec<String>, u64), ToolError> {
+    let info: SubjectsInfo = api(
+        c,
+        "stream subjects",
+        format!("STREAM.INFO.{name}"),
+        &serde_json::json!({ "subjects_filter": filter }),
+    )
+    .await?;
+    let mut subjects: Vec<String> = info
+        .state
+        .subjects
+        .unwrap_or_default()
+        .into_keys()
+        .collect();
+    subjects.sort();
+    let total = info.total.max(subjects.len() as u64);
+    Ok((subjects, total))
+}
+
 /// The messages on the subjects that match any of `filters`, each subject counted once. `None`
 /// when the server pages an answer (the screen reads one page) or a read fails: a share built on
 /// part of the subjects would be wrong.
@@ -2417,27 +2442,9 @@ pub(super) async fn stored_get(
         if let Some(subject) = next {
             body["next_by_subj"] = subject.into();
         }
-        return match api::<RawGet, _>(c, "get message", format!("STREAM.MSG.GET.{stream}"), &body)
-            .await
-        {
-            Ok(raw) => raw_message(stream, raw.message).map(Some),
-            // Only "no message": a stream deleted under a Follow must end it, not be polled.
-            Err(e)
-                if e.remote
-                    .as_ref()
-                    .is_some_and(|r| r.code == code::MESSAGE_NOT_FOUND.to_string()) =>
-            {
-                Ok(None)
-            }
-            Err(e) => Err(e),
-        };
+        return msg_get(c, stream, &body).await;
     }
-    use async_nats::jetstream::stream::DirectGetErrorKind;
-    let js_stream = c
-        .jetstream
-        .get_stream_no_info(stream)
-        .await
-        .map_err(|e| remote("get message", e))?;
+    let js_stream = direct_stream(c, stream).await?;
     let got = match next {
         Some(subject) => {
             js_stream
@@ -2446,6 +2453,60 @@ pub(super) async fn stored_get(
         }
         None => js_stream.direct_get(sequence).await,
     };
+    direct_message(stream, got)
+}
+
+/// The last stored message on `subject` (a counter's total, DOC-21 §6.8.3); `None` when there is
+/// none. Direct get when the stream allows it, `STREAM.MSG.GET` otherwise.
+pub(super) async fn stored_last(
+    c: &NatsClient,
+    stream: &str,
+    direct: bool,
+    subject: &str,
+) -> Result<Option<Message>, ToolError> {
+    if !direct {
+        return msg_get(c, stream, &serde_json::json!({ "last_by_subj": subject })).await;
+    }
+    let got = direct_stream(c, stream)
+        .await?
+        .direct_get_last_for_subject(subject)
+        .await;
+    direct_message(stream, got)
+}
+
+/// `STREAM.MSG.GET`; only "no message" is `None`: a stream deleted under a Follow must end it,
+/// not be polled.
+async fn msg_get(
+    c: &NatsClient,
+    stream: &str,
+    body: &serde_json::Value,
+) -> Result<Option<Message>, ToolError> {
+    match api::<RawGet, _>(c, "get message", format!("STREAM.MSG.GET.{stream}"), body).await {
+        Ok(raw) => raw_message(stream, raw.message).map(Some),
+        Err(e)
+            if e.remote
+                .as_ref()
+                .is_some_and(|r| r.code == code::MESSAGE_NOT_FOUND.to_string()) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+async fn direct_stream(c: &NatsClient, stream: &str) -> Result<stream::Stream<()>, ToolError> {
+    c.jetstream
+        .get_stream_no_info(stream)
+        .await
+        .map_err(|e| remote("get message", e))
+}
+
+/// A direct get's answer as a message: its own headers, not the ones the reply adds.
+fn direct_message(
+    stream: &str,
+    got: Result<async_nats::jetstream::message::StreamMessage, stream::DirectGetError>,
+) -> Result<Option<Message>, ToolError> {
+    use async_nats::jetstream::stream::DirectGetErrorKind;
     let m = match got {
         Ok(m) => m,
         Err(e) if e.kind() == DirectGetErrorKind::NotFound => return Ok(None),
