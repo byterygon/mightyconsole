@@ -120,6 +120,12 @@
     "versions": "Phiên bản",
     "yours": "Request của bạn"
   },
+  "checks": {
+    "body_other": "Body có {{count}} lỗi so với schema.",
+    "empty": "Bắt buộc mà còn trống: {{names}}.",
+    "still": "Bạn vẫn có thể gửi.",
+    "title_other": "Trước khi gửi: {{count}} vấn đề"
+  },
   "cleanup": {
     "all": "Chọn mọi request",
     "changed": "Sửa lần cuối",
@@ -156,6 +162,17 @@
   "deleteNote_one": "1 người có request, cài đặt hoặc thông tin xác thực riêng trên API này: chúng bị xoá cùng API.",
   "deleteNote_other": "{{count}} người có request, cài đặt hoặc thông tin xác thực riêng trên API này: chúng bị xoá cùng API.",
   "deleteRule": "Request, cài đặt và thông tin xác thực riêng của mọi người cho API này bị xoá cùng API.",
+  "docs": {
+    "failed": "Không đọc được endpoint này.",
+    "inputs": "Endpoint nhận gì",
+    "noMatch": "Không có endpoint nào khớp.",
+    "responses": "Endpoint trả lời gì",
+    "search": "Tìm trong tài liệu",
+    "subtitle_other": "Spec v{{version}} · OpenAPI {{openapi}} · {{count}} endpoint",
+    "tab": "Tài liệu",
+    "title": "Tài liệu · {{name}}",
+    "tryIt": "Thử ngay"
+  },
   "drift": {
     "clear": "Xoá",
     "clearLine": "Số đếm của mọi người cho phiên bản spec này bị xoá. Response lệch lại sẽ được đếm lại.",
@@ -236,6 +253,19 @@
       "oauth2ClientCredentials": "OAuth 2 client credentials",
       "oauth2Password": "OAuth 2 mật khẩu"
     }
+  },
+  "fill": {
+    "every": "Tạo từ schema: mọi trường",
+    "examples": "Từ ví dụ của spec",
+    "form": "Biểu mẫu",
+    "matches": "Khớp schema",
+    "menu": "Điền từ spec",
+    "notJson": "Body không phải JSON hợp lệ: hãy sửa dạng văn bản.",
+    "problems_other": "{{count}} vấn đề so với schema",
+    "replaces": "Thay thế body.",
+    "required": "Tạo từ schema: chỉ trường bắt buộc",
+    "text": "Văn bản",
+    "view": "Kiểu xem body"
   },
   "finding": {
     "credential": "bắt đầu bằng Bearer hoặc Basic",
@@ -387,6 +417,7 @@
     "backgroundLine": "15 phút một lần khi có người dùng",
     "cleanupLine_other": "{{count}} request của bạn",
     "copy": "Bản sao đã lưu",
+    "docsLine_other": "{{count}} endpoint, đọc như Swagger UI",
     "driftLine_other": "{{count}} điểm lệch ở {{endpoints}} endpoint",
     "driftNone": "Đang đếm điểm lệch so với spec",
     "environments": "Môi trường",
@@ -431,6 +462,7 @@
     "colName": "Tên",
     "colType": "Kiểu",
     "colValue": "Giá trị",
+    "docs": "Tài liệu",
     "empty": "trống",
     "findingAt": "{{place}} trông như secret.",
     "findingsTitle_other": "Đã lưu. {{count}} giá trị trông như secret",
@@ -444,6 +476,7 @@
     "method": "Phương thức",
     "more": "Thao tác khác",
     "name": "Tên request",
+    "noDocs": "Request ngoài spec không có tài liệu.",
     "noEnvironment": "Hãy chọn một môi trường trước",
     "noParams": "Endpoint này không nhận param nào.",
     "notSaved": "chưa lưu",
@@ -567,6 +600,14 @@
     "title": "Lưu thành",
     "twinLine": "{{name}} đã có cùng method, URL, param, header, body và xác thực.",
     "twinTitle": "Đã có request giống hệt"
+  },
+  "schemaForm": {
+    "addItem": "Thêm một mục",
+    "asText": "sửa phần này dạng văn bản",
+    "items_other": "{{count}} mục",
+    "notObject": "Body này không phải object: hãy sửa dạng văn bản.",
+    "object": "object",
+    "removeItem": "Bỏ mục {{n}} của {{name}}"
   },
   "send": {
     "keys": "Gửi tới {{name}} (Ctrl+Enter)",

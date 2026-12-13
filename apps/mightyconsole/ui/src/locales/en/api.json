@@ -132,6 +132,14 @@
     "versions": "Versions",
     "yours": "Your requests"
   },
+  "checks": {
+    "body_one": "The body has {{count}} problem against the schema.",
+    "body_other": "The body has {{count}} problems against the schema.",
+    "empty": "Required and empty: {{names}}.",
+    "still": "You can still send.",
+    "title_one": "Before sending: {{count}} problem",
+    "title_other": "Before sending: {{count}} problems"
+  },
   "cleanup": {
     "all": "Choose every request",
     "changed": "Last changed",
@@ -170,6 +178,18 @@
   "deleteNote_one": "1 person keeps their own requests, settings or credentials on this API: they are deleted with it.",
   "deleteNote_other": "{{count}} people keep their own requests, settings or credentials on this API: they are deleted with it.",
   "deleteRule": "Every person's own requests, settings and credentials for this API are deleted with it.",
+  "docs": {
+    "failed": "This endpoint could not be read.",
+    "inputs": "What the endpoint takes",
+    "noMatch": "No endpoint matches.",
+    "responses": "What the endpoint answers",
+    "search": "Search the docs",
+    "subtitle_one": "Spec v{{version}} · OpenAPI {{openapi}} · {{count}} endpoint",
+    "subtitle_other": "Spec v{{version}} · OpenAPI {{openapi}} · {{count}} endpoints",
+    "tab": "Docs",
+    "title": "Docs · {{name}}",
+    "tryIt": "Try it"
+  },
   "drift": {
     "clear": "Clear",
     "clearLine": "Everyone's counts for this spec version are removed. Responses that differ again are counted again.",
@@ -252,6 +272,20 @@
       "oauth2ClientCredentials": "OAuth 2 client credentials",
       "oauth2Password": "OAuth 2 password"
     }
+  },
+  "fill": {
+    "every": "Made from the schema: every field",
+    "examples": "From the spec's examples",
+    "form": "Form",
+    "matches": "Matches the schema",
+    "menu": "Fill from the spec",
+    "notJson": "The body is not valid JSON: edit it as text.",
+    "problems_one": "{{count}} problem against the schema",
+    "problems_other": "{{count}} problems against the schema",
+    "replaces": "Replaces the body.",
+    "required": "Made from the schema: required fields only",
+    "text": "Text",
+    "view": "Body view"
   },
   "finding": {
     "credential": "starts with Bearer or Basic",
@@ -406,6 +440,8 @@
     "cleanupLine_one": "{{count}} of your requests",
     "cleanupLine_other": "{{count}} of your requests",
     "copy": "Stored copy",
+    "docsLine_one": "{{count}} endpoint, read like Swagger UI",
+    "docsLine_other": "{{count}} endpoints, read like Swagger UI",
     "driftLine_one": "{{count}} difference on {{endpoints}} endpoints",
     "driftLine_other": "{{count}} differences on {{endpoints}} endpoints",
     "driftNone": "Counting differences from the spec",
@@ -453,6 +489,7 @@
     "colName": "Name",
     "colType": "Type",
     "colValue": "Value",
+    "docs": "Docs",
     "empty": "empty",
     "findingAt": "{{place}} looks like a secret.",
     "findingsTitle_one": "Saved. {{count}} value looks like a secret",
@@ -467,6 +504,7 @@
     "method": "Method",
     "more": "More actions",
     "name": "Request name",
+    "noDocs": "A request outside the spec has no docs.",
     "noEnvironment": "Pick an environment first",
     "noParams": "This endpoint takes no params.",
     "notSaved": "not saved",
@@ -593,6 +631,15 @@
     "title": "Save as",
     "twinLine": "{{name}} already has the same method, URL, params, headers, body and auth.",
     "twinTitle": "The same request already exists"
+  },
+  "schemaForm": {
+    "addItem": "Add an item",
+    "asText": "edit this part as text",
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} items",
+    "notObject": "This body is not an object: edit it as text.",
+    "object": "object",
+    "removeItem": "Remove item {{n}} of {{name}}"
   },
   "send": {
     "keys": "Send to {{name}} (Ctrl+Enter)",
