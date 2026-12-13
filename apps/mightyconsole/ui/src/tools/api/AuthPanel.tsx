@@ -11,10 +11,11 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Select, SelectItem } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import type { ApiAuthChoice, ApiMineSecret } from "@/gen/api";
 import { Delete, LockClosed } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
-import { schemeSecret, type Environment } from "./profile";
+import { type Environment, type ExtraPart, PARTS, extraSchemesOf, partSecret, schemeSecret } from "./profile";
 
 const INHERIT = "\u0000inherit";
 const NONE = "\u0000none";
@@ -24,7 +25,7 @@ export function useSchemes(client: MightyClient, connId: string, profile: Profil
   const [names, setNames] = useState<string[]>([]);
   useEffect(() => {
     let gone = false;
-    const extra = Object.keys((profile.fields["extraSchemes"] as Record<string, unknown> | undefined) ?? {});
+    const extra = extraSchemesOf(profile.fields).map((x) => x.name);
     client.api.spec
       .schema({ connId, ref: "#/components/securitySchemes", version: null })
       .then((s) => Object.keys((s.value as Record<string, unknown> | null) ?? {}))
@@ -50,9 +51,6 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
   const { t } = useTranslation("api");
   const schemes = useSchemes(client, connId, profile);
   const [mine, setMine] = useState<ApiMineSecret[] | null>(null);
-  const [typing, setTyping] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let gone = false;
     client.api.mine.secrets
@@ -67,7 +65,11 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
   const value = auth.kind === "inherit" ? INHERIT : auth.kind === "none" ? NONE : auth.scheme;
   const effective = auth.kind === "inherit" ? inherited : auth;
   const scheme = effective?.kind === "scheme" ? effective.scheme : null;
-  const field = env && scheme ? schemeSecret(env.id, scheme) : null;
+  // An extra scheme's secret is in parts; its main part decides whose credential a send uses (§3.16).
+  const extra = scheme ? extraSchemesOf(profile.fields).find((x) => x.name === scheme) : undefined;
+  const parts: readonly { part: ExtraPart | null; optional?: boolean; multiline?: boolean }[] = extra ? PARTS[extra.type] : [{ part: null }];
+  const fieldOf = (part: ExtraPart | null) => (env && scheme ? (part ? partSecret(env.id, scheme, part) : schemeSecret(env.id, scheme)) : null);
+  const field = fieldOf(parts[0]!.part);
   const myOwn = field ? mine?.find((m) => m.field === field) : undefined;
   const apiHas = field ? (profile.storedSecrets ?? []).includes(field) : false;
   const items = [
@@ -75,31 +77,6 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
     { value: NONE, label: t(($) => $.auth.none) },
     ...schemes.map((s) => ({ value: s, label: s })),
   ];
-
-  const setOwn = async () => {
-    if (!field || typing === null || typing === "") return;
-    setBusy(true);
-    setError(null);
-    try {
-      const saved = await client.api.mine.secrets.set({ connId, field, value: typing });
-      setMine([...(mine ?? []).filter((m) => m.field !== field), saved]);
-      setTyping(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const removeOwn = async () => {
-    if (!field) return;
-    setBusy(true);
-    try {
-      await client.api.mine.secrets.remove({ connId, field });
-      setMine((mine ?? []).filter((m) => m.field !== field));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <div className="flex max-w-panel-lg flex-col gap-stack-md">
@@ -121,31 +98,22 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
           </p>
           <div className="flex flex-col gap-stack-xs">
             <span className="text-body-1-strong">{t(($) => $.auth.mine, { env: env.name })}</span>
-            {typing !== null ? (
-              <div className="flex items-center gap-inline-sm">
-                <PasswordInput aria-label={t(($) => $.auth.mineValue, { scheme, env: env.name })} value={typing} onValueChange={setTyping} autoComplete="off" className="w-panel-sm" />
-                <Button appearance="primary" loading={busy} disabled={typing === ""} onClick={() => void setOwn()}>
-                  {t(($) => $.auth.set)}
-                </Button>
-                <Button appearance="subtle" onClick={() => setTyping(null)}>
-                  {t(($) => $.auth.cancel)}
-                </Button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-inline-sm rounded-md border border-border-subtle p-inline-sm text-body-1">
-                <Icon icon={LockClosed} size="sm" />
-                <span className="me-auto">{myOwn ? t(($) => $.auth.mineSet) : t(($) => $.auth.mineNotSet)}</span>
-                <Button size="small" onClick={() => setTyping("")}>
-                  {myOwn ? t(($) => $.auth.replace) : t(($) => $.auth.setMine)}
-                </Button>
-                {myOwn ? (
-                  <Button size="small" appearance="subtle" loading={busy} onClick={() => void removeOwn()}>
-                    <Icon icon={Delete} /> {t(($) => $.auth.remove)}
-                  </Button>
-                ) : null}
-              </div>
-            )}
-            {error ? <span className="text-caption-1 text-danger-fg">{error}</span> : null}
+            {parts.map(({ part, optional, multiline }) => {
+              const at = fieldOf(part)!;
+              return (
+                <MineRow
+                  key={at}
+                  client={client}
+                  connId={connId}
+                  field={at}
+                  label={part ? (optional ? t(($) => $.extra.partOptional, { part: t(($) => $.extra.parts[part]) }) : t(($) => $.extra.parts[part])) : null}
+                  inputLabel={t(($) => $.auth.mineValue, { scheme: part ? `${scheme}.${part}` : scheme, env: env.name })}
+                  multiline={multiline === true}
+                  mine={mine}
+                  setMine={setMine}
+                />
+              );
+            })}
             <span className="text-caption-1 text-fg-muted">{t(($) => $.auth.writeOnly)}</span>
           </div>
           <div className="flex flex-col gap-stack-xs">
@@ -155,6 +123,84 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
         </>
       ) : null}
       {scheme && !env ? <p className="text-body-1 text-warning-fg">{t(($) => $.request.noEnvironment)}</p> : null}
+    </div>
+  );
+}
+
+/** One of my own values (a scheme's, or one part of an extra scheme's): set, replace or remove; never shown. */
+function MineRow({ client, connId, field, label, inputLabel, multiline, mine, setMine }: {
+  client: MightyClient;
+  connId: string;
+  field: string;
+  /** The part's name, for an extra scheme. */
+  label: string | null;
+  inputLabel: string;
+  multiline: boolean;
+  mine: ApiMineSecret[] | null;
+  setMine: (next: ApiMineSecret[]) => void;
+}) {
+  const { t } = useTranslation("api");
+  const [typing, setTyping] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const myOwn = mine?.find((m) => m.field === field);
+
+  const setOwn = async () => {
+    if (typing === null || typing === "") return;
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await client.api.mine.secrets.set({ connId, field, value: typing });
+      setMine([...(mine ?? []).filter((m) => m.field !== field), saved]);
+      setTyping(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const removeOwn = async () => {
+    setBusy(true);
+    try {
+      await client.api.mine.secrets.remove({ connId, field });
+      setMine((mine ?? []).filter((m) => m.field !== field));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-stack-xs" data-field={field}>
+      {typing !== null ? (
+        <div className="flex items-start gap-inline-sm">
+          {multiline ? (
+            <Textarea aria-label={inputLabel} value={typing} onValueChange={setTyping} rows={3} spellCheck={false} className="w-panel-sm font-mono" />
+          ) : (
+            <PasswordInput aria-label={inputLabel} value={typing} onValueChange={setTyping} autoComplete="off" className="w-panel-sm" />
+          )}
+          <Button appearance="primary" loading={busy} disabled={typing === ""} onClick={() => void setOwn()}>
+            {t(($) => $.auth.set)}
+          </Button>
+          <Button appearance="subtle" onClick={() => setTyping(null)}>
+            {t(($) => $.auth.cancel)}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-inline-sm rounded-md border border-border-subtle p-inline-sm text-body-1">
+          <Icon icon={LockClosed} size="sm" />
+          {label ? <span className="w-field shrink-0 text-body-1-strong">{label}</span> : null}
+          <span className="me-auto">{myOwn ? t(($) => $.auth.mineSet) : t(($) => $.auth.mineNotSet)}</span>
+          <Button size="small" onClick={() => setTyping("")}>
+            {myOwn ? t(($) => $.auth.replace) : t(($) => $.auth.setMine)}
+          </Button>
+          {myOwn ? (
+            <Button size="small" appearance="subtle" loading={busy} onClick={() => void removeOwn()}>
+              <Icon icon={Delete} /> {t(($) => $.auth.remove)}
+            </Button>
+          ) : null}
+        </div>
+      )}
+      {error ? <span className="text-caption-1 text-danger-fg">{error}</span> : null}
     </div>
   );
 }

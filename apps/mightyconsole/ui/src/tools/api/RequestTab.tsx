@@ -65,7 +65,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
   const { t } = useTranslation("api");
   const state = useApiState(connId);
   // `new`: a request outside the spec, in the folder it names ("" for none).
-  const params = tab.params as { request?: string; endpoint?: string; new?: string };
+  // `history`: a send of my history, as it was written, unsaved; `again` sends it once it is open.
+  const params = tab.params as { request?: string; endpoint?: string; new?: string; history?: string; again?: boolean };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saved, setSaved] = useState<Draft | null>(null);
   // A new request as it opened: a preview until the person changes it (§3.1).
@@ -84,6 +85,15 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
   const writeGate = useGateFor("api.send.write", t(($) => $.send.refusal), profile);
   const jq = useValueQuery({ client, profile, updateProfile });
   useEffect(() => () => sending.current?.abort(), []);
+  // Send again from History: once, when the request and my environment are known.
+  const sendNow = useRef<(() => void) | null>(null);
+  const sentAgain = useRef(false);
+  useEffect(() => {
+    if (params.again && draft && state.prefs && !sentAgain.current) {
+      sentAgain.current = true;
+      sendNow.current?.();
+    }
+  });
   useLeaveGuard(dirty);
 
   useEffect(() => {
@@ -93,7 +103,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
     (async () => {
       const got = params.request ? await client.api.requests.get({ connId, id: params.request }) : null;
       const item = got?.request ?? null;
-      const key = item?.endpoint ?? params.endpoint ?? null;
+      const sent = !item && params.history ? (await client.api.history.get({ connId, id: params.history })).request : null;
+      const key = item?.endpoint ?? sent?.endpoint ?? params.endpoint ?? null;
       const detail = key ? await client.api.spec.endpoint({ connId, key, version: null }).catch(() => null) : null;
       if (gone) return;
       setSpec(detail ? paramsOf(detail) : null);
@@ -101,7 +112,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
       setBodyTypes(types);
       setInherited(got?.inherited.auth);
       const outside = params.new !== undefined ? { ...blank("", "GET", "/", t(($) => $.folder.newRequest)), endpoint: null, ...(params.new ? { parent: params.new } : {}) } : null;
-      const d = item ? fromItem(item) : detail ? { ...blank(detail.key, detail.method, detail.path, summaryOf(detail) || `${detail.method} ${detail.path}`), body: types[0] ? bodyOfKind(kindOf({ mediaType: types[0], text: "", form: [] }), types) : null } : outside;
+      // A send from history is a new request: its id is dropped, so Save never overwrites the one it came from.
+      const fromHistory = sent ? (({ id: _id, ...rest }) => ({ ...rest, name: rest.name || t(($) => $.request.untitled) }))(sent) : null;
+      const d = item ? fromItem(item) : fromHistory ? fromHistory : detail ? { ...blank(detail.key, detail.method, detail.path, summaryOf(detail) || `${detail.method} ${detail.path}`), body: types[0] ? bodyOfKind(kindOf({ mediaType: types[0], text: "", form: [] }), types) : null } : outside;
       setDraft(d);
       setStart(d);
       setSaved(item ? d : null);
@@ -110,7 +123,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
       gone = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t only names a new request
-  }, [client, connId, params.request, params.endpoint, params.new]);
+  }, [client, connId, params.request, params.endpoint, params.new, params.history]);
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   if (error) return <ErrorState error={note(error)} />;
@@ -170,6 +183,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, updat
       if (sending.current === controller) sending.current = null;
     }
   };
+  sendNow.current = () => void send();
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();

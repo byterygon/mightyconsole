@@ -89,6 +89,51 @@ export function environmentId(name: string, taken: readonly string[]): string {
 /** The secret key of the API's credential for `scheme` in environment `env`. */
 export const schemeSecret = (env: string, scheme: string) => `environments.${env}.schemes.${scheme}`;
 
+// --- Extra schemes (DOC-30 §3.16, OQ 66) ---------------------------------------------------------
+// The auth types a spec cannot declare, kept on the profile by the API's editors. Their settings
+// are target fields: a change takes the scheme's secrets, the API's and everyone's.
+
+export const EXTRA_TYPES = ["jwtBearer", "awsSigV4", "oauth2ClientCredentials", "oauth2Password", "digest"] as const;
+export type ExtraType = (typeof EXTRA_TYPES)[number];
+export type ExtraScheme = { type: ExtraType; name: string } & Record<string, unknown>;
+export const JWT_ALGORITHMS = ["HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "EdDSA"] as const;
+/** At most this many (the server's limit). */
+export const MAX_EXTRA = 20;
+
+/** The secret parts of each type, the one that decides whose credential is used first (as the server reads them). */
+export type ExtraPart = "privateKey" | "accessKeyId" | "secretAccessKey" | "sessionToken" | "clientSecret" | "username" | "password";
+export const PARTS: Record<ExtraType, readonly { part: ExtraPart; optional?: boolean; multiline?: boolean }[]> = {
+  jwtBearer: [{ part: "privateKey", multiline: true }],
+  awsSigV4: [{ part: "secretAccessKey" }, { part: "accessKeyId" }, { part: "sessionToken", optional: true }],
+  oauth2ClientCredentials: [{ part: "clientSecret" }],
+  oauth2Password: [{ part: "password" }, { part: "username" }, { part: "clientSecret", optional: true }],
+  digest: [{ part: "password" }, { part: "username" }],
+};
+
+/** A new scheme of a type with its settings' starting values; the name is kept across a type change. */
+export function newExtra(type: ExtraType, name: string): ExtraScheme {
+  switch (type) {
+    case "jwtBearer":
+      return { type, name, algorithm: "HS256" };
+    case "awsSigV4":
+      return { type, name, region: "", service: "" };
+    case "oauth2ClientCredentials":
+    case "oauth2Password":
+      return { type, name, tokenUrl: "", clientId: "", scopes: [], clientAuth: "basic" };
+    case "digest":
+      return { type, name };
+  }
+}
+
+export function extraSchemesOf(fields: Record<string, unknown>): ExtraScheme[] {
+  const all = fields["extraSchemes"];
+  if (!Array.isArray(all)) return [];
+  return all.filter((x): x is ExtraScheme => typeof x === "object" && x !== null && EXTRA_TYPES.includes((x as { type?: ExtraType }).type as ExtraType) && typeof (x as { name?: unknown }).name === "string");
+}
+
+/** A part's secret field: `environments.<id>.schemes.<scheme>.<part>`. */
+export const partSecret = (env: string, scheme: string, part: string) => `${schemeSecret(env, scheme)}.${part}`;
+
 /** The schemes the API's stored secrets name: what the form lists before a Test. */
 export function storedSchemes(stored: Iterable<string>): string[] {
   const out = new Set<string>();
@@ -130,6 +175,22 @@ export const profile: ProfileSchema = {
       names.add(e.name.trim());
       if (!isHttpUrl(e.baseUrl)) errors[`environments.${n}.baseUrl`] = i18n.t(($) => $.form.httpAddress, { ns: "api" });
       else if (/[?#]/.test(e.baseUrl)) errors[`environments.${n}.baseUrl`] = i18n.t(($) => $.form.noQuery, { ns: "api" });
+    });
+    const schemeNames = new Set<string>();
+    extraSchemesOf(record.fields).forEach((x, n) => {
+      const at = `extraSchemes.${n}`;
+      // Letters, digits, - and _, no dot: a part is never read as another scheme's name.
+      if (!/^[A-Za-z0-9_-]+$/.test(x.name)) errors[`${at}.name`] = i18n.t(($) => $.extra.nameRule, { ns: "api" });
+      else if (schemeNames.has(x.name)) errors[`${at}.name`] = i18n.t(($) => $.extra.nameTaken, { ns: "api" });
+      schemeNames.add(x.name);
+      const need = (key: string) => {
+        if (String(x[key] ?? "").trim() === "") errors[`${at}.${key}`] = i18n.t(($) => $.form.required, { ns: "api" });
+      };
+      if (x.type === "awsSigV4") ["region", "service"].forEach(need);
+      if (x.type === "oauth2ClientCredentials" || x.type === "oauth2Password") {
+        need("clientId");
+        if (!isHttpUrl(String(x["tokenUrl"] ?? ""))) errors[`${at}.tokenUrl`] = i18n.t(($) => $.form.httpAddress, { ns: "api" });
+      }
     });
     return errors;
   },

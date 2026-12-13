@@ -12,12 +12,12 @@ import { DescriptionList, DescriptionListDetails, DescriptionListItem, Descripti
 import { Icon } from "@/components/ui/icon";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { RelativeTime } from "@/components/ui/relative-time";
-import { ArrowClockwise, Shield } from "@/lib/icons";
+import { ArrowClockwise, History, Shield } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { ENV_TEXT, environmentsOf, envColor, specOf } from "./profile";
 import { chooseEnvironment, syncNow, useApiState } from "./state";
 
-export function OverviewTab({ profile, connId, client, note }: TabProps) {
+export function OverviewTab({ profile, connId, client, note, openTab }: TabProps) {
   const { t } = useTranslation("api");
   const state = useApiState(connId);
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
@@ -37,11 +37,16 @@ export function OverviewTab({ profile, connId, client, note }: TabProps) {
         adornment={index ? <Badge variant="neutral">{`${index.title} ${index.infoVersion}`}</Badge> : null}
         subtitle={spec ? t(($) => $.overview.subtitle, { count: index?.total ?? 0, openapi: index?.openapi ?? "" }) : t(($) => $.overview.plain)}
         actions={
-          spec ? (
-            <Button appearance="subtle" loading={state.syncing} onClick={() => void syncNow(client, connId)}>
-              <Icon icon={ArrowClockwise} /> {t(($) => $.spec.syncNow)}
+          <>
+            <Button appearance="subtle" onClick={() => openTab({ kind: "api.history", params: {}, title: t(($) => $.history.tab) })}>
+              <Icon icon={History} /> {t(($) => $.history.tab)}
             </Button>
-          ) : null
+            {spec ? (
+              <Button appearance="subtle" loading={state.syncing} onClick={() => void syncNow(client, connId)}>
+                <Icon icon={ArrowClockwise} /> {t(($) => $.spec.syncNow)}
+              </Button>
+            ) : null}
+          </>
         }
       />
       <PageRegion className="flex flex-col gap-stack-lg overflow-auto p-inset-lg">

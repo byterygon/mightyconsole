@@ -87,6 +87,12 @@ export async function setVariables(client: MightyClient, connId: string, variabl
   set(connId, { prefs });
 }
 
+/** Whether my sends keep their response bodies (OQ 23): off unless I turn it on. */
+export async function setHistoryBodies(client: MightyClient, connId: string, on: boolean): Promise<void> {
+  const prefs = await client.api.prefs.set({ connId, historyBodies: on });
+  set(connId, { prefs });
+}
+
 /** Forgets a connection's data (at disconnect). */
 export function release(connId: string): void {
   states.delete(connId);

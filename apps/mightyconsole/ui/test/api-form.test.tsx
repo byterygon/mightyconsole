@@ -258,3 +258,43 @@ describe("the API's page", () => {
 });
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+
+describe("extra schemes (OQ 66)", () => {
+  test("names are letters, digits, - and _, once; AWS needs its region and service, OAuth 2 a token URL and client id", () => {
+    const keys = (extraSchemes: unknown[]) => Object.keys(profile.validate(record({ spec: null, environments: [STAGING], extraSchemes }))).sort();
+    expect(keys([{ type: "jwtBearer", name: "signed", algorithm: "HS256" }])).toEqual([]);
+    expect(keys([{ type: "digest", name: "a.b" }, { type: "digest", name: "x" }, { type: "digest", name: "x" }])).toEqual(["extraSchemes.0.name", "extraSchemes.2.name"]);
+    expect(keys([{ type: "awsSigV4", name: "aws", region: "", service: " " }])).toEqual(["extraSchemes.0.region", "extraSchemes.0.service"]);
+    expect(keys([{ type: "oauth2ClientCredentials", name: "cc", tokenUrl: "nope", clientId: "", scopes: [], clientAuth: "basic" }])).toEqual(["extraSchemes.0.clientId", "extraSchemes.0.tokenUrl"]);
+  });
+
+  test("added, its type changed, its settings set; its parts are the API's credentials per environment", async () => {
+    let fields: Record<string, unknown> = {};
+    render(<Harness initial={{ spec: null, environments: [STAGING] }} onChange={(f) => (fields = f)} />);
+    await settle();
+    await click(byRole("button", "Add an auth type"));
+    expect(fields["extraSchemes"]).toEqual([{ type: "jwtBearer", name: "scheme1", algorithm: "HS256" }]);
+    await type(byRole("textbox", "Issuer (iss)") as HTMLInputElement, "mightyconsole");
+    expect(fields["extraSchemes"]).toEqual([{ type: "jwtBearer", name: "scheme1", algorithm: "HS256", issuer: "mightyconsole" }]);
+    // An optional setting emptied goes: the server refuses an empty one.
+    await type(byRole("textbox", "Issuer (iss)") as HTMLInputElement, "");
+    expect(fields["extraSchemes"]).toEqual([{ type: "jwtBearer", name: "scheme1", algorithm: "HS256" }]);
+    // Its one part (the key) per environment, in the credentials.
+    expect(document.querySelectorAll("[data-credential=scheme1] textarea")).toHaveLength(1);
+    await type(byRole("textbox", "Name") as HTMLInputElement, "bad name");
+    expect(byText("Letters, digits, - and _ only")).not.toBeNull();
+    await click(byRole("button", "Remove bad name"));
+    expect(fields["extraSchemes"]).toBeNull();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  test("a change of an extra scheme's settings is a target change: the people note shows", async () => {
+    const client = { api: { people: async () => ({ people: 2 }) } };
+    render(<Harness initial={{ spec: null, environments: [STAGING], extraSchemes: [{ type: "awsSigV4", name: "aws", region: "eu-west-1", service: "s3" }] }} client={client} profileId="01API" />);
+    await settle();
+    expect(document.querySelector("[data-testid=people-affected]")).toBeNull();
+    await type(byRole("textbox", "Region") as HTMLInputElement, "us-east-1");
+    await waitFor(() => byText(/2 people keep their own data on this API/) !== null, "the count");
+  });
+});
+
