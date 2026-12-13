@@ -3817,7 +3817,7 @@ export default interface Resources {
       "narrow": "More subjects match than are listed: narrow with a filter.",
       "note": "A total is the subject's last message; it includes what the sources added.",
       "nowIs": "{{subject}} is now {{value}}",
-      "publishHint": "Sent as Nats-Incr. A counter stream takes no payload, so the payload box is not shown.",
+      "publishHint": "Sent as Nats-Incr; a counter takes no payload.",
       "sequence": "Sequence",
       "shown": "{{shown}} of {{total}} subjects",
       "sources": "From the sources",

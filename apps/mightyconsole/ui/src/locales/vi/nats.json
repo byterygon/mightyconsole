@@ -264,7 +264,7 @@
     "narrow": "Có nhiều subject khớp hơn số đang liệt kê: thu hẹp bằng bộ lọc.",
     "note": "Tổng là message cuối của subject; đã gồm phần các source cộng vào.",
     "nowIs": "{{subject}} giờ là {{value}}",
-    "publishHint": "Gửi dưới dạng Nats-Incr. Counter stream không nhận payload nên không hiện ô payload.",
+    "publishHint": "Gửi dưới dạng Nats-Incr; counter không nhận payload.",
     "sequence": "Sequence",
     "shown": "{{shown}} / {{total}} subject",
     "sources": "Từ các source",
