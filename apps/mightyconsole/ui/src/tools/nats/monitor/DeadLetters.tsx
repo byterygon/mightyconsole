@@ -288,7 +288,7 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
         </Table>
       )}
       {focused ? <MessagePane key={focused.streamSeq} client={client} note={note} connId={connId} stream={stream} row={focused} /> : null}
-      <CreateCaptureDialog open={creating} onOpenChange={setCreating} client={client} note={note} connId={connId} replicas={streamConfig?.replicas ?? 1} servesStream={stream} consumer={consumer} onCreated={() => setAgain((n) => n + 1)} />
+      <CreateCaptureDialog key={`${stream}.${consumer}`} open={creating} onOpenChange={setCreating} client={client} note={note} connId={connId} replicas={streamConfig?.replicas ?? 1} servesStream={stream} consumer={consumer} onCreated={() => setAgain((n) => n + 1)} />
       {delivering ? (
         <DeliverAgainDialog
           rows={delivering}
@@ -376,8 +376,16 @@ function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replica
   useEffect(() => setReps(String(replicas)), [replicas]);
   const name = typedName ?? captureName(subjects, servesStream, consumer);
   const lineProblems = subjects.map((s, i) => captureSubjectProblem(s, subjects.filter((_, j) => j !== i)));
+  const wide = captureSubjects(servesStream);
   const narrow = captureSubjects(servesStream, consumer);
-  const narrowed = narrow.every((s, i) => subjects[i]?.trim() === s) && subjects.length === narrow.length;
+  const narrowed = narrow.every((s) => subjects.some((x) => x.trim() === s));
+  // Swaps the stream's pair for the consumer's (or back) in place; the person's other lines stay.
+  const toggleScope = () =>
+    setSubjects((all) => {
+      const [from, to] = narrowed ? [narrow, wide] : [wide, narrow];
+      const out = all.map((x) => to[from.indexOf(x.trim())] ?? x);
+      return [...to.filter((s) => !out.includes(s)), ...out];
+    });
   const draft = { ...EMPTY_STREAM, name, subjects: subjects.map((s) => s.trim()), storage, maxAge, maxBytes, replicas: reps };
   const problems = streamErrors(draft);
   const create = async () => {
@@ -394,7 +402,7 @@ function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replica
         // NATS does not say which stream holds the subjects: find it.
         const all = await client.nats.js.streams.list({ connId }).catch(() => []);
         const other = all.find((s) => s.subjects.some((x) => draft.subjects.some((y) => subjectsCollide(x, y))));
-        setError({ ...d, title: other ? t(($) => $.deadLetters.overlapStream, { stream: other.name }) : t(($) => $.deadLetters.overlapAnother) });
+        setError({ ...d, title: other ? t(($) => $.deadLetters.overlapStream, { stream: other.name }) : t(($) => $.deadLetters.overlapAnother), description: d.title });
       } else setError(d);
     } finally {
       setBusy(false);
@@ -433,7 +441,7 @@ function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replica
               </Field>
             ))}
             <div className="flex flex-wrap gap-inline-sm">
-              <Button appearance="outline" size="small" onClick={() => setSubjects(narrowed ? captureSubjects(servesStream) : narrow)}>
+              <Button appearance="outline" size="small" onClick={toggleScope}>
                 {narrowed ? t(($) => $.deadLetters.everyConsumer, { stream: servesStream }) : t(($) => $.deadLetters.onlyConsumer, { consumer })}
               </Button>
               <Button appearance="subtle" size="small" onClick={() => setSubjects((all) => [...all, ""])}>

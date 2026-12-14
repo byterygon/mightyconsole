@@ -163,6 +163,11 @@ describe("the Dead letters view", () => {
     expect((byRole("textbox", "Subject 1") as HTMLInputElement).value).toBe("$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.ORDERS.fraud-check");
     await click(byRole("button", "Add a subject"));
     await type(byRole("textbox", "Subject 3") as HTMLInputElement, "orders.paid");
+    // Back to every consumer and narrowed again: the added line stays.
+    await click(byRole("button", "Every consumer of ORDERS"));
+    expect((byRole("textbox", "Subject 1") as HTMLInputElement).value).toBe("$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.ORDERS.>");
+    await click(byRole("button", "Only fraud-check"));
+    expect((byRole("textbox", "Subject 3") as HTMLInputElement).value).toBe("orders.paid");
     await waitFor(() => byText(/Not a dead-letter advisory/) !== null, "refused with the reason");
     expect((byRole("button", "Create stream") as HTMLButtonElement).disabled).toBe(true);
     await click(byRole("button", "Remove subject 3"));
