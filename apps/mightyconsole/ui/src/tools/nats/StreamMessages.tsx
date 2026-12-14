@@ -182,7 +182,7 @@ export function StreamMessages({ stream, retention, lastSequence, connId, client
         {draft.from === "last" ? (
           <Field className="w-auto">
             <FieldLabel>{t(($) => $.term.n)}</FieldLabel>
-            <Input size="small" className="w-control-lg font-mono" value={draft.n} onValueChange={(n) => set({ n })} inputMode="numeric" disabled={running} />
+            <Input size="small" className="w-field font-mono" value={draft.n} onValueChange={(n) => set({ n })} inputMode="numeric" disabled={running} />
           </Field>
         ) : null}
         {draft.from === "sequence" ? (

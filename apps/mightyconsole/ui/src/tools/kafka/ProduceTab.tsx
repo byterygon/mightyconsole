@@ -137,7 +137,7 @@ export function ProduceTab({ tab, profile, connId, client, useTabActions, update
               </Field>
               <Field className="w-auto" invalid={fieldError?.field === "partition"}>
                 <FieldLabel>{t(($) => $.produce.partition)}</FieldLabel>
-                <Input className="w-control-xl font-mono" inputMode="numeric" value={target.partition} onValueChange={(partition) => set({ partition })} placeholder={t(($) => $.produce.byKey)} />
+                <Input className="w-field font-mono" inputMode="numeric" value={target.partition} onValueChange={(partition) => set({ partition })} placeholder={t(($) => $.produce.byKey)} />
                 {error("partition")}
               </Field>
               <Field className="w-auto" invalid={fieldError?.field === "time"}>
