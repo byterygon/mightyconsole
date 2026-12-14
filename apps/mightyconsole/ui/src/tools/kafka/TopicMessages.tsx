@@ -224,11 +224,11 @@ export function TopicMessages({ active, topic, profile, connId, client, note, on
             <ToggleGroupItem value="time">{t(($) => $.consume.time)}</ToggleGroupItem>
           </ToggleGroup>,
         )}
-        {draft.from === "latestN" ? field(t(($) => $.consume.n), <Input size="small" className="w-control-lg font-mono" value={draft.n} onValueChange={(n) => set({ n })} inputMode="numeric" disabled={running} />) : null}
-        {draft.from === "offset" ? field(t(($) => $.consume.offset), <Input size="small" className="w-control-lg font-mono" value={draft.offset} onValueChange={(offset) => set({ offset })} inputMode="numeric" placeholder="0" disabled={running} />) : null}
+        {draft.from === "latestN" ? field(t(($) => $.consume.n), <Input size="small" className="w-field font-mono" value={draft.n} onValueChange={(n) => set({ n })} inputMode="numeric" disabled={running} />) : null}
+        {draft.from === "offset" ? field(t(($) => $.consume.offset), <Input size="small" className="w-field font-mono" value={draft.offset} onValueChange={(offset) => set({ offset })} inputMode="numeric" placeholder="0" disabled={running} />) : null}
         {draft.from === "offsets" ? field(t(($) => $.consume.offsets), <Input size="small" className="font-mono" value={draft.offsets} onValueChange={(offsets) => set({ offsets })} placeholder="0:120, 2:57" spellCheck={false} disabled={running} />) : null}
         {draft.from === "time" ? field(t(($) => $.consume.storedAfter), <Input size="small" type="datetime-local" step={1} value={draft.time} onValueChange={(time) => set({ time })} disabled={running} />) : null}
-        {draft.from === "offsets" ? null : field(t(($) => $.consume.partitions), <Input size="small" className="w-control-xl font-mono" value={draft.partitions} onValueChange={(partitions) => set({ partitions })} placeholder={t(($) => $.consume.allPartitions)} spellCheck={false} disabled={running} />)}
+        {draft.from === "offsets" ? null : field(t(($) => $.consume.partitions), <Input size="small" className="w-field font-mono" value={draft.partitions} onValueChange={(partitions) => set({ partitions })} placeholder={t(($) => $.consume.allPartitions)} spellCheck={false} disabled={running} />)}
         {field(
           t(($) => $.consume.until),
           <Select<ConsumeEnd> size="small" items={ends} value={draft.end} onValueChange={(end) => set({ end: end ?? "end" })} disabled={running}>
@@ -239,9 +239,9 @@ export function TopicMessages({ active, topic, profile, connId, client, note, on
             ))}
           </Select>,
         )}
-        {draft.end === "offset" ? field(t(($) => $.consume.endOffset), <Input size="small" className="w-control-lg font-mono" value={draft.endOffset} onValueChange={(endOffset) => set({ endOffset })} inputMode="numeric" disabled={running} />) : null}
+        {draft.end === "offset" ? field(t(($) => $.consume.endOffset), <Input size="small" className="w-field font-mono" value={draft.endOffset} onValueChange={(endOffset) => set({ endOffset })} inputMode="numeric" disabled={running} />) : null}
         {draft.end === "time" ? field(t(($) => $.consume.endTime), <Input size="small" type="datetime-local" step={1} value={draft.endTime} onValueChange={(endTime) => set({ endTime })} disabled={running} />) : null}
-        {field(t(($) => $.consume.limit), <Input size="small" className="w-control-xl font-mono" value={draft.limit} onValueChange={(limit) => set({ limit })} inputMode="numeric" placeholder={t(($) => $.consume.noLimit)} disabled={running} />)}
+        {field(t(($) => $.consume.limit), <Input size="small" className="w-field font-mono" value={draft.limit} onValueChange={(limit) => set({ limit })} inputMode="numeric" placeholder={t(($) => $.consume.noLimit)} disabled={running} />)}
         <Field className="h-control-sm w-auto justify-center">
           <FieldLabel>
             <Switch checked={draft.readCommitted} onCheckedChange={(readCommitted) => set({ readCommitted })} disabled={running} /> {t(($) => $.consume.readCommitted)}
