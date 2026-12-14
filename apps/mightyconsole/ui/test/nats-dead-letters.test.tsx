@@ -250,6 +250,7 @@ describe("what the view says about its source, and why Deliver again is off", ()
     await click(byRole("button", "Deliver 130 messages"));
     await waitFor(() => byText("Delivered 100 of 130 messages again") !== null, "the partial result");
     expect(byText("Try the 30 failed ones again")).not.toBeNull();
+    expect(byText("failed: no answer, it may have been delivered: connection lost")).not.toBeNull();
   });
 });
 

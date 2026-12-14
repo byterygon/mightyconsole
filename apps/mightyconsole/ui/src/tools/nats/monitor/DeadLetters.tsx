@@ -8,7 +8,7 @@
 // above 100 messages, which are sent in calls of 100, DOC-28 OQ 30). Without a
 // capture stream, "Create a dead-letter stream" makes one. Each action is off with its reason when
 // the person's role does not allow it.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { columnWidths } from "@/app/table-prefs";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
@@ -453,6 +453,9 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
   const [results, setResults] = useState<NatsRedelivered[] | null>(null);
+  // Closing the dialog stops the calls still to come.
+  const open = useRef(true);
+  useEffect(() => () => void (open.current = false), []);
   useEffect(() => {
     client.nats.js.consumers
       .list({ connId, stream })
@@ -477,13 +480,14 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
     let copied = false;
     try {
       let redeliveryId: string | undefined;
-      for (let at = 0; at < sequences.length; at += MAX_REDELIVER) {
+      for (let at = 0; at < sequences.length && open.current; at += MAX_REDELIVER) {
         const out = await client.nats.deadLetters.redeliver({ connId, stream, sequences: sequences.slice(at, at + MAX_REDELIVER), ...(mode === "other" ? { subject: subject.trim() } : {}), keepMsgId });
         done.push(...out.results);
         redeliveryId = out.redeliveryId;
       }
       copied = true;
       onDelivered(done);
+      if (!open.current) return;
       setResults(done);
       if (deleting && redeliveryId && done.some((r) => r.outcome === "delivered")) {
         // The server asks for its typed confirmation (the stream's name) before it deletes.
@@ -493,9 +497,9 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
     } catch (e) {
       const d = note(e);
       if (!copied && done.length > 0) {
-        // The copies already made stay made: the call that failed and the ones after it are listed as failed, to try again.
-        const reached = new Set(done.map((r) => r.sequence));
-        for (const sequence of sequences) if (!reached.has(sequence)) done.push({ sequence, outcome: "failed", error: d.description ?? d.title });
+        // The copies already made stay made. The call that failed may have published before the answer was lost: say so.
+        const failedCall = new Set(sequences.slice(done.length, done.length + MAX_REDELIVER));
+        for (const sequence of sequences.slice(done.length)) done.push({ sequence, outcome: "failed", error: failedCall.has(sequence) ? t(($) => $.deadLetters.resultUnsure, { error: d.description ?? d.title }) : t(($) => $.deadLetters.resultNotSent) });
         onDelivered(done);
         setResults(done);
         onDone();
