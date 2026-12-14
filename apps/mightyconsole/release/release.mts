@@ -14,7 +14,7 @@
 //
 // Versions (Uy Son, 2026-11-17): each tool ships when it is done. A finished tool adds
 // `notes/<N>-<tool>.md` (its "Release after this tool" notes), N counting from 1 in the order the
-// tools finish; the version is `0.1.0-alpha.<N>` for the highest N, and `0.1.1` (BASE_VERSION) once all six are
+// tools finish; the version is `0.1.0-alpha.<N>` for the highest N, and `0.1.2` (BASE_VERSION) once all six are
 // in. `notes/0-foundation.md` is the base every release starts from (`0.1.0-alpha.0` is a build
 // of the foundation alone). A fix release of the same tools is `0.1.0-alpha.<N>.<R>`, set by the
 // one-line file `FIX` (`<N>.<R>`, e.g. `2.1`; Uy Son, 2026-11-19; stale once a tool is added).
@@ -34,7 +34,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const RELEASE_DIR = dirname(fileURLToPath(import.meta.url));
 export const APP_DIR = resolve(RELEASE_DIR, "..");
-export const BASE_VERSION = "0.1.1";
+export const BASE_VERSION = "0.1.2";
 
 /** The six tools of v0.1 (DOC-20), in the spec's order, with their build tasks. */
 export const TOOLS = [
@@ -120,8 +120,10 @@ export function releaseNotes(notes: readonly Note[], fix = readFix(notes.length 
   const lines = [`# Mightyconsole ${version}`, ""];
   if (version === BASE_VERSION)
     lines.push(
-      "All six tools are in. New since 0.1.0: NATS consumers (health, pause, edit, priority groups), publish to a stream,",
-      "delete a message, TTLs, stream and bucket settings, leader stepdown and peer removal; Docker Compose Up.",
+      "All six tools are in, and a seventh: the API client (OpenAPI specs, requests and their history, auth,",
+      "variables and secrets, chaining and checks, imports from cURL, HAR, Postman, Insomnia and Bruno). Also new",
+      "since 0.1.1, for NATS: counters, message schedules, atomic batch publish, reset a consumer's position, and",
+      "the NATS 2.12/2.14 stream settings.",
       "",
     );
   else lines.push(`Alpha ${tools.length} of 6: ${tools.length === 0 ? "the base alone, no tool yet" : `tools in so far: ${tools.map((t) => toolName(t.id)).join(", ")}`}.`, "");

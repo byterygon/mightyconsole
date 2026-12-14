@@ -1,7 +1,7 @@
 # Mightyconsole
 
-One offline web console for NATS, Kafka with Schema Registry, Kubernetes, Temporal, Docker
-and LangGraph. `RELEASE-NOTES.md` says which tools this build has. Licence: AGPL-3.0-only
+One offline web console for NATS, Kafka with Schema Registry, Kubernetes, Temporal, Docker,
+LangGraph and HTTP APIs (the API client). `RELEASE-NOTES.md` says which tools this build has. Licence: AGPL-3.0-only
 (`LICENSE`); the parts it contains are listed in `THIRD-PARTY-NOTICES.txt`. Source:
 https://github.com/byterygon/mightyconsole (`apps/mightyconsole`).
 
