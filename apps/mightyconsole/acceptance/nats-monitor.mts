@@ -410,6 +410,8 @@ export const monitorItems: Item[] = [
     lab: true,
     checks: [
       vitest("test/nats-dead-letters.test.tsx", "Create a dead-letter stream"),
+      vitest("test/nats-dead-letters.test.tsx", "never claims the last hour"),
+      vitest("test/nats-dead-letters.test.tsx", "the advisory's time has its date"),
       browser("dead letters listed from a capture stream; the Create dialog and NATS's overlap error", async (ctx) => {
         await withScratch(ctx, async (nats, name, create) => {
           const { run, until, shot } = ctx;
@@ -471,6 +473,43 @@ export const monitorItems: Item[] = [
             },
             () => {},
           );
+        });
+      }),
+    ],
+  },
+  {
+    id: "dead-letters-many",
+    text: "(DOC-28 §3.8, OQ 30) Select all above 100 dead letters, then Deliver again: it is on, the dialog sends the copies in calls of at most 100 and shows one result list; \"Delete the originals\" is off with its reason. Every off state of Deliver again says why.",
+    lab: true,
+    checks: [
+      vitest("test/nats-dead-letters.test.tsx", "Select all above 100"),
+      vitest("test/nats-dead-letters.test.tsx", "every off state of Deliver again"),
+      browser("120 dead letters: Select all, Deliver again in two calls, one result list", async (ctx) => {
+        await withScratch(ctx, async (nats, name, create) => {
+          const { run, until, shot } = ctx;
+          const subject = `${name.toLowerCase()}.charge`;
+          await create(`${name}_DLQ`, { subjects: [`$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.${name}.>`, `$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.${name}.>`] });
+          await create(name, { subjects: [`${name.toLowerCase()}.>`], allow_direct: true });
+          await publish(nats, subject, 120);
+          await giveUp(nats, name, "charger", 120);
+          await openMonitor(ctx);
+          await openDeadLetters(ctx, name, "charger");
+          await until(`__mc.has(${q(`From ${name}_DLQ`)}) && ${control("Select every dead letter")}`, "the 120 dead letters", 30_000);
+          const off = `${button("Deliver again…")}.disabled`;
+          await until(off, "Deliver again off while nothing is selected");
+          await until(`${button("Deliver again…")}.title.startsWith("Select")`, "the reason, nothing selected");
+          await run(`__mc.click(${control("Select every dead letter")})`);
+          await until(`__mc.has("120 selected")`, "Select all");
+          await until(`!${off}`, "Deliver again on above 100 rows");
+          await run(`__mc.click(${button("Deliver again…")})`);
+          await until(button("Deliver 120 messages"), "the dialog");
+          await until(`__mc.has("Off above 100")`, "the reason that Delete the originals is off");
+          await shot("deliver 120 messages again");
+          await run(`__mc.click(${button("Deliver 120 messages")})`);
+          await until(`__mc.has("Delivered 120 of 120 messages again")`, "one result list", 60_000);
+          await shot("delivered 120 messages in two calls");
+          const info = (await nats.request(`$JS.API.STREAM.INFO.${name}`)) as { state: { messages: number } };
+          if (info.state.messages !== 240) throw new Error(`the stream holds ${String(info.state.messages)} messages, not 240`);
         });
       }),
     ],

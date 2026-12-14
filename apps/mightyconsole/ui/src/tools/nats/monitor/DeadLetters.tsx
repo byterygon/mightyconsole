@@ -1,10 +1,11 @@
 // The Consumer tab's Dead letters view (DOC-28 §3.7, §3.8, OQ 18, 19, mockup frames dl-list,
 // dl-none, dl-create, dl-viewer, dr-dialog, dr-confirm, dr-result, dr-nodestroy): the messages a
 // consumer gave up on, from `nats.deadLetters.list` (the Monitor's advisories of the last hour and
-// every dead-letter capture stream), newest first. A row shows whether its message is still in
+// every dead-letter capture stream; the view says which of them it read), newest first. A row shows whether its message is still in
 // the stream; selecting one reads it with decoding. Dismiss hides rows in this browser (the capture
 // stream is never changed); Deliver again publishes copies (`nats.deadLetters.redeliver`) and can
-// delete the originals after (`deleteOriginals`, the server's typed confirmation). Without a
+// delete the originals after (`deleteOriginals`, the server's typed confirmation, one per call: off
+// above 100 messages, which are sent in calls of 100, DOC-28 OQ 30). Without a
 // capture stream, "Create a dead-letter stream" makes one. Each action is off with its reason when
 // the person's role does not allow it.
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -127,6 +128,8 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
   const deliverable = chosen.filter((r) => r.inStream && kept.delivered[r.streamSeq] === undefined);
   // A copy has no Nats-Incr and keeps a payload: a counter stream refuses it (DOC-21 §6.8.3).
   const counter = streamConfig?.allowCounter === true;
+  // Why Deliver again is off, in the order a person fixes it (a missing permission is the gate's).
+  const deliverOff = counter ? t(($) => $.deadLetters.counterStream) : chosen.length === 0 ? t(($) => $.deadLetters.deliverNoneSelected) : deliverable.length === 0 ? t(($) => $.deadLetters.deliverNothing) : undefined;
   const focused = rows.find((r) => r.streamSeq === focus) ?? null;
 
   if (error) return <ErrorState error={error} onRetry={() => setAgain((n) => n + 1)} />;
@@ -150,7 +153,7 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
       <div className="flex flex-col gap-stack-sm px-inset-lg pt-stack-md">
         {list.captureStreams.length > 0 ? (
           <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
-            <Icon icon={Database} size="sm" /> {t(($) => $.deadLetters.from, { streams: list.captureStreams.join(", ") })}
+            <Icon icon={Database} size="sm" /> {list.advisoriesLive ? t(($) => $.deadLetters.fromBoth, { streams: list.captureStreams.join(", ") }) : t(($) => $.deadLetters.fromStream, { streams: list.captureStreams.join(", ") })}
           </p>
         ) : (
           <Alert intent="info">
@@ -173,7 +176,7 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
             <Icon icon={EyeOff} /> {t(($) => $.deadLetters.dismiss)}
           </Button>
           <Gated refusal={redeliverGate}>
-            <Button appearance="primary" disabled={counter || deliverable.length === 0 || deliverable.length > MAX_REDELIVER} title={counter ? t(($) => $.deadLetters.counterStream) : undefined} onClick={() => setDelivering(deliverable)}>
+            <Button appearance="primary" disabled={deliverOff !== undefined} title={deliverOff} onClick={() => setDelivering(deliverable)}>
               <Icon icon={ArrowRedo} /> {t(($) => $.deadLetters.deliverAgain)}
             </Button>
           </Gated>
@@ -182,7 +185,7 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
       {rows.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-stack-sm px-inset-lg py-inset-xl text-center">
           <Icon icon={CheckmarkCircle} size="xl" className="text-fg-muted" />
-          <h3 className="text-subtitle-2 text-fg">{t(($) => $.deadLetters.none)}</h3>
+          <h3 className="text-subtitle-2 text-fg">{list.captureStreams.length > 0 ? t(($) => $.deadLetters.noneIn, { streams: list.captureStreams.join(", ") }) : t(($) => $.deadLetters.none)}</h3>
           <p className="text-body-1 text-fg-muted">{t(($) => $.deadLetters.noneHint, { consumer })}</p>
         </div>
       ) : (
@@ -218,7 +221,7 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
                     </button>
                   </TableCell>
                   <TableCell className="font-mono">{r.subject ?? "—"}</TableCell>
-                  <TableCell>{fmt().time(new Date(r.tMs))}</TableCell>
+                  <TableCell>{fmt().dateTime(new Date(r.tMs))}</TableCell>
                   <TableCell align="end">{r.deliveries !== undefined ? formatCount(r.deliveries) : "—"}</TableCell>
                   <TableCell>{r.reason === "terminated" ? t(($) => $.deadLetters.terminated) : t(($) => $.deadLetters.maxDeliveries)}</TableCell>
                   <TableCell>
@@ -310,7 +313,7 @@ function MessagePane({ client, note, connId, stream, row }: Pick<TabProps, "clie
             <span className="font-mono">{headers.length > 0 ? headers.map((h) => h.name).join(", ") : "—"}</span>
           </Fact>
           <Fact term={t(($) => $.deadLetters.deliveries)}>
-            {t(($) => $.deadLetters.deliveriesLine, { count: row.deliveries ?? 0, reason: row.reason === "terminated" ? t(($) => $.deadLetters.terminated) : t(($) => $.deadLetters.maxDeliveries), time: fmt().time(new Date(row.tMs)) })}
+            {t(($) => $.deadLetters.deliveriesLine, { count: row.deliveries ?? 0, reason: row.reason === "terminated" ? t(($) => $.deadLetters.terminated) : t(($) => $.deadLetters.maxDeliveries), time: fmt().dateTime(new Date(row.tMs)) })}
           </Fact>
         </DescriptionList>
       </div>
@@ -463,21 +466,40 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
   const others = subjectProblem ? [] : alsoReceive(consumers, consumer, target);
   const sequences = rows.map((r) => r.streamSeq).sort((a, b) => a - b);
   const denied = destroyGate ? deniedItem(destroyGate).title : null;
+  // The server confirms the deletion once per call, and a call takes 100 sequences (OQ 30).
+  const many = sequences.length > MAX_REDELIVER;
+  const deleting = deleteAfter && !denied && !many;
 
   const deliver = async () => {
     setBusy(true);
     setError(null);
+    const done: NatsRedelivered[] = [];
+    let copied = false;
     try {
-      const out = await client.nats.deadLetters.redeliver({ connId, stream, sequences, ...(mode === "other" ? { subject: subject.trim() } : {}), keepMsgId });
-      onDelivered(out.results);
-      setResults(out.results);
-      if (deleteAfter && out.redeliveryId && out.results.some((r) => r.outcome === "delivered")) {
+      let redeliveryId: string | undefined;
+      for (let at = 0; at < sequences.length; at += MAX_REDELIVER) {
+        const out = await client.nats.deadLetters.redeliver({ connId, stream, sequences: sequences.slice(at, at + MAX_REDELIVER), ...(mode === "other" ? { subject: subject.trim() } : {}), keepMsgId });
+        done.push(...out.results);
+        redeliveryId = out.redeliveryId;
+      }
+      copied = true;
+      onDelivered(done);
+      setResults(done);
+      if (deleting && redeliveryId && done.some((r) => r.outcome === "delivered")) {
         // The server asks for its typed confirmation (the stream's name) before it deletes.
-        await client.nats.deadLetters.deleteOriginals({ connId, stream, redeliveryId: out.redeliveryId });
+        await client.nats.deadLetters.deleteOriginals({ connId, stream, redeliveryId });
       }
       onDone();
     } catch (e) {
       const d = note(e);
+      if (!copied && done.length > 0) {
+        // The copies already made stay made: the call that failed and the ones after it are listed as failed, to try again.
+        const reached = new Set(done.map((r) => r.sequence));
+        for (const sequence of sequences) if (!reached.has(sequence)) done.push({ sequence, outcome: "failed", error: d.description ?? d.title });
+        onDelivered(done);
+        setResults(done);
+        onDone();
+      }
       if (d.code !== "Cancelled") setError(d);
     } finally {
       setBusy(false);
@@ -576,11 +598,16 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
           <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
             <Icon icon={History} size="sm" /> {t(($) => $.deadLetters.order, { stream })}
           </p>
+          {many ? (
+            <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+              <Icon icon={Info} size="sm" /> {t(($) => $.deadLetters.chunks, { count: Math.ceil(sequences.length / MAX_REDELIVER), max: MAX_REDELIVER })}
+            </p>
+          ) : null}
           <div className="flex flex-col gap-stack-xs">
-            <label className={cn("flex items-center gap-inline-sm", denied && "text-fg-disabled")}>
-              <Checkbox checked={deleteAfter && !denied} disabled={denied !== null} onCheckedChange={(v) => setDeleteAfter(v === true)} /> {t(($) => $.deadLetters.deleteAfter)}
+            <label className={cn("flex items-center gap-inline-sm", (denied || many) && "text-fg-disabled")}>
+              <Checkbox checked={deleting} disabled={denied !== null || many} onCheckedChange={(v) => setDeleteAfter(v === true)} /> {t(($) => $.deadLetters.deleteAfter)}
             </label>
-            <span className="ps-inset-lg text-caption-1 text-fg-muted">{denied ?? t(($) => $.deadLetters.deleteAfterHint)}</span>
+            <span className="ps-inset-lg text-caption-1 text-fg-muted">{denied ?? (many ? t(($) => $.deadLetters.deleteAfterMany, { max: MAX_REDELIVER }) : t(($) => $.deadLetters.deleteAfterHint))}</span>
           </div>
           {error ? <ErrorState error={error} /> : null}
         </DialogBody>
@@ -592,7 +619,7 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
             {t(($) => $.action.cancel, { ns: "common" })}
           </Button>
           <Button appearance="primary" loading={busy} disabled={subjectProblem !== null} onClick={() => void deliver()}>
-            <Icon icon={ArrowRedo} /> {deleteAfter && !denied ? t(($) => $.deadLetters.deliverAndDelete) : t(($) => $.deadLetters.deliverN, { count: rows.length })}
+            <Icon icon={ArrowRedo} /> {deleting ? t(($) => $.deadLetters.deliverAndDelete) : t(($) => $.deadLetters.deliverN, { count: rows.length })}
           </Button>
         </DialogFooter>
       </DialogContent>
