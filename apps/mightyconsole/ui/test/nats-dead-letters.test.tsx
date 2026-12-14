@@ -10,6 +10,7 @@ import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
 import type { Me, NatsConsumerInfo, NatsDeadLettersList, NatsStreamConfig, PermissionGrant } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
+import { fmt } from "@/tools/nats/format";
 import { CAPTURE_SUBJECTS, DeadLettersView, alsoReceive } from "@/tools/nats/monitor/DeadLetters";
 import { profile as schema } from "@/tools/nats/profile";
 import { resetTreeData } from "@/tools/nats/tree-data";
@@ -159,6 +160,100 @@ describe("the Dead letters view", () => {
   });
 });
 
+describe("what the view says about its source, and why Deliver again is off", () => {
+  const withStreams = (advisoriesLive: boolean, rows = LIST.rows): NatsDeadLettersList => ({ ...LIST, rows, captureStreams: ["DEAD_LETTERS", "ORDERS_DLQ"], advisoriesLive });
+  const deliverAgain = () => byRole("button", /Deliver again/) as HTMLButtonElement;
+
+  test("a capture stream alone, or with the advisories, never claims the last hour for the stream", async () => {
+    view(fakeClient(withStreams(false)).client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    expect(byText("From DEAD_LETTERS, ORDERS_DLQ (dead-letter stream)")).not.toBeNull();
+    cleanup();
+    view(fakeClient(withStreams(true)).client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    expect(byText("From DEAD_LETTERS, ORDERS_DLQ (dead-letter stream) and the advisories the Monitor saw in the last hour")).not.toBeNull();
+  });
+
+  test("the empty state names the stream, or the hour when there is only the advisories", async () => {
+    view(fakeClient(withStreams(false, [])).client);
+    await waitFor(() => byText("No dead letters in DEAD_LETTERS, ORDERS_DLQ") !== null, "the empty state");
+    cleanup();
+    view(fakeClient({ ...LIST, rows: [] }).client);
+    await waitFor(() => byText("No dead letters in the last hour") !== null, "the empty state");
+  });
+
+  test("the advisory's time has its date, in the table and in the message pane", async () => {
+    const { client } = fakeClient();
+    view(client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    expect(rowOf(412)!.textContent).toContain(fmt().dateTime(new Date(T0 - 1000)));
+    await click(byRole("button", "412"));
+    await waitFor(() => byText(new RegExp(`5 · max deliveries ${fmt().dateTime(new Date(T0 - 1000)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`)) !== null, "the Deliveries line");
+  });
+
+  test("every off state of Deliver again says why", async () => {
+    const { client } = fakeClient();
+    view(client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    expect(deliverAgain().disabled).toBe(true);
+    expect(deliverAgain().title).toBe("Select the dead letters to deliver again.");
+    await check(101);
+    expect(deliverAgain().disabled).toBe(true);
+    expect(deliverAgain().title).toMatch(/gone from the stream or was delivered again/);
+    await check(412);
+    expect(deliverAgain().disabled).toBe(false);
+    expect(deliverAgain().title).toBe("");
+  });
+
+  test("a counter stream: the reason is the counter's", async () => {
+    const { client } = fakeClient();
+    render(<DeadLettersView client={client} note={describeError} connId="conn-1" profile={record()} stream="ORDERS" consumer="fraud-check" streamConfig={{ ...STREAM, allowCounter: true }} reload={0} onCount={() => {}} />);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    await check(412);
+    expect(deliverAgain().disabled).toBe(true);
+    expect(deliverAgain().title).toMatch(/counter stream/);
+  });
+
+  test("Select all above 100: Deliver again is on, the copies go in calls of 100 with one result list, and deleting the originals is off", async () => {
+    const rows = Array.from({ length: 130 }, (_, i) => ({ streamSeq: i + 1, reason: "maxDeliveries" as const, tMs: T0 - i, deliveries: 5, inStream: true, subject: "orders.paid" }));
+    const { client, calls, raw } = fakeClient({ ...LIST, rows });
+    raw.nats.deadLetters.redeliver = vi.fn(async (input: { sequences: number[] }) => {
+      calls["redeliver"]!.push(input);
+      return { redeliveryId: `rd-${calls["redeliver"]!.length}`, results: input.sequences.map((sequence) => ({ sequence, outcome: "delivered", newSequence: 1000 + sequence })) };
+    });
+    view(client);
+    await waitFor(() => rowOf(130) !== null, "rows");
+    await click(byRole("checkbox", "Select every dead letter"));
+    expect(deliverAgain().disabled).toBe(false);
+    await click(deliverAgain());
+    await waitFor(() => byText("Off above 100 messages: the server confirms a deletion once per call of 100.") !== null, "the reason");
+    expect(byText("Sent in 2 calls of at most 100 messages, with one result list.")).not.toBeNull();
+    expect(byRole("checkbox", "Delete the originals after delivery")!.getAttribute("aria-disabled") ?? (byRole("checkbox", "Delete the originals after delivery") as HTMLButtonElement).disabled).toBeTruthy();
+    await click(byRole("button", "Deliver 130 messages"));
+    await waitFor(() => byText("Delivered 130 of 130 messages again") !== null, "one result list");
+    expect((calls["redeliver"] as { sequences: number[] }[]).map((c) => c.sequences.length)).toEqual([100, 30]);
+    expect(calls["deleteOriginals"]).toEqual([]);
+  });
+
+  test("a call that fails: the copies made stay made, the rest is listed as failed to try again", async () => {
+    const rows = Array.from({ length: 130 }, (_, i) => ({ streamSeq: i + 1, reason: "maxDeliveries" as const, tMs: T0 - i, deliveries: 5, inStream: true, subject: "orders.paid" }));
+    const { client, raw } = fakeClient({ ...LIST, rows });
+    let n = 0;
+    raw.nats.deadLetters.redeliver = vi.fn(async (input: { sequences: number[] }) => {
+      if (++n === 2) throw new Error("connection lost");
+      return { redeliveryId: "rd", results: input.sequences.map((sequence) => ({ sequence, outcome: "delivered", newSequence: 1000 + sequence })) };
+    });
+    view(client);
+    await waitFor(() => rowOf(130) !== null, "rows");
+    await click(byRole("checkbox", "Select every dead letter"));
+    await click(deliverAgain());
+    await click(byRole("button", "Deliver 130 messages"));
+    await waitFor(() => byText("Delivered 100 of 130 messages again") !== null, "the partial result");
+    expect(byText("Try the 30 failed ones again")).not.toBeNull();
+    expect(byText("failed: no answer, it may have been delivered: connection lost")).not.toBeNull();
+  });
+});
+
 describe("in other languages", () => {
   test("Vietnamese", async () => {
     await useLanguage("vi");
@@ -175,6 +270,6 @@ describe("in other languages", () => {
     view(client);
     await waitFor(() => rowOf(412) !== null, "rows");
     await settle();
-    expect(leftovers(document.body, [...DATA, ...NOT_YET, "orders.paid", "x"])).toEqual([]);
+    expect(leftovers(document.body, [...DATA, ...NOT_YET, "orders.paid", "x", "Nov"])).toEqual([]);
   });
 });
