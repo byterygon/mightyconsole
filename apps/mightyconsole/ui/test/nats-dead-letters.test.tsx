@@ -4,6 +4,7 @@
 // Nats-Msg-Id, delete the originals with the server's confirmation, the result per sequence),
 // a role without nats.destroy, and Vietnamese and the pseudo-language.
 import type { ReactNode } from "react";
+import { RpcError } from "@byterygon/ambidex";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AccessProvider } from "@/app/access-ui";
 import type { MightyClient } from "@/app/client";
@@ -11,8 +12,9 @@ import { describeError } from "@/app/messages";
 import type { Me, NatsConsumerInfo, NatsDeadLettersList, NatsStreamConfig, PermissionGrant } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { fmt } from "@/tools/nats/format";
-import { CAPTURE_SUBJECTS, DeadLettersView, alsoReceive } from "@/tools/nats/monitor/DeadLetters";
+import { ACCOUNT_SUBJECTS, DeadLettersView, alsoReceive, captureName, captureSubjectProblem, captureSubjects, subjectsCollide } from "@/tools/nats/monitor/DeadLetters";
 import { profile as schema } from "@/tools/nats/profile";
+import { capturesDeadLetters } from "@/tools/nats/monitor/model";
 import { resetTreeData } from "@/tools/nats/tree-data";
 import { DATA, NOT_YET, leftovers } from "./support/pseudo";
 import { axeViolations, byRole, byText, cleanup, click, render, settle, type, useLanguage, waitFor } from "./support/render";
@@ -85,6 +87,40 @@ test("other consumers that also take the subject get the copies too", () => {
   expect(alsoReceive(CONSUMERS, "fraud-check", ["retry.fraud"])).toEqual(["analytics"]);
 });
 
+describe("a dead-letter stream's subjects (DOC-28 OQ 28)", () => {
+  const MAX = "$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.";
+  test("a line is a pattern under one of the two advisories, naming a stream and a consumer", () => {
+    for (const ok of [...captureSubjects("ORDERS"), ...captureSubjects("ORDERS", "billing"), ...ACCOUNT_SUBJECTS, `${MAX}*.billing`, `${MAX}ORDERS.*`]) expect(captureSubjectProblem(ok, [])).toBeNull();
+    expect(captureSubjectProblem("orders.>", [])).toMatch(/Not a dead-letter advisory/);
+    expect(captureSubjectProblem("$JS.EVENT.ADVISORY.>", [])).toMatch(/Not a dead-letter advisory/);
+    expect(captureSubjectProblem(`${MAX}ORDERS`, [])).toMatch(/name a stream and a consumer/);
+    expect(captureSubjectProblem(`${MAX}ORDERS.billing.x`, [])).toMatch(/name a stream and a consumer/);
+    expect(captureSubjectProblem(`${MAX}ORDERS.>.x`, [])).not.toBeNull();
+    expect(captureSubjectProblem("", [])).not.toBeNull();
+    expect(captureSubjectProblem(`${MAX}ORDERS.billing`, [`${MAX}ORDERS.>`])).toMatch(/Overlaps/);
+    expect(captureSubjectProblem(`${MAX}ORDERS.billing`, [`${MAX}PAYMENTS.>`, ""])).toBeNull();
+  });
+
+  test("patterns collide when a subject matches both", () => {
+    expect(subjectsCollide("a.>", "a.b")).toBe(true);
+    expect(subjectsCollide("a.*", "*.b")).toBe(true);
+    expect(subjectsCollide("a.>", "a")).toBe(false);
+    expect(subjectsCollide("a.b", "a.c")).toBe(false);
+    expect(subjectsCollide("a.*", "a.b.c")).toBe(false);
+  });
+
+  test("the Monitor badges a dead-letter stream of a stream, of one consumer, or of the account", () => {
+    for (const subjects of [captureSubjects("ORDERS"), captureSubjects("ORDERS", "billing"), ACCOUNT_SUBJECTS]) expect(capturesDeadLetters(subjects)).toBe(true);
+    expect(capturesDeadLetters(["orders.>"])).toBe(false);
+  });
+
+  test("the default name follows the scope", () => {
+    expect(captureName(captureSubjects("ORDERS"), "ORDERS", "billing")).toBe("ORDERS_DLQ");
+    expect(captureName(captureSubjects("ORDERS", "billing"), "ORDERS", "billing")).toBe("ORDERS_billing_DLQ");
+    expect(captureName(ACCOUNT_SUBJECTS, "ORDERS", "billing")).toBe("DEAD_LETTERS");
+  });
+});
+
 describe("the Dead letters view", () => {
   test("lists the dead letters, says where they come from, dismisses in this browser and reads a message", async () => {
     const { client } = fakeClient();
@@ -103,7 +139,7 @@ describe("the Dead letters view", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
-  test("Create a dead-letter stream: the capture subjects, 7 days, 256 MiB, the stream's replicas", async () => {
+  test("Create a dead-letter stream: this stream's subjects, its name, 7 days, 256 MiB, the stream's replicas", async () => {
     const { client, calls } = fakeClient();
     view(client);
     await waitFor(() => rowOf(412) !== null, "rows");
@@ -112,7 +148,27 @@ describe("the Dead letters view", () => {
     await click(byRole("button", "Create stream"));
     await waitFor(() => calls["create"]!.length === 1, "created");
     const { config } = calls["create"]![0] as { config: NatsStreamConfig };
-    expect(config).toMatchObject({ name: "DEAD_LETTERS", subjects: CAPTURE_SUBJECTS, storage: "file", retention: "limits", maxAgeMs: 7 * 86_400_000, maxBytes: 256 * 1024 ** 2, replicas: 3 });
+    expect(config).toMatchObject({ name: "ORDERS_DLQ", subjects: captureSubjects("ORDERS"), storage: "file", retention: "limits", maxAgeMs: 7 * 86_400_000, maxBytes: 256 * 1024 ** 2, replicas: 3 });
+  });
+
+  test("Create a dead-letter stream: narrowed to the consumer, another line, a refused line, NATS's overlap in plain words", async () => {
+    const { client, calls, raw } = fakeClient();
+    raw.nats.js.streams.list.mockResolvedValue([{ name: "PAYMENTS_DLQ", subjects: ["$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.ORDERS.>"] }] as never);
+    raw.nats.js.streams.create.mockRejectedValueOnce(new RpcError("InvalidArgument", "subjects overlap with an existing stream", { details: { kind: "Invalid", system: "nats", message: "subjects overlap with an existing stream", retryable: false, field: "subjects", remote: { code: "10065" } } }));
+    view(client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    await click(byRole("button", /Create a dead-letter stream/));
+    await click(byRole("button", "Only fraud-check"));
+    expect((byRole("textbox", "Name") as HTMLInputElement).value).toBe("ORDERS_fraud-check_DLQ");
+    expect((byRole("textbox", "Subject 1") as HTMLInputElement).value).toBe("$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.ORDERS.fraud-check");
+    await click(byRole("button", "Add a subject"));
+    await type(byRole("textbox", "Subject 3") as HTMLInputElement, "orders.paid");
+    await waitFor(() => byText(/Not a dead-letter advisory/) !== null, "refused with the reason");
+    expect((byRole("button", "Create stream") as HTMLButtonElement).disabled).toBe(true);
+    await click(byRole("button", "Remove subject 3"));
+    await click(byRole("button", "Create stream"));
+    await waitFor(() => byText(/PAYMENTS_DLQ already takes some of these advisories/) !== null, "the overlap named");
+    expect(calls["create"]).toHaveLength(0);
   });
 
   test("Deliver again: the warning for other consumers, copies of the chosen ones, delete after, the result", async () => {

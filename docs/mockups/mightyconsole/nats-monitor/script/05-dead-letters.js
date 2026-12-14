@@ -37,8 +37,11 @@
   // Create a dead-letter stream (§3.7 b): through nats.streams.create.
   const createDlg = () => `<div class="scrim"></div><div class="dlg wide" role="dialog" aria-label="${t("Create a dead-letter stream")}">
       <h2 class="dt">${t("Create a dead-letter stream")}</h2><p class="dd">${t("Keeps the advisories of messages that consumers gave up on, so the list lasts when nobody has the Monitor open.")}</p>
-      ${field(t("Name"), `<div class="in val focus mono"><span class="t">DEAD_LETTERS<span class="caret"></span></span></div>`)}
-      ${field(t("Subjects"), `<div class="tagset"><span class="tag lock mono">$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.&gt;</span><span class="tag lock mono">$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.&gt;</span></div>`, t("Fixed: every consumer's max-deliveries and terminated advisories in this account."))}
+      ${field(t("Name"), `<div class="in val focus mono"><span class="t">ORDERS_DLQ<span class="caret"></span></span></div>`)}
+      <div class="field"><label>${t("Subjects")}</label><span class="hint">${t("Each advisory names only a stream and a consumer. Prefilled for this stream; narrow it to one consumer or add others.")}</span><div class="stack" style="display: flex; flex-direction: column; gap: var(--by-space-stack-xs)">
+        <div style="display: flex; gap: var(--by-space-inline-xs); align-items: center">${input("$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.ORDERS.&gt;", "mono")}<button class="b subtle ib" aria-label="${at(t("Remove subject {n}", { n: 1 }))}">${ic("dismiss")}</button></div>
+        <div style="display: flex; gap: var(--by-space-inline-xs); align-items: center">${input("$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.ORDERS.&gt;", "mono")}<button class="b subtle ib" aria-label="${at(t("Remove subject {n}", { n: 2 }))}">${ic("dismiss")}</button></div>
+        <div style="display: flex; gap: var(--by-space-inline-sm)"><button class="b sm">${t("Only {c}", { c: "fraud-check" })}</button><button class="b subtle sm">${ic("add")}${t("Add a subject")}</button></div></div></div>
       <div class="fgrid">
         ${field(t("Storage"), `<span class="segb" style="height: var(--by-size-control-md)"><span class="sel">${t("File")}</span><span>${t("Memory")}</span></span>`)}
         ${field(t("Retention"), `<span class="segb" style="height: var(--by-size-control-md)"><span class="sel">${t("Limits")}</span></span>`)}
@@ -46,7 +49,7 @@
         ${field(t("Max size"), input("256 MiB", "mono"))}
         ${field(t("Replicas"), input("3", "mono"), t("3: as ORDERS, the largest stream it serves"))}
       </div>
-      <p class="note">${ic("info")}${t("The Monitor recognises a dead-letter stream by its subjects, whatever its name.")}</p>
+      <p class="note">${ic("info")}${t("A consumer's dead letters are read from every stream that takes its advisories, whatever its name.")}</p>
       <div class="df"><button class="b">${t("Cancel")}</button><button class="b primary">${t("Create stream")}</button></div></div>`;
 
   // Deliver again (§3.8). del: delete originals ticked; nodestroy: the person lacks nats.destroy.

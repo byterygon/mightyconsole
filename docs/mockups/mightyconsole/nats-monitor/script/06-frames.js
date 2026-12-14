@@ -55,7 +55,10 @@
     [["Empty", "<p>Without a dead-letter stream the list holds only the advisories the Monitor saw in the last hour; the alert offers Create a dead-letter stream.</p>"]]);
   add("dead", "dl-create", "Dead letters · Create a dead-letter stream",
     () => dead({ none: true }, { overlay: createDlg() }),
-    [["Defaults", "<p>DOC-28 §3.7 and OQ 8: name DEAD_LETTERS (editable), file storage, limits retention, 7 days, 256 MiB, replicas as the largest stream it serves (3 for ORDERS). The subjects are fixed. Created with <code>nats.streams.create</code> (<code>nats.write</code>).</p>"]]);
+    [["Defaults", "<p>DOC-28 §3.7 and OQ 8: file storage, limits retention, 7 days, 256 MiB, replicas as the largest stream it serves (3 for ORDERS). Created with <code>nats.streams.create</code> (<code>nats.write</code>).</p>"],
+     ["Subjects", "<p>Redrawn for OQ 28 (TSK-283, Uy Son 2026-12-14): an editable list, prefilled for this stream (<code>…MAX_DELIVERIES.ORDERS.&gt;</code>, <code>…MSG_TERMINATED.ORDERS.&gt;</code>). <b>Only fraud-check</b> narrows it to <code>ORDERS.fraud-check</code> (then reads <b>Every consumer of ORDERS</b>); <b>Add a subject</b> adds a line for other streams, consumers or the account-wide pair. Each line must be a subject under one of the two advisories, naming a stream and a consumer (<code>*</code> for any) or <code>&gt;</code>; a line that overlaps another is refused with the reason.</p>"],
+     ["Name", "<p>Follows the subjects until typed: ORDERS_DLQ, ORDERS_fraud-check_DLQ, DEAD_LETTERS for the account-wide pair.</p>"],
+     ["Overlap", "<p>NATS refuses subjects another stream already takes (10065) without naming it; the dialog names it: \"PAYMENTS_DLQ already takes some of these advisories, and NATS gives each subject to one stream only.\"</p>"]]);
   add("dead", "dl-viewer", "Dead letters · read only (Dan, viewer)",
     () => dead({ user: "dan", roTip: true }, { user: "dan" }),
     [["No nats.write", "<p>Dan reads the list and the messages. Deliver again is off, with the reason on hover; Dismiss works (it is local to his browser).</p>"]]);

@@ -5,7 +5,7 @@
 // The walks make their own streams and consumers (`nats-wire.mts`) and delete them, so the lab's
 // seed stays as it is and a run can be repeated.
 import { setTimeout as sleep } from "node:timers/promises";
-import { browser, type BrowserContext, cargo, confirmDestroy, type Item, manual, vitest, sortAndResize } from "./checklist.mts";
+import { browser, type BrowserContext, cargo, confirmDestroy, type Item, vitest, sortAndResize } from "./checklist.mts";
 import { natsWire, type NatsWire } from "./nats-wire.mts";
 
 const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
@@ -406,10 +406,12 @@ export const monitorItems: Item[] = [
   },
   {
     id: "dead-letters-capture",
-    text: "(DOC-28 §6) \"Create a dead-letter stream\" creates it; after a server restart of Mightyconsole the Dead letters view still lists the earlier dead letters from it. (A view with no Monitor open holds no advisories, as after a restart. The lab's PAYMENTS_DLQ overlaps the subjects Create uses, so NATS refuses it there: DOC-28 OQ 28, left manual by Uy Son's choice on 2026-12-04.)",
+    text: "(DOC-28 §6, OQ 28) \"Create a dead-letter stream\" creates it for the subjects the person chose (prefilled for this stream, named after them); after a server restart of Mightyconsole the Dead letters view still lists the earlier dead letters from it. A subject another stream already takes is refused with that stream named. (A view with no Monitor open holds no advisories, as after a restart.)",
     lab: true,
     checks: [
+      lab("a_dead_letter_stream_for_one_consumer_is_found_and_a_wider_one_overlaps"),
       vitest("test/nats-dead-letters.test.tsx", "Create a dead-letter stream"),
+      vitest("test/nats-dead-letters.test.tsx", "a dead-letter stream's subjects"),
       vitest("test/nats-dead-letters.test.tsx", "never claims the last hour"),
       vitest("test/nats-dead-letters.test.tsx", "the advisory's time has its date"),
       browser("dead letters listed from a capture stream; the Create dialog and NATS's overlap error", async (ctx) => {
@@ -429,12 +431,25 @@ export const monitorItems: Item[] = [
           await run(`__mc.click(${button("Create a dead-letter stream…")})`);
           await until(button("Create stream"), "the dialog");
           await shot("create a dead-letter stream");
+          // A line another capture stream already takes: NATS's 10065, with that stream named.
+          const third = `document.querySelector('input[aria-label="Subject 3"]')`;
+          await run(`__mc.click(${button("Add a subject")})`);
+          await until(third, "a third subject line");
+          await run(`__mc.type(${third}, ${q(`$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.${name}.charger`)})`);
           await run(`__mc.click(${button("Create stream")})`);
-          await until(`__mc.has("overlap")`, "NATS's overlap error (DOC-28 OQ 28)");
+          await until(`__mc.has(${q(`${name}_DLQ already takes some of these advisories`)})`, "NATS's overlap, naming the stream (DOC-28 OQ 28)");
           await shot("create refused next to another capture stream");
+          // This stream's subjects alone: created, and the view reads from it.
+          try {
+            await run(`__mc.click(${button("Remove subject 3")})`);
+            await run(`__mc.click(${button("Create stream")})`);
+            await until(`__mc.has(${q(`No dead letters in ${name}_NEW_DLQ`)})`, "the new dead-letter stream, named after its stream", 20_000);
+            await shot("created for this stream");
+          } finally {
+            await nats.request(`$JS.API.STREAM.DELETE.${name}_NEW_DLQ`).catch(() => {});
+          }
         });
       }),
-      manual("on a NATS with no other capture stream: Create a dead-letter stream creates DEAD_LETTERS, and the view lists from it (DOC-28 OQ 28)"),
     ],
   },
   {

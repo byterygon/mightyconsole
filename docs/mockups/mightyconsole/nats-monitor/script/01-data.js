@@ -164,10 +164,10 @@
     "Copy value": "Sao chép giá trị", "Value": "Giá trị", "Headers": "Header", "Raw": "Thô", "Metadata": "Siêu dữ liệu", "stored {t} · json": "lưu lúc {t} · json",
     // create stream
     "Create a dead-letter stream": "Tạo stream dead letter", "Keeps the advisories of messages that consumers gave up on, so the list lasts when nobody has the Monitor open.": "Giữ advisory của các message mà consumer đã bỏ, để danh sách còn khi không ai mở Giám sát.",
-    "Name": "Tên", "Subjects": "Subject", "Fixed: every consumer's max-deliveries and terminated advisories in this account.": "Cố định: advisory quá số lần giao và bị kết thúc của mọi consumer trong tài khoản này.",
+    "Name": "Tên", "Subjects": "Subject", "Each advisory names only a stream and a consumer. Prefilled for this stream; narrow it to one consumer or add others.": "Mỗi advisory chỉ nêu một stream và một consumer. Đã điền sẵn cho stream này; thu hẹp về một consumer hoặc thêm cái khác.", "Remove subject {n}": "Xoá subject {n}", "Only {c}": "Chỉ {c}", "Add a subject": "Thêm subject",
     "Max age": "Tuổi tối đa", "Max size": "Dung lượng tối đa", "File": "Tệp", "Limits": "Limits", "Retention": "Retention",
     "3: as ORDERS, the largest stream it serves": "3: như ORDERS, stream lớn nhất nó phục vụ", "Create stream": "Tạo stream",
-    "The Monitor recognises a dead-letter stream by its subjects, whatever its name.": "Giám sát nhận ra stream dead letter qua subject của nó, dù tên là gì.",
+    "A consumer's dead letters are read from every stream that takes its advisories, whatever its name.": "Dead letter của một consumer được đọc từ mọi stream nhận advisory của nó, dù tên là gì.",
     // deliver again
     "Deliver {n} messages again": "Gửi lại {n} message", "Mightyconsole publishes a copy of each message: NATS cannot deliver a given sequence again.": "Mightyconsole publish một bản sao của từng message: NATS không giao lại được một sequence cho trước.",
     "Original subject": "Subject gốc", "Another subject": "Subject khác", "e.g. a retry subject only the failing consumer reads": "ví dụ subject thử lại mà chỉ consumer bị lỗi đọc",
