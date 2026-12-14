@@ -401,7 +401,7 @@ function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replica
     }
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} size="lg">
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t(($) => $.deadLetters.createTitle)}</DialogTitle>
