@@ -341,3 +341,85 @@ async fn dead_letters_are_listed_delivered_again_and_their_originals_deleted() {
     let log = std::fs::read_to_string(&path).unwrap();
     assert!(!log.contains(PAYLOAD), "a payload reached the log");
 }
+
+/// A dead-letter stream for one consumer (`<stream>.<consumer>`, DOC-28 OQ 28) is found for that
+/// consumer only, and a wider one over it is refused with NATS's 10065 on `subjects`.
+#[tokio::test]
+async fn a_dead_letter_stream_for_one_consumer_is_found_and_a_wider_one_overlaps() {
+    let t = start().await;
+    let browser = t.browser().await;
+    let mut tab = t.tab(&browser).await;
+    let out = connect(&mut tab, 1, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let js = raw_jetstream().await;
+
+    let (name, prefix) = scratch("dl1");
+    let capture = format!("{name}_dead_DLQ");
+    let wider = format!("{name}_DLQ");
+    let per_stream = |kind: &str, consumer: &str| {
+        format!("$JS.EVENT.ADVISORY.CONSUMER.{kind}.{name}.{consumer}")
+    };
+    call(
+        &mut tab,
+        2,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": stream_form(&name, &[format!("{prefix}.>")]) }),
+    )
+    .await;
+    call(
+        &mut tab,
+        3,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": stream_form(&capture, &[
+            per_stream("MAX_DELIVERIES", "dead"),
+            per_stream("MSG_TERMINATED", "dead"),
+        ]) }),
+    )
+    .await;
+    js.publish(format!("{prefix}.a"), PAYLOAD.into())
+        .await
+        .unwrap()
+        .await
+        .unwrap();
+    give_up(&js, &name, "dead", 1).await;
+    give_up(&js, &name, "other", 1).await;
+
+    let mut id = 10;
+    let input = json!({ "connId": conn, "stream": name, "consumer": "dead" });
+    let out = list_until(&mut tab, &mut id, input, 1).await;
+    assert_eq!(out["captureStreams"], json!([capture]), "{out}");
+    assert_eq!(out["rows"][0]["streamSeq"], 1);
+    id += 1;
+    let out = call(
+        &mut tab,
+        id,
+        "nats.deadLetters.list",
+        json!({ "connId": conn, "stream": name, "consumer": "other" }),
+    )
+    .await;
+    assert_eq!(
+        out["captureStreams"],
+        json!([]),
+        "not this consumer's: {out}"
+    );
+
+    // Every consumer of the stream overlaps the one above: NATS's 10065, on the subjects.
+    tab.call(
+        50,
+        "nats.js.streams.create",
+        json!({ "connId": conn, "config": stream_form(&wider, &[
+            per_stream("MAX_DELIVERIES", ">"),
+            per_stream("MSG_TERMINATED", ">"),
+        ]) }),
+    )
+    .await;
+    let err = tab.error(50, Code::InvalidArgument).await;
+    let details = err.details.unwrap();
+    assert_eq!(details["field"], "subjects", "{details}");
+    assert_eq!(details["remote"]["code"], "10065", "{details}");
+
+    for s in [&name, &capture] {
+        js.delete_stream(s).await.unwrap();
+    }
+    tab.disconnect().await;
+}

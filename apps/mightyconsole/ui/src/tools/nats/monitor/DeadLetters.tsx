@@ -30,19 +30,59 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { MessageRecord, NatsConsumerInfo, NatsDeadLetter, NatsDeadLettersList, NatsRedelivered, NatsStreamConfig } from "@/gen/api";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
-import { Add, ArrowCounterclockwise, CheckmarkCircle, Database, DismissCircle, ErrorCircle, EyeOff, History, Info, ArrowRedo, Warning } from "@/lib/icons";
+import { Add, ArrowCounterclockwise, CheckmarkCircle, Database, Dismiss, DismissCircle, ErrorCircle, EyeOff, History, Info, ArrowRedo, Warning } from "@/lib/icons";
 import { subjectMatches } from "@/messaging/schemas/model";
 import type { ProfileRecord } from "@/profiles/record";
 import type { DescribedError, TabProps } from "../../types";
 import { fmt, formatCount, formatDuration } from "../format";
 import { Fact } from "../parts";
 import { replyText } from "../PublishTab";
-import { validateSubject } from "../profile";
+import { i18n } from "@/i18n/i18n";
+import { validatePattern, validateSubject } from "../profile";
 import { EMPTY_STREAM, configOf, streamErrors } from "../stream-form";
 import { reloadStreams } from "../tree-data";
 
-/** What a consumer's dead letters are captured from (§3.7): every consumer's, in this account. */
-export const CAPTURE_SUBJECTS = ["$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.>", "$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.>"];
+/** The two advisories a dead-letter stream takes (§3.7); each names only `<stream>.<consumer>`. */
+const ADVISORIES = ["$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.", "$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED."];
+/** A dead-letter stream's subjects for every consumer of `stream`, or for one (DOC-28 OQ 28). */
+export const captureSubjects = (stream: string, consumer = ">") => ADVISORIES.map((p) => `${p}${stream}.${consumer}`);
+/** Every consumer's, in the account. */
+export const ACCOUNT_SUBJECTS = ADVISORIES.map((p) => `${p}>`);
+
+/** Whether some subject matches both patterns: NATS gives such a subject to one stream only. */
+export function subjectsCollide(a: string, b: string): boolean {
+  const x = a.split(".");
+  const y = b.split(".");
+  for (let i = 0; ; i += 1) {
+    const p = x[i];
+    const q = y[i];
+    if (p === ">" || q === ">") return p !== undefined && q !== undefined;
+    if (p === undefined || q === undefined) return p === q;
+    if (p !== "*" && q !== "*" && p !== q) return false;
+  }
+}
+
+/** Why `line` cannot be one of a dead-letter stream's subjects beside `others`, or null. */
+export function captureSubjectProblem(line: string, others: readonly string[]): string | null {
+  const s = line.trim();
+  const problem = validatePattern(s);
+  if (problem) return problem;
+  const prefix = ADVISORIES.find((p) => s.startsWith(p));
+  if (prefix === undefined) return i18n.t(($) => $.deadLetters.notAdvisory, { ns: "nats" });
+  const rest = s.slice(prefix.length).split(".");
+  // An advisory's subject ends in exactly <stream>.<consumer>; anything else captures nothing.
+  if (rest.length > 2 || (rest.length === 1 && rest[0] !== ">")) return i18n.t(($) => $.deadLetters.advisoryShape, { ns: "nats" });
+  const twin = others.map((o) => o.trim()).find((o) => o !== "" && subjectsCollide(o, s));
+  return twin === undefined ? null : i18n.t(($) => $.deadLetters.overlapsLine, { ns: "nats", subject: twin });
+}
+
+/** The name a dead-letter stream gets for these subjects, until the person types one. */
+export function captureName(lines: readonly string[], stream: string, consumer: string): string {
+  const is = (want: string[]) => want.length === lines.length && want.every((s, i) => lines[i]?.trim() === s);
+  if (is(captureSubjects(stream, consumer))) return `${stream}_${consumer}_DLQ`;
+  if (is(ACCOUNT_SUBJECTS)) return "DEAD_LETTERS";
+  return `${stream}_DLQ`;
+}
 /** The server's cap per call (§3.8). */
 export const MAX_REDELIVER = 100;
 
@@ -248,7 +288,7 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
         </Table>
       )}
       {focused ? <MessagePane key={focused.streamSeq} client={client} note={note} connId={connId} stream={stream} row={focused} /> : null}
-      <CreateCaptureDialog open={creating} onOpenChange={setCreating} client={client} note={note} connId={connId} replicas={streamConfig?.replicas ?? 1} servesStream={stream} onCreated={() => setAgain((n) => n + 1)} />
+      <CreateCaptureDialog key={`${stream}.${consumer}`} open={creating} onOpenChange={setCreating} client={client} note={note} connId={connId} replicas={streamConfig?.replicas ?? 1} servesStream={stream} consumer={consumer} onCreated={() => setAgain((n) => n + 1)} />
       {delivering ? (
         <DeliverAgainDialog
           rows={delivering}
@@ -321,10 +361,12 @@ function MessagePane({ client, note, connId, stream, row }: Pick<TabProps, "clie
   );
 }
 
-/** Create a dead-letter stream (§3.7, OQ 8): DEAD_LETTERS, file, limits, 7 days, 256 MiB. */
-function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replicas, servesStream, onCreated }: Pick<TabProps, "client" | "note"> & { open: boolean; onOpenChange(open: boolean): void; connId: string; replicas: number; servesStream: string; onCreated(): void }) {
+/** Create a dead-letter stream (§3.7, OQ 8, OQ 28): subjects for this stream (editable, one action
+ *  narrows them to this consumer), named after them, file, limits, 7 days, 256 MiB. */
+function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replicas, servesStream, consumer, onCreated }: Pick<TabProps, "client" | "note"> & { open: boolean; onOpenChange(open: boolean): void; connId: string; replicas: number; servesStream: string; consumer: string; onCreated(): void }) {
   const { t } = useTranslation("nats");
-  const [name, setName] = useState("DEAD_LETTERS");
+  const [subjects, setSubjects] = useState(() => captureSubjects(servesStream));
+  const [typedName, setTypedName] = useState<string | null>(null);
   const [storage, setStorage] = useState<"file" | "memory">("file");
   const [maxAge, setMaxAge] = useState("7d");
   const [maxBytes, setMaxBytes] = useState("256 MiB");
@@ -332,7 +374,19 @@ function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replica
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
   useEffect(() => setReps(String(replicas)), [replicas]);
-  const draft = { ...EMPTY_STREAM, name, subjects: CAPTURE_SUBJECTS, storage, maxAge, maxBytes, replicas: reps };
+  const name = typedName ?? captureName(subjects, servesStream, consumer);
+  const lineProblems = subjects.map((s, i) => captureSubjectProblem(s, subjects.filter((_, j) => j !== i)));
+  const wide = captureSubjects(servesStream);
+  const narrow = captureSubjects(servesStream, consumer);
+  const narrowed = narrow.every((s) => subjects.some((x) => x.trim() === s));
+  // Swaps the stream's pair for the consumer's (or back) in place; the person's other lines stay.
+  const toggleScope = () =>
+    setSubjects((all) => {
+      const [from, to] = narrowed ? [narrow, wide] : [wide, narrow];
+      const out = all.map((x) => to[from.indexOf(x.trim())] ?? x);
+      return [...to.filter((s) => !out.includes(s)), ...out];
+    });
+  const draft = { ...EMPTY_STREAM, name, subjects: subjects.map((s) => s.trim()), storage, maxAge, maxBytes, replicas: reps };
   const problems = streamErrors(draft);
   const create = async () => {
     setBusy(true);
@@ -343,13 +397,19 @@ function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replica
       onOpenChange(false);
       onCreated();
     } catch (e) {
-      setError(note(e));
+      const d = note(e);
+      if (d.remoteCode === "10065") {
+        // NATS does not say which stream holds the subjects: find it.
+        const all = await client.nats.js.streams.list({ connId }).catch(() => []);
+        const other = all.find((s) => s.subjects.some((x) => draft.subjects.some((y) => subjectsCollide(x, y))));
+        setError({ ...d, title: other ? t(($) => $.deadLetters.overlapStream, { stream: other.name }) : t(($) => $.deadLetters.overlapAnother), description: d.title });
+      } else setError(d);
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} size="lg">
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t(($) => $.deadLetters.createTitle)}</DialogTitle>
@@ -358,17 +418,36 @@ function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replica
         <DialogBody className="flex flex-col gap-stack-md">
           <Field invalid={problems.name !== undefined}>
             <FieldLabel>{t(($) => $.field.name)}</FieldLabel>
-            <Input value={name} onValueChange={setName} className="font-mono" />
+            <Input value={name} onValueChange={setTypedName} className="font-mono" />
             {problems.name ? <FieldError>{problems.name}</FieldError> : null}
           </Field>
           <div className="flex flex-col gap-stack-xs">
             <span className="text-body-1-strong">{t(($) => $.term.subjectsTitle)}</span>
-            {CAPTURE_SUBJECTS.map((s) => (
-              <code key={s} className="w-fit rounded-sm bg-inset px-inline-xs font-mono text-caption-1">
-                {s}
-              </code>
+            <span className="text-caption-1 text-fg-muted">{t(($) => $.deadLetters.subjectsHint)}</span>
+            {subjects.map((s, i) => (
+              <Field key={i} invalid={lineProblems[i] !== null}>
+                <div className="flex items-center gap-inline-xs">
+                  <Input
+                    value={s}
+                    onValueChange={(v) => setSubjects((all) => all.map((x, j) => (j === i ? v : x)))}
+                    aria-label={t(($) => $.deadLetters.subjectLine, { n: i + 1 })}
+                    className="flex-1 font-mono"
+                  />
+                  <Button appearance="subtle" size="small" disabled={subjects.length === 1} aria-label={t(($) => $.deadLetters.removeSubject, { n: i + 1 })} onClick={() => setSubjects((all) => all.filter((_, j) => j !== i))}>
+                    <Icon icon={Dismiss} />
+                  </Button>
+                </div>
+                {lineProblems[i] ? <FieldError>{lineProblems[i]}</FieldError> : null}
+              </Field>
             ))}
-            <span className="text-caption-1 text-fg-muted">{t(($) => $.deadLetters.subjectsFixed)}</span>
+            <div className="flex flex-wrap gap-inline-sm">
+              <Button appearance="outline" size="small" onClick={toggleScope}>
+                {narrowed ? t(($) => $.deadLetters.everyConsumer, { stream: servesStream }) : t(($) => $.deadLetters.onlyConsumer, { consumer })}
+              </Button>
+              <Button appearance="subtle" size="small" onClick={() => setSubjects((all) => [...all, ""])}>
+                <Icon icon={Add} /> {t(($) => $.deadLetters.addSubject)}
+              </Button>
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-inline-lg">
             <Field>
@@ -399,7 +478,7 @@ function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replica
             </Field>
           </div>
           <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
-            <Icon icon={Info} size="sm" /> {t(($) => $.deadLetters.recognised)}
+            <Icon icon={Info} size="sm" /> {t(($) => $.deadLetters.readFrom)}
           </p>
           {error ? <ErrorState error={error} /> : null}
         </DialogBody>
@@ -407,7 +486,7 @@ function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replica
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>
             {t(($) => $.action.cancel, { ns: "common" })}
           </Button>
-          <Button appearance="primary" loading={busy} disabled={Object.keys(problems).length > 0} onClick={() => void create()}>
+          <Button appearance="primary" loading={busy} disabled={Object.keys(problems).length > 0 || lineProblems.some((p) => p !== null)} onClick={() => void create()}>
             {t(($) => $.deadLetters.createButton)}
           </Button>
         </DialogFooter>
