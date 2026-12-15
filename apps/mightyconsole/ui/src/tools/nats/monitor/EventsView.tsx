@@ -165,13 +165,19 @@ export function EventsView({ events, denied, go }: EventsViewProps) {
         <Icon icon={EyeOff} size="xl" className="text-fg-muted" />
         <h3 className="text-subtitle-2 text-fg">{t(($) => $.monitor.events.denied)}</h3>
         <p className="max-w-panel-md text-body-1 text-fg-muted">{t(($) => $.monitor.events.deniedHint, { subject: ADVISORY_SUBJECT })}</p>
-        <CopyButton value={ADVISORY_SUBJECT} what={t(($) => $.monitor.events.subject)} />
+        <CopyButton value={ADVISORY_SUBJECT} what={t(($) => $.monitor.events.subject)} labelled />
       </div>
     );
   }
 
+  // The trigger names what the filter filters, as ev-list draws it: "Kind  All kinds".
+  const named = (label: string, shown: string) => (
+    <>
+      <span className="text-fg-muted">{label}</span> {shown}
+    </>
+  );
   const select = (label: string, all: string, value: string, set: (v: string) => void, items: readonly string[], show: (v: string) => string = (v) => v) => (
-    <Select<string> size="small" aria-label={label} items={[{ value: ALL, label: all }, ...items.map((v) => ({ value: v, label: show(v) }))]} value={value} onValueChange={(v) => set(v ?? ALL)} className="w-auto min-w-field">
+    <Select<string> size="small" aria-label={label} items={[{ value: ALL, label: named(label, all) }, ...items.map((v) => ({ value: v, label: named(label, show(v)) }))]} value={value} onValueChange={(v) => set(v ?? ALL)} className="w-auto min-w-field">
       <SelectItem value={ALL}>{all}</SelectItem>
       {items.map((v) => (
         <SelectItem key={v} value={v}>

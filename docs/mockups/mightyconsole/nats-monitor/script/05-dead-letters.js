@@ -7,7 +7,7 @@
     const roTip = ro ? ` title="${at(t("Needs nats.write on edge-nats. Your role there, viewer, only reads."))}"` : "";
     const reason = (r) => (r === "max" ? t("max deliveries") : t("terminated"));
     const where = (r) => (r[5] === "gone" ? `<span class="evk neu">${ic("dismiss-circle")}${t("no longer in the stream")}</span>` : r[5] === "delivered" ? `<span class="evk info">${ic("checkmark-circle")}${t("delivered again as {n}", { n: nf(r[7]) })}</span>` : `<span class="evk">${ic("database")}${t("still in the stream")}</span>`);
-    const tr = rows.map((r) => `<tr class="${r[6] ? "sel" : ""}${r[5] === "gone" ? " gone" : ""}"><td>${check("", !!r[6], r[5] === "gone")}</td><td class="r mono">${nf(r[0])}</td><td class="mono">${r[1]}</td><td class="mono">${r[2]}</td><td class="r">${nf(r[3])}</td><td>${reason(r[4])}</td><td>${where(r)}</td></tr>`).join("");
+    const tr = rows.map((r) => `<tr class="${r[6] ? "sel" : ""}${r[5] === "gone" ? " gone" : ""}"><td>${check("", !!r[6])}</td><td class="r mono">${nf(r[0])}</td><td class="mono">${r[1]}</td><td class="mono">${r[2]}</td><td class="r">${nf(r[3])}</td><td>${reason(r[4])}</td><td>${where(r)}</td></tr>`).join("");
     const source = o.none
       ? `<div style="padding: var(--by-space-stack-md) var(--by-space-inset-lg) 0">${al("info", "info", t("Only advisories seen in the last hour"), t("Without a dead-letter stream, the list holds only what the Monitor saw while it was open, for one hour. A dead-letter stream keeps them whether Mightyconsole is open or not."), `<button class="b sm${ro ? " dis" : ""}"${roTip}>${ic("add", "sm")}${t("Create a dead-letter stream…")}</button>`)}</div>`
       : "";

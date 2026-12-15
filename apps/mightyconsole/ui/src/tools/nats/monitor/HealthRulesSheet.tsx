@@ -89,20 +89,28 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
     const [min, max] = BOUNDS[key]!;
     const scale = unit === "minutes" ? MINUTE : 1;
     const label = `${ruleName(rule)} · ${fieldWord(key)}`;
+    const unitText = unit === "percent" ? "%" : unit === "minutes" ? t(($) => $.monitor.rules.min) : null;
     return (
       <span className="inline-flex items-center gap-inline-xs">
-        <NumberInput
-          size="small"
-          aria-label={label}
-          value={raw / scale}
-          min={Math.max(unit === "minutes" ? 1 / 60 : min, min / scale)}
-          max={max / scale}
-          format={{ maximumFractionDigits: unit === "minutes" ? 2 : 0, useGrouping: unit === "count" }}
-          disabled={readOnly || !(rules[rule] as { on: boolean }).on}
-          onValueChange={(v) => set(rule, field, v === null ? null : Math.round(v * scale))}
-          className={cn("w-16 [&_[data-slot=number-input-decrement]]:hidden [&_[data-slot=number-input-increment]]:hidden", own && !readOnly && "[&_input]:bg-accent-subtle [&>div]:border-accent")}
-        />
-        {unit === "percent" ? "%" : unit === "minutes" ? t(($) => $.monitor.rules.min) : null}
+        {/* The unit stands inside the field, as hr-sheet draws it. */}
+        <span className="relative inline-flex">
+          <NumberInput
+            size="small"
+            aria-label={label}
+            value={raw / scale}
+            min={Math.max(unit === "minutes" ? 1 / 60 : min, min / scale)}
+            max={max / scale}
+            format={{ maximumFractionDigits: unit === "minutes" ? 2 : 0, useGrouping: unit === "count" }}
+            disabled={readOnly || !(rules[rule] as { on: boolean }).on}
+            onValueChange={(v) => set(rule, field, v === null ? null : Math.round(v * scale))}
+            className={cn("w-20 [&_[data-slot=number-input-decrement]]:hidden [&_[data-slot=number-input-increment]]:hidden", unitText && "[&_input]:pe-9", own && !readOnly && "[&_input]:bg-accent-subtle [&>div]:border-accent")}
+          />
+          {unitText ? (
+            <span aria-hidden className="pointer-events-none absolute inset-y-0 end-inline-md flex items-center text-caption-1 text-fg-muted">
+              {unitText}
+            </span>
+          ) : null}
+        </span>
         {issues[key] ? (
           <span role="alert" className="text-caption-1 text-danger-fg">
             {issues[key] === "order" ? t(($) => $.monitor.rules.order) : t(($) => $.monitor.rules.range, { min: formatCount(min / scale), max: formatCount(max / scale) })}

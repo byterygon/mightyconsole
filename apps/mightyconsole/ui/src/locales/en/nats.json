@@ -678,6 +678,7 @@
   },
   "monitor": {
     "accountFailed": "The account's storage and memory could not be read: {{error}}",
+    "asking": "Asking {{profile}} for its streams and consumers. Rates and sparklines start after the second tick.",
     "backingHidden_one": "{{count}} KV and Object Store stream hidden",
     "backingHidden_other": "{{count}} KV and Object Store streams hidden",
     "badge": {
@@ -803,6 +804,7 @@
     "neverReadHint": "The last tick failed: {{error}}. The Monitor tries again every {{interval}}.",
     "noMatch": "No stream or consumer matches the filter.",
     "noStreams": "No streams on {{profile}} yet",
+    "noStreamsHint": "Streams and their consumers appear here as soon as one exists.",
     "notCurrent": "Not current",
     "ofLimit": "of {{limit}}",
     "order": "Pinned first, then by status, then by name",

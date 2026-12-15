@@ -91,9 +91,10 @@ export const NoticeContext = createContext<(notice: Notice) => void>(() => {});
 
 /**
  * Copies a value and says so (DOC-21 Open question 45 (j)): a subtle icon button with a tooltip; a
- * toast names what was copied; a refused clipboard says so.
+ * toast names what was copied; a refused clipboard says so. `labelled` makes it a button with its
+ * words ("Copy the subject") for a place where the copy is the way out (a refusal's last resort).
  */
-export function CopyButton({ value, what, className }: { value: string; what: string; className?: string }) {
+export function CopyButton({ value, what, className, labelled }: { value: string; what: string; className?: string; labelled?: boolean }) {
   const notify = useContext(NoticeContext);
   const { t } = useTranslation("shell");
   // `what` is the caller's noun ("the workflow id"); each area words its own.
@@ -105,6 +106,12 @@ export function CopyButton({ value, what, className }: { value: string; what: st
       notify({ title: t(($) => $.copy.failed, { what }), description: t(($) => $.copy.failedDetail), type: "warning" });
     }
   };
+  if (labelled)
+    return (
+      <Button appearance="outline" {...(className ? { className } : {})} onClick={(e) => (e.stopPropagation(), void copy())}>
+        <Icon icon={Copy} /> {t(($) => $.copy.label, { what })}
+      </Button>
+    );
   return (
     <Tooltip>
       <TooltipTrigger render={<IconButton size="small" appearance="subtle" aria-label={t(($) => $.copy.label, { what })} {...(className ? { className } : {})} onClick={(e) => (e.stopPropagation(), void copy())} />}>

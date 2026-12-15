@@ -93,6 +93,16 @@ describe("the Health rules sheet", () => {
     await waitFor(() => onOpenChange.mock.calls.some((c) => c[0] === false), "closed");
   });
 
+  test("a unit stands inside its field, not after it", async () => {
+    sheet(record(), vi.fn());
+    await waitFor(() => byText("Health rules · ORDERS") !== null, "the sheet");
+    const field = (name: string) => byRole("textbox", name)!.closest<HTMLElement>('[data-slot="number-input"]')!.parentElement!;
+    expect(field("Near a limit · Warning at").textContent).toContain("%");
+    expect(field("No new message for a while · quiet after").textContent).toContain("min");
+    // A count has no unit.
+    expect(field("Backlog grows · pending rose over").textContent).not.toMatch(/%|min/);
+  });
+
   test("a threshold the server would refuse turns Save off and says why", async () => {
     sheet(record(), vi.fn());
     await waitFor(() => byText("Health rules · ORDERS") !== null, "the sheet");
@@ -152,6 +162,17 @@ describe("the Events view", () => {
     render(<EventsView events={[]} denied go={vi.fn()} />);
     expect(byText("This account may not subscribe to advisories")).not.toBeNull();
     expect(byText(/refused the subscription to \$JS\.EVENT\.ADVISORY\.>/)).not.toBeNull();
+    // The way out is a button with its words, not an icon alone (ev-noperm).
+    expect(byRole("button", "Copy the subject")!.textContent).toContain("Copy the subject");
+  });
+
+  test("each filter names what it filters", () => {
+    render(<EventsView events={EVENTS} denied={false} go={vi.fn()} />);
+    for (const [name, all] of [["Kind", "All kinds"], ["Stream", "All streams"], ["Consumer", "All consumers"]] as const) {
+      const trigger = byRole("combobox", name)!;
+      expect(trigger.textContent).toContain(name);
+      expect(trigger.textContent).toContain(all);
+    }
   });
 });
 

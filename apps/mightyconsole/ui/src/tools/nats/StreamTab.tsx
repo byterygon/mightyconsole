@@ -401,7 +401,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               {t(($) => $.term.consumersTitle)}
             </TabsTrigger>
           </TabsList>
-          <TabsContent value="info" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+          <TabsContent value="info" className="flex min-h-0 flex-1 flex-col">
             <InfoView
               info={info}
               onSubject={showSubject}
@@ -415,7 +415,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
             />
           </TabsContent>
           {c?.allowCounter ? (
-            <TabsContent value="counters" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+            <TabsContent value="counters" className="flex min-h-0 flex-1 flex-col">
               <CountersView
                 client={client}
                 connId={connId}
@@ -433,14 +433,14 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
             </TabsContent>
           ) : null}
           {info.config.allowSchedules ? (
-            <TabsContent value="schedules" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+            <TabsContent value="schedules" className="flex min-h-0 flex-1 flex-col">
               <SchedulesView stream={name} show={scheduler} ttlAllowed={info.config.allowMessageTtl} consumers={consumers} active={active && shown === "schedules"} profile={profile} connId={connId} client={client} note={note} onShowMessage={(s) => {
                   setSubject((x) => ({ value: s.subject, key: x.key + 1, sequence: s.sequence }));
                   setSection("messages");
                 }} />
             </TabsContent>
           ) : null}
-          <TabsContent value="messages" keepMounted className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+          <TabsContent value="messages" keepMounted className="flex min-h-0 flex-1 flex-col">
             <StreamMessages
               key={subject.key}
               stream={name}
@@ -470,7 +470,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               }}
             />
           </TabsContent>
-          <TabsContent value="consumers" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+          <TabsContent value="consumers" className="flex min-h-0 flex-1 flex-col">
             <ConsumersView
               tab={tab}
               navigate={navigate}

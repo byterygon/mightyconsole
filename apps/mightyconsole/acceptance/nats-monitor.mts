@@ -444,6 +444,38 @@ export const monitorItems: Item[] = [
     ],
   },
   {
+    id: "monitor-states",
+    text: "(DOC-28 §3.5, §3.6, mockup frames st-loading, st-empty, ev-list, ev-noperm, hr-sheet; TSK-286) Before its first snapshot the Monitor draws skeleton tiles and rows and no number; with no streams it shows an empty state with New stream; the Events filters read Kind, Stream, Consumer before their value; a refused advisory subscription has a labelled Copy the subject; a Health rules unit stands inside its field; a dead letter's Schema tab shows its schema.",
+    lab: true,
+    checks: [
+      vitest("test/nats-monitor.test.tsx", "before the first snapshot"),
+      vitest("test/nats-monitor.test.tsx", "no streams: an empty state"),
+      vitest("test/nats-monitor-rules-events.test.tsx", "each filter names what it filters"),
+      vitest("test/nats-monitor-rules-events.test.tsx", "an account that may not subscribe to advisories says so"),
+      vitest("test/nats-monitor-rules-events.test.tsx", "a unit stands inside its field"),
+      vitest("test/nats-dead-letters.test.tsx", "the Schema tab of a message"),
+      browser("the Events filters, a Health rules unit and the Stream page's one line, on the lab's NATS", async (ctx) => {
+        const { run, until, shot } = ctx;
+        const filter = (name: string) => `[...document.querySelectorAll("[role=combobox]")].some((c) => ${TEXT}(c).startsWith(${q(name)}) && ${TEXT}(c).includes("All "))`;
+        await openMonitor(ctx);
+        await run(`__mc.click(${view("Events")})`);
+        await until(filter("Consumer"), "the Events filters");
+        await shot("events: filters name what they filter");
+        for (const name of ["Kind", "Stream", "Consumer"]) if (!(await run<boolean>(filter(name)))) throw new Error(`the ${name} filter does not start with its name`);
+        await run(`__mc.click(${view("Streams")})`);
+        await run(`__mc.click(${button("Health rules of ORDERS")})`);
+        await until(`__mc.has("Health rules · ORDERS")`, "the Health rules sheet");
+        await shot("health rules: the unit inside its field");
+        const unit = `((i) => i && i.closest("[data-slot=number-input]").parentElement.textContent)(document.querySelector('[role=dialog] input[aria-label="Near a limit · Warning at"]'))`;
+        if (!String(await run<string>(unit)).includes("%")) throw new Error("the % is not inside the field's box");
+        await run(`__mc.click(${button("Cancel")})`);
+        await run(`__mc.open("ORDERS")`);
+        await until(`__mc.has("Messages") && __mc.has("Consumers")`, "the stream page");
+        await shot("the stream page: one line under its views");
+      }),
+    ],
+  },
+  {
     id: "monitor-i18n",
     text: "(DOC-28 §6) Every string of the Monitor, Health rules, Events and Dead letters in English and Vietnamese (the pseudo-language tests); the walks above run in English.",
     lab: true,

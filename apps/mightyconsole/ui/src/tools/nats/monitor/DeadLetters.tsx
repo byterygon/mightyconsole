@@ -25,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { MessageRecord, NatsConsumerInfo, NatsDeadLetter, NatsDeadLettersList, NatsRedelivered, NatsStreamConfig } from "@/gen/api";
+import type { MessageRecord, NatsConsumerInfo, NatsDeadLetter, NatsDeadLettersList, NatsRedelivered, NatsStreamConfig, SchemaRef } from "@/gen/api";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { Add, ArrowCounterclockwise, ArrowDown, CheckmarkCircle, Database, Dismiss, DismissCircle, ErrorCircle, EyeOff, History, Info, Send, Warning } from "@/lib/icons";
@@ -363,6 +363,14 @@ function MessagePane({ client, note, connId, stream, row }: Pick<TabProps, "clie
       .then(setMessage)
       .catch((e: unknown) => setError(note(e)));
   }, [client, connId, stream, row, note]);
+  // The Schema tab shows the message's schema, as the stream's Messages do.
+  const loadSchema = useCallback(
+    async (ref: { schema: SchemaRef; messageType: string | null }) => {
+      const out = await client.messaging.schemas.inspect({ connId, schema: ref.schema, messageType: ref.messageType });
+      return out.text || JSON.stringify(out.jsonSchema, null, 2);
+    },
+    [client, connId],
+  );
   if (!row.inStream) return <p className="px-inset-lg py-stack-md text-body-1 text-fg-muted">{t(($) => $.deadLetters.goneHint)}</p>;
   if (error) return <ErrorState error={error} />;
   if (!message || !detail) return <LoadingRows label={t(($) => $.deadLetters.reading)} />;
@@ -379,7 +387,7 @@ function MessagePane({ client, note, connId, stream, row }: Pick<TabProps, "clie
       <div className="flex min-h-0 flex-1 gap-inline-xl">
         {/* The viewer's own inset comes off, so its tabs start under the title. */}
         <div className="-ms-inset-sm flex min-h-0 min-w-0 flex-1 flex-col">
-          <MessageDetail message={detail} words={systemWords(tm, "jetstream")} />
+          <MessageDetail message={detail} words={systemWords(tm, "jetstream")} loadSchema={loadSchema} />
         </div>
         <DescriptionList aria-label={t(($) => $.deadLetters.message)} className="w-panel-xs shrink-0">
           <Fact term={t(($) => $.deadLetters.headers)}>
