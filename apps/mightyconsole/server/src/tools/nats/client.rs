@@ -413,6 +413,13 @@ pub fn status_callback(options: ConnectOptions, hub: Arc<Hub>, slot: Slot) -> Co
             let Some((session, conn_id)) = slot.get() else {
                 return;
             };
+            // The client also reports each failed reconnect attempt, as a client error: an error says
+            // nothing about the state, so it is told with the state the connection is in.
+            let current = if reconnecting.load(std::sync::atomic::Ordering::Relaxed) {
+                ConnectionState::Reconnecting
+            } else {
+                ConnectionState::Connected
+            };
             let (state, message) = match event {
                 async_nats::Event::Connected => {
                     if !reconnecting.swap(false, std::sync::atomic::Ordering::Relaxed) {
@@ -434,11 +441,11 @@ pub fn status_callback(options: ConnectOptions, hub: Arc<Hub>, slot: Slot) -> Co
                     )
                 }
                 async_nats::Event::LameDuckMode => (
-                    ConnectionState::Connected,
+                    current,
                     Some("the server is in lame duck mode and will close".to_owned()),
                 ),
                 async_nats::Event::SlowConsumer(_) => (
-                    ConnectionState::Connected,
+                    current,
                     Some("a subscription could not keep up; messages were dropped".to_owned()),
                 ),
                 async_nats::Event::ServerError(e) => {
@@ -448,15 +455,9 @@ pub fn status_callback(options: ConnectOptions, hub: Arc<Hub>, slot: Slot) -> Co
                     {
                         return;
                     }
-                    (
-                        ConnectionState::Connected,
-                        Some(format!("server error: {e}")),
-                    )
+                    (current, Some(format!("server error: {e}")))
                 }
-                async_nats::Event::ClientError(e) => (
-                    ConnectionState::Connected,
-                    Some(format!("client error: {e}")),
-                ),
+                async_nats::Event::ClientError(e) => (current, Some(format!("client error: {e}"))),
                 async_nats::Event::Draining | async_nats::Event::Closed => return,
             };
             hub.status(session, TOOL, conn_id, state, message);
