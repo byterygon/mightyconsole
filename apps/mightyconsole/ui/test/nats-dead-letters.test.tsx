@@ -147,6 +147,23 @@ describe("the Dead letters view", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  test("the Schema tab of a message shows its schema, as the stream's Messages do", async () => {
+    const { client, raw } = fakeClient();
+    const getMessage = raw.nats.js.streams.getMessage;
+    const plain = getMessage.getMockImplementation()!;
+    getMessage.mockImplementation(async () => ({ ...(await plain()), schemaRef: "local:orders#lab.orders.Order" }) as never);
+    const inspect = vi.fn(async () => ({ text: "message Order { string orderId = 1; }", jsonSchema: null }));
+    Object.assign(raw, { messaging: { schemas: { inspect } } });
+    view(client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    await click(byRole("button", "412"));
+    await waitFor(() => byRole("tab", "Schema") !== null, "the message");
+    await click(byRole("tab", "Schema"));
+    await click(byRole("button", "Show the schema"));
+    await waitFor(() => byText(/message Order/) !== null, "the schema");
+    expect(inspect).toHaveBeenCalledWith(expect.objectContaining({ connId: "conn-1", messageType: "lab.orders.Order" }));
+  });
+
   test("Create a dead-letter stream: this stream's subjects, its name, 7 days, 256 MiB, the stream's replicas", async () => {
     const { client, calls } = fakeClient();
     view(client);

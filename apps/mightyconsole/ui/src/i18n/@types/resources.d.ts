@@ -4706,6 +4706,7 @@ export default interface Resources {
     },
     "monitor": {
       "accountFailed": "The account's storage and memory could not be read: {{error}}",
+      "asking": "Asking {{profile}} for its streams and consumers. Rates and sparklines start after the second tick.",
       "backingHidden": "{{count}} KV and Object Store stream hidden" | "{{count}} KV and Object Store streams hidden",
       "badge": {
         "deadLetterStream": "dead-letter stream",
@@ -4824,6 +4825,7 @@ export default interface Resources {
       "neverReadHint": "The last tick failed: {{error}}. The Monitor tries again every {{interval}}.",
       "noMatch": "No stream or consumer matches the filter.",
       "noStreams": "No streams on {{profile}} yet",
+      "noStreamsHint": "Streams and their consumers appear here as soon as one exists.",
       "notCurrent": "Not current",
       "ofLimit": "of {{limit}}",
       "order": "Pinned first, then by status, then by name",

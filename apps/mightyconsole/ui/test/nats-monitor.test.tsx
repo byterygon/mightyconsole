@@ -484,6 +484,32 @@ describe("the Monitor tab", () => {
     expect(byText("Live · every 10 s")).not.toBeNull();
   });
 
+  test("before the first snapshot: skeleton tiles and rows, no numbers, no Retry (st-loading)", async () => {
+    const { client } = fakeClient([]);
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => byRole("group", "Totals") !== null, "the skeleton tiles");
+    expect(byRole("group", "Totals")!.getAttribute("aria-busy")).toBe("true");
+    expect(byRole("group", "Totals")!.textContent).toBe("");
+    expect(document.querySelectorAll('table[aria-busy="true"] tbody tr')).toHaveLength(6);
+    expect(byText("Asking edge-nats for its streams and consumers. Rates and sparklines start after the second tick.")).not.toBeNull();
+    expect(byText("edge-nats · Collecting the first snapshot")).not.toBeNull();
+    expect(byText(/^Live/)).toBeNull();
+    expect(byRole("button", /Retry/)).toBeNull();
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  test("no streams: an empty state with New stream, which opens the Streams tab's sheet (st-empty)", async () => {
+    const { client } = fakeClient([{ t: "begin", full: true, header: header({ warnings: 0, criticals: 0 }) }, { t: "end", version: 1 }]);
+    const openTab = vi.fn();
+    render(<MonitorTab {...props(client, { openTab })} />);
+    await waitFor(() => byText("No streams on edge-nats yet") !== null, "the empty state");
+    expect(byText("Streams and their consumers appear here as soon as one exists.")).not.toBeNull();
+    expect(byRole("textbox", "Filter streams and consumers")).toBeNull();
+    await click(byRole("button", "New stream"));
+    expect(openTab).toHaveBeenCalledWith({ kind: "nats.streams", params: { create: true }, title: "Streams" });
+    expect(await axeViolations()).toEqual([]);
+  });
+
   test("a tick that only missed the account is current, and says what is missing", async () => {
     const { client } = fakeClient(FULL.map((l) => (l.t === "begin" ? { ...l, header: header({ error: "no permission" }) } : l)));
     render(<MonitorTab {...props(client)} />);

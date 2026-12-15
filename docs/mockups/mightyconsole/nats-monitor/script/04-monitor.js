@@ -16,7 +16,7 @@
     const tone = pct >= 95 || (discard === "new" && pct >= 90) ? "crit" : pct >= 80 ? "warn" : "";
     return `<span class="lim ${tone}"><span class="lb"><span style="width: ${pct}%"></span></span><span class="w">${nf(pct)}%</span><span class="u">${t(what)}</span>${discard === "new" ? bdg("neu sm", t("discard new")) : ""}</span>`;
   };
-  const rowActs = (s, show) => `<span class="ra${show ? " show" : ""}"><button class="b" title="${t(s.pin ? "Unpin" : "Pin")}" aria-label="${t(s.pin ? "Unpin" : "Pin")} ${s.name}">${ic(s.pin ? "pin-off" : "pin")}</button><button class="b" title="${t("Health rules")}" aria-label="${t("Health rules")} · ${s.name}">${ic("options")}</button><button class="b" title="${t("More")}" aria-label="${t("More")}">${ic("more-horizontal")}</button></span>`;
+  const rowActs = (s, show) => `<span class="ra${show ? " show" : ""}"><button class="b" title="${t(s.pin ? "Unpin" : "Pin")}" aria-label="${t(s.pin ? "Unpin" : "Pin")} ${s.name}">${ic(s.pin ? "pin-off" : "pin")}</button><button class="b" title="${t("Health rules")}" aria-label="${t("Health rules")} · ${s.name}">${ic("options")}</button></span>`;
   // Consumer fields for the rows that are drawn open; closed streams' consumers only feed counts and dots.
   const CONS_MORE = {
     restock: { pending: 1840, pspark: series(1840, 0, 4, 20), ack: [0, 500], redel: 0, wait: 0, rate: 0, drain: "never", active: "12 min", rules: [["warn", "Idle with work", "pending 1,840 and last active 12 min ago (warning after 5 min)"]] },
@@ -80,8 +80,7 @@
       <div class="pg-actions"><span class="srcl">${t("Source")} <b>${t(src)}</b>${inf(t("Where the numbers come from. JetStream API: account info and stream and consumer lists, asked by Mightyconsole's server. JSZ: one request on $SYS when the profile has a system account."))}</span>
         ${o.slow ? bdg("warn", `${ic("timer", "sm")}${t("Slow server · {n} ticks skipped", { n: o.slow })}`) : ""}
         <span style="position: relative; display: inline-flex"><button class="b${o.menu === "interval" ? " pressed" : ""}" aria-haspopup="menu">${ic("timer")}${t("Every {s}", { s: t("10 s") })}${ic("chevron-down", "sm")}</button>${menu}</span>
-        <button class="b">${ic(o.paused ? "play" : "pause")}${t(o.paused ? "Resume" : "Pause")}</button>
-        <button class="b ib" aria-label="${t("More")}">${ic("more-horizontal")}</button></div></div>`;
+        <button class="b">${ic(o.paused ? "play" : "pause")}${t(o.paused ? "Resume" : "Pause")}</button></div></div>`;
   }
   // Five tiles (OQ 27); the width is here because other mockups share monitor.css.
   function kpis(o) {

@@ -660,6 +660,7 @@
   },
   "monitor": {
     "accountFailed": "Không đọc được dung lượng lưu trữ và bộ nhớ của tài khoản: {{error}}",
+    "asking": "Đang hỏi {{profile}} về stream và consumer. Tốc độ và biểu đồ nhỏ bắt đầu sau lần đọc thứ hai.",
     "backingHidden_one": "ẩn {{count}} stream của KV và Object Store",
     "backingHidden_other": "ẩn {{count}} stream của KV và Object Store",
     "badge": {
@@ -783,6 +784,7 @@
     "neverReadHint": "Lượt hỏi gần nhất thất bại: {{error}}. Giám sát tự thử lại sau mỗi {{interval}}.",
     "noMatch": "Không stream hay consumer nào khớp bộ lọc.",
     "noStreams": "{{profile}} chưa có stream nào",
+    "noStreamsHint": "Stream và consumer của nó hiện ở đây ngay khi có stream đầu tiên.",
     "notCurrent": "Số liệu cũ",
     "ofLimit": "trên {{limit}}",
     "order": "Đã ghim trước, rồi theo trạng thái, rồi theo tên",

@@ -11,7 +11,7 @@
     [["What you see", "<p>The Monitor tab of <b>edge-nats</b>, opened from the connection's tree (or the Server tab). KPI strip, then the tree grid: pinned ORDERS and PAYMENTS first, then by status (critical, warning, OK), then by name. ORDERS is expanded: its consumers sit under a sub-header with their own columns.</p>"],
      ["Numbers", "<p>From DOC-28 §6: INVENTORY at 96% of max messages is critical; SHIPMENTS at 85% with <i>discard new</i> is a warning; billing has 10 / 10 ack pending. ORDERS is a warning (82% of its bytes) with a red dot: its worst consumer is critical.</p>"],
      ["KPI strip", "<p>Redrawn for OQ 27 (Uy Son, 2026-12-03; TSK-284): Messages, Storage, Memory, Warnings, Critical; the counts of streams and consumers are in the footer.</p>"],
-     ["Controls", "<p>Source label with an info hint, the interval (Every 10 s), Pause, a text filter, Problems only, and the KV / Object Store switch. Hovering a row shows Pin, Health rules and More (PAYMENTS here).</p>"]]);
+     ["Controls", "<p>Source label with an info hint, the interval (Every 10 s), Pause, a text filter, Problems only, and the KV / Object Store switch. Hovering a row shows Pin and Health rules (PAYMENTS here); there is no More menu (DOC-28 OQ 32, Uy Son 2026-12-15).</p>"]]);
   add("monitor", "mon-tooltip", "Monitor · A status tooltip names the rule and its numbers",
     () => mon({ tip: "billing" }),
     [["Tooltip", "<p>Hover or focus on a status cell: the worst rule with the numbers that set it (10 of 10 ack pending, max ack pending 10), the other rules that fired, and where the thresholds come from, with a link to the stream's Health rules.</p>"]]);
@@ -51,7 +51,8 @@
     [["Where", "<p>A new view of the Consumer tab (Info, Dead letters), reached from the Monitor's badge, an Events link, or the tree.</p>"],
      ["Rows", "<p>Sequence, subject, advisory time, deliveries, reason (max deliveries or terminated), and whether the message is still in the stream (<code>nats.streams.getMessage</code> when shown). Rows no longer in the stream can only be dismissed. A delivered row keeps its new sequence.</p>"],
      ["Message", "<p>The selected row's message in the message viewer, decoded (DOC-21 §5).</p>"],
-     ["Redrawn (TSK-284)", "<p>The Consumer page's header and actions as built since TSK-226 and the NATS operations; the source line and the dates of TSK-282.</p>"]]);
+     ["Redrawn (TSK-284)", "<p>The Consumer page's header and actions as built since TSK-226 and the NATS operations; the source line and the dates of TSK-282.</p>"],
+     ["Rows no longer in the stream (TSK-286)", "<p>Their checkbox is on like the others (DOC-28 OQ 31, Uy Son 2026-12-15): Dismiss works on them, Deliver again leaves them out.</p>"]]);
   add("dead", "dl-none", "Dead letters · no dead-letter stream, nothing in the last hour (empty)",
     () => dead({ none: true }),
     [["Empty", "<p>Without a dead-letter stream the list holds only the advisories the Monitor saw in the last hour; the alert offers Create a dead-letter stream.</p>"]]);

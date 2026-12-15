@@ -14,7 +14,7 @@
   "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact&lang=en|vi",
   "fonts": "none",
   "source": "parts written in git; shell, page.css, icons and dark tokens copied from the workspaces mockup (main at 02f32fe)",
-  "sha256": "53b9ab1f02d611b9acfb1d1c548ea7fa36b24945425d719547e84bb1120a116a",
+  "sha256": "c2b6351a4d37716e0fa5d29fc0ef7c3031c310910a4413ffbaefc430a4c9407b",
   "parts": [
     "head.html",
     "tokens.snapshot.css",

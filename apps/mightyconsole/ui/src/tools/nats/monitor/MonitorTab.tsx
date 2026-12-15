@@ -12,12 +12,14 @@ import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import { linkTo } from "@/app/tab-view";
 import { liveTimeout } from "@/app/client";
 import { Page, PageBar, PageHeader, PageRegion, gutterTable, linkHandlers } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { Gated, useGateFor } from "@/app/access-ui";
+import { DisconnectedState, EmptyLine, ErrorState } from "@/app/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChartSparkline } from "@/components/ui/chart";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { InfoHint } from "@/components/ui/info-hint";
@@ -30,7 +32,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import * as api from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { focusRing } from "@/lib/control";
-import { ArrowDownload, CheckmarkCircle, ChevronDown, ChevronRight, Clock, ErrorCircle, Options, Pause, Pin, PinOff, Play, Warning } from "@/lib/icons";
+import { Add, ArrowDownload, CheckmarkCircle, ChevronDown, ChevronRight, Clock, Database, ErrorCircle, Options, Pause, Pin, PinOff, Play, Warning } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabProps } from "../../types";
 import { parseLines } from "../../docker/format";
@@ -38,6 +40,7 @@ import { fixed, fmt, formatCount, formatDuration, formatSize } from "../format";
 import { treeDataOf } from "../tree-data";
 import { EventsView } from "./EventsView";
 import { HealthRulesSheet } from "./HealthRulesSheet";
+import { KpiSkeleton, LoadingGrid } from "./Loading";
 import { type ConsumerRow, type Finding, type GridStream, type Level, type Line, type MonitorState, type StreamRow, EMPTY_STATE, Groups, RANK, applyGroup, capturesDeadLetters, gridRows, worse } from "./model";
 
 /** The intervals offered (§3.2); never under 5 s. */
@@ -78,6 +81,9 @@ export function usePinned(profileId: string): [ReadonlySet<string>, (stream: str
   return [pinned, toggle];
 }
 
+/** The Streams / Events tab strip, loaded or not. */
+const viewTabs = "gap-inline-xs px-inset-lg [&_[data-slot=tabs-item]:first-child]:-ms-inline-md [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md";
+
 const sorted = (s: Iterable<string>) => [...s].sort();
 
 export function MonitorTab({ tab, navigate, profile, connId, client, active, onLive, note, openTab, go: goProp, useTabActions, updateProfile }: TabProps) {
@@ -95,6 +101,7 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
   const [level, setLevel] = useState<"warning" | "critical" | null>(null);
   const [backing, setBacking] = useState(false);
   const [view, setView] = useState<"streams" | "events">("streams");
+  const createGate = useGateFor("nats.js.streams.create", t(($) => $.refusal.createStream), profile);
   const [rulesFor, setRulesFor] = useState<string | null>(null);
   const [gridRef, narrow] = useNarrow();
 
@@ -211,7 +218,7 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
             </Badge>
           ) : null
         }
-        subtitle={goodAt ? t(($) => $.monitor.updated, { profile: profile.name, time: goodAt }) : profile.name}
+        subtitle={goodAt ? t(($) => $.monitor.updated, { profile: profile.name, time: goodAt }) : !error && !h ? `${profile.name} · ${t(($) => $.monitor.loading)}` : profile.name}
         actions={
           <>
             <span className="flex items-center gap-inline-xs text-body-1 text-fg-muted">
@@ -230,31 +237,40 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
           </>
         }
       >
-        {goodAt ? <Kpis state={state} level={level} onLevel={setLevel} /> : null}
+        {goodAt ? <Kpis state={state} level={level} onLevel={setLevel} /> : !error && !h ? <KpiSkeleton /> : null}
       </PageHeader>
       {h?.error && goodAt ? (
         <p role="status" className="px-inset-lg pt-stack-sm text-body-1 text-warning-fg">
           {stale ? t(($) => $.monitor.tickFailed, { time: goodAt, error: h.error }) : t(($) => $.monitor.accountFailed, { error: h.error })}
         </p>
       ) : null}
-      {error || !h || !goodAt ? (
+      {!error && !h ? (
+        // Before the first snapshot (mockup st-loading): skeletons, no totals.
+        <Tabs value="streams" className="mt-stack-md flex min-h-0 flex-1 flex-col">
+          <TabsList aria-label={t(($) => $.monitor.views)} className={viewTabs}>
+            <TabsTrigger value="streams">{t(($) => $.term.streamsTitle)}</TabsTrigger>
+            <TabsTrigger value="events" disabled>
+              {t(($) => $.monitor.events.title)}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="streams" className="flex min-h-0 flex-1 flex-col">
+            <LoadingGrid profile={profile.name} />
+          </TabsContent>
+        </Tabs>
+      ) : error || !h || !goodAt ? (
         <PageRegion className="pt-stack-md">
-          {error || h ? (
-            // Ticks that all failed have no numbers to show (mockup st-error): zeros would read as real ones.
-            <div className="px-inset-lg">
-              <ErrorState
-                // `Connect` is the kind that offers Retry.
-                error={error ?? { kind: "Connect", title: t(($) => $.monitor.neverRead), description: t(($) => $.monitor.neverReadHint, { error: h?.error ?? "", interval: formatDuration(h?.intervalMs ?? intervalMs) }) }}
-                onRetry={() => setRestart((n) => n + 1)}
-              />
-            </div>
-          ) : (
-            <LoadingRows label={t(($) => $.monitor.loading)} />
-          )}
+          {/* Ticks that all failed have no numbers to show (mockup st-error): zeros would read as real ones. */}
+          <div className="px-inset-lg">
+            <ErrorState
+              // `Connect` is the kind that offers Retry.
+              error={error ?? { kind: "Connect", title: t(($) => $.monitor.neverRead), description: t(($) => $.monitor.neverReadHint, { error: h?.error ?? "", interval: formatDuration(h?.intervalMs ?? intervalMs) }) }}
+              onRetry={() => setRestart((n) => n + 1)}
+            />
+          </div>
         </PageRegion>
       ) : (
         <Tabs value={view} onValueChange={(v) => setView(v as "streams" | "events")} className="mt-stack-md flex min-h-0 flex-1 flex-col">
-          <TabsList aria-label={t(($) => $.monitor.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-item]:first-child]:-ms-inline-md [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md">
+          <TabsList aria-label={t(($) => $.monitor.views)} className={viewTabs}>
             <TabsTrigger value="streams" count={state.streams.size - (backing ? 0 : backingCount)} showZero>
               {t(($) => $.term.streamsTitle)}
             </TabsTrigger>
@@ -263,20 +279,34 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
             </TabsTrigger>
           </TabsList>
           <TabsContent value="streams" className="flex min-h-0 flex-1 flex-col">
-            <PageBar aria-label={t(($) => $.monitor.filters)}>
-              <SearchInput value={text} onValueChange={setText} placeholder={t(($) => $.monitor.filterPlaceholder)} aria-label={t(($) => $.monitor.filterPlaceholder)} className="w-panel-sm" />
-              <label className="flex items-center gap-inline-xs text-body-1">
-                <Checkbox checked={problemsOnly} onCheckedChange={(v) => setProblemsOnly(v === true)} /> {t(($) => $.monitor.problemsOnly)}
-              </label>
-              <label className="flex items-center gap-inline-xs text-body-1">
-                <Switch checked={backing} onCheckedChange={setBacking} /> {t(($) => $.monitor.showBacking)}
-              </label>
-            </PageBar>
-            <PageRegion>
+            {state.streams.size === 0 ? null : (
+              <PageBar aria-label={t(($) => $.monitor.filters)}>
+                <SearchInput value={text} onValueChange={setText} placeholder={t(($) => $.monitor.filterPlaceholder)} aria-label={t(($) => $.monitor.filterPlaceholder)} className="w-panel-sm" />
+                <label className="flex items-center gap-inline-xs text-body-1">
+                  <Checkbox checked={problemsOnly} onCheckedChange={(v) => setProblemsOnly(v === true)} /> {t(($) => $.monitor.problemsOnly)}
+                </label>
+                <label className="flex items-center gap-inline-xs text-body-1">
+                  <Switch checked={backing} onCheckedChange={setBacking} /> {t(($) => $.monitor.showBacking)}
+                </label>
+              </PageBar>
+            )}
+            {/* With no filter bar the tab strip's own line is the only one. */}
+            <PageRegion className={state.streams.size === 0 ? "mt-0 border-t-0" : ""}>
               {state.streams.size === 0 ? (
-                <div className="px-inset-sm">
-                  <EmptyLine>{t(($) => $.monitor.noStreams, { profile: profile.name })}</EmptyLine>
-                </div>
+                <EmptyState className="m-auto">
+                  <EmptyStateIcon>
+                    <Icon icon={Database} />
+                  </EmptyStateIcon>
+                  <EmptyStateTitle render={<p />}>{t(($) => $.monitor.noStreams, { profile: profile.name })}</EmptyStateTitle>
+                  <EmptyStateDescription>{t(($) => $.monitor.noStreamsHint)}</EmptyStateDescription>
+                  <EmptyStateActions>
+                    <Gated refusal={createGate}>
+                      <Button appearance="primary" onClick={() => openTab({ kind: "nats.streams", params: { create: true }, title: t(($) => $.term.streamsTitle) })}>
+                        <Icon icon={Add} /> {t(($) => $.streamForm.newTitle)}
+                      </Button>
+                    </Gated>
+                  </EmptyStateActions>
+                </EmptyState>
               ) : rows.length === 0 ? (
                 <div className="px-inset-sm">
                   <EmptyLine>{t(($) => $.monitor.noMatch)}</EmptyLine>
