@@ -197,6 +197,11 @@ export interface TabKind {
   renderTitle?(params: Record<string, unknown>, profile: string): string;
   Component: ComponentType<TabProps>;
   /**
+   * The tab keeps its connection and its screen while the tool reconnects by itself, and says on its
+   * own that its data is old (the NATS Monitor). Any other tab is covered and starts again after it.
+   */
+  staysWhileReconnecting?: boolean;
+  /**
    * The URL of a place of this kind, matching a route of the tool's `routes` whose
    * `staticData.place` gives the params back. A kind without one keeps the URL at `/<tool>`.
    */

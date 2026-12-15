@@ -659,6 +659,7 @@
     "title": "Sửa {{name}}"
   },
   "monitor": {
+    "accountFailed": "Không đọc được dung lượng lưu trữ và bộ nhớ của tài khoản: {{error}}",
     "backingHidden_one": "ẩn {{count}} stream của KV và Object Store",
     "backingHidden_other": "ẩn {{count}} stream của KV và Object Store",
     "badge": {
@@ -778,8 +779,11 @@
       "messages": "message"
     },
     "neverAtThisRate": "không hết với tốc độ này",
+    "neverRead": "Giám sát không đọc được server",
+    "neverReadHint": "Lượt hỏi gần nhất thất bại: {{error}}. Giám sát tự thử lại sau mỗi {{interval}}.",
     "noMatch": "Không stream hay consumer nào khớp bộ lọc.",
     "noStreams": "{{profile}} chưa có stream nào",
+    "notCurrent": "Số liệu cũ",
     "ofLimit": "trên {{limit}}",
     "order": "Đã ghim trước, rồi theo trạng thái, rồi theo tên",
     "pause": "Tạm dừng",
@@ -854,7 +858,8 @@
     "sourceJetStream": "JetStream API",
     "sourceJsz": "JSZ qua tài khoản hệ thống",
     "stopped": "Giám sát đã dừng",
-    "tickFailed": "Lượt hỏi gần nhất thất bại; đây là số liệu trước đó: {{error}}",
+    "stoppedBadge": "Đã dừng",
+    "tickFailed": "Số liệu này là của lúc {{time}}, không phải hiện tại. Lượt hỏi gần nhất thất bại: {{error}}",
     "tipAlso": "Ngoài ra: {{rule}} ({{level}}): {{text}}",
     "tipOk": "Trạng thái: Ổn",
     "tipStatus": "Trạng thái: {{level}} · {{rule}}",

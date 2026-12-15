@@ -4705,6 +4705,7 @@ export default interface Resources {
       "title": "Edit {{name}}"
     },
     "monitor": {
+      "accountFailed": "The account's storage and memory could not be read: {{error}}",
       "backingHidden": "{{count}} KV and Object Store stream hidden" | "{{count}} KV and Object Store streams hidden",
       "badge": {
         "deadLetterStream": "dead-letter stream",
@@ -4819,8 +4820,11 @@ export default interface Resources {
         "messages": "messages"
       },
       "neverAtThisRate": "never at this rate",
+      "neverRead": "The Monitor could not read the server",
+      "neverReadHint": "The last tick failed: {{error}}. The Monitor tries again every {{interval}}.",
       "noMatch": "No stream or consumer matches the filter.",
       "noStreams": "No streams on {{profile}} yet",
+      "notCurrent": "Not current",
       "ofLimit": "of {{limit}}",
       "order": "Pinned first, then by status, then by name",
       "pause": "Pause",
@@ -4894,7 +4898,8 @@ export default interface Resources {
       "sourceJetStream": "JetStream API",
       "sourceJsz": "JSZ via system account",
       "stopped": "The Monitor stopped",
-      "tickFailed": "The last tick failed; these are the numbers before it: {{error}}",
+      "stoppedBadge": "Stopped",
+      "tickFailed": "These numbers are from {{time}}, not current. The last tick failed: {{error}}",
       "tipAlso": "Also: {{rule}} ({{level}}): {{text}}",
       "tipOk": "Status: OK",
       "tipStatus": "Status: {{level}} · {{rule}}",

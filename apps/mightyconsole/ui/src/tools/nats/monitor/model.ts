@@ -108,6 +108,8 @@ export interface MonitorEvent {
 export interface Header {
   version: number;
   tMs: number;
+  /** The last tick that read the streams: `tMs` while the rows are current, absent before the first. */
+  goodMs?: number;
   source: string;
   intervalMs: number;
   skipped: number;

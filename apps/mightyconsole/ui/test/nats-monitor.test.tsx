@@ -12,13 +12,14 @@ import { describeError } from "@/app/messages";
 import type { MonitorControlInput, MonitorWatchInput } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { natsTool } from "@/tools/nats";
+import { fmt } from "@/tools/nats/format";
 import { MonitorTab, findingText } from "@/tools/nats/monitor/MonitorTab";
 import { EMPTY_STATE, type Header, type Line, type MonitorState, Groups, applyGroup, consumerKey, gridRows, withPoint } from "@/tools/nats/monitor/model";
 import { profile as schema } from "@/tools/nats/profile";
 import { resetTreeData } from "@/tools/nats/tree-data";
 import type { TabProps } from "@/tools/types";
 import { DATA, NOT_YET, leftovers } from "./support/pseudo";
-import { axeViolations, byRole, byText, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
 
 afterEach(async () => {
   cleanup();
@@ -31,6 +32,8 @@ const T0 = 1_794_000_000_000;
 const header = (patch: Partial<Header> = {}): Header => ({
   version: 1,
   tMs: T0,
+  // A tick that read the streams, unless the test says otherwise.
+  goodMs: patch.tMs ?? T0,
   source: "jetStream",
   intervalMs: 10_000,
   skipped: 0,
@@ -236,14 +239,14 @@ function watchCall(first: readonly object[]) {
   };
 }
 
-function fakeClient() {
+function fakeClient(first: readonly object[] = FULL) {
   const watches: { input: MonitorWatchInput; push(lines: object[]): void }[] = [];
   const controls: MonitorControlInput[] = [];
   const client = {
     nats: {
       monitor: {
         watch: vi.fn((input: MonitorWatchInput) => {
-          const w = watchCall(FULL);
+          const w = watchCall(first);
           watches.push({ input, push: w.push });
           return w.call;
         }),
@@ -426,6 +429,69 @@ describe("the Monitor tab", () => {
     expect(byText("seq 7 · 5 deliveries")).not.toBeNull();
   });
 
+  const SLOW = "the server did not answer within the interval";
+  const time = (ms: number) => fmt().time(new Date(ms));
+
+  test("while ticks fail the Monitor is not live: the last good numbers stay, with their time and the error; a good tick brings Live back", async () => {
+    const { client, watches } = fakeClient();
+    const onLive = vi.fn();
+    const actions: { refresh?: (() => void) | undefined } = {};
+    render(<MonitorTab {...props(client, { onLive, useTabActions: (a) => void Object.assign(actions, a) })} />);
+    await waitFor(() => row("INVENTORY") !== null, "rows");
+    expect(byText("Live · every 10 s")).not.toBeNull();
+    expect(onLive).toHaveBeenLastCalledWith({ status: "live" });
+    const failed = (version: number) => [{ t: "begin", full: false, header: header({ version, tMs: T0 + version * 10_000, goodMs: T0, error: SLOW }) }, { t: "end", version }];
+    watches[0]!.push(failed(2));
+    await waitFor(() => byText("Not current") !== null, "the badge");
+    expect(byText(/^Live/)).toBeNull();
+    expect(onLive).toHaveBeenLastCalledWith(null);
+    // The numbers, the error and the time of the last good tick, not of the failed one.
+    expect(row("INVENTORY")).not.toBeNull();
+    expect(byRole("group", "Totals")!.textContent).toContain("Messages400");
+    expect(byText(`These numbers are from ${time(T0)}, not current. The last tick failed: ${SLOW}`)).not.toBeNull();
+    expect(byText(`edge-nats · updated ${time(T0)}`)).not.toBeNull();
+    expect(await axeViolations()).toEqual([]);
+    // Refresh keeps them too: a new watch would start from nothing.
+    await act(async () => actions.refresh!());
+    expect(watches).toHaveLength(1);
+    expect(row("INVENTORY")).not.toBeNull();
+    // Numbers of another day say which.
+    watches[0]!.push([{ t: "begin", full: false, header: header({ version: 3, tMs: T0 + 3 * 86_400_000, goodMs: T0, error: SLOW }) }, { t: "end", version: 3 }]);
+    await waitFor(() => byText(`edge-nats · updated ${fmt().dateTime(new Date(T0))}`) !== null, "the date");
+    watches[0]!.push([{ t: "begin", full: false, header: header({ version: 4, tMs: T0 + 4 * 86_400_000 }) }, { t: "end", version: 4 }]);
+    await waitFor(() => byText("Live · every 10 s") !== null, "Live again");
+    expect(byText("Not current")).toBeNull();
+    expect(byText(/not current/)).toBeNull();
+    expect(onLive).toHaveBeenLastCalledWith({ status: "live" });
+  });
+
+  test("while ticks fail from the start there is an error with Retry, never zeros; the first good tick shows the rows", async () => {
+    const never = header({ tMs: T0, error: SLOW, warnings: 0, criticals: 0 });
+    delete never.goodMs;
+    delete never.account;
+    const { client, watches } = fakeClient([{ t: "begin", full: true, header: never }, { t: "end", version: 1 }]);
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => byRole("button", /Retry/) !== null, "the error");
+    expect(byText("The Monitor could not read the server")).not.toBeNull();
+    expect(byText(new RegExp(SLOW))).not.toBeNull();
+    expect(byText(/^Live/)).toBeNull();
+    expect(byRole("group", "Totals")).toBeNull();
+    expect(byRole("tab", /Streams/)).toBeNull();
+    expect(byText(/updated/)).toBeNull();
+    watches[0]!.push(FULL.map((l) => (l.t === "begin" ? { ...l, header: header({ version: 2, tMs: T0 + 10_000 }) } : l)));
+    await waitFor(() => row("INVENTORY") !== null, "rows");
+    expect(byRole("button", /Retry/)).toBeNull();
+    expect(byText("Live · every 10 s")).not.toBeNull();
+  });
+
+  test("a tick that only missed the account is current, and says what is missing", async () => {
+    const { client } = fakeClient(FULL.map((l) => (l.t === "begin" ? { ...l, header: header({ error: "no permission" }) } : l)));
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => row("INVENTORY") !== null, "rows");
+    expect(byText("Live · every 10 s")).not.toBeNull();
+    expect(byText("The account's storage and memory could not be read: no permission")).not.toBeNull();
+  });
+
   test("a failing watch shows the error with Retry", async () => {
     const client = {
       nats: {
@@ -456,12 +522,15 @@ describe("the Monitor tab", () => {
 describe("the Monitor in other languages", () => {
   test("Vietnamese", async () => {
     await useLanguage("vi");
-    const { client } = fakeClient();
+    const { client, watches } = fakeClient();
     render(<MonitorTab {...props(client)} />);
     await waitFor(() => row("INVENTORY") !== null, "rows");
     expect(byText("Giám sát")).not.toBeNull();
     expect(row("INVENTORY")!.textContent).toContain("Nghiêm trọng");
     expect(byText("Chỉ hiện vấn đề")).not.toBeNull();
+    watches[0]!.push([{ t: "begin", full: false, header: header({ version: 2, tMs: T0 + 10_000, goodMs: T0, error: "timed out" }) }, { t: "end", version: 2 }]);
+    await waitFor(() => byText("Số liệu cũ") !== null, "the badge");
+    expect(byText(/^Trực tiếp/)).toBeNull();
   });
 
   test("pseudo-language: no hard-coded words", async () => {

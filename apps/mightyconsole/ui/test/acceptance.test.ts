@@ -34,8 +34,9 @@ describe("acceptance checklists", () => {
       ["messaging", "TSK-80", 11],
       // TSK-139 added stored-profile to nats, temporal, docker and langgraph; TSK-189
       // monitor-server to nats, TSK-190 dead-letters-server; TSK-193 replaced both with the twelve
-      // Monitor and Dead letters items of DOC-28 section 6; TSK-224 added auto-refresh, TSK-282 dead-letters-many.
-      ["nats", "TSK-85", 24],
+      // Monitor and Dead letters items of DOC-28 section 6; TSK-224 added auto-refresh, TSK-282 dead-letters-many,
+      // TSK-287 monitor-server-stops.
+      ["nats", "TSK-85", 25],
       ["kafka", "TSK-86", 7],
       // TSK-82 batch 4 added top, batch 5 map.
       ["k8s", "TSK-82", 9],
