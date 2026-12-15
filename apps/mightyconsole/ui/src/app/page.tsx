@@ -30,22 +30,24 @@ export interface PageHeaderProps {
   subtitle?: ReactNode;
   /** On the title row's end, the primary action last. */
   actions?: ReactNode;
+  /** For a screen with many actions: they go under the title when they would leave it less than panel-xs. */
+  wrapActions?: boolean;
   /** Below the subtitle: a row of facts (DescriptionList), for detail screens. */
   children?: ReactNode;
 }
 
-export function PageHeader({ title, adornment, subtitle, actions, children }: PageHeaderProps) {
+export function PageHeader({ title, adornment, subtitle, actions, wrapActions = false, children }: PageHeaderProps) {
   return (
     <header className="flex shrink-0 flex-col gap-stack-md px-inset-lg pt-inset-lg">
-      <div className="flex items-start gap-inline-xl">
-        <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
+      <div className={cn("flex items-start gap-inline-xl", wrapActions && "flex-wrap justify-end gap-y-stack-sm")}>
+        <div className={cn("flex min-w-0 flex-1 flex-col gap-stack-xs", wrapActions && "min-w-panel-xs")}>
           <h2 className="flex min-w-0 items-center gap-inline-md text-subtitle-1 text-fg">
             <span className="truncate">{title}</span>
             {adornment}
           </h2>
           {subtitle ? <p className="truncate text-body-1 text-fg-muted">{subtitle}</p> : null}
         </div>
-        {actions ? <div className="flex shrink-0 items-center gap-inline-md">{actions}</div> : null}
+        {actions ? <div className={cn("flex items-center gap-inline-md", wrapActions ? "max-w-full flex-wrap justify-end" : "shrink-0")}>{actions}</div> : null}
       </div>
       {children}
     </header>

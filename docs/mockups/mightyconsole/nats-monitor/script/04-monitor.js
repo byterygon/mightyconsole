@@ -83,14 +83,13 @@
         <button class="b">${ic(o.paused ? "play" : "pause")}${t(o.paused ? "Resume" : "Pause")}</button>
         <button class="b ib" aria-label="${t("More")}">${ic("more-horizontal")}</button></div></div>`;
   }
+  // Five tiles (OQ 27); the width is here because other mockups share monitor.css.
   function kpis(o) {
     const msgs = STREAMS.reduce((n, s) => n + s.msgs, 0);
     const tile = (label, value, sub, extra = "", cls = "") => `<div class="tile ${cls}"${cls.includes("btn") ? ` role="button" aria-pressed="${cls.includes("on")}" title="${t("Show only these")}"` : ""}><span class="tl">${label}</span><span class="tv">${value}</span>${extra}${sub ? `<span class="ts">${sub}</span>` : ""}</div>`;
     const bar = (pct, w) => `<span class="tb"><span${w ? ' class="w"' : ""} style="width: ${pct}%"></span></span>`;
-    if (o.skeleton) return `<div class="kpis">${Array.from({ length: 7 }, () => `<div class="tile"><span class="skel" style="width: 60%"></span><span class="skel" style="width: 40%; height: 18px"></span></div>`).join("")}</div>`;
-    return `<div class="kpis">
-      ${tile(t("Streams"), nf(COUNT.streams + BACKING.length), o.backing ? "" : t("{n} hidden: KV and Object Store", { n: BACKING.length }))}
-      ${tile(t("Consumers"), nf(COUNT.consumers), t("in {n} streams", { n: COUNT.streams }))}
+    if (o.skeleton) return `<div class="kpis" style="grid-template-columns: repeat(5, minmax(0, 1fr))">${Array.from({ length: 5 }, () => `<div class="tile"><span class="skel" style="width: 60%"></span><span class="skel" style="width: 40%; height: 18px"></span></div>`).join("")}</div>`;
+    return `<div class="kpis" style="grid-template-columns: repeat(5, minmax(0, 1fr))">
       ${tile(t("Messages"), `${nf(msgs / 1e6, 2)} M`, "")}
       ${tile(t("Storage"), size(8.4, "GiB"), t("of {x}", { x: "10 GiB" }), bar(84, true))}
       ${tile(t("Memory"), size(120, "MiB", 0), t("of {x}", { x: "1 GiB" }), bar(12))}

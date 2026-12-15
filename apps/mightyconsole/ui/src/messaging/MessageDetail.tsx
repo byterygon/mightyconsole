@@ -25,7 +25,7 @@ import { ValueExplorer } from "./ValueExplorer";
 /** Fetches a schema's text for the Schema tab (the tool's `messaging.schemas.inspect`). */
 export type SchemaLoader = (ref: NonNullable<ReturnType<typeof parseSchemaRef>>) => Promise<string>;
 
-const JSON_CODECS = new Set(["json", "cbor", "msgpack", "avro", "protobuf", "jsonschema"]);
+export const JSON_CODECS: ReadonlySet<string> = new Set(["json", "cbor", "msgpack", "avro", "protobuf", "jsonschema"]);
 
 /** A schema's text: a JSON value (JSON Schema, Avro) in the JSON view, anything else (Protobuf) as plain text. */
 function SchemaText({ text }: { text: string }) {
