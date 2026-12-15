@@ -194,6 +194,13 @@ impl Shared {
         lock(&self.poller).upgrade()
     }
 
+    /// The client lost the server: the watches hear it now, not when the next tick fails.
+    pub fn disconnected(&self) {
+        if let Some(p) = self.running() {
+            p.fail(LOST);
+        }
+    }
+
     /// Takes a server error that refuses the advisory subscription (§3.6); `true` when it was
     /// one, so the connection's status does not report it.
     pub fn server_error(&self, text: &str) -> bool {
@@ -210,6 +217,9 @@ impl Shared {
         }
     }
 }
+
+/// A tick's error while the client has no server.
+const LOST: &str = "the connection to the NATS server was lost";
 
 /// The poller's advisory subscription (§3.6).
 pub const ADVISORIES: &str = "$JS.EVENT.ADVISORY.>";
@@ -339,13 +349,18 @@ pub struct Header {
     pub version: u64,
     /// Unix milliseconds of the tick.
     pub t_ms: i64,
+    /// Unix milliseconds of the last tick that read the streams: `t_ms` while the rows are current,
+    /// older while ticks fail (the rows are that tick's), absent before the first such tick.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub good_ms: Option<i64>,
     /// `jetStream`; `jsz` when the system-account source exists (TSK-191).
     pub source: String,
     /// The interval the poller runs at (the shortest among the open watches).
     pub interval_ms: u64,
     /// Ticks skipped because the server was too slow, since the poller started.
     pub skipped: u64,
-    /// Why the last tick failed, if it did (its numbers are the previous tick's).
+    /// Why the last tick failed, if it did. With `good_ms` at `t_ms` only the account is missing.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub error: Option<String>,
@@ -480,6 +495,7 @@ struct State {
     ticks: u64,
     version: u64,
     skipped: u64,
+    good_ms: Option<i64>,
     streams: BTreeMap<String, Kept>,
     consumers: BTreeMap<(String, String), KeptConsumer>,
     /// Streams not OK at the last tick: their consumers are asked for every tick.
@@ -530,6 +546,7 @@ impl Poller {
             header: Header {
                 version: 0,
                 t_ms: 0,
+                good_ms: None,
                 source: "jetStream".into(),
                 interval_ms: DEFAULT_INTERVAL_MS,
                 skipped: 0,
@@ -659,6 +676,9 @@ impl Poller {
 
     async fn tick(&self) {
         let c = &self.client;
+        if self.lost() {
+            return self.fail(LOST);
+        }
         let (wanted, full) = {
             let mut state = lock(&self.state);
             let n = state.ticks;
@@ -671,10 +691,7 @@ impl Poller {
         let streams = match streams {
             Ok(s) => s,
             Err(e) => {
-                let mut state = lock(&self.state);
-                state.error = Some(e);
-                self.publish(&mut state);
-                return;
+                return self.fail(&e);
             }
         };
         let limits = limits();
@@ -686,6 +703,10 @@ impl Poller {
             .filter(|name| full || wanted.contains(name))
             .collect();
         let consumers = self.collector.consumers(c, asked).await;
+        // Lost in the middle: what came before it is no whole tick.
+        if self.lost() {
+            return self.fail(LOST);
+        }
         let now = now_ms();
         let thresholds = c.monitor.thresholds();
         let mut state = lock(&self.state);
@@ -694,25 +715,39 @@ impl Poller {
         state.left_out.streams = (streams.len() - kept) as u64;
         apply(&mut state, streams, kept, consumers, now, limits);
         evaluate(&mut state, &thresholds, now);
-        self.publish(&mut state);
+        state.good_ms = Some(now);
+        self.publish(&mut state, now);
     }
 
     /// A tick that missed its deadline.
     fn slow(&self) {
-        let mut state = lock(&self.state);
-        state.skipped += 1;
-        state.error = Some("the server did not answer within the interval".into());
-        self.publish(&mut state);
+        if self.lost() {
+            return self.fail(LOST);
+        }
+        lock(&self.state).skipped += 1;
+        self.fail("the server did not answer within the interval");
     }
 
-    fn publish(&self, state: &mut State) {
+    fn lost(&self) -> bool {
+        self.client.client.connection_state() == async_nats::connection::State::Disconnected
+    }
+
+    /// Publishes the last good tick's rows with why they are not current.
+    fn fail(&self, error: &str) {
+        let mut state = lock(&self.state);
+        state.error = Some(error.to_owned());
+        self.publish(&mut state, now_ms());
+    }
+
+    fn publish(&self, state: &mut State, now: i64) {
         state.version += 1;
         let interval_ms = self
             .interval()
             .map_or(DEFAULT_INTERVAL_MS, |d| d.as_millis() as u64);
         let header = Header {
             version: state.version,
-            t_ms: now_ms(),
+            t_ms: now,
+            good_ms: state.good_ms,
             source: self.collector.name().into(),
             interval_ms,
             skipped: state.skipped,

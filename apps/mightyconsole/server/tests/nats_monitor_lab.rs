@@ -122,6 +122,8 @@ async fn the_monitor_shows_health_rates_thresholds_and_dead_letters() {
     let header = &full[0]["header"];
     assert_eq!(header["source"], "jetStream");
     assert_eq!(header["intervalMs"], 5000);
+    assert!(header["tMs"].as_i64().unwrap() > 0, "{header}");
+    assert_eq!(header["goodMs"], header["tMs"], "current rows: {header}");
     assert!(
         header["account"]["streams"].as_u64().unwrap() >= 1,
         "{header}"

@@ -154,7 +154,10 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
     client.nats.monitor.control({ connId, streamId: w.streamId, ...latest.current }).catch((e: unknown) => note(e));
   }, [client, connId, note, wantedKey, ready]);
 
-  const live = state.header !== null && error === null;
+  const h = state.header;
+  // The rows are an earlier tick's (or there are none yet): ticks fail while the watch goes on.
+  const stale = h !== null && h.goodMs !== h.tMs;
+  const live = connId !== null && h !== null && error === null && !stale;
   useEffect(() => {
     onLive(live ? { status: paused ? "paused" : "live" } : null);
   }, [live, paused, onLive]);
@@ -178,8 +181,11 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
   const openConsumer = useCallback((stream: string, consumer: string, e?: LinkEvent) => go({ kind: "nats.consumer", params: { stream, consumer }, title: consumer }, e), [go]);
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
-  const h = state.header;
-  const now = h?.tMs ?? 0;
+  // The rows' own time: their ages do not grow while ticks fail.
+  const now = h?.goodMs ?? 0;
+  const good = h?.goodMs === undefined ? null : new Date(h.goodMs);
+  // With its date once the ticks since are another day's.
+  const goodAt = good && (good.toDateString() === new Date(h!.tMs).toDateString() ? fmt().time(good) : fmt().dateTime(good));
   const backingCount = [...state.streams.values()].filter((s) => s.backing).length;
 
   return (
@@ -188,12 +194,18 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
         title={t(($) => $.monitor.title)}
         adornment={
           h ? (
-            <Badge appearance="tint" variant={paused ? "neutral" : "success"}>
-              {paused ? t(($) => $.monitor.paused) : t(($) => $.monitor.liveEvery, { interval: formatDuration(h.intervalMs) })}
+            <Badge appearance="tint" variant={error ? "danger" : paused ? "neutral" : stale ? "warning" : "success"}>
+              {error
+                ? t(($) => $.monitor.stoppedBadge)
+                : paused
+                  ? t(($) => $.monitor.paused)
+                  : stale
+                    ? t(($) => $.monitor.notCurrent)
+                    : t(($) => $.monitor.liveEvery, { interval: formatDuration(h.intervalMs) })}
             </Badge>
           ) : null
         }
-        subtitle={h ? t(($) => $.monitor.updated, { profile: profile.name, time: fmt().time(new Date(h.tMs)) }) : profile.name}
+        subtitle={goodAt ? t(($) => $.monitor.updated, { profile: profile.name, time: goodAt }) : profile.name}
         actions={
           <>
             <span className="flex items-center gap-inline-xs text-body-1 text-fg-muted">
@@ -212,11 +224,28 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
           </>
         }
       >
-        {h ? <Kpis state={state} level={level} onLevel={setLevel} /> : null}
+        {goodAt ? <Kpis state={state} level={level} onLevel={setLevel} /> : null}
       </PageHeader>
-      {h?.error ? <p role="status" className="px-inset-lg pt-stack-sm text-body-1 text-warning-fg">{t(($) => $.monitor.tickFailed, { error: h.error })}</p> : null}
-      {error || !h ? (
-        <PageRegion className="pt-stack-md">{error ? <ErrorState error={error} onRetry={() => setRestart((n) => n + 1)} /> : <LoadingRows label={t(($) => $.monitor.loading)} />}</PageRegion>
+      {h?.error && goodAt ? (
+        <p role="status" className="px-inset-lg pt-stack-sm text-body-1 text-warning-fg">
+          {stale ? t(($) => $.monitor.tickFailed, { time: goodAt, error: h.error }) : t(($) => $.monitor.accountFailed, { error: h.error })}
+        </p>
+      ) : null}
+      {error || !h || !goodAt ? (
+        <PageRegion className="pt-stack-md">
+          {error || h ? (
+            // Ticks that all failed have no numbers to show (mockup st-error): zeros would read as real ones.
+            <div className="px-inset-lg">
+              <ErrorState
+                // `Connect` is the kind that offers Retry.
+                error={error ?? { kind: "Connect", title: t(($) => $.monitor.neverRead), description: t(($) => $.monitor.neverReadHint, { error: h?.error ?? "", interval: formatDuration(h?.intervalMs ?? intervalMs) }) }}
+                onRetry={() => setRestart((n) => n + 1)}
+              />
+            </div>
+          ) : (
+            <LoadingRows label={t(($) => $.monitor.loading)} />
+          )}
+        </PageRegion>
       ) : (
         <Tabs value={view} onValueChange={(v) => setView(v as "streams" | "events")} className="mt-stack-md flex min-h-0 flex-1 flex-col">
           <TabsList aria-label={t(($) => $.monitor.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-item]:first-child]:-ms-inline-md [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md">
@@ -239,12 +268,9 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
             </PageBar>
             <PageRegion>
               {state.streams.size === 0 ? (
-                // A failed tick (said above) does not know that there are none.
-                h.error ? null : (
-                  <div className="px-inset-sm">
-                    <EmptyLine>{t(($) => $.monitor.noStreams, { profile: profile.name })}</EmptyLine>
-                  </div>
-                )
+                <div className="px-inset-sm">
+                  <EmptyLine>{t(($) => $.monitor.noStreams, { profile: profile.name })}</EmptyLine>
+                </div>
               ) : rows.length === 0 ? (
                 <div className="px-inset-sm">
                   <EmptyLine>{t(($) => $.monitor.noMatch)}</EmptyLine>

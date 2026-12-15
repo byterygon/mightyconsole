@@ -54,6 +54,8 @@ export async function natsWire(creds: { url: string; user: string; password: str
     ready = resolve;
     failed = reject;
     socket.once("error", reject);
+    // A server still starting behind Docker's port: accepted, then closed.
+    socket.once("close", () => reject(new Error("nats: closed before it answered")));
     send(`CONNECT ${JSON.stringify({ verbose: false, pedantic: false, headers: true, user: creds.user, pass: creds.password })}`);
     send(`SUB ${inbox}.* 1`);
     send("PING");

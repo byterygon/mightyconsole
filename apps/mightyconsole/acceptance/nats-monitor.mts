@@ -4,6 +4,9 @@
 //
 // The walks make their own streams and consumers (`nats-wire.mts`) and delete them, so the lab's
 // seed stays as it is and a run can be repeated.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { type AddressInfo, createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { browser, type BrowserContext, cargo, confirmDestroy, type Item, vitest, sortAndResize } from "./checklist.mts";
 import { natsWire, type NatsWire } from "./nats-wire.mts";
@@ -40,7 +43,8 @@ async function closeOtherAppTabs({ run, until }: Pick<Walk, "run" | "until">): P
 }
 
 /** The lab's connection (added when this browser has none), then its Monitor. */
-async function openMonitor({ page, origin, run, until }: Walk): Promise<void> {
+async function openMonitor(walk: Walk): Promise<void> {
+  const { page, origin, run, until } = walk;
   await page.navigate(`${origin}/`);
   await until(`__mc.button("NATS")`, "the tool list");
   await run(`__mc.click(__mc.button("NATS"))`);
@@ -146,6 +150,103 @@ async function nearItsLimits(nats: NatsWire, name: string, create: (stream: stri
 async function hover({ page, run }: Pick<Walk, "page" | "run">, element: string): Promise<void> {
   const [x, y] = await run<[number, number]>(`((r) => [r.x + r.width / 2, r.y + r.height / 2])(${element}.getBoundingClientRect())`);
   await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+}
+
+/** A NATS server of the walk's own (the lab's image), to stop and start: other walks use the lab's. */
+async function ownServer() {
+  const name = `mc-monitor-stops-${Date.now().toString(36)}`;
+  const image = /^\s*image: (nats:\S+)$/m.exec(readFileSync(new URL("../lab/compose.yaml", import.meta.url), "utf8"))![1]!;
+  // A port picked now, not by Docker: one it picks changes when the container starts again.
+  const port = await new Promise<number>((resolve) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+  const docker = (...args: string[]) => execFileSync("docker", args, { stdio: ["ignore", "ignore", "pipe"] });
+  docker("run", "-d", "--name", name, "-p", `127.0.0.1:${String(port)}:4222`, image, "-js", "-sd", "/data");
+  return {
+    url: `nats://127.0.0.1:${String(port)}`,
+    async seed() {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const nats = await natsWire({ url: this.url, user: "", password: "" });
+          await nats.request("$JS.API.STREAM.CREATE.KEPT", { name: "KEPT", subjects: ["kept.>"] });
+          await publish(nats, "kept.a", 12);
+          nats.close();
+          return;
+        } catch (e) {
+          if (attempt === 20) throw e;
+          await sleep(500);
+        }
+      }
+    },
+    stop: () => docker("stop", "-t", "2", name),
+    start: () => docker("start", name),
+    remove: () => docker("rm", "-f", name),
+  };
+}
+
+/** The Monitor on screen says what it knows while its server is stopped, and is live again by itself after. */
+async function serverStops(walk: Walk, server: Awaited<ReturnType<typeof ownServer>>): Promise<void> {
+  const { page, origin, run, until, shot } = walk;
+  await page.navigate(`${origin}/`);
+  await until(`__mc.button("NATS")`, "the tool list");
+  await run(`__mc.click(__mc.button("NATS"))`);
+  await until(`__mc.button("Add connection")`, "the NATS connection list");
+  await run(`__mc.click(__mc.button("Add connection"))`);
+  await until(`__mc.field("Name") && __mc.field("Servers")`, "the profile sheet");
+  await run(`__mc.type(__mc.field("Name"), "stops")`);
+  await run(`__mc.type(__mc.field("Servers"), ${q(server.url)})`);
+  await run(`__mc.click(__mc.button("Save"))`);
+  await until(`__mc.item("stops")`, "the saved profile");
+  // Under "stops", the last connection of the tree: "lab" of earlier walks may be open above it.
+  const node = (label: string) => `[...document.querySelectorAll("[role=treeitem]")].slice([...document.querySelectorAll("[role=treeitem]")].indexOf(__mc.item("stops"))).find((n) => ${TEXT}(n).startsWith(${q(label)}))`;
+  await run(`__mc.dblclick(__mc.item("stops"))`);
+  await until(node("Monitor"), "the resource tree");
+  // Other tabs' Monitors stay in the page, hidden.
+  const totals = `[...document.querySelectorAll('[role=group][aria-label="Totals"]')].find(${visible})`;
+  const twelve = `${totals} && ${TEXT}(${totals}).startsWith("Messages12")`;
+  const live = `__mc.has("Live · every 5 s") && ${row("KEPT")} && ${twelve}`;
+  const notLive = async (when: string) => {
+    if (await run<boolean>(`__mc.has("Live ·")`)) throw new Error(`the Monitor says Live ${when}`);
+  };
+
+  // Open when the server stops: the numbers stay, marked as old.
+  await run(`__mc.dblclick(${node("Monitor")})`);
+  await until(row("KEPT"), "the stream's row", 20_000);
+  await everyFiveSeconds(walk);
+  await run(`document.querySelector("[role=menu]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })) ?? true`);
+  await until(live, "the live Monitor", 20_000);
+  server.stop();
+  const old = `__mc.has("Not current") && __mc.has("These numbers are from") && __mc.has("The last tick failed") && ${row("KEPT")} && ${twelve}`;
+  // At the drop itself, not when the next tick fails (up to two intervals later).
+  await until(old, "the old numbers, said to be old", 3_000);
+  // Through the next ticks and the client's own reconnect attempts.
+  await sleep(12_000);
+  await until(old, "the old numbers two ticks later", 100);
+  await notLive("while its server is stopped");
+  await shot("the server stopped under the Monitor");
+  server.start();
+  await until(live, "Live and the numbers again", 40_000);
+
+  // Opened after the stop: the error, no numbers.
+  await run(`__mc.dblclick(${node("Server")})`);
+  await until(`__mc.has("Server ID")`, "the Server screen");
+  server.stop();
+  // The connection's status is told within a second; the tree comes back with it.
+  await sleep(2_000);
+  await until(node("Monitor"), "the resource tree");
+  await run(`__mc.dblclick(${node("Monitor")})`);
+  await until(`__mc.has("The Monitor could not read the server") && ${button("Retry")}`, "the error with Retry", 20_000);
+  await notLive("after it was opened on a stopped server");
+  if (await run<boolean>(`Boolean(${totals}) || __mc.has("0 streams")`)) throw new Error("zeros where nothing was read");
+  await shot("opened after the server stopped");
+  server.start();
+  await until(`__mc.has("Live ·") && ${row("KEPT")}`, "Live and the numbers by themselves", 40_000);
+  await shot("the server is back");
+  // Later walks find no tab of this server.
+  await run(`document.querySelector('[role=tablist][aria-label=Tabs] [role=tab][aria-selected=true]').dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })) || true`);
 }
 
 export const monitorItems: Item[] = [
@@ -372,6 +473,25 @@ export const monitorItems: Item[] = [
         },
         { locale: "vi" },
       ),
+    ],
+  },
+  {
+    id: "monitor-server-stops",
+    text: "(DOC-28 §3.2, TSK-287) When the NATS server stops, the Monitor does not say Live: it keeps the last numbers and says how old they are; opened after the stop it shows the error, never zeros; both recover by themselves.",
+    lab: true,
+    checks: [
+      vitest("test/nats-monitor.test.tsx", "while ticks fail"),
+      vitest("test/shell.test.tsx", "while the tool reconnects"),
+      browser("a NATS server of its own, stopped and started under an open Monitor and before one opens", async (ctx) => {
+        const server = await ownServer();
+        try {
+          await server.seed();
+          await serverStops(ctx, server);
+        } finally {
+          server.remove();
+          await ctx.page.navigate("about:blank");
+        }
+      }),
     ],
   },
   {

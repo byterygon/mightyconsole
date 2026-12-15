@@ -2128,6 +2128,8 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
   const { t: tw } = useTranslation("workspaces");
   const t = toolById(tools, tab.tool);
   const kind = t?.tabKinds[tab.kind];
+  // Without a connId the handle is gone too (the server connection was lost): nothing to stay on.
+  const usable = conn.status === "connected" || (conn.status === "reconnecting" && conn.connId !== null && kind?.staysWhileReconnecting === true);
   let overlay: ReactNode = null;
   const goneFrom = !profile ? rememberedWorkspace(tab.profileId) : undefined;
   if (!profile && goneFrom !== undefined) {
@@ -2147,7 +2149,7 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
     );
   } else if (profile.line && !profile.line.from) {
     overlay = <UnreachedState name={profile.name} onChoose={editProfile} />;
-  } else if (conn.status === "connecting" || conn.status === "reconnecting") {
+  } else if (conn.status === "connecting" || (conn.status === "reconnecting" && !usable)) {
     overlay = <ConnectingState name={profile.name} since={conn.since ?? Date.now()} onCancel={cancelConnect} />;
   } else if (conn.status === "failed" && conn.error) {
     const thing = { kind: "connection" as const, id: profile.id };
@@ -2172,7 +2174,7 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
             <LeaveGuardContext value={guard}>
               <KeepTabContext value={holds}>
                 {/* A step to another tool or profile, or a Reload, is another screen (DOC-21 §3.2.1): it starts afresh. */}
-                <Component key={`${tab.tool}\n${tab.profileId}\n${reload}`} tab={tab} profile={profile} connId={conn.status === "connected" ? conn.connId : null} active={active} {...tabProps} />
+                <Component key={`${tab.tool}\n${tab.profileId}\n${reload}`} tab={tab} profile={profile} connId={usable ? conn.connId : null} active={active} {...tabProps} />
               </KeepTabContext>
             </LeaveGuardContext>
           </div>

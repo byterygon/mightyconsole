@@ -357,6 +357,7 @@ mod tests {
             header: Header {
                 version,
                 t_ms: 0,
+                good_ms: None,
                 source: "jetStream".into(),
                 interval_ms: 10_000,
                 skipped: 0,

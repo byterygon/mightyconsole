@@ -10,6 +10,8 @@ import { ServicesContext } from "@/app/client";
 import { ACTIONS, LOCAL_KEYS, displayBinding } from "@/app/shortcuts";
 import { StoreProvider, loadPersisted } from "@/app/store";
 import { TOOLS } from "@/tools/registry";
+import { echoTool } from "@/tools/echo";
+import type { TabProps, ToolModule } from "@/tools/types";
 import type { ProfileRecord } from "@/profiles/record";
 import { MemoryStorage } from "@/profiles/storage";
 import { EXPORT_FORMAT } from "@/profiles/transfer";
@@ -18,12 +20,12 @@ import { act, axeViolations, byRole, byText, cleanup, click, dialogWith, key, re
 
 type Fake = ReturnType<typeof createFakeServices>;
 
-async function mount(fake: Fake, options: { theme?: "light" | "dark"; density?: "compact" | "comfortable" } = {}) {
+async function mount(fake: Fake, options: { theme?: "light" | "dark"; density?: "compact" | "comfortable"; tools?: ToolModule[] } = {}) {
   const persisted = await loadPersisted(fake.storage, ["echo"]);
   const view = render(
     <ServicesContext.Provider value={fake.services}>
       <StoreProvider persisted={persisted} storage={fake.storage} saveDelayMs={0}>
-        <App />
+        <App {...(options.tools ? { tools: options.tools } : {})} />
       </StoreProvider>
     </ServicesContext.Provider>,
     { theme: options.theme ?? "light", density: options.density ?? "comfortable" },
@@ -321,6 +323,31 @@ describe("profiles through the shell (spec §4)", () => {
 });
 
 describe("connections, tabs and live views (spec §2.2, §3.2, §3.5)", () => {
+  test.each([false, true])("while the tool reconnects a tab is covered and loses its connection, unless its kind stays (stays: %s)", async (stays) => {
+    const seen: (string | null)[] = [];
+    const Probe = ({ connId }: TabProps) => {
+      seen.push(connId);
+      return <p>the probe</p>;
+    };
+    const kinds = Object.fromEntries(Object.entries(echoTool.tabKinds).map(([id, k]) => [id, { ...k, Component: Probe, ...(stays ? { staysWhileReconnecting: true } : {}) }]));
+    const fake = createFakeServices();
+    await fake.storage.putProfile(profile({ name: "lab" }));
+    await mount(fake, { tools: [{ ...echoTool, tabKinds: kinds }] });
+    await waitFor(() => treeItem("lab") !== null, "the profile");
+    await openTicks(fake);
+    const connId = seen.at(-1)!;
+    expect(connId).not.toBeNull();
+    seen.length = 0;
+    await act(async () => fake.emit({ kind: "ConnectionStatus", tool: "echo", connId, status: "reconnecting" }));
+    await settle(2);
+    expect(seen.includes(null)).toBe(!stays);
+    expect(byText("Connecting to lab…") === null).toBe(stays);
+    await act(async () => fake.emit({ kind: "ConnectionStatus", tool: "echo", connId, status: "connected" }));
+    await settle(2);
+    expect(seen.at(-1)).toBe(connId);
+    expect(byText("Connecting to lab…")).toBeNull();
+  });
+
   test("a live view follows the keys; tabs come back after a reload and connect on focus", async () => {
     const fake = createFakeServices();
     await fake.storage.putProfile(profile({ name: "lab" }));

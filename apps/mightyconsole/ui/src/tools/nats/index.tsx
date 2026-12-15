@@ -194,7 +194,7 @@ export const natsTool: ToolModule = {
     }
   },
   tabKinds: {
-    "nats.monitor": { title: monitorTitle, renderTitle: monitorTitle, Component: MonitorTab, href: natsHrefs["nats.monitor"]! },
+    "nats.monitor": { title: monitorTitle, renderTitle: monitorTitle, Component: MonitorTab, staysWhileReconnecting: true, href: natsHrefs["nats.monitor"]! },
     "nats.server": { title: () => i18n.t(($) => $.server.title, { ns: "nats" }), renderTitle: () => i18n.t(($) => $.server.title, { ns: "nats" }), Component: ServerTab, href: natsHrefs["nats.server"]! },
     "nats.subscribe": { title: subscribeTitle, renderTitle: subscribeTitle, Component: SubscribeTab, href: natsHrefs["nats.subscribe"]! },
     "nats.publish": { title: publishTitle, renderTitle: publishTitle, Component: PublishTab, href: natsHrefs["nats.publish"]! },
