@@ -8,60 +8,61 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
-use tokio::task::JoinSet;
 
 use crate::support::*;
 
-/// Serves NATS's handshake on `addr` until the set is shut down. `refuse` answers every login with
-/// an authorization violation; a text sent on `errors` goes to the open connections as `-ERR`.
-async fn nats(
-    addr: SocketAddr,
-    refuse: bool,
-    errors: watch::Receiver<String>,
-) -> (SocketAddr, JoinSet<()>) {
-    let listener = TcpListener::bind(addr).await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let mut serving = JoinSet::new();
-    serving.spawn(async move {
-        let mut open = JoinSet::new();
-        loop {
-            let (sock, _) = listener.accept().await.unwrap();
-            open.spawn(client(sock, addr.port(), refuse, errors.clone()));
-        }
-    });
-    (addr, serving)
+/// What the fake server does now.
+#[derive(Clone, PartialEq)]
+enum Mode {
+    /// Takes every login, and says this error (when not empty) to whoever is connected.
+    Up(&'static str),
+    /// Drops every connection, old and new. The port stays this test's own.
+    Down,
+    /// Answers every login with an authorization violation.
+    Refuses,
 }
 
-async fn client(sock: TcpStream, port: u16, refuse: bool, mut errors: watch::Receiver<String>) {
+async fn fake_nats() -> (SocketAddr, watch::Sender<Mode>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (set, mode) = watch::channel(Mode::Up(""));
+    tokio::spawn(async move {
+        loop {
+            let (sock, _) = listener.accept().await.unwrap();
+            tokio::spawn(client(sock, addr.port(), mode.clone()));
+        }
+    });
+    (addr, set)
+}
+
+async fn client(sock: TcpStream, port: u16, mut mode: watch::Receiver<Mode>) {
+    if *mode.borrow_and_update() == Mode::Down {
+        return;
+    }
     let (read, mut write) = sock.into_split();
     let mut lines = BufReader::new(read).lines();
     let info = json!({
         "server_id": "FAKE", "server_name": "fake", "version": "2.14.0", "go": "", "host": "127.0.0.1",
         "port": port, "headers": true, "max_payload": 1_048_576, "proto": 1, "client_id": 1
     });
-    if write
-        .write_all(format!("INFO {info}\r\n").as_bytes())
-        .await
-        .is_err()
-    {
-        return;
-    }
-    errors.mark_unchanged();
+    let mut answer = format!("INFO {info}\r\n");
     loop {
-        let answer = tokio::select! {
-            line = lines.next_line() => match line {
-                Ok(Some(l)) if l.starts_with("PING") && refuse => "-ERR 'Authorization Violation'\r\n".to_owned(),
-                Ok(Some(l)) if l.starts_with("PING") => "PONG\r\n".to_owned(),
-                Ok(Some(_)) => continue,
-                _ => return,
-            },
-            Ok(()) = errors.changed() => format!("-ERR '{}'\r\n", *errors.borrow()),
-        };
-        if write.write_all(answer.as_bytes()).await.is_err()
-            || (refuse && answer.starts_with("-ERR"))
-        {
+        if write.write_all(answer.as_bytes()).await.is_err() {
             return;
         }
+        answer = tokio::select! {
+            line = lines.next_line() => match line {
+                Ok(Some(l)) if !l.starts_with("PING") => String::new(),
+                Ok(Some(_)) if *mode.borrow() == Mode::Refuses => "-ERR 'Authorization Violation'\r\n".to_owned(),
+                Ok(Some(_)) => "PONG\r\n".to_owned(),
+                _ => return,
+            },
+            changed = mode.changed() => match (changed, mode.borrow_and_update().clone()) {
+                (Ok(()), Mode::Up("")) => String::new(),
+                (Ok(()), Mode::Up(error)) => format!("-ERR '{error}'\r\n"),
+                _ => return,
+            },
+        };
     }
 }
 
@@ -71,8 +72,7 @@ async fn a_connection_says_reconnecting_until_its_server_is_back() {
     let browser = t.browser().await;
     let mut tab = t.tab(&browser).await;
     tab.subscribe_events(1).await;
-    let (say, errors) = watch::channel(String::new());
-    let (addr, mut serving) = nats("127.0.0.1:0".parse().unwrap(), false, errors.clone()).await;
+    let (addr, server) = fake_nats().await;
     let profile = json!({ "name": "fake", "servers": [format!("nats://{addr}")] });
     tab.call(2, "nats.connect", json!({ "profile": profile }))
         .await;
@@ -81,7 +81,7 @@ async fn a_connection_says_reconnecting_until_its_server_is_back() {
     assert_eq!(tab.event(1, status).await["status"], "connected");
 
     // An error on a healthy connection is told, and the connection stays connected.
-    say.send("Slow Consumer Detected".to_owned()).unwrap();
+    server.send_replace(Mode::Up("Slow Consumer Detected"));
     let told = tab.event(1, status).await;
     assert_eq!(told["status"], "connected", "{told}");
     assert!(
@@ -90,7 +90,7 @@ async fn a_connection_says_reconnecting_until_its_server_is_back() {
     );
 
     // The server stops: every failed attempt is told, and none of them says connected.
-    serving.shutdown().await;
+    server.send_replace(Mode::Down);
     for attempt in 0..5 {
         let told = tab.event(1, status).await;
         assert_eq!(told["status"], "reconnecting", "event {attempt}: {told}");
@@ -98,7 +98,7 @@ async fn a_connection_says_reconnecting_until_its_server_is_back() {
     }
 
     // It is back but refuses the login: the client has no connection yet, and keeps trying.
-    let (_, mut serving) = nats(addr, true, errors.clone()).await;
+    server.send_replace(Mode::Refuses);
     let refused = tab
         .event(1, |e| {
             assert!(!status(e) || e["status"] == "reconnecting", "{e}");
@@ -108,11 +108,10 @@ async fn a_connection_says_reconnecting_until_its_server_is_back() {
     assert_eq!(refused["status"], "reconnecting");
 
     // It takes the login again: connected, by itself, and later errors leave it so.
-    serving.shutdown().await;
-    let (_, _serving) = nats(addr, false, errors).await;
+    server.send_replace(Mode::Up(""));
     tab.event(1, |e| status(e) && e["status"] == "connected")
         .await;
-    say.send("Slow Consumer Detected".to_owned()).unwrap();
+    server.send_replace(Mode::Up("Slow Consumer Detected"));
     assert_eq!(tab.event(1, status).await["status"], "connected");
 }
 

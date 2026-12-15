@@ -4,6 +4,7 @@
 
 use std::fmt;
 use std::str::FromStr as _;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -404,25 +405,31 @@ pub type Slot = Arc<OnceLock<(String, String)>>;
 /// Reports the client's own reconnects on `app.events` (spec §2.2, "Status").
 pub fn status_callback(options: ConnectOptions, hub: Arc<Hub>, slot: Slot) -> ConnectOptions {
     // The first `Connected` is the connection `connect` answers for (the hub announces it).
-    let reconnecting = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reconnecting = Arc::new(AtomicBool::new(false));
     options.event_callback(move |event| {
         let hub = Arc::clone(&hub);
         let slot = Arc::clone(&slot);
         let reconnecting = Arc::clone(&reconnecting);
         async move {
+            // Before the slot: a server lost while `connect` still answers is an outage too.
+            let was_reconnecting = match event {
+                async_nats::Event::Disconnected => reconnecting.swap(true, Ordering::Relaxed),
+                async_nats::Event::Connected => reconnecting.swap(false, Ordering::Relaxed),
+                _ => reconnecting.load(Ordering::Relaxed),
+            };
             let Some((session, conn_id)) = slot.get() else {
                 return;
             };
             // The client also reports each failed reconnect attempt, as a client error: an error says
             // nothing about the state, so it is told with the state the connection is in.
-            let current = if reconnecting.load(std::sync::atomic::Ordering::Relaxed) {
+            let current = if was_reconnecting {
                 ConnectionState::Reconnecting
             } else {
                 ConnectionState::Connected
             };
             let (state, message) = match event {
                 async_nats::Event::Connected => {
-                    if !reconnecting.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                    if !was_reconnecting {
                         return;
                     }
                     if let Ok(h) = hub.get::<NatsClient>(session, TOOL, conn_id) {
@@ -431,7 +438,6 @@ pub fn status_callback(options: ConnectOptions, hub: Arc<Hub>, slot: Slot) -> Co
                     (ConnectionState::Connected, None)
                 }
                 async_nats::Event::Disconnected => {
-                    reconnecting.store(true, std::sync::atomic::Ordering::Relaxed);
                     if let Ok(h) = hub.get::<NatsClient>(session, TOOL, conn_id) {
                         h.value.monitor.disconnected();
                     }

@@ -256,6 +256,7 @@ async function serverStops(walk: Walk, server: Awaited<ReturnType<typeof ownServ
   server.stop();
   await until(says("reconnecting"), "reconnecting in the sidebar and the status bar", 3_000);
   await run(`${appTab("Monitor")}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))`);
+  await watchState();
   const reload = `[...document.querySelectorAll("[role=menuitem]")].find((m) => ${TEXT}(m).startsWith("Reload"))`;
   await until(reload, "the tab's menu");
   await run(`__mc.click(${reload})`);
@@ -266,6 +267,7 @@ async function serverStops(walk: Walk, server: Awaited<ReturnType<typeof ownServ
   // At the reconnect, not when the interval is over.
   await pickInterval(walk, "Every 1 min");
   await sleep(1_000);
+  await onlyReconnecting("in the second outage");
   server.start();
   await until(`__mc.has("Live ·") && ${row("KEPT")}`, "Live and the numbers by themselves", 25_000);
   await connectedAgain();

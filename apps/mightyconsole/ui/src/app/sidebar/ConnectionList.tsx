@@ -662,7 +662,7 @@ export function ConnectionList(props: ConnectionListProps) {
               <ContextMenuSeparator />
             </>
           ) : null}
-          <ContextMenuItem disabled={!profile || status === "connected" || status === "connecting"} onClick={() => profile && void props.onConnect(profile.id)}>
+          <ContextMenuItem disabled={!profile || status === "connected" || status === "connecting" || status === "reconnecting"} onClick={() => profile && void props.onConnect(profile.id)}>
             {ts(($) => $.action.connect, { ns: "common" })}
           </ContextMenuItem>
           <ContextMenuItem disabled={!profile || status === "disconnected"} onClick={() => profile && props.onDisconnect(profile.id)}>
