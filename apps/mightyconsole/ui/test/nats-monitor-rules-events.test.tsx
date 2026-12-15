@@ -96,11 +96,12 @@ describe("the Health rules sheet", () => {
   test("a unit stands inside its field, not after it", async () => {
     sheet(record(), vi.fn());
     await waitFor(() => byText("Health rules · ORDERS") !== null, "the sheet");
-    const field = (name: string) => byRole("textbox", name)!.closest<HTMLElement>('[data-slot="number-input"]')!.parentElement!;
-    expect(field("Near a limit · Warning at").textContent).toContain("%");
-    expect(field("No new message for a while · quiet after").textContent).toContain("min");
+    // The unit is drawn over the field's own box, so it sits beside the number inside the frame.
+    const unit = (name: string) => byRole("textbox", name)!.closest<HTMLElement>('[data-slot="number-input"]')!.parentElement!.querySelector('[data-slot="field-unit"]');
+    expect(unit("Near a limit · Warning at")?.textContent).toBe("%");
+    expect(unit("No new message for a while · quiet after")?.textContent).toBe("min");
     // A count has no unit.
-    expect(field("Backlog grows · pending rose over").textContent).not.toMatch(/%|min/);
+    expect(unit("Backlog grows · pending rose over")).toBeNull();
   });
 
   test("a threshold the server would refuse turns Save off and says why", async () => {

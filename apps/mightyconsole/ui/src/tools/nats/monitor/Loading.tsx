@@ -13,7 +13,7 @@ export function KpiSkeleton() {
       {Array.from({ length: 5 }, (_, i) => (
         <div key={i} className="flex min-w-0 flex-col gap-stack-xs rounded-lg border border-border-subtle px-inset-md py-inset-sm">
           <Skeleton variant="text" className="w-3/5" />
-          <Skeleton variant="text" className="h-5 w-2/5" />
+          <Skeleton variant="text" className="h-control-xs w-2/5" />
         </div>
       ))}
     </div>

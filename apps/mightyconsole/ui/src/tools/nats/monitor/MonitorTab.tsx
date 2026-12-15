@@ -290,7 +290,8 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
                 </label>
               </PageBar>
             )}
-            <PageRegion>
+            {/* With no filter bar the tab strip's own line is the only one. */}
+            <PageRegion className={state.streams.size === 0 ? "mt-0 border-t-0" : ""}>
               {state.streams.size === 0 ? (
                 <EmptyState className="m-auto">
                   <EmptyStateIcon>
