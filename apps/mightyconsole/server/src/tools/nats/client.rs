@@ -418,6 +418,9 @@ pub fn status_callback(options: ConnectOptions, hub: Arc<Hub>, slot: Slot) -> Co
                     if !reconnecting.swap(false, std::sync::atomic::Ordering::Relaxed) {
                         return;
                     }
+                    if let Ok(h) = hub.get::<NatsClient>(session, TOOL, conn_id) {
+                        h.value.monitor.reconnected();
+                    }
                     (ConnectionState::Connected, None)
                 }
                 async_nats::Event::Disconnected => {

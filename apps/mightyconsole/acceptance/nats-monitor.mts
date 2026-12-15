@@ -70,13 +70,17 @@ async function openMonitor(walk: Walk): Promise<void> {
   await until(row("ORDERS"), "the Monitor's rows", 20_000);
 }
 
-/** The Monitor refreshing every 5 s, the shortest. */
-async function everyFiveSeconds({ run, until }: Pick<Walk, "run" | "until">): Promise<void> {
-  const item = (label: string) => `[...document.querySelectorAll("[role=menuitemradio]")].find((m) => ${TEXT}(m) === ${q(label)})`;
+async function pickInterval({ run, until }: Pick<Walk, "run" | "until">, every: string): Promise<void> {
+  const item = `[...document.querySelectorAll("[role=menuitemradio]")].find((m) => ${TEXT}(m) === ${q(every)})`;
   await run(`__mc.click([...document.querySelectorAll("button")].find((b) => /^Every \\d/.test(${TEXT}(b)) && ${visible}(b)))`);
-  await until(item("Every 5 s"), "the intervals");
-  await run(`__mc.click(${item("Every 5 s")})`);
-  await until(`__mc.has("Live · every 5 s")`, "the 5 s interval", 20_000);
+  await until(item, "the intervals");
+  await run(`__mc.click(${item})`);
+}
+
+/** The Monitor refreshing every 5 s, the shortest. */
+async function everyFiveSeconds(walk: Pick<Walk, "run" | "until">): Promise<void> {
+  await pickInterval(walk, "Every 5 s");
+  await walk.until(`__mc.has("Live · every 5 s")`, "the 5 s interval", 20_000);
 }
 
 /** Runs a walk with a NATS client and streams of its own, which are deleted whatever happens. */
@@ -242,8 +246,11 @@ async function serverStops(walk: Walk, server: Awaited<ReturnType<typeof ownServ
   await notLive("after it was opened on a stopped server");
   if (await run<boolean>(`Boolean(${totals}) || __mc.has("0 streams")`)) throw new Error("zeros where nothing was read");
   await shot("opened after the server stopped");
+  // At the reconnect, not when the interval is over.
+  await pickInterval(walk, "Every 1 min");
+  await sleep(1_000);
   server.start();
-  await until(`__mc.has("Live ·") && ${row("KEPT")}`, "Live and the numbers by themselves", 40_000);
+  await until(`__mc.has("Live ·") && ${row("KEPT")}`, "Live and the numbers by themselves", 25_000);
   await shot("the server is back");
   // Later walks find no tab of this server.
   await run(`document.querySelector('[role=tablist][aria-label=Tabs] [role=tab][aria-selected=true]').dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })) || true`);

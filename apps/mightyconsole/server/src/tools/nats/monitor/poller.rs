@@ -201,6 +201,14 @@ impl Shared {
         }
     }
 
+    /// The client has the server back: the next tick is now, not an interval after the last one.
+    pub fn reconnected(&self) {
+        if let Some(p) = self.running() {
+            p.tick_now.store(true, Ordering::Relaxed);
+            p.wake.notify_waiters();
+        }
+    }
+
     /// Takes a server error that refuses the advisory subscription (§3.6); `true` when it was
     /// one, so the connection's status does not report it.
     pub fn server_error(&self, text: &str) -> bool {
@@ -520,6 +528,7 @@ pub struct Poller {
     state: Mutex<State>,
     tx: watch::Sender<Arc<Published>>,
     stop: CancellationToken,
+    tick_now: AtomicBool,
     pub(super) events_denied: AtomicBool,
 }
 
@@ -569,6 +578,7 @@ impl Poller {
             state: Mutex::new(State::default()),
             tx,
             stop: CancellationToken::new(),
+            tick_now: AtomicBool::new(false),
             events_denied: AtomicBool::new(false),
         });
         *slot = Arc::downgrade(&p);
@@ -1063,6 +1073,9 @@ async fn run(
         tokio::pin!(notified);
         notified.as_mut().enable();
         let Some(p) = weak.upgrade() else { return };
+        if p.tick_now.swap(false, Ordering::Relaxed) {
+            last_start = None;
+        }
         let interval = p.interval();
         let due = match (interval, last_start) {
             (None, _) => None,

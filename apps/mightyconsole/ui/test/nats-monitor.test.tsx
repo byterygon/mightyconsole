@@ -19,7 +19,7 @@ import { profile as schema } from "@/tools/nats/profile";
 import { resetTreeData } from "@/tools/nats/tree-data";
 import type { TabProps } from "@/tools/types";
 import { DATA, NOT_YET, leftovers } from "./support/pseudo";
-import { axeViolations, byRole, byText, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
 
 afterEach(async () => {
   cleanup();
@@ -435,7 +435,8 @@ describe("the Monitor tab", () => {
   test("while ticks fail the Monitor is not live: the last good numbers stay, with their time and the error; a good tick brings Live back", async () => {
     const { client, watches } = fakeClient();
     const onLive = vi.fn();
-    render(<MonitorTab {...props(client, { onLive })} />);
+    const actions: { refresh?: (() => void) | undefined } = {};
+    render(<MonitorTab {...props(client, { onLive, useTabActions: (a) => void Object.assign(actions, a) })} />);
     await waitFor(() => row("INVENTORY") !== null, "rows");
     expect(byText("Live · every 10 s")).not.toBeNull();
     expect(onLive).toHaveBeenLastCalledWith({ status: "live" });
@@ -450,6 +451,10 @@ describe("the Monitor tab", () => {
     expect(byText(`These numbers are from ${time(T0)}, not current. The last tick failed: ${SLOW}`)).not.toBeNull();
     expect(byText(`edge-nats · updated ${time(T0)}`)).not.toBeNull();
     expect(await axeViolations()).toEqual([]);
+    // Refresh keeps them too: a new watch would start from nothing.
+    await act(async () => actions.refresh!());
+    expect(watches).toHaveLength(1);
+    expect(row("INVENTORY")).not.toBeNull();
     // Numbers of another day say which.
     watches[0]!.push([{ t: "begin", full: false, header: header({ version: 3, tMs: T0 + 3 * 86_400_000, goodMs: T0, error: SLOW }) }, { t: "end", version: 3 }]);
     await waitFor(() => byText(`edge-nats · updated ${fmt().dateTime(new Date(T0))}`) !== null, "the date");

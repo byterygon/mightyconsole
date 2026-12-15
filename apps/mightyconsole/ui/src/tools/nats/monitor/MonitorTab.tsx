@@ -162,7 +162,13 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
     onLive(live ? { status: paused ? "paused" : "live" } : null);
   }, [live, paused, onLive]);
   useEffect(() => () => onLive(null), [onLive]);
-  useTabActions({ pause: () => setPaused((p) => !p), refresh: () => setRestart((n) => n + 1) });
+  useTabActions({
+    pause: () => setPaused((p) => !p),
+    refresh: () => {
+      // A new watch would lose the last good numbers; this one goes on trying.
+      if (!stale || h.goodMs === undefined) setRestart((n) => n + 1);
+    },
+  });
 
   const rows = useMemo(() => gridRows(state, { text, problemsOnly, level, backing, pinned }), [state, text, problemsOnly, level, backing, pinned]);
   const toggle = useCallback(
