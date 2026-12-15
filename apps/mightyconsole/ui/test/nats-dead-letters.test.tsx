@@ -12,7 +12,7 @@ import { describeError } from "@/app/messages";
 import type { Me, NatsConsumerInfo, NatsDeadLettersList, NatsStreamConfig, PermissionGrant } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { fmt } from "@/tools/nats/format";
-import { ACCOUNT_SUBJECTS, DeadLettersView, alsoReceive, captureName, captureSubjectProblem, captureSubjects, subjectsCollide } from "@/tools/nats/monitor/DeadLetters";
+import { ACCOUNT_SUBJECTS, DeadLettersView, alsoReceive, captureName, captureSubjectProblem, captureSubjects, messageRow, subjectsCollide } from "@/tools/nats/monitor/DeadLetters";
 import { profile as schema } from "@/tools/nats/profile";
 import { capturesDeadLetters } from "@/tools/nats/monitor/model";
 import { resetTreeData } from "@/tools/nats/tree-data";
@@ -87,6 +87,12 @@ test("other consumers that also take the subject get the copies too", () => {
   expect(alsoReceive(CONSUMERS, "fraud-check", ["retry.fraud"])).toEqual(["analytics"]);
 });
 
+test("a read message becomes a row of the message viewer: bytes decoded, absent fields null", () => {
+  const row = messageRow({ source: "ORDERS", subject: "orders.paid", sequence: "412", timestampUs: 1_700_000_000_000_000, timestampKind: "stored", headers: [{ name: "Nats-Msg-Id", value: "a", encoding: "text" }], payloadRaw: btoa("hi"), payloadSize: 2, payloadTruncated: false, payloadCodec: "utf8" }, 412);
+  expect(row).toMatchObject({ rowId: "412", subject: "orders.paid", timestampUs: "1700000000000000", headers: [["Nats-Msg-Id", "a", "text"]], keyRaw: null, replyTo: null, payloadText: null, decodeError: null });
+  expect([...row.payloadRaw]).toEqual([104, 105]);
+});
+
 describe("a dead-letter stream's subjects (DOC-28 OQ 28)", () => {
   const MAX = "$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.";
   test("a line is a pattern under one of the two advisories, naming a stream and a consumer", () => {
@@ -132,6 +138,8 @@ describe("the Dead letters view", () => {
     await click(byRole("button", "412"));
     await waitFor(() => byText("seq 412 · orders.paid") !== null, "the message");
     expect(byText("Nats-Msg-Id")).not.toBeNull();
+    // In the message viewer's tabs (the mockup's Value, Headers, Raw, Metadata).
+    for (const tab of ["Value", "Headers", "Raw", "Metadata"]) expect(byRole("tab", tab)).not.toBeNull();
     await check(101);
     await click(byRole("button", "Dismiss"));
     await waitFor(() => rowOf(101) === null, "dismissed");

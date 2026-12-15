@@ -301,6 +301,9 @@ describe("the Monitor tab", () => {
     await click(byRole("button", /Critical/));
     expect(byRole("button", /Critical/)!.getAttribute("aria-pressed")).toBe("true");
     expect(row("PAYMENTS")).toBeNull();
+    await click(byRole("checkbox", "Problems only"));
+    expect(byText(/^\d+ of 6 rows have a problem$/)).not.toBeNull();
+    expect(byText(/KV and Object Store stream hidden/)).toBeNull();
     expect(await axeViolations()).toEqual([]);
   });
 

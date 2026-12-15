@@ -89,13 +89,13 @@
 
   // Dead letters of ORDERS > fraud-check (3.7): seq, subject, advisory time, deliveries, reason, state.
   const DEAD = [
-    [2286412, "orders.paid", "10:44:02", 5, "max", "in", true],
-    [2286355, "orders.paid", "10:43:41", 2, "term", "in", true],
-    [2286301, "orders.created", "10:42:10", 5, "max", "in"],
-    [2285990, "orders.paid", "10:31:47", 5, "max", "delivered", false, 2286903],
-    [2285112, "orders.paid", "10:02:19", 5, "max", "in"],
-    [2281774, "orders.created", "09:51:05", 5, "max", "gone"],
-    [2280101, "orders.paid", "09:47:30", 5, "max", "gone"],
+    [2286412, "orders.paid", "2 Dec 2026, 10:44:02", 5, "max", "in", true],
+    [2286355, "orders.paid", "2 Dec 2026, 10:43:41", 2, "term", "in", true],
+    [2286301, "orders.created", "2 Dec 2026, 10:42:10", 5, "max", "in"],
+    [2285990, "orders.paid", "2 Dec 2026, 10:31:47", 5, "max", "delivered", false, 2286903],
+    [2285112, "orders.paid", "2 Dec 2026, 10:02:19", 5, "max", "in"],
+    [2281774, "orders.created", "2 Dec 2026, 09:51:05", 5, "max", "gone"],
+    [2280101, "orders.paid", "2 Dec 2026, 09:47:30", 5, "max", "gone"],
   ];
 
   // Vietnamese for the main frames (DOC-26; glossary: NATS nouns stay English). Missing keys fall back to English.
@@ -105,6 +105,7 @@
     Connected: "Đã kết nối", Light: "Sáng", Dark: "Tối", Comfortable: "Thoải mái", Compact: "Gọn", "NATS connections": "Kết nối NATS", Filter: "Bộ lọc", Import: "Nhập", "Add connection": "Thêm kết nối",
     "{n} connections · {c} connected": "{n} kết nối · {c} đã kết nối", Monitor: "Giám sát", Server: "Server", Subjects: "Subject", Streams: "Stream", "Key-Value": "Key-Value", "Object Store": "Object Store", Services: "Service",
     // monitor head
+    "Updated {t}": "Cập nhật {t}", "2 s": "2 giây", "Pause…": "Tạm dừng…", "Edit…": "Sửa…", "Reset position…": "Đặt lại vị trí…", "Delete…": "Xoá…", "Schema": "Schema",
     "Monitor · {c}": "Giám sát · {c}", "Live · every {s}": "Trực tiếp · mỗi {s}", "Paused": "Đã tạm dừng", "{c} · updated {time} · all consumers asked every 6th tick, next in {s}": "{c} · cập nhật lúc {time} · hỏi mọi consumer mỗi 6 lượt, lượt tới sau {s}",
     "Every {s}": "Mỗi {s}", "10 s": "10 giây", "5 s": "5 giây", "30 s": "30 giây", "1 min": "1 phút", Pause: "Tạm dừng", Resume: "Tiếp tục", "More": "Thêm",
     "Source": "Nguồn", "JetStream API": "JetStream API", "JSZ via system account": "JSZ qua tài khoản hệ thống",
@@ -156,10 +157,10 @@
     "Info": "Thông tin", Refresh: "Làm mới", "Consumer of {s} · filter {f} · ack explicit · ack wait 30 s · max deliver 5": "Consumer của {s} · lọc {f} · ack explicit · ack wait 30 giây · max deliver 5",
     "Deliver again…": "Gửi lại…", "Dismiss": "Bỏ qua", "Create a dead-letter stream…": "Tạo stream dead letter…", "Sequence": "Sequence", "Subject": "Subject", "Advisory at": "Advisory lúc", "Deliveries": "Số lần giao", "Reason": "Lý do", "In the stream": "Trong stream",
     "max deliveries": "quá số lần giao", "terminated": "bị kết thúc", "still in the stream": "còn trong stream", "no longer in the stream": "không còn trong stream", "delivered again as {n}": "đã gửi lại thành {n}",
-    "{n} selected": "đã chọn {n}", "From {s} (dead-letter stream, 7 days) and the advisories of the last hour": "Từ {s} (stream dead letter, 7 ngày) và advisory trong một giờ qua",
+    "{n} selected": "đã chọn {n}", "From {s} (dead-letter stream) and the advisories the Monitor saw in the last hour": "Từ {s} (stream dead letter) và advisory mà Giám sát đã thấy trong một giờ qua",
     "Only advisories seen in the last hour": "Chỉ có advisory trong một giờ qua",
     "Without a dead-letter stream, the list holds only what the Monitor saw while it was open, for one hour. A dead-letter stream keeps them whether Mightyconsole is open or not.": "Không có stream dead letter thì danh sách chỉ có những gì Giám sát thấy lúc đang mở, trong một giờ. Stream dead letter giữ chúng dù Mightyconsole có mở hay không.",
-    "No dead letters in the last hour": "Không có dead letter trong một giờ qua", "fraud-check gave up on no message since 09:44.": "fraud-check không bỏ message nào từ 09:44.",
+    "No dead letters in the last hour": "Không có dead letter trong một giờ qua", "fraud-check gave up on no message that is known here.": "Không biết message nào mà fraud-check đã bỏ.",
     "Dismissing hides a row in this browser; the dead-letter stream is not changed.": "Bỏ qua chỉ ẩn dòng trong trình duyệt này; stream dead letter không đổi.",
     "Copy value": "Sao chép giá trị", "Value": "Giá trị", "Headers": "Header", "Raw": "Thô", "Metadata": "Siêu dữ liệu", "stored {t} · json": "lưu lúc {t} · json",
     // create stream
@@ -173,7 +174,7 @@
     "Original subject": "Subject gốc", "Another subject": "Subject khác", "e.g. a retry subject only the failing consumer reads": "ví dụ subject thử lại mà chỉ consumer bị lỗi đọc",
     "billing and analytics also match orders.paid: they will receive these messages too.": "billing và analytics cũng khớp orders.paid: chúng cũng sẽ nhận các message này.",
     "Keep Nats-Msg-Id": "Giữ Nats-Msg-Id", "Off: inside the 2 min duplicate window the copy would be ignored.": "Tắt: trong cửa sổ chống trùng 2 phút, bản sao sẽ bị bỏ qua.",
-    "Added to each copy: Mightyconsole-Redelivered-From, Mightyconsole-Redelivered-At. Nats-Expected-* headers are dropped.": "Thêm vào mỗi bản sao: Mightyconsole-Redelivered-From, Mightyconsole-Redelivered-At. Bỏ các header Nats-Expected-*.",
+    "Added to each copy: Mightyconsole-Redelivered-From, Mightyconsole-Redelivered-At. Every other Nats-* header is dropped.": "Thêm vào mỗi bản sao: Mightyconsole-Redelivered-From, Mightyconsole-Redelivered-At. Bỏ mọi header Nats-* khác.",
     "Copies are published in sequence order and get new sequences at the end of ORDERS.": "Bản sao được publish theo thứ tự sequence và nhận sequence mới ở cuối ORDERS.",
     "Delete the originals after delivery": "Xoá bản gốc sau khi gửi", "Each original is deleted after its copy's ack. Asks you to confirm.": "Mỗi bản gốc bị xoá sau khi bản sao được ack. Sẽ hỏi bạn xác nhận.",
     "Deliver 2 messages": "Gửi 2 message", "Deliver and delete…": "Gửi và xoá…", "Recorded in the audit log: stream, sequences, subject; never the payloads.": "Ghi vào nhật ký kiểm toán: stream, sequence, subject; không bao giờ ghi payload.",

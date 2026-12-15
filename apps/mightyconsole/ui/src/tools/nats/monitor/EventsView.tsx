@@ -6,7 +6,8 @@
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { columnWidths } from "@/app/table-prefs";
-import { CopyButton, PageBar, gutterTable, linkHandlers } from "@/app/page";
+import { CopyButton, PageBar, PageRegion, gutterTable, linkHandlers } from "@/app/page";
+import { NewestFirstHead } from "../parts";
 import { EmptyLine } from "@/app/states";
 import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/search-input";
@@ -189,14 +190,16 @@ export function EventsView({ events, denied, go }: EventsViewProps) {
         {select(t(($) => $.term.consumerTitle), t(($) => $.monitor.events.allConsumers), consumer, setConsumer, options.consumers)}
         <SearchInput value={text} onValueChange={setText} placeholder={t(($) => $.monitor.events.filterPlaceholder)} aria-label={t(($) => $.monitor.events.filterPlaceholder)} className="w-panel-xs" />
       </PageBar>
-      <div className="flex min-h-0 flex-1 flex-col pt-stack-md">
+      <PageRegion>
         {rows.length === 0 ? (
-          <EmptyLine>{events.length === 0 ? t(($) => $.monitor.events.none) : t(($) => $.monitor.events.noMatch)}</EmptyLine>
+          <div className="px-inset-sm">
+            <EmptyLine>{events.length === 0 ? t(($) => $.monitor.events.none) : t(($) => $.monitor.events.noMatch)}</EmptyLine>
+          </div>
         ) : (
           <Table {...columnWidths("nats.events")} size="small" aria-label={t(($) => $.monitor.events.title)} className={cn("min-h-0 flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
             <TableHeader>
               <TableRow>
-                <TableHead className={th}>{t(($) => $.monitor.events.time)}</TableHead>
+                <NewestFirstHead className={th}>{t(($) => $.monitor.events.time)}</NewestFirstHead>
                 <TableHead className={th}>{t(($) => $.monitor.events.kindLabel)}</TableHead>
                 <TableHead className={th}>{t(($) => $.term.streamTitle)}</TableHead>
                 <TableHead className={th}>{t(($) => $.term.consumerTitle)}</TableHead>
@@ -207,7 +210,7 @@ export function EventsView({ events, denied, go }: EventsViewProps) {
             {rows.length > 200 ? <TableVirtualBody count={rows.length} renderRow={(i) => render(rows[i]!)} /> : <TableBody>{rows.map(render)}</TableBody>}
           </Table>
         )}
-      </div>
+      </PageRegion>
       <footer className="flex shrink-0 items-center gap-inline-md border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
         {t(($) => $.monitor.events.footer, { count: events.length, n: formatCount(events.length), subject: ADVISORY_SUBJECT })}
       </footer>

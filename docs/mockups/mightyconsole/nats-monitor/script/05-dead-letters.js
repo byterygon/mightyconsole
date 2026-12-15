@@ -11,19 +11,19 @@
     const source = o.none
       ? `<div style="padding: var(--by-space-stack-md) var(--by-space-inset-lg) 0">${al("info", "info", t("Only advisories seen in the last hour"), t("Without a dead-letter stream, the list holds only what the Monitor saw while it was open, for one hour. A dead-letter stream keeps them whether Mightyconsole is open or not."), `<button class="b sm${ro ? " dis" : ""}"${roTip}>${ic("add", "sm")}${t("Create a dead-letter stream…")}</button>`)}</div>`
       : "";
-    const bar = `<div class="pg-bar">${o.none ? "" : `<span class="srcl">${ic("database", "sm")}${t("From {s} (dead-letter stream, 7 days) and the advisories of the last hour", { s: "<b>DEAD_LETTERS</b>" })}</span>`}<span class="flex"></span>${selN ? `<span class="muted">${t("{n} selected", { n: selN })}</span>` : ""}<button class="b${selN ? "" : " dis"}" title="${at(t("Dismissing hides a row in this browser; the dead-letter stream is not changed."))}">${ic("eye-off")}${t("Dismiss")}</button><span style="position: relative; display: inline-flex"><button class="b primary${selN && !ro ? "" : " dis"}"${roTip}>${ic("send")}${t("Deliver again…")}</button>${o.roTip && ro ? `<div class="tipbox" style="right: 0; top: calc(100% + 4px); width: 300px"><b>${t("Deliver again…")}</b><span>${t("Needs nats.write on edge-nats. Your role there, viewer, only reads.")}</span></div>` : ""}</span></div>`;
+    const bar = `<div class="pg-bar">${o.none ? "" : `<span class="srcl">${ic("database", "sm")}${t("From {s} (dead-letter stream) and the advisories the Monitor saw in the last hour", { s: "<b>DEAD_LETTERS</b>" })}</span>`}<span class="flex"></span>${selN ? `<span class="muted">${t("{n} selected", { n: selN })}</span>` : ""}<button class="b${selN ? "" : " dis"}" title="${at(t("Dismissing hides a row in this browser; the dead-letter stream is not changed."))}">${ic("eye-off")}${t("Dismiss")}</button><span style="position: relative; display: inline-flex"><button class="b primary${selN && !ro ? "" : " dis"}"${roTip}>${ic("send")}${t("Deliver again…")}</button>${o.roTip && ro ? `<div class="tipbox" style="right: 0; top: calc(100% + 4px); width: 300px"><b>${t("Deliver again…")}</b><span>${t("Needs nats.write on edge-nats. Your role there, viewer, only reads.")}</span></div>` : ""}</span></div>`;
     const table = o.none
-      ? `<div class="empty-state">${ic("checkmark-circle", "es-ic")}<h2 class="pg-title" style="font-size: var(--by-text-subtitle-2-size)">${t("No dead letters in the last hour")}</h2><p class="pg-sub">${t("fraud-check gave up on no message since 09:44.")}</p></div>`
+      ? `<div class="empty-state">${ic("checkmark-circle", "es-ic")}<h2 class="pg-title" style="font-size: var(--by-text-subtitle-2-size)">${t("No dead letters in the last hour")}</h2><p class="pg-sub">${t("fraud-check gave up on no message that is known here.")}</p></div>`
       : `<div class="vsplit"><div class="tbl-wrap"><table class="mg" aria-label="${t("Dead letters")}"><thead><tr><th style="width: 40px">${check("", false)}</th><th class="r">${t("Sequence")}</th><th>${t("Subject")}</th><th class="sorted">${t("Advisory at")}</th><th class="r">${t("Deliveries")}</th><th>${t("Reason")}</th><th>${t("In the stream")}</th></tr></thead><tbody>${tr}</tbody></table></div>${detail()}</div>`;
     return `<div class="pg">
-      <div class="pg-head"><div class="pg-titles"><h2 class="pg-title">fraud-check ${bdg("neu", "pull · durable")}</h2><p class="pg-sub">${t("Consumer of {s} · filter {f} · ack explicit · ack wait 30 s · max deliver 5", { s: "<b>ORDERS</b>", f: '<span class="mono">orders.&gt;</span>' })}</p></div>
-        <div class="pg-actions"><button class="b subtle">${ic("arrow-clockwise")}${t("Refresh")}</button><button class="b ib" aria-label="${t("More")}">${ic("more-horizontal")}</button></div></div>
+      <div class="pg-head" style="flex-wrap: wrap; justify-content: flex-end; row-gap: var(--by-space-stack-sm)"><div class="pg-titles" style="min-width: var(--by-size-panel-xs)"><h2 class="pg-title">fraud-check ${bdg("neu", "pull · durable")}</h2><p class="pg-sub">${t("Consumer of {s} · filter {f} · ack explicit · ack wait 30 s · max deliver 5", { s: "<b>ORDERS</b>", f: '<span class="mono">orders.&gt;</span>' })}</p></div>
+        <div class="pg-actions"><span class="muted">${t("Updated {t}", { t: "10:44:06" })}</span><button class="b subtle">${ic("clock")}${t("Every {s}", { s: t("2 s") })}${ic("chevron-down", "sm")}</button><button class="b ib" aria-label="${t("Pause")}">${ic("pause")}</button><button class="b">${ic("pause")}${t("Pause…")}</button><button class="b">${ic("edit")}${t("Edit…")}</button><button class="b">${ic("arrow-reset")}${t("Reset position…")}</button><button class="b">${ic("delete")}${t("Delete…")}</button></div></div>
       <div class="stabs" role="tablist"><span class="stab" role="tab">${t("Info")}</span><span class="stab sel" role="tab">${t("Dead letters")} <span class="n">${o.none ? 0 : nf(DEAD.length)}</span></span></div>
       ${source}${bar}<div class="pg-region">${table}</div></div>`;
   }
   const detail = () => `<div class="detail">
-      <div class="sub-bar" style="border-bottom: 0"><span class="sec-t">seq ${nf(2286412)} · orders.paid</span><span class="muted">${t("stored {t} · json", { t: "10:43:31" })}</span><span class="flex"></span><button class="b subtle sm">${ic("copy", "sm")}${t("Copy value")}</button></div>
-      <div class="stabs" style="padding-top: 0"><span class="stab sel">${t("Value")}</span><span class="stab">${t("Headers")} <span class="n">2</span></span><span class="stab">${t("Raw")}</span><span class="stab">${t("Metadata")}</span></div>
+      <div class="sub-bar" style="border-bottom: 0"><span class="sec-t">seq ${nf(2286412)} · orders.paid</span><span class="muted">${t("stored {t} · json", { t: "2 Dec 2026, 10:43:31" })}</span><span class="flex"></span><button class="b subtle sm">${ic("copy", "sm")}${t("Copy value")}</button></div>
+      <div class="stabs" style="padding-top: 0"><span class="stab sel">${t("Value")}</span><span class="stab">${t("Headers")} <span class="n">2</span></span><span class="stab">${t("Raw")}</span><span class="stab">${t("Schema")}</span><span class="stab">${t("Metadata")}</span></div>
       <div style="display: flex; gap: var(--by-space-inset-lg); padding: var(--by-space-inset-sm) var(--by-space-inset-lg); min-height: 0">
 <pre class="code" style="flex: 1">{
   <span class="k">"orderId"</span>: <span class="s">"48230"</span>,
@@ -31,7 +31,7 @@
   <span class="k">"amount"</span>: <span class="n">42.50</span>,
   <span class="k">"country"</span>: <span class="s">"XQ"</span>
 }</pre>
-        <dl class="kv" style="align-self: flex-start; min-width: 300px"><dt>Codec</dt><dd>json · auto</dd><dt>${t("Headers")}</dt><dd class="mono">Nats-Msg-Id, traceparent</dd><dt>${t("Deliveries")}</dt><dd>5 · ${t("max deliveries")} 10:44:02</dd></dl>
+        <dl class="kv" style="align-self: flex-start; min-width: 300px"><dt>${t("Headers")}</dt><dd class="mono">Nats-Msg-Id, traceparent</dd><dt>${t("Deliveries")}</dt><dd>5 · ${t("max deliveries")} 2 Dec 2026, 10:44:02</dd></dl>
       </div></div>`;
 
   // Create a dead-letter stream (§3.7 b): through nats.streams.create.
@@ -66,7 +66,7 @@
         <div class="in mono" style="margin-inline-start: 24px; width: 360px"><span class="t">${t("e.g. a retry subject only the failing consumer reads")}</span></div></div></div>
       ${al("warn", "warning", t("billing and analytics also match orders.paid: they will receive these messages too."), "")}
       <div class="field"><label>${t("Headers")}</label><div class="stack">${check(t("Keep Nats-Msg-Id"), false)}<span class="hint2">${t("Off: inside the 2 min duplicate window the copy would be ignored.")}</span>
-        <span class="hint2" style="padding-inline-start: 0">${t("Added to each copy: Mightyconsole-Redelivered-From, Mightyconsole-Redelivered-At. Nats-Expected-* headers are dropped.")}</span></div></div>
+        <span class="hint2" style="padding-inline-start: 0">${t("Added to each copy: Mightyconsole-Redelivered-From, Mightyconsole-Redelivered-At. Every other Nats-* header is dropped.")}</span></div></div>
       <p class="note">${ic("arrow-down")}${t("Copies are published in sequence order and get new sequences at the end of ORDERS.")}</p>
       <div class="stack">${delCheck}</div>
       <div class="df"><span class="note l">${ic("history")}${t("Recorded in the audit log: stream, sequences, subject; never the payloads.")}</span><button class="b">${t("Cancel")}</button><button class="b primary">${ic("send")}${t(del && !nodestroy ? "Deliver and delete…" : "Deliver 2 messages")}</button></div></div>`;

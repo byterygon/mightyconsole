@@ -1,9 +1,24 @@
 // Small parts the NATS screens share: a fact of a DescriptionList and a usage bar against a limit
-// (the Server's JetStream account, a stream's limits).
+// (the Server's JetStream account, a stream's limits), the time head of a newest-first table.
 import type { ReactNode } from "react";
 import { DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
+import { Icon } from "@/components/ui/icon";
 import { Progress } from "@/components/ui/progress";
+import { TableHead } from "@/components/ui/table";
+import { ArrowSortDown } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
+
+/** The time column of a table whose rows only come newest first: the arrow without a sort button. */
+export function NewestFirstHead({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <TableHead className={className} sort="descending">
+      <span className="inline-flex max-w-full items-center gap-inline-xs">
+        <span className="truncate">{children}</span>
+        <Icon icon={ArrowSortDown} size="sm" className="shrink-0 text-fg" />
+      </span>
+    </TableHead>
+  );
+}
 
 export function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (

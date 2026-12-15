@@ -12,14 +12,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { columnWidths } from "@/app/table-prefs";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
-import { JsonView } from "@/app/json-view";
 import { CopyButton, gutterTable } from "@/app/page";
 import { ErrorState, LoadingRows } from "@/app/states";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DescriptionList } from "@/components/ui/description-list";
-import { CodeBlock } from "@/components/ui/code-block";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
@@ -30,13 +28,15 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { MessageRecord, NatsConsumerInfo, NatsDeadLetter, NatsDeadLettersList, NatsRedelivered, NatsStreamConfig } from "@/gen/api";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
-import { Add, ArrowCounterclockwise, CheckmarkCircle, Database, Dismiss, DismissCircle, ErrorCircle, EyeOff, History, Info, ArrowRedo, Warning } from "@/lib/icons";
+import { Add, ArrowCounterclockwise, ArrowDown, CheckmarkCircle, Database, Dismiss, DismissCircle, ErrorCircle, EyeOff, History, Info, Send, Warning } from "@/lib/icons";
+import type { MessageRow } from "@/messaging/arrow";
+import { JSON_CODECS, MessageDetail } from "@/messaging/MessageDetail";
 import { subjectMatches } from "@/messaging/schemas/model";
+import { systemWords } from "@/messaging/words";
 import type { ProfileRecord } from "@/profiles/record";
 import type { DescribedError, TabProps } from "../../types";
 import { fmt, formatCount, formatDuration } from "../format";
-import { Fact } from "../parts";
-import { replyText } from "../PublishTab";
+import { Fact, NewestFirstHead } from "../parts";
 import { i18n } from "@/i18n/i18n";
 import { validatePattern, validateSubject } from "../profile";
 import { EMPTY_STREAM, configOf, streamErrors } from "../stream-form";
@@ -190,12 +190,8 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-col gap-stack-sm px-inset-lg pt-stack-md">
-        {list.captureStreams.length > 0 ? (
-          <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
-            <Icon icon={Database} size="sm" /> {list.advisoriesLive ? t(($) => $.deadLetters.fromBoth, { streams: list.captureStreams.join(", ") }) : t(($) => $.deadLetters.fromStream, { streams: list.captureStreams.join(", ") })}
-          </p>
-        ) : (
+      <div className="flex flex-col gap-stack-md px-inset-lg pt-stack-md">
+        {list.captureStreams.length > 0 ? null : (
           <Alert intent="info">
             <AlertTitle>{t(($) => $.deadLetters.onlyAdvisories)}</AlertTitle>
             <AlertDescription>{t(($) => $.deadLetters.onlyAdvisoriesHint)}</AlertDescription>
@@ -209,6 +205,11 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
           </Alert>
         )}
         <div className="flex items-center gap-inline-md">
+          {list.captureStreams.length > 0 ? (
+            <p className="flex min-w-0 items-center gap-inline-xs text-caption-1 text-fg-muted">
+              <Icon icon={Database} size="sm" className="shrink-0" /> {list.advisoriesLive ? t(($) => $.deadLetters.fromBoth, { streams: list.captureStreams.join(", ") }) : t(($) => $.deadLetters.fromStream, { streams: list.captureStreams.join(", ") })}
+            </p>
+          ) : null}
           {list.truncated ? <span className="text-caption-1 text-warning-fg">{t(($) => $.deadLetters.truncated)}</span> : null}
           <span className="flex-1" />
           {selected.size > 0 ? <span className="text-body-1 text-fg-muted">{t(($) => $.deadLetters.selected, { count: selected.size })}</span> : null}
@@ -217,19 +218,19 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
           </Button>
           <Gated refusal={redeliverGate}>
             <Button appearance="primary" disabled={deliverOff !== undefined} title={deliverOff} onClick={() => setDelivering(deliverable)}>
-              <Icon icon={ArrowRedo} /> {t(($) => $.deadLetters.deliverAgain)}
+              <Icon icon={Send} /> {t(($) => $.deadLetters.deliverAgain)}
             </Button>
           </Gated>
         </div>
       </div>
       {rows.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-stack-sm px-inset-lg py-inset-xl text-center">
+        <div className="mt-stack-md flex flex-1 flex-col items-center justify-center gap-stack-sm border-t border-border-subtle px-inset-lg py-inset-xl text-center">
           <Icon icon={CheckmarkCircle} size="xl" className="text-fg-muted" />
           <h3 className="text-subtitle-2 text-fg">{list.captureStreams.length > 0 ? t(($) => $.deadLetters.noneIn, { streams: list.captureStreams.join(", ") }) : t(($) => $.deadLetters.none)}</h3>
           <p className="text-body-1 text-fg-muted">{t(($) => $.deadLetters.noneHint, { consumer })}</p>
         </div>
       ) : (
-        <Table {...columnWidths("nats.deadLetters")} size="small" aria-label={t(($) => $.deadLetters.title)} className={cn("mt-stack-sm min-h-0", focused ? "max-h-panel-xs shrink-0" : "flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
+        <Table {...columnWidths("nats.deadLetters")} size="small" aria-label={t(($) => $.deadLetters.title)} className={cn("mt-stack-md min-h-0 border-t border-border-subtle", focused ? "max-h-panel-xs shrink-0" : "flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
           <TableHeader>
             <TableRow>
               <TableHead className="w-control-lg" resizable={false}>
@@ -239,7 +240,7 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
                 {t(($) => $.deadLetters.sequence)}
               </TableHead>
               <TableHead className={TH}>{t(($) => $.deadLetters.subject)}</TableHead>
-              <TableHead className={TH}>{t(($) => $.deadLetters.advisoryAt)}</TableHead>
+              <NewestFirstHead className={TH}>{t(($) => $.deadLetters.advisoryAt)}</NewestFirstHead>
               <TableHead align="end" className={TH}>
                 {t(($) => $.deadLetters.deliveries)}
               </TableHead>
@@ -318,10 +319,42 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
 
 const TH = "text-caption-1 font-semibold text-fg-muted";
 
+const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
+/** A message read with `getMessage` as a row of the messaging core's viewer (§5.1). */
+export function messageRow(m: MessageRecord, rowId: number): MessageRow {
+  return {
+    rowId: String(rowId),
+    source: m.source,
+    subject: m.subject ?? null,
+    partition: m.partition ?? null,
+    offset: m.offset ?? null,
+    sequence: m.sequence ?? null,
+    timestampUs: String(m.timestampUs),
+    timestampKind: m.timestampKind,
+    operation: m.operation ?? null,
+    replyTo: m.replyTo ?? null,
+    headers: m.headers ? m.headers.map((h) => [h.name, h.value, h.encoding]) : null,
+    keyRaw: m.keyRaw === undefined ? null : bytes(m.keyRaw),
+    keyText: m.keyText ?? null,
+    keyCodec: m.keyCodec ?? null,
+    payloadRaw: bytes(m.payloadRaw),
+    payloadSize: m.payloadSize,
+    payloadTruncated: m.payloadTruncated,
+    payloadText: m.payloadText ?? null,
+    payloadCodec: m.payloadCodec,
+    schemaRef: m.schemaRef ?? null,
+    decodeError: m.decodeError ?? null,
+  };
+}
+
 /** The selected dead letter's message, decoded (DOC-21 §5). */
 function MessagePane({ client, note, connId, stream, row }: Pick<TabProps, "client" | "note"> & { connId: string; stream: string; row: NatsDeadLetter }) {
   const { t } = useTranslation("nats");
+  const { t: tm } = useTranslation("messaging");
   const [message, setMessage] = useState<MessageRecord | null>(null);
+  // One object per message: MessageDetail starts over when its message changes.
+  const detail = useMemo(() => (message ? messageRow(message, row.streamSeq) : null), [message, row.streamSeq]);
   const [error, setError] = useState<DescribedError | null>(null);
   useEffect(() => {
     if (!row.inStream) return;
@@ -332,8 +365,7 @@ function MessagePane({ client, note, connId, stream, row }: Pick<TabProps, "clie
   }, [client, connId, stream, row, note]);
   if (!row.inStream) return <p className="px-inset-lg py-stack-md text-body-1 text-fg-muted">{t(($) => $.deadLetters.goneHint)}</p>;
   if (error) return <ErrorState error={error} />;
-  if (!message) return <LoadingRows label={t(($) => $.deadLetters.reading)} />;
-  const shown = replyText(message);
+  if (!message || !detail) return <LoadingRows label={t(($) => $.deadLetters.reading)} />;
   const headers = message.headers ?? [];
   return (
     <section aria-label={t(($) => $.deadLetters.message)} className="flex min-h-0 flex-1 flex-col gap-stack-sm border-t border-border-subtle px-inset-lg py-stack-md">
@@ -341,14 +373,15 @@ function MessagePane({ client, note, connId, stream, row }: Pick<TabProps, "clie
         <span className="text-body-1-strong">{t(($) => $.deadLetters.messageHead, { seq: String(row.streamSeq), subject: message.subject ?? "" })}</span>
         <span className="text-caption-1 text-fg-muted">{t(($) => $.deadLetters.stored, { time: fmt().dateTime(new Date(message.timestampUs / 1000)), codec: message.payloadCodec })}</span>
         <span className="flex-1" />
-        <CopyButton value={shown.text} what={t(($) => $.deadLetters.value)} />
+        {/* A JSON value has Copy in its own toolbar; bytes that are no text have nothing to copy here. */}
+        {message.payloadText && !JSON_CODECS.has(message.payloadCodec) ? <CopyButton value={message.payloadText} what={t(($) => $.deadLetters.value)} /> : null}
       </div>
       <div className="flex min-h-0 flex-1 gap-inline-xl">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {shown.json ? <JsonView modeKey="nats.deadLetters.value" defaultMode="text" text={shown.text} aria-label={t(($) => $.deadLetters.value)} className="min-h-0 flex-1" /> : <CodeBlock aria-label={t(($) => $.deadLetters.value)} code={shown.text} language="text" copyable wrap className="min-h-0 flex-1" />}
+        {/* The viewer's own inset comes off, so its tabs start under the title. */}
+        <div className="-ms-inset-sm flex min-h-0 min-w-0 flex-1 flex-col">
+          <MessageDetail message={detail} words={systemWords(tm, "jetstream")} />
         </div>
         <DescriptionList aria-label={t(($) => $.deadLetters.message)} className="w-panel-xs shrink-0">
-          <Fact term={t(($) => $.deadLetters.codec)}>{message.payloadCodec}</Fact>
           <Fact term={t(($) => $.deadLetters.headers)}>
             <span className="font-mono">{headers.length > 0 ? headers.map((h) => h.name).join(", ") : "—"}</span>
           </Fact>
@@ -593,7 +626,7 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
     const delivered = results.filter((r) => r.outcome === "delivered").length;
     const failed = results.filter((r) => r.outcome === "failed").map((r) => r.sequence);
     return (
-      <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <Dialog open onOpenChange={(o) => !o && onClose()} size="lg">
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t(($) => $.deadLetters.resultTitle, { delivered, count: results.length })}</DialogTitle>
@@ -631,7 +664,7 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
   }
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && onClose()} size="lg">
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t(($) => $.deadLetters.deliverTitle, { count: rows.length })}</DialogTitle>
@@ -656,12 +689,8 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
                 <RadioGroupItem value="other" /> {t(($) => $.deadLetters.anotherSubject)}
               </label>
             </RadioGroup>
-            {mode === "other" ? (
-              <>
-                <Input value={subject} onValueChange={setSubject} placeholder={t(($) => $.deadLetters.subjectPlaceholder)} aria-label={t(($) => $.deadLetters.anotherSubject)} className="ms-inset-lg max-w-panel-sm font-mono" />
-                {subjectProblem && subject !== "" ? <FieldError>{subjectProblem}</FieldError> : null}
-              </>
-            ) : null}
+            <Input value={subject} onValueChange={setSubject} disabled={mode !== "other"} placeholder={t(($) => $.deadLetters.subjectPlaceholder)} aria-label={t(($) => $.deadLetters.anotherSubject)} className="ms-inset-lg max-w-panel-sm font-mono" />
+            {mode === "other" && subjectProblem && subject !== "" ? <FieldError>{subjectProblem}</FieldError> : null}
           </Field>
           {others.length > 0 ? (
             <Alert intent="warning" icon={<Icon icon={Warning} />}>
@@ -679,7 +708,7 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
             <span className="text-caption-1 text-fg-muted">{t(($) => $.deadLetters.addedHeaders)}</span>
           </div>
           <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
-            <Icon icon={History} size="sm" /> {t(($) => $.deadLetters.order, { stream })}
+            <Icon icon={ArrowDown} size="sm" className="shrink-0" /> {t(($) => $.deadLetters.order, { stream })}
           </p>
           {many ? (
             <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
@@ -695,14 +724,14 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
           {error ? <ErrorState error={error} /> : null}
         </DialogBody>
         <DialogFooter>
-          <span className="me-auto flex items-center gap-inline-xs text-caption-1 text-fg-muted">
-            <Icon icon={History} size="sm" /> {t(($) => $.deadLetters.audited)}
+          <span className="flex min-w-0 flex-1 items-center gap-inline-xs text-caption-1 text-fg-muted">
+            <Icon icon={History} size="sm" className="shrink-0" /> {t(($) => $.deadLetters.audited)}
           </span>
           <Button appearance="secondary" onClick={onClose}>
             {t(($) => $.action.cancel, { ns: "common" })}
           </Button>
           <Button appearance="primary" loading={busy} disabled={subjectProblem !== null} onClick={() => void deliver()}>
-            <Icon icon={ArrowRedo} /> {deleting ? t(($) => $.deadLetters.deliverAndDelete) : t(($) => $.deadLetters.deliverN, { count: rows.length })}
+            <Icon icon={Send} /> {deleting ? t(($) => $.deadLetters.deliverAndDelete) : t(($) => $.deadLetters.deliverN, { count: rows.length })}
           </Button>
         </DialogFooter>
       </DialogContent>

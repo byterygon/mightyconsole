@@ -30,7 +30,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import * as api from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { focusRing } from "@/lib/control";
-import { CheckmarkCircle, ChevronDown, ChevronRight, Clock, ErrorCircle, Options, Pause, Pin, PinOff, Play, Warning } from "@/lib/icons";
+import { ArrowDownload, CheckmarkCircle, ChevronDown, ChevronRight, Clock, ErrorCircle, Options, Pause, Pin, PinOff, Play, Warning } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabProps } from "../../types";
 import { parseLines } from "../../docker/format";
@@ -227,7 +227,7 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
               {t(($) => $.monitor.events.title)}
             </TabsTrigger>
           </TabsList>
-          <TabsContent value="streams" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+          <TabsContent value="streams" className="flex min-h-0 flex-1 flex-col">
             <PageBar aria-label={t(($) => $.monitor.filters)}>
               <SearchInput value={text} onValueChange={setText} placeholder={t(($) => $.monitor.filterPlaceholder)} aria-label={t(($) => $.monitor.filterPlaceholder)} className="w-panel-sm" />
               <label className="flex items-center gap-inline-xs text-body-1">
@@ -237,11 +237,18 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
                 <Switch checked={backing} onCheckedChange={setBacking} /> {t(($) => $.monitor.showBacking)}
               </label>
             </PageBar>
-            <PageRegion className="pt-stack-md">
+            <PageRegion>
               {state.streams.size === 0 ? (
-                <EmptyLine>{t(($) => $.monitor.noStreams, { profile: profile.name })}</EmptyLine>
+                // A failed tick (said above) does not know that there are none.
+                h.error ? null : (
+                  <div className="px-inset-sm">
+                    <EmptyLine>{t(($) => $.monitor.noStreams, { profile: profile.name })}</EmptyLine>
+                  </div>
+                )
               ) : rows.length === 0 ? (
-                <EmptyLine>{t(($) => $.monitor.noMatch)}</EmptyLine>
+                <div className="px-inset-sm">
+                  <EmptyLine>{t(($) => $.monitor.noMatch)}</EmptyLine>
+                </div>
               ) : (
                 <div ref={gridRef} className="@container flex min-h-0 flex-1 flex-col">
                   <Grid place={{ tab, navigate }} narrow={narrow} partial={h.leftOut.streams + h.leftOut.consumers > 0} rows={rows} expanded={expanded} onToggle={toggle} onPin={togglePin} onRules={openRules} onOpenStream={openStream} onOpenConsumer={openConsumer} captures={captures} now={now} />
@@ -250,14 +257,16 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
             </PageRegion>
             <footer className="flex shrink-0 items-center gap-inline-md border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
               <span>
-                {t(($) => $.monitor.footer, { streams: formatCount(state.streams.size - (backing ? 0 : backingCount)), consumers: formatCount(state.consumers.size) })}
-                {!backing && backingCount > 0 ? ` · ${t(($) => $.monitor.backingHidden, { count: backingCount })}` : ""}
+                {problemsOnly
+                  ? t(($) => $.monitor.problemRows, { rows: formatCount(h.warnings + h.criticals), total: formatCount(state.streams.size + state.consumers.size) })
+                  : t(($) => $.monitor.footer, { streams: formatCount(state.streams.size - (backing ? 0 : backingCount)), consumers: formatCount(state.consumers.size) })}
+                {!problemsOnly && !backing && backingCount > 0 ? ` · ${t(($) => $.monitor.backingHidden, { count: backingCount })}` : ""}
                 {h.leftOut.streams + h.leftOut.consumers > 0 ? ` · ${t(($) => $.monitor.leftOut, { streams: formatCount(h.leftOut.streams), consumers: formatCount(h.leftOut.consumers) })}` : ""}
               </span>
               <span className="ms-auto">{t(($) => $.monitor.order)}</span>
             </footer>
           </TabsContent>
-          <TabsContent value="events" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+          <TabsContent value="events" className="flex min-h-0 flex-1 flex-col">
             <EventsView events={state.events} denied={h.eventsDenied} go={go} />
           </TabsContent>
         </Tabs>
@@ -348,7 +357,7 @@ function Kpis({ state, level, onLevel }: { state: MonitorState; level: "warning"
 
 // ---- The grid --------------------------------------------------------------------------------
 
-type Item = { kind: "stream"; g: GridStream } | { kind: "head"; stream: string } | { kind: "consumer"; c: ConsumerRow } | { kind: "hidden"; stream: string; n: number };
+type Item = { kind: "stream"; g: GridStream } | { kind: "head"; stream: string } | { kind: "consumer"; c: ConsumerRow; from: StreamRow["rulesFrom"] } | { kind: "hidden"; stream: string; n: number };
 
 /** A grid narrower than this (the tool list and the resource panel open) leaves its Wide columns out. */
 const NARROW_REM = 64;
@@ -431,7 +440,7 @@ function Grid({ place, narrow, partial, rows, expanded, onToggle, onPin, onRules
       out.push({ kind: "stream", g });
       if (!expanded.has(g.row.name) || g.row.consumerCount === 0) continue;
       if (g.consumers.length > 0) out.push({ kind: "head", stream: g.row.name });
-      for (const c of consumers.rows(g.consumers)) out.push({ kind: "consumer", c });
+      for (const c of consumers.rows(g.consumers)) out.push({ kind: "consumer", c, from: g.row.rulesFrom });
       if (g.hidden > 0) out.push({ kind: "hidden", stream: g.row.name, n: g.hidden });
     }
     return out;
@@ -445,7 +454,7 @@ function Grid({ place, narrow, partial, rows, expanded, onToggle, onPin, onRules
       case "head":
         return <ConsumerHead key={`h:${item.stream}`} stream={item.stream} sort={consumers} />;
       case "consumer":
-        return <ConsumerLine key={`c:${item.c.stream}/${item.c.name}`} row={item.c} onOpen={onOpenConsumer} now={now} />;
+        return <ConsumerLine key={`c:${item.c.stream}/${item.c.name}`} row={item.c} from={item.from} onRules={onRules} onOpen={onOpenConsumer} now={now} />;
       case "hidden":
         return (
           <TableRow key={`x:${item.stream}`}>
@@ -565,7 +574,7 @@ function Status({ level, worst, findings, from, stream, onRules }: { level: Leve
   return (
     <Tooltip>
       <TooltipTrigger render={<span tabIndex={0} className={cn("rounded-sm", focusRing)} />}>{word}</TooltipTrigger>
-      <TooltipContent side="bottom" align="start">
+      <TooltipContent side="bottom" align="start" className="max-w-panel-sm">
         <div className="flex max-w-panel-sm flex-col gap-stack-xs">
           {top ? (
             <>
@@ -710,7 +719,7 @@ const StreamLine = memo(function StreamLine({ row, pinned, expanded, capture, on
 function ConsumerHead({ stream, sort }: { stream: string; sort: ConsumerSort }) {
   const { t } = useTranslation("nats");
   // Heads in the body: they sort, but neither stick nor resize.
-  const head = (column: string) => ({ ...sort.head(column), resizable: false, className: cn("static py-0 in-data-scrolled:bg-layer-alt [&_button]:text-fg-muted", th, nested) });
+  const head = (column: string) => ({ ...sort.head(column), resizable: false, className: cn("static h-control-sm py-0 in-data-scrolled:bg-layer-alt [&_button]:text-fg-muted", th, nested) });
   return (
     <TableRow aria-label={t(($) => $.monitor.consumersOf, { stream })}>
       <TableCell className={cn("py-0", nested)} />
@@ -756,16 +765,17 @@ export function drainText(row: Pick<ConsumerRow, "drain" | "paused">): string {
   }
 }
 
-const ConsumerLine = memo(function ConsumerLine({ row, onOpen, now }: { row: ConsumerRow; onOpen(stream: string, consumer: string, e?: LinkEvent): void; now: number }) {
+const ConsumerLine = memo(function ConsumerLine({ row, from, onRules, onOpen, now }: { row: ConsumerRow; from: StreamRow["rulesFrom"]; onRules(stream: string): void; onOpen(stream: string, consumer: string, e?: LinkEvent): void; now: number }) {
   const { t } = useTranslation("nats");
   const full = row.maxAckPending > 0 && row.ackPending >= row.maxAckPending;
   return (
     <TableRow data-level={row.level}>
       <TableCell className={nested}>
-        <Status level={row.level} findings={row.findings} from={null} stream={row.stream} />
+        <Status level={row.level} findings={row.findings} from={from} stream={row.stream} onRules={onRules} />
       </TableCell>
       <TableCell className={nested}>
         <span className="flex items-center gap-inline-sm whitespace-nowrap ps-inset-lg">
+          <Icon icon={ArrowDownload} size="sm" className="shrink-0 text-fg-muted" />
           <button type="button" title={row.name} className={cn("max-w-panel-xs truncate rounded-sm text-fg hover:underline", focusRing)} {...linkHandlers((e) => onOpen(row.stream, row.name, e))}>
             {row.name}
           </button>

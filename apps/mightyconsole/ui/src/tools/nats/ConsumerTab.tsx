@@ -201,6 +201,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   return (
     <Page>
       <PageHeader
+        wrapActions
         title={name}
         adornment={
           <>
@@ -262,7 +263,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
             {t(($) => $.deadLetters.title)}
           </TabsTrigger>
         </TabsList>
-        <TabsContent value="info" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+        <TabsContent value="info" className="flex min-h-0 flex-1 flex-col">
           <PageRegion className="gap-stack-lg overflow-auto px-inset-lg py-inset-md">
             {error ? <ErrorState error={error} onRetry={() => void load()} onRefresh={() => openTab({ kind: "nats.stream", params: { stream, view: "consumers" }, title: stream })} /> : null}
             {!info && !error ? <LoadingRows label={t(($) => $.consumer.loading)} /> : null}
@@ -304,7 +305,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
             ) : null}
           </PageRegion>
         </TabsContent>
-        <TabsContent value="deadLetters" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+        <TabsContent value="deadLetters" className="flex min-h-0 flex-1 flex-col">
           <DeadLettersView client={client} note={note} connId={connId} profile={profile} stream={stream} consumer={name} streamConfig={streamConfig} reload={reloads} onCount={setDeadCount} />
         </TabsContent>
       </Tabs>
