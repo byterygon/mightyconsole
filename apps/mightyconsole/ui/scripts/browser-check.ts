@@ -504,6 +504,12 @@ async function main(): Promise<number> {
       ["/nats/edge/streams", "Streams"],
       ["/echo/smoke/messages", "Messages"],
     ] as const;
+    // TSK-133: a tab opened and the page reloaded at once, without waiting for the 200 ms save: the
+    // store writes a pending change on pagehide, so the tab is there (a best effort, see the PR).
+    await page.navigate(`${origin}/echo/smoke/ping`);
+    await until(page, `location.pathname === "/echo/smoke/ping" && ${selected("Ping")}`, "the tab opened for the quick reload");
+    await page.navigate(`${origin}/`);
+    await until(page, `${selected("Ping")}`, "the tab opened just before a reload");
     for (const [path, title] of groupTabs) {
       await page.navigate(`${origin}${path}`);
       await until(page, `location.pathname === ${JSON.stringify(path)} && ${selected(title)}`, `the tab of ${path}`);
