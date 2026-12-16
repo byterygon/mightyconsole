@@ -504,6 +504,31 @@ async function main(): Promise<number> {
       ["/nats/edge/streams", "Streams"],
       ["/echo/smoke/messages", "Messages"],
     ] as const;
+    // TSK-133: a tab opened and the page reloaded within the 200 ms save delay (from the tab
+    // showing to the reload is measured, and must be under 150 ms): the store writes the pending change on pagehide,
+    // so the tab is there. $MIGHTYCONSOLE_QUICK_RELOADS repeats it (default once).
+    const wanted = Number(process.env["MIGHTYCONSOLE_QUICK_RELOADS"] ?? 1);
+    let kept = 0;
+    for (let attempt = 0; kept < wanted && attempt < wanted * 3; attempt++) {
+      await page.navigate(`${origin}/echo/smoke/ping`);
+      // From the moment the new tab shows to the page going away (pagehide), in ms.
+      const origin0 = await page.evaluate<number>(`new Promise((resolve) => { const tick = () => { if (${selected("Ping")}) { const t0 = performance.now(); addEventListener("pagehide", () => sessionStorage.setItem("quickReloadMs", String(performance.now() - t0))); resolve(performance.timeOrigin); } else requestAnimationFrame(tick); }; tick(); })`);
+      await page.navigate(`${origin}/`);
+      await until(page, `performance.timeOrigin !== ${String(origin0)}`, "the reload");
+      const ms = Number(await page.evaluate<string | null>(`sessionStorage.getItem("quickReloadMs")`));
+      const there = (await page.evaluate<boolean>(`new Promise((resolve) => { const t = Date.now(); const tick = () => { const ok = ${selected("Ping")}; if (ok || Date.now() - t > 5000) resolve(ok); else setTimeout(tick, 50); }; tick(); })`));
+      // A reload that came after the 200 ms save delay proves nothing: it is tried again.
+      if (ms > 0 && ms < 150) {
+        check(there, `quick reload: the tab opened ${String(ms)} ms before the reload is not there after it`);
+        kept++;
+        console.log(`browser-check: quick reload ${String(kept)} kept the tab (page hidden ${ms.toFixed(0)} ms after it showed)`);
+      }
+      // The tab closes again (the focus goes back to its left neighbour), as the walk below opens it itself.
+      await run(page, `document.querySelector("[role=tab][aria-selected=true]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }))`);
+      await until(page, `![...document.querySelectorAll("[role=tab]")].some((t) => t.textContent.includes("Ping"))`, "the Ping tab closed");
+      await sleep(600);
+    }
+    check(kept === wanted, `quick reload: only ${String(kept)} of ${String(wanted)} reloads came inside the 200 ms save delay`);
     for (const [path, title] of groupTabs) {
       await page.navigate(`${origin}${path}`);
       await until(page, `location.pathname === ${JSON.stringify(path)} && ${selected(title)}`, `the tab of ${path}`);
@@ -512,7 +537,7 @@ async function main(): Promise<number> {
     const stripItems = `[...document.querySelectorAll("[role=tablist][aria-label=Tabs] [data-slot=tabs-item]")]`;
     const savedDoc = () => page.evaluate<{ version?: number; tabs?: unknown[]; groups?: unknown } | null>(`new Promise((resolve) => { const o = indexedDB.open("mightyconsole"); o.onsuccess = () => { const g = o.result.transaction("workspace").objectStore("workspace").get(("tabs:" + sessionStorage.getItem("mightyconsole.window"))); g.onsuccess = () => { resolve(g.result ?? null); o.result.close(); }; }; })`);
     const doc = await savedDoc();
-    check((doc?.tabs?.length ?? 0) >= 10, `browser tabs: ${String(doc?.tabs?.length ?? 0)} tabs saved, the walk needs ten`);
+    check((doc?.tabs?.length ?? 0) >= 10, `browser tabs: ${String(doc?.tabs?.length ?? 0)} tabs saved, the walk needs ten ${JSON.stringify((doc?.tabs as { title?: string }[] | undefined)?.map((t) => t.title))}`);
     check(doc?.version === 4 && doc.groups === undefined, `browser tabs: the tabs document is version 4 without groups (${JSON.stringify({ version: doc?.version, groups: doc?.groups })})`);
     // One flat strip: no group chips or headings, every tab with its tool's mark.
     const flat = `${stripItems}.every((i) => !String(i.dataset.value).startsWith("group:") && i.querySelector("[role=tab] svg"))`;

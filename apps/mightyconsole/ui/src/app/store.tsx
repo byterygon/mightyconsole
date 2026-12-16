@@ -650,8 +650,9 @@ export function StoreProvider({ persisted, storage, children, saveDelayMs = 200 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key and the profiles are read when it saves
   }, [state.tabs, state.activeTab, state.treeExpanded, state.layout, state.settings, storage, saveDelayMs]);
   // TSK-133: a change still waiting for its 200 ms is written when the page is hidden or closed, so
-  // a quick reload keeps it. Nothing pending, nothing written: still one write per settle. Best
-  // effort: the browser may end the page before IndexedDB commits (see the PR).
+  // a quick reload keeps it. Nothing pending, nothing written: still one write per settle. The put
+  // asks for its commit at once (storage.ts), as the page does not live to commit it on its own.
+  // The tree (read, then write) cannot finish in that step: best effort.
   useEffect(() => {
     const flush = () => {
       const p = pending.current;
