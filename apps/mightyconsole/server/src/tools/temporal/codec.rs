@@ -86,10 +86,28 @@ fn registry() -> &'static Mutex<HashMap<String, Served>> {
 pub fn register(profile_id: &str, client: &Arc<TemporalClient>) {
     let mut map = registry().lock().expect("the codec registry lock");
     map.retain(|_, (weak, _)| weak.strong_count() > 0);
-    if map.get(profile_id).is_some_and(|(_, own)| *own) {
+    // A profile the server serves is never served through a person's connection.
+    if managed()
+        .lock()
+        .expect("the managed lock")
+        .contains(profile_id)
+    {
         return;
     }
     map.insert(profile_id.to_owned(), (Arc::downgrade(client), false));
+}
+
+fn managed() -> &'static Mutex<std::collections::HashSet<String>> {
+    static MANAGED: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    MANAGED.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+}
+
+/// The profiles the server serves with its own client, connected or not ([`super::codec_own`]):
+/// a person's client already registered for one is dropped, and none is registered later.
+pub fn manage(ids: std::collections::HashSet<String>) {
+    let mut map = registry().lock().expect("the codec registry lock");
+    map.retain(|id, (_, own)| *own || !ids.contains(id));
+    *managed().lock().expect("the managed lock") = ids;
 }
 
 /// Serves the server's own `client` (kept by [`super::codec_own`]), whoever is connected.
