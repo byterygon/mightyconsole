@@ -1,8 +1,9 @@
 //! The tools through proxies and SSH hosts against the lab (DOC-23 §7, §12; DOC-29): the Docker
 //! host on `routes-internal` (which only a proxy or a jump host reaches) over TCP through squid,
 //! over TCP with TLS through Dante, and its unix socket on an SSH host behind a jump host;
-//! Temporal and LangGraph through squid; the SSH host Test of a jump host behind another; and
-//! Docker over SSH before and after the migration from an old file's route (TSK-211, TSK-212).
+//! Temporal and LangGraph through squid; NATS with TLS on `routes-internal` through both proxies,
+//! a jump host and a command on one, with its session cut (TSK-118); the SSH host Test of a jump
+//! host behind another; and Docker over SSH before and after the migration from an old file's route (TSK-211, TSK-212).
 //! Needs `lab up routes docker temporal langgraph`; run with
 //! `cargo test -p mightyconsole-server --features lab-tests --test integration routes_lab`. The
 //! lab's files come from `lab/.generated` (or `MIGHTYCONSOLE_LAB_GENERATED`).
@@ -11,7 +12,7 @@
 use std::path::PathBuf;
 
 use crate::support::*;
-use ambidex::Code;
+use ambidex::{Code, Kind};
 use serde_json::{Value, json};
 
 fn generated() -> PathBuf {
@@ -403,4 +404,132 @@ async fn the_tree_tests_a_host_behind_another_and_docker_keeps_its_way_through_t
     tab.call(23, "docker.host.info", json!({ "connId": conn }))
         .await;
     tab.result(23).await;
+}
+
+/// A NATS profile of the internal server (TLS, a certificate for `nats.routes.internal` only).
+fn internal_nats(lab: &Value, name: &str, line: &Value) -> Value {
+    let nats = &lab["routes"]["nats"];
+    json!({ "name": name, "servers": [format!("nats://{}", s(&nats["address"]))], "line": line,
+            "tls": { "enabled": true, "caPem": read(&s(&nats["caFile"])) } })
+}
+
+/// Connects and asks the server something over the connection; its `connId`.
+async fn nats_works(tab: &mut Tab, id: u32, profile: &Value) -> String {
+    tab.call(id, "nats.connect", json!({ "profile": profile }))
+        .await;
+    let conn = s(&tab.result(id).await["connId"]);
+    nats_answers(tab, id + 1, &conn).await;
+    conn
+}
+
+async fn nats_answers(tab: &mut Tab, id: u32, conn: &str) {
+    tab.call(id, "nats.server.info", json!({ "connId": conn }))
+        .await;
+    let info = tab.result(id).await;
+    assert_eq!(info["connection"]["state"], "connected", "{info}");
+    assert_eq!(info["connection"]["tls"], true, "{info}");
+    // The profile's server, never the forwarder's address.
+    assert!(
+        s(&info["connection"]["servers"][0]).contains("nats.routes.internal"),
+        "{info}"
+    );
+}
+
+#[tokio::test]
+async fn nats_with_tls_through_squid_and_dante_checks_the_server_s_own_name() {
+    let lab = credentials();
+    let routes = &lab["routes"];
+    let (_t, mut tab) = setup().await;
+    for (id, name, kind, login, address) in [
+        (10, "squid", "httpConnect", "httpProxy", "http"),
+        (20, "dante", "socks5", "socks5", "address"),
+    ] {
+        let login = &routes[login];
+        let line = proxy_line(&mut tab, id, name, kind, login, &s(&login[address])).await;
+        let profile = internal_nats(&lab, name, &line);
+        nats_works(&mut tab, id + 1, &profile).await;
+
+        let mut wrong = profile.clone();
+        wrong["tls"]["serverName"] = json!("other.routes.internal");
+        tab.call(id + 3, "nats.connect", json!({ "profile": wrong }))
+            .await;
+        let err = tab.error(id + 3, Code::Unavailable).await;
+        assert_eq!(err.details.unwrap()["kind"], "Tls", "{}", err.message);
+    }
+}
+
+#[tokio::test]
+async fn nats_behind_a_jump_host_comes_back_after_its_session_drops() {
+    let lab = credentials();
+    let jumps = &lab["routes"]["jumps"];
+    let (_t, mut tab) = setup().await;
+    let relay = crate::docker_lab::Relay::start(s(&jumps["jump1"])).await;
+    let mut id = 10;
+    // An SSH channel, then `nc` on a login that may not forward (an SSH command).
+    for (user, command) in [("user", None), ("noForwardUser", Some("nc {host} {port}"))] {
+        let host = ssh_host(
+            &mut tab,
+            id,
+            &s(&jumps[user]),
+            &format!("127.0.0.1:{}", relay.port),
+            &s(&jumps[user]),
+            &s(&jumps["keyFile"]),
+            json!({ "from": { "kind": "server" }, "method": "tcp" }),
+        )
+        .await["id"]
+            .clone();
+        let from = json!({ "kind": "sshHost", "id": host });
+        let channel = json!({ "from": from, "method": "sshChannel" });
+        let profile = internal_nats(&lab, &s(&jumps[user]), &channel);
+        // The jump host's key is unknown, as for any other tool, and Trust saves it in the host.
+        tab.call(id + 1, "nats.connect", json!({ "profile": profile }))
+            .await;
+        let err = tab.error(id + 1, Code::FailedPrecondition).await;
+        let key = err.details.unwrap()["hostKey"].clone();
+        assert_eq!(key["sshHostId"], host, "{key}");
+        trust(&mut tab, id + 2, &key).await;
+
+        let conn = match command {
+            None => nats_works(&mut tab, id + 4, &profile).await,
+            Some(command) => {
+                tab.call(id + 4, "nats.connect", json!({ "profile": profile }))
+                    .await;
+                let reply = tab.frame(id + 4).await;
+                assert_eq!(reply.kind, Kind::Error, "nofwd forwarded: {reply:?}");
+
+                let nats = &lab["routes"]["nats"];
+                tab.call(
+                    id + 5,
+                    "profiles.create",
+                    json!({ "tool": "nats", "name": "by command", "owner": { "kind": "personal" },
+                            "fields": { "servers": [format!("tls://{}", s(&nats["address"]))],
+                                        "tls": { "enabled": true, "caPem": read(&s(&nats["caFile"])) } },
+                            "line": { "from": from, "method": "sshCommand", "command": command } }),
+                )
+                .await;
+                let made = tab.result(id + 5).await;
+                tab.call(
+                    id + 6,
+                    "lines.confirm",
+                    json!({ "thing": { "kind": "connection", "id": made["id"] }, "etag": made["line"]["etag"] }),
+                )
+                .await;
+                tab.result(id + 6).await;
+                tab.call(id + 7, "nats.connect", json!({ "profileId": made["id"] }))
+                    .await;
+                let conn = s(&tab.result(id + 7).await["connId"]);
+                nats_answers(&mut tab, id + 8, &conn).await;
+                conn
+            }
+        };
+
+        let status = |e: &Value| e["kind"] == "ConnectionStatus" && e["connId"] == conn.as_str();
+        relay.cut.notify_waiters();
+        tab.event(1, |e| status(e) && e["status"] == "reconnecting")
+            .await;
+        tab.event(1, |e| status(e) && e["status"] == "connected")
+            .await;
+        nats_answers(&mut tab, id + 9, &conn).await;
+        id += 20;
+    }
 }

@@ -1362,14 +1362,14 @@ async fn lab_a_stream_nobody_reads_does_not_stall_the_ssh_session() {
 
 /// A TCP relay to the lab's sshd that the test can cut (the host went away) or freeze (a dead
 /// NAT entry: the connection stays open and nothing passes).
-struct Relay {
-    port: u16,
+pub(crate) struct Relay {
+    pub(crate) port: u16,
     frozen: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    cut: std::sync::Arc<tokio::sync::Notify>,
+    pub(crate) cut: std::sync::Arc<tokio::sync::Notify>,
 }
 
 impl Relay {
-    async fn start(target: String) -> Relay {
+    pub(crate) async fn start(target: String) -> Relay {
         use std::sync::atomic::Ordering;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

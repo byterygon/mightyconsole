@@ -17,8 +17,10 @@ use serde::Deserialize;
 use ts_rs::TS;
 
 use super::TOOL;
+use super::forward::{Forwarder, Path};
 use crate::core::messaging::registry::RegistryProfile;
-use crate::core::tls::{TlsOptions, TlsOptionsError, client_config};
+use crate::core::route::Via;
+use crate::core::tls::{TlsOptions, TlsOptionsError, client_config, client_config_dialling};
 use crate::core::{ConnectionState, Hub, RemoteError, ToolError, ToolErrorKind};
 
 /// The default server (spec §6.1).
@@ -236,24 +238,90 @@ pub struct Prepared {
     pub auth: NatsAuth,
     pub request_timeout: Duration,
     pub connection_name: String,
+    /// The connection's path, unless it is reached straight from this server.
+    pub path: Option<Arc<Path>>,
 }
 
 impl Prepared {
     /// Every server of the profile is one the server's outbound policy lets it reach (TSK-141):
     /// checked before connecting. async-nats resolves the names again itself, so a name whose
-    /// address changes in between is not caught here (DOC-25 Open question 27).
-    pub async fn check_reach(&self) -> Result<(), ToolError> {
+    /// address changes in between is not caught here (DOC-25 Open question 27). Behind a path the
+    /// names are checked as such (the path resolves them), here and at every dial.
+    async fn check_reach(&self) -> Result<(), ToolError> {
         for server in &self.servers {
-            crate::core::outbound::resolve(TOOL, server.host(), server.port()).await?;
+            match &self.path {
+                None => {
+                    crate::core::outbound::resolve(TOOL, server.host(), server.port()).await?;
+                }
+                Some(path) => {
+                    path.routed.dialer_to(server.host(), None)?;
+                }
+            }
         }
         Ok(())
     }
+
+    /// Connects with `options` ([`Prepared::options`], with a status callback or not): straight, or
+    /// along the path through a [`Forwarder`], which the connection needs for as long as it lives.
+    pub async fn connect(
+        &self,
+        options: ConnectOptions,
+    ) -> Result<(async_nats::Client, Option<Forwarder>), ToolError> {
+        self.check_reach().await?;
+        let Some(path) = &self.path else {
+            return match options.connect(self.servers.clone()).await {
+                Ok(client) => Ok((client, None)),
+                Err(e) => Err(connect_error(e, self.auth, &self.server_text)),
+            };
+        };
+        let forwarder = Forwarder::open(Arc::clone(path), &self.servers).await?;
+        let options = forwarder.arm_before_each_connect(options);
+        let mut tried = 1;
+        loop {
+            // One server an attempt, the next one each time, as async-nats tries them all.
+            let e = match options.clone().connect(forwarder.servers()).await {
+                Ok(client) => return Ok((client, Some(forwarder))),
+                Err(e) => e,
+            };
+            let refused = matches!(
+                e.kind(),
+                ConnectErrorKind::AuthorizationViolation | ConnectErrorKind::Authentication
+            );
+            let on_path = path.failure();
+            // A hop that fails is the same for every server.
+            let hop_failed = on_path
+                .as_ref()
+                .and_then(|e| e.hop.as_ref())
+                .is_some_and(|h| h.kind != "target");
+            if refused || hop_failed || tried == self.servers.len() {
+                return Err(
+                    on_path.unwrap_or_else(|| connect_error(e, self.auth, &self.server_text))
+                );
+            }
+            tried += 1;
+        }
+    }
 }
 
-/// The async-nats options of a profile; field errors name the profile's field.
+/// The async-nats options of a profile reached straight from this server; field errors name the
+/// profile's field.
 pub fn options(profile: &ConnectNatsProfile) -> Result<Prepared, ToolError> {
     let tls_config = client_config(&profile.tls.clone().unwrap_or_default());
     prepare(profile, tls_config)
+}
+
+/// [`options`] for a profile reached through `via`: along a path its TLS checks each server's real
+/// name, and the servers its cluster announces are ignored (the path reaches the profile's own).
+pub fn options_via(profile: &ConnectNatsProfile, via: Via) -> Result<Prepared, ToolError> {
+    let Via::Route(routed) = via else {
+        return options(profile);
+    };
+    let path = Path::new(routed);
+    let tls = profile.tls.clone().unwrap_or_default();
+    let mut prepared = prepare(profile, client_config_dialling(&tls, &path.name))?;
+    prepared.options = prepared.options.ignore_discovered_servers();
+    prepared.path = Some(path);
+    Ok(prepared)
 }
 
 /// [`options`] with the TLS configuration already built (or why it could not be). It is only
@@ -344,6 +412,7 @@ fn prepare(
         auth,
         request_timeout,
         connection_name,
+        path: None,
     })
 }
 
@@ -402,11 +471,14 @@ pub fn connect_error(e: async_nats::ConnectError, auth: NatsAuth, servers: &[Str
 /// The handle's identity, known once the hub registered it (for status events).
 pub type Slot = Arc<OnceLock<(String, String)>>;
 
-/// Reports the client's own reconnects on `app.events` (spec §2.2, "Status").
-pub fn status_callback(options: ConnectOptions, hub: Arc<Hub>, slot: Slot) -> ConnectOptions {
+/// The options of `prepared`, reporting the client's own reconnects on `app.events` (spec §2.2,
+/// "Status").
+pub fn status_callback(prepared: &Prepared, hub: Arc<Hub>, slot: Slot) -> ConnectOptions {
+    let path = prepared.path.clone();
     // The first `Connected` is the connection `connect` answers for (the hub announces it).
     let reconnecting = Arc::new(AtomicBool::new(false));
-    options.event_callback(move |event| {
+    prepared.options.clone().event_callback(move |event| {
+        let path = path.clone();
         let hub = Arc::clone(&hub);
         let slot = Arc::clone(&slot);
         let reconnecting = Arc::clone(&reconnecting);
@@ -463,7 +535,13 @@ pub fn status_callback(options: ConnectOptions, hub: Arc<Hub>, slot: Slot) -> Co
                     }
                     (current, Some(format!("server error: {e}")))
                 }
-                async_nats::Event::ClientError(e) => (current, Some(format!("client error: {e}"))),
+                async_nats::Event::ClientError(e) => {
+                    // Along a path, the hop that failed says more than the client can.
+                    let on_path = path.as_ref().and_then(|p| p.failure());
+                    let message =
+                        on_path.map_or_else(|| format!("client error: {e}"), |e| e.message);
+                    (current, Some(message))
+                }
                 async_nats::Event::Draining | async_nats::Event::Closed => return,
             };
             hub.status(session, TOOL, conn_id, state, message);
@@ -486,6 +564,8 @@ pub struct NatsClient {
     pub redeliveries: super::dead_letters::Redeliveries,
     /// The server's JetStream API level, read once (DOC-21 §6.8.2); `None` before NATS 2.11.
     pub api_level: tokio::sync::OnceCell<Option<u32>>,
+    /// The loopback listeners of a connection along a path, released with it.
+    _forwarder: Option<Forwarder>,
 }
 
 /// The JetStream API level of NATS 2.12 (`api.level` in `$JS.API.INFO`): counters, schedules at a
@@ -524,7 +604,7 @@ pub fn check_level(
 
 impl NatsClient {
     pub fn new(
-        client: async_nats::Client,
+        (client, forwarder): (async_nats::Client, Option<Forwarder>),
         profile: &ConnectNatsProfile,
         prepared: &Prepared,
     ) -> NatsClient {
@@ -550,6 +630,7 @@ impl NatsClient {
             ),
             redeliveries: Default::default(),
             api_level: Default::default(),
+            _forwarder: forwarder,
         }
     }
 

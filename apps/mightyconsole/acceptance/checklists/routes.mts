@@ -3,8 +3,8 @@
 // reaches) with the Docker, Temporal and LangGraph profiles beside it. Named routes are gone: every
 // SSH host, proxy and connection has one line saying where it is reached from. The server's checks:
 // tests/tree.rs (lines, confirmation, secrets, impact check, Docker sockets), tests/tree_migration.rs
-// (what an old store's routes become, and an old file's import), tests/docker.rs and
-// tests/langgraph.rs (the tools through a proxy), the team that shares one SSH host (tests/docker.rs, tests/docker_lab.rs), tests/routes_lab.rs (feature lab-tests) and
+// (what an old store's routes become, and an old file's import), tests/docker.rs,
+// tests/nats.rs and tests/langgraph.rs (the tools through a proxy), the team that shares one SSH host (tests/docker.rs, tests/docker_lab.rs), tests/routes_lab.rs (feature lab-tests) and
 // net-route's own lab test. The UI's: test/network.test.tsx and test/connection-tree.test.ts
 // (jsdom); the screens are walked by the `network-map` checklist. Run
 // `pnpm --filter @byterygon/mightyconsole acceptance routes --lab-up --strict`.
@@ -62,6 +62,18 @@ export default {
         cargo("a_docker_socket_on_an_ssh_host_goes_through_the_host_s_path"),
         lab("docker_on_the_internal_network_over_tcp_through_squid_and_with_tls_through_dante"),
         lab("temporal_and_langgraph_through_squid"),
+      ],
+    },
+    {
+      id: "nats",
+      text: "(TSK-118, DOC-23 §7 and Open question (a)) NATS connects along the line into it, though its client takes no dialer: through HTTP CONNECT, SOCKS5, an SSH channel and an SSH command (`nc` on a login that may not forward). TLS checks the server's own name, never the loopback address the client dials; the cluster's announced servers are not dialled; a local listener takes one connection each time it is armed; and after the path's SSH session drops the connection says reconnecting, then connected, by itself.",
+      lab: true,
+      checks: [
+        cargo("a_listener_takes_one_connection_each_time_it_is_armed"),
+        cargo("tls_along_a_path_checks_the_server_s_real_name"),
+        cargo("a_path_s_outage_is_told_with_its_hop_and_the_client_comes_back_along_it"),
+        lab("nats_with_tls_through_squid_and_dante_checks_the_server_s_own_name"),
+        lab("nats_behind_a_jump_host_comes_back_after_its_session_drops"),
       ],
     },
     {

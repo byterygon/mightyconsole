@@ -428,6 +428,26 @@ def ensure_jumps():
     print("generate: added the routes jump hosts")
 
 
+def ensure_routes_nats():
+    """TLS for the routes profile's NATS server (TSK-118): a CA of its own and a certificate for its
+    name on the internal network only, so a client that checks any other name (127.0.0.1, where a
+    path's forwarder listens) is refused. Added to an existing credentials.json."""
+    path = os.path.join(OUT, "credentials.json")
+    with open(path) as f:
+        credentials = json.load(f)
+    routes = credentials.get("routes")
+    if routes is None or "nats" in routes:
+        return
+    ca_key, ca_cert = ca()
+    write("routes/nats-ca.pem", ca_cert.public_bytes(serialization.Encoding.PEM))
+    key, cert = leaf(ca_key, ca_cert, "routes-nats", ["nats.routes.internal"], [])
+    write("routes/nats.pem", cert.public_bytes(serialization.Encoding.PEM))
+    write("routes/nats-key.pem", pem_key(key))
+    routes["nats"] = {"address": "nats.routes.internal:4222", "caFile": "routes/nats-ca.pem"}
+    write("credentials.json", json.dumps(credentials, indent=2) + "\n")
+    print("generate: added TLS for the routes NATS server")
+
+
 def ensure_docker_tcp():
     """Docker's TCP API (TSK-116, DOC-23 section 6.5): a CA of its own, the Engine's certificate
     (2376, `dockerd --tlsverify`) and a client certificate it accepts; 2375 is the same Engine
@@ -482,6 +502,7 @@ def main(argv):
         ensure_routes()
         ensure_routes_decoy()
         ensure_jumps()
+        ensure_routes_nats()
         ensure_docker_tcp()
         print("generate: lab/.generated is already there (use --force for new credentials)")
         return 0
@@ -562,6 +583,7 @@ def main(argv):
     ensure_routes()
     ensure_routes_decoy()
     ensure_jumps()
+    ensure_routes_nats()
     ensure_docker_tcp()
     print(f"generate: wrote {OUT}")
     return 0

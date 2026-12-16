@@ -100,21 +100,24 @@ export type Kind = { kind: "sshHost" | "proxy" } | { kind: "connection"; tool: s
 /**
  * Why the line `from` + `method` cannot go into a thing of this kind, or `null`:
  * `directOnly` (the tool cannot follow a path yet), `socketProxy` (a proxy cannot open a unix
- * socket), `socketMethod` (a socket is local or over an SSH channel).
+ * socket), `socketMethod` (a socket is local or over an SSH channel), `registry` (a NATS
+ * connection's Schema Registry does not follow a path yet).
  */
-export function lineRefusal(kind: Kind, from: Parent, method: LineMethod): "directOnly" | "socketProxy" | "socketMethod" | null {
+export function lineRefusal(kind: Kind, from: Parent, method: LineMethod): "directOnly" | "socketProxy" | "socketMethod" | "registry" | null {
   if (kind.kind !== "connection") return null;
   if (kind.tool === "docker" && kind.fields["transport"] === "socket") {
     if (from.kind === "proxy") return "socketProxy";
     const fits = (from.kind === "server" && method === "tcp") || (from.kind === "sshHost" && method === "sshChannel");
     return fits ? null : "socketMethod";
   }
-  if ((kind.tool === "nats" || kind.tool === "echo") && !(from.kind === "server" && method === "tcp")) return "directOnly";
-  return null;
+  if (from.kind === "server" && method === "tcp") return null;
+  if (!takesPath(kind.tool)) return "directOnly";
+  const registry = kind.fields["schemaRegistry"] as { url?: string } | null | undefined;
+  return kind.tool === "nats" && registry?.url?.trim() ? "registry" : null;
 }
 
 /** Whether a connection of `tool` can be reached any other way than from this server over TCP. */
-export const takesPath = (tool: string): boolean => tool !== "nats" && tool !== "echo";
+export const takesPath = (tool: string): boolean => tool !== "echo";
 
 export interface ParentChoice {
   node: TreeNode;

@@ -1610,10 +1610,6 @@ pub fn takes_routes(tool: &str, fields: &Value) -> Result<(), ProfileError> {
             &field,
             "the echo tool connects to nothing: no route",
         )),
-        "nats" => Err(invalid(
-            &field,
-            "NATS connects through routes with its loopback forwarder (TSK-118), not yet",
-        )),
         "docker" if super::docker::transport(fields) == Some("socket") => Err(invalid(
             &field,
             "a local socket is on this server's own machine: it takes no route",
@@ -1890,6 +1886,7 @@ mod tests {
         assert!(takes_routes("temporal", &json!({})).is_ok());
         assert!(takes_routes("docker", &json!({ "transport": "tcp" })).is_ok());
         assert!(takes_routes("docker", &json!({ "transport": "socket" })).is_err());
-        assert!(takes_routes("nats", &json!({})).is_err());
+        assert!(takes_routes("nats", &json!({})).is_ok());
+        assert!(takes_routes("echo", &json!({})).is_err());
     }
 }
