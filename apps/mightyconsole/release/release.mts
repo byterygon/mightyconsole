@@ -14,7 +14,7 @@
 //
 // Versions (Uy Son, 2026-11-17): each tool ships when it is done. A finished tool adds
 // `notes/<N>-<tool>.md` (its "Release after this tool" notes), N counting from 1 in the order the
-// tools finish; the version is `0.1.0-alpha.<N>` for the highest N, and `0.1.2` (BASE_VERSION) once all six are
+// tools finish; the version is `0.1.0-alpha.<N>` for the highest N, and `0.1.3` (BASE_VERSION) once all six are
 // in. `notes/0-foundation.md` is the base every release starts from (`0.1.0-alpha.0` is a build
 // of the foundation alone). A fix release of the same tools is `0.1.0-alpha.<N>.<R>`, set by the
 // one-line file `FIX` (`<N>.<R>`, e.g. `2.1`; Uy Son, 2026-11-19; stale once a tool is added).
@@ -34,7 +34,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const RELEASE_DIR = dirname(fileURLToPath(import.meta.url));
 export const APP_DIR = resolve(RELEASE_DIR, "..");
-export const BASE_VERSION = "0.1.2";
+export const BASE_VERSION = "0.1.3";
 
 /** The six tools of v0.1 (DOC-20), in the spec's order, with their build tasks. */
 export const TOOLS = [
@@ -120,10 +120,14 @@ export function releaseNotes(notes: readonly Note[], fix = readFix(notes.length 
   const lines = [`# Mightyconsole ${version}`, ""];
   if (version === BASE_VERSION)
     lines.push(
-      "All six tools are in, and a seventh: the API client (OpenAPI specs, requests and their history, auth,",
-      "variables and secrets, chaining and checks, imports from cURL, HAR, Postman, Insomnia and Bruno). Also new",
-      "since 0.1.1, for NATS: counters, message schedules, atomic batch publish, reset a consumer's position, and",
-      "the NATS 2.12/2.14 stream settings.",
+      "All six tools are in, and a seventh, the API client. New since 0.1.2, mostly for NATS:",
+      "",
+      "- Dead letters: you choose which streams and consumers a dead-letter stream captures; Deliver again works on",
+      "  more than 100 messages; advisories show their date; the message opens in the full viewer.",
+      "- Monitor: when the server does not answer it says so and keeps the last numbers, instead of Live and zeros;",
+      "  its screens have clearer filters, units, and loading and empty states.",
+      "- The connection says reconnecting for as long as its NATS server is away, and comes back by itself.",
+      "- The count and offset fields of NATS and Kafka messages are wide enough for their numbers.",
       "",
     );
   else lines.push(`Alpha ${tools.length} of 6: ${tools.length === 0 ? "the base alone, no tool yet" : `tools in so far: ${tools.map((t) => toolName(t.id)).join(", ")}`}.`, "");
@@ -147,6 +151,7 @@ export function releaseNotes(notes: readonly Note[], fix = readFix(notes.length 
     "## Known limits",
     "",
     "- Everyone signs in: built-in accounts (sign-up open by default) and OIDC; the default administrator's password is in DATA/admin-password (README.md). Roles are per tool and risk; a new account is a member with personal profiles only (README.md).",
+    "- When a NATS server goes away, text typed in an open NATS form (a new stream, a publish batch) is lost, and a running Subscribe must be started again.",
     "- Not code-signed; no updater (install a new release by replacing the file or loading the new image).",
     "",
   );
