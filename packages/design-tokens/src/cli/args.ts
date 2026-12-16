@@ -62,7 +62,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   {
     name: "fix",
     usage: "by-tokens fix [--theme <name|file>] [--out <file>] [--dry-run]",
-    summary: "Apply the suggested fix of every rule the theme breaks, one at a time and validating after each (the Theme Studio's Fix all), and write the theme file. Warnings, such as a reduced chroma, are left alone. Exit 1 when errors remain that have no fix.",
+    summary: "Apply the suggested fix of every rule the theme breaks, one at a time and validating after each (the Theme Studio's Fix all), and write the theme file. A preset's brand or neutral colour that its overrides keep after the seed changed (override-pins-preset) follows the seed; other warnings, such as a reduced chroma, are left alone. Exit 1 when errors remain that have no fix.",
     options: [
       THEME,
       { name: "--out", value: "<file>", summary: "where to write the fixed theme (default: the theme file itself; required for a built-in preset)" },
@@ -110,7 +110,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     usage: "by-tokens preset list | show <name> | create <name> [--from <preset>] [--set <path>=<value>]... [--unset <path>]... [--out <file>] [--force]",
     summary: "List the built-in themes, print one, or start a new theme file from one.",
     options: [
-      { name: "--from", value: "<preset>", summary: "the preset to start from (default: none, the engine defaults)" },
+      { name: "--from", value: "<preset>", summary: "the preset to copy, seeds and overrides (default: default, as the Theme Studio's New theme)" },
       { name: "--set", value: "<path>=<value>", repeat: true, summary: "change a seed or an override, for example seeds.colors.brand.hue=150 or overrides.color.fg.link={color.brand.12}" },
       { name: "--unset", value: "<path>", repeat: true, summary: "remove an override or a seed, for example overrides.color.brand.9 (an override that pins a step the new seed should reach)" },
       { name: "--out", value: "<file>", summary: "where to write the new theme (default: ./<name>.theme.json)" },

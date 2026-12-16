@@ -20,6 +20,7 @@ import {
   type TokenValue,
   SCHEMA_VERSION,
 } from "./model.js";
+import { pinDiagnostics } from "./pins.js";
 import { type ResolvedSeeds, resolveSeeds } from "./seeds.js";
 import { closest, isPlainObject } from "./util.js";
 import { colorValue, isValidPath, parseLiteral } from "./values.js";
@@ -149,6 +150,7 @@ export function generateTokens(theme: unknown, catalog: Catalog = DEFAULT_CATALO
 
   const rampNames = Object.keys(seeds.colors).sort((a, b) => rampOrder(a) - rampOrder(b));
   const neutralSeed = seeds.colors["neutral"];
+  const ramps = new Map<string, Ramp>();
   for (const scheme of ["light", "dark"] as const) {
     const reference = neutralSeed ? generateRamp(neutralSeed, scheme, { thresholds, solidText: "higher-contrast" }) : undefined;
     for (const rampName of rampNames) {
@@ -156,6 +158,7 @@ export function generateTokens(theme: unknown, catalog: Catalog = DEFAULT_CATALO
       const generated =
         rampName === "neutral" && reference ? reference : generateRamp(seed, scheme, { thresholds, ...(reference ? { reference } : {}) });
       addRamp(rampName, scheme, generated, add);
+      ramps.set(groupName(rampName, scheme), generated);
       for (const warning of generated.warnings) {
         const token = `color.${groupName(rampName, scheme)}.${warning.step}`;
         if (warning.kind === "gamut") {
@@ -208,6 +211,7 @@ export function generateTokens(theme: unknown, catalog: Catalog = DEFAULT_CATALO
     themeError("overrides", "overrides must be an object of token path to value");
   } else if (overrides) {
     for (const [path, input] of Object.entries(overrides)) applyOverride(path, input, tokens, axes, diagnostics);
+    diagnostics.push(...pinDiagnostics(overrides, ramps, thresholds));
   }
 
   const set: TokenSet = {

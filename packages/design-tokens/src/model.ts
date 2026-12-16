@@ -267,9 +267,9 @@ export type Severity = "error" | "warning";
 export interface Fix {
   /** One sentence: what to change. */
   readonly summary: string;
-  /** Ready to merge into the theme file's `overrides`. */
+  /** Ready to merge into the theme file's `overrides`; `null` removes one. */
   readonly overrides?: Readonly<Record<string, unknown>>;
-  /** Ready to merge into the theme file's `seeds`. */
+  /** Ready to merge into the theme file's `seeds`; `null` removes one. */
   readonly seeds?: unknown;
   /** Other ways to fix it. */
   readonly alternatives?: readonly { readonly summary: string; readonly overrides?: Readonly<Record<string, unknown>> }[];

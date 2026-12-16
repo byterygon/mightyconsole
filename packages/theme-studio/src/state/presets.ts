@@ -1,7 +1,7 @@
 // The built-in presets: the theme files in packages/design-tokens/themes/, the folder by-tokens
 // reads, bundled at build time (Vite's import.meta.glob, so nothing is fetched at run time). Labels
 // and order come from the engine (`presetLabel`, `presetOrder`); the Studio names no preset itself.
-import { presetLabel, presetOrder } from "@byterygon/design-tokens";
+import { duplicateTheme, presetLabel, presetOrder } from "@byterygon/design-tokens";
 import type { ThemeDoc } from "./theme-edit.ts";
 
 const FILES = import.meta.glob<ThemeDoc>("../../../design-tokens/themes/*.theme.json", { eager: true, import: "default" });
@@ -33,3 +33,6 @@ export function presetTheme(preset: Preset): ThemeDoc {
   const { $schema: _schema, ...theme } = structuredClone(preset.theme) as ThemeDoc & { $schema?: unknown };
   return theme;
 }
+
+/** A new theme: a full copy of a preset, the file `by-tokens preset create <name> --from <preset>` writes. */
+export const newTheme = (preset: Preset, name: string): ThemeDoc => duplicateTheme(preset.theme, name, preset.name);

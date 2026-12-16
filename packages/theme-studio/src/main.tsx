@@ -1,4 +1,4 @@
-// Entry point. The state is read (URL hash, then browser storage, then the default theme) before
+// Entry point. The state is read (URL hash, then browser storage, then a new theme) before
 // the first render, so the first paint already has the right theme.
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

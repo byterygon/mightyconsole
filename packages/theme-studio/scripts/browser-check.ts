@@ -332,13 +332,15 @@ async function main(argv: string[]): Promise<number> {
     const page = await openPage(cdp);
     const studio = pathToFileURL(join(DIST, "index.html")).href;
 
-    // 1. A fresh profile from file://: the default theme, interactive.
+    // 1. A fresh profile from file://: a full copy of the default preset, interactive.
     const start = Date.now();
     await page.navigate(studio);
     await until(page, READY, "the Studio to render");
     report["interactiveMs"] = Date.now() - start;
-    // A new theme takes the engine defaults: the default preset's seeds (Aurora, radius 4).
-    check((await page.evaluate<string>(VAR("--by-radius-md"))) === "4px", "file://: the engine default radius.md is 4px");
+    // Aurora's seeds (radius 4) and its overrides (radius.lg 8, the glow on the backdrop).
+    const first = await page.evaluate<string[]>(`["--by-radius-md", "--by-radius-lg", "--by-color-backdrop-glow-1"].map((name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim())`);
+    const glow = await page.evaluate<string>(VAR("--by-color-brand-4"));
+    check(JSON.stringify(first) === JSON.stringify(["4px", "8px", glow]), `file://: a first visit opens the full Aurora look (${first.join(", ")})`);
     await until(page, `document.querySelector('[data-slot="sql-editor"] .monaco-editor') !== null`, "Monaco to start from file://", 30_000);
     if (shots) await page.screenshot(join(shots, "default-file.png"));
 
@@ -393,6 +395,34 @@ async function main(argv: string[]): Promise<number> {
       "share link: opens the shared theme",
     );
     check((await page.evaluate<string>(`document.documentElement.dataset.theme`)) === "dark", "share link: opens the shared view (Terminal is dark first)");
+
+    // 2b'. New theme: a card per preset, a copy of the chosen one; then a brand its pinned colours
+    //      do not follow, until the engine's fix is applied.
+    const CHOOSE = (label: string) => `(() => { const l = [...document.querySelectorAll('[role="dialog"] [role="radiogroup"] label')].find((e) => e.textContent.trim().endsWith(${JSON.stringify(label)})); if (!l) return false; l.querySelector('[role="radio"]').click(); return true; })()`;
+    for (const mode of ["Dark", "Light"]) {
+      await page.evaluate(CLICK("button", mode));
+      check(await page.evaluate<boolean>(CLICK("button", "New theme")), "the New theme button exists");
+      await until(page, `document.querySelectorAll('[role="dialog"] [role="radiogroup"] [data-studio-preview]').length === ${allPresets.length}`, "a New theme card for every preset");
+      if (shots) {
+        await sleep(600);
+        await page.screenshot(join(shots, `new-theme-${mode.toLowerCase()}.png`));
+      }
+      if (mode === "Light") break;
+      await page.key("Escape", "Escape", 27);
+      await sleep(400);
+    }
+    check(await page.evaluate<boolean>(CHOOSE("Paper")), "new theme: the Paper card");
+    await until(page, `document.querySelector('[role="dialog"] [role="radiogroup"] [role="radio"][aria-checked="true"]').closest("label").textContent.trim().endsWith("Paper")`, "Paper to be chosen");
+    await page.evaluate(CLICK('[role="dialog"] button', "Create theme"));
+    await until(page, `${VAR("--by-radius-md")} === "${presetRadius("paper")}px" && document.querySelector('input[aria-label="Theme name"]').value === "my-theme"`, "the copy of Paper to open");
+    const aurora = JSON.parse(readFileSync(join(TOKENS, "themes", "default.theme.json"), "utf8")) as { seeds: { colors: { brand: { hue: number } } } };
+    aurora.seeds.colors.brand.hue = 200;
+    await page.navigate(`${studio}${await encodeState({ theme: aurora as unknown as Record<string, unknown>, mode: "light" })}`);
+    await until(page, READY, "Aurora with another brand hue");
+    check((await page.evaluate<string>(VAR("--by-color-brand-9"))).includes("282.5"), "pinned colours: the accent is still the preset's");
+    if (shots) await page.screenshot(join(shots, "pinned-light.png"));
+    check(await page.evaluate<boolean>(CLICK("button", "Follow the brand seed")), "pinned colours: the brand seed offers the fix");
+    await until(page, `${VAR("--by-color-brand-9")}.includes(" 200)") && document.querySelector('[role="status"]').textContent.includes("contrast checks pass")`, "the accent to follow the new brand, every pair passing");
 
     // 2c. The contrast report: a theme whose muted text fails in light mode, the one-click fix.
     const faded = { schemaVersion: 1, name: "faded", overrides: { "color.neutral.11": "oklch(0.7 0.012 275)" } };

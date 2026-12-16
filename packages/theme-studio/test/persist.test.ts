@@ -1,6 +1,7 @@
 import { decodeState, encodeState } from "@byterygon/design-tokens";
 import { describe, expect, test } from "vitest";
-import { STORAGE_KEY, loadState, saveState, startingTheme } from "../src/state/persist.ts";
+import { STORAGE_KEY, loadState, saveState } from "../src/state/persist.ts";
+import { PRESETS } from "../src/state/presets.ts";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
@@ -18,7 +19,10 @@ describe("loadState", () => {
     const fromStorage = await loadState("", memoryStorage({ [STORAGE_KEY]: stored }));
     expect([fromStorage.source, fromStorage.theme["name"]]).toEqual(["storage", "stored"]);
     const fresh = await loadState("", memoryStorage());
-    expect([fresh.source, fresh.theme, fresh.view]).toEqual(["default", startingTheme(), { mode: "light", density: "comfortable" }]);
+    // A first visit is the full Aurora look: the default preset's seeds and overrides under a new name.
+    const { $schema: _schema, ...aurora } = PRESETS[0]!.theme;
+    expect(aurora["name"]).toBe("default");
+    expect([fresh.source, fresh.theme, fresh.view]).toEqual(["default", { ...aurora, name: "my-theme", description: "Based on the default preset." }, { mode: "light", density: "comfortable" }]);
   });
 
   test("without a view in the state, the theme's own default scheme and density apply", async () => {

@@ -39,11 +39,10 @@ pnpm --filter @byterygon/design-tokens tokens import ./globals.css --name ocean 
 pnpm --filter @byterygon/design-tokens tokens explain color.bg.surface
 pnpm --filter @byterygon/design-tokens tokens search hover background
 pnpm --filter @byterygon/design-tokens tokens diff default ./my.theme.json
-pnpm --filter @byterygon/design-tokens tokens preset create my-theme --set seeds.colors.brand.hue=150   # starts empty (engine defaults)
-pnpm --filter @byterygon/design-tokens tokens preset create my-aurora --from default --set seeds.radius=6   # copies a preset
-pnpm --filter @byterygon/design-tokens tokens preset create ocean --from default --set seeds.colors.brand.hue=200 \
-  --unset overrides.color.brand.9 --unset overrides.color.brand.10 --unset overrides.color.brand.11 \
-  --unset overrides.color.brand-dark.9 --unset overrides.color.brand-dark.10 --force   # see "Presets"
+pnpm --filter @byterygon/design-tokens tokens preset create my-theme --set seeds.radius=6   # a full copy of default (Aurora)
+pnpm --filter @byterygon/design-tokens tokens preset create my-paper --from paper          # a full copy of another preset
+pnpm --filter @byterygon/design-tokens tokens preset create ocean --set seeds.colors.brand.hue=200 --force   # another brand: then
+pnpm --filter @byterygon/design-tokens tokens fix --theme ./ocean.theme.json               # its pinned colours follow it (see "Presets")
 pnpm --filter @byterygon/design-tokens tokens export css --theme ./my.theme.json
 pnpm --filter @byterygon/design-tokens tokens export monaco --theme paper      # also registry, ts, dtcg, figma, tailwind, shadcn, theme
 pnpm --filter @byterygon/design-tokens tokens hash encode --theme ./my.theme.json --mode dark   # a Theme Studio URL hash
@@ -69,13 +68,15 @@ name the role a raw colour, an arbitrary value or a raw space step should be.
       "alternatives": [ { "summary": "...", "overrides": { "color.fg.subtle": { "light": "{color.neutral.10}" } } } ] } } ] }
 ```
 
-`fix.overrides` and `fix.seeds` are ready to merge into the theme file. A contrast fix is solved
+`fix.overrides` and `fix.seeds` are ready to merge into the theme file; `null` there removes that
+override or seed. A contrast fix is solved
 against every background the role is paired with in that mode, so applying it once clears all of
 that role's failures. A failing contrast measurement (`validate --contrast`, the Studio's Contrast
 tab) carries the same `fix`. Command-line mistakes come back as `"error": { "code", "message", "fix" }`.
 
 `by-tokens fix --theme <file>` applies them (`src/fix.ts`, the Theme Studio's Fix all): the first
-error that has a fix, then validate again, until no error has one; warnings (gamut) are left. It
+error that has a fix, then validate again, until no error has one. Of the warnings it applies
+`override-pins-preset` (see "Presets"), before the contrast errors it causes, and leaves gamut. It
 writes the theme file in place (`--out` elsewhere; required for a built-in preset) and reports each
 applied fix; `--dry-run` writes nothing and prints the fixed file. `applyFix(theme, fix, set)` is the
 one-fix step: overrides replace the theme's for that token, except that a per-mode fix keeps the
@@ -213,8 +214,8 @@ column is the theme name; the second is its label, `PRESET_LABELS` in `src/prese
 gives the order of `by-tokens preset list` and of the Theme Studio's gallery (`presetOrder`). A test
 fails when a file in `themes/` has no label or a label has no file: add both together.
 
-`src/presets.ts` also holds `duplicateTheme` (what `preset create --from` writes, and the Studio's
-Duplicate) and `copyName` (`<name>-copy`, `-copy-2`...). It holds no theme data: the files are the
+`src/presets.ts` also holds `duplicateTheme` (what `preset create` writes, and the Studio's New theme
+and Duplicate) and `copyName` (`<name>-copy`, `-copy-2`...). It holds no theme data: the files are the
 presets, read from `themes/` by the CLI and bundled by the Studio.
 
 `default` is Aurora (DOC-17 open question 104, TSK-57): its file is the former `aurora.theme.json`
@@ -242,16 +243,30 @@ every preset and compares the committed ones byte for byte. `registry-theme.json
 is also `packages/ui/registry/theme-<preset>.json`, made by the same function from the committed
 CSS; a test compares the two.
 
-**A new brand hue from `default`.** Aurora pins its light brand steps 9 to 11 and its dark steps 9
-and 10 by override (the full chroma of #6b4eff), so `--set seeds.colors.brand.hue=...` alone leaves
-the accent solid violet; `preset create` says so in a note and names the `--unset
-overrides.color.brand.9` (10, 11, `brand-dark.9`, `brand-dark.10`) to add. It also pins `radius.lg` (8 px), which a new `seeds.radius` does not reach (`--unset
-overrides.radius.lg`; the note names it too). Start from `classic` or no `--from` to avoid the pins. `preset create` writes nothing when
-the theme breaks a rule unless `--force` is given (exit 1 still); then run `by-tokens fix` and
-`validate`. At some hues (150, 200 from Aurora's lightness steps) no single `color.brand.contrast`
-passes 4.5:1 on accent steps 9 and 11 at once and `fix` alternates between the two answers: alias
-`color.accent.bg-active` to step 10 (`{ "light": "{color.brand.10}" }`) or move the hue (DOC-17
-open question 122).
+**A new brand or neutral in a copied preset** (DOC-17 question 108, TSK-60). A new theme is a full
+copy of a preset, seeds and overrides. Most overrides are aliases and follow a new seed (Aurora's
+glows, canvas and ring). The literals on ramp steps do not, and cannot be aliases, because a
+primitive holds a literal. `PRESET_PINS` (`src/pins.ts`) lists them, and a test keeps it equal to
+`themes/`: Aurora's light brand steps 9-11 and dark 9-10 (the full chroma of #6b4eff) and its
+`color.neutral-dark.10`, and High contrast's `color.neutral.11` and `color.neutral-dark.11`. When
+the seed no longer gives what it gave in the preset, `generateTokens` reports one
+`override-pins-preset` warning per ramp, so `validate`, `preset create`, the MCP server and the
+Studio all show it, with the fix that follows the new seed:
+
+- brand: the pins are removed, and with them the `solid` lightness chosen for #6b4eff, which at green
+  and cyan hues takes neither white nor ink on every accent step;
+- neutral: the pinned lightness stays (a contrast pair needs it) and takes the seed's hue and chroma.
+
+It is a warning because keeping the preset's colour is a valid choice: leave it alone. `by-tokens
+fix` applies it, then fixes the contrast failures that are left; a test does this over the hue
+circle and expects none. With Aurora's pins still in place some hues (about 120 to 200) break
+contrast, so `preset create` writes nothing there without `--force` (exit 1 still). Detection is by
+the pin's own value (a neutral pin by its lightness), so a colour someone changed by hand is theirs
+and is not reported. `radius.lg` (8 px) is pinned too and a new `seeds.radius` does not reach it:
+`preset create` says so in a note (`--unset overrides.radius.lg`).
+
+There is no option for an empty theme: a file with only `schemaVersion` and `name` is still valid
+and means the engine defaults.
 
 To use a theme of your own in a project: the MCP server's `install_theme` (`packages/mcp`), or
 `by-tokens export registry --theme <file>` for the shadcn CLI, or `export css` / `tailwind` /
@@ -308,8 +323,9 @@ step 11) for invalid edges. Those carry the `ui` pairs; `color.accent.bg` and
 `alias-cycle`, `alias-type-mismatch`, `tier-direction`, `path-collision`,
 `raw-color-outside-primitive`, `contrast`, `contrast-apca`, `contrast-pair-unknown-token`,
 `output-mapping`, and for the theme file `theme-schema`, `seed-invalid`,
-`override-unknown-token`, `override-invalid-value`, `ramp-contrast-unreachable`. `gamut` is a
-warning: a seed chroma that sRGB cannot show was reduced (hue and lightness are kept).
+`override-unknown-token`, `override-invalid-value`, `ramp-contrast-unreachable`. Two are warnings:
+`gamut` (a seed chroma that sRGB cannot show was reduced; hue and lightness are kept) and
+`override-pins-preset` (a copied preset's own colour stays where the seed has moved; see "Presets").
 
 Contrast is measured on the 8-bit sRGB colours a screen shows, in every mode a pair depends on;
 a translucent background is composited over the surface under it first. A pair's `over` may be a
@@ -335,7 +351,7 @@ nearest alpha of the same colour that passes as its fix.
 - **A preset**: add `themes/<name>.theme.json`, run `tokens validate --theme <name>` (it prints each
   failing pair with a fix that can be pasted into the theme file), then `tokens build --theme <name>`
   and commit `generated/<name>/`. The drift test, the contrast test and the output-directory test
-  pick up every file in `themes/`.
+  pick up every file in `themes/`. A literal on a ramp step also goes in `PRESET_PINS`.
 - **A text role**: five tokens, `text.<role>.{family,size,weight,leading,tracking}`, aliasing the
   `font.*` scales (`type.ts`: an entry in `TEXT_ROLES` with a Fluent ramp step and a weight). It is five tokens and not a DTCG `typography` composite because the
   engine handles every type it has in all its outputs and Figma has no typography variable.

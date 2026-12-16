@@ -24,7 +24,7 @@ afterEach(() => {
 
 const $ = <T extends Element = HTMLElement>(selector: string) => document.body.querySelector<T>(selector);
 const $$ = <T extends Element = HTMLElement>(selector: string) => [...document.body.querySelectorAll<T>(selector)];
-const byText = (selector: string, text: string) => $$(selector).find((element) => element.textContent?.trim() === text);
+const byText = <T extends Element = HTMLElement>(selector: string, text: string) => $$<T>(selector).find((element) => element.textContent?.trim() === text);
 const styleText = () => document.head.querySelector(`style[${THEME_STYLE_ATTRIBUTE}]`)?.textContent ?? "";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -61,8 +61,11 @@ function click(element: Element) {
   });
 }
 
+/** The smallest theme file, every value the engine default: an edit is all the file then holds. */
+const BARE: ThemeDoc = { schemaVersion: 1, name: "my-theme" };
+
 /** Renders the Studio and returns the hashes it saves, newest last. */
-function mount(theme: ThemeDoc = startingTheme(), view: Loaded["view"] = { mode: "light", density: "comfortable" }) {
+function mount(theme: ThemeDoc = BARE, view: Loaded["view"] = { mode: "light", density: "comfortable" }) {
   const saved: string[] = [];
   container = document.createElement("div");
   document.body.append(container);
@@ -92,7 +95,7 @@ async function lastSavedTheme(saved: string[], check: (state: NonNullable<Awaite
 
 describe("Theme Studio", () => {
   test("writes the theme's tokens.css, as the export renders it, and the view on the root", async () => {
-    mount();
+    mount(startingTheme());
     expect(styleText()).toBe(renderTokensCss(generateTokens(startingTheme()).set, "Theme Studio"));
     expect(document.documentElement.dataset["theme"]).toBe("light");
     expect(document.documentElement.dataset["density"]).toBe("comfortable");
@@ -119,11 +122,11 @@ describe("Theme Studio", () => {
     key(radius, "ArrowUp");
     // The engine default (the default preset's seed, Aurora) is 4 px.
     await waitFor(() => expect(styleText()).toContain("--by-radius-md: 6px;"));
-    await lastSavedTheme(saved, (state) => expect(state.theme).toEqual({ ...startingTheme(), seeds: { radius: 6 } }));
+    await lastSavedTheme(saved, (state) => expect(state.theme).toEqual({ ...BARE, seeds: { radius: 6 } }));
 
     click($('button[aria-label="Reset shape and type"]')!);
     await waitFor(() => expect(styleText()).toContain("--by-radius-md: 4px;"));
-    await lastSavedTheme(saved, (state) => expect(state.theme).toEqual(startingTheme()));
+    await lastSavedTheme(saved, (state) => expect(state.theme).toEqual(BARE));
   });
 
   test("the colour picker: a palette swatch sets the ramp's hue and chroma; the plane moves by keyboard; a pasted colour works", async () => {
@@ -172,7 +175,7 @@ describe("Theme Studio", () => {
   });
 
   test("an invalid override is the engine's diagnostic, shown on the token and in Problems", async () => {
-    mount({ ...startingTheme(), overrides: { "color.fg.link": "#ff0000" } });
+    mount({ ...BARE, overrides: { "color.fg.link": "#ff0000" } });
     expect($('[role="status"]')!.textContent).toMatch(/problem/);
     click($$('[role="tab"]').find((tab) => tab.textContent?.startsWith("Problems"))!);
     await waitFor(() => expect(document.body.textContent).toMatch(/raw-color-outside-primitive|override-invalid-value/));
@@ -190,7 +193,7 @@ describe("Theme Studio", () => {
   });
 
   test("Export: each format with its install note, Copy and Download of the exact export", async () => {
-    const theme = { ...startingTheme(), name: "ocean", seeds: { colors: { brand: { hue: 200 } } } };
+    const theme = { ...BARE, name: "ocean", seeds: { colors: { brand: { hue: 200 } } } };
     mount(theme);
     const downloads: { name: string; text: Promise<string> }[] = [];
     const created = URL.createObjectURL;
@@ -236,6 +239,42 @@ describe("Theme Studio", () => {
     expect(document.body.textContent).toContain("color.bg");
   });
 
+  test("New theme: a preset's card and a name give a full copy of it; Aurora is chosen at first", async () => {
+    const saved = mount();
+    click(byText("button", "New theme")!);
+    await waitFor(() => expect($('[role="dialog"] [role="radiogroup"]')).toBeTruthy());
+    const radio = (label: string) => $$('[role="dialog"] [role="radiogroup"] label').find((l) => l.textContent!.endsWith(label))!.querySelector('[role="radio"]')!;
+    expect($$('[role="dialog"] [role="radiogroup"] [role="radio"]')).toHaveLength(PRESETS.length);
+    expect(radio("Aurora").getAttribute("aria-checked")).toBe("true");
+    expect($('[data-studio-preview="new-midnight"] style')!.textContent).toContain('[data-studio-preview="new-midnight"] {');
+
+    const name = $<HTMLInputElement>('[role="dialog"] input[type="text"], [role="dialog"] input:not([type])')!;
+    type(name, "Not A Name");
+    await waitFor(() => expect(byText<HTMLButtonElement>("button", "Create theme")!.disabled).toBe(true));
+    type(name, "night");
+    click(radio("Midnight"));
+    await waitFor(() => expect(radio("Midnight").getAttribute("aria-checked")).toBe("true"));
+    click(byText("button", "Create theme")!);
+    await waitFor(() => expect(styleText()).toContain('theme "night"'));
+    expect(document.documentElement.dataset["theme"]).toBe("dark");
+    const { $schema: _schema, ...midnight } = PRESETS.find((p) => p.name === "midnight")!.theme;
+    await lastSavedTheme(saved, (state) => expect(state.theme).toEqual({ ...midnight, name: "night", description: "Based on the midnight preset." }));
+  });
+
+  test("a new brand under Aurora's pinned colours is reported by its seed; one click makes them follow it", async () => {
+    const theme = startingTheme();
+    const seeds = theme["seeds"] as { colors: Record<string, object> };
+    const saved = mount({ ...theme, seeds: { ...seeds, colors: { ...seeds.colors, brand: { ...seeds.colors["brand"], hue: 200 } } } });
+    const brand = () => $('section[aria-label="Brand"]')!;
+    expect(brand().textContent).toContain("overrides still hold the Aurora preset's brand colour");
+    expect($('section[aria-label="Neutral"]')!.textContent).not.toContain("overrides still hold");
+    click(byText("button", "Follow the brand seed")!);
+    await waitFor(() => expect(styleText()).toMatch(/--by-color-brand-9: oklch\([\d.]+ [\d.]+ 200\);/));
+    expect(brand().textContent).not.toContain("overrides still hold");
+    expect($('[role="status"]')!.textContent).toMatch(/536 contrast checks pass/);
+    await lastSavedTheme(saved, (state) => expect((state.theme["seeds"] as typeof seeds).colors["brand"]).toEqual({ hue: 200, chroma: 0.165 }));
+  });
+
   test("Themes: the gallery shows every preset with a scoped preview; Open loads one with its own view", async () => {
     mount();
     click(byText("button", "Themes")!);
@@ -256,7 +295,7 @@ describe("Theme Studio", () => {
   });
 
   test("Themes: duplicate a preset, save and update the edited theme, delete with undo", async () => {
-    mount({ ...startingTheme(), name: "ocean", seeds: { radius: 9 } });
+    mount({ ...BARE, name: "ocean", seeds: { radius: 9 } });
     click(byText("button", "Themes")!);
     await waitFor(() => expect($('section[aria-label="Saved in this browser"]')).toBeTruthy());
     click(byText("button", "Save ocean")!);
@@ -278,7 +317,7 @@ describe("Theme Studio", () => {
   });
 
   test("Share: the link is the page address with the current state's hash, and it opens that state", async () => {
-    const theme = { ...startingTheme(), name: "ocean", seeds: { colors: { brand: { hue: 200 } } } };
+    const theme = { ...BARE, name: "ocean", seeds: { colors: { brand: { hue: 200 } } } };
     mount(theme, { mode: "dark", density: "compact" });
     click(byText("button", "Share")!);
     await waitFor(() => expect($<HTMLInputElement>('input[aria-label="Share link"]')?.value).toContain("#by=1&theme="));
@@ -291,7 +330,7 @@ describe("Theme Studio", () => {
   });
 
   test("Contrast: failing pairs per mode combination, a one-click fix, an alternative, Undo, Fix all", async () => {
-    const faded = { ...startingTheme(), overrides: { "color.neutral.11": "oklch(0.7 0.012 275)" } };
+    const faded = { ...BARE, overrides: { "color.neutral.11": "oklch(0.7 0.012 275)" } };
     const saved = mount(faded);
     const tab = () => $$('[role="tab"]').find((t) => t.textContent?.startsWith("Contrast"))!;
     // The failing pairs are a badge after the title (TSK-110); none is hidden, not drawn as "0".

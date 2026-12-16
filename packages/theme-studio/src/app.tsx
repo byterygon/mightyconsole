@@ -2,7 +2,6 @@
 // replaces the theme file; the engine derives the tokens, the diagnostics and the preview CSS from
 // it; the CSS is written into one <style> element, so the preview (and the Studio itself, which is
 // built from the same components) changes at once. State goes to the URL hash and browser storage.
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/alert-dialog/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/alert/alert";
 import { Badge } from "@/components/badge/badge";
 import { Button } from "@/components/button/button";
@@ -16,12 +15,13 @@ import { derive } from "./engine.ts";
 import { ContrastReport } from "./panels/contrast-report.tsx";
 import { ExportPanel } from "./panels/export-panel.tsx";
 import { ImportPanel } from "./panels/import-panel.tsx";
+import { NewThemePanel } from "./panels/new-theme-panel.tsx";
 import { SeedsPanel } from "./panels/seeds-panel.tsx";
 import { SharePanel } from "./panels/share-panel.tsx";
 import { ThemesPanel } from "./panels/themes-panel.tsx";
 import { TokenDetail, TokenList } from "./panels/token-editor.tsx";
 import { Gallery, SwatchBoard } from "./panels/preview.tsx";
-import { type Loaded, type View, loadState, saveState, startingTheme, stateHash, viewOf } from "./state/persist.ts";
+import { type Loaded, type View, loadState, saveState, stateHash, viewOf } from "./state/persist.ts";
 import type { ThemeDoc } from "./state/theme-edit.ts";
 
 /** The element the generated `tokens.css` is written into. */
@@ -141,6 +141,7 @@ export function App({ initial, save = saveState }: AppProps) {
         <div className="ms-auto flex flex-wrap items-center gap-inline-md">
           <Choice label="Colour mode" value={view.mode} options={[["light", "Light"], ["dark", "Dark"]]} onChange={(mode) => setView({ ...view, mode })} />
           <Choice label="Density" value={view.density} options={[["comfortable", "Comfortable"], ["compact", "Compact"]]} onChange={(density) => setView({ ...view, density })} />
+          <NewThemePanel view={view} onOpen={openTheme} />
           <ThemesPanel theme={theme} view={view} onOpen={openTheme} />
           <ImportPanel
             onOpen={(next) => {
@@ -151,27 +152,6 @@ export function App({ initial, save = saveState }: AppProps) {
           />
           <SharePanel theme={theme} view={view} />
           <ExportPanel theme={theme} />
-          <AlertDialog size="sm">
-            <AlertDialogTrigger render={<Button appearance="subtle" size="small" />}>Start over</AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Start over?</AlertDialogTitle>
-                <AlertDialogDescription>Every seed and token change is removed and the default theme comes back. Export the theme first to keep it.</AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogCancel
-                  variant="danger"
-                  onClick={() => {
-                    setTheme(startingTheme());
-                    setSelected(undefined);
-                  }}
-                >
-                  Start over
-                </AlertDialogCancel>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
         </div>
       </header>
 
@@ -194,7 +174,7 @@ export function App({ initial, save = saveState }: AppProps) {
             <TabsContent value="seeds" className="min-h-0 flex-1">
               <ScrollArea className="h-full" aria-label="Seeds">
                 <div className="p-inset-lg">
-                  <SeedsPanel theme={theme} seeds={derived.seeds} set={derived.set} onChange={setTheme} />
+                  <SeedsPanel theme={theme} seeds={derived.seeds} set={derived.set} diagnostics={derived.diagnostics} onChange={setTheme} />
                 </div>
               </ScrollArea>
             </TabsContent>

@@ -2,9 +2,10 @@
 // body font size, the default colour scheme and density, the contrast level, and the two font
 // families. A seed the file does not set shows the engine's default; changing it writes the seed
 // into the theme file; "Reset" removes it again. Every value range is the engine's own (seeds.ts).
-import type { ResolvedSeeds, TokenSet } from "@byterygon/design-tokens";
+import { type Diagnostic, PIN_RULE, type ResolvedSeeds, type TokenSet, applyFix } from "@byterygon/design-tokens";
 import { ColorSeed } from "./color-picker.tsx";
 import { Accordion, AccordionItem, AccordionPanel, AccordionTrigger } from "@/components/accordion/accordion";
+import { Alert, AlertDescription } from "@/components/alert/alert";
 import { Badge } from "@/components/badge/badge";
 import { Button } from "@/components/button/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/field/field";
@@ -20,6 +21,7 @@ export interface SeedsPanelProps {
   readonly seeds: ResolvedSeeds;
   /** The generated tokens, for the colour each ramp shows at. */
   readonly set: TokenSet;
+  readonly diagnostics: readonly Diagnostic[];
   readonly onChange: (next: ThemeDoc) => void;
 }
 
@@ -131,7 +133,27 @@ function solidLightness(set: TokenSet, ramp: string): number {
   return value?.components?.[0] ?? 0.55;
 }
 
-function RampSeeds({ ramp, theme, seeds, set, onChange, label }: { ramp: string; label: string } & SeedsPanelProps) {
+/** The engine's warning that a copied preset's colours stay where this ramp's seed moved, with its fix. */
+function PinnedColours({ ramp, theme, set, diagnostics, onChange }: { ramp: string } & Omit<SeedsPanelProps, "seeds">) {
+  const pinned = diagnostics.find((d) => d.rule === PIN_RULE && d.token !== undefined && set.tokens.get(d.token)?.ramp?.name === ramp);
+  if (!pinned?.fix) return null;
+  const fix = pinned.fix;
+  return (
+    <Alert intent="warning">
+      <AlertDescription>
+        <span className="flex flex-col items-start gap-stack-xs">
+          <span>{pinned.message}</span>
+          <span>{fix.summary}</span>
+          <Button size="small" appearance="secondary" onClick={() => onChange(applyFix(theme, fix, set))}>
+            Follow the {ramp} seed
+          </Button>
+        </span>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function RampSeeds({ ramp, theme, seeds, set, diagnostics, onChange, label }: { ramp: string; label: string } & SeedsPanelProps) {
   const resolved = seeds.colors[ramp];
   if (!resolved) return null;
   const isSet = (field: string) => seedOf(theme, ["colors", ramp, field]) !== undefined;
@@ -155,6 +177,7 @@ function RampSeeds({ ramp, theme, seeds, set, onChange, label }: { ramp: string;
         onChange={({ hue, chroma }) => onChange(setSeed(setSeed(theme, ["colors", ramp, "hue"], hue), ["colors", ramp, "chroma"], chroma))}
       />
       {note && <p className="text-caption text-fg-muted">{note}</p>}
+      <PinnedColours ramp={ramp} theme={theme} set={set} diagnostics={diagnostics} onChange={onChange} />
       {ramp === "neutral" && (
         <NumberSeed
           label="Tint"
@@ -194,7 +217,7 @@ function FontSeed({ token, label, theme, onChange }: { token: string; label: str
   );
 }
 
-export function SeedsPanel({ theme, seeds, set, onChange }: SeedsPanelProps) {
+export function SeedsPanel({ theme, seeds, set, diagnostics, onChange }: SeedsPanelProps) {
   const others = Object.keys(seeds.colors).filter((ramp) => !(PRIMARY_RAMPS as readonly string[]).includes(ramp));
   const anySet = (paths: readonly (readonly string[])[]) => paths.some((path) => seedOf(theme, path) !== undefined);
   const shapePaths = [["radius"], ["fontSize"]];
@@ -203,7 +226,7 @@ export function SeedsPanel({ theme, seeds, set, onChange }: SeedsPanelProps) {
     <div className="flex flex-col gap-stack-lg">
       {PRIMARY_RAMPS.map((ramp) => (
         <Section key={ramp} title={LABELS[ramp]!} set={anySet(rampSeedPaths(ramp))} onReset={() => onChange(resetSeeds(theme, rampSeedPaths(ramp)))}>
-          <RampSeeds ramp={ramp} label={LABELS[ramp] ?? ramp} theme={theme} seeds={seeds} set={set} onChange={onChange} />
+          <RampSeeds ramp={ramp} label={LABELS[ramp] ?? ramp} theme={theme} seeds={seeds} set={set} diagnostics={diagnostics} onChange={onChange} />
         </Section>
       ))}
 
@@ -239,7 +262,7 @@ export function SeedsPanel({ theme, seeds, set, onChange }: SeedsPanelProps) {
               </AccordionTrigger>
               <AccordionPanel>
                 <div className="flex flex-col gap-stack-md">
-                  <RampSeeds ramp={ramp} label={LABELS[ramp] ?? ramp} theme={theme} seeds={seeds} set={set} onChange={onChange} />
+                  <RampSeeds ramp={ramp} label={LABELS[ramp] ?? ramp} theme={theme} seeds={seeds} set={set} diagnostics={diagnostics} onChange={onChange} />
                   <Button appearance="subtle" size="small" className="self-start" disabled={!anySet(rampSeedPaths(ramp))} onClick={() => onChange(resetSeeds(theme, rampSeedPaths(ramp)))}>
                     Reset {LABELS[ramp] ?? ramp}
                   </Button>
