@@ -38,5 +38,4 @@ test("duplicateTheme is what preset create --from writes", () => {
   assert.deepEqual(copy["seeds"], paper["seeds"]);
   assert.notEqual(copy["seeds"], paper["seeds"], "a deep copy");
   assert.equal(paper["name"], "paper", "the base is not changed");
-  assert.deepEqual(duplicateTheme(undefined, "fresh"), { schemaVersion: 1, name: "fresh", description: "A new theme on the engine defaults." });
 });

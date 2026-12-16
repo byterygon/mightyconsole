@@ -7,6 +7,7 @@ import { after, test } from "node:test";
 
 import { EXPORT_FORMATS, OUTPUT_ALIASES, OUTPUT_FILES, exportFormat } from "../src/build.js";
 import { EXIT, run } from "../src/cli/main.js";
+import { stableJson } from "../src/util.js";
 import { ROOT, themeWith } from "./helpers.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "by-tokens-test-"));
@@ -203,19 +204,17 @@ test("preset: list, show, create from a preset with --set", async () => {
   assert.equal(shown.json.preset.seeds.colors.brand.hue, 282.5);
   assert.equal((await cli("preset", "show", "classic", "--json")).json.preset.seeds.colors.brand.hue, 230);
 
-  const created = await cli("preset", "create", "forest", "--set", "seeds.colors.brand.hue=150", "--set", "seeds.density=compact", "--set", "overrides.color.border.default={color.neutral.7}", "--json");
+  const created = await cli("preset", "create", "forest", "--from", "classic", "--set", "seeds.colors.brand.hue=150", "--set", "seeds.density=compact", "--set", "overrides.color.border.default={color.neutral.7}", "--json");
   assert.equal(created.code, EXIT.ok);
   assert.deepEqual([created.json.file, created.json.written], ["forest.theme.json", true]);
   const file = JSON.parse(readFileSync(join(scratch, "forest.theme.json"), "utf8"));
   assert.deepEqual([file.name, file.schemaVersion, file.seeds.colors.brand.hue, file.seeds.density], ["forest", 1, 150, "compact"]);
-  assert.deepEqual(file.overrides, { "color.border.default": "{color.neutral.7}" });
+  assert.equal(file.overrides["color.border.default"], "{color.neutral.7}");
   assert.equal((await cli("build", "--theme", "forest.theme.json", "--json")).code, EXIT.ok);
-  // Without --from a theme starts empty (the engine defaults); --from copies a preset.
-  assert.deepEqual(Object.keys(file.seeds.colors), ["brand"]);
-  const copied = await cli("preset", "create", "violet", "--from", "default", "--set", "seeds.radius=6", "--json");
-  assert.equal(copied.code, EXIT.ok);
-  const violet = JSON.parse(readFileSync(join(scratch, "violet.theme.json"), "utf8"));
-  assert.deepEqual([violet.seeds.colors.brand.hue, violet.seeds.radius, violet.overrides["radius.lg"]], [282.5, 6, "8px"]);
+  // Without --from a theme is a full copy of the default preset, as the Studio's New theme.
+  assert.equal((await cli("preset", "create", "fresh", "--json")).code, EXIT.ok);
+  const { $schema: _schema, ...aurora } = JSON.parse(readFileSync(join(ROOT, "themes", "default.theme.json"), "utf8"));
+  assert.equal(readFileSync(join(scratch, "fresh.theme.json"), "utf8"), stableJson({ ...aurora, name: "fresh", description: "Based on the default preset." }));
 
   // Refuses to overwrite, and refuses to write a theme that breaks a rule.
   const again = await cli("preset", "create", "forest", "--json");
@@ -227,21 +226,29 @@ test("preset: list, show, create from a preset with --set", async () => {
   assert.equal((await cli("preset", "--json")).code, EXIT.usage);
 });
 
-test("preset create: pinned steps are named, --unset removes them, --force writes a failing theme for fix", async () => {
-  // The default preset pins brand 9 to 11 and dark 9 to 10 for #6b4eff: a new brand hue does not reach them.
-  const pinned = await cli("preset", "create", "teal", "--from", "default", "--set", "seeds.colors.brand.hue=230", "--out", "teal-pinned.theme.json", "--json");
+test("preset create: a new seed under pinned colours is reported, fix makes them follow it; --unset; --force", async () => {
+  // Aurora pins brand 9 to 11 and dark 9 to 10 for #6b4eff: a new brand hue does not reach them.
+  const pinned = await cli("preset", "create", "teal", "--set", "seeds.colors.brand.hue=230", "--json");
   assert.equal(pinned.code, EXIT.ok);
-  assert.match(pinned.json.notes[0], /overrides color\.brand\.9, color\.brand\.10, color\.brand\.11, color\.brand-dark\.9, color\.brand-dark\.10 keep their own values.*--unset overrides\.color\.brand\.9/);
-  const rounder = await cli("preset", "create", "round", "--from", "default", "--set", "seeds.radius=2", "--json");
+  const warning = pinned.json.diagnostics.find((d: { rule: string }) => d.rule === "override-pins-preset");
+  assert.deepEqual([warning.severity, warning.fix.overrides["color.brand.9"], warning.fix.seeds], ["warning", null, { colors: { brand: { solid: null } } }]);
+  const validated = await cli("validate", "--theme", "teal.theme.json", "--json");
+  assert.deepEqual(validated.json.diagnostics.find((d: { rule: string }) => d.rule === "override-pins-preset"), warning);
+  const fixed = await cli("fix", "--theme", "teal.theme.json", "--json");
+  assert.deepEqual([fixed.code, fixed.json.applied.map((a: { rule: string }) => a.rule)], [EXIT.ok, ["override-pins-preset"]]);
+  const teal = JSON.parse(readFileSync(join(scratch, "teal.theme.json"), "utf8"));
+  assert.deepEqual([teal.overrides["color.brand.9"], teal.overrides["color.ring"].light, teal.seeds.colors.brand], [undefined, "{color.base.black}", { hue: 230, chroma: 0.165 }]);
+
+  const rounder = await cli("preset", "create", "round", "--set", "seeds.radius=2", "--json");
   assert.match(rounder.json.notes[0], /overrides radius\.lg keep their own values.*--unset overrides\.radius\.lg/);
-  const unpinned = ["9", "10", "11", "dark.9", "dark.10"].flatMap((step) => ["--unset", `overrides.color.brand${step.startsWith("dark") ? "-" : "."}${step}`]);
-  const teal = await cli("preset", "create", "teal", "--from", "default", "--set", "seeds.colors.brand.hue=230", ...unpinned, "--json");
-  assert.deepEqual([teal.code, teal.json.written, teal.json.notes], [EXIT.ok, true, []]);
-  assert.equal(JSON.parse(readFileSync(join(scratch, "teal.theme.json"), "utf8")).overrides["color.brand.9"], undefined);
+  const square = await cli("preset", "create", "square", "--set", "seeds.radius=2", "--unset", "overrides.radius.lg", "--json");
+  assert.deepEqual([square.code, square.json.notes, square.json.preset.overrides["radius.lg"]], [EXIT.ok, [], undefined]);
   // A theme that breaks a rule is written only with --force, for by-tokens fix to repair.
-  const forced = await cli("preset", "create", "dim", "--set", "overrides.color.fg.muted={color.neutral.7}", "--force", "--json");
+  const refused = await cli("preset", "create", "forest-aurora", "--set", "seeds.colors.brand.hue=150", "--json");
+  assert.deepEqual([refused.code, refused.json.written], [EXIT.invalid, false]);
+  const forced = await cli("preset", "create", "forest-aurora", "--set", "seeds.colors.brand.hue=150", "--force", "--json");
   assert.deepEqual([forced.code, forced.json.written], [EXIT.invalid, true]);
-  assert.equal(JSON.parse(readFileSync(join(scratch, "dim.theme.json"), "utf8")).overrides["color.fg.muted"], "{color.neutral.7}");
+  assert.equal((await cli("fix", "--theme", "forest-aurora.theme.json", "--json")).code, EXIT.ok);
   assert.equal((await cli("preset", "create", "y", "--unset", "overrides.nope", "--json")).code, EXIT.usage);
 });
 

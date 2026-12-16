@@ -4,7 +4,6 @@
  * (the CLI reads that folder; the Studio bundles it), so this module holds no theme data. Pure: no
  * Node APIs, runs in the browser.
  */
-import { isPlainObject } from "./util.js";
 
 /**
  * Labels of the built-in presets, in the order the Studio's gallery shows them (`default` first).
@@ -54,14 +53,10 @@ export function copyName(base: string, taken: Iterable<string>): string {
 
 /**
  * A new theme file copied from `base` under `name`, as `by-tokens preset create <name> --from
- * <base>` writes it: the seeds and overrides kept, no `$schema`, `name` set, and the description
- * "Based on the <base> preset." Without a base, an empty theme on the engine defaults.
+ * <base>` writes it and the Theme Studio's New theme and Duplicate open it: the seeds and overrides
+ * kept, no `$schema`, `name` set, and the description "Based on the <base> preset."
  */
-export function duplicateTheme(base: unknown, name: string, baseName?: string): Record<string, unknown> {
-  const theme: Record<string, unknown> = isPlainObject(base) ? structuredClone(base) : { schemaVersion: 1 };
-  delete theme["$schema"];
-  theme["name"] = name;
-  const from = baseName ?? (isPlainObject(base) && typeof base["name"] === "string" ? base["name"] : undefined);
-  theme["description"] = isPlainObject(base) ? `Based on the ${from ?? "unnamed"} preset.` : "A new theme on the engine defaults.";
-  return theme;
+export function duplicateTheme(base: Readonly<Record<string, unknown>>, name: string, baseName: string = String(base["name"])): Record<string, unknown> {
+  const { $schema: _schema, ...theme } = structuredClone(base);
+  return { ...theme, name, description: `Based on the ${baseName} preset.` };
 }

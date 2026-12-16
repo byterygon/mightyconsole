@@ -3,7 +3,7 @@
  * `by-tokens fix` both do, so a fix is the same edit whichever applies it. Pure; runs in the browser.
  *
  * A fix carries `overrides` (token path to a value, or to an object keyed by mode) and `seeds` (a
- * partial seeds object). Overrides replace the theme's override for that token; when the fix sets
+ * partial seeds object). `null` removes an override or a seed. Overrides replace the theme's override for that token; when the fix sets
  * some modes of a token the theme overrides for every mode, the theme's value is kept for the other
  * modes. Seeds merge key by key, ramps field by field.
  */
@@ -11,6 +11,7 @@ import { DEFAULT_CATALOG } from "./catalog/default.js";
 import type { Catalog } from "./catalog/authoring.js";
 import { generateTokens } from "./generate.js";
 import type { Diagnostic, Fix, TokenSet } from "./model.js";
+import { PIN_RULE } from "./pins.js";
 import { isPlainObject } from "./util.js";
 import { validate } from "./validate.js";
 
@@ -19,7 +20,10 @@ type Json = Record<string, unknown>;
 function mergeDeep(base: unknown, patch: unknown): unknown {
   if (!isPlainObject(base) || !isPlainObject(patch)) return structuredClone(patch);
   const out: Json = { ...base };
-  for (const [key, value] of Object.entries(patch)) out[key] = mergeDeep(base[key], value);
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete out[key];
+    else out[key] = mergeDeep(base[key], value);
+  }
   return out;
 }
 
@@ -38,6 +42,10 @@ export function applyFix(theme: unknown, fix: Pick<Fix, "overrides" | "seeds">, 
   if (fix.overrides) {
     const overrides: Json = isPlainObject(out["overrides"]) ? { ...out["overrides"] } : {};
     for (const [path, value] of Object.entries(fix.overrides)) {
+      if (value === null) {
+        delete overrides[path];
+        continue;
+      }
       // The axis whose modes the fix names (a token overridden for every mode no longer has one).
       const keys = isPlainObject(value) ? Object.keys(value) : [];
       const modes = (keys.length > 0 && set?.axes.find((axis) => keys.every((key) => axis.modes.includes(key)))?.modes) || [];
@@ -71,8 +79,9 @@ export interface FixAllResult {
 /**
  * Applies the primary fix of the first fixable error, validates again, and repeats until no error
  * has a fix (or `limit` fixes). One at a time, because a contrast fix is solved against every
- * background of its role and often clears several failures at once. Warnings (a gamut warning:
- * accepting the reduced chroma is a valid choice) are left alone.
+ * background of its role and often clears several failures at once. A preset's pinned colours are
+ * released too, and first (`generateTokens` reports them before the contrast failures they cause);
+ * other warnings (a gamut warning: accepting the reduced chroma is a valid choice) are left alone.
  */
 export function fixAll(theme: unknown, options: { readonly catalog?: Catalog; readonly limit?: number } = {}): FixAllResult {
   const catalog = options.catalog ?? DEFAULT_CATALOG;
@@ -82,7 +91,7 @@ export function fixAll(theme: unknown, options: { readonly catalog?: Catalog; re
   for (let i = 0; i < (options.limit ?? 50); i += 1) {
     const generated = generateTokens(current, catalog);
     const diagnostics = [...generated.diagnostics, ...validate(generated.set).diagnostics];
-    const next = diagnostics.find((d) => d.severity === "error" && isApplicable(d.fix) && !tried.has(JSON.stringify([d.fix!.overrides, d.fix!.seeds])));
+    const next = diagnostics.find((d) => (d.severity === "error" || d.rule === PIN_RULE) && isApplicable(d.fix) && !tried.has(JSON.stringify([d.fix!.overrides, d.fix!.seeds])));
     if (!next) return { theme: current, applied, diagnostics };
     // A fix that comes back after being applied would loop; try each edit once.
     tried.add(JSON.stringify([next.fix!.overrides, next.fix!.seeds]));

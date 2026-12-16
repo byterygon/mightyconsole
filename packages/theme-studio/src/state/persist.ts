@@ -4,7 +4,11 @@
 // @byterygon/design-tokens (`#by=1&theme=...&mode=...&density=...`, AGENTS.md "Studio state"),
 // encoded and decoded only by its `encodeState` and `decodeState`. Nothing is sent anywhere.
 import { type Diagnostic, type StudioState, decodeState, encodeState } from "@byterygon/design-tokens";
+import { PRESETS, newTheme } from "./presets.ts";
 import type { ThemeDoc } from "./theme-edit.ts";
+
+/** The name a new theme is offered. */
+export const NEW_THEME_NAME = "my-theme";
 
 /** The browser-storage key. The value is a Studio hash, so it carries its own version. */
 export const STORAGE_KEY = "byterygon.theme-studio.state";
@@ -23,13 +27,8 @@ export interface Loaded {
   readonly diagnostics: readonly Diagnostic[];
 }
 
-/**
- * A new theme: no seeds and no overrides, so every value is the engine's default (the tokens are
- * those of the built-in `default` preset) and every edit shows up as one line in the file.
- */
-export function startingTheme(): ThemeDoc {
-  return { schemaVersion: 1, name: "my-theme" };
-}
+/** What a first visit opens: a new theme from the first preset (the engine's default, Aurora). */
+export const startingTheme = (): ThemeDoc => newTheme(PRESETS[0]!, NEW_THEME_NAME);
 
 const seedScheme = (theme: ThemeDoc): View["mode"] => ((theme["seeds"] as { colorScheme?: string } | undefined)?.colorScheme === "dark" ? "dark" : "light");
 const seedDensity = (theme: ThemeDoc): View["density"] => ((theme["seeds"] as { density?: string } | undefined)?.density === "compact" ? "compact" : "comfortable");
@@ -58,7 +57,7 @@ export function safeStorage(): StorageLike | undefined {
 
 /**
  * The state to open with: the URL hash when it holds a Studio state, else the last state kept in
- * storage, else the default theme. A hash that does not decode is reported and skipped.
+ * storage, else a new theme. A hash that does not decode is reported and skipped.
  */
 export async function loadState(hash: string, storage: StorageLike | undefined = safeStorage()): Promise<Loaded> {
   const diagnostics: Diagnostic[] = [];

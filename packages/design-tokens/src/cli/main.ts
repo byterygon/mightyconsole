@@ -13,6 +13,7 @@ import { type Diagnostic, type ModeContext, type Token, type TokenSet, SCHEMA_VE
 import { dependentAxes, ownValues, referencedBy, resolve } from "../resolve.js";
 import { duplicateTheme, presetLabel, presetOrder } from "../presets.js";
 import { fixAll } from "../fix.js";
+import { PIN_RULE } from "../pins.js";
 import { IMPORT_FORMATS, IMPORT_FORMAT_LABELS, type ImportFormat, importTheme } from "../import.js";
 import { STATE_DENSITIES, STATE_MODES, decodeState, encodeState } from "../state.js";
 import { closest, isPlainObject, stableJson } from "../util.js";
@@ -485,22 +486,12 @@ function applyUnset(theme: Record<string, unknown>, path: string): void {
   delete node[segments[segments.length - 1]!];
 }
 
-/**
- * Overrides that pin steps of a ramp whose seed a --set changed: the new seed does not reach them
- * (the default preset pins brand 9 to 11 and dark 9 to 10 to #6b4eff). One note per ramp, naming the --unset to add.
- */
-function pinnedNotes(theme: Record<string, unknown>, sets: readonly string[]): string[] {
+/** A note when a --set changed `seeds.radius` and overrides of `radius.*` keep their own values. */
+function radiusNotes(theme: Record<string, unknown>, sets: readonly string[]): string[] {
   const overrides = isPlainObject(theme["overrides"]) ? Object.keys(theme["overrides"]) : [];
-  const ramps = new Set(sets.map((s) => /^seeds\.colors\.([a-z0-9-]+)\./.exec(s)?.[1]).filter((r): r is string => r !== undefined));
-  const notes: string[] = [];
-  for (const ramp of ramps) {
-    const pinned = overrides.filter((path) => path.startsWith(`color.${ramp}.`) || path.startsWith(`color.${ramp}-dark.`));
-    if (pinned.length === 0) continue;
-    notes.push(`note: overrides ${pinned.join(", ")} keep their own values, so the new seeds.colors.${ramp} does not reach those steps. To let the seed drive them, add ${pinned.map((p) => `--unset overrides.${p}`).join(" ")}.`);
-  }
   const radii = sets.some((s) => s.startsWith("seeds.radius=")) ? overrides.filter((path) => path.startsWith("radius.")) : [];
-  if (radii.length > 0) notes.push(`note: overrides ${radii.join(", ")} keep their own values, so the new seeds.radius does not reach them. To let the seed drive them, add ${radii.map((p) => `--unset overrides.${p}`).join(" ")}.`);
-  return notes;
+  if (radii.length === 0) return [];
+  return [`note: overrides ${radii.join(", ")} keep their own values, so the new seeds.radius does not reach them. To let the seed drive them, add ${radii.map((p) => `--unset overrides.${p}`).join(" ")}.`];
 }
 
 /** Sets `seeds.a.b` or `overrides.<token path>` in a theme object. */
@@ -552,16 +543,15 @@ async function preset(args: ParsedArgs, io: Io): Promise<Outcome> {
     return { exitCode: EXIT.ok, data: { name, file: display(io, loaded.file), preset: loaded.theme }, text: stableJson(loaded.theme).trimEnd() };
   }
   if (action === "create" && name !== undefined && extra.length === 0) {
-    // Without --from, a new theme starts empty: the engine defaults (the default preset's seeds),
-    // as a new theme in the Theme Studio does. The default preset itself (Aurora) also tunes its
-    // brand steps by override for #6b4eff, which would not follow a --set brand hue (TSK-57).
-    const from = flag(args, "--from");
-    const base = from === undefined ? undefined : loadTheme(from, io);
-    const theme = duplicateTheme(base?.theme, name, base && isPlainObject(base.theme) ? String(base.theme["name"]) : from);
+    // A full copy of a preset, as the Theme Studio's New theme makes it, the default one too. What
+    // its overrides pin of its own brand or neutral is a diagnostic once a --set changes the seed.
+    const base = loadTheme(flag(args, "--from") ?? "default", io);
+    if (!isPlainObject(base.theme)) throw new UsageError("theme-invalid", "a theme file must be a JSON object", "A theme is { schemaVersion, name, seeds, overrides }.");
+    const theme = duplicateTheme(base.theme, name);
     const sets = args.flags.get("--set") ?? [];
     for (const assignment of sets) applySet(theme, assignment);
     for (const path of args.flags.get("--unset") ?? []) applyUnset(theme, path);
-    const notes = pinnedNotes(theme, sets);
+    const notes = radiusNotes(theme, sets);
     const target = resolvePath(io.cwd, flag(args, "--out") ?? `${name}${PRESET_SUFFIX}`);
     const shown = display(io, target);
     const result = await buildTheme(theme, { render: false });
@@ -576,7 +566,8 @@ async function preset(args: ParsedArgs, io: Io): Promise<Outcome> {
     if (existsSync(target)) throw new UsageError("file-exists", `${shown} already exists`, "Choose another --out, or delete the file first.");
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, stableJson(theme));
-    const next = result.ok ? `Build it with \`by-tokens build --theme ${shown}\`.` : `It breaks a rule: run \`by-tokens fix --theme ${shown}\`.`;
+    const pinned = result.diagnostics.some((d) => d.rule === PIN_RULE) ? ` \`by-tokens fix --theme ${shown}\` makes the pinned colours follow the new seed.` : "";
+    const next = result.ok ? `Build it with \`by-tokens build --theme ${shown}\`.${pinned}` : `It breaks a rule: run \`by-tokens fix --theme ${shown}\`.`;
     return {
       exitCode: result.ok ? EXIT.ok : EXIT.invalid,
       data: { name, file: shown, written: true, preset: theme, notes, diagnostics: result.diagnostics },

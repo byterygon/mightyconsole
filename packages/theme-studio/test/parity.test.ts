@@ -10,6 +10,7 @@ import { EXPORT_FORMATS } from "@byterygon/design-tokens/build";
 import { afterAll, describe, expect, test } from "vitest";
 import { studioExport } from "../src/panels/export-panel.tsx";
 import { studioImport } from "../src/panels/import-panel.tsx";
+import { PRESETS as STUDIO_PRESETS, newTheme } from "../src/state/presets.ts";
 import { setOverride, setSeed } from "../src/state/theme-edit.ts";
 
 const tokens = join(import.meta.dirname, "..", "..", "design-tokens");
@@ -49,7 +50,7 @@ const edited = (() => {
 })();
 
 describe("Studio and by-tokens export the same bytes", () => {
-  for (const theme of [...PRESETS, { schemaVersion: 1, name: "my-theme" }, edited]) {
+  for (const theme of [...PRESETS, { schemaVersion: 1, name: "bare" }, edited]) {
     test(`${String(theme["name"])}: every format`, async () => {
       const file = save(theme);
       for (const { format } of EXPORT_FORMATS) {
@@ -60,6 +61,22 @@ describe("Studio and by-tokens export the same bytes", () => {
       }
     });
   }
+
+  test("New theme from every preset is the file by-tokens preset create writes, and exports the same", async () => {
+    for (const preset of STUDIO_PRESETS) {
+      const name = `new-${preset.name}`;
+      const theme = newTheme(preset, name);
+      await cli("preset", "create", name, "--from", preset.name);
+      const file = join(scratch, `${name}.theme.json`);
+      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(theme, null, 2)}\n`);
+      for (const format of ["css", "theme"] as const) {
+        expect((await studioExport(theme, format)).content === (await cli("export", format, "--theme", file)), `${name} ${format}`).toBe(true);
+      }
+    }
+    // Without --from: the preset the Studio's dialog has chosen when it opens.
+    await cli("preset", "create", "my-theme");
+    expect(readFileSync(join(scratch, "my-theme.theme.json"), "utf8")).toBe(`${JSON.stringify(newTheme(STUDIO_PRESETS[0]!, "my-theme"), null, 2)}\n`);
+  });
 
   test("the installed by-tokens binary prints the same bytes (paper, every format)", async () => {
     const paper = PRESETS.find((theme) => theme["name"] === "paper")!;

@@ -33,7 +33,9 @@ any script error, an edit that does not apply or persist, Monaco not starting, o
 `by-tokens export`, a gallery card that does not show its preset's own tokens, a Duplicate that
 does not open and save the copy, a share link that does not reopen the same theme and view, a
 contrast fix that does not clear the failures and land in the theme file, or an import (a pasted
-shadcn globals.css) that does not open with its radius and land on the contrast report.
+shadcn globals.css) that does not open with its radius and land on the contrast report, a first
+visit without the full Aurora look, a New theme that is not the chosen preset, or a brand seed whose
+pinned colours do not follow it after the fix.
 Without a browser it skips unless `BYTERYGON_REQUIRE_BROWSER=1` (CI, in a
 network namespace); `BYTERYGON_BROWSER` names one; `--presets a,b` and `--screenshot <dir>` help
 locally.
@@ -58,6 +60,8 @@ The Studio's whole state is a theme file and a view, so every edit is a change t
 | A token's resolved values and alias chain | `by-tokens explain <token> --theme <file>` |
 | The address bar (state) | `by-tokens hash encode --theme <file> --mode dark` / `by-tokens hash decode '<hash or url>'` |
 | Themes dialog: the presets and their order | `by-tokens preset list` (same order and labels, from `PRESET_LABELS`), `by-tokens preset show <name>` |
+| New theme dialog | `by-tokens preset create <name> --from <preset>`; without `--from`, the preset the dialog has chosen at first (the engine's `duplicateTheme`: same file, byte for byte) |
+| Seeds panel: Follow the brand (neutral) seed | `by-tokens fix --theme <file>`, or merge the `override-pins-preset` diagnostic's `fix` (`null` removes) |
 | Themes dialog: Duplicate | `by-tokens preset create <name> --from <preset>` (the engine's `duplicateTheme`: same file) |
 | Themes dialog: Export of a card | `by-tokens export theme --theme <name>` |
 | Share link | `by-tokens hash encode --theme <file> [--mode] [--density]`, appended to the Studio's address |
@@ -78,6 +82,18 @@ headers name the source `<name>.theme.json`, which is what the theme-file export
 A theme that breaks a rule exports nothing, as with `by-tokens` (exit 1). Copy uses the Clipboard
 API with a selected-textarea fallback; Download is a blob URL, which works from `file://`.
 Never format an export in the Studio: add the format to `src/export.ts` of the token package.
+
+## New theme
+
+New theme (header, `src/panels/new-theme-panel.tsx`) takes a name and one of the presets, each card
+drawn by its own tokens as in the gallery, the first one (Aurora) chosen. Create theme opens a full
+copy, seeds and overrides (`newTheme` in `src/state/presets.ts`, the engine's `duplicateTheme`). It
+replaces the edited theme and saves nothing to the library. It took the place of "Start over", and
+the empty theme is not offered: it looks bare (DOC-17 question 108).
+
+A copied preset keeps some colours of its own when its brand or neutral seed changes. The engine
+reports that (`override-pins-preset`); the seeds panel shows the warning under the ramp, with its fix
+as a button. Never decide in the Studio which override is a preset's: read the diagnostic.
 
 ## Themes (presets gallery and saved themes)
 
@@ -146,12 +162,8 @@ links are 430 to 750 characters.
 ## State
 
 - `theme` is a theme file (`schemaVersion`, `name`, `seeds?`, `overrides?`), edited only through
-  the pure functions of `src/state/theme-edit.ts`. A new theme is `{ schemaVersion: 1, name:
-  "my-theme" }`: no seeds, so every value is the engine default and each edit is one line of the
-  file. The engine defaults are the `default` preset's seeds (Aurora's violet brand and cool grey,
-  radius 4) but not its overrides, so a new theme has no backdrop glows, a brand focus ring and
-  the canvas on step 1; open the Aurora card in Themes to start from the full Aurora look (DOC-17
-  open question 108 asks whether a new theme should start from it). Reset deletes a seed or an override; it never writes a default.
+  the pure functions of `src/state/theme-edit.ts`. A first visit opens `startingTheme()`: a copy of
+  the first preset (the full Aurora look) named `my-theme`. Reset deletes a seed or an override; it never writes a default.
 - `view` is `{ mode, density }`: `data-theme` and `data-density` on `<html>`.
 - Persistence: the state is the versioned hash, written to the address bar (`replaceState`, no
   history entries) and to `localStorage["byterygon.theme-studio.state"]`, 150 ms after the last

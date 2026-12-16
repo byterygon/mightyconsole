@@ -20,7 +20,7 @@ import { downloadText } from "./export-panel.tsx";
 const PREVIEW_ATTRIBUTE = "data-studio-preview";
 
 /** A small picture of a theme: backdrop, a layer with text, the accent, the status solids. */
-function ThemeThumb({ id, theme, mode, label }: { id: string; theme: ThemeDoc; mode: View["mode"]; label: string }) {
+export function ThemeThumb({ id, theme, mode, label }: { id: string; theme: ThemeDoc; mode: View["mode"]; label: string }) {
   const key = JSON.stringify(theme);
   // The theme's tokens.css on this card only. Recomputed when the theme changes (a few ms).
   const css = useMemo(() => scopedThemeCss(JSON.parse(key) as ThemeDoc, `[${PREVIEW_ATTRIBUTE}="${id}"]`), [key, id]);
