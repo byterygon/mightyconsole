@@ -4,7 +4,7 @@
 // SSH host, proxy and connection has one line saying where it is reached from. The server's checks:
 // tests/tree.rs (lines, confirmation, secrets, impact check, Docker sockets), tests/tree_migration.rs
 // (what an old store's routes become, and an old file's import), tests/docker.rs and
-// tests/langgraph.rs (the tools through a proxy), tests/routes_lab.rs (feature lab-tests) and
+// tests/langgraph.rs (the tools through a proxy), the team that shares one SSH host (tests/docker.rs, tests/docker_lab.rs), tests/routes_lab.rs (feature lab-tests) and
 // net-route's own lab test. The UI's: test/network.test.tsx and test/connection-tree.test.ts
 // (jsdom); the screens are walked by the `network-map` checklist. Run
 // `pnpm --filter @byterygon/mightyconsole acceptance routes --lab-up --strict`.
@@ -75,6 +75,16 @@ export default {
       text: "(DOC-23 4.3, (r)) An SSH hop's unknown key stops the connection before any login, names the hop and the SSH host, and Trust saves it into that SSH host; the Docker host's own key behind the jump host is asked for next.",
       lab: true,
       checks: [lab("docker_over_ssh_through_a_jump_host_trusts_each_key_in_its_own_ssh_host")],
+    },
+    {
+      id: "team-shares-a-host",
+      text: "(TSK-167, DOC-23 (ae), DOC-25 §3.4.2, DOC-27) A team shares one SSH host with two users: the administrator (profiles.manage) or a workspace's admin saves the host once with its key or password and a shared or workspace Docker connection reached from it; a viewer, or a member of the assigned group, connects through the host's login and sees where it goes but never a secret, and may not edit, delete or test it with its stored login; a person outside every role or group that covers the connection sees no host and is refused the connection; a viewer or member cannot create a shared host.",
+      lab: true,
+      checks: [
+        cargo("a_shared_ssh_host_is_used_by_the_roles_that_read_the_connection_and_its_key_stays_on_the_server"),
+        cargo("a_workspace_s_ssh_host_is_used_by_the_group_assigned_and_by_nobody_outside_it"),
+        lab("a_team_shares_one_ssh_host_and_only_those_who_read_the_connection_use_it"),
+      ],
     },
     {
       id: "command-line",
