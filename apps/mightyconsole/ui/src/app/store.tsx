@@ -107,7 +107,7 @@ export interface ConnState {
   connId: string | null;
   error?: DescribedError;
   message?: string;
-  /** When the status became `connecting`, for "still waiting" after 10 s. */
+  /** When the status became `connecting` or `reconnecting`, for "still waiting" after 10 s. */
   since?: number;
 }
 

@@ -449,7 +449,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       if (!profile || !t) return false;
       const current = connOf(profileId);
       if (current.status === "connected") return true;
-      if (current.status === "connecting") return false;
+      // While the tool reconnects by itself its handle is still there: a second one would replace it.
+      if (current.status === "connecting" || (current.status === "reconnecting" && current.connId !== null)) return false;
       setConn(profileId, { status: "connecting", connId: null, since: Date.now() });
       try {
         const { connId } = await t.connect(client, profile);
@@ -527,10 +528,10 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         if (event.message) toast.add({ title: i18n.t(($) => $.toast.closed, { ns: "shell", name: profileById(profileId)?.name ?? i18n.t(($) => $.toast.aConnection, { ns: "shell" }) }), description: event.message, type: "info" });
         break;
       case "reconnecting":
-        dispatch({ type: "conn", profileId, conn: { ...conn, status: "reconnecting", ...(event.message ? { message: event.message } : {}) } });
+        dispatch({ type: "conn", profileId, conn: { ...conn, status: "reconnecting", since: conn.since ?? Date.now(), ...(event.message ? { message: event.message } : {}) } });
         break;
       case "connected":
-        dispatch({ type: "conn", profileId, conn: { ...conn, status: "connected" } });
+        dispatch({ type: "conn", profileId, conn: { status: "connected", connId: conn.connId } });
         break;
       case "failed":
         dispatch({ type: "conn", profileId, conn: { status: "failed", connId: null, error: { title: event.message ?? i18n.t(($) => $.toast.connectionFailed, { ns: "shell" }) } } });
@@ -1337,7 +1338,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       const t = toolById(tools, p.tool);
       if (!t) continue;
       const conn = state.conns[p.id] ?? DISCONNECTED;
-      if (conn.status === "connected" || conn.status === "connecting") connections.push({ id: `disconnect:${p.id}`, label: ts(($) => $.palette.disconnect, { tool: t.label, profile: p.name }), onSelect: () => disconnectProfile(p.id) });
+      if (conn.status === "connected" || conn.status === "connecting" || conn.status === "reconnecting") connections.push({ id: `disconnect:${p.id}`, label: ts(($) => $.palette.disconnect, { tool: t.label, profile: p.name }), onSelect: () => disconnectProfile(p.id) });
       else connections.push({ id: `connect:${p.id}`, label: ts(($) => $.palette.connect, { tool: t.label, profile: p.name }), keywords: [t.id], onSelect: () => void connectProfile(p.id) });
       if (conn.status === "connected" && conn.connId) {
         for (const ta of t.actions) actions.push({ id: `action:${p.id}:${ta.id}`, label: ts(($) => $.palette.actionOn, { action: ta.label, profile: p.name }), ...(ta.keywords ? { keywords: ta.keywords } : {}), onSelect: () => void ta.run({ client, profile: p, connId: conn.connId!, openTab: (open) => openResource(p.id, { id: "", label: open.title, open }) }) });
@@ -1861,7 +1862,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                             conn={state.conns[t.profileId] ?? DISCONNECTED}
                             active={state.activeTab === t.id}
                             connect={() => void connectProfile(t.profileId)}
-                            cancelConnect={() => dispatch({ type: "conn", profileId: t.profileId, conn: DISCONNECTED })}
+                            cancelConnect={() => disconnectProfile(t.profileId)}
                             editProfile={() => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.tool, editId: t.profileId } })}
                             nav={navOf(t, profiles.find((p) => p.id === t.profileId))}
                             guard={guardFor(t.id)}

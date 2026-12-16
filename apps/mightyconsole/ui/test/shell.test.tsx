@@ -323,6 +323,67 @@ describe("profiles through the shell (spec §4)", () => {
 });
 
 describe("connections, tabs and live views (spec §2.2, §3.2, §3.5)", () => {
+  test("through a long outage every failed attempt keeps the tab covered, and Cancel comes and closes the connection", async () => {
+    const fake = createFakeServices();
+    await fake.storage.putProfile(profile({ name: "lab" }));
+    await mount(fake);
+    await waitFor(() => treeItem("lab") !== null, "the profile");
+    await openTicks(fake);
+    const connId = [...fake.server.handles.keys()][0]!;
+    const emit = (status: "reconnecting" | "connected") => act(async () => fake.emit({ kind: "ConnectionStatus", tool: "echo", connId, status, message: "client error: IO error" }));
+    // Two outages: the second one counts its own time.
+    for (const outage of [1, 2]) {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      try {
+        for (let s = 0; s < 8; s += 4) {
+          await emit("reconnecting");
+          await act(() => vi.advanceTimersByTimeAsync(4_000));
+        }
+        await emit("reconnecting");
+        expect(byText("Connecting to lab…")).not.toBeNull();
+        expect(byRole("button", "Cancel")).toBeNull();
+        await act(() => vi.advanceTimersByTimeAsync(3_000));
+        expect(byRole("button", "Cancel")).not.toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+      if (outage === 1) await emit("connected");
+    }
+    // The connection is coming back by itself: a double-click on it opens no second one in its place.
+    await doubleClick(treeItem("lab"));
+    expect(calls(fake, "echo.connect")).toHaveLength(1);
+    await click(byRole("button", "Cancel")!);
+    await waitFor(() => calls(fake, "echo.disconnect").length === 1, "the handle released");
+  });
+
+  test("Cancel on a first connect leaves the profile disconnected, and releases the handle that arrives later", async () => {
+    const fake = createFakeServices();
+    await fake.storage.putProfile(profile({ name: "lab" }));
+    await mount(fake);
+    await waitFor(() => treeItem("lab") !== null, "the profile");
+    await openTicks(fake);
+    await key("k", { ctrlKey: true });
+    await waitFor(() => byRole("option", /Disconnect Echo: lab/) !== null, "the palette");
+    await click(byRole("option", /Disconnect Echo: lab/));
+    await waitFor(() => byRole("button", "Connect") !== null, "the disconnected state");
+    let answer!: () => void;
+    fake.server.connectGate = new Promise<void>((resolve) => (answer = resolve));
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => byRole("button", "Connect")!.click());
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    await click(byRole("button", "Cancel")!);
+    expect(calls(fake, "echo.disconnect")).toHaveLength(1);
+    expect(byText("Connect to lab")).not.toBeNull();
+    await act(async () => answer());
+    await waitFor(() => calls(fake, "echo.disconnect").length === 2, "the late handle released");
+    expect(fake.server.handles.size).toBe(0);
+    expect(byText("Connect to lab")).not.toBeNull();
+  });
+
   test.each([false, true])("while the tool reconnects a tab is covered and loses its connection, unless its kind stays (stays: %s)", async (stays) => {
     const seen: (string | null)[] = [];
     const Probe = ({ connId }: TabProps) => {

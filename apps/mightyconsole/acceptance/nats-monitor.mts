@@ -216,32 +216,50 @@ async function serverStops(walk: Walk, server: Awaited<ReturnType<typeof ownServ
     if (await run<boolean>(`__mc.has("Live ·")`)) throw new Error(`the Monitor says Live ${when}`);
   };
 
+  // What the sidebar and the status bar say of the connection (DOC-28 OQ 34), every state either of
+  // them showed since `watchState`, so a moment of "connected" in the outage is seen.
+  const states = `[__mc.item("stops"), document.querySelector('[aria-label="Status"]')].map((el) => /reconnecting|disconnected|connected|connecting|failed/.exec(el?.textContent ?? "")?.[0] ?? "nothing")`;
+  const says = (state: string) => `${states}.every((s) => s === ${q(state)})`;
+  const watchState = () => run(`(clearInterval(window.__watching), (window.__states = new Set()), (window.__watching = setInterval(() => ${states}.forEach((s) => window.__states.add(s)), 50)), true)`);
+  const onlyReconnecting = async (when: string) => {
+    const seen = await run<string[]>(`[...window.__states]`);
+    if (seen.join() !== "reconnecting") throw new Error(`the sidebar and the status bar said ${seen.join(", ")} ${when}`);
+    if (await run<boolean>(`Boolean(${node("Monitor")})`)) throw new Error(`the connection's tree is open ${when}`);
+  };
+  const connectedAgain = () => until(`${says("connected")} && ${node("Monitor")}`, "connected and the tree again, by itself", 40_000);
+
   // Open when the server stops: the numbers stay, marked as old.
   await run(`__mc.dblclick(${node("Monitor")})`);
   await until(row("KEPT"), "the stream's row", 20_000);
   await everyFiveSeconds(walk);
   await run(`document.querySelector("[role=menu]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })) ?? true`);
   await until(live, "the live Monitor", 20_000);
+  await until(says("connected"), "connected in the sidebar and the status bar");
   server.stop();
   const old = `__mc.has("Not current") && __mc.has("These numbers are from") && __mc.has("The last tick failed") && ${row("KEPT")} && ${twelve}`;
   // At the drop itself, not when the next tick fails (up to two intervals later).
   await until(old, "the old numbers, said to be old", 3_000);
+  await until(says("reconnecting"), "reconnecting in the sidebar and the status bar", 3_000);
   // Through the next ticks and the client's own reconnect attempts.
+  await watchState();
   await sleep(12_000);
+  await onlyReconnecting("while its server is stopped");
   await until(old, "the old numbers two ticks later", 100);
   await notLive("while its server is stopped");
   await shot("the server stopped under the Monitor");
   server.start();
   await until(live, "Live and the numbers again", 40_000);
+  await connectedAgain();
 
-  // Opened after the stop: the error, no numbers.
-  await run(`__mc.dblclick(${node("Server")})`);
-  await until(`__mc.has("Server ID")`, "the Server screen");
+  // Opened after the stop: the error, no numbers. The tree is closed for the outage, so the tab is
+  // reloaded: a new Monitor that has read nothing yet.
   server.stop();
-  // The connection's status is told within a second; the tree comes back with it.
-  await sleep(2_000);
-  await until(node("Monitor"), "the resource tree");
-  await run(`__mc.dblclick(${node("Monitor")})`);
+  await until(says("reconnecting"), "reconnecting in the sidebar and the status bar", 3_000);
+  await run(`${appTab("Monitor")}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))`);
+  await watchState();
+  const reload = `[...document.querySelectorAll("[role=menuitem]")].find((m) => ${TEXT}(m).startsWith("Reload"))`;
+  await until(reload, "the tab's menu");
+  await run(`__mc.click(${reload})`);
   await until(`__mc.has("The Monitor could not read the server") && ${button("Retry")}`, "the error with Retry", 20_000);
   await notLive("after it was opened on a stopped server");
   if (await run<boolean>(`Boolean(${totals}) || __mc.has("0 streams")`)) throw new Error("zeros where nothing was read");
@@ -249,9 +267,12 @@ async function serverStops(walk: Walk, server: Awaited<ReturnType<typeof ownServ
   // At the reconnect, not when the interval is over.
   await pickInterval(walk, "Every 1 min");
   await sleep(1_000);
+  await onlyReconnecting("in the second outage");
   server.start();
   await until(`__mc.has("Live ·") && ${row("KEPT")}`, "Live and the numbers by themselves", 25_000);
+  await connectedAgain();
   await shot("the server is back");
+  await run(`(clearInterval(window.__watching), true)`);
   // Later walks find no tab of this server.
   await run(`document.querySelector('[role=tablist][aria-label=Tabs] [role=tab][aria-selected=true]').dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })) || true`);
 }
@@ -516,7 +537,7 @@ export const monitorItems: Item[] = [
   },
   {
     id: "monitor-server-stops",
-    text: "(DOC-28 §3.2, TSK-287) When the NATS server stops, the Monitor does not say Live: it keeps the last numbers and says how old they are; opened after the stop it shows the error, never zeros; both recover by themselves.",
+    text: "(DOC-28 §3.2, OQ 34; TSK-287, TSK-288) When the NATS server stops, the sidebar and the status bar say reconnecting until it is back, never connected, and the Monitor does not say Live: it keeps the last numbers and says how old they are; loaded after the stop it shows the error, never zeros; all recover by themselves.",
     lab: true,
     checks: [
       vitest("test/nats-monitor.test.tsx", "while ticks fail"),
