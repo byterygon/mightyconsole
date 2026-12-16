@@ -25,7 +25,7 @@ export const meterVariants = {
 const base = ["flex w-full min-w-0 flex-wrap items-center justify-between gap-x-inline-md gap-y-stack-xs font-sans"];
 
 const classes = {
-  label: "min-w-0 truncate text-body-1 text-fg",
+  label: "min-w-0 flex-1 basis-0 truncate text-body-1 text-fg",
   value: "ms-auto shrink-0 text-caption-1 text-fg-muted tabular-nums",
   track: "relative basis-full overflow-hidden rounded-full bg-inset",
   indicator: "h-full rounded-full transition-all duration-[var(--by-motion-duration-normal)] ease-easy-ease motion-reduce:transition-none",

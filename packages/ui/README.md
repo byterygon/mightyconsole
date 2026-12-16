@@ -12,8 +12,7 @@ shipped as a self-hostable shadcn registry (`registry/`). Works offline end to e
 
 `pnpm ui:new <name> [--part <base-ui-part>]`, then edit the classes (token roles only), fill in the
 manifest, test, `pnpm --filter @byterygon/ui registry`, add the item to `verify:install`, and
-`pnpm --filter @byterygon/ui lint` (build `@byterygon/design-tokens` first). A compound Base UI part
-(`meter`, `tabs`) needs its `.Root` in the scaffold. Every step with its command, the roles to use and
+`pnpm --filter @byterygon/ui lint` (build `@byterygon/design-tokens` first). Every step with its command, the roles to use and
 the errors you will meet are in the Notion guide "Byterygon UI authoring guide" (https://app.notion.com/p/4387c4201bbd81b59cb9c87e371765aa, Docs, Guide);
 the rules it relies on are in [AGENTS.md](AGENTS.md).
 
