@@ -48,6 +48,7 @@
     "orPaste": "Or paste OpenSSH or PEM text above",
     "passphrase": "Passphrase",
     "passphrasePlaceholder": "Only for an encrypted key",
+    "personalOnly": "This host is yours alone. To share one with a team, ask a workspace admin or someone with profiles.manage to add it.",
     "port": "Port",
     "remove": "Remove",
     "removedOnSave": "removed on save",

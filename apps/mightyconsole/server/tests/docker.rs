@@ -2448,3 +2448,256 @@ async fn a_hop_that_refuses_is_named_in_docker_s_error() {
         err.message
     );
 }
+
+// A team shares one SSH host (TSK-167, feedback 8; DOC-21, DOC-23 (ae), DOC-25 §3.4.2, DOC-27,
+// DOC-29): the shared host and the workspace's host are saved once with their login; the people
+// who may use a connection reached from it connect through it, and nobody sees its key.
+
+/// A value no answer may contain: the stand-in's client key.
+fn no_key(lab: &Lab, answer: &Value) {
+    let key = lab.client_key_text.lines().nth(1).unwrap();
+    assert!(
+        !answer.to_string().contains(key),
+        "the private key in an answer: {answer}"
+    );
+}
+
+fn admin_id(t: &TestServer) -> String {
+    t.server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .expect("the default administrator")
+        .principal_id()
+}
+
+async fn person(t: &TestServer, admin: &mut Tab, id: u32, user: &str, role: Option<&str>) -> Tab {
+    t.server
+        .store()
+        .record_oidc_user(user, user, user, None, &[], 1)
+        .unwrap();
+    if let Some(role) = role {
+        admin
+            .call(
+                id,
+                "admin.users.setRoles",
+                json!({ "userId": user, "assignments": [{ "role": role }] }),
+            )
+            .await;
+        admin.result(id).await;
+    }
+    let browser = t.browser_as(user, &[]).await;
+    t.tab(&browser).await
+}
+
+/// The host's login as the stand-in sshd takes it, with its key (`secrets`) and trusted key.
+fn team_host(lab: &Lab, name: &str, owner: Value) -> Value {
+    json!({
+        "name": name, "owner": owner,
+        "fields": { "host": "127.0.0.1", "port": lab.addr.port(), "username": USER,
+                    "auth": "privateKey", "hostKey": fingerprint(&lab.host_key) },
+        "secrets": { "privateKey": lab.client_key_text },
+        "line": { "from": { "kind": "server" }, "method": "tcp" },
+    })
+}
+
+fn socket_on(owner: Value, name: &str, host: &Value) -> Value {
+    json!({
+        "tool": "docker", "name": name, "owner": owner,
+        "fields": { "transport": "socket", "socketPath": "/var/run/docker.sock" },
+        "line": { "from": { "kind": "sshHost", "id": host }, "method": "sshChannel" },
+    })
+}
+
+#[tokio::test]
+async fn a_shared_ssh_host_is_used_by_the_roles_that_read_the_connection_and_its_key_stays_on_the_server()
+ {
+    let t = start().await;
+    let lab = lab().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let mut mia = person(&t, &mut a, 1, "human:oidc:mia", Some("viewer")).await;
+    let mut noor = person(&t, &mut a, 2, "human:oidc:noor", None).await;
+    let shared = json!({ "kind": "shared" });
+
+    // Only profiles.manage makes a shared host (a viewer and a member are refused).
+    for tab in [&mut mia, &mut noor] {
+        tab.call(
+            1,
+            "sshHosts.create",
+            team_host(&lab, "team", shared.clone()),
+        )
+        .await;
+        tab.error(1, Code::PermissionDenied).await;
+    }
+
+    // The administrator saves the host once, with its key; the answer holds no key.
+    a.call(
+        10,
+        "sshHosts.create",
+        team_host(&lab, "team", shared.clone()),
+    )
+    .await;
+    let host = a.result(10).await;
+    no_key(&lab, &host);
+    assert_eq!(host["secrets"][0]["field"], "privateKey");
+    assert_eq!(host["secrets"][0]["set"], true);
+    let host_id = host["id"].clone();
+    // A shared Docker connection reached from it; no role reads it yet but the viewer's.
+    a.call(
+        11,
+        "profiles.create",
+        socket_on(shared, "Team Docker", &host_id),
+    )
+    .await;
+    let docker_id = a.result(11).await["id"].clone();
+
+    // The viewer (docker.read) connects through the host's login without ever seeing it.
+    mia.call(2, "docker.connect", json!({ "profileId": docker_id }))
+        .await;
+    let out = mia.result(2).await;
+    no_key(&lab, &out);
+    assert_eq!(out["host"]["ssh"]["hostKey"], fingerprint(&lab.host_key));
+    assert!(lab.seen.auth_attempts.load(Ordering::SeqCst) > 0);
+    mia.call(3, "sshHosts.get", json!({ "id": host_id })).await;
+    let seen = mia.result(3).await;
+    no_key(&lab, &seen);
+    assert_eq!(seen["access"], "use");
+    assert_eq!(seen["secrets"], json!([]));
+    mia.call(4, "sshHosts.list", json!({})).await;
+    assert_eq!(mia.result(4).await["hosts"][0]["name"], "team");
+    // Testing the host as a user of it never sends the stored key: no secret typed, no login.
+    mia.call(
+        7,
+        "sshHosts.test",
+        json!({ "fields": seen["fields"], "secrets": {}, "hostId": host_id }),
+    )
+    .await;
+    mia.error(7, Code::InvalidArgument).await;
+    // Use is not edit: no rename, no new key, no delete.
+    mia.call(
+        5,
+        "sshHosts.update",
+        json!({ "id": host_id, "etag": seen["etag"], "name": "mine" }),
+    )
+    .await;
+    mia.error(5, Code::PermissionDenied).await;
+    mia.confirmed(
+        6,
+        "sshHosts.delete",
+        json!({ "id": host_id, "name": "team" }),
+    )
+    .await;
+    mia.error(6, Code::PermissionDenied).await;
+
+    // A person outside every role that reads the connection: no host, no connection.
+    noor.call(2, "sshHosts.list", json!({})).await;
+    assert_eq!(noor.result(2).await["hosts"], json!([]));
+    noor.call(3, "sshHosts.get", json!({ "id": host_id })).await;
+    noor.error(3, Code::NotFound).await;
+    noor.call(4, "docker.connect", json!({ "profileId": docker_id }))
+        .await;
+    noor.error(4, Code::PermissionDenied).await;
+}
+
+#[tokio::test]
+async fn a_workspace_s_ssh_host_is_used_by_the_group_assigned_and_by_nobody_outside_it() {
+    let t = start().await;
+    let lab = lab().await;
+    for user in ["human:oidc:bob", "human:oidc:carol", "human:oidc:dan"] {
+        t.server
+            .store()
+            .record_oidc_user(user, user, user, None, &[], 1)
+            .unwrap();
+    }
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    a.call(
+        1,
+        "admin.workspaces.create",
+        json!({ "name": "Payments", "admins": ["human:oidc:bob"] }),
+    )
+    .await;
+    let ws = a.result(1).await["id"].clone();
+    a.call(
+        2,
+        "admin.groups.create",
+        json!({ "name": "dev", "members": ["human:oidc:carol"] }),
+    )
+    .await;
+    a.result(2).await;
+    // Dan reads every Docker connection of the tenant, and is not in the group.
+    a.call(
+        3,
+        "admin.users.setRoles",
+        json!({ "userId": "human:oidc:dan", "assignments": [{ "role": "viewer" }] }),
+    )
+    .await;
+    a.result(3).await;
+    let mut bob = t.tab(&t.browser_as("human:oidc:bob", &[]).await).await;
+    let mut carol = t.tab(&t.browser_as("human:oidc:carol", &[]).await).await;
+    let mut dan = t.tab(&t.browser_as("human:oidc:dan", &[]).await).await;
+    let owner = json!({ "kind": "workspace", "id": ws });
+
+    // The workspace's admin (a member everywhere) saves the host and the connection; the key stays.
+    bob.call(
+        1,
+        "sshHosts.create",
+        team_host(&lab, "pay-host", owner.clone()),
+    )
+    .await;
+    let host = bob.result(1).await;
+    no_key(&lab, &host);
+    let host_id = host["id"].clone();
+    bob.call(
+        2,
+        "profiles.create",
+        socket_on(owner, "Pay Docker", &host_id),
+    )
+    .await;
+    let docker_id = bob.result(2).await["id"].clone();
+    // Nobody is assigned yet: Carol cannot use it.
+    carol
+        .call(1, "docker.connect", json!({ "profileId": docker_id }))
+        .await;
+    carol.error(1, Code::PermissionDenied).await;
+    bob.call(3, "workspaces.get", json!({ "id": ws })).await;
+    let etag = bob.result(3).await["etag"].clone();
+    bob.call(
+        4,
+        "workspaces.assignments.set",
+        json!({ "id": ws, "etag": etag, "assignments": [{ "who": "group:local:dev", "role": "viewer", "where": "workspace" }] }),
+    )
+    .await;
+    bob.result(4).await;
+
+    // The group's member connects through the workspace host and reads it as "use", no secret.
+    carol
+        .call(2, "docker.connect", json!({ "profileId": docker_id }))
+        .await;
+    no_key(&lab, &carol.result(2).await);
+    carol
+        .call(3, "sshHosts.get", json!({ "id": host_id }))
+        .await;
+    let seen = carol.result(3).await;
+    no_key(&lab, &seen);
+    assert_eq!(seen["access"], "use");
+    assert_eq!(seen["secrets"], json!([]));
+    carol
+        .call(
+            4,
+            "sshHosts.update",
+            json!({ "id": host_id, "etag": seen["etag"], "name": "x" }),
+        )
+        .await;
+    carol.error(4, Code::PermissionDenied).await;
+
+    // Dan, a viewer everywhere but outside the group: not the workspace's connection, not its host.
+    dan.call(1, "docker.connect", json!({ "profileId": docker_id }))
+        .await;
+    dan.error(1, Code::PermissionDenied).await;
+    dan.call(2, "sshHosts.get", json!({ "id": host_id })).await;
+    dan.error(2, Code::NotFound).await;
+    dan.call(3, "sshHosts.list", json!({})).await;
+    assert_eq!(dan.result(3).await["hosts"], json!([]));
+}

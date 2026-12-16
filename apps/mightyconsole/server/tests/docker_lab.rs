@@ -1059,6 +1059,107 @@ async fn a_stored_profile_logs_in_with_its_secrets_and_a_draft_keeps_its_target(
     assert_eq!(err.details.unwrap()["field"], "password");
 }
 
+/// TSK-167 (feedback 8; DOC-23 (ae), DOC-25 §3.4.2): a team shares one SSH host. The administrator
+/// saves the lab's login once as a shared host (its key and its password-login twin) and a shared
+/// Docker connection reached from it; a viewer lists the real engine's containers through it, never
+/// sees a secret, cannot edit the host; a member with no `docker.read` sees and reaches nothing.
+#[tokio::test]
+async fn a_team_shares_one_ssh_host_and_only_those_who_read_the_connection_use_it() {
+    let t = start().await;
+    let lab = lab();
+    let admin_id = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .expect("the default administrator")
+        .principal_id();
+    for user in ["human:oidc:mia", "human:oidc:noor"] {
+        t.server
+            .store()
+            .record_oidc_user(user, user, user, None, &[], 1)
+            .unwrap();
+    }
+    let mut a = t.tab(&t.browser_as(&admin_id, &[]).await).await;
+    a.call(
+        1,
+        "admin.users.setRoles",
+        json!({ "userId": "human:oidc:mia", "assignments": [{ "role": "viewer" }] }),
+    )
+    .await;
+    a.result(1).await;
+    let mut mia = t.tab(&t.browser_as("human:oidc:mia", &[]).await).await;
+    let mut noor = t.tab(&t.browser_as("human:oidc:noor", &[]).await).await;
+    let trusted = presented_key(&mut a, 2).await;
+    let shared = json!({ "kind": "shared" });
+    let line = json!({ "from": { "kind": "server" }, "method": "tcp" });
+
+    let key = read(lab["keyFile"].as_str().unwrap());
+    a.call(
+        3,
+        "sshHosts.create",
+        json!({ "name": "team key", "owner": shared, "line": line,
+                "fields": { "host": lab["host"], "port": lab["port"], "username": lab["user"], "auth": "privateKey", "hostKey": trusted },
+                "secrets": { "privateKey": key } }),
+    )
+    .await;
+    let by_key = a.result(3).await["id"].clone();
+    a.call(
+        4,
+        "sshHosts.create",
+        json!({ "name": "team password", "owner": shared, "line": line,
+                "fields": { "host": lab["host"], "port": lab["port"], "username": lab["passwordUser"], "auth": "password", "hostKey": trusted },
+                "secrets": { "password": lab["password"] } }),
+    )
+    .await;
+    let by_password = a.result(4).await["id"].clone();
+    let mut docker = Vec::new();
+    for (n, host) in [(5, &by_key), (6, &by_password)] {
+        a.call(
+            n,
+            "profiles.create",
+            json!({ "tool": "docker", "name": format!("Team Docker {n}"), "owner": shared,
+                    "fields": { "transport": "socket", "socketPath": "/var/run/docker.sock" },
+                    "line": { "from": { "kind": "sshHost", "id": host }, "method": "sshChannel" } }),
+        )
+        .await;
+        docker.push(a.result(n).await["id"].clone());
+    }
+
+    for (n, profile) in docker.iter().enumerate() {
+        let id = 10 + n as u32;
+        mia.call(id, "docker.connect", json!({ "profileId": profile }))
+            .await;
+        let out = mia.result(id).await;
+        let text = out.to_string();
+        assert!(!text.contains("PRIVATE KEY") && !text.contains(lab["password"].as_str().unwrap()));
+        mia.call(
+            id + 10,
+            "docker.host.info",
+            json!({ "connId": out["connId"] }),
+        )
+        .await;
+        mia.result(id + 10).await;
+        noor.call(id, "docker.connect", json!({ "profileId": profile }))
+            .await;
+        noor.error(id, Code::PermissionDenied).await;
+    }
+    mia.call(30, "sshHosts.list", json!({})).await;
+    let listed = mia.result(30).await;
+    assert_eq!(listed["hosts"].as_array().unwrap().len(), 2, "{listed}");
+    let text = listed.to_string();
+    assert!(!text.contains("PRIVATE KEY") && !text.contains(lab["password"].as_str().unwrap()));
+    assert!(
+        listed["hosts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|h| h["access"] == "use" && h["secrets"] == json!([]))
+    );
+    noor.call(30, "sshHosts.list", json!({})).await;
+    assert_eq!(noor.result(30).await["hosts"], json!([]));
+}
+
 // Transports (DOC-23 §6.5, TSK-116): the same lab Engine over TCP with TLS (2376, client
 // certificates), plain TCP (2375) and its socket, copied into lab/.generated/docker-socket.
 

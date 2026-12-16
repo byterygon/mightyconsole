@@ -259,6 +259,8 @@ export function HostEditor({ open, onOpenChange, client, host, ownerByDefault = 
             {!host ? (
               <OwnerChoice what="sshHost" owners={[...new Set([ownerByDefault, ...owners])]} value={draft.owner} onChange={(owner) => set({ owner, line: directDraft() })} />
             ) : null}
+            {/* One owner to choose: say how a team gets a host, as the choice would have. */}
+            {!host && new Set([ownerByDefault, ...owners]).size < 2 ? <p className="text-caption-1 text-fg-muted">{t(($) => $.editor.personalOnly)}</p> : null}
             <ReachedFrom
               tree={tree}
               owner={draft.owner}

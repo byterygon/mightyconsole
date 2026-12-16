@@ -46,6 +46,7 @@
     "orPaste": "Hoặc dán khoá OpenSSH/PEM ở trên",
     "passphrase": "Passphrase",
     "passphrasePlaceholder": "Chỉ dành cho khoá được mã hoá",
+    "personalOnly": "Host này chỉ của riêng bạn. Để chia sẻ với nhóm, hãy nhờ quản trị viên không gian làm việc hoặc người có profiles.manage thêm nó.",
     "port": "Cổng",
     "remove": "Gỡ",
     "removedOnSave": "sẽ gỡ khi lưu",
