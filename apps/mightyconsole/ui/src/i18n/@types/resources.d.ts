@@ -7343,7 +7343,7 @@ export default interface Resources {
       "sendNamespace": "Send the namespace as X-Namespace",
       "serve": "Serve as a codec endpoint",
       "serveHelp": "The Web UI and the CLI read stored payloads here.",
-      "serveHint": "While this profile is connected. Temporal decides who may: the caller's token must be allowed to read the namespace, and a caller without a token is refused.",
+      "serveHint": "The server serves a shared profile by itself; a personal one only while you have it connected. Temporal decides who may: the caller's token must be allowed to read the namespace, and a caller without a token is refused.",
       "serverName": "Server name",
       "serverNameHelp": "Only when the certificate names another host.",
       "serverNamePlaceholder": "The address's host",

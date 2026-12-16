@@ -20,7 +20,7 @@ use super::spec::{self, ToolSpec};
 use super::table::StoredProfile;
 use super::tree::{LineMethod, Parent, Thing};
 use super::{ProfileError, ProfileService, check_record, check_secrets, target_of};
-use crate::core::stored::{Resolved, StoredProfiles, TestDraft};
+use crate::core::stored::{Resolved, ServedCodec, StoredProfiles, TestDraft};
 use crate::core::{ToolError, ToolErrorKind};
 use crate::secrets::{Owner as SecretOwner, Secret};
 
@@ -664,6 +664,18 @@ impl ProfileService {
                 "this is another user's personal profile".into(),
             ));
         }
+        self.resolve_row(&profile, tool)
+    }
+
+    /// The connect profile of a stored row the caller may use, as [`Self::resolve_connect`] and
+    /// the codec endpoint's own client (TSK-146) open it.
+    #[allow(clippy::type_complexity, reason = "the connection's parts")]
+    fn resolve_row(
+        &self,
+        profile: &StoredProfile,
+        tool: &str,
+    ) -> Result<(Value, TargetRef, Option<Resolution>), ProfileError> {
+        let id = profile.id.as_str();
         if tool == "docker" && super::docker::is_ssh(&profile.fields) {
             // Not migrated yet (an old file imported, `lines.adopt` not run): never the old shape.
             return Err(ProfileError::Invalid {
@@ -684,7 +696,7 @@ impl ProfileService {
         needs_host(tool, &login, host.as_ref())?;
         // Its Reached from (DOC-29) when it has one, else its route, checked again too: a deleted
         // one is "Route missing", a thing reached from nothing is refused, never Direct.
-        let route = self.resolve_path(&profile)?;
+        let route = self.resolve_path(profile)?;
         let (fields, secrets) = self.with_host(host, &login, secrets)?;
         let view = View {
             id: Some(&profile.id),
@@ -960,6 +972,57 @@ impl StoredProfiles for ProfileService {
             Err(super::ProfileError::NotFound) => Ok(false),
             Err(e) => Err(tool_error("api", e)),
         }
+    }
+
+    fn codec_served(&self) -> Result<Vec<ServedCodec>, ToolError> {
+        // Only what the tree adds to a row (hops, hosts), for the stamp; never a person's row.
+        let tree = serde_json::to_vec(&(
+            self.store.rows(super::table::LINES).unwrap_or_default(),
+            self.store.ssh_hosts().unwrap_or_default(),
+            self.store.rows(super::table::PROXIES).unwrap_or_default(),
+        ))
+        .unwrap_or_default();
+        let rows = self
+            .store
+            .profiles()
+            .map_err(|e| tool_error("temporal", e.into()))?;
+        let mut out = Vec::new();
+        for profile in rows {
+            // A personal profile's secrets are its owner's: it is served through their connection.
+            if profile.tool != "temporal"
+                || matches!(profile.owner, super::table::Ownership::Personal { .. })
+                || profile.fields["codecServer"]["enabled"] != Value::Bool(true)
+            {
+                continue;
+            }
+            // One that cannot be opened (a route gone) is not served.
+            let Ok((connect, target, route)) = self.resolve_row(&profile, "temporal") else {
+                continue;
+            };
+            if connect["codecServer"].is_null() {
+                continue;
+            }
+            let stamp = {
+                use sha2::{Digest, Sha256};
+                let mut h = Sha256::new();
+                h.update(serde_json::to_vec(&connect).unwrap_or_default());
+                h.update(&tree);
+                h.finalize()
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+            };
+            out.push(ServedCodec {
+                id: profile.id.clone(),
+                stamp,
+                resolved: Resolved {
+                    profile: connect,
+                    target,
+                    route,
+                },
+            });
+        }
+        Ok(out)
     }
 
     fn api_for_sync(&self, profile_id: &str) -> Result<Option<(Value, TargetRef)>, ToolError> {

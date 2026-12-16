@@ -12,6 +12,7 @@ mod activities;
 mod client;
 pub mod codec;
 mod codec_client;
+pub mod codec_own;
 mod detail;
 mod detail_types;
 mod extstore;

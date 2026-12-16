@@ -2,8 +2,10 @@
 //! Temporal's codec-server protocol at `POST /codec/<profileId>/decode` and `/encode`, for the
 //! Temporal Web UI, the `temporal` CLI and anything else that speaks it.
 //!
-//! - A profile is served while Mightyconsole has it connected with "Serve as a codec endpoint" on;
-//!   otherwise 503. The connection is a person's, opened with the stored profile's secrets.
+//! - A shared or workspace profile with "Serve as a codec endpoint" on is served with the
+//!   server's own client ([`super::codec_own`], TSK-146), whoever is connected. A personal one is
+//!   served while its owner has it connected. Otherwise 503, also when the own client cannot
+//!   connect.
 //! - A caller without `Authorization` is refused (401) unless the profile allows callers without
 //!   a token (`codecServer.allowAnonymous`, off; DOC-25 Open question 9).
 //! - Every request names its namespace (`X-Namespace`). Temporal decides who may use it:
@@ -70,17 +72,40 @@ impl CodecProfile {
     }
 }
 
+/// A served client, and whether it is the server's own (TSK-146) and not a person's.
+type Served = (Weak<TemporalClient>, bool);
+
 /// The served profiles: profile id → its live client (dropped with the connection).
-fn registry() -> &'static Mutex<HashMap<String, Weak<TemporalClient>>> {
-    static REGISTRY: OnceLock<Mutex<HashMap<String, Weak<TemporalClient>>>> = OnceLock::new();
+fn registry() -> &'static Mutex<HashMap<String, Served>> {
+    static REGISTRY: OnceLock<Mutex<HashMap<String, Served>>> = OnceLock::new();
     REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Serves `client` at `/codec/<profile_id>/…` until its connection goes.
+/// Serves a person's `client` at `/codec/<profile_id>/…` until its connection goes, unless the
+/// server's own client serves the profile.
 pub fn register(profile_id: &str, client: &Arc<TemporalClient>) {
     let mut map = registry().lock().expect("the codec registry lock");
-    map.retain(|_, weak| weak.strong_count() > 0);
-    map.insert(profile_id.to_owned(), Arc::downgrade(client));
+    map.retain(|_, (weak, _)| weak.strong_count() > 0);
+    if map.get(profile_id).is_some_and(|(_, own)| *own) {
+        return;
+    }
+    map.insert(profile_id.to_owned(), (Arc::downgrade(client), false));
+}
+
+/// Serves the server's own `client` (kept by [`super::codec_own`]), whoever is connected.
+pub fn register_own(profile_id: &str, client: &Arc<TemporalClient>) {
+    registry()
+        .lock()
+        .expect("the codec registry lock")
+        .insert(profile_id.to_owned(), (Arc::downgrade(client), true));
+}
+
+/// Stops serving the profile (deleted, or its switch turned off), a person's client too.
+pub fn unserve(profile_id: &str) {
+    registry()
+        .lock()
+        .expect("the codec registry lock")
+        .remove(profile_id);
 }
 
 fn lookup(profile_id: &str) -> Option<Arc<TemporalClient>> {
@@ -88,7 +113,7 @@ fn lookup(profile_id: &str) -> Option<Arc<TemporalClient>> {
         .lock()
         .expect("the codec registry lock")
         .get(profile_id)
-        .and_then(Weak::upgrade)
+        .and_then(|(weak, _)| weak.upgrade())
 }
 
 /// Where the endpoint's audit entries go: the running server's log (set at each start).
@@ -178,7 +203,7 @@ async fn handle(
             }
             _ => fail(
                 503,
-                "this profile is not connected in Mightyconsole with the codec endpoint on; open Mightyconsole and connect it",
+                "this profile is not served: it needs \"Serve as a codec endpoint\" on, and Mightyconsole must reach its Temporal server (a personal profile also needs its owner connected)",
             ),
         }
     };

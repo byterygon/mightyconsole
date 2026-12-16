@@ -731,3 +731,77 @@ async fn a_member_uses_their_own_profile_and_sees_shared_ones_once_a_group_lets_
         .await;
     mo.result(6).await;
 }
+
+#[tokio::test]
+async fn a_shared_profile_is_served_by_the_server_with_no_person_connected() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let on = |enabled: bool| {
+        json!({
+            "address": "127.0.0.1:7233", "namespace": "lab",
+            "externalStorage": { "enabled": true, "bucket": "b" },
+            "codecServer": { "enabled": enabled }
+        })
+    };
+    let secrets = json!({ "s3AccessKeyId": "AK", "s3SecretAccessKey": SECRET });
+    let served = || async { t.server.hub().codec_served().await.unwrap() };
+
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "Team", "owner": { "kind": "shared" },
+                "fields": on(true), "secrets": secrets }),
+    )
+    .await;
+    let made = a.result(1).await;
+    let (id, etag) = (
+        made["id"].as_str().unwrap().to_owned(),
+        made["etag"].as_str().unwrap().to_owned(),
+    );
+    // A personal one is not opened by the server: its secrets are its owner's.
+    a.call(
+        2,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "Mine", "owner": { "kind": "personal" },
+                "fields": on(true), "secrets": secrets }),
+    )
+    .await;
+    a.result(2).await;
+    let first = served().await;
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].id, id);
+    assert_eq!(first[0].resolved.profile["s3SecretAccessKey"], SECRET);
+
+    // A change of the profile is followed: its stamp changes.
+    a.call(
+        3,
+        "profiles.update",
+        json!({ "id": id, "etag": etag, "fields": { "address": "127.0.0.1:7234", "namespace": "lab",
+                "externalStorage": { "enabled": true, "bucket": "b" }, "codecServer": { "enabled": true } } }),
+    )
+    .await;
+    let updated = a.result(3).await;
+    let changed = served().await;
+    assert_ne!(changed[0].stamp, first[0].stamp);
+    assert_eq!(
+        changed[0].stamp,
+        served().await[0].stamp,
+        "stable when nothing changed"
+    );
+
+    // The switch off, and a delete, end it.
+    let etag = updated["profile"]["etag"].as_str().unwrap().to_owned();
+    a.call(
+        4,
+        "profiles.update",
+        json!({ "id": id, "etag": etag, "fields": on(false) }),
+    )
+    .await;
+    a.result(4).await;
+    assert!(served().await.is_empty());
+    a.confirmed(5, "profiles.delete", json!({ "id": id, "name": "Team" }))
+        .await;
+    a.result(5).await;
+    assert!(served().await.is_empty());
+}

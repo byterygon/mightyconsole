@@ -564,6 +564,8 @@ pub struct Server {
     codec_task: Option<JoinHandle<()>>,
     /// The API client's background check of specs (DOC-30 §3.17.6).
     api_check: Option<JoinHandle<()>>,
+    /// The codec endpoint's own clients (TSK-146).
+    codec_own: Option<JoinHandle<()>>,
 }
 
 impl Server {
@@ -1032,6 +1034,7 @@ impl Server {
             })
         });
         let api_check = Some(tools::api::background::spawn(Arc::clone(&hub)));
+        let codec_own = Some(tools::temporal::codec_own::spawn(Arc::clone(&hub)));
         events.record(&Event::ServerStart {
             version: VERSION.to_owned(),
             mode: match (config.auth.accounts, config.auth.oidc.is_some()) {
@@ -1064,6 +1067,7 @@ impl Server {
             task,
             sweep,
             api_check,
+            codec_own,
             codec_task,
         })
     }
@@ -1151,6 +1155,9 @@ impl Server {
         }
         if let Some(check) = self.api_check.take() {
             check.abort();
+        }
+        if let Some(own) = self.codec_own.take() {
+            own.abort();
         }
         if let Some(retention) = self.retention_task.take() {
             retention.abort();

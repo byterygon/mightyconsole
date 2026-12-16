@@ -418,7 +418,7 @@
     "sendNamespace": "Gửi namespace trong X-Namespace",
     "serve": "Phục vụ như codec endpoint",
     "serveHelp": "Web UI và CLI đọc payload đã lưu tại đây.",
-    "serveHint": "Chỉ khi hồ sơ này đang kết nối. Temporal quyết định ai được dùng: token của người gọi phải có quyền đọc namespace, và người gọi không có token bị từ chối.",
+    "serveHint": "Máy chủ tự phục vụ hồ sơ dùng chung; hồ sơ cá nhân chỉ khi bạn đang kết nối nó. Temporal quyết định ai được dùng: token của người gọi phải có quyền đọc namespace, và người gọi không có token bị từ chối.",
     "serverName": "Tên máy chủ",
     "serverNameHelp": "Chỉ khi chứng chỉ ghi tên host khác.",
     "serverNamePlaceholder": "Host trong địa chỉ",
