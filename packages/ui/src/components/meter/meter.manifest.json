@@ -1,0 +1,169 @@
+{
+  "$schema": "../../../component.manifest.schema.json",
+  "schemaVersion": 1,
+  "name": "meter",
+  "title": "Meter",
+  "description": "A gauge for a measurement within a known range (memory used, disk, a quota), with an optional label and formatted value.",
+  "usage": "Use Meter for a quantity that stands somewhere in a range: the data grid's memory budget, disk use, a quota. Pass value (and min/max); label names it and showValue prints the formatted value (format for units, getAriaValueText for \"412 of 512 MB\"). Meter does not know your thresholds: choose intent from the value (success, warning, danger). For a task that is running toward completion use Progress; for a value with no range use Stat.",
+  "status": "experimental",
+  "base": "@base-ui/react/meter",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "props": [
+    {
+      "name": "value",
+      "type": "number",
+      "required": true,
+      "description": "The measurement, from min to max."
+    },
+    {
+      "name": "min",
+      "type": "number",
+      "default": 0,
+      "description": "The lowest value of the range."
+    },
+    {
+      "name": "max",
+      "type": "number",
+      "default": 100,
+      "description": "The highest value of the range."
+    },
+    {
+      "name": "label",
+      "type": "ReactNode",
+      "description": "The quantity's name above the track; labels the meter."
+    },
+    {
+      "name": "showValue",
+      "type": "boolean",
+      "default": false,
+      "description": "Shows the formatted value at the end of the label line."
+    },
+    {
+      "name": "format",
+      "type": "Intl.NumberFormatOptions",
+      "description": "How the value is formatted (a percentage by default)."
+    },
+    {
+      "name": "getAriaValueText",
+      "type": "(formatted: string, value: number) => string",
+      "description": "The aria-valuetext screen readers announce."
+    },
+    {
+      "name": "intent",
+      "type": "\"accent\" | \"success\" | \"warning\" | \"danger\"",
+      "default": "accent",
+      "description": "The indicator colour: within range, or the state your thresholds give."
+    },
+    {
+      "name": "size",
+      "type": "\"small\" | \"medium\"",
+      "default": "medium",
+      "description": "Fluent's sizes: the track is size.track (small) or space.inline.sm (medium) high."
+    },
+    {
+      "name": "aria-label",
+      "type": "string",
+      "description": "Names the meter when there is no label."
+    },
+    {
+      "name": "className",
+      "type": "string",
+      "description": "Extra classes, merged after the component's own."
+    },
+    {
+      "name": "ref",
+      "type": "Ref<HTMLDivElement>",
+      "description": "Reaches the root."
+    }
+  ],
+  "variants": {
+    "intent": [
+      "accent",
+      "success",
+      "warning",
+      "danger"
+    ],
+    "size": [
+      "small",
+      "medium"
+    ]
+  },
+  "slots": [
+    {
+      "name": "root",
+      "element": "div",
+      "description": "role=\"meter\"; data-slot=\"meter\", data-intent and data-size."
+    },
+    {
+      "name": "label",
+      "element": "span",
+      "description": "The quantity's name; truncates; data-slot=\"meter-label\"."
+    },
+    {
+      "name": "value",
+      "element": "span",
+      "description": "The formatted value; data-slot=\"meter-value\"."
+    },
+    {
+      "name": "track",
+      "element": "div",
+      "description": "The track in color.bg.inset; data-slot=\"meter-track\"."
+    },
+    {
+      "name": "indicator",
+      "element": "div",
+      "description": "The filled part, its width set by Base UI; data-slot=\"meter-indicator\"."
+    }
+  ],
+  "parts": [
+    {
+      "name": "MeterLabel",
+      "slot": "meter-label",
+      "description": "The quantity's name; Meter renders it from label."
+    },
+    {
+      "name": "MeterValue",
+      "slot": "meter-value",
+      "description": "The formatted value; Meter renders it with showValue."
+    }
+  ],
+  "states": [],
+  "tokens": [
+    "color.accent.compound",
+    "color.bg.inset",
+    "color.fg.default",
+    "color.fg.muted",
+    "color.status.danger.solid",
+    "color.status.success.solid",
+    "color.status.warning.solid",
+    "font.sans",
+    "motion.duration.normal",
+    "motion.easing.easy-ease",
+    "size.panel.sm",
+    "size.panel.xs",
+    "size.track",
+    "space.inline.md",
+    "space.inline.sm",
+    "space.stack.xs",
+    "text.body-1.leading",
+    "text.body-1.size",
+    "text.body-1.tracking",
+    "text.body-1.weight",
+    "text.caption-1.leading",
+    "text.caption-1.size",
+    "text.caption-1.tracking",
+    "text.caption-1.weight"
+  ],
+  "examples": {
+    "minimal": "MeterMinimal",
+    "realistic": "MeterRealistic"
+  },
+  "accessibility": [
+    "role=\"meter\" with aria-valuenow, aria-valuemin, aria-valuemax and a formatted aria-valuetext (getAriaValueText for units such as MB).",
+    "label is the meter's accessible name (aria-labelledby); without one, pass aria-label.",
+    "The state is in the text as well as the colour: show the value (showValue) or put it in the label, never the intent colour alone.",
+    "The width change stops under prefers-reduced-motion."
+  ]
+}

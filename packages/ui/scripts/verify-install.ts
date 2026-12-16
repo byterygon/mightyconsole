@@ -46,7 +46,7 @@ const ITEMS = [
   "sql-editor", "code-input", "code-editor", "hex-view", "key-value-editor", "log-viewer", "terminal",
   "separator", "scroll-area", "card", "collapsible", "accordion",
   "resizable", "toolbar", "status-bar", "badge", "tag",
-  "avatar", "progress", "spinner", "skeleton", "empty-state", "alert",
+  "avatar", "progress", "meter", "spinner", "skeleton", "empty-state", "alert",
   "table", "description-list", "stat", "code", "type-badge", "relative-time",
   "code-block", "json-viewer", "chart", "icon",
 ];
@@ -189,6 +189,7 @@ import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/
 import { Avatar } from "@/components/ui/avatar";
 import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
 import { Progress } from "@/components/ui/progress";
+import { Meter } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Code } from "@/components/ui/code";
@@ -390,6 +391,7 @@ function Feedback() {
       <Avatar name="Uy Son" size="lg" shape="square" />
       <Progress value={40} label="Exporting" showValue />
       <Progress value={null} aria-label="Counting rows" variant="success" size="md" />
+      <Meter value={74} label="Memory budget" showValue intent="warning" />
       <Spinner label="Loading tables" variant="accent" />
       <div role="group" aria-busy="true" aria-label="Loading"><Skeleton variant="text" /><Skeleton variant="circle" /></div>
       <EmptyState variant="inline">
@@ -699,6 +701,7 @@ const EXPECT: [string, string, TokenPath, string][] = [
   ["bg-chart-2", "background-color", "chart.cat.2", "Byterygon Tag swatch"],
   ["bg-danger-subtle", "background-color", "color.status.danger.bg", "Byterygon Alert danger"],
   ["[&_[data-slot=progress-indicator]]:bg-success", "background-color", "color.status.success.solid", "Byterygon Progress success"],
+  ["[&_[data-slot=meter-indicator]]:bg-warning", "background-color", "color.status.warning.solid", "Byterygon Meter warning"],
   ["size-control-lg", "width", "size.control.lg", "Byterygon Avatar lg (density)"],
   ["[&_td]:h-table-row", "height", "table.row-height-medium", "Byterygon Table medium row (density)"],
   ["px-table-cell-x", "padding-inline", "table.cell-padding-x", "Byterygon Table cell padding (density)"],
