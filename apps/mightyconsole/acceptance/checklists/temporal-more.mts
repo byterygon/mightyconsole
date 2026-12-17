@@ -261,8 +261,15 @@ export default {
           "encode_stores_a_large_payload_and_decode_reads_it_back",
           "browsers_need_an_allowed_origin_and_every_call_a_namespace",
           "the_profile_is_served_only_while_connected",
+          "a_shared_profile_is_served_by_the_server_with_nobody_connected",
         ),
-        ...unit("signs_as_aws_does", "a_reference_round_trips", "the_legacy_form_and_snake_case_are_read", "the_wire_form_round_trips"),
+        ...unit(
+          "a_connect_that_hangs_does_not_delay_a_close_and_a_late_result_is_dropped",
+          "a_failing_profile_waits_longer_each_time_and_starts_over_when_it_changes",
+          "a_persons_client_never_serves_a_profile_the_server_manages",
+          "the_stamp_of_a_served_profile_follows_the_secrets_of_its_way_and_nothing_else",
+          "signs_as_aws_does", "a_reference_round_trips", "the_legacy_form_and_snake_case_are_read", "the_wire_form_round_trips",
+        ),
         vitest("test/temporal.test.ts", "External Storage"),
         vitest("test/temporal.test.ts", "codec endpoint"),
         browser("a profile with External Storage and the codec endpoint; the temporal CLI decodes through it", async ({ page, origin, codecOrigin, until, run, shot, lab: creds }) => {

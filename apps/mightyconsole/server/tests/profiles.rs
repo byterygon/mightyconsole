@@ -731,3 +731,178 @@ async fn a_member_uses_their_own_profile_and_sees_shared_ones_once_a_group_lets_
         .await;
     mo.result(6).await;
 }
+
+#[tokio::test]
+async fn a_shared_profile_is_served_by_the_server_with_no_person_connected() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let on = |enabled: bool| {
+        json!({
+            "address": "127.0.0.1:7233", "namespace": "lab",
+            "externalStorage": { "enabled": true, "bucket": "b" },
+            "codecServer": { "enabled": enabled }
+        })
+    };
+    let secrets = json!({ "s3AccessKeyId": "AK", "s3SecretAccessKey": SECRET });
+    let served = || async { t.server.hub().codec_served().await.unwrap() };
+
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "Team", "owner": { "kind": "shared" },
+                "fields": on(true), "secrets": secrets }),
+    )
+    .await;
+    let made = a.result(1).await;
+    let (id, etag) = (
+        made["id"].as_str().unwrap().to_owned(),
+        made["etag"].as_str().unwrap().to_owned(),
+    );
+    // A personal one is not opened by the server: its secrets are its owner's.
+    a.call(
+        2,
+        "profiles.create",
+        json!({ "tool": "temporal", "name": "Mine", "owner": { "kind": "personal" },
+                "fields": on(true), "secrets": secrets }),
+    )
+    .await;
+    a.result(2).await;
+    let first = served().await;
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].id, id);
+    assert_eq!(first[0].resolved.profile["s3SecretAccessKey"], SECRET);
+
+    // A change of the profile is followed: its stamp changes.
+    a.call(
+        3,
+        "profiles.update",
+        json!({ "id": id, "etag": etag, "fields": { "address": "127.0.0.1:7234", "namespace": "lab",
+                "externalStorage": { "enabled": true, "bucket": "b" }, "codecServer": { "enabled": true } } }),
+    )
+    .await;
+    let updated = a.result(3).await;
+    let changed = served().await;
+    assert_ne!(changed[0].stamp, first[0].stamp);
+    assert_eq!(
+        changed[0].stamp,
+        served().await[0].stamp,
+        "stable when nothing changed"
+    );
+
+    // The switch off, and a delete, end it.
+    let etag = updated["profile"]["etag"].as_str().unwrap().to_owned();
+    a.call(
+        4,
+        "profiles.update",
+        json!({ "id": id, "etag": etag, "fields": on(false) }),
+    )
+    .await;
+    a.result(4).await;
+    assert!(served().await.is_empty());
+    a.confirmed(5, "profiles.delete", json!({ "id": id, "name": "Team" }))
+        .await;
+    a.result(5).await;
+    assert!(served().await.is_empty());
+}
+
+#[tokio::test]
+async fn the_stamp_of_a_served_profile_follows_the_secrets_of_its_way_and_nothing_else() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let shared = json!({ "kind": "shared" });
+    let direct = json!({ "from": { "kind": "server" }, "method": "tcp" });
+    let mut n = 0;
+    let mut create = |tool: &'static str, name: &str, fields: Value, line: Value| {
+        n += 1;
+        (
+            n,
+            json!({ "name": name, "owner": shared, "fields": fields, "line": line }),
+            tool,
+        )
+    };
+    let proxy_fields = json!({ "kind": "httpConnect", "host": "127.0.0.1", "port": 1, "tls": false, "username": "u" });
+    let host_fields =
+        json!({ "host": "127.0.0.1", "port": 22, "username": "u", "auth": "password" });
+    let mut ids = Vec::new();
+    for (name, fields) in [("way", &proxy_fields), ("other", &proxy_fields)] {
+        let (id, input, _) = create("proxies", name, fields.clone(), direct.clone());
+        a.call(id, "proxies.create", input).await;
+        ids.push(a.result(id).await["id"].as_str().unwrap().to_owned());
+    }
+    let (proxy, other_proxy) = (ids[0].clone(), ids[1].clone());
+    let (id, input, _) = create(
+        "sshHosts",
+        "bastion",
+        host_fields.clone(),
+        json!({ "from": { "kind": "proxy", "id": proxy }, "method": "connect" }),
+    );
+    a.call(id, "sshHosts.create", input).await;
+    let host = a.result(id).await["id"].as_str().unwrap().to_owned();
+    let (id, input, _) = create("sshHosts", "other host", host_fields, direct.clone());
+    a.call(id, "sshHosts.create", input).await;
+    let other_host = a.result(id).await["id"].as_str().unwrap().to_owned();
+    let (id, mut input, _) = create(
+        "profiles",
+        "Team",
+        json!({ "address": "127.0.0.1:7233", "namespace": "lab",
+                "externalStorage": { "enabled": true, "bucket": "b" },
+                "codecServer": { "enabled": true } }),
+        json!({ "from": { "kind": "sshHost", "id": host }, "method": "sshChannel" }),
+    );
+    input["tool"] = json!("temporal");
+    input["secrets"] = json!({ "s3AccessKeyId": "AK", "s3SecretAccessKey": SECRET });
+    a.call(id, "profiles.create", input).await;
+    let profile = a.result(id).await["id"].as_str().unwrap().to_owned();
+
+    let stamp = || async {
+        let served = t.server.hub().codec_served().await.unwrap();
+        served
+            .into_iter()
+            .find(|s| s.id == profile)
+            .expect("served")
+            .stamp
+    };
+    let mut call = 100;
+    let mut secret = |op: &'static str, kind: &'static str, id: &str, value: Option<&str>| {
+        call += 1;
+        let mut input = json!({ "owner": { "kind": kind, "id": id }, "field": "password" });
+        if let Some(v) = value {
+            input["value"] = json!(v);
+        }
+        (call, format!("secrets.{op}"), input)
+    };
+    let mut change = |op, kind, id: &str, value| {
+        let (n, name, input) = secret(op, kind, id, value);
+        async move { (n, name, input) }
+    };
+    let s0 = stamp().await;
+    assert_eq!(s0, stamp().await, "stable when nothing changed");
+    // A proxy password and a host's login secret, set on their own, change it; removed, too.
+    let mut last = s0;
+    for (op, kind, id, value) in [
+        ("set", "proxy", proxy.as_str(), Some("p1")),
+        ("set", "proxy", proxy.as_str(), Some("p2")),
+        ("set", "sshHost", host.as_str(), Some("h1")),
+        ("remove", "proxy", proxy.as_str(), None),
+        ("remove", "sshHost", host.as_str(), None),
+    ] {
+        let (n, name, input) = change(op, kind, id, value).await;
+        a.call(n, &name, input).await;
+        a.result(n).await;
+        let now = stamp().await;
+        assert_ne!(now, last, "{op} {kind} did not change the stamp");
+        last = now;
+    }
+    // An unrelated proxy or host does not.
+    for (kind, id) in [
+        ("proxy", other_proxy.as_str()),
+        ("sshHost", other_host.as_str()),
+    ] {
+        let (n, name, input) = change("set", kind, id, Some("x")).await;
+        a.call(n, &name, input).await;
+        a.result(n).await;
+        assert_eq!(stamp().await, last, "an unrelated {kind} changed the stamp");
+    }
+}

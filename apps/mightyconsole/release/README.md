@@ -223,7 +223,9 @@ new chain that names it). Beyond that:
   a person keeps at most 200 personal profiles (64 MiB). Behind a reverse proxy every request
   comes from the proxy's address, so the per-address limits are shared by everyone: keep the
   per-account ones, or put the server on its own address.
-- **The codec endpoint** (Temporal, "Serve as a codec endpoint") asks Temporal whether the
+- **The codec endpoint** (Temporal, "Serve as a codec endpoint") serves a shared or workspace
+  profile with the server's own connection, opened with the stored profile's secrets (a personal
+  profile only while its owner has it connected). It asks Temporal whether the
   caller's token may read the namespace, and refuses a caller without a token unless the
   profile's **Allow callers without a token** is on (only for a Temporal without authentication).
 - **Audit.** Every sign-in, write, destroy, sensitive read, refused call and codec request is in

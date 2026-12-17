@@ -31,6 +31,14 @@ pub struct Resolved {
     pub route: Option<super::route::ResolvedRoute>,
 }
 
+/// A profile the codec endpoint serves with the server's own client.
+pub struct ServedCodec {
+    pub id: String,
+    /// Changes when anything the connection is built from changes (fields, secrets, hops).
+    pub stamp: String,
+    pub resolved: Resolved,
+}
+
 impl fmt::Debug for Resolved {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Resolved")
@@ -72,6 +80,10 @@ pub trait StoredProfiles: Send + Sync {
     /// (DOC-30 §3.17.6, OQ 70): only an API reached directly, with only the secrets a spec fetch
     /// uses. `None` for another tool, an API with a Reached from, or one gone.
     fn api_for_sync(&self, profile_id: &str) -> Result<Option<(Value, TargetRef)>, ToolError>;
+
+    /// The Temporal profiles that serve as a codec endpoint and may be opened with no person
+    /// behind it (TSK-146, DOC-25 OQ 9): shared and workspace ones, as `connect` builds them.
+    fn codec_served(&self) -> Result<Vec<ServedCodec>, ToolError>;
 
     /// The Schema Registry of a draft of `tool`, filled as [`StoredProfiles::test`] fills it.
     fn test_registry(
@@ -199,6 +211,12 @@ impl Hub {
         let store = self.stored_profiles(tool)?;
         let p = ctx.principal().clone();
         blocking(tool, move || store.may_edit(&p, &profile_id)).await
+    }
+
+    /// [`StoredProfiles::codec_served`]. In-process only.
+    pub async fn codec_served(&self) -> Result<Vec<ServedCodec>, ToolError> {
+        let store = self.stored_profiles("temporal")?;
+        blocking("temporal", move || store.codec_served()).await
     }
 
     /// [`StoredProfiles::api_for_sync`], built into the tool's connect profile. In-process only:
