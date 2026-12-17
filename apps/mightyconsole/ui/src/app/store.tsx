@@ -620,12 +620,15 @@ export function useStore(): StoreValue {
 export function StoreProvider({ persisted, storage, children, saveDelayMs = 200 }: { persisted: Persisted; storage: AppStorage; children: ReactNode; saveDelayMs?: number }) {
   const [state, dispatch] = useReducer(reducer, persisted, (p) => initialState(p, storage.kind));
   const first = useRef(true);
+  // The write waiting for its 200 ms, and its timer; a page that is hiding runs it at once.
+  const pending = useRef<{ write: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
   useEffect(() => {
     if (first.current) {
       first.current = false;
       return;
     }
-    const timer = setTimeout(() => {
+    const write = () => {
+      pending.current = null;
       // This window's set only (68 (j)): another window's is never written here.
       void storage.putWorkspace(persisted.tabsKey ?? "tabs", { version: TABS_VERSION, tabs: state.tabs, activeTab: state.activeTab, savedAt: Date.now(), tool: state.layout.tool }).catch(() => {});
       void storage.putWorkspace("layout", state.layout).catch(() => {});
@@ -640,9 +643,30 @@ export function StoreProvider({ persisted, storage, children, saveDelayMs = 200 
         })
         .catch(() => {});
       void storage.putSettings({ version: SETTINGS_VERSION, settings: state.settings }).catch(() => {});
-    }, saveDelayMs);
+    };
+    const timer = setTimeout(write, saveDelayMs);
+    pending.current = { write, timer };
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key and the profiles are read when it saves
   }, [state.tabs, state.activeTab, state.treeExpanded, state.layout, state.settings, storage, saveDelayMs]);
+  // TSK-133: a change still waiting for its 200 ms is written when the page is hidden or closed, so
+  // a quick reload keeps it. Nothing pending, nothing written: still one write per settle. The put
+  // asks for its commit at once (storage.ts), as the page does not live to commit it on its own.
+  // The tree (read, then write) cannot finish in that step: best effort.
+  useEffect(() => {
+    const flush = () => {
+      const p = pending.current;
+      if (!p) return;
+      clearTimeout(p.timer);
+      p.write();
+    };
+    const hidden = () => document.visibilityState === "hidden" && flush();
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, []);
   return <StoreContext.Provider value={{ state, dispatch }}>{children}</StoreContext.Provider>;
 }

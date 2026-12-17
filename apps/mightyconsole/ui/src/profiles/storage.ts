@@ -97,7 +97,7 @@ class IdbStorage implements AppStorage {
     return (await this.#db.get("workspace", key)) as T | undefined;
   }
   async putWorkspace(key: WorkspaceKey, value: unknown) {
-    await this.#db.put("workspace", value, key);
+    await this.#commit("workspace", value, key);
   }
   async listWorkspaceKeys() {
     return (await this.#db.getAllKeys("workspace")).map(String);
@@ -109,7 +109,18 @@ class IdbStorage implements AppStorage {
     return (await this.#db.get("settings", "settings")) as T | undefined;
   }
   async putSettings(value: unknown) {
-    await this.#db.put("settings", value, "settings");
+    await this.#commit("settings", value, "settings");
+  }
+  /**
+   * A put whose commit is asked for at once (TSK-133): the transaction would commit on its own only
+   * after the request's success event ran in the page, which a page that is unloading never gets
+   * to. Everything up to `commit()` runs synchronously, so a pagehide handler can start it.
+   */
+  async #commit(store: "workspace" | "settings", value: unknown, key: string) {
+    const tx = this.#db.transaction(store, "readwrite");
+    const put = tx.store.put(value, key);
+    tx.commit?.();
+    await Promise.all([put, tx.done]);
   }
   async estimate() {
     const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
