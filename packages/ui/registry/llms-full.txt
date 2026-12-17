@@ -3156,6 +3156,53 @@ export function MenubarRealistic() {
 }
 ```
 
+### Meter
+
+[meter.json](meter.json): A gauge for a measurement within a known range (memory used, disk, a quota), with an optional label and formatted value.
+
+Usage: Use Meter for a quantity that stands somewhere in a range: the data grid's memory budget, disk use, a quota. Pass value (and min/max); label names it and showValue prints the formatted value (format for units, getAriaValueText for "412 of 512 MB"). Meter does not know your thresholds: choose intent from the value (success, warning, danger). For a task that is running toward completion use Progress; for a value with no range use Stat.
+
+- Wraps: @base-ui/react/meter
+- Parts: MeterLabel (data-slot meter-label): The quantity's name; Meter renders it from label.; MeterValue (data-slot meter-value): The formatted value; Meter renders it with showValue.
+- intent: accent, success, warning, danger
+- size: small, medium
+- Props: value (number); min (number, default 0); max (number, default 100); label (ReactNode); showValue (boolean, default false); format (Intl.NumberFormatOptions); getAriaValueText ((formatted: string, value: number) => string); intent ("accent" | "success" | "warning" | "danger", default "accent"); size ("small" | "medium", default "medium"); aria-label (string); className (string); ref (Ref<HTMLDivElement>)
+- States: 
+- Tokens: color.accent.compound, color.bg.inset, color.fg.default, color.fg.muted, color.status.danger.solid, color.status.success.solid, color.status.warning.solid, font.sans, motion.duration.normal, motion.easing.easy-ease, size.panel.sm, size.panel.xs, size.track, space.inline.md, space.inline.sm, space.stack.xs, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.caption-1.leading, text.caption-1.size, text.caption-1.tracking, text.caption-1.weight
+- Accessibility: role="meter" with aria-valuenow, aria-valuemin, aria-valuemax and a formatted aria-valuetext (getAriaValueText for units such as MB). label is the meter's accessible name (aria-labelledby); without one, pass aria-label. The state is in the text as well as the colour: show the value (showValue) or put it in the label, never the intent colour alone. The width change stops under prefers-reduced-motion.
+
+Examples (MeterMinimal, MeterRealistic):
+
+```tsx
+import { Meter } from "@/components/ui/meter";
+
+/** The smallest useful Meter: a labelled gauge at 40 %. */
+export function MeterMinimal() {
+  return <Meter value={40} label="Disk used" className="max-w-panel-sm" />;
+}
+
+/** The data grid's memory budget: each intent as the budget fills, a custom range and spoken text, a small track and a long label that truncates. */
+export function MeterRealistic() {
+  return (
+    <div className="flex max-w-panel-md flex-col gap-stack-md">
+      <Meter value={32} label="Memory budget" showValue intent="success" />
+      <Meter value={74} label="Memory budget" showValue intent="warning" />
+      <Meter value={96} label="Memory budget" showValue intent="danger" />
+      <Meter
+        value={412}
+        max={512}
+        label="Result cache"
+        showValue
+        format={{ style: "unit", unit: "megabyte" }}
+        getAriaValueText={(formatted) => `${formatted} of 512 MB`}
+      />
+      <Meter value={55} label="Quota" showValue size="small" />
+      <Meter value={55} label="analytics_warehouse_replica.customer_lifetime_value_by_region_and_month" showValue className="w-panel-xs" />
+    </div>
+  );
+}
+```
+
 ### MultiSelect
 
 [multi-select.json](multi-select.json): Several choices from a list, typed to filter, on Base UI's Combobox with multiple: each chosen item is a removable chip before the input, with Combobox's popup and items, in three sizes.

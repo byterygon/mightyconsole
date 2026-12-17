@@ -1,0 +1,194 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "meter",
+  "type": "registry:ui",
+  "title": "Meter",
+  "description": "A gauge for a measurement within a known range (memory used, disk, a quota), with an optional label and formatted value.",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "registryDependencies": [
+    "@byterygon/cn"
+  ],
+  "files": [
+    {
+      "path": "ui/meter.tsx",
+      "type": "registry:ui",
+      "content": "import { Meter as MeterPrimitive } from \"@base-ui/react/meter\";\nimport type { ReactNode } from \"react\";\nimport { cn } from \"@/lib/cn\";\n\n// A gauge for a quantity within a known range (a memory budget, disk use, a quota), on Base UI's\n// Meter: role=\"meter\" with aria-valuenow and a formatted aria-valuetext. Unlike Progress it does\n// not say a task is running: it shows where a measurement stands. The caller picks the `intent`\n// from the value (Base UI does not know your thresholds). `label` and `showValue` put the name and\n// the formatted value on a line above the track.\n\n/** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */\nexport const meterVariants = {\n  intent: {\n    accent: \"[&_[data-slot=meter-indicator]]:bg-accent-compound\",\n    success: \"[&_[data-slot=meter-indicator]]:bg-success\",\n    warning: \"[&_[data-slot=meter-indicator]]:bg-warning\",\n    danger: \"[&_[data-slot=meter-indicator]]:bg-danger\",\n  },\n  size: {\n    small: \"[&_[data-slot=meter-track]]:h-track\",\n    medium: \"[&_[data-slot=meter-track]]:h-inline-sm\",\n  },\n} as const;\n\nconst base = [\"flex w-full min-w-0 flex-wrap items-center justify-between gap-x-inline-md gap-y-stack-xs font-sans\"];\n\nconst classes = {\n  label: \"min-w-0 flex-1 basis-0 truncate text-body-1 text-fg\",\n  value: \"ms-auto shrink-0 text-caption-1 text-fg-muted tabular-nums\",\n  track: \"relative basis-full overflow-hidden rounded-full bg-inset\",\n  indicator: \"h-full rounded-full transition-all duration-[var(--by-motion-duration-normal)] ease-easy-ease motion-reduce:transition-none\",\n} as const;\n\nexport interface MeterProps extends Omit<MeterPrimitive.Root.Props, \"className\" | \"children\"> {\n  /** The quantity's name, shown above the track and used as the meter's accessible name. */\n  label?: ReactNode;\n  /** Shows the formatted value (`format`, a percentage by default) at the end of the label line. */\n  showValue?: boolean;\n  /** accent while within range; success, warning or danger as the value crosses your thresholds. */\n  intent?: keyof typeof meterVariants.intent;\n  /** Fluent's small and medium: the track is size.track or space.inline.sm high. */\n  size?: keyof typeof meterVariants.size;\n  /** Extra classes, merged after the component's own so they win. */\n  className?: string;\n}\n\n/**\n * A measurement from `min` (0) to `max` (100). Name it with `label` or aria-label. The ref\n * reaches the root `<div role=\"meter\">`.\n */\nexport function Meter({ label, showValue = false, intent = \"accent\", size = \"medium\", className, ...props }: MeterProps) {\n  return (\n    <MeterPrimitive.Root\n      data-slot=\"meter\"\n      data-intent={intent}\n      data-size={size}\n      className={cn(base, meterVariants.intent[intent], meterVariants.size[size], className)}\n      {...props}\n    >\n      {label !== undefined ? <MeterLabel>{label}</MeterLabel> : null}\n      {showValue ? <MeterValue /> : null}\n      <MeterPrimitive.Track data-slot=\"meter-track\" className={classes.track}>\n        <MeterPrimitive.Indicator data-slot=\"meter-indicator\" className={classes.indicator} />\n      </MeterPrimitive.Track>\n    </MeterPrimitive.Root>\n  );\n}\n\nexport interface MeterLabelProps extends Omit<MeterPrimitive.Label.Props, \"className\"> {\n  className?: string;\n}\n\n/** The quantity's name above the track; Meter renders it from `label`. */\nexport function MeterLabel({ className, ...props }: MeterLabelProps) {\n  return <MeterPrimitive.Label data-slot=\"meter-label\" className={cn(classes.label, className)} {...props} />;\n}\n\nexport interface MeterValueProps extends Omit<MeterPrimitive.Value.Props, \"className\"> {\n  className?: string;\n}\n\n/** The formatted value at the end of the label line; Meter renders it with `showValue`. */\nexport function MeterValue({ className, ...props }: MeterValueProps) {\n  return <MeterPrimitive.Value data-slot=\"meter-value\" className={cn(classes.value, className)} {...props} />;\n}\n"
+    }
+  ],
+  "meta": {
+    "manifest": {
+      "schemaVersion": 1,
+      "name": "meter",
+      "title": "Meter",
+      "description": "A gauge for a measurement within a known range (memory used, disk, a quota), with an optional label and formatted value.",
+      "usage": "Use Meter for a quantity that stands somewhere in a range: the data grid's memory budget, disk use, a quota. Pass value (and min/max); label names it and showValue prints the formatted value (format for units, getAriaValueText for \"412 of 512 MB\"). Meter does not know your thresholds: choose intent from the value (success, warning, danger). For a task that is running toward completion use Progress; for a value with no range use Stat.",
+      "status": "experimental",
+      "base": "@base-ui/react/meter",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "props": [
+        {
+          "name": "value",
+          "type": "number",
+          "required": true,
+          "description": "The measurement, from min to max."
+        },
+        {
+          "name": "min",
+          "type": "number",
+          "default": 0,
+          "description": "The lowest value of the range."
+        },
+        {
+          "name": "max",
+          "type": "number",
+          "default": 100,
+          "description": "The highest value of the range."
+        },
+        {
+          "name": "label",
+          "type": "ReactNode",
+          "description": "The quantity's name above the track; labels the meter."
+        },
+        {
+          "name": "showValue",
+          "type": "boolean",
+          "default": false,
+          "description": "Shows the formatted value at the end of the label line."
+        },
+        {
+          "name": "format",
+          "type": "Intl.NumberFormatOptions",
+          "description": "How the value is formatted (a percentage by default)."
+        },
+        {
+          "name": "getAriaValueText",
+          "type": "(formatted: string, value: number) => string",
+          "description": "The aria-valuetext screen readers announce."
+        },
+        {
+          "name": "intent",
+          "type": "\"accent\" | \"success\" | \"warning\" | \"danger\"",
+          "default": "accent",
+          "description": "The indicator colour: within range, or the state your thresholds give."
+        },
+        {
+          "name": "size",
+          "type": "\"small\" | \"medium\"",
+          "default": "medium",
+          "description": "Fluent's sizes: the track is size.track (small) or space.inline.sm (medium) high."
+        },
+        {
+          "name": "aria-label",
+          "type": "string",
+          "description": "Names the meter when there is no label."
+        },
+        {
+          "name": "className",
+          "type": "string",
+          "description": "Extra classes, merged after the component's own."
+        },
+        {
+          "name": "ref",
+          "type": "Ref<HTMLDivElement>",
+          "description": "Reaches the root."
+        }
+      ],
+      "variants": {
+        "intent": [
+          "accent",
+          "success",
+          "warning",
+          "danger"
+        ],
+        "size": [
+          "small",
+          "medium"
+        ]
+      },
+      "slots": [
+        {
+          "name": "root",
+          "element": "div",
+          "description": "role=\"meter\"; data-slot=\"meter\", data-intent and data-size."
+        },
+        {
+          "name": "label",
+          "element": "span",
+          "description": "The quantity's name; truncates; data-slot=\"meter-label\"."
+        },
+        {
+          "name": "value",
+          "element": "span",
+          "description": "The formatted value; data-slot=\"meter-value\"."
+        },
+        {
+          "name": "track",
+          "element": "div",
+          "description": "The track in color.bg.inset; data-slot=\"meter-track\"."
+        },
+        {
+          "name": "indicator",
+          "element": "div",
+          "description": "The filled part, its width set by Base UI; data-slot=\"meter-indicator\"."
+        }
+      ],
+      "parts": [
+        {
+          "name": "MeterLabel",
+          "slot": "meter-label",
+          "description": "The quantity's name; Meter renders it from label."
+        },
+        {
+          "name": "MeterValue",
+          "slot": "meter-value",
+          "description": "The formatted value; Meter renders it with showValue."
+        }
+      ],
+      "states": [],
+      "tokens": [
+        "color.accent.compound",
+        "color.bg.inset",
+        "color.fg.default",
+        "color.fg.muted",
+        "color.status.danger.solid",
+        "color.status.success.solid",
+        "color.status.warning.solid",
+        "font.sans",
+        "motion.duration.normal",
+        "motion.easing.easy-ease",
+        "size.panel.sm",
+        "size.panel.xs",
+        "size.track",
+        "space.inline.md",
+        "space.inline.sm",
+        "space.stack.xs",
+        "text.body-1.leading",
+        "text.body-1.size",
+        "text.body-1.tracking",
+        "text.body-1.weight",
+        "text.caption-1.leading",
+        "text.caption-1.size",
+        "text.caption-1.tracking",
+        "text.caption-1.weight"
+      ],
+      "examples": {
+        "minimal": "MeterMinimal",
+        "realistic": "MeterRealistic"
+      },
+      "accessibility": [
+        "role=\"meter\" with aria-valuenow, aria-valuemin, aria-valuemax and a formatted aria-valuetext (getAriaValueText for units such as MB).",
+        "label is the meter's accessible name (aria-labelledby); without one, pass aria-label.",
+        "The state is in the text as well as the colour: show the value (showValue) or put it in the label, never the intent colour alone.",
+        "The width change stops under prefers-reduced-motion."
+      ]
+    },
+    "example": "import { Meter } from \"@/components/meter/meter\";\n\n/** The smallest useful Meter: a labelled gauge at 40 %. */\nexport function MeterMinimal() {\n  return <Meter value={40} label=\"Disk used\" className=\"max-w-panel-sm\" />;\n}\n\n/** The data grid's memory budget: each intent as the budget fills, a custom range and spoken text, a small track and a long label that truncates. */\nexport function MeterRealistic() {\n  return (\n    <div className=\"flex max-w-panel-md flex-col gap-stack-md\">\n      <Meter value={32} label=\"Memory budget\" showValue intent=\"success\" />\n      <Meter value={74} label=\"Memory budget\" showValue intent=\"warning\" />\n      <Meter value={96} label=\"Memory budget\" showValue intent=\"danger\" />\n      <Meter\n        value={412}\n        max={512}\n        label=\"Result cache\"\n        showValue\n        format={{ style: \"unit\", unit: \"megabyte\" }}\n        getAriaValueText={(formatted) => `${formatted} of 512 MB`}\n      />\n      <Meter value={55} label=\"Quota\" showValue size=\"small\" />\n      <Meter value={55} label=\"analytics_warehouse_replica.customer_lifetime_value_by_region_and_month\" showValue className=\"w-panel-xs\" />\n    </div>\n  );\n}\n",
+    "dependencyVersions": {
+      "@base-ui/react": "1.9.0"
+    }
+  }
+}

@@ -80,6 +80,8 @@ pnpm --filter @byterygon/ui lint                     # @byterygon/lint: no raw c
 
 ## Adding a component
 
+The order of the steps, with every command and the errors you will meet, is the Notion guide "Byterygon UI authoring guide" (https://app.notion.com/p/4387c4201bbd81b59cb9c87e371765aa). What follows are the rules it points to.
+
 1. `pnpm ui:new toggle-group --part toggle-group` (a Base UI part; the folder names under
    `node_modules/@base-ui/react`), or `pnpm ui:new kbd` for a styled element on Base UI's
    `useRender`. It writes the four files, a gallery entry (`gallery/entries.ts`, between the

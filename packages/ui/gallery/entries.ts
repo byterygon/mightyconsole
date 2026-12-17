@@ -49,6 +49,7 @@ export const gallery: GalleryEntry[] = [
   { name: "key-value-editor", load: () => import("@/components/key-value-editor/key-value-editor.example") },
   { name: "log-viewer", load: () => import("@/components/log-viewer/log-viewer.example") },
   { name: "menubar", load: () => import("@/components/menubar/menubar.example") },
+  { name: "meter", load: () => import("@/components/meter/meter.example") },
   { name: "multi-select", load: () => import("@/components/multi-select/multi-select.example") },
   { name: "navigation-menu", load: () => import("@/components/navigation-menu/navigation-menu.example") },
   { name: "number-input", load: () => import("@/components/number-input/number-input.example") },

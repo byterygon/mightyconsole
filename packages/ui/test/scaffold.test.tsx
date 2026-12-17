@@ -20,6 +20,7 @@ afterAll(() => rmSync(temp, { recursive: true, force: true }));
 const generated = [
   { name: "sample-widget", part: undefined },
   { name: "sample-toggle", part: "toggle" },
+  { name: "sample-meter", part: "meter" },
 ];
 const results = generated.map(({ name, part }) => ({ name, part, ...scaffold({ name, part, root: temp }) }));
 
@@ -57,6 +58,12 @@ describe("ui:new", () => {
   test("wraps the Base UI part it is given, or builds on useRender", () => {
     expect(readFileSync(join(temp, "src/components/sample-toggle/sample-toggle.tsx"), "utf8")).toContain('from "@base-ui/react/toggle"');
     expect(readFileSync(join(temp, "src/components/sample-widget/sample-widget.tsx"), "utf8")).toContain('from "@base-ui/react/use-render"');
+    // A compound part (a namespace of parts, read from the installed package) is wrapped as its Root.
+    const meter = readFileSync(join(temp, "src/components/sample-meter/sample-meter.tsx"), "utf8");
+    expect(meter).toContain("<MeterPrimitive.Root");
+    expect(meter).toContain("MeterPrimitive.Root.Props");
+    expect(readFileSync(join(temp, "src/components/sample-meter/sample-meter.manifest.json"), "utf8")).not.toContain('"disabled"');
+    expect(readFileSync(join(temp, "src/components/sample-toggle/sample-toggle.tsx"), "utf8")).toContain("<TogglePrimitive\n");
     expect(readFileSync(join(temp, "src/components/sample-widget/sample-widget.example.tsx"), "utf8")).toContain('from "@/components/sample-widget/sample-widget"');
   });
 
@@ -73,6 +80,8 @@ describe("ui:new", () => {
     expect(failure(() => scaffold({ name: "Sample", root: temp, registry: false })).code).toBe("usage");
     const unknown = failure(() => scaffold({ name: "other", part: "no-such-part", root: temp, registry: false }));
     expect(unknown.code).toBe("unknown-part");
+    // Dialog's Root renders no element: nothing to style as a root.
+    expect(failure(() => scaffold({ name: "other", part: "dialog", root: temp, registry: false })).code).toBe("no-root-element");
     expect(unknown.fix).toMatch(/node_modules\/@base-ui\/react/);
     expect(existsSync(join(temp, "src/components/other"))).toBe(false);
   });

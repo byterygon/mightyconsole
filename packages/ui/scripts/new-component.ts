@@ -4,7 +4,9 @@
 // gallery entry and a registry entry. The result passes every convention test as generated; edit
 // the classes, props and states from there, and the tests say what the manifest must list.
 //
-//   --part toggle      wrap a Base UI component (@base-ui/react/toggle)
+//   --part toggle      wrap a Base UI component (@base-ui/react/toggle); a part that is a namespace
+//                      of parts (meter, tabs) is wrapped as its Root (read from the installed package),
+//                      and one whose Root renders no element (dialog, popover) is refused
 //   (no --part)        build on Base UI's useRender (@base-ui/react/use-render), for a component
 //                      that is a styled element with a render prop (Badge, Kbd, Card)
 //
@@ -30,9 +32,9 @@ export interface ScaffoldResult {
 }
 
 export class ScaffoldError extends Error {
-  readonly code: "usage" | "exists" | "unknown-part";
+  readonly code: "usage" | "exists" | "unknown-part" | "no-root-element";
   readonly fix: string;
-  constructor(code: "usage" | "exists" | "unknown-part", message: string, fix: string) {
+  constructor(code: ScaffoldError["code"], message: string, fix: string) {
     super(message);
     this.code = code;
     this.fix = fix;
@@ -97,17 +99,48 @@ const base = [
   "data-disabled:pointer-events-none data-disabled:border-border-disabled data-disabled:bg-disabled data-disabled:text-fg-disabled",
 ];`;
 
-function componentSource(part: string | undefined): string {
+export interface PartShape {
+  /** The name the package exports (`OTPField`, `Toggle`), which is not always the folder name in PascalCase. */
+  exportName: string;
+  /** A namespace of parts with a `Root` (`export * as Meter from "./index.parts.js"`), wrapped as `<Part>Primitive.Root`; otherwise the part (Toggle) is itself the component. */
+  compound: boolean;
+  /** The Root accepts `disabled`. */
+  disabled: boolean;
+  /** The Root's props require a numeric `value` (Meter, Progress): the generated example passes one. */
+  value: boolean;
+}
+
+/**
+ * What `@base-ui/react/<part>` really exports, read from the installed package. A compound part
+ * whose Root renders no element (Dialog, Popover, Menu) cannot be a styled root: refused.
+ */
+export function partShape(root: string, part: string): PartShape {
+  const dir = join(root, "node_modules", "@base-ui", "react", part);
+  const read = (file: string) => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : "");
+  const compound = /export \* as \w+ from "\.\/index\.parts\.js"/.test(read("index.d.ts")) && /\bas Root\b/.test(read("index.parts.d.ts"));
+  const exportName = /export (?:\* as |\{ )(\w+)/.exec(read("index.d.ts"))?.[1] ?? pascal(part);
+  if (!compound) return { exportName, compound: false, disabled: true, value: false };
+  const file = /as Root\b[^\n]*from "\.\/(root\/\w+)\.js"/.exec(read("index.parts.d.ts"))?.[1] ?? /from "\.\/(root\/\w+)\.js"/.exec(read("index.parts.d.ts"))?.[1];
+  const source = file ? read(`${file}.d.ts`) : "";
+  if (!/Renders an? `<\w+>` element/.test(source)) {
+    throw new ScaffoldError("no-root-element", `@base-ui/react/${part} has a Root that renders no element, so there is nothing to style as a root`, `Scaffold it without --part and compose its parts by hand, as dialog.tsx does with Dialog.Root, Trigger and Popup (the guide, step 2).`);
+  }
+  const props = /interface \w*RootProps\b[^{]*\{([\s\S]*?)\n\}/.exec(source)?.[1] ?? "";
+  return { exportName, compound: true, disabled: /^ {2}disabled\?:/m.test(props), value: /^ {2}value: number\b/m.test(props) };
+}
+
+function componentSource(part: string | undefined, shape: PartShape): string {
   if (part) {
-    const primitive = `${pascal(part)}Primitive`;
-    return `import { ${pascal(part)} as ${primitive} } from "@base-ui/react/${part}";
+    const primitive = `${shape.exportName}Primitive`;
+    const element = shape.compound ? `${primitive}.Root` : primitive;
+    return `import { ${shape.exportName} as ${primitive} } from "@base-ui/react/${part}";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 
 /** Classes per variant prop. The manifest's \`variants\` lists the same keys; a test compares them. */
 ${STYLES}
 
-export interface __Name__Props extends Omit<${primitive}.Props, "className"> {
+export interface __Name__Props extends Omit<${element}.Props, "className"> {
   /** TODO: describe the appearances (Fluent 2 names: primary, secondary, outline, subtle, transparent). */
   appearance?: keyof typeof __camel__Variants.appearance;
   /** Fluent's small, medium and large, from the density-aware \`size.control.*\` roles. */
@@ -116,10 +149,10 @@ export interface __Name__Props extends Omit<${primitive}.Props, "className"> {
   className?: string;
 }
 
-/** TODO: one sentence on what __Name__ is for. Wraps Base UI's ${pascal(part)}; the ref reaches the rendered element. */
+/** TODO: one sentence on what __Name__ is for. Wraps Base UI's ${shape.exportName}; the ref reaches the rendered element. */
 export function __Name__({ appearance = "secondary", size = "medium", className, ...props }: __Name__Props) {
   return (
-    <${primitive}
+    <${element}
       data-slot="__name__"
       data-appearance={appearance}
       data-size={size}
@@ -167,8 +200,8 @@ export function __Name__({ appearance = "secondary", size = "medium", disabled =
 `;
 }
 
-function manifest(name: string, part: string | undefined): Manifest {
-  return {
+function manifest(name: string, part: string | undefined, shape: PartShape): Manifest {
+  const manifest: Manifest = {
     $schema: "../../../component.manifest.schema.json",
     schemaVersion: 1,
     name,
@@ -201,6 +234,8 @@ function manifest(name: string, part: string | undefined): Manifest {
       "Focus shows the double ring: ring.width in color.ring around ring.inner-width in color.ring-inner (3:1 on every surface).",
     ],
   };
+  if (shape.disabled) return manifest;
+  return { ...manifest, props: manifest.props.filter((prop) => prop.name !== "disabled"), states: manifest.states?.filter((state) => state.name !== "disabled") };
 }
 
 const EXAMPLE = `import { __Name__ } from "@/components/__name__/__name__";
@@ -260,7 +295,15 @@ describe("__Name__", () => {
 });
 `;
 
-const fill = (template: string, name: string) => template.replaceAll("__Name__", pascal(name)).replaceAll("__camel__", camel(name)).replaceAll("__name__", name);
+const DISABLED_EXAMPLE = /^ *<__Name__ disabled>.*\n/m;
+const DISABLED_TEST = /\n  test\("disabled sets data-disabled"[\s\S]*?\n  \}\);\n/;
+
+/** A compound Root takes a name (Meter and Progress are ARIA roles that need one) and, when it requires it, a value. */
+const fill = (template: string, name: string, shape: PartShape) => {
+  const attrs = shape.compound ? ` aria-label="${pascal(name)}"${shape.value ? " value={50}" : ""}` : "";
+  const source = shape.disabled ? template : template.replace(DISABLED_EXAMPLE, "").replace(DISABLED_TEST, "");
+  return source.replaceAll("<__Name__", `<__Name__${attrs}`).replaceAll("__Name__", pascal(name)).replaceAll("__camel__", camel(name)).replaceAll("__name__", name);
+};
 
 const START = "  // ui:new entries start";
 const END = "  // ui:new entries end";
@@ -284,14 +327,15 @@ export function scaffold({ name, part, root = PACKAGE_ROOT, registry = true }: S
   if (part !== undefined && !existsSync(join(root, "node_modules", "@base-ui", "react", part))) {
     throw new ScaffoldError("unknown-part", `@base-ui/react/${part} does not exist`, "List the parts with `ls node_modules/@base-ui/react` in packages/ui.");
   }
+  const shape = part ? partShape(root, part) : { exportName: "", compound: false, disabled: true, value: false };
   const dir = join(root, "src", "components", name);
   if (existsSync(dir)) throw new ScaffoldError("exists", `src/components/${name} already exists`, "Pick another name, or edit the existing component.");
   mkdirSync(dir, { recursive: true });
   const files: [string, string][] = [
-    [fileName(name, "component.tsx"), fill(componentSource(part), name)],
-    [fileName(name, "component.manifest.json"), `${JSON.stringify(manifest(name, part), null, 2)}\n`],
-    [fileName(name, "component.example.tsx"), fill(EXAMPLE, name)],
-    [fileName(name, "component.test.tsx"), fill(TEST, name)],
+    [fileName(name, "component.tsx"), fill(componentSource(part, shape), name, shape)],
+    [fileName(name, "component.manifest.json"), `${JSON.stringify(manifest(name, part, shape), null, 2)}\n`],
+    [fileName(name, "component.example.tsx"), fill(EXAMPLE, name, shape)],
+    [fileName(name, "component.test.tsx"), fill(TEST, name, shape)],
   ];
   for (const [file, content] of files) writeFileSync(join(dir, file), content);
   const entries = join(root, "gallery", "entries.ts");
