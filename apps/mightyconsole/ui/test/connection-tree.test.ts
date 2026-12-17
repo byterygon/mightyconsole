@@ -40,7 +40,14 @@ describe("the connection tree", () => {
     expect(lineRefusal(socket, { kind: "proxy", id: "p" }, "connect")).toBe("socketProxy");
     expect(lineRefusal(socket, via("b"), "sshCommand")).toBe("socketMethod");
     expect(lineRefusal(socket, via("b"), "sshChannel")).toBeNull();
-    expect(lineRefusal({ kind: "connection", tool: "nats", fields: {} }, via("b"), "sshChannel")).toBe("directOnly");
+    expect(lineRefusal({ kind: "connection", tool: "echo", fields: {} }, via("b"), "sshChannel")).toBe("directOnly");
+    // NATS follows a path (TSK-118); its Schema Registry does not.
+    const nats = (url?: string) => ({ kind: "connection", tool: "nats", fields: url === undefined ? {} : { schemaRegistry: { url } } }) as const;
+    expect(lineRefusal(nats(), via("b"), "sshCommand")).toBeNull();
+    expect(lineRefusal(nats(""), { kind: "proxy", id: "p" }, "connect")).toBeNull();
+    expect(lineRefusal(nats("http://registry:8081"), via("b"), "sshChannel")).toBe("registry");
+    expect(lineRefusal(nats("http://registry:8081"), server, "command")).toBe("registry");
+    expect(lineRefusal(nats("http://registry:8081"), server, "tcp")).toBeNull();
     expect(lineRefusal({ kind: "sshHost" }, server, "command")).toBeNull();
   });
 

@@ -220,16 +220,39 @@ async fn a_connection_follows_its_reached_from_and_never_connects_direct() {
     )
     .await;
     a.error(8, Code::InvalidArgument).await;
-    // NATS cannot follow a path yet: only this server over TCP.
+    // NATS follows a path, but not beside a Schema Registry: that one would be dialled from here.
     a.call(
         9,
+        "profiles.create",
+        json!({ "tool": "nats", "name": "N", "owner": { "kind": "personal" },
+                "fields": { "servers": ["nats://n:4222"], "schemaRegistry": { "url": "http://r:8081" } },
+                "line": from_proxy(&p) }),
+    )
+    .await;
+    let err = a.error(9, Code::InvalidArgument).await;
+    assert_eq!(err.details.unwrap()["field"], "line.from");
+    // Nor is a registry tested from here for a connection that follows a path.
+    a.call(
+        13,
         "profiles.create",
         json!({ "tool": "nats", "name": "N", "owner": { "kind": "personal" },
                 "fields": { "servers": ["nats://n:4222"] }, "line": from_proxy(&p) }),
     )
     .await;
-    let err = a.error(9, Code::InvalidArgument).await;
-    assert_eq!(err.details.unwrap()["field"], "line.from");
+    let nats = a.result(13).await["id"].clone();
+    a.call(
+        14,
+        "messaging.registry.test",
+        json!({ "tool": "nats", "basedOn": nats,
+                "draft": { "fields": { "servers": ["nats://n:4222"], "schemaRegistry": { "url": "http://r:8081" } },
+                           "secrets": {} } }),
+    )
+    .await;
+    let err = a.error(14, Code::InvalidArgument).await;
+    assert!(err.message.contains("Schema Registry"), "{}", err.message);
+    a.confirmed(15, "profiles.delete", json!({ "id": nats, "name": "N" }))
+        .await;
+    a.result(15).await;
 
     // Nothing is deleted while something is reached from it.
     a.confirmed(10, "proxies.delete", json!({ "id": p, "name": "corp" }))

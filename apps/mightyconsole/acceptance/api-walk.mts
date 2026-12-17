@@ -235,10 +235,13 @@ async function main(server: string, evidence: string): Promise<number> {
     await run(page, press(button(dialog("workspace-settings"), label)));
     await cdp.sleep(300);
   };
-  /** Opens the API tool and waits for it to list a connection or offer to add one. */
-  const apiPane = async (page: Page) => {
+  /**
+   * Opens the API tool and waits for what the next step uses: the API in the list, unless there is
+   * none yet ("Add connection" also shows while the list still loads).
+   */
+  const apiPane = async (page: Page, ready = `__mc.item(${JSON.stringify(API)})`) => {
     await page.navigate(`${ORIGIN}/api`);
-    return until(page, `__mc.item(${JSON.stringify(API)}) || __mc.button("Add connection")`, 30_000);
+    return until(page, ready, 30_000);
   };
   /** Connects the API (the page shows it connected once the tree lists its spec). */
   const connect = async (page: Page) => {
@@ -322,7 +325,7 @@ async function main(server: string, evidence: string): Promise<number> {
     const owner = `workspace:${id}`;
 
     // --- 2. Alice adds the API ---------------------------------------------------------------
-    must(await apiPane(alice), "Alice's API pane");
+    must(await apiPane(alice, `__mc.button("Add connection")`), "Alice's API pane");
     check(!/Add a API/.test(await said(alice)), "the empty pane does not say \"Add a API client connection\"");
     await run(alice, `__mc.click(__mc.button("Add connection"))`);
     must(await until(alice, field("Name"), 10_000), "the Add API sheet");

@@ -218,6 +218,7 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
     if (kind.kind === "connection" && !takesPath(kind.tool) && source) return { why: t(($) => $.refusal.directOnly) };
     const refusal = lineRefusal(kind, parent, line.method);
     if (refusal === "socketProxy") return { why: t(($) => $.refusal.socketProxy) };
+    if (refusal === "registry") return { why: t(($) => $.refusal.registry) };
     if (refusal) return { why: t(($) => $.refusal.socketMethod) };
     return { line };
   };

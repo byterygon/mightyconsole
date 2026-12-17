@@ -7,10 +7,10 @@
 //! rustls with the `ring` provider, as the server's own listener, so no C toolchain is needed.
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
-use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::{Resumption, WebPkiServerVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
@@ -100,6 +100,27 @@ fn certificates(
 /// A rustls client configuration for `options`: verified against the pinned CA or the system's
 /// trust store, with the client certificate when one is given.
 pub fn client_config(options: &TlsOptions) -> Result<ClientConfig, TlsOptionsError> {
+    configure(options, None)
+}
+
+/// [`client_config`] for a client that dials another address than its server's (the loopback
+/// forwarder of NATS, DOC-23 Open question (a)): the certificate is checked against `dialled`
+/// (`tls.serverName` wins, as ever), never against the address the client was given.
+pub fn client_config_dialling(
+    options: &TlsOptions,
+    dialled: &DialledName,
+) -> Result<ClientConfig, TlsOptionsError> {
+    let mut config = configure(options, Some(dialled))?;
+    // A resumed session shows no certificate, and sessions are kept by the address dialled, which
+    // says nothing about the server.
+    config.resumption = Resumption::disabled();
+    Ok(config)
+}
+
+fn configure(
+    options: &TlsOptions,
+    dialled: Option<&DialledName>,
+) -> Result<ClientConfig, TlsOptionsError> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut roots = RootCertStore::empty();
     let roots_field = match non_empty(&options.ca_pem) {
@@ -129,9 +150,20 @@ pub fn client_config(options: &TlsOptions) -> Result<ClientConfig, TlsOptionsErr
         WebPkiServerVerifier::builder_with_provider(Arc::new(roots), Arc::clone(&provider))
             .build()
             .map_err(|e| TlsOptionsError::new(roots_field, format!("unusable CA: {e}")))?;
-    if let Some(name) = non_empty(&options.server_name) {
-        let name = ServerName::try_from(name.to_owned())
-            .map_err(|_| TlsOptionsError::new("tls.serverName", "not a host name or address"))?;
+    let expected = match non_empty(&options.server_name) {
+        Some(name) => {
+            let fixed = DialledName::default();
+            if !fixed.set(name) {
+                return Err(TlsOptionsError::new(
+                    "tls.serverName",
+                    "not a host name or address",
+                ));
+            }
+            Some(fixed)
+        }
+        None => dialled.cloned(),
+    };
+    if let Some(name) = expected {
         verifier = Arc::new(ExpectedName {
             inner: verifier,
             name,
@@ -177,11 +209,30 @@ pub fn plain_config() -> ClientConfig {
         .with_no_client_auth()
 }
 
+/// The real name of the server a client is reaching, set before it connects. While none is set no
+/// certificate is accepted.
+#[derive(Debug, Clone, Default)]
+pub struct DialledName(Arc<RwLock<Option<ServerName<'static>>>>);
+
+impl DialledName {
+    /// Whether `host` is a name a certificate can carry; none is set when it is not.
+    pub fn set(&self, host: &str) -> bool {
+        let name = ServerName::try_from(host.to_owned()).ok();
+        let usable = name.is_some();
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = name;
+        usable
+    }
+
+    fn get(&self) -> Option<ServerName<'static>> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
 /// Verifies the certificate against `name` instead of the name the connection was opened with.
 #[derive(Debug)]
 struct ExpectedName {
     inner: Arc<dyn ServerCertVerifier>,
-    name: ServerName<'static>,
+    name: DialledName,
 }
 
 impl ServerCertVerifier for ExpectedName {
@@ -193,8 +244,11 @@ impl ServerCertVerifier for ExpectedName {
         ocsp_response: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
+        let name = self.name.get().ok_or_else(|| {
+            rustls::Error::General("no server name to check the certificate against".into())
+        })?;
         self.inner
-            .verify_server_cert(end_entity, intermediates, &self.name, ocsp_response, now)
+            .verify_server_cert(end_entity, intermediates, &name, ocsp_response, now)
     }
 
     fn verify_tls12_signature(

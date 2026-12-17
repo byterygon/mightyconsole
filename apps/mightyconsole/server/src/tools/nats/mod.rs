@@ -17,6 +17,7 @@ pub mod client;
 pub mod counters;
 pub mod dead_letters;
 pub mod decoding;
+pub mod forward;
 pub mod jetstream;
 pub mod kv;
 pub mod monitor;
@@ -42,8 +43,8 @@ use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
 
 use self::client::{
-    ConnectNatsProfile, NatsClient, Slot, connect_error, header_map, headers_of, options,
-    publish_subject, remote, status_callback, subscribe_subject,
+    ConnectNatsProfile, NatsClient, Slot, header_map, headers_of, options_via, publish_subject,
+    remote, status_callback, subscribe_subject,
 };
 use crate::core::messaging::record::MessageRecord;
 use crate::core::messaging::tail::{self, Feed, PushBuffer, TailRequest, TailSummary};
@@ -513,25 +514,20 @@ impl NatsApi {
         audit = "always",
     )]
     async fn connect(&self, ctx: Ctx, input: NatsConnectInput) -> ToolResult<NatsConnectOutput> {
-        let (profile, target) = self.0.connect_profile(&ctx, TOOL, input.profile_id).await?;
-        let prepared = options(&profile)?;
+        let (profile, target, via) = self
+            .0
+            .connect_profile_via(&ctx, TOOL, input.profile_id)
+            .await?;
+        let prepared = options_via(&profile, via)?;
         // Checked before connecting: a registry the profile cannot use fails the connect.
         let registry = match &profile.schema_registry {
             Some(r) => Some((r.client()?, r.wire_format_on().unwrap_or_default())),
             None => None,
         };
-        prepared.check_reach().await?;
         let slot: Slot = Slot::default();
-        let opts = status_callback(
-            prepared.options.clone(),
-            Arc::clone(&self.0),
-            Arc::clone(&slot),
-        );
-        let nats = opts
-            .connect(prepared.servers.clone())
-            .await
-            .map_err(|e| connect_error(e, prepared.auth, &prepared.server_text))?;
-        let server = NatsServerInfo::from(nats.server_info());
+        let opts = status_callback(&prepared, Arc::clone(&self.0), Arc::clone(&slot));
+        let nats = prepared.connect(opts).await?;
+        let server = NatsServerInfo::from(nats.0.server_info());
         let session = ctx.session().id.clone();
         let client = NatsClient::new(nats, &profile, &prepared);
         let handle = self.0.insert_for(&session, TOOL, Arc::new(client), target);
@@ -561,22 +557,15 @@ impl NatsApi {
     /// nothing is kept.
     #[rpc::mutation(perm = "nats.read", risk = Risk::Read, redact = ["draft.secrets", "draft.line.env.value"], audit = "always")]
     async fn test(&self, ctx: Ctx, input: ToolTestInput) -> ToolResult<Empty> {
-        let (profile, _) = self
+        let (profile, _, via) = self
             .0
-            .test_profile::<ConnectNatsProfile>(&ctx, TOOL, input)
+            .test_profile_via::<ConnectNatsProfile>(&ctx, TOOL, input)
             .await?;
-        let prepared = options(&profile)?;
+        let prepared = options_via(&profile, via)?;
         if let Some(r) = &profile.schema_registry {
             r.client()?;
         }
-        prepared.check_reach().await?;
-        let nats = prepared
-            .options
-            .clone()
-            .connect(prepared.servers.clone())
-            .await
-            .map_err(|e| connect_error(e, prepared.auth, &prepared.server_text))?;
-        drop(nats);
+        drop(prepared.connect(prepared.options.clone()).await?);
         Ok(Empty {})
     }
 

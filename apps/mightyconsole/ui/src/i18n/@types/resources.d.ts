@@ -5804,6 +5804,7 @@ export default interface Resources {
     "refusal": {
       "directOnly": "This tool cannot follow a path yet: it is reached from this server over TCP.",
       "hostAccess": "A local command and the system proxy run or read something on this server's machine: they need profiles.hostAccess.",
+      "registry": "This connection has a Schema Registry, and the registry does not follow a path yet. Take the registry out, or choose This server over TCP.",
       "socketMethod": "A unix socket is on this server's own machine, or an SSH host opens it over an SSH channel.",
       "socketProxy": "Choose an SSH host, or This server for a socket on this server's own machine. For an Engine behind a proxy, use TCP.",
       "socketProxyTitle": "A proxy cannot open a unix socket"

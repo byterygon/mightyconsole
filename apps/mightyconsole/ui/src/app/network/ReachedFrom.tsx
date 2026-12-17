@@ -137,6 +137,10 @@ export function ReachedFrom({ tree, owner, selfKey, name, kind, draft, stored, h
         <Alert intent="danger">
           <AlertDescription>{t(($) => $.refusal.socketMethod)}</AlertDescription>
         </Alert>
+      ) : refusal === "registry" ? (
+        <Alert intent="danger">
+          <AlertDescription>{t(($) => $.refusal.registry)}</AlertDescription>
+        </Alert>
       ) : null}
       {draft.method === "command" ? <CommandFields draft={draft} stored={stored} disabled={disabled} onChange={onChange} /> : null}
       {draft.method === "sshCommand" ? (

@@ -845,6 +845,10 @@ impl ProfileService {
                 route
             }
             None => {
+                // The stored Reached from must fit the draft, as a save would check it.
+                if let Some(kept) = &stored_way {
+                    super::lines::check_connection_line(tool, &draft.fields, kept)?;
+                }
                 let stored_line = match &id {
                     Some(id) => self.line_resolution(&Thing::Connection { id: id.clone() })?,
                     None => None,
