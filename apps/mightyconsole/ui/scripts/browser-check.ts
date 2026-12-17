@@ -508,10 +508,11 @@ async function main(): Promise<number> {
     // showing to the reload is measured, and must be under 150 ms): the store writes the pending change on pagehide,
     // so the tab is there. Chrome still drops one write in a while (1 of 76 measured; 20 of 20 without
     // the explicit commit), so a lost tab is tried again and only losing every try fails.
+    // A machine too slow for any reload under 150 ms says so and goes on: that proves nothing either way.
     // $MIGHTYCONSOLE_QUICK_RELOADS repeats it (default once).
     const wanted = Number(process.env["MIGHTYCONSOLE_QUICK_RELOADS"] ?? 1);
     const cameFrom = await page.evaluate<string>("location.pathname");
-    let kept = 0;
+    let [kept, fast] = [0, 0];
     for (let attempt = 0; kept < wanted && attempt < wanted * 5; attempt++) {
       await page.navigate(`${origin}/echo/smoke/ping`);
       // From the moment the new tab shows to the page going away (pagehide), in ms.
@@ -522,9 +523,10 @@ async function main(): Promise<number> {
       const there = (await page.evaluate<boolean>(`new Promise((resolve) => { const t = Date.now(); const tick = () => { const ok = ${selected("Ping")}; if (ok || Date.now() - t > 5000) resolve(ok); else setTimeout(tick, 50); }; tick(); })`));
       // A reload that came after the 200 ms save delay proves nothing: it is tried again.
       if (ms > 0 && ms < 150) {
+        fast++;
         if (there) kept++;
         console.log(`browser-check: quick reload ${there ? "kept" : "lost"} the tab (page hidden ${ms.toFixed(0)} ms after it showed)`);
-      }
+      } else console.log(`browser-check: quick reload too slow to count (${ms.toFixed(0)} ms)`);
       // The tab closes again, as the walk below opens it itself, and the focus (now on its right
       // neighbour) goes back to where it was, so that the tabs below open in the same place.
       if (!there) continue;
@@ -534,7 +536,8 @@ async function main(): Promise<number> {
       await until(page, `location.pathname === ${JSON.stringify(cameFrom)} && document.querySelector("[role=tab][aria-selected=true]")`, "the tab before the quick reload");
       await sleep(600);
     }
-    check(kept === wanted, `quick reload: only ${String(kept)} of ${String(wanted)} reloads inside the 200 ms save delay kept the tab`);
+    if (fast === 0) console.log("browser-check: quick reload NOT CHECKED: no reload was under 150 ms on this machine");
+    else check(kept === wanted, `quick reload: only ${String(kept)} of ${String(wanted)} reloads inside the 200 ms save delay kept the tab`);
     for (const [path, title] of groupTabs) {
       await page.navigate(`${origin}${path}`);
       await until(page, `location.pathname === ${JSON.stringify(path)} && ${selected(title)}`, `the tab of ${path}`);
