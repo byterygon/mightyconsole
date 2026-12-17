@@ -336,6 +336,16 @@ async fn a_breaking_version_is_told_to_who_opened_the_api_lately() {
     // Vic opened it; Wes may read it but never opened it.
     vic.call(2, "api.connect", json!({ "profileId": id })).await;
     vic.result(2).await;
+    // Opening it syncs in the background: version 1 is in before the site moves to 2.
+    while t
+        .server
+        .store()
+        .api_spec(&id)
+        .unwrap()
+        .is_none_or(|r| r.current.is_none())
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     a.call(4, "api.connect", json!({ "profileId": id })).await;
     let conn = a.result(4).await["connId"].clone();
     let sync = |n: u32| (n, json!({ "connId": conn, "force": true }));
