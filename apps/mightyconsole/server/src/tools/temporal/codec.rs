@@ -72,66 +72,91 @@ impl CodecProfile {
     }
 }
 
-/// A served client, and whether it is the server's own (TSK-146) and not a person's.
-type Served = (Weak<TemporalClient>, bool);
+/// The served profiles: profile id → its live client (dropped with the connection), and whether
+/// it is the server's own (TSK-146) and not a person's.
+struct Registry<T> {
+    served: Mutex<HashMap<String, (Weak<T>, bool)>>,
+    /// The profiles the server serves with its own client, connected or not.
+    managed: Mutex<std::collections::HashSet<String>>,
+}
 
-/// The served profiles: profile id → its live client (dropped with the connection).
-fn registry() -> &'static Mutex<HashMap<String, Served>> {
-    static REGISTRY: OnceLock<Mutex<HashMap<String, Served>>> = OnceLock::new();
-    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+impl<T> Registry<T> {
+    fn new() -> Registry<T> {
+        Registry {
+            served: Mutex::new(HashMap::new()),
+            managed: Mutex::new(std::collections::HashSet::new()),
+        }
+    }
+
+    /// A person's client: never for a managed profile.
+    fn register(&self, id: &str, client: &Arc<T>) {
+        let mut map = self.served.lock().expect("the codec registry lock");
+        map.retain(|_, (weak, _)| weak.strong_count() > 0);
+        if self.managed.lock().expect("the managed lock").contains(id) {
+            return;
+        }
+        map.insert(id.to_owned(), (Arc::downgrade(client), false));
+    }
+
+    fn register_own(&self, id: &str, client: &Arc<T>) {
+        self.served
+            .lock()
+            .expect("the codec registry lock")
+            .insert(id.to_owned(), (Arc::downgrade(client), true));
+    }
+
+    /// Replaces the managed set; a person's client already registered for one of them goes.
+    fn manage(&self, ids: std::collections::HashSet<String>) {
+        let mut map = self.served.lock().expect("the codec registry lock");
+        map.retain(|id, (_, own)| *own || !ids.contains(id));
+        *self.managed.lock().expect("the managed lock") = ids;
+    }
+
+    fn unserve(&self, id: &str) {
+        self.served
+            .lock()
+            .expect("the codec registry lock")
+            .remove(id);
+    }
+
+    fn lookup(&self, id: &str) -> Option<Arc<T>> {
+        self.served
+            .lock()
+            .expect("the codec registry lock")
+            .get(id)
+            .and_then(|(weak, _)| weak.upgrade())
+    }
+}
+
+fn registry() -> &'static Registry<TemporalClient> {
+    static REGISTRY: OnceLock<Registry<TemporalClient>> = OnceLock::new();
+    REGISTRY.get_or_init(Registry::new)
 }
 
 /// Serves a person's `client` at `/codec/<profile_id>/…` until its connection goes, unless the
-/// server's own client serves the profile.
+/// server serves the profile with its own client.
 pub fn register(profile_id: &str, client: &Arc<TemporalClient>) {
-    let mut map = registry().lock().expect("the codec registry lock");
-    map.retain(|_, (weak, _)| weak.strong_count() > 0);
-    // A profile the server serves is never served through a person's connection.
-    if managed()
-        .lock()
-        .expect("the managed lock")
-        .contains(profile_id)
-    {
-        return;
-    }
-    map.insert(profile_id.to_owned(), (Arc::downgrade(client), false));
-}
-
-fn managed() -> &'static Mutex<std::collections::HashSet<String>> {
-    static MANAGED: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
-    MANAGED.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+    registry().register(profile_id, client);
 }
 
 /// The profiles the server serves with its own client, connected or not ([`super::codec_own`]):
 /// a person's client already registered for one is dropped, and none is registered later.
 pub fn manage(ids: std::collections::HashSet<String>) {
-    let mut map = registry().lock().expect("the codec registry lock");
-    map.retain(|id, (_, own)| *own || !ids.contains(id));
-    *managed().lock().expect("the managed lock") = ids;
+    registry().manage(ids);
 }
 
 /// Serves the server's own `client` (kept by [`super::codec_own`]), whoever is connected.
 pub fn register_own(profile_id: &str, client: &Arc<TemporalClient>) {
-    registry()
-        .lock()
-        .expect("the codec registry lock")
-        .insert(profile_id.to_owned(), (Arc::downgrade(client), true));
+    registry().register_own(profile_id, client);
 }
 
 /// Stops serving the profile (deleted, or its switch turned off), a person's client too.
 pub fn unserve(profile_id: &str) {
-    registry()
-        .lock()
-        .expect("the codec registry lock")
-        .remove(profile_id);
+    registry().unserve(profile_id);
 }
 
 fn lookup(profile_id: &str) -> Option<Arc<TemporalClient>> {
-    registry()
-        .lock()
-        .expect("the codec registry lock")
-        .get(profile_id)
-        .and_then(|(weak, _)| weak.upgrade())
+    registry().lookup(profile_id)
 }
 
 /// Where the endpoint's audit entries go: the running server's log (set at each start).
@@ -568,6 +593,31 @@ mod tests {
         let many = json!({ "payloads": vec![json!({}); MAX_PAYLOADS + 1] }).to_string();
         assert_eq!(status(&many), 413);
         assert_eq!(status(r#"{"payloads":[]}"#), 200);
+    }
+
+    #[test]
+    fn a_persons_client_never_serves_a_profile_the_server_manages() {
+        // A registry of its own: the real one is process-wide.
+        let r = Registry::<u8>::new();
+        let (early, late, mine, own) = (Arc::new(1), Arc::new(2), Arc::new(3), Arc::new(4));
+        r.register("shared", &early);
+        r.register("personal", &mine);
+        // The server takes the profile over: the person's client already there is dropped.
+        r.manage(["shared".to_owned()].into());
+        assert!(r.lookup("shared").is_none());
+        // One registered after is refused.
+        r.register("shared", &late);
+        assert!(r.lookup("shared").is_none());
+        // A personal profile is still served through its owner's connection.
+        assert!(Arc::ptr_eq(&r.lookup("personal").unwrap(), &mine));
+        // The server's own client serves it, and a person's still does not replace it.
+        r.register_own("shared", &own);
+        r.register("shared", &late);
+        assert!(Arc::ptr_eq(&r.lookup("shared").unwrap(), &own));
+        // Deleted or switched off: nobody serves it.
+        r.manage(Default::default());
+        r.unserve("shared");
+        assert!(r.lookup("shared").is_none());
     }
 
     #[test]

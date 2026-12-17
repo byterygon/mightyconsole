@@ -645,6 +645,43 @@ impl ProfileService {
         Ok(out)
     }
 
+    /// A digest of everything the connection of stored profile `id` is built from: the connect
+    /// profile, and for each thing on its way (the profile itself, the proxies and SSH hosts
+    /// it is reached through) its line, its row and the sealed form of its secrets. A secret set
+    /// or removed on its own changes it too; an unrelated row never does. Only the digest leaves.
+    fn connection_stamp(&self, id: &str, connect: &Value) -> Result<String, ProfileError> {
+        use sha2::{Digest, Sha256};
+        let tree = self.tree()?;
+        let here = Thing::Connection { id: id.to_owned() };
+        let path = tree.path(&here).unwrap_or_default();
+        let mut h = Sha256::new();
+        h.update(serde_json::to_vec(connect).unwrap_or_default());
+        let mut owners = vec![SecretOwner::profile(id)];
+        for line in &path {
+            h.update(serde_json::to_vec(line).unwrap_or_default());
+            if let Some(row) = tree.row(&line.to) {
+                h.update(serde_json::to_vec(&(&row.fields, row.etag)).unwrap_or_default());
+            }
+            owners.push(SecretOwner::line(line.to.key()));
+            owners.push(match &line.to {
+                Thing::SshHost { id } => SecretOwner::ssh_host(id),
+                Thing::Proxy { id } => SecretOwner::proxy(id),
+                Thing::Connection { id } => SecretOwner::profile(id),
+            });
+        }
+        for owner in owners {
+            for e in self.store.secret_entries(Some(&owner))? {
+                h.update(owner.kind.as_str());
+                h.update(&e.owner_id);
+                h.update(&e.field);
+                h.update(e.version.to_le_bytes());
+                h.update(&e.nonce);
+                h.update(&e.ciphertext);
+            }
+        }
+        Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    }
+
     #[allow(clippy::type_complexity, reason = "the connection's parts")]
     fn resolve_connect(
         &self,
@@ -975,13 +1012,6 @@ impl StoredProfiles for ProfileService {
     }
 
     fn codec_served(&self) -> Result<Vec<ServedCodec>, ToolError> {
-        // Only what the tree adds to a row (hops, hosts), for the stamp; never a person's row.
-        let tree = serde_json::to_vec(&(
-            self.store.rows(super::table::LINES).unwrap_or_default(),
-            self.store.ssh_hosts().unwrap_or_default(),
-            self.store.rows(super::table::PROXIES).unwrap_or_default(),
-        ))
-        .unwrap_or_default();
         let rows = self
             .store
             .profiles()
@@ -995,23 +1025,17 @@ impl StoredProfiles for ProfileService {
             {
                 continue;
             }
-            // One that cannot be opened (a route gone) is not served.
+            // One that cannot be opened (a way gone) is not served.
             let Ok((connect, target, route)) = self.resolve_row(&profile, "temporal") else {
                 continue;
             };
             if connect["codecServer"].is_null() {
                 continue;
             }
-            let stamp = {
-                use sha2::{Digest, Sha256};
-                let mut h = Sha256::new();
-                h.update(serde_json::to_vec(&connect).unwrap_or_default());
-                h.update(&tree);
-                h.finalize()
-                    .iter()
-                    .map(|b| format!("{b:02x}"))
-                    .collect::<String>()
-            };
+            // A store that does not read answers an error: what is open stays open.
+            let stamp = self
+                .connection_stamp(&profile.id, &connect)
+                .map_err(|e| tool_error("temporal", e))?;
             out.push(ServedCodec {
                 id: profile.id.clone(),
                 stamp,
