@@ -510,6 +510,7 @@ async function main(): Promise<number> {
     // the explicit commit), so a lost tab is tried again and only losing every try fails.
     // $MIGHTYCONSOLE_QUICK_RELOADS repeats it (default once).
     const wanted = Number(process.env["MIGHTYCONSOLE_QUICK_RELOADS"] ?? 1);
+    const cameFrom = await page.evaluate<string>("location.pathname");
     let kept = 0;
     for (let attempt = 0; kept < wanted && attempt < wanted * 5; attempt++) {
       await page.navigate(`${origin}/echo/smoke/ping`);
@@ -524,10 +525,13 @@ async function main(): Promise<number> {
         if (there) kept++;
         console.log(`browser-check: quick reload ${there ? "kept" : "lost"} the tab (page hidden ${ms.toFixed(0)} ms after it showed)`);
       }
-      // The tab closes again (the focus goes back to its left neighbour), as the walk below opens it itself.
+      // The tab closes again, as the walk below opens it itself, and the focus (now on its right
+      // neighbour) goes back to where it was, so that the tabs below open in the same place.
       if (!there) continue;
       await run(page, `document.querySelector("[role=tab][aria-selected=true]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }))`);
       await until(page, `![...document.querySelectorAll("[role=tab]")].some((t) => t.textContent.includes("Ping"))`, "the Ping tab closed");
+      await page.navigate(`${origin}${cameFrom}`);
+      await until(page, `location.pathname === ${JSON.stringify(cameFrom)} && document.querySelector("[role=tab][aria-selected=true]")`, "the tab before the quick reload");
       await sleep(600);
     }
     check(kept === wanted, `quick reload: only ${String(kept)} of ${String(wanted)} reloads inside the 200 ms save delay kept the tab`);
