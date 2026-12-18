@@ -221,7 +221,10 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   useEffect(() => {
     const fixed = Object.keys(lastTyped.current).filter((k) => typed[k] === undefined && errors[k] !== undefined);
     lastTyped.current = typed;
-    if (fixed.length > 0) setErrors((shown) => Object.fromEntries(Object.entries(shown).filter(([k]) => !fixed.includes(k))));
+    if (fixed.length === 0) return;
+    // A message Save left there gives way to what the value still is wrong for, if anything.
+    const now = check(build());
+    setErrors((shown) => Object.fromEntries(Object.entries(shown).flatMap(([k, m]) => (!fixed.includes(k) ? [[k, m]] : now[k] ? [[k, now[k]]] : []))));
   });
   useEffect(() => {
     if (marked === 0) return;

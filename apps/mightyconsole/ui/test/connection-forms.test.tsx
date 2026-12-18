@@ -147,7 +147,16 @@ describe("the NATS sheet", () => {
     await click(save());
     expect(onSave).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(field("Request timeout (ms)"));
+    // Typing fixed, still wrong as a whole: Save's message stays, and goes as batch 1's do, on leaving.
+    await typeText(field("Request timeout (ms)")!, "0");
+    expect(byText("A whole number of milliseconds, 1 to 300000.")).not.toBeNull();
     await typeText(field("Request timeout (ms)")!, "300");
+    await blur(field("Request timeout (ms)")!);
+    expect(document.querySelector("[data-slot=field][data-invalid]")).toBeNull();
+    // Fixed straight from a character no typing fixes: gone at once.
+    await typeText(field("Request timeout (ms)")!, "3x");
+    await click(save());
+    await typeText(field("Request timeout (ms)")!, "3");
     expect(document.querySelector("[data-slot=field][data-invalid]")).toBeNull();
     await click(save());
     expect(onSave).toHaveBeenCalledTimes(1);
