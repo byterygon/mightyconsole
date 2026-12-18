@@ -386,6 +386,18 @@ Usage: Use FileInput to pick local files the app reads in the browser or sends w
 - Tokens: color.accent.compound, color.accent.subtle-bg, color.accent.subtle-fg, color.bg.inset, color.bg.layer, color.bg.layer-alt, color.bg.surface, color.border.control-bottom, color.border.control-bottom-subtle, color.border.disabled, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, color.fg.subtle, color.interactive.active, color.interactive.hover, color.ring, color.ring-inner, color.status.danger.border, color.status.danger.stroke, font.sans, motion.duration.faster, motion.easing.easy-ease, radius.md, radius.sm, ring.inner-width, ring.width, shadow.focus-underline, size.control.lg, size.control.md, size.control.sm, size.control.xs, size.icon.md, space.inline.sm, space.inline.xs, space.inset.lg, space.inset.xs, space.stack.sm, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.body-2.leading, text.body-2.size, text.body-2.tracking, text.body-2.weight, text.caption-1.leading, text.caption-1.size, text.caption-1.tracking, text.caption-1.weight
 - Accessibility: The control is a native <input type="file">, visually hidden but focusable: Tab reaches it, Space or Enter opens the system picker, and screen readers announce its label and the chosen file. The chip and the file names repeat what the input announces, so they are aria-hidden; the FieldLabel names the input and clicking it opens the picker. Dropping files is a pointer shortcut only; the same files can always be chosen with the keyboard. Announce what was added in a role="status" element. The Clear button is named "Clear file" and returns focus to the input. Focus shows Fluent's accent underline (shadow.focus-underline) along the frame's bottom, 3:1 on every fill and surface.
 
+### FirstUseHint
+
+[first-use-hint.json](first-use-hint.json): A one-time popover with an arrow that points at a new or changed behaviour; once closed it never shows again in this browser.
+
+Usage: Use FirstUseHint to point once at something that is new or works differently (docs/design/guidelines.md §4.12): "Reset moved here". At most 5 lines, an optional title, one dismiss button; never for marketing, never for help a screen needs every time (use InfoHint). Pass a stable id per hint and a ref to the target as anchor; render it only while the target is on screen. Show at most one at a time. Closing it in any way (the button, Escape, a press outside) dismisses it for good: the id is kept in localStorage (byterygon.first-use-hint.<id>), or in memory for the page where storage is refused.
+
+- Wraps: @base-ui/react/popover
+- Props: id (string); anchor (RefObject<Element | null>); title (ReactNode); children (ReactNode); side ("top" | "right" | "bottom" | "left" | "inline-start" | "inline-end", default "bottom"); align ("start" | "center" | "end", default "start"); dismissLabel (string); onDismiss (() => void); className (string)
+- States: entering (data-starting-style), leaving (data-ending-style)
+- Tokens: color.bg.disabled, color.bg.layer-alt, color.bg.overlay, color.border.disabled, color.border.strong, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, color.interactive.active, color.interactive.hover, color.ring, color.ring-inner, elevation.flyout.shadow, font.sans, motion.duration.fast, motion.duration.faster, motion.duration.normal, motion.easing.accelerate-mid, motion.easing.decelerate-mid, motion.easing.easy-ease, radius.lg, radius.md, ring.inner-width, ring.width, size.control.sm, size.icon.md, size.panel.sm, space.inline.sm, space.inline.xs, space.inset.md, space.inset.sm, space.inset.xs, space.stack.sm, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, z.popover
+- Accessibility: The hint is a non-modal role="dialog" named by its title, or by its body when it has none, and described by its body. It does not take focus when it appears and never opens from focus or hover on its target, so it does not interrupt typing or a screen reader's reading. Escape closes it wherever focus is; a press outside closes it too. Either counts as dismissing it. The arrow is decorative; motion is the flyout's fade and short slide, which stops under prefers-reduced-motion.
+
 ### Form
 
 [form.json](form.json): A <form> laid out as a column of Fields and submitted through TanStack Form: no native validation, handleSubmit on submit, focus on the first invalid field.
@@ -553,6 +565,18 @@ Usage: Use LogViewer for output that keeps coming: a container's or pod's logs, 
 - Tokens: color.bg.layer, color.border.subtle, color.fg.muted, color.ring, color.ring-inner, font.mono, font.sans, radius.lg, ring.inner-width, ring.width, space.inline.sm, space.inset.sm, space.inset.xs, terminal.bg, terminal.fg, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.caption-1.leading, text.caption-1.size, text.caption-1.tracking, text.caption-1.weight, text.code-sm.leading, text.code-sm.size, text.code-sm.tracking, text.code-sm.weight
 - Accessibility: The lines are role="log" with aria-live="off" (a busy log would flood a screen reader) and an accessible name; the scroller is the tab stop, so arrows, Page Up and Page Down scroll it and End follows again. Mod+F opens a search bar (role="search") whose count is announced politely; Enter and F3 go to the next match, Shift with them to the previous one, Escape closes it and returns focus to the log. Colour is never the only mark: stderr rows also carry data-stream, the stream column names the stream, and every ANSI colour reads at 4.5:1 on terminal.bg (the token build checks each pair). Focus shows the double ring: ring.width in color.ring around ring.inner-width in color.ring-inner.
 
+### MenuLink
+
+[menu-link.json](menu-link.json): A link-styled button that opens a menu of secondary actions in a tight place.
+
+Usage: Use MenuLink for a few rare, related actions where a button would be too loud: "Import or export" beside a list's count, "More" in a card's footer (docs/design/guidelines.md §4.12). Its children are DropdownMenu items. For the actions of one thing use DropdownMenu behind an IconButton (the ⋯ menu); for a main action with a rare second one use SplitButton; to go somewhere use a plain link.
+
+- Wraps: no Base UI part
+- Props: label (ReactNode); children (ReactNode); side ("top" | "right" | "bottom" | "left" | "inline-start" | "inline-end", default "bottom"); align ("start" | "center" | "end", default "start"); open (boolean); defaultOpen (boolean, default false); onOpenChange ((open: boolean, details) => void); disabled (boolean, default false); className (string); ref (Ref<HTMLButtonElement>)
+- States: open (data-popup-open), hover (hover), focus-visible (focus-visible), disabled (data-disabled)
+- Tokens: color.bg.overlay, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.link, color.ring, color.ring-inner, elevation.flyout.shadow, font.sans, motion.duration.fast, motion.duration.normal, motion.easing.accelerate-mid, motion.easing.decelerate-mid, radius.lg, radius.sm, ring.inner-width, ring.width, size.icon.sm, size.panel.xs, space.inline.sm, space.inline.xs, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, z.popover
+- Accessibility: The link is a <button> with aria-haspopup="menu" and aria-expanded, so it is announced as a menu button, not a link that navigates. Enter, Space or ArrowDown open the menu on its first item; arrow keys move, Enter chooses, Escape or a press outside closes it and focus returns to the link (DropdownMenu, the ARIA menu pattern). The chevron is decorative (aria-hidden); the open state is announced through aria-expanded. Focus shows the double ring: ring.width in color.ring around ring.inner-width in color.ring-inner.
+
 ### Menubar
 
 [menubar.json](menubar.json): A row of menus, as at the top of a desktop window, on Base UI's Menubar: titles that open DropdownMenu-style menus (shortcuts, danger, checkbox and radio items, groups, separators, submenus), moving between menus with the arrow keys or the pointer once one is open.
@@ -691,6 +715,18 @@ Usage: Use RadioGroup when the user must pick exactly one of two to about six op
 - Tokens: color.accent.compound, color.accent.compound-hover, color.bg.layer-alt, color.border.disabled, color.border.strong, color.fg.disabled, color.interactive.hover, color.ring, color.ring-inner, color.status.danger.border, motion.duration.faster, motion.easing.easy-ease, ring.inner-width, ring.width, size.icon.lg, size.icon.md, size.icon.sm, size.icon.xs, space.stack.sm
 - Accessibility: Renders a <div role="radiogroup"> named by its FieldLegend (aria-labelledby), with a <span role="radio"> and aria-checked per option, and hidden native inputs for forms. Tab enters the group at the chosen radio (or the first) and leaves it; arrow keys move the choice, skipping disabled radios. Wrap each radio and its text in a FieldLabel: the text chooses it too, which enlarges the target beyond the 14 to 20 px circle (WCAG 2.2 target size). A FieldDescription inside the FieldItem describes that option only. The chosen radio shows a dot as well as the accent stroke (color.accent.compound is 3:1 on every surface); the border is color.border.strong (3:1). Focus shows Fluent's accent underline (shadow.focus-underline) (3:1 on every surface).
 
+### ReadingFrame
+
+[reading-frame.json](reading-frame.json): A column for reading content that stops at the reading width (size.reading, 1000 px) and spaces its blocks apart.
+
+Usage: Use ReadingFrame around the content of a settings page, a form page, a detail page or an empty state (docs/design/guidelines.md §2.4): it is as wide as the page up to 1000 px, and a wider window leaves space on the right. Its children (a title, SettingsGroups, sections) are space.stack.xl apart. Tables, logs, editors, maps and diagrams take the full width: do not put them in it. The page's own gutter (space.inset.lg) stays the page's.
+
+- Wraps: @base-ui/react/use-render
+- Props: children (ReactNode); render (ReactElement | ((props, state) => ReactElement)); className (string); ref (Ref<HTMLDivElement>)
+- States: 
+- Tokens: size.reading, space.stack.xl
+- Accessibility: A plain container with no role; render a <main> or a <section> through render when the page needs a landmark. Capping the line length at 1000 px keeps labels and their controls close enough to read as one row on wide windows.
+
 ### RelativeTime
 
 [relative-time.json](relative-time.json): A time relative to now ("in 14 min", "2 s ago") in a <time datetime>, kept current, with the absolute time in a Tooltip and as hidden text.
@@ -769,6 +805,42 @@ Usage: Use Separator between sections of a panel, between groups of controls in 
 - States: horizontal (data-[orientation=horizontal]), vertical (data-[orientation=vertical])
 - Tokens: border.width.1, color.border.muted, color.border.strong, color.border.subtle
 - Accessibility: Renders a <div role="separator"> with aria-orientation; screen readers announce the boundary between groups. Not focusable and not interactive (a movable pane divider is Resizable's handle). Thickness is border.width.1 and colour a border role, so it never carries information on its own.
+
+### SettingsCard
+
+[settings-card.json](settings-card.json): One setting on a settings page: an icon, the name, at most one caption line and the control at the card's end.
+
+Usage: Use SettingsCard for a choice applied at once on a settings page (docs/design/guidelines.md §4.1): one card per setting, holding no button other than its control. Stack cards in a SettingsGroup; a setting whose control does not fit on the right (a list, several fields) is a SettingsExpander. Give one group's controls one width (w-field or w-panel-xs). A disabled setting says why in disabledReason and disables its control too. For a form with Save, use Field in a Sheet instead.
+
+- Wraps: @base-ui/react/use-render
+- Props: label (ReactNode); description (ReactNode); icon (IconDefinition); control (ReactNode); disabled (boolean, default false); disabledReason (ReactNode); render (ReactElement | ((props, state) => ReactElement)); className (string); ref (Ref<HTMLDivElement>)
+- States: disabled (in-data-disabled)
+- Tokens: color.bg.layer, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, font.sans, radius.md, size.control.md, space.inline.md, space.inset.md, space.inset.sm, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.caption-1.leading, text.caption-1.size, text.caption-1.tracking, text.caption-1.weight
+- Accessibility: The card is a plain container; the control inside is the only thing reached by Tab, and it keeps its own keyboard behaviour. The control is named by the card's name (aria-labelledby) and described by its caption line or disabled reason (aria-describedby), so a screen reader hears the setting with the control. The icon is decorative (aria-hidden). A disabled setting keeps its reason in text at color.fg.muted, readable at 4.5:1; only the name takes the disabled colour.
+
+### SettingsExpander
+
+[settings-expander.json](settings-expander.json): A settings card whose header shows the name and the current value and opens to the setting's fields inside the card.
+
+Usage: Use SettingsExpander for a setting whose control does not fit on the right of a SettingsCard: a list, a text area, several fields (docs/design/guidelines.md §4.1). The header shows the current value ("3 hosts", "None"); open, the fields sit inside the card, indented under the name. Start it open (defaultOpen) when it holds a non-default value. Put it in a SettingsGroup with the cards. For a thing with its own facts and actions, open a detail page or a sheet instead; for optional detail outside a settings page, use Collapsible.
+
+- Wraps: @base-ui/react/collapsible
+- Props: label (ReactNode); description (ReactNode); value (ReactNode); icon (IconDefinition); open (boolean); defaultOpen (boolean, default false); onOpenChange ((open: boolean, details) => void); disabled (boolean, default false); disabledReason (ReactNode); children (ReactNode); className (string); ref (Ref<HTMLDivElement>)
+- States: open (data-panel-open), hover (hover), focus-visible (focus-visible), disabled (data-disabled), entering (data-starting-style), leaving (data-ending-style)
+- Tokens: color.bg.layer, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, color.interactive.hover, color.ring, color.ring-inner, font.sans, motion.duration.normal, motion.easing.decelerate-mid, motion.easing.easy-ease, radius.md, ring.inner-width, ring.width, size.control.md, size.icon.md, space.inline.md, space.inset.md, space.inset.sm, space.stack.md, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.caption-1.leading, text.caption-1.size, text.caption-1.tracking, text.caption-1.weight
+- Accessibility: The header is a <button> with aria-expanded and aria-controls naming the panel, as Collapsible; Enter and Space open and close it. Its name is the setting's name, caption and value. Open, the fields are a role="group" named by the setting, so a screen reader hears which setting a field belongs to. The panel is removed from the DOM while closed, so its fields are not reached by Tab. The icon, the indent and the chevron are aria-hidden; only opacity changes while opening, and the chevron's turn stops under prefers-reduced-motion.
+
+### SettingsGroup
+
+[settings-group.json](settings-group.json): A small header in text.body-1-strong above settings cards that almost touch.
+
+Usage: Use SettingsGroup to stack the SettingsCards and SettingsExpanders of one subject on a settings page (docs/design/guidelines.md §2.2, §4.1). The cards almost touch (space.stack.xs); groups are spaced apart by space.stack.xl, which a ReadingFrame gives its children. Never put a group inside a card. For unrelated content, use separate Cards instead.
+
+- Wraps: @base-ui/react/use-render
+- Props: label (ReactNode); children (ReactNode); render (ReactElement | ((props, state) => ReactElement)); className (string); ref (Ref<HTMLElement>)
+- States: 
+- Tokens: font.sans, space.stack.sm, space.stack.xs
+- Accessibility: The group is a <section> named by its header (aria-labelledby), so it is a region a screen reader can list and jump to. The header is an <h2>; render another heading level through a parent's structure when the page needs it. Nothing in the group itself takes focus; Tab moves through the controls of its cards.
 
 ### Sheet
 

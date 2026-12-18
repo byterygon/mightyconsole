@@ -1,0 +1,148 @@
+{
+  "$schema": "../../../component.manifest.schema.json",
+  "schemaVersion": 1,
+  "name": "menu-link",
+  "title": "MenuLink",
+  "description": "A link-styled button that opens a menu of secondary actions in a tight place.",
+  "usage": "Use MenuLink for a few rare, related actions where a button would be too loud: \"Import or export\" beside a list's count, \"More\" in a card's footer (docs/design/guidelines.md §4.12). Its children are DropdownMenu items. For the actions of one thing use DropdownMenu behind an IconButton (the ⋯ menu); for a main action with a rare second one use SplitButton; to go somewhere use a plain link.",
+  "status": "experimental",
+  "base": null,
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "props": [
+    {
+      "name": "label",
+      "type": "ReactNode",
+      "description": "The link's text: what the actions are about. A long one truncates."
+    },
+    {
+      "name": "children",
+      "type": "ReactNode",
+      "description": "The menu's items: DropdownMenuItem, DropdownMenuSeparator, DropdownMenuGroup."
+    },
+    {
+      "name": "side",
+      "type": "\"top\" | \"right\" | \"bottom\" | \"left\" | \"inline-start\" | \"inline-end\"",
+      "default": "bottom",
+      "description": "The side of the link the menu opens on."
+    },
+    {
+      "name": "align",
+      "type": "\"start\" | \"center\" | \"end\"",
+      "default": "start",
+      "description": "How the menu lines up with the link."
+    },
+    {
+      "name": "open",
+      "type": "boolean",
+      "description": "Open state (controlled)."
+    },
+    {
+      "name": "defaultOpen",
+      "type": "boolean",
+      "default": false,
+      "description": "Initial open state (uncontrolled)."
+    },
+    {
+      "name": "onOpenChange",
+      "type": "(open: boolean, details) => void",
+      "description": "Called when the menu opens or closes."
+    },
+    {
+      "name": "disabled",
+      "type": "boolean",
+      "default": false,
+      "description": "The link does not open, in color.fg.disabled."
+    },
+    {
+      "name": "className",
+      "type": "string",
+      "description": "Extra classes on the link, merged after the component's own."
+    },
+    {
+      "name": "ref",
+      "type": "Ref<HTMLButtonElement>",
+      "description": "Reaches the link's <button>."
+    }
+  ],
+  "variants": {},
+  "slots": [
+    {
+      "name": "trigger",
+      "element": "button",
+      "description": "The link; data-slot=\"menu-link\", aria-haspopup=\"menu\", aria-expanded, data-popup-open while open."
+    },
+    {
+      "name": "menu",
+      "element": "div",
+      "description": "DropdownMenu's popup (role=\"menu\"); data-slot=\"dropdown-menu-content\"."
+    }
+  ],
+  "states": [
+    {
+      "name": "open",
+      "variant": "data-popup-open",
+      "props": {
+        "defaultOpen": true
+      },
+      "description": "The menu is open: the link stays underlined."
+    },
+    {
+      "name": "hover",
+      "variant": "hover",
+      "description": "Pointer over the link: underlined."
+    },
+    {
+      "name": "focus-visible",
+      "variant": "focus-visible",
+      "description": "Keyboard focus: Fluent's double ring (focusRing)."
+    },
+    {
+      "name": "disabled",
+      "variant": "data-disabled",
+      "props": {
+        "disabled": true
+      },
+      "description": "Does not open; color.fg.disabled, no underline."
+    }
+  ],
+  "tokens": [
+    "color.bg.overlay",
+    "color.border.subtle",
+    "color.fg.default",
+    "color.fg.disabled",
+    "color.fg.link",
+    "color.ring",
+    "color.ring-inner",
+    "elevation.flyout.shadow",
+    "font.sans",
+    "motion.duration.fast",
+    "motion.duration.normal",
+    "motion.easing.accelerate-mid",
+    "motion.easing.decelerate-mid",
+    "radius.lg",
+    "radius.sm",
+    "ring.inner-width",
+    "ring.width",
+    "size.icon.sm",
+    "size.panel.xs",
+    "space.inline.sm",
+    "space.inline.xs",
+    "text.body-1.leading",
+    "text.body-1.size",
+    "text.body-1.tracking",
+    "text.body-1.weight",
+    "z.popover"
+  ],
+  "examples": {
+    "minimal": "MenuLinkMinimal",
+    "realistic": "MenuLinkRealistic"
+  },
+  "accessibility": [
+    "The link is a <button> with aria-haspopup=\"menu\" and aria-expanded, so it is announced as a menu button, not a link that navigates.",
+    "Enter, Space or ArrowDown open the menu on its first item; arrow keys move, Enter chooses, Escape or a press outside closes it and focus returns to the link (DropdownMenu, the ARIA menu pattern).",
+    "The chevron is decorative (aria-hidden); the open state is announced through aria-expanded.",
+    "Focus shows the double ring: ring.width in color.ring around ring.inner-width in color.ring-inner."
+  ]
+}

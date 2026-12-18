@@ -1,0 +1,214 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "settings-expander",
+  "type": "registry:ui",
+  "title": "SettingsExpander",
+  "description": "A settings card whose header shows the name and the current value and opens to the setting's fields inside the card.",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "registryDependencies": [
+    "@byterygon/cn",
+    "@byterygon/control",
+    "@byterygon/icon",
+    "@byterygon/icons",
+    "@byterygon/settings-card"
+  ],
+  "files": [
+    {
+      "path": "ui/settings-expander.tsx",
+      "type": "registry:ui",
+      "content": "import { Collapsible as CollapsiblePrimitive } from \"@base-ui/react/collapsible\";\nimport { useId, type ReactNode } from \"react\";\nimport { Icon } from \"@/components/ui/icon\";\nimport { settingsCardClasses } from \"@/components/ui/settings-card\";\nimport { cn } from \"@/lib/cn\";\nimport { focusRing } from \"@/lib/control\";\nimport { ChevronDown, type IconDefinition } from \"@/lib/icons\";\n\n// A setting whose control does not fit on the right (docs/design/guidelines.md §4.1): a list, a text\n// area, several fields. The header is a SettingsCard row that shows the name and the current value\n// and is the button that opens it (Base UI's Collapsible: aria-expanded, aria-controls, Enter and\n// Space); open, the fields sit inside the same card, indented under the name. The panel fades in\n// and out (Base UI's panel height is a run-time variable, not a token, so it does not animate).\n\n/** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */\nexport const settingsExpanderVariants = {} as const;\n\nconst classes = {\n  trigger: [\n    settingsCardClasses.row,\n    \"w-full cursor-default rounded-md text-start font-sans text-body-1 text-fg\",\n    \"hover:bg-hover data-panel-open:rounded-b-none\",\n    focusRing,\n    \"data-disabled:cursor-not-allowed data-disabled:hover:bg-transparent\",\n  ],\n  value: \"flex min-h-control-md min-w-0 max-w-panel-xs items-center text-fg-muted\",\n  valueText: \"truncate\",\n  chevron: \"flex h-control-md shrink-0 items-center text-fg-muted transition-transform duration-[var(--by-motion-duration-normal)] ease-easy-ease motion-reduce:transition-none in-data-panel-open:rotate-180\",\n  panel: [\n    \"min-w-0 overflow-hidden border-t border-border-subtle\",\n    \"transition-opacity duration-[var(--by-motion-duration-normal)] ease-decelerate-mid data-starting-style:opacity-0 data-ending-style:opacity-0\",\n  ],\n  body: \"flex min-w-0 gap-inline-md px-inset-md py-inset-md\",\n  indent: \"size-icon-lg shrink-0\",\n  fields: \"flex min-w-0 flex-1 flex-col gap-stack-md\",\n} as const;\n\nexport interface SettingsExpanderProps extends Omit<CollapsiblePrimitive.Root.Props, \"className\" | \"children\"> {\n  /** The setting's name, in text.body-1. A long one wraps. */\n  label: ReactNode;\n  /** One short caption line under the name. */\n  description?: ReactNode | undefined;\n  /** The current value, shown at the header's end in color.fg.muted (\"3 hosts\", \"None\"); a long one truncates. */\n  value?: ReactNode | undefined;\n  /** A 20 px icon on the left, in color.fg.muted; the fields are indented to line up with the name. */\n  icon?: IconDefinition | undefined;\n  /** The setting cannot be changed: it does not open, the name dims and the caption says why. */\n  disabled?: boolean | undefined;\n  /** Why it is disabled; shown in the caption line in place of the description while disabled. */\n  disabledReason?: ReactNode | undefined;\n  /** The fields shown while open, a column space.stack.md apart. */\n  children?: ReactNode | undefined;\n  /** Extra classes on the card, merged after the component's own so they win. */\n  className?: string | undefined;\n}\n\n/** A settings card that opens to the fields of its setting. The ref reaches the card's `<div>`. */\nexport function SettingsExpander({ label, description, value, icon, disabled = false, disabledReason, children, className, ...props }: SettingsExpanderProps) {\n  const id = useId();\n  const caption = disabled && disabledReason !== undefined ? disabledReason : description;\n  return (\n    <CollapsiblePrimitive.Root data-slot=\"settings-expander\" disabled={disabled} className={cn(settingsCardClasses.surface, className)} {...props}>\n      <CollapsiblePrimitive.Trigger data-slot=\"settings-expander-trigger\" className={cn(classes.trigger)}>\n        {icon ? (\n          <span className={settingsCardClasses.icon}>\n            <Icon icon={icon} size=\"lg\" />\n          </span>\n        ) : null}\n        <span className={settingsCardClasses.text}>\n          <span id={`${id}-label`} className={settingsCardClasses.name}>\n            {label}\n          </span>\n          {caption === undefined || caption === null ? null : <span className={settingsCardClasses.caption}>{caption}</span>}\n        </span>\n        {value === undefined || value === null ? null : (\n          <span data-slot=\"settings-expander-value\" className={classes.value}>\n            <span className={classes.valueText}>{value}</span>\n          </span>\n        )}\n        <span data-slot=\"settings-expander-chevron\" className={classes.chevron}>\n          <Icon icon={ChevronDown} />\n        </span>\n      </CollapsiblePrimitive.Trigger>\n      <CollapsiblePrimitive.Panel data-slot=\"settings-expander-panel\" role=\"group\" aria-labelledby={`${id}-label`} className={cn(classes.panel)}>\n        <div className={classes.body}>\n          {icon ? <span aria-hidden className={classes.indent} /> : null}\n          <div className={classes.fields}>{children}</div>\n        </div>\n      </CollapsiblePrimitive.Panel>\n    </CollapsiblePrimitive.Root>\n  );\n}\n"
+    }
+  ],
+  "meta": {
+    "manifest": {
+      "schemaVersion": 1,
+      "name": "settings-expander",
+      "title": "SettingsExpander",
+      "description": "A settings card whose header shows the name and the current value and opens to the setting's fields inside the card.",
+      "usage": "Use SettingsExpander for a setting whose control does not fit on the right of a SettingsCard: a list, a text area, several fields (docs/design/guidelines.md §4.1). The header shows the current value (\"3 hosts\", \"None\"); open, the fields sit inside the card, indented under the name. Start it open (defaultOpen) when it holds a non-default value. Put it in a SettingsGroup with the cards. For a thing with its own facts and actions, open a detail page or a sheet instead; for optional detail outside a settings page, use Collapsible.",
+      "status": "experimental",
+      "base": "@base-ui/react/collapsible",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "props": [
+        {
+          "name": "label",
+          "type": "ReactNode",
+          "description": "The setting's name, in text.body-1; it also names the group of fields."
+        },
+        {
+          "name": "description",
+          "type": "ReactNode",
+          "description": "One short caption line under the name."
+        },
+        {
+          "name": "value",
+          "type": "ReactNode",
+          "description": "The current value at the header's end, in color.fg.muted; a long one truncates."
+        },
+        {
+          "name": "icon",
+          "type": "IconDefinition",
+          "description": "A 20 px icon from @/lib/icons on the left; the fields are indented to line up with the name."
+        },
+        {
+          "name": "open",
+          "type": "boolean",
+          "description": "Open state (controlled)."
+        },
+        {
+          "name": "defaultOpen",
+          "type": "boolean",
+          "default": false,
+          "description": "Initial open state (uncontrolled)."
+        },
+        {
+          "name": "onOpenChange",
+          "type": "(open: boolean, details) => void",
+          "description": "Called when the header opens or closes it."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean",
+          "default": false,
+          "description": "The setting cannot be changed: the header does not open and the name dims."
+        },
+        {
+          "name": "disabledReason",
+          "type": "ReactNode",
+          "description": "Why it is disabled; shown in the caption line in place of the description while disabled."
+        },
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "description": "The fields (Field with its control), a column space.stack.md apart."
+        },
+        {
+          "name": "className",
+          "type": "string",
+          "description": "Extra classes on the card, merged after the component's own."
+        },
+        {
+          "name": "ref",
+          "type": "Ref<HTMLDivElement>",
+          "description": "Reaches the card's <div>."
+        }
+      ],
+      "variants": {},
+      "slots": [
+        {
+          "name": "root",
+          "element": "div",
+          "description": "The card; data-slot=\"settings-expander\", data-open when open, data-disabled when disabled."
+        },
+        {
+          "name": "trigger",
+          "element": "button",
+          "description": "The header; data-slot=\"settings-expander-trigger\", aria-expanded, aria-controls, data-panel-open."
+        },
+        {
+          "name": "value",
+          "element": "span",
+          "description": "The current value; data-slot=\"settings-expander-value\"."
+        },
+        {
+          "name": "chevron",
+          "element": "span",
+          "description": "The chevron, turned while open; data-slot=\"settings-expander-chevron\"."
+        },
+        {
+          "name": "panel",
+          "element": "div",
+          "description": "The fields (role=\"group\" named by the setting); data-slot=\"settings-expander-panel\"."
+        }
+      ],
+      "states": [
+        {
+          "name": "open",
+          "variant": "data-panel-open",
+          "props": {
+            "defaultOpen": true
+          },
+          "description": "Open: the chevron turned, the header's bottom corners square over the fields."
+        },
+        {
+          "name": "hover",
+          "variant": "hover",
+          "description": "Pointer over the header: color.interactive.hover."
+        },
+        {
+          "name": "focus-visible",
+          "variant": "focus-visible",
+          "description": "Keyboard focus on the header: Fluent's double ring (focusRing)."
+        },
+        {
+          "name": "disabled",
+          "variant": "data-disabled",
+          "props": {
+            "disabled": true,
+            "disabledReason": "Managed by your administrator"
+          },
+          "description": "Does not open; no hover wash, the name in color.fg.disabled, the caption says why."
+        },
+        {
+          "name": "entering",
+          "variant": "data-starting-style",
+          "description": "The fields fade in from opacity 0."
+        },
+        {
+          "name": "leaving",
+          "variant": "data-ending-style",
+          "description": "The fields fade out to opacity 0."
+        }
+      ],
+      "tokens": [
+        "color.bg.layer",
+        "color.border.subtle",
+        "color.fg.default",
+        "color.fg.disabled",
+        "color.fg.muted",
+        "color.interactive.hover",
+        "color.ring",
+        "color.ring-inner",
+        "font.sans",
+        "motion.duration.normal",
+        "motion.easing.decelerate-mid",
+        "motion.easing.easy-ease",
+        "radius.md",
+        "ring.inner-width",
+        "ring.width",
+        "size.control.md",
+        "size.icon.md",
+        "space.inline.md",
+        "space.inset.md",
+        "space.inset.sm",
+        "space.stack.md",
+        "text.body-1.leading",
+        "text.body-1.size",
+        "text.body-1.tracking",
+        "text.body-1.weight",
+        "text.caption-1.leading",
+        "text.caption-1.size",
+        "text.caption-1.tracking",
+        "text.caption-1.weight"
+      ],
+      "examples": {
+        "minimal": "SettingsExpanderMinimal",
+        "realistic": "SettingsExpanderRealistic"
+      },
+      "accessibility": [
+        "The header is a <button> with aria-expanded and aria-controls naming the panel, as Collapsible; Enter and Space open and close it. Its name is the setting's name, caption and value.",
+        "Open, the fields are a role=\"group\" named by the setting, so a screen reader hears which setting a field belongs to.",
+        "The panel is removed from the DOM while closed, so its fields are not reached by Tab.",
+        "The icon, the indent and the chevron are aria-hidden; only opacity changes while opening, and the chevron's turn stops under prefers-reduced-motion."
+      ]
+    },
+    "example": "import { Field, FieldDescription, FieldLabel } from \"@/components/field/field\";\nimport { Input } from \"@/components/input/input\";\nimport { SettingsExpander } from \"@/components/settings-expander/settings-expander\";\nimport { Textarea } from \"@/components/textarea/textarea\";\nimport { Globe, LockClosed, Server } from \"@/lib/icons\";\n\n/** The smallest useful SettingsExpander: a name, its value, and one field inside. */\nexport function SettingsExpanderMinimal() {\n  return (\n    <SettingsExpander label=\"Proxy\" value=\"None\">\n      <Field>\n        <FieldLabel>Proxy URL</FieldLabel>\n        <Input placeholder=\"None\" />\n      </Field>\n    </SettingsExpander>\n  );\n}\n\n/** A proxy setting open on its fields, beside a closed one. */\nexport function SettingsExpanderRealistic() {\n  return (\n    <div className=\"flex w-full max-w-reading flex-col gap-stack-xs\">\n      <SettingsExpander icon={Globe} label=\"Proxy\" description=\"For connections that leave this network\" value=\"proxy.internal:3128\" defaultOpen>\n        <Field>\n          <FieldLabel>Proxy URL</FieldLabel>\n          <Input defaultValue=\"http://proxy.internal:3128\" className=\"w-panel-sm\" />\n        </Field>\n        <Field>\n          <FieldLabel>Hosts reached directly</FieldLabel>\n          <Textarea rows={3} defaultValue={\"localhost\\n*.internal\"} />\n          <FieldDescription>One per line</FieldDescription>\n        </Field>\n      </SettingsExpander>\n      <SettingsExpander icon={Server} label=\"Trusted hosts\" value=\"3 hosts\">\n        <Field>\n          <FieldLabel>Hosts</FieldLabel>\n          <Textarea rows={3} defaultValue={\"db-1.internal\\ndb-2.internal\\nnats.internal\"} />\n        </Field>\n      </SettingsExpander>\n    </div>\n  );\n}\n\n/** Stress content (guidelines §6): nothing set, an 80-character value with no spaces, Vietnamese, a disabled setting with its reason. */\nexport function SettingsExpanderStress() {\n  return (\n    <div className=\"flex w-full max-w-reading flex-col gap-stack-xs\">\n      <SettingsExpander icon={Server} label=\"Trusted hosts\" value=\"None\">\n        <Field>\n          <FieldLabel>Hosts</FieldLabel>\n          <Textarea rows={3} />\n        </Field>\n      </SettingsExpander>\n      <SettingsExpander icon={Globe} label=\"orders-eu-west-1-production-replica-reader-pool-primary-connection-proxy-setting\" value=\"orders-eu-west-1-production-replica-reader-pool-primary-connection-proxy-host-name\">\n        <Field>\n          <FieldLabel>Proxy URL</FieldLabel>\n          <Input defaultValue=\"orders-eu-west-1-production-replica-reader-pool-primary-connection-proxy-host-name\" />\n        </Field>\n      </SettingsExpander>\n      <SettingsExpander icon={Globe} label=\"Máy chủ trung gian cho các kết nối ra ngoài\" value=\"Không có\">\n        <Field>\n          <FieldLabel>Địa chỉ máy chủ trung gian</FieldLabel>\n          <Input />\n        </Field>\n      </SettingsExpander>\n      <SettingsExpander icon={LockClosed} label=\"Certificate authorities\" description=\"Used to check every TLS connection\" value=\"2 certificates\" disabled disabledReason=\"Managed by your administrator\">\n        <Field>\n          <FieldLabel>Certificates</FieldLabel>\n          <Textarea rows={3} />\n        </Field>\n      </SettingsExpander>\n    </div>\n  );\n}\n",
+    "dependencyVersions": {
+      "@base-ui/react": "1.9.0"
+    }
+  }
+}

@@ -555,6 +555,28 @@
       ]
     },
     {
+      "name": "first-use-hint",
+      "type": "registry:ui",
+      "title": "FirstUseHint",
+      "description": "A one-time popover with an arrow that points at a new or changed behaviour; once closed it never shows again in this browser.",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "registryDependencies": [
+        "@byterygon/button",
+        "@byterygon/cn",
+        "@byterygon/popover",
+        "@byterygon/theme-scope",
+        "@byterygon/ui-strings"
+      ],
+      "files": [
+        {
+          "path": "ui/first-use-hint.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
       "name": "form",
       "type": "registry:ui",
       "title": "Form",
@@ -833,6 +855,28 @@
       ]
     },
     {
+      "name": "menu-link",
+      "type": "registry:ui",
+      "title": "MenuLink",
+      "description": "A link-styled button that opens a menu of secondary actions in a tight place.",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "registryDependencies": [
+        "@byterygon/cn",
+        "@byterygon/control",
+        "@byterygon/dropdown-menu",
+        "@byterygon/icon",
+        "@byterygon/icons"
+      ],
+      "files": [
+        {
+          "path": "ui/menu-link.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
       "name": "menubar",
       "type": "registry:ui",
       "title": "Menubar",
@@ -1043,6 +1087,24 @@
       ]
     },
     {
+      "name": "reading-frame",
+      "type": "registry:ui",
+      "title": "ReadingFrame",
+      "description": "A column for reading content that stops at the reading width (size.reading, 1000 px) and spaces its blocks apart.",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "registryDependencies": [
+        "@byterygon/cn"
+      ],
+      "files": [
+        {
+          "path": "ui/reading-frame.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
       "name": "relative-time",
       "type": "registry:ui",
       "title": "RelativeTime",
@@ -1157,6 +1219,66 @@
       "files": [
         {
           "path": "ui/separator.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "settings-card",
+      "type": "registry:ui",
+      "title": "SettingsCard",
+      "description": "One setting on a settings page: an icon, the name, at most one caption line and the control at the card's end.",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "registryDependencies": [
+        "@byterygon/cn",
+        "@byterygon/icon",
+        "@byterygon/icons"
+      ],
+      "files": [
+        {
+          "path": "ui/settings-card.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "settings-expander",
+      "type": "registry:ui",
+      "title": "SettingsExpander",
+      "description": "A settings card whose header shows the name and the current value and opens to the setting's fields inside the card.",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "registryDependencies": [
+        "@byterygon/cn",
+        "@byterygon/control",
+        "@byterygon/icon",
+        "@byterygon/icons",
+        "@byterygon/settings-card"
+      ],
+      "files": [
+        {
+          "path": "ui/settings-expander.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "settings-group",
+      "type": "registry:ui",
+      "title": "SettingsGroup",
+      "description": "A small header in text.body-1-strong above settings cards that almost touch.",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "registryDependencies": [
+        "@byterygon/cn"
+      ],
+      "files": [
+        {
+          "path": "ui/settings-group.tsx",
           "type": "registry:ui"
         }
       ]

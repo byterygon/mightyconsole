@@ -15424,6 +15424,20 @@
         }
       }
     },
+    "reading": {
+      "$type": "dimension",
+      "$value": {
+        "value": 1000,
+        "unit": "px"
+      },
+      "$description": "Maximum width of reading content on a page: settings, forms, detail pages and empty states (1000 px): the max-w-reading utility, as ReadingFrame sets it. Not for tables, logs, editors, maps or diagrams, which take the full width; not for floating or side panels: use size.panel.*.",
+      "$extensions": {
+        "com.byterygon": {
+          "tier": "primitive",
+          "tailwind": "--spacing-reading"
+        }
+      }
+    },
     "scrollbar": {
       "$type": "dimension",
       "$value": {

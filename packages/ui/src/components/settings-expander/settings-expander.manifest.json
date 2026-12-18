@@ -1,0 +1,185 @@
+{
+  "$schema": "../../../component.manifest.schema.json",
+  "schemaVersion": 1,
+  "name": "settings-expander",
+  "title": "SettingsExpander",
+  "description": "A settings card whose header shows the name and the current value and opens to the setting's fields inside the card.",
+  "usage": "Use SettingsExpander for a setting whose control does not fit on the right of a SettingsCard: a list, a text area, several fields (docs/design/guidelines.md §4.1). The header shows the current value (\"3 hosts\", \"None\"); open, the fields sit inside the card, indented under the name. Start it open (defaultOpen) when it holds a non-default value. Put it in a SettingsGroup with the cards. For a thing with its own facts and actions, open a detail page or a sheet instead; for optional detail outside a settings page, use Collapsible.",
+  "status": "experimental",
+  "base": "@base-ui/react/collapsible",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "props": [
+    {
+      "name": "label",
+      "type": "ReactNode",
+      "description": "The setting's name, in text.body-1; it also names the group of fields."
+    },
+    {
+      "name": "description",
+      "type": "ReactNode",
+      "description": "One short caption line under the name."
+    },
+    {
+      "name": "value",
+      "type": "ReactNode",
+      "description": "The current value at the header's end, in color.fg.muted; a long one truncates."
+    },
+    {
+      "name": "icon",
+      "type": "IconDefinition",
+      "description": "A 20 px icon from @/lib/icons on the left; the fields are indented to line up with the name."
+    },
+    {
+      "name": "open",
+      "type": "boolean",
+      "description": "Open state (controlled)."
+    },
+    {
+      "name": "defaultOpen",
+      "type": "boolean",
+      "default": false,
+      "description": "Initial open state (uncontrolled)."
+    },
+    {
+      "name": "onOpenChange",
+      "type": "(open: boolean, details) => void",
+      "description": "Called when the header opens or closes it."
+    },
+    {
+      "name": "disabled",
+      "type": "boolean",
+      "default": false,
+      "description": "The setting cannot be changed: the header does not open and the name dims."
+    },
+    {
+      "name": "disabledReason",
+      "type": "ReactNode",
+      "description": "Why it is disabled; shown in the caption line in place of the description while disabled."
+    },
+    {
+      "name": "children",
+      "type": "ReactNode",
+      "description": "The fields (Field with its control), a column space.stack.md apart."
+    },
+    {
+      "name": "className",
+      "type": "string",
+      "description": "Extra classes on the card, merged after the component's own."
+    },
+    {
+      "name": "ref",
+      "type": "Ref<HTMLDivElement>",
+      "description": "Reaches the card's <div>."
+    }
+  ],
+  "variants": {},
+  "slots": [
+    {
+      "name": "root",
+      "element": "div",
+      "description": "The card; data-slot=\"settings-expander\", data-open when open, data-disabled when disabled."
+    },
+    {
+      "name": "trigger",
+      "element": "button",
+      "description": "The header; data-slot=\"settings-expander-trigger\", aria-expanded, aria-controls, data-panel-open."
+    },
+    {
+      "name": "value",
+      "element": "span",
+      "description": "The current value; data-slot=\"settings-expander-value\"."
+    },
+    {
+      "name": "chevron",
+      "element": "span",
+      "description": "The chevron, turned while open; data-slot=\"settings-expander-chevron\"."
+    },
+    {
+      "name": "panel",
+      "element": "div",
+      "description": "The fields (role=\"group\" named by the setting); data-slot=\"settings-expander-panel\"."
+    }
+  ],
+  "states": [
+    {
+      "name": "open",
+      "variant": "data-panel-open",
+      "props": {
+        "defaultOpen": true
+      },
+      "description": "Open: the chevron turned, the header's bottom corners square over the fields."
+    },
+    {
+      "name": "hover",
+      "variant": "hover",
+      "description": "Pointer over the header: color.interactive.hover."
+    },
+    {
+      "name": "focus-visible",
+      "variant": "focus-visible",
+      "description": "Keyboard focus on the header: Fluent's double ring (focusRing)."
+    },
+    {
+      "name": "disabled",
+      "variant": "data-disabled",
+      "props": {
+        "disabled": true,
+        "disabledReason": "Managed by your administrator"
+      },
+      "description": "Does not open; no hover wash, the name in color.fg.disabled, the caption says why."
+    },
+    {
+      "name": "entering",
+      "variant": "data-starting-style",
+      "description": "The fields fade in from opacity 0."
+    },
+    {
+      "name": "leaving",
+      "variant": "data-ending-style",
+      "description": "The fields fade out to opacity 0."
+    }
+  ],
+  "tokens": [
+    "color.bg.layer",
+    "color.border.subtle",
+    "color.fg.default",
+    "color.fg.disabled",
+    "color.fg.muted",
+    "color.interactive.hover",
+    "color.ring",
+    "color.ring-inner",
+    "font.sans",
+    "motion.duration.normal",
+    "motion.easing.decelerate-mid",
+    "motion.easing.easy-ease",
+    "radius.md",
+    "ring.inner-width",
+    "ring.width",
+    "size.control.md",
+    "size.icon.md",
+    "space.inline.md",
+    "space.inset.md",
+    "space.inset.sm",
+    "space.stack.md",
+    "text.body-1.leading",
+    "text.body-1.size",
+    "text.body-1.tracking",
+    "text.body-1.weight",
+    "text.caption-1.leading",
+    "text.caption-1.size",
+    "text.caption-1.tracking",
+    "text.caption-1.weight"
+  ],
+  "examples": {
+    "minimal": "SettingsExpanderMinimal",
+    "realistic": "SettingsExpanderRealistic"
+  },
+  "accessibility": [
+    "The header is a <button> with aria-expanded and aria-controls naming the panel, as Collapsible; Enter and Space open and close it. Its name is the setting's name, caption and value.",
+    "Open, the fields are a role=\"group\" named by the setting, so a screen reader hears which setting a field belongs to.",
+    "The panel is removed from the DOM while closed, so its fields are not reached by Tab.",
+    "The icon, the indent and the chevron are aria-hidden; only opacity changes while opening, and the chevron's turn stops under prefers-reduced-motion."
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "$schema": "../../../component.manifest.schema.json",
+  "schemaVersion": 1,
+  "name": "settings-card",
+  "title": "SettingsCard",
+  "description": "One setting on a settings page: an icon, the name, at most one caption line and the control at the card's end.",
+  "usage": "Use SettingsCard for a choice applied at once on a settings page (docs/design/guidelines.md §4.1): one card per setting, holding no button other than its control. Stack cards in a SettingsGroup; a setting whose control does not fit on the right (a list, several fields) is a SettingsExpander. Give one group's controls one width (w-field or w-panel-xs). A disabled setting says why in disabledReason and disables its control too. For a form with Save, use Field in a Sheet instead.",
+  "status": "experimental",
+  "base": "@base-ui/react/use-render",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "props": [
+    {
+      "name": "label",
+      "type": "ReactNode",
+      "description": "The setting's name, in text.body-1. A long one wraps; the control stays level with its first line."
+    },
+    {
+      "name": "description",
+      "type": "ReactNode",
+      "description": "One short caption line under the name, in text.caption-1 and color.fg.muted, only when the name is not enough."
+    },
+    {
+      "name": "icon",
+      "type": "IconDefinition",
+      "description": "A 20 px icon from @/lib/icons on the left, in color.fg.muted."
+    },
+    {
+      "name": "control",
+      "type": "ReactNode",
+      "description": "The control at the card's end (Switch, Select, NumberInput). Unless it has its own aria-label or aria-labelledby, it gets aria-labelledby (the name) and aria-describedby (the caption). A Select names its trigger with its own aria-label."
+    },
+    {
+      "name": "disabled",
+      "type": "boolean",
+      "default": false,
+      "description": "The setting cannot be changed: the name dims (data-disabled). Disable the control too."
+    },
+    {
+      "name": "disabledReason",
+      "type": "ReactNode",
+      "description": "Why it is disabled (\"Managed by your administrator\"); shown in the caption line in place of the description while disabled."
+    },
+    {
+      "name": "render",
+      "type": "ReactElement | ((props, state) => ReactElement)",
+      "description": "Base UI render prop: render another element (a <section>) with the card's props."
+    },
+    {
+      "name": "className",
+      "type": "string",
+      "description": "Extra classes on the root, merged after the component's own."
+    },
+    {
+      "name": "ref",
+      "type": "Ref<HTMLDivElement>",
+      "description": "Reaches the root element."
+    }
+  ],
+  "variants": {},
+  "slots": [
+    {
+      "name": "root",
+      "element": "div",
+      "description": "The card; data-slot=\"settings-card\", data-disabled when disabled."
+    },
+    {
+      "name": "label",
+      "element": "span",
+      "description": "The name; data-slot=\"settings-card-label\"."
+    },
+    {
+      "name": "description",
+      "element": "span",
+      "description": "The caption line (or the disabled reason); data-slot=\"settings-card-description\"."
+    },
+    {
+      "name": "control",
+      "element": "div",
+      "description": "Holds the control at the card's end; data-slot=\"settings-card-control\"."
+    }
+  ],
+  "states": [
+    {
+      "name": "disabled",
+      "variant": "in-data-disabled",
+      "props": {
+        "disabled": true,
+        "disabledReason": "Managed by your administrator"
+      },
+      "description": "The name in color.fg.disabled; the caption line says why."
+    }
+  ],
+  "tokens": [
+    "color.bg.layer",
+    "color.border.subtle",
+    "color.fg.default",
+    "color.fg.disabled",
+    "color.fg.muted",
+    "font.sans",
+    "radius.md",
+    "size.control.md",
+    "space.inline.md",
+    "space.inset.md",
+    "space.inset.sm",
+    "text.body-1.leading",
+    "text.body-1.size",
+    "text.body-1.tracking",
+    "text.body-1.weight",
+    "text.caption-1.leading",
+    "text.caption-1.size",
+    "text.caption-1.tracking",
+    "text.caption-1.weight"
+  ],
+  "examples": {
+    "minimal": "SettingsCardMinimal",
+    "realistic": "SettingsCardRealistic"
+  },
+  "accessibility": [
+    "The card is a plain container; the control inside is the only thing reached by Tab, and it keeps its own keyboard behaviour.",
+    "The control is named by the card's name (aria-labelledby) and described by its caption line or disabled reason (aria-describedby), so a screen reader hears the setting with the control.",
+    "The icon is decorative (aria-hidden).",
+    "A disabled setting keeps its reason in text at color.fg.muted, readable at 4.5:1; only the name takes the disabled colour."
+  ]
+}

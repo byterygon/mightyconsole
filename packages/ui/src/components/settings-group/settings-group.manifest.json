@@ -1,0 +1,73 @@
+{
+  "$schema": "../../../component.manifest.schema.json",
+  "schemaVersion": 1,
+  "name": "settings-group",
+  "title": "SettingsGroup",
+  "description": "A small header in text.body-1-strong above settings cards that almost touch.",
+  "usage": "Use SettingsGroup to stack the SettingsCards and SettingsExpanders of one subject on a settings page (docs/design/guidelines.md §2.2, §4.1). The cards almost touch (space.stack.xs); groups are spaced apart by space.stack.xl, which a ReadingFrame gives its children. Never put a group inside a card. For unrelated content, use separate Cards instead.",
+  "status": "experimental",
+  "base": "@base-ui/react/use-render",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "props": [
+    {
+      "name": "label",
+      "type": "ReactNode",
+      "description": "The group's header (\"Network\"), an <h2> in text.body-1-strong; it names the section."
+    },
+    {
+      "name": "children",
+      "type": "ReactNode",
+      "description": "SettingsCard and SettingsExpander items."
+    },
+    {
+      "name": "render",
+      "type": "ReactElement | ((props, state) => ReactElement)",
+      "description": "Base UI render prop: render another element in place of the <section>."
+    },
+    {
+      "name": "className",
+      "type": "string",
+      "description": "Extra classes on the root, merged after the component's own."
+    },
+    {
+      "name": "ref",
+      "type": "Ref<HTMLElement>",
+      "description": "Reaches the <section>."
+    }
+  ],
+  "variants": {},
+  "slots": [
+    {
+      "name": "root",
+      "element": "section",
+      "description": "The group; data-slot=\"settings-group\", aria-labelledby its header."
+    },
+    {
+      "name": "header",
+      "element": "h2",
+      "description": "The header; data-slot=\"settings-group-header\"."
+    },
+    {
+      "name": "cards",
+      "element": "div",
+      "description": "The column of cards, space.stack.xs apart; data-slot=\"settings-group-cards\"."
+    }
+  ],
+  "states": [],
+  "tokens": [
+    "font.sans",
+    "space.stack.sm",
+    "space.stack.xs"
+  ],
+  "examples": {
+    "minimal": "SettingsGroupMinimal",
+    "realistic": "SettingsGroupRealistic"
+  },
+  "accessibility": [
+    "The group is a <section> named by its header (aria-labelledby), so it is a region a screen reader can list and jump to.",
+    "The header is an <h2>; render another heading level through a parent's structure when the page needs it.",
+    "Nothing in the group itself takes focus; Tab moves through the controls of its cards."
+  ]
+}

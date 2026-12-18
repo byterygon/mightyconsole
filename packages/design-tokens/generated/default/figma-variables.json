@@ -10774,6 +10774,19 @@
           }
         },
         {
+          "name": "size/reading",
+          "type": "FLOAT",
+          "description": "Maximum width of reading content on a page: settings, forms, detail pages and empty states (1000 px): the max-w-reading utility, as ReadingFrame sets it. Not for tables, logs, editors, maps or diagrams, which take the full width; not for floating or side panels: use size.panel.*.",
+          "scopes": [],
+          "hiddenFromPublishing": true,
+          "codeSyntax": {
+            "WEB": "var(--by-size-reading)"
+          },
+          "valuesByMode": {
+            "Value": 1000
+          }
+        },
+        {
           "name": "border/width/0",
           "type": "FLOAT",
           "description": "A 0 px border. Primitive: reference it through a role, never from a component. Not for the focus ring: use ring.width.",

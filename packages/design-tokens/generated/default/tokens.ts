@@ -4336,6 +4336,13 @@ export const tokens = {
     description: "Minimum width of a text field in a row of fields that wraps, such as a filter bar (160 px): the min-w-field utility. Not a field's width in a form (fields fill their column) and not for panels: use size.panel.*.",
     values: { "base": "160px" },
   },
+  "size.reading": {
+    cssVar: "--by-size-reading",
+    type: "dimension",
+    tier: "primitive",
+    description: "Maximum width of reading content on a page: settings, forms, detail pages and empty states (1000 px): the max-w-reading utility, as ReadingFrame sets it. Not for tables, logs, editors, maps or diagrams, which take the full width; not for floating or side panels: use size.panel.*.",
+    values: { "base": "1000px" },
+  },
   "border.width.0": {
     cssVar: "--by-border-width-0",
     type: "dimension",

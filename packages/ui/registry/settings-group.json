@@ -1,0 +1,98 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "settings-group",
+  "type": "registry:ui",
+  "title": "SettingsGroup",
+  "description": "A small header in text.body-1-strong above settings cards that almost touch.",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "registryDependencies": [
+    "@byterygon/cn"
+  ],
+  "files": [
+    {
+      "path": "ui/settings-group.tsx",
+      "type": "registry:ui",
+      "content": "import { useRender } from \"@base-ui/react/use-render\";\nimport { useId, type ReactNode } from \"react\";\nimport { cn } from \"@/lib/cn\";\n\n// A group of settings (docs/design/guidelines.md §2.2, §4.1): a small header in text.body-1-strong\n// above SettingsCards and SettingsExpanders that almost touch (space.stack.xs). Groups on one page\n// are spaced apart by space.stack.xl, which ReadingFrame gives its children. On Base UI's useRender\n// (no Base UI part exists); the root is a <section> named by its header.\n\n/** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */\nexport const settingsGroupVariants = {} as const;\n\nconst classes = {\n  root: \"flex w-full min-w-0 flex-col gap-stack-sm font-sans\",\n  header: \"text-body-1-strong text-fg wrap-break-word\",\n  cards: \"flex min-w-0 flex-col gap-stack-xs\",\n} as const;\n\nexport interface SettingsGroupProps extends Omit<useRender.ComponentProps<\"section\">, \"className\"> {\n  /** The group's header (\"Network\", \"Appearance\"), in text.body-1-strong. It names the section. */\n  label?: ReactNode | undefined;\n  /** The cards: SettingsCard and SettingsExpander. */\n  children?: ReactNode | undefined;\n  /** Extra classes, merged after the component's own so they win. */\n  className?: string | undefined;\n}\n\n/** A header over cards that almost touch. `render` swaps the `<section>`, the ref reaches it. */\nexport function SettingsGroup({ label, children, className, render, ...props }: SettingsGroupProps) {\n  const id = `${useId()}-header`;\n  const named = label !== undefined && label !== null;\n  return useRender({\n    defaultTagName: \"section\",\n    render,\n    props: {\n      \"data-slot\": \"settings-group\",\n      \"aria-labelledby\": named ? id : undefined,\n      ...props,\n      className: cn(classes.root, className),\n      children: (\n        <>\n          {named ? (\n            <h2 id={id} data-slot=\"settings-group-header\" className={classes.header}>\n              {label}\n            </h2>\n          ) : null}\n          <div data-slot=\"settings-group-cards\" className={classes.cards}>\n            {children}\n          </div>\n        </>\n      ),\n    },\n  });\n}\n"
+    }
+  ],
+  "meta": {
+    "manifest": {
+      "schemaVersion": 1,
+      "name": "settings-group",
+      "title": "SettingsGroup",
+      "description": "A small header in text.body-1-strong above settings cards that almost touch.",
+      "usage": "Use SettingsGroup to stack the SettingsCards and SettingsExpanders of one subject on a settings page (docs/design/guidelines.md §2.2, §4.1). The cards almost touch (space.stack.xs); groups are spaced apart by space.stack.xl, which a ReadingFrame gives its children. Never put a group inside a card. For unrelated content, use separate Cards instead.",
+      "status": "experimental",
+      "base": "@base-ui/react/use-render",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "props": [
+        {
+          "name": "label",
+          "type": "ReactNode",
+          "description": "The group's header (\"Network\"), an <h2> in text.body-1-strong; it names the section."
+        },
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "description": "SettingsCard and SettingsExpander items."
+        },
+        {
+          "name": "render",
+          "type": "ReactElement | ((props, state) => ReactElement)",
+          "description": "Base UI render prop: render another element in place of the <section>."
+        },
+        {
+          "name": "className",
+          "type": "string",
+          "description": "Extra classes on the root, merged after the component's own."
+        },
+        {
+          "name": "ref",
+          "type": "Ref<HTMLElement>",
+          "description": "Reaches the <section>."
+        }
+      ],
+      "variants": {},
+      "slots": [
+        {
+          "name": "root",
+          "element": "section",
+          "description": "The group; data-slot=\"settings-group\", aria-labelledby its header."
+        },
+        {
+          "name": "header",
+          "element": "h2",
+          "description": "The header; data-slot=\"settings-group-header\"."
+        },
+        {
+          "name": "cards",
+          "element": "div",
+          "description": "The column of cards, space.stack.xs apart; data-slot=\"settings-group-cards\"."
+        }
+      ],
+      "states": [],
+      "tokens": [
+        "font.sans",
+        "space.stack.sm",
+        "space.stack.xs"
+      ],
+      "examples": {
+        "minimal": "SettingsGroupMinimal",
+        "realistic": "SettingsGroupRealistic"
+      },
+      "accessibility": [
+        "The group is a <section> named by its header (aria-labelledby), so it is a region a screen reader can list and jump to.",
+        "The header is an <h2>; render another heading level through a parent's structure when the page needs it.",
+        "Nothing in the group itself takes focus; Tab moves through the controls of its cards."
+      ]
+    },
+    "example": "import { SettingsCard } from \"@/components/settings-card/settings-card\";\nimport { SettingsGroup } from \"@/components/settings-group/settings-group\";\nimport { Switch } from \"@/components/switch/switch\";\nimport { ArrowClockwise, Globe, LockClosed, Server } from \"@/lib/icons\";\n\n/** The smallest useful SettingsGroup: a header over two cards. */\nexport function SettingsGroupMinimal() {\n  return (\n    <SettingsGroup label=\"Updates\">\n      <SettingsCard label=\"Check for updates\" control={<Switch defaultChecked />} />\n      <SettingsCard label=\"Include pre-releases\" control={<Switch />} />\n    </SettingsGroup>\n  );\n}\n\n/** Two groups of a settings page, spaced apart as a ReadingFrame spaces them. */\nexport function SettingsGroupRealistic() {\n  return (\n    <div className=\"flex w-full max-w-reading flex-col gap-stack-xl\">\n      <SettingsGroup label=\"Network\">\n        <SettingsCard icon={Server} label=\"Keep connections open\" control={<Switch defaultChecked />} />\n        <SettingsCard icon={Globe} label=\"Use the system proxy\" description=\"Applies to every new connection\" control={<Switch />} />\n      </SettingsGroup>\n      <SettingsGroup label=\"Updates\">\n        <SettingsCard icon={ArrowClockwise} label=\"Check for updates\" control={<Switch defaultChecked />} />\n      </SettingsGroup>\n    </div>\n  );\n}\n\n/** Stress content (guidelines §6): a group with no cards, an 80-character header with no spaces, Vietnamese, a disabled setting with its reason. */\nexport function SettingsGroupStress() {\n  return (\n    <div className=\"flex w-full max-w-reading flex-col gap-stack-xl\">\n      <SettingsGroup label=\"Extensions\" />\n      <SettingsGroup label=\"orders-eu-west-1-production-replica-reader-pool-primary-connection-settings-group\">\n        <SettingsCard label=\"Keep connections open\" control={<Switch />} />\n      </SettingsGroup>\n      <SettingsGroup label=\"Bảo mật và đăng nhập\">\n        <SettingsCard icon={LockClosed} label=\"Đăng nhập một lần\" disabled disabledReason=\"Do quản trị viên quản lý\" control={<Switch disabled />} />\n        <SettingsCard icon={Globe} label=\"Ghi nhớ thiết bị này trong 30 ngày\" control={<Switch defaultChecked />} />\n      </SettingsGroup>\n    </div>\n  );\n}\n",
+    "dependencyVersions": {
+      "@base-ui/react": "1.9.0"
+    }
+  }
+}
