@@ -644,7 +644,8 @@ QuestionCircle, ChevronUp, MoreVertical, Star.
   names (`bg-danger`, `text-danger-solid-fg`, `border-danger-border`, `text-danger-fg`). Size and
   space: `h-control-{xs,sm,md,lg}`, `px-control-x`, `p-inset-*`, `gap-inline-*`, `gap-stack-*`,
   `size-icon-*`, `h-track` (a slider track or thin bar), `max-w-panel-{xs,sm,md,lg,xl}` (240 to
-  768 px: tooltips, popovers, dialogs, sheets, sidebars). Type: Fluent 2's ramp, `text-caption-2`
+  768 px: tooltips, popovers, dialogs, sheets, sidebars), `max-w-reading` (1000 px, reading content;
+  ReadingFrame). Type: Fluent 2's ramp, `text-caption-2`
   to `text-display` (`text-body-1`, `text-body-1-strong`, `text-caption-1`, `text-subtitle-1`,
   `text-title-3`; the table is in `packages/design-tokens/AGENTS.md`), and `text-code`,
   `text-code-sm`. `text-body`, `text-label`, `text-caption` and `text-heading-*` are older names
