@@ -229,8 +229,10 @@ new chain that names it). Beyond that:
   caller's token may read the namespace, and refuses a caller without a token unless the
   profile's **Allow callers without a token** is on (only for a Temporal without authentication).
 - **Audit.** Every sign-in, write, destroy, sensitive read, refused call and codec request is in
-  the hash-chained log in `audit/`; `mightyconsole-server audit verify` checks it. A copy to a
-  syslog collector (`[audit.syslog]`) survives someone who can write the data directory.
+  the hash-chained log in `audit/`; `mightyconsole-server audit verify` checks it, and with the
+  secret key its checkpoint shows a cut tail. There is no copy to a syslog collector
+  (`[audit.syslog]` is not built), so someone who can write the data directory can roll back the
+  log and its checkpoint together without `audit verify` seeing it.
 - **The data directory is the keys to the server**: whoever can write it can run `reset-admin`.
   Keep it, and the secret key's file, readable by the server's user only.
 

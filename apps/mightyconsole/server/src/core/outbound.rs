@@ -20,8 +20,8 @@
 //! (`nats.corp.example`) or a domain (`*.corp.example`, which also matches `corp.example`).
 //!
 //! The policy is the process's: [`set_policy`] at start; until then (tests) the built-in refusals
-//! alone. The IdP, the syslog collector and the key command are the operator's own configuration,
-//! not a profile's, and do not go through it.
+//! alone. The IdP and the key command are the operator's own configuration, not a profile's, and
+//! do not go through it.
 
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
