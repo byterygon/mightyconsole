@@ -262,14 +262,14 @@ describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
 
     await click(byRole("button", "New stream"));
     await waitFor(() => document.querySelector("form[aria-label='New stream']") !== null, "the sheet");
-    await waitFor(() => byText("Needs NATS 2.14; edge-nats runs 2.12.15.") !== null, "the level");
+    await waitFor(() => byText("Needs NATS 2.14. edge-nats runs 2.12.15.") !== null, "the level");
     const sw = (name: string) => byRole("switch", new RegExp(`^${name.replace(/[()]/g, "\\$&")}`)) as HTMLElement;
     expect(sw("Batch publish (fast ingest)").hasAttribute("data-disabled")).toBe(true);
     expect(sw("Atomic batch publish").hasAttribute("data-disabled")).toBe(false);
     // A counter stream sets limits and discard old and rules out message TTL and schedules.
     await click(sw("Counter stream"));
     expect(sw("Message schedules").hasAttribute("data-disabled")).toBe(true);
-    expect(byText("Set by Counter stream: NATS allows only limits.")).not.toBeNull();
+    expect(byText("Set by Counter stream. NATS allows only limits.")).not.toBeNull();
     await click(sw("Counter stream"));
     expect(sw("Message schedules").hasAttribute("data-disabled")).toBe(false);
     await click(byRole("button", "Create stream"));
@@ -349,7 +349,7 @@ describe("Stream (spec §6.3)", () => {
     await click(byRole("button", /Load full payload/, detail()!));
     await waitFor(() => getMessage.mock.calls.length === 1, "the full payload");
     expect(getMessage).toHaveBeenCalledWith(expect.objectContaining({ connId: "conn-1", stream: "ORDERS", sequence: 11 }));
-    expect(byText(/stops at seq 2286619 unless Follow is on/)).not.toBeNull();
+    expect(byText(/Stops at seq 2286619 unless Follow is on/)).not.toBeNull();
   });
 
   test("the browse's start: first, last n, a sequence or a time", () => {
@@ -363,7 +363,7 @@ describe("Stream (spec §6.3)", () => {
   test("a work-queue or interest stream says it is read without a consumer (TSK-195)", () => {
     expect(consumerlessNote("limits")).toBeNull();
     expect(consumerlessNote("workQueue")).toMatch(/without a consumer.*once a worker acknowledges it.*can miss/);
-    expect(consumerlessNote("interest")).toMatch(/once every consumer has acknowledged it/);
+    expect(consumerlessNote("interest")).toMatch(/once every consumer acknowledges it/);
   });
 
   test("Purge: all needs the typed name; a subject says how many go; the server's count is shown", async () => {
@@ -406,7 +406,7 @@ describe("Stream (spec §6.3)", () => {
     await waitFor(() => byText(/mirror of ORIGIN/) !== null, "the mirror");
     expect((byRole("button", "Edit") as HTMLButtonElement).disabled).toBe(true);
     expect((byRole("button", "Purge…") as HTMLButtonElement).disabled).toBe(true);
-    expect(byText(/its settings follow the origin/)).not.toBeNull();
+    expect(byText(/whose settings follow the origin/)).not.toBeNull();
   });
 
   test("Consumers: the Health column is the Monitor's worst rule for the consumer (Open question 138)", async () => {
@@ -601,7 +601,7 @@ describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
     await click(byRole("button", "Edit…"));
     await waitFor(() => byRole("dialog", /Edit consumer billing/) !== null, "the sheet");
     const sheet = byRole("dialog", /Edit consumer billing/)!;
-    expect(sheet.textContent).toContain("Keeps its place: delivered up to 2281807 and acknowledged up to 2281770");
+    expect(sheet.textContent).toContain("Keeps its place, delivered up to 2281807 and acknowledged up to 2281770");
     // The name, the delivery start and the ack policy are read only with a lock; Max deliver is not.
     expect((byRole("textbox", /^Name\*?$/, sheet) as HTMLInputElement).readOnly).toBe(true);
     expect(sheet.querySelectorAll('[aria-label="Fixed on an existing consumer"]').length).toBeGreaterThan(4);
@@ -611,7 +611,7 @@ describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
     // Max deliver 2 is not above the two waits: the field says so and nothing is sent.
     await type(byRole("textbox", "Max deliver", sheet) as HTMLInputElement, "2");
     await click(byRole("button", /^Save changes/, sheet));
-    await waitFor(() => sheet.textContent!.includes("Must be more than the 2 waits"), "the check");
+    await waitFor(() => sheet.textContent!.includes("more than the 2 waits"), "the check");
     expect(update).not.toHaveBeenCalled();
     await type(byRole("textbox", "Max deliver", sheet) as HTMLInputElement, "8");
     await click(byRole("button", /^Add a wait/, sheet));
@@ -672,14 +672,14 @@ describe("priority groups (TSK-258, DOC-21 Open questions 149 and 155)", () => {
     const c = { nats: { monitor, server: SERVER_214, js: { consumers: { info: vi.fn(async () => current), unpin }, streams: { info: vi.fn(async () => info()) } } } };
     render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
     await waitFor(() => byText("pinned to client wUF7y346") !== null, "the pin");
-    expect(byText("no pin of its own: NATS keeps one per consumer")).not.toBeNull();
+    expect(byText("no pin of its own, as NATS keeps one per consumer")).not.toBeNull();
     await click(byRole("button", "Unpin…"));
     await waitFor(() => dialogWith("loses the pin") !== null, "the dialog");
     expect(unpin).not.toHaveBeenCalled();
     await click(byRole("button", "Unpin"));
     await waitFor(() => unpin.mock.calls.length === 1, "the call");
     expect(unpin).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", consumer: "billing", group: "jobs" });
-    await waitFor(() => byText("nobody pinned: the next pull of the group gets the pin") !== null, "nobody pinned");
+    await waitFor(() => byText("nobody pinned until the next pull of the group") !== null, "nobody pinned");
     expect(byRole("button", "Unpin…")).toBeNull();
   });
 });
@@ -734,7 +734,7 @@ describe("cluster actions (TSK-259, DOC-21 Open question 145)", () => {
     await waitFor(() => byRole("button", "Step down leader…") !== null, "the button");
     const step = byRole("button", "Step down leader…") as HTMLButtonElement;
     expect(step.disabled).toBe(true);
-    expect(step.title).toBe("One replica: there is no other server to lead it.");
+    expect(step.title).toBe("One replica, so no other server can lead it.");
     await click(byRole("button", "Actions for nats-2"));
     const item = byRole("menuitem", "Remove from the stream…");
     expect(item?.getAttribute("aria-disabled")).toBe("true");
@@ -777,7 +777,7 @@ describe("resetting a consumer's position (TSK-279, DOC-21 §6.8.7 and Open ques
     await click(byRole("button", "Reset position…"));
     await waitFor(() => dialogWith("Reset the position of billing of ORDERS on edge-nats?") !== null, "the dialog");
     expect(byText("37 messages are delivered again")).not.toBeNull();
-    expect(byText(/Back to the ack floor: the next message delivered is 2,281,771/)).not.toBeNull();
+    expect(byText(/Back to the ack floor. The next message delivered is 2,281,771/)).not.toBeNull();
     expect(reset).not.toHaveBeenCalled();
     await click(byRole("button", "Reset position"));
     await waitFor(() => reset.mock.calls.length === 1, "the call");
@@ -791,7 +791,7 @@ describe("resetting a consumer's position (TSK-279, DOC-21 §6.8.7 and Open ques
     await click(byRole("button", "Reset position…"));
     await waitFor(() => dialogWith("Reset the position of billing") !== null, "the dialog");
     await click(document.querySelectorAll("[role=radio]")[2] ?? null);
-    await waitFor(() => byText("4,849 messages are skipped: billing never delivers them") !== null, "the count");
+    await waitFor(() => byText("4,849 messages are skipped, and billing never delivers them") !== null, "the count");
     await click(byRole("button", "Reset position"));
     await waitFor(() => reset.mock.calls.length === 1, "the call");
     expect(reset).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", consumer: "billing", to: "end" });
@@ -825,13 +825,13 @@ describe("resetting a consumer's position (TSK-279, DOC-21 §6.8.7 and Open ques
     await waitFor(() => dialogWith("Reset the position of billing") !== null, "the dialog");
     const radios = [...document.querySelectorAll("[role=radio]")];
     expect(radios.map((r) => r.getAttribute("aria-disabled") === "true" || r.hasAttribute("data-disabled"))).toEqual([false, true, true]);
-    expect(document.body.textContent?.split("Off for a consumer that delivers new: NATS takes no sequence for it.").length).toBe(3);
+    expect(document.body.textContent?.split("Off for a consumer that delivers new, as NATS takes no sequence for it.").length).toBe(3);
   });
 
   test("on NATS 2.12 Reset is off with the version and nothing is sent", async () => {
     const reset = vi.fn();
     mount(consumer(), reset, 3);
-    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.title === "Needs NATS 2.14; edge-nats runs 2.12.15.", "the reason");
+    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.title === "Needs NATS 2.14. edge-nats runs 2.12.15.", "the reason");
     expect((byRole("button", "Reset position…") as HTMLButtonElement).disabled).toBe(true);
     expect(reset).not.toHaveBeenCalled();
   });

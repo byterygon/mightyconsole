@@ -31,7 +31,7 @@ describe("the New schedule draft", () => {
     const base = { ...EMPTY_SCHEDULE, subject: "r.sched.a", target: "r.due.a" };
     expect(scheduleProblems({ ...base, date: new Date(2026, 11, 12), time: "09:59:59" }, NOW, false)["when"]).toMatch(/passed/);
     expect(scheduleProblems({ ...base, date: new Date(2026, 11, 12), time: "10:00:01" }, NOW, false)).toEqual({});
-    expect(scheduleProblems({ ...base, kind: "every", every: "500ms" }, NOW, false)["when"]).toMatch(/second/);
+    expect(scheduleProblems({ ...base, kind: "every", every: "500ms" }, NOW, false)["when"]).toMatch(/At least 1 s/);
     expect(scheduleProblems({ ...base, kind: "cron" }, NOW, false)["when"]).toBeDefined();
     expect(scheduleProblems({ ...base, target: "r.sched.a", kind: "every", every: "1s" }, NOW, false)["target"]).toBeDefined();
     expect(scheduleProblems({ ...base, target: "r.due.*", kind: "every", every: "1s" }, NOW, false)["target"]).toBeDefined();
@@ -144,7 +144,7 @@ describe("the Schedules tab (DOC-21 §6.8.4)", () => {
     await click(byRole("button", "New schedule…"));
     await waitFor(() => byRole("radio", "Every") !== null || byRole("button", "Every") !== null, "the sheet");
     const every = (byRole("radio", "Every") ?? byRole("button", "Every")) as HTMLElement;
-    expect(every.getAttribute("title")).toBe("Needs NATS 2.14; edge-nats runs 2.12.15.");
+    expect(every.getAttribute("title")).toBe("Needs NATS 2.14. edge-nats runs 2.12.15.");
     expect(every.hasAttribute("disabled") || every.getAttribute("aria-disabled") === "true" || every.hasAttribute("data-disabled")).toBe(true);
   });
 });

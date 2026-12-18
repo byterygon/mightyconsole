@@ -99,8 +99,8 @@ describe("a dead-letter stream's subjects (DOC-28 OQ 28)", () => {
     for (const ok of [...captureSubjects("ORDERS"), ...captureSubjects("ORDERS", "billing"), ...ACCOUNT_SUBJECTS, `${MAX}*.billing`, `${MAX}ORDERS.*`]) expect(captureSubjectProblem(ok, [])).toBeNull();
     expect(captureSubjectProblem("orders.>", [])).toMatch(/Not a dead-letter advisory/);
     expect(captureSubjectProblem("$JS.EVENT.ADVISORY.>", [])).toMatch(/Not a dead-letter advisory/);
-    expect(captureSubjectProblem(`${MAX}ORDERS`, [])).toMatch(/name a stream and a consumer/);
-    expect(captureSubjectProblem(`${MAX}ORDERS.billing.x`, [])).toMatch(/name a stream and a consumer/);
+    expect(captureSubjectProblem(`${MAX}ORDERS`, [])).toMatch(/name only a stream and a consumer/);
+    expect(captureSubjectProblem(`${MAX}ORDERS.billing.x`, [])).toMatch(/name only a stream and a consumer/);
     expect(captureSubjectProblem(`${MAX}ORDERS.>.x`, [])).not.toBeNull();
     expect(captureSubjectProblem("", [])).not.toBeNull();
     expect(captureSubjectProblem(`${MAX}ORDERS.billing`, [`${MAX}ORDERS.>`])).toMatch(/Overlaps/);
@@ -253,11 +253,11 @@ describe("what the view says about its source, and why Deliver again is off", ()
   test("a capture stream alone, or with the advisories, never claims the last hour for the stream", async () => {
     view(fakeClient(withStreams(false)).client);
     await waitFor(() => rowOf(412) !== null, "rows");
-    expect(byText("From DEAD_LETTERS, ORDERS_DLQ (dead-letter stream)")).not.toBeNull();
+    expect(byText("From the dead-letter stream DEAD_LETTERS, ORDERS_DLQ")).not.toBeNull();
     cleanup();
     view(fakeClient(withStreams(true)).client);
     await waitFor(() => rowOf(412) !== null, "rows");
-    expect(byText("From DEAD_LETTERS, ORDERS_DLQ (dead-letter stream) and the advisories the Monitor saw in the last hour")).not.toBeNull();
+    expect(byText("From the dead-letter stream DEAD_LETTERS, ORDERS_DLQ and the Monitor's advisories of the last hour")).not.toBeNull();
   });
 
   test("the empty state names the stream, or the hour when there is only the advisories", async () => {
@@ -312,7 +312,7 @@ describe("what the view says about its source, and why Deliver again is off", ()
     await click(byRole("checkbox", "Select every dead letter"));
     expect(deliverAgain().disabled).toBe(false);
     await click(deliverAgain());
-    await waitFor(() => byText("Off above 100 messages: the server confirms a deletion once per call of 100.") !== null, "the reason");
+    await waitFor(() => byText("Off above 100 messages. The server confirms deletions once per call of 100.") !== null, "the reason");
     expect(byText("Sent in 2 calls of at most 100 messages, with one result list.")).not.toBeNull();
     expect(byRole("checkbox", "Delete the originals after delivery")!.getAttribute("aria-disabled") ?? (byRole("checkbox", "Delete the originals after delivery") as HTMLButtonElement).disabled).toBeTruthy();
     await click(byRole("button", "Deliver 130 messages"));

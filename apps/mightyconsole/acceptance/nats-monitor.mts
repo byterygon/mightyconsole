@@ -260,7 +260,7 @@ async function serverStops(walk: Walk, server: Awaited<ReturnType<typeof ownServ
   const reload = `[...document.querySelectorAll("[role=menuitem]")].find((m) => ${TEXT}(m).startsWith("Reload"))`;
   await until(reload, "the tab's menu");
   await run(`__mc.click(${reload})`);
-  await until(`__mc.has("The Monitor could not read the server") && ${button("Retry")}`, "the error with Retry", 20_000);
+  await until(`__mc.has("Unable to read the server") && ${button("Retry")}`, "the error with Retry", 20_000);
   await notLive("after it was opened on a stopped server");
   if (await run<boolean>(`Boolean(${totals}) || __mc.has("0 streams")`)) throw new Error("zeros where nothing was read");
   await shot("opened after the server stopped");
@@ -603,7 +603,7 @@ export const monitorItems: Item[] = [
           await consumer(nats, `${name}_NEW`, "idle", {});
           await openMonitor(ctx);
           await openDeadLetters(ctx, name, "charger", true);
-          await until(`__mc.has(${q(`From ${name}_DLQ`)}) && ${button("3")}`, "the list from the capture stream", 20_000);
+          await until(`__mc.has(${q(`dead-letter stream ${name}_DLQ`)}) && ${button("3")}`, "the list from the capture stream", 20_000);
           await shot("dead letters from a capture stream");
           await run(`__mc.click(${appTab("Monitor")})`);
           await openDeadLetters(ctx, `${name}_NEW`, "idle");
@@ -689,7 +689,7 @@ export const monitorItems: Item[] = [
           await giveUp(nats, name, "charger", 120);
           await openMonitor(ctx);
           await openDeadLetters(ctx, name, "charger");
-          await until(`__mc.has(${q(`From ${name}_DLQ`)}) && ${control("Select every dead letter")}`, "the 120 dead letters", 30_000);
+          await until(`__mc.has(${q(`dead-letter stream ${name}_DLQ`)}) && ${control("Select every dead letter")}`, "the 120 dead letters", 30_000);
           const off = `${button("Deliver again…")}.disabled`;
           await until(off, "Deliver again off while nothing is selected");
           await until(`${button("Deliver again…")}.title.startsWith("Select")`, "the reason, nothing selected");
@@ -726,7 +726,7 @@ export const monitorItems: Item[] = [
         await openDeadLetters(ctx, "PAYMENTS", "charger");
         await until(`__mc.has("no longer in the stream") && ${button("2")}`, "the removed message", 20_000);
         await run(`__mc.click(${button("2")})`);
-        await until(`__mc.has("This message is no longer in the stream")`, "it can only be dismissed");
+        await until(`__mc.has("No longer in the stream. It can only be dismissed.")`, "the dismiss-only hint");
         await shot("a message no longer in the stream");
         await page.navigate("about:blank");
       }),

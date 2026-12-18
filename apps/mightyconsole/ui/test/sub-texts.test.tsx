@@ -29,8 +29,6 @@ const LIMITS = { FieldDescription: 64, DialogDescription: 80, SheetDescription: 
  */
 const KNOWN_LONG = [
   "tools/k8s/actions.tsx 139",
-  "tools/nats/monitor/DeadLetters.tsx 111",
-  "tools/nats/monitor/DeadLetters.tsx 91",
 ];
 
 function sources(dir: string): string[] {

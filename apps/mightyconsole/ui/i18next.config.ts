@@ -239,6 +239,9 @@ export default defineConfig({
       "nats:streamForm.placementCluster",
       "nats:streamForm.republish",
       "nats:streamForm.line.rollup",
+      // TSK-303: checkbox labels without "Allow", the glossary's English terms.
+      "nats:streamForm.allowDirect",
+      "nats:streamForm.allowRollup",
       "nats:subscribe.queueGroup",
       "nats:time.ms",
       // TSK-305: a section named after the system, and a value with its unit.

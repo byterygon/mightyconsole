@@ -472,7 +472,7 @@ describe("the Monitor tab", () => {
     const { client, watches } = fakeClient([{ t: "begin", full: true, header: never }, { t: "end", version: 1 }]);
     render(<MonitorTab {...props(client)} />);
     await waitFor(() => byRole("button", /Retry/) !== null, "the error");
-    expect(byText("The Monitor could not read the server")).not.toBeNull();
+    expect(byText("Unable to read the server")).not.toBeNull();
     expect(byText(new RegExp(SLOW))).not.toBeNull();
     expect(byText(/^Live/)).toBeNull();
     expect(byRole("group", "Totals")).toBeNull();
@@ -515,7 +515,7 @@ describe("the Monitor tab", () => {
     render(<MonitorTab {...props(client)} />);
     await waitFor(() => row("INVENTORY") !== null, "rows");
     expect(byText("Live · every 10 s")).not.toBeNull();
-    expect(byText("The account's storage and memory could not be read: no permission")).not.toBeNull();
+    expect(byText("Unable to read the account's storage and memory: no permission")).not.toBeNull();
   });
 
   test("a failing watch shows the error with Retry", async () => {

@@ -308,7 +308,7 @@ describe("edit a bucket, seal, metadata and links (TSK-261)", () => {
     const c = client();
     c.nats.obj.buckets.info.mockResolvedValue({ ...FILES, sealed: true });
     render(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
-    await waitFor(() => byText(/Sealed: objects can be read/) !== null, "the note");
+    await waitFor(() => byText(/Sealed. Objects can be read/) !== null, "the note");
     expect((byRole("button", "Edit bucket…") as HTMLButtonElement).disabled).toBe(true);
     expect((byRole("button", "Edit metadata") as HTMLButtonElement).disabled).toBe(true);
   });
