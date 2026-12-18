@@ -169,7 +169,7 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
     "rules": [
       {
         "token": "",
-        "foreground": "1a1a1d"
+        "foreground": "1b1b1b"
       },
       {
         "token": "keyword",
@@ -177,11 +177,11 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "operator",
-        "foreground": "56585e"
+        "foreground": "585858"
       },
       {
         "token": "delimiter",
-        "foreground": "56585e"
+        "foreground": "585858"
       },
       {
         "token": "predefined",
@@ -201,7 +201,7 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "comment",
-        "foreground": "62646c"
+        "foreground": "656565"
       },
       {
         "token": "type",
@@ -209,7 +209,7 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "identifier",
-        "foreground": "1a1a1d"
+        "foreground": "1b1b1b"
       },
       {
         "token": "constant",
@@ -225,7 +225,7 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "operator.sql",
-        "foreground": "56585e"
+        "foreground": "585858"
       },
       {
         "token": "predefined.sql",
@@ -233,7 +233,7 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "string.key.json",
-        "foreground": "1a1a1d"
+        "foreground": "1b1b1b"
       },
       {
         "token": "string.value.json",
@@ -249,86 +249,86 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "delimiter.bracket.json",
-        "foreground": "1a1a1d"
+        "foreground": "1b1b1b"
       },
       {
         "token": "delimiter.array.json",
-        "foreground": "1a1a1d"
+        "foreground": "1b1b1b"
       },
       {
         "token": "delimiter.colon.json",
-        "foreground": "56585e"
+        "foreground": "585858"
       },
       {
         "token": "delimiter.comma.json",
-        "foreground": "56585e"
+        "foreground": "585858"
       }
     ],
     "colors": {
       "editor.background": "#ffffff",
-      "editor.foreground": "#1a1a1d",
+      "editor.foreground": "#1b1b1b",
       "editorGutter.background": "#ffffff",
-      "editor.selectionBackground": "#0014ff27",
-      "editor.inactiveSelectionBackground": "#0014ff27",
+      "editor.selectionBackground": "#0074f637",
+      "editor.inactiveSelectionBackground": "#0074f637",
       "editor.selectionHighlightBackground": "#c9700042",
-      "editor.lineHighlightBackground": "#051e9b0a",
-      "editor.lineHighlightBorder": "#051e9b0a",
-      "editorCursor.foreground": "#1a1a1d",
-      "editorLineNumber.foreground": "#62646c",
-      "editorLineNumber.activeForeground": "#1a1a1d",
+      "editor.lineHighlightBackground": "#05050508",
+      "editor.lineHighlightBorder": "#05050508",
+      "editorCursor.foreground": "#1b1b1b",
+      "editorLineNumber.foreground": "#656565",
+      "editorLineNumber.activeForeground": "#1b1b1b",
       "editor.findMatchBackground": "#c9700042",
       "editor.findMatchHighlightBackground": "#c9700042",
       "editor.wordHighlightBackground": "#c9700042",
       "editorBracketMatch.background": "#c9700042",
-      "editorBracketMatch.border": "#898a90",
-      "editorIndentGuide.background1": "#dbdde7",
-      "editorWhitespace.foreground": "#d5d6d9",
+      "editorBracketMatch.border": "#8a8a8a",
+      "editorIndentGuide.background1": "#dedede",
+      "editorWhitespace.foreground": "#d6d6d6",
       "editorError.foreground": "#a21a1b",
       "editorWarning.foreground": "#874300",
       "editorInfo.foreground": "#0b57a6",
-      "editorOverviewRuler.border": "#dbdde7",
+      "editorOverviewRuler.border": "#dedede",
       "editorWidget.background": "#ffffff",
-      "editorWidget.foreground": "#1a1a1d",
-      "editorWidget.border": "#d5d6d9",
+      "editorWidget.foreground": "#1b1b1b",
+      "editorWidget.border": "#d6d6d6",
       "editorHoverWidget.background": "#ffffff",
-      "editorHoverWidget.foreground": "#1a1a1d",
-      "editorHoverWidget.border": "#d5d6d9",
+      "editorHoverWidget.foreground": "#1b1b1b",
+      "editorHoverWidget.border": "#d6d6d6",
       "editorHoverWidget.statusBarBackground": "#ffffff",
-      "editorHoverWidget.highlightForeground": "#5036c6",
-      "textLink.foreground": "#5036c6",
-      "textLink.activeForeground": "#5036c6",
-      "textPreformat.foreground": "#1a1a1d",
+      "editorHoverWidget.highlightForeground": "#10599c",
+      "textLink.foreground": "#10599c",
+      "textLink.activeForeground": "#10599c",
+      "textPreformat.foreground": "#1b1b1b",
       "textCodeBlock.background": "#ffffff",
       "editorSuggestWidget.background": "#ffffff",
       "editorSuggestWidget.border": "#00000014",
-      "editorSuggestWidget.foreground": "#1a1a1d",
-      "editorSuggestWidget.selectedBackground": "#0014ff27",
-      "editorSuggestWidget.selectedForeground": "#1a1a1d",
-      "editorSuggestWidget.selectedIconForeground": "#1a1a1d",
-      "editorSuggestWidget.highlightForeground": "#5036c6",
-      "editorSuggestWidget.focusHighlightForeground": "#5036c6",
-      "editorSuggestWidgetStatus.foreground": "#56585e",
-      "list.activeSelectionBackground": "#0014ff27",
-      "list.activeSelectionForeground": "#1a1a1d",
-      "list.activeSelectionIconForeground": "#1a1a1d",
-      "list.inactiveSelectionBackground": "#0014ff27",
-      "list.inactiveSelectionForeground": "#1a1a1d",
-      "list.focusBackground": "#0014ff27",
-      "list.focusForeground": "#1a1a1d",
-      "list.inactiveFocusBackground": "#0014ff27",
-      "list.hoverBackground": "#011f7911",
-      "list.hoverForeground": "#1a1a1d",
-      "list.highlightForeground": "#5036c6",
-      "list.focusHighlightForeground": "#5036c6",
+      "editorSuggestWidget.foreground": "#1b1b1b",
+      "editorSuggestWidget.selectedBackground": "#0074f637",
+      "editorSuggestWidget.selectedForeground": "#1b1b1b",
+      "editorSuggestWidget.selectedIconForeground": "#1b1b1b",
+      "editorSuggestWidget.highlightForeground": "#10599c",
+      "editorSuggestWidget.focusHighlightForeground": "#10599c",
+      "editorSuggestWidgetStatus.foreground": "#585858",
+      "list.activeSelectionBackground": "#0074f637",
+      "list.activeSelectionForeground": "#1b1b1b",
+      "list.activeSelectionIconForeground": "#1b1b1b",
+      "list.inactiveSelectionBackground": "#0074f637",
+      "list.inactiveSelectionForeground": "#1b1b1b",
+      "list.focusBackground": "#0074f637",
+      "list.focusForeground": "#1b1b1b",
+      "list.inactiveFocusBackground": "#0074f637",
+      "list.hoverBackground": "#0101010f",
+      "list.hoverForeground": "#1b1b1b",
+      "list.highlightForeground": "#10599c",
+      "list.focusHighlightForeground": "#10599c",
       "list.focusOutline": "#000000",
       "list.focusAndSelectionOutline": "#000000",
       "list.inactiveFocusOutline": "#000000",
-      "symbolIcon.fieldForeground": "#1a1a1d",
-      "symbolIcon.propertyForeground": "#1a1a1d",
-      "symbolIcon.variableForeground": "#1a1a1d",
+      "symbolIcon.fieldForeground": "#1b1b1b",
+      "symbolIcon.propertyForeground": "#1b1b1b",
+      "symbolIcon.variableForeground": "#1b1b1b",
       "symbolIcon.keywordForeground": "#694290",
       "symbolIcon.snippetForeground": "#694290",
-      "symbolIcon.operatorForeground": "#56585e",
+      "symbolIcon.operatorForeground": "#585858",
       "symbolIcon.functionForeground": "#0b57a6",
       "symbolIcon.methodForeground": "#0b57a6",
       "symbolIcon.constructorForeground": "#0b57a6",
@@ -352,30 +352,30 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       "symbolIcon.moduleForeground": "#006662",
       "symbolIcon.namespaceForeground": "#006662",
       "symbolIcon.packageForeground": "#006662",
-      "symbolIcon.referenceForeground": "#62646c",
-      "symbolIcon.fileForeground": "#62646c",
+      "symbolIcon.referenceForeground": "#656565",
+      "symbolIcon.fileForeground": "#656565",
       "symbolIcon.folderForeground": "#694290",
-      "symbolIcon.colorForeground": "#62646c",
-      "editorBracketHighlight.foreground1": "#56585e",
-      "editorBracketHighlight.foreground2": "#56585e",
-      "editorBracketHighlight.foreground3": "#56585e",
-      "editorBracketHighlight.foreground4": "#56585e",
-      "editorBracketHighlight.foreground5": "#56585e",
-      "editorBracketHighlight.foreground6": "#56585e",
+      "symbolIcon.colorForeground": "#656565",
+      "editorBracketHighlight.foreground1": "#585858",
+      "editorBracketHighlight.foreground2": "#585858",
+      "editorBracketHighlight.foreground3": "#585858",
+      "editorBracketHighlight.foreground4": "#585858",
+      "editorBracketHighlight.foreground5": "#585858",
+      "editorBracketHighlight.foreground6": "#585858",
       "editorBracketHighlight.unexpectedBracket.foreground": "#a21a1b",
       "menu.background": "#ffffff",
-      "menu.foreground": "#1a1a1d",
-      "menu.selectionBackground": "#011f7911",
-      "menu.selectionForeground": "#1a1a1d",
-      "menu.separatorBackground": "#d5d6d9",
+      "menu.foreground": "#1b1b1b",
+      "menu.selectionBackground": "#0101010f",
+      "menu.selectionForeground": "#1b1b1b",
+      "menu.separatorBackground": "#d6d6d6",
       "input.background": "#ffffff",
-      "input.foreground": "#1a1a1d",
-      "input.border": "#898a90",
+      "input.foreground": "#1b1b1b",
+      "input.border": "#8a8a8a",
       "inputOption.activeBorder": "#000000",
       "focusBorder": "#000000",
-      "scrollbarSlider.background": "#011f7911",
-      "scrollbarSlider.hoverBackground": "#0014621a",
-      "scrollbarSlider.activeBackground": "#0014621a"
+      "scrollbarSlider.background": "#0101010f",
+      "scrollbarSlider.hoverBackground": "#02020217",
+      "scrollbarSlider.activeBackground": "#02020217"
     }
   },
   dark: {
@@ -384,7 +384,7 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
     "rules": [
       {
         "token": "",
-        "foreground": "eff0f2"
+        "foreground": "f0f0f0"
       },
       {
         "token": "keyword",
@@ -392,11 +392,11 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "operator",
-        "foreground": "c2c4ca"
+        "foreground": "c4c4c4"
       },
       {
         "token": "delimiter",
-        "foreground": "c2c4ca"
+        "foreground": "c4c4c4"
       },
       {
         "token": "predefined",
@@ -416,7 +416,7 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "comment",
-        "foreground": "b6b8bf"
+        "foreground": "b4b4b4"
       },
       {
         "token": "type",
@@ -424,7 +424,7 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "identifier",
-        "foreground": "eff0f2"
+        "foreground": "f0f0f0"
       },
       {
         "token": "constant",
@@ -440,7 +440,7 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "operator.sql",
-        "foreground": "c2c4ca"
+        "foreground": "c4c4c4"
       },
       {
         "token": "predefined.sql",
@@ -448,7 +448,7 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "string.key.json",
-        "foreground": "eff0f2"
+        "foreground": "f0f0f0"
       },
       {
         "token": "string.value.json",
@@ -464,86 +464,86 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       },
       {
         "token": "delimiter.bracket.json",
-        "foreground": "eff0f2"
+        "foreground": "f0f0f0"
       },
       {
         "token": "delimiter.array.json",
-        "foreground": "eff0f2"
+        "foreground": "f0f0f0"
       },
       {
         "token": "delimiter.colon.json",
-        "foreground": "c2c4ca"
+        "foreground": "c4c4c4"
       },
       {
         "token": "delimiter.comma.json",
-        "foreground": "c2c4ca"
+        "foreground": "c4c4c4"
       }
     ],
     "colors": {
-      "editor.background": "#202127",
-      "editor.foreground": "#eff0f2",
-      "editorGutter.background": "#202127",
-      "editor.selectionBackground": "#7976fe4a",
-      "editor.inactiveSelectionBackground": "#7976fe4a",
+      "editor.background": "#222222",
+      "editor.foreground": "#f0f0f0",
+      "editorGutter.background": "#222222",
+      "editor.selectionBackground": "#278fff49",
+      "editor.inactiveSelectionBackground": "#278fff49",
       "editor.selectionHighlightBackground": "#fe8f003c",
-      "editor.lineHighlightBackground": "#c9e0fb0b",
-      "editor.lineHighlightBorder": "#c9e0fb0b",
-      "editorCursor.foreground": "#eff0f2",
-      "editorLineNumber.foreground": "#b6b8bf",
-      "editorLineNumber.activeForeground": "#eff0f2",
+      "editor.lineHighlightBackground": "#fcfcfc0a",
+      "editor.lineHighlightBorder": "#fcfcfc0a",
+      "editorCursor.foreground": "#f0f0f0",
+      "editorLineNumber.foreground": "#b4b4b4",
+      "editorLineNumber.activeForeground": "#f0f0f0",
       "editor.findMatchBackground": "#fe8f003c",
       "editor.findMatchHighlightBackground": "#fe8f003c",
       "editor.wordHighlightBackground": "#fe8f003c",
       "editorBracketMatch.background": "#fe8f003c",
-      "editorBracketMatch.border": "#707177",
-      "editorIndentGuide.background1": "#272830",
-      "editorWhitespace.foreground": "#323336",
+      "editorBracketMatch.border": "#727272",
+      "editorIndentGuide.background1": "#292929",
+      "editorWhitespace.foreground": "#333333",
       "editorError.foreground": "#ffaba1",
       "editorWarning.foreground": "#fdb07c",
       "editorInfo.foreground": "#9cc7ff",
-      "editorOverviewRuler.border": "#272830",
-      "editorWidget.background": "#272830",
-      "editorWidget.foreground": "#eff0f2",
-      "editorWidget.border": "#323336",
-      "editorHoverWidget.background": "#272830",
-      "editorHoverWidget.foreground": "#eff0f2",
-      "editorHoverWidget.border": "#323336",
+      "editorOverviewRuler.border": "#292929",
+      "editorWidget.background": "#292929",
+      "editorWidget.foreground": "#f0f0f0",
+      "editorWidget.border": "#333333",
+      "editorHoverWidget.background": "#292929",
+      "editorHoverWidget.foreground": "#f0f0f0",
+      "editorHoverWidget.border": "#333333",
       "editorHoverWidget.statusBarBackground": "#ffffff0f",
-      "editorHoverWidget.highlightForeground": "#bbbdff",
-      "textLink.foreground": "#bbbdff",
-      "textLink.activeForeground": "#bbbdff",
-      "textPreformat.foreground": "#eff0f2",
-      "textCodeBlock.background": "#202127",
-      "editorSuggestWidget.background": "#272830",
+      "editorHoverWidget.highlightForeground": "#98c9ff",
+      "textLink.foreground": "#98c9ff",
+      "textLink.activeForeground": "#98c9ff",
+      "textPreformat.foreground": "#f0f0f0",
+      "textCodeBlock.background": "#222222",
+      "editorSuggestWidget.background": "#292929",
       "editorSuggestWidget.border": "#ffffff14",
-      "editorSuggestWidget.foreground": "#eff0f2",
-      "editorSuggestWidget.selectedBackground": "#7976fe4a",
-      "editorSuggestWidget.selectedForeground": "#eff0f2",
-      "editorSuggestWidget.selectedIconForeground": "#eff0f2",
-      "editorSuggestWidget.highlightForeground": "#bbbdff",
-      "editorSuggestWidget.focusHighlightForeground": "#bbbdff",
-      "editorSuggestWidgetStatus.foreground": "#c2c4ca",
-      "list.activeSelectionBackground": "#7976fe4a",
-      "list.activeSelectionForeground": "#eff0f2",
-      "list.activeSelectionIconForeground": "#eff0f2",
-      "list.inactiveSelectionBackground": "#7976fe4a",
-      "list.inactiveSelectionForeground": "#eff0f2",
-      "list.focusBackground": "#7976fe4a",
-      "list.focusForeground": "#eff0f2",
-      "list.inactiveFocusBackground": "#7976fe4a",
-      "list.hoverBackground": "#ced9fe17",
-      "list.hoverForeground": "#eff0f2",
-      "list.highlightForeground": "#bbbdff",
-      "list.focusHighlightForeground": "#bbbdff",
+      "editorSuggestWidget.foreground": "#f0f0f0",
+      "editorSuggestWidget.selectedBackground": "#278fff49",
+      "editorSuggestWidget.selectedForeground": "#f0f0f0",
+      "editorSuggestWidget.selectedIconForeground": "#f0f0f0",
+      "editorSuggestWidget.highlightForeground": "#98c9ff",
+      "editorSuggestWidget.focusHighlightForeground": "#98c9ff",
+      "editorSuggestWidgetStatus.foreground": "#c4c4c4",
+      "list.activeSelectionBackground": "#278fff49",
+      "list.activeSelectionForeground": "#f0f0f0",
+      "list.activeSelectionIconForeground": "#f0f0f0",
+      "list.inactiveSelectionBackground": "#278fff49",
+      "list.inactiveSelectionForeground": "#f0f0f0",
+      "list.focusBackground": "#278fff49",
+      "list.focusForeground": "#f0f0f0",
+      "list.inactiveFocusBackground": "#278fff49",
+      "list.hoverBackground": "#fdfdfd14",
+      "list.hoverForeground": "#f0f0f0",
+      "list.highlightForeground": "#98c9ff",
+      "list.focusHighlightForeground": "#98c9ff",
       "list.focusOutline": "#ffffff",
       "list.focusAndSelectionOutline": "#ffffff",
       "list.inactiveFocusOutline": "#ffffff",
-      "symbolIcon.fieldForeground": "#eff0f2",
-      "symbolIcon.propertyForeground": "#eff0f2",
-      "symbolIcon.variableForeground": "#eff0f2",
+      "symbolIcon.fieldForeground": "#f0f0f0",
+      "symbolIcon.propertyForeground": "#f0f0f0",
+      "symbolIcon.variableForeground": "#f0f0f0",
       "symbolIcon.keywordForeground": "#d4b3fb",
       "symbolIcon.snippetForeground": "#d4b3fb",
-      "symbolIcon.operatorForeground": "#c2c4ca",
+      "symbolIcon.operatorForeground": "#c4c4c4",
       "symbolIcon.functionForeground": "#9cc7ff",
       "symbolIcon.methodForeground": "#9cc7ff",
       "symbolIcon.constructorForeground": "#9cc7ff",
@@ -567,30 +567,30 @@ export const monacoThemes: Record<"light" | "dark", MonacoThemeData> = {
       "symbolIcon.moduleForeground": "#87d5cf",
       "symbolIcon.namespaceForeground": "#87d5cf",
       "symbolIcon.packageForeground": "#87d5cf",
-      "symbolIcon.referenceForeground": "#b6b8bf",
-      "symbolIcon.fileForeground": "#b6b8bf",
+      "symbolIcon.referenceForeground": "#b4b4b4",
+      "symbolIcon.fileForeground": "#b4b4b4",
       "symbolIcon.folderForeground": "#d4b3fb",
-      "symbolIcon.colorForeground": "#b6b8bf",
-      "editorBracketHighlight.foreground1": "#c2c4ca",
-      "editorBracketHighlight.foreground2": "#c2c4ca",
-      "editorBracketHighlight.foreground3": "#c2c4ca",
-      "editorBracketHighlight.foreground4": "#c2c4ca",
-      "editorBracketHighlight.foreground5": "#c2c4ca",
-      "editorBracketHighlight.foreground6": "#c2c4ca",
+      "symbolIcon.colorForeground": "#b4b4b4",
+      "editorBracketHighlight.foreground1": "#c4c4c4",
+      "editorBracketHighlight.foreground2": "#c4c4c4",
+      "editorBracketHighlight.foreground3": "#c4c4c4",
+      "editorBracketHighlight.foreground4": "#c4c4c4",
+      "editorBracketHighlight.foreground5": "#c4c4c4",
+      "editorBracketHighlight.foreground6": "#c4c4c4",
       "editorBracketHighlight.unexpectedBracket.foreground": "#ffaba1",
-      "menu.background": "#272830",
-      "menu.foreground": "#eff0f2",
-      "menu.selectionBackground": "#ced9fe17",
-      "menu.selectionForeground": "#eff0f2",
-      "menu.separatorBackground": "#323336",
-      "input.background": "#202127",
-      "input.foreground": "#eff0f2",
-      "input.border": "#707177",
+      "menu.background": "#292929",
+      "menu.foreground": "#f0f0f0",
+      "menu.selectionBackground": "#fdfdfd14",
+      "menu.selectionForeground": "#f0f0f0",
+      "menu.separatorBackground": "#333333",
+      "input.background": "#222222",
+      "input.foreground": "#f0f0f0",
+      "input.border": "#727272",
       "inputOption.activeBorder": "#ffffff",
       "focusBorder": "#ffffff",
-      "scrollbarSlider.background": "#ced9fe17",
-      "scrollbarSlider.hoverBackground": "#ccd4fe20",
-      "scrollbarSlider.activeBackground": "#ccd4fe20"
+      "scrollbarSlider.background": "#fdfdfd14",
+      "scrollbarSlider.hoverBackground": "#fefefe1c",
+      "scrollbarSlider.activeBackground": "#fefefe1c"
     }
   },
 };

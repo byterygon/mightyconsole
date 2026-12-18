@@ -309,10 +309,12 @@ function inferSeeds(source: Source, name: string): Json {
       ]),
     ];
     const solid = light && dark ? { light: round4(light.l), dark: round4(dark.l) } : undefined;
+    // A preset may pin only the light solid (Aurora): its dark step 9 then comes from the recipe.
+    const lightSolid = light ? { light: round4(light.l) } : undefined;
     // The tint is the chroma of steps 1-5; step 2 shows it unless gamut or the scheme reduced it.
     const tints = ramp === "neutral" ? [...new Set([undefined, colourOf(source, "color.neutral.2")?.c, colourOf(source, "color.neutral-dark.2")?.c, ...chromas].map((c) => (c === undefined ? undefined : round4(c))))] : [undefined];
     const out: (Json | undefined)[] = fallback ? [undefined] : [];
-    for (const solidChoice of [undefined, solid]) {
+    for (const solidChoice of [undefined, solid, lightSolid]) {
       for (const tint of tints) {
         for (const chroma of chromas) out.push({ hue, chroma, ...(solidChoice ? { solid: solidChoice } : {}), ...(tint !== undefined ? { tint } : {}) });
       }

@@ -35,7 +35,7 @@ test("PRESET_PINS lists every literal a preset puts on a ramp step", () => {
 
 test("Aurora with another brand: one warning names the pinned steps, its fix lets the seed drive them", () => {
   for (const seed of [{ hue: 200 }, { chroma: 0.05 }, { hue: 30, chroma: 0.1 }]) {
-    const theme = copy("default", "brand", seed);
+    const theme = copy("aurora", "brand", seed);
     const found = pins(theme);
     assert.equal(found.length, 1, JSON.stringify(seed));
     assert.equal(found[0]!.severity, "warning", "keeping the preset's colour is allowed");
@@ -50,13 +50,13 @@ test("Aurora with another brand: one warning names the pinned steps, its fix let
     assert.deepEqual(fixAll(fixed).diagnostics.filter((d) => d.severity === "error"), []);
   }
   // Only the steps still pinned are named; a colour the person chose is theirs.
-  const own = copy("default", "brand", { hue: 200 });
+  const own = copy("aurora", "brand", { hue: 200 });
   own.overrides["color.brand.9"] = "oklch(0.5 0.2 282.5)";
   assert.equal(pins(own)[0]!.fix!.overrides!["color.brand.9"], undefined);
 });
 
 test("a neutral pin keeps its lightness and follows the seed, at every later seed too", () => {
-  let theme = copy("default", "neutral", { hue: 80, chroma: 0.03 });
+  let theme = copy("aurora", "neutral", { hue: 80, chroma: 0.03 });
   for (const hue of [80, 150]) {
     theme.seeds.colors["neutral"]!["hue"] = hue;
     const found = pins(theme);
@@ -67,13 +67,13 @@ test("a neutral pin keeps its lightness and follows the seed, at every later see
     assert.deepEqual(pins(theme), []);
   }
   // The tint does not reach step 10, and High contrast's pure grey has no hue to follow.
-  assert.deepEqual(pins(copy("default", "neutral", { tint: 0.02 })), []);
+  assert.deepEqual(pins(copy("aurora", "neutral", { tint: 0.02 })), []);
   assert.deepEqual(pins(copy("high-contrast", "brand", { hue: 20 })), []);
   assert.deepEqual(Object.keys(pins(copy("high-contrast", "neutral", { hue: 20, chroma: 0.02 }))[0]!.fix!.overrides!), ["color.neutral.11", "color.neutral-dark.11"]);
 });
 
 test("a copied preset takes any brand or neutral: fixAll leaves no pin and no failing pair", () => {
-  for (const name of ["default", "high-contrast"]) {
+  for (const name of ["default", "aurora", "high-contrast"]) {
     for (let hue = 0; hue < 360; hue += 40) {
       for (const [ramp, chroma] of [["brand", 0.08], ["brand", 0.2], ["neutral", 0.01], ["neutral", 0.04]] as const) {
         const { diagnostics } = fixAll(copy(name, ramp, { hue, chroma }));
@@ -84,6 +84,6 @@ test("a copied preset takes any brand or neutral: fixAll leaves no pin and no fa
 });
 
 test("keeping the preset's colour still builds", async () => {
-  const result = await buildTheme(copy("default", "brand", { hue: 230 }), { render: false });
+  const result = await buildTheme(copy("aurora", "brand", { hue: 230 }), { render: false });
   assert.deepEqual([result.ok, result.diagnostics.map((d) => d.rule).filter((rule) => rule !== "gamut")], [true, [PIN_RULE]]);
 });

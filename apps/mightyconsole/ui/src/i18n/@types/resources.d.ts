@@ -6179,11 +6179,12 @@ export default interface Resources {
     },
     "sections": "Settings sections",
     "theme": {
-      "description": "The token preset; Aurora is the Fluent 2 look.",
+      "description": "Colours of the app. Fluent matches Windows 11.",
       "label": "Theme",
       "preset": {
+        "aurora": "Aurora",
         "classic": "Classic",
-        "default": "Aurora (default)",
+        "default": "Fluent (default)",
         "highContrast": "High contrast",
         "midnight": "Midnight",
         "paper": "Paper",

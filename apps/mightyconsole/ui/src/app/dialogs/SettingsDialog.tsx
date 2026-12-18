@@ -63,6 +63,8 @@ function presetLabel(t: TFunction<"settings">, preset: Preset): string {
   switch (preset) {
     case "default":
       return t(($) => $.theme.preset.default);
+    case "aurora":
+      return t(($) => $.theme.preset.aurora);
     case "classic":
       return t(($) => $.theme.preset.classic);
     case "high-contrast":

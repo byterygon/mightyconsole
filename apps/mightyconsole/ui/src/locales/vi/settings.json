@@ -62,11 +62,12 @@
   },
   "sections": "Các mục cài đặt",
   "theme": {
-    "description": "Bộ token màu; Aurora là giao diện Fluent 2.",
+    "description": "Màu sắc của ứng dụng. Fluent giống Windows 11.",
     "label": "Chủ đề",
     "preset": {
+      "aurora": "Aurora",
       "classic": "Cổ điển",
-      "default": "Aurora (mặc định)",
+      "default": "Fluent (mặc định)",
       "highContrast": "Tương phản cao",
       "midnight": "Nửa đêm",
       "paper": "Giấy",

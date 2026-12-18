@@ -17,8 +17,8 @@ const PRESETS = readdirSync(join(ROOT, "themes"))
   .map((file) => file.slice(0, -".theme.json".length))
   .sort();
 
-test("the presets are the six the spec names and Aurora (TSK-52)", () => {
-  assert.deepEqual(PRESETS, ["classic", "default", "high-contrast", "midnight", "paper", "slate", "terminal"]);
+test("the presets are the six the spec names, Aurora (TSK-52) and the Fluent default (TSK-301)", () => {
+  assert.deepEqual(PRESETS, ["aurora", "classic", "default", "high-contrast", "midnight", "paper", "slate", "terminal"]);
 });
 
 for (const preset of PRESETS) {

@@ -10,7 +10,8 @@
  * A test keeps this list equal to the files in `themes/`.
  */
 export const PRESET_LABELS: Readonly<Record<string, string>> = {
-  default: "Aurora",
+  default: "Fluent",
+  aurora: "Aurora",
   classic: "Classic",
   slate: "Slate",
   paper: "Paper",

@@ -83,8 +83,9 @@ test("seeds drive the tokens", () => {
   assert.deepEqual(set.tokens.get("radius.lg")!.value, { value: 15, unit: "px" });
   assert.deepEqual(defaultContext(set), { theme: "dark", density: "compact" });
   assert.equal((set.tokens.get("color.brand.9")!.value as ColorValue).components[2], 150);
-  // The neutral follows the brand hue unless it has its own.
-  assert.equal((set.tokens.get("color.neutral.9")!.value as ColorValue).components[2], 150);
+  // The neutral takes the default's chroma on the brand hue unless it has its own: the default's
+  // is pure grey (TSK-301), so a new brand leaves the greys grey.
+  assert.equal((set.tokens.get("color.neutral.9")!.value as ColorValue).components[1], 0);
   // A ramp the theme does not mention keeps its default.
   assert.equal((set.tokens.get("color.red.9")!.value as ColorValue).components[2], 27);
 });

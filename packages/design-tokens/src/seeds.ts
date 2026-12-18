@@ -10,22 +10,22 @@ import { closest, isPlainObject } from "./util.js";
  * The default theme's seeds. `themes/default.theme.json` spells the same values out, and a test
  * keeps the two equal.
  *
- * The default theme is Aurora (DOC-17 open question 104, TSK-57): the violet #6b4eff brand (hue
- * 282.5; the seed chroma is what the lighter dark steps can show; the theme file overrides the
- * solids to #6b4eff's full chroma, light steps 9-11 and dark steps 9-10, so the primary button is
- * the same violet with white text in both schemes) with the solid lightness of #6b4eff, on a cool
- * grey neutral (hue 275, a faint tint). The previous blue-teal default is the `classic`
- * preset. Amber is the one other ramp with a light solid, because a dark amber reads as brown.
+ * The default theme is Fluent (TSK-301, Uy Son 2026-12-18: the Windows 11 Settings look): Fluent 2's
+ * communication blue #0f6cbd (hue 251.6, solid lightness 0.5263; the ramp gives #0f6cbd at step 9
+ * and Fluent's hover at step 10 without pins) on a pure grey neutral (chroma 0, no tint), with no
+ * backdrop glows. Aurora, the default from TSK-57 to TSK-301 (violet #6b4eff, glows), is the `aurora`
+ * preset; the blue-teal default before it is `classic`. Amber is the one other ramp with a light
+ * solid, because a dark amber reads as brown.
  *
  * `brand` and `neutral` are a theme's identity: a theme that gives its own takes their optional
  * fields (`solid`, `tint`, and the neutral `hue`) from itself only, never from these defaults
- * (`resolveSeeds`), so Aurora's tuning does not leak into a theme with another brand; a theme
+ * (`resolveSeeds`), so a preset's tuning does not leak into a theme with another brand; a theme
  * that gives a brand and no neutral gets the default neutral's chroma on its own brand hue.
  */
 export const DEFAULT_SEEDS: Seeds = {
   colors: {
-    neutral: { hue: 275, chroma: 0.012, tint: 0.006 },
-    brand: { hue: 282.5, chroma: 0.165, solid: { light: 0.5656 } },
+    neutral: { hue: 251.6, chroma: 0, tint: 0 },
+    brand: { hue: 251.6, chroma: 0.1493, solid: { light: 0.5263 } },
     red: { hue: 27, chroma: 0.2 },
     amber: { hue: 75, chroma: 0.15, solid: { light: 0.8, dark: 0.8 } },
     green: { hue: 150, chroma: 0.14 },

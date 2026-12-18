@@ -323,10 +323,13 @@ test("the presets differ in the ways their names promise", async () => {
   assert.deepEqual(value("classic", "ring.width"), { value: 2, unit: "px" });
   // Paper reads more slowly: relaxed line height for body text.
   assert.equal(value("paper", "text.body.leading"), 1.65);
-  // Default is Aurora (TSK-52, the default since TSK-57): the #6b4eff violet solid, radius 4 for
-  // controls and 8 for containers, a backdrop with two glows in both modes over the canvas, and a
-  // black and white focus ring. Classic is the blue-teal default from before, with Inter.
-  assert.equal((value("default", "color.accent.bg") as unknown as { hex: string }).hex, "#6b4eff");
+  // Default is Fluent (TSK-301): Fluent 2's #0f6cbd blue solid, radius 4 for controls and 8 for
+  // containers, a pure grey canvas with no glows, and a black and white focus ring. Aurora (TSK-52,
+  // the default from TSK-57 to TSK-301) keeps the #6b4eff violet and its two glows in both modes.
+  // Classic is the blue-teal default from before, with Inter.
+  assert.equal((value("default", "color.accent.bg") as unknown as { hex: string }).hex, "#0f6cbd");
+  assert.equal((value("aurora", "color.accent.bg") as unknown as { hex: string }).hex, "#6b4eff");
+  assert.ok(chroma("default", "color.bg.canvas", "light") < 0.0005 && chroma("default", "color.bg.canvas", "dark") < 0.0005);
   assert.deepEqual([value("default", "radius.md"), value("default", "radius.lg")], [{ value: 4, unit: "px" }, { value: 8, unit: "px" }]);
   assert.deepEqual([value("classic", "radius.md"), value("classic", "radius.lg")], [{ value: 6, unit: "px" }, { value: 10, unit: "px" }]);
   assert.equal((value("classic", "font.sans") as string[])[0], "Inter");
@@ -335,8 +338,8 @@ test("the presets differ in the ways their names promise", async () => {
     const context = { theme, density: "comfortable" };
     const hex = (name: string, path: string) => (value(name, path, context) as unknown as { hex: string }).hex;
     for (const glow of ["color.backdrop.glow-1", "color.backdrop.glow-2"]) {
-      assert.notEqual(hex("default", glow), hex("default", "color.bg.canvas"), `default ${glow} ${theme}`);
-      assert.equal(hex("classic", glow), hex("classic", "color.bg.canvas"), `other presets: no glow (${theme})`);
+      assert.notEqual(hex("aurora", glow), hex("aurora", "color.bg.canvas"), `aurora ${glow} ${theme}`);
+      for (const flat of ["default", "classic"]) assert.equal(hex(flat, glow), hex(flat, "color.bg.canvas"), `${flat}: no glow (${theme})`);
     }
   }
   assert.equal((value("default", "color.ring") as unknown as { hex: string }).hex, "#000000");

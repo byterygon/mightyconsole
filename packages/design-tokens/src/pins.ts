@@ -7,7 +7,6 @@
 import { type ContrastThresholds, type Ramp, type RampSeed, formatOklch, generateRamp, oklchToHex, parseColor, settle } from "./color/index.js";
 import type { Diagnostic } from "./model.js";
 import { presetLabel } from "./presets.js";
-import { DEFAULT_SEEDS } from "./seeds.js";
 
 export const PIN_RULE = "override-pins-preset";
 
@@ -29,9 +28,9 @@ export interface PresetPins {
  */
 export const PRESET_PINS: readonly PresetPins[] = [
   {
-    preset: "default",
+    preset: "aurora",
     ramp: "brand",
-    seed: DEFAULT_SEEDS.colors["brand"] as RampSeed,
+    seed: { hue: 282.5, chroma: 0.165, solid: { light: 0.5656 } },
     overrides: {
       "color.brand.9": "oklch(0.5656 0.2474 282.5)",
       "color.brand.10": "oklch(0.5206 0.2474 282.5)",
@@ -40,7 +39,7 @@ export const PRESET_PINS: readonly PresetPins[] = [
       "color.brand-dark.10": "oklch(0.5206 0.2474 282.5)",
     },
   },
-  { preset: "default", ramp: "neutral", overrides: { "color.neutral-dark.10": "oklch(0.7825 0.0108 275)" } },
+  { preset: "aurora", ramp: "neutral", overrides: { "color.neutral-dark.10": "oklch(0.7825 0.0108 275)" } },
   { preset: "high-contrast", ramp: "neutral", overrides: { "color.neutral.11": "oklch(0.3875 0 0)", "color.neutral-dark.11": "oklch(0.8975 0 0)" } },
 ];
 

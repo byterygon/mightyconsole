@@ -471,6 +471,7 @@ export default defineConfig({
       "temporal:workers.taskQueue",
       "temporal:workers.workflow",
       // A theme's name.
+      "settings:theme.preset.aurora",
       "settings:theme.preset.terminal",
       // "tab" stays as it is in Vietnamese UIs.
       "shell:palette.tab",
