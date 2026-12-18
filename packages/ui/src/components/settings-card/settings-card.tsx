@@ -15,7 +15,7 @@ export const settingsCardVariants = {} as const;
 
 /** The classes SettingsCard shares with SettingsExpander. */
 export const settingsCardClasses = {
-  surface: "flex min-w-0 flex-col rounded-md border border-border-subtle bg-layer font-sans text-body-1 text-fg",
+  surface: "flex w-full min-w-0 flex-col rounded-md border border-border-subtle bg-layer font-sans text-body-1 text-fg",
   row: "flex min-w-0 items-start gap-inline-md px-inset-md py-inset-sm",
   icon: "flex h-control-md shrink-0 items-center text-fg-muted",
   text: "flex min-h-control-md min-w-0 flex-1 flex-col justify-center",

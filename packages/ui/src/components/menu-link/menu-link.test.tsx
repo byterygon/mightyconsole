@@ -1,7 +1,8 @@
 import { createRef } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { $, $$, click, key, press, waitFor } from "../../../test/interact.ts";
-import { axeViolations, cleanup, render } from "../../../test/render.tsx";
+import { checkClasses } from "../../../test/conventions.ts";
+import { axeViolations, classesIn, cleanup, render } from "../../../test/render.tsx";
 import { DropdownMenuItem } from "../dropdown-menu/dropdown-menu";
 import { MenuLink } from "./menu-link";
 import { MenuLinkStress } from "./menu-link.example";
@@ -74,8 +75,9 @@ describe("MenuLink", () => {
     expect(ref.current).toBe(link());
   });
 
-  test("the stress content has no axe violations; a long label truncates", async () => {
+  test("the stress content is token-only and has no axe violations; a long label truncates", async () => {
     const { container } = render(<MenuLinkStress />);
+    expect((await checkClasses(classesIn(container))).errors).toEqual([]);
     expect(container.querySelector('[data-slot="menu-link"] span')!.className).toContain("truncate");
     expect(await axeViolations(container)).toEqual([]);
   });

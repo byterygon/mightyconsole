@@ -1,6 +1,7 @@
 import { createRef } from "react";
 import { afterEach, describe, expect, test } from "vitest";
-import { axeViolations, cleanup, render } from "../../../test/render.tsx";
+import { checkClasses } from "../../../test/conventions.ts";
+import { axeViolations, classesIn, cleanup, render } from "../../../test/render.tsx";
 import { ReadingFrame } from "./reading-frame";
 import { ReadingFrameStress } from "./reading-frame.example";
 
@@ -15,7 +16,6 @@ describe("ReadingFrame", () => {
   });
 
   test("the max-w-reading utility reads size.reading (1000 px)", async () => {
-    const { checkClasses } = await import("../../../test/conventions.ts");
     expect((await checkClasses(new Set(["max-w-reading"]))).tokens).toEqual(["size.reading"]);
   });
 
@@ -25,8 +25,9 @@ describe("ReadingFrame", () => {
     expect(ref.current?.tagName).toBe("MAIN");
   });
 
-  test("the stress content has no axe violations", async () => {
+  test("the stress content is token-only and has no axe violations", async () => {
     const { container } = render(<ReadingFrameStress />);
+    expect((await checkClasses(classesIn(container))).errors).toEqual([]);
     expect(await axeViolations(container)).toEqual([]);
   });
 });

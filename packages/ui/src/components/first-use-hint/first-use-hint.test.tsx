@@ -1,8 +1,10 @@
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { $, $$, click, honoursReducedMotion, key, press, waitFor } from "../../../test/interact.ts";
-import { axeViolations, cleanup, render } from "../../../test/render.tsx";
+import { checkClasses } from "../../../test/conventions.ts";
+import { axeViolations, classesIn, cleanup, render } from "../../../test/render.tsx";
 import { FirstUseHint, firstUseHintDismissed, firstUseHintKey } from "./first-use-hint";
+import { FirstUseHintStress } from "./first-use-hint.example";
 
 beforeEach(() => localStorage.clear());
 afterEach(() => {
@@ -116,5 +118,12 @@ describe("FirstUseHint", () => {
     render(<Page id={nextId()} />);
     await waitFor(() => expect(hint()).not.toBeNull());
     expect(honoursReducedMotion([hint()!])).toEqual([]);
+  });
+
+  test("the stress content (Vietnamese, a long word, a body cut at 5 lines) is token-only and has no axe violations", async () => {
+    render(<FirstUseHintStress />);
+    await waitFor(() => expect($$('[data-slot="first-use-hint"]')).toHaveLength(2));
+    expect((await checkClasses(classesIn(document.body))).errors).toEqual([]);
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 });

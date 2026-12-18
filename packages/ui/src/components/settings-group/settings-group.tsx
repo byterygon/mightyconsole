@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn";
 export const settingsGroupVariants = {} as const;
 
 const classes = {
-  root: "flex min-w-0 flex-col gap-stack-sm font-sans",
+  root: "flex w-full min-w-0 flex-col gap-stack-sm font-sans",
   header: "text-body-1-strong text-fg wrap-break-word",
   cards: "flex min-w-0 flex-col gap-stack-xs",
 } as const;

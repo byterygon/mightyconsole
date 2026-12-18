@@ -11,20 +11,17 @@ export function MenuLinkMinimal() {
   );
 }
 
-/** Under a list of connections, beside the count: the rare actions behind a link, then the stress content. */
+/** Under a list of connections, beside the count: the rare actions behind a link. */
 export function MenuLinkRealistic() {
   return (
-    <div className="flex w-full max-w-reading flex-col gap-stack-lg">
-      <div className="flex items-center justify-between gap-inline-md text-body-1 text-fg-muted">
-        <span>12 connections</span>
-        <MenuLink label="Import or export" align="end">
-          <DropdownMenuItem>Import profiles…</DropdownMenuItem>
-          <DropdownMenuItem>Export profiles…</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem>Copy as JSON</DropdownMenuItem>
-        </MenuLink>
-      </div>
-      <MenuLinkStress />
+    <div className="flex w-full max-w-reading items-center justify-between gap-inline-md text-body-1 text-fg-muted">
+      <span>12 connections</span>
+      <MenuLink label="Import or export" align="end">
+        <DropdownMenuItem>Import profiles…</DropdownMenuItem>
+        <DropdownMenuItem>Export profiles…</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem>Copy as JSON</DropdownMenuItem>
+      </MenuLink>
     </div>
   );
 }

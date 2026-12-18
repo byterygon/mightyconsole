@@ -16,30 +16,27 @@ export function SettingsExpanderMinimal() {
   );
 }
 
-/** A proxy setting open on its fields, beside a closed one, then the stress content. */
+/** A proxy setting open on its fields, beside a closed one. */
 export function SettingsExpanderRealistic() {
   return (
-    <div className="flex w-full max-w-reading flex-col gap-stack-xl">
-      <div className="flex flex-col gap-stack-xs">
-        <SettingsExpander icon={Globe} label="Proxy" description="For connections that leave this network" value="proxy.internal:3128" defaultOpen>
-          <Field>
-            <FieldLabel>Proxy URL</FieldLabel>
-            <Input defaultValue="http://proxy.internal:3128" className="w-panel-sm" />
-          </Field>
-          <Field>
-            <FieldLabel>Hosts reached directly</FieldLabel>
-            <Textarea rows={3} defaultValue={"localhost\n*.internal"} />
-            <FieldDescription>One per line</FieldDescription>
-          </Field>
-        </SettingsExpander>
-        <SettingsExpander icon={Server} label="Trusted hosts" value="3 hosts">
-          <Field>
-            <FieldLabel>Hosts</FieldLabel>
-            <Textarea rows={3} defaultValue={"db-1.internal\ndb-2.internal\nnats.internal"} />
-          </Field>
-        </SettingsExpander>
-      </div>
-      <SettingsExpanderStress />
+    <div className="flex w-full max-w-reading flex-col gap-stack-xs">
+      <SettingsExpander icon={Globe} label="Proxy" description="For connections that leave this network" value="proxy.internal:3128" defaultOpen>
+        <Field>
+          <FieldLabel>Proxy URL</FieldLabel>
+          <Input defaultValue="http://proxy.internal:3128" className="w-panel-sm" />
+        </Field>
+        <Field>
+          <FieldLabel>Hosts reached directly</FieldLabel>
+          <Textarea rows={3} defaultValue={"localhost\n*.internal"} />
+          <FieldDescription>One per line</FieldDescription>
+        </Field>
+      </SettingsExpander>
+      <SettingsExpander icon={Server} label="Trusted hosts" value="3 hosts">
+        <Field>
+          <FieldLabel>Hosts</FieldLabel>
+          <Textarea rows={3} defaultValue={"db-1.internal\ndb-2.internal\nnats.internal"} />
+        </Field>
+      </SettingsExpander>
     </div>
   );
 }
@@ -47,7 +44,7 @@ export function SettingsExpanderRealistic() {
 /** Stress content (guidelines §6): nothing set, an 80-character value with no spaces, Vietnamese, a disabled setting with its reason. */
 export function SettingsExpanderStress() {
   return (
-    <div className="flex flex-col gap-stack-xs">
+    <div className="flex w-full max-w-reading flex-col gap-stack-xs">
       <SettingsExpander icon={Server} label="Trusted hosts" value="None">
         <Field>
           <FieldLabel>Hosts</FieldLabel>

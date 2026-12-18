@@ -14,22 +14,19 @@ export function ReadingFrameMinimal() {
   );
 }
 
-/** A settings section: its title and two groups, then the stress content. */
+/** A settings section: its title and two groups. */
 export function ReadingFrameRealistic() {
   return (
-    <div className="flex flex-col gap-stack-xl">
-      <ReadingFrame>
-        <h1 className="text-title-3 text-fg">Network</h1>
-        <SettingsGroup label="Connections">
-          <SettingsCard icon={Server} label="Keep connections open" control={<Switch defaultChecked />} />
-          <SettingsCard icon={Globe} label="Use the system proxy" control={<Switch />} />
-        </SettingsGroup>
-        <SettingsGroup label="Updates">
-          <SettingsCard icon={ArrowClockwise} label="Check for updates" control={<Switch defaultChecked />} />
-        </SettingsGroup>
-      </ReadingFrame>
-      <ReadingFrameStress />
-    </div>
+    <ReadingFrame>
+      <h1 className="text-title-3 text-fg">Network</h1>
+      <SettingsGroup label="Connections">
+        <SettingsCard icon={Server} label="Keep connections open" control={<Switch defaultChecked />} />
+        <SettingsCard icon={Globe} label="Use the system proxy" control={<Switch />} />
+      </SettingsGroup>
+      <SettingsGroup label="Updates">
+        <SettingsCard icon={ArrowClockwise} label="Check for updates" control={<Switch defaultChecked />} />
+      </SettingsGroup>
+    </ReadingFrame>
   );
 }
 

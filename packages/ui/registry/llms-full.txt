@@ -2118,7 +2118,7 @@ export function FirstUseHintMinimal() {
   );
 }
 
-/** A changed behaviour with a title, then the stress content. */
+/** A changed behaviour with a title. */
 export function FirstUseHintRealistic() {
   const refresh = useRef<HTMLButtonElement>(null);
   return (
@@ -2129,7 +2129,6 @@ export function FirstUseHintRealistic() {
       <FirstUseHint id="example.realistic.auto-refresh" anchor={refresh} title="Refresh now runs every 10 s">
         Lists refresh by themselves while this tab is open. Choose another interval, or Off, in the button's menu.
       </FirstUseHint>
-      <FirstUseHintStress />
     </div>
   );
 }
@@ -3142,20 +3141,17 @@ export function MenuLinkMinimal() {
   );
 }
 
-/** Under a list of connections, beside the count: the rare actions behind a link, then the stress content. */
+/** Under a list of connections, beside the count: the rare actions behind a link. */
 export function MenuLinkRealistic() {
   return (
-    <div className="flex w-full max-w-reading flex-col gap-stack-lg">
-      <div className="flex items-center justify-between gap-inline-md text-body-1 text-fg-muted">
-        <span>12 connections</span>
-        <MenuLink label="Import or export" align="end">
-          <DropdownMenuItem>Import profiles…</DropdownMenuItem>
-          <DropdownMenuItem>Export profiles…</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem>Copy as JSON</DropdownMenuItem>
-        </MenuLink>
-      </div>
-      <MenuLinkStress />
+    <div className="flex w-full max-w-reading items-center justify-between gap-inline-md text-body-1 text-fg-muted">
+      <span>12 connections</span>
+      <MenuLink label="Import or export" align="end">
+        <DropdownMenuItem>Import profiles…</DropdownMenuItem>
+        <DropdownMenuItem>Export profiles…</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem>Copy as JSON</DropdownMenuItem>
+      </MenuLink>
     </div>
   );
 }
@@ -3991,22 +3987,19 @@ export function ReadingFrameMinimal() {
   );
 }
 
-/** A settings section: its title and two groups, then the stress content. */
+/** A settings section: its title and two groups. */
 export function ReadingFrameRealistic() {
   return (
-    <div className="flex flex-col gap-stack-xl">
-      <ReadingFrame>
-        <h1 className="text-title-3 text-fg">Network</h1>
-        <SettingsGroup label="Connections">
-          <SettingsCard icon={Server} label="Keep connections open" control={<Switch defaultChecked />} />
-          <SettingsCard icon={Globe} label="Use the system proxy" control={<Switch />} />
-        </SettingsGroup>
-        <SettingsGroup label="Updates">
-          <SettingsCard icon={ArrowClockwise} label="Check for updates" control={<Switch defaultChecked />} />
-        </SettingsGroup>
-      </ReadingFrame>
-      <ReadingFrameStress />
-    </div>
+    <ReadingFrame>
+      <h1 className="text-title-3 text-fg">Network</h1>
+      <SettingsGroup label="Connections">
+        <SettingsCard icon={Server} label="Keep connections open" control={<Switch defaultChecked />} />
+        <SettingsCard icon={Globe} label="Use the system proxy" control={<Switch />} />
+      </SettingsGroup>
+      <SettingsGroup label="Updates">
+        <SettingsCard icon={ArrowClockwise} label="Check for updates" control={<Switch defaultChecked />} />
+      </SettingsGroup>
+    </ReadingFrame>
   );
 }
 
@@ -4434,28 +4427,25 @@ const languages = [
   { value: "vi", label: "Tiếng Việt" },
 ];
 
-/** Cards of a settings page as they stack in a group, then the stress cases of the guidelines (§6). */
+/** Cards of a settings page as they stack in a group. */
 export function SettingsCardRealistic() {
   return (
-    <div className="flex w-full max-w-reading flex-col gap-stack-xl">
-      <div className="flex flex-col gap-stack-xs">
-        <SettingsCard
-          icon={Globe}
-          label="Language"
-          control={
-            <Select aria-label="Language" items={languages} defaultValue="en" className="w-panel-xs">
-              {languages.map((language) => (
-                <SelectItem key={language.value} value={language.value}>
-                  {language.label}
-                </SelectItem>
-              ))}
-            </Select>
-          }
-        />
-        <SettingsCard icon={ArrowClockwise} label="Check for updates" description="Once a day, from the update server of this installation" control={<Switch defaultChecked />} />
-        <SettingsCard icon={Server} label="Keep connections open" control={<Switch />} />
-      </div>
-      <SettingsCardStress />
+    <div className="flex w-full max-w-reading flex-col gap-stack-xs">
+      <SettingsCard
+        icon={Globe}
+        label="Language"
+        control={
+          <Select aria-label="Language" items={languages} defaultValue="en" className="w-panel-xs">
+            {languages.map((language) => (
+              <SelectItem key={language.value} value={language.value}>
+                {language.label}
+              </SelectItem>
+            ))}
+          </Select>
+        }
+      />
+      <SettingsCard icon={ArrowClockwise} label="Check for updates" description="Once a day, from the update server of this installation" control={<Switch defaultChecked />} />
+      <SettingsCard icon={Server} label="Keep connections open" control={<Switch />} />
     </div>
   );
 }
@@ -4463,7 +4453,7 @@ export function SettingsCardRealistic() {
 /** Stress content (guidelines §6): an 80-character name with no spaces, Vietnamese, a disabled setting with its reason, no caption and no control. */
 export function SettingsCardStress() {
   return (
-    <div className="flex flex-col gap-stack-xs">
+    <div className="flex w-full max-w-reading flex-col gap-stack-xs">
       <SettingsCard icon={Server} label="orders-eu-west-1-production-replica-reader-pool-primary-connection-limit-override" description="orders-eu-west-1-production-replica-reader-pool-primary-connection-limit-override-value" control={<Switch />} />
       <SettingsCard icon={Globe} label="Mở liên kết trong thẻ mới thay vì thay thế trang hiện tại" description="Áp dụng cho mọi liên kết trong bảng điều khiển" control={<Switch defaultChecked />} />
       <SettingsCard icon={LockClosed} label="Sign in with a single sign-on provider" disabled description="Uses the provider set for this workspace" disabledReason="Managed by your administrator" control={<Switch disabled defaultChecked />} />
@@ -4506,30 +4496,27 @@ export function SettingsExpanderMinimal() {
   );
 }
 
-/** A proxy setting open on its fields, beside a closed one, then the stress content. */
+/** A proxy setting open on its fields, beside a closed one. */
 export function SettingsExpanderRealistic() {
   return (
-    <div className="flex w-full max-w-reading flex-col gap-stack-xl">
-      <div className="flex flex-col gap-stack-xs">
-        <SettingsExpander icon={Globe} label="Proxy" description="For connections that leave this network" value="proxy.internal:3128" defaultOpen>
-          <Field>
-            <FieldLabel>Proxy URL</FieldLabel>
-            <Input defaultValue="http://proxy.internal:3128" className="w-panel-sm" />
-          </Field>
-          <Field>
-            <FieldLabel>Hosts reached directly</FieldLabel>
-            <Textarea rows={3} defaultValue={"localhost\n*.internal"} />
-            <FieldDescription>One per line</FieldDescription>
-          </Field>
-        </SettingsExpander>
-        <SettingsExpander icon={Server} label="Trusted hosts" value="3 hosts">
-          <Field>
-            <FieldLabel>Hosts</FieldLabel>
-            <Textarea rows={3} defaultValue={"db-1.internal\ndb-2.internal\nnats.internal"} />
-          </Field>
-        </SettingsExpander>
-      </div>
-      <SettingsExpanderStress />
+    <div className="flex w-full max-w-reading flex-col gap-stack-xs">
+      <SettingsExpander icon={Globe} label="Proxy" description="For connections that leave this network" value="proxy.internal:3128" defaultOpen>
+        <Field>
+          <FieldLabel>Proxy URL</FieldLabel>
+          <Input defaultValue="http://proxy.internal:3128" className="w-panel-sm" />
+        </Field>
+        <Field>
+          <FieldLabel>Hosts reached directly</FieldLabel>
+          <Textarea rows={3} defaultValue={"localhost\n*.internal"} />
+          <FieldDescription>One per line</FieldDescription>
+        </Field>
+      </SettingsExpander>
+      <SettingsExpander icon={Server} label="Trusted hosts" value="3 hosts">
+        <Field>
+          <FieldLabel>Hosts</FieldLabel>
+          <Textarea rows={3} defaultValue={"db-1.internal\ndb-2.internal\nnats.internal"} />
+        </Field>
+      </SettingsExpander>
     </div>
   );
 }
@@ -4537,7 +4524,7 @@ export function SettingsExpanderRealistic() {
 /** Stress content (guidelines §6): nothing set, an 80-character value with no spaces, Vietnamese, a disabled setting with its reason. */
 export function SettingsExpanderStress() {
   return (
-    <div className="flex flex-col gap-stack-xs">
+    <div className="flex w-full max-w-reading flex-col gap-stack-xs">
       <SettingsExpander icon={Server} label="Trusted hosts" value="None">
         <Field>
           <FieldLabel>Hosts</FieldLabel>
@@ -4597,7 +4584,7 @@ export function SettingsGroupMinimal() {
   );
 }
 
-/** Two groups of a settings page, spaced apart as a ReadingFrame spaces them, then the stress content. */
+/** Two groups of a settings page, spaced apart as a ReadingFrame spaces them. */
 export function SettingsGroupRealistic() {
   return (
     <div className="flex w-full max-w-reading flex-col gap-stack-xl">
@@ -4608,7 +4595,6 @@ export function SettingsGroupRealistic() {
       <SettingsGroup label="Updates">
         <SettingsCard icon={ArrowClockwise} label="Check for updates" control={<Switch defaultChecked />} />
       </SettingsGroup>
-      <SettingsGroupStress />
     </div>
   );
 }
@@ -4616,7 +4602,7 @@ export function SettingsGroupRealistic() {
 /** Stress content (guidelines §6): a group with no cards, an 80-character header with no spaces, Vietnamese, a disabled setting with its reason. */
 export function SettingsGroupStress() {
   return (
-    <div className="flex flex-col gap-stack-xl">
+    <div className="flex w-full max-w-reading flex-col gap-stack-xl">
       <SettingsGroup label="Extensions" />
       <SettingsGroup label="orders-eu-west-1-production-replica-reader-pool-primary-connection-settings-group">
         <SettingsCard label="Keep connections open" control={<Switch />} />

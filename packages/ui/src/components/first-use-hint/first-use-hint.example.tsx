@@ -17,7 +17,7 @@ export function FirstUseHintMinimal() {
   );
 }
 
-/** A changed behaviour with a title, then the stress content. */
+/** A changed behaviour with a title. */
 export function FirstUseHintRealistic() {
   const refresh = useRef<HTMLButtonElement>(null);
   return (
@@ -28,7 +28,6 @@ export function FirstUseHintRealistic() {
       <FirstUseHint id="example.realistic.auto-refresh" anchor={refresh} title="Refresh now runs every 10 s">
         Lists refresh by themselves while this tab is open. Choose another interval, or Off, in the button's menu.
       </FirstUseHint>
-      <FirstUseHintStress />
     </div>
   );
 }

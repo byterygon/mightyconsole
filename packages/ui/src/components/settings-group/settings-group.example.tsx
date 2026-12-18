@@ -13,7 +13,7 @@ export function SettingsGroupMinimal() {
   );
 }
 
-/** Two groups of a settings page, spaced apart as a ReadingFrame spaces them, then the stress content. */
+/** Two groups of a settings page, spaced apart as a ReadingFrame spaces them. */
 export function SettingsGroupRealistic() {
   return (
     <div className="flex w-full max-w-reading flex-col gap-stack-xl">
@@ -24,7 +24,6 @@ export function SettingsGroupRealistic() {
       <SettingsGroup label="Updates">
         <SettingsCard icon={ArrowClockwise} label="Check for updates" control={<Switch defaultChecked />} />
       </SettingsGroup>
-      <SettingsGroupStress />
     </div>
   );
 }
@@ -32,7 +31,7 @@ export function SettingsGroupRealistic() {
 /** Stress content (guidelines §6): a group with no cards, an 80-character header with no spaces, Vietnamese, a disabled setting with its reason. */
 export function SettingsGroupStress() {
   return (
-    <div className="flex flex-col gap-stack-xl">
+    <div className="flex w-full max-w-reading flex-col gap-stack-xl">
       <SettingsGroup label="Extensions" />
       <SettingsGroup label="orders-eu-west-1-production-replica-reader-pool-primary-connection-settings-group">
         <SettingsCard label="Keep connections open" control={<Switch />} />
