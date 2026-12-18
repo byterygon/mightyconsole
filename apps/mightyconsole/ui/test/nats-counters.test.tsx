@@ -99,7 +99,7 @@ describe("Counters", () => {
     await waitFor(() => byText("pageviews.signup") !== null, "the rows");
     await click(byRole("button", "Start pageviews.signup again from 0…"));
     const dialog = dialogWith("Start pageviews.signup again from 0 in PAGEVIEWS on edge-nats?")!;
-    expect(dialog.textContent).toContain("its total of 1,002 goes");
+    expect(dialog.textContent).toContain("its total of 1,002 is lost");
     await click(byRole("button", "Start again from 0", dialog));
     await settle();
     expect(purge).toHaveBeenCalledWith({ connId: "c1", stream: "PAGEVIEWS", subject: "pageviews.signup" });

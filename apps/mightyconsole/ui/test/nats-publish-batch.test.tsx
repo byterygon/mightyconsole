@@ -61,14 +61,14 @@ describe("the atomic batch", () => {
     expect(byText("atomic publish batch contains duplicate message id")).not.toBeNull();
     expect(byText("(10201)")).not.toBeNull();
     expect(document.querySelectorAll("[data-testid=batch-row]")).toHaveLength(2);
-    expect(byText("The server does not say which message it means: this one could be.")).not.toBeNull();
+    expect(byText("The server does not say which message it means. This one could be.")).not.toBeNull();
   });
 
   test("an id used twice, or a stream without atomic batches, keeps Publish off", async () => {
     const publishBatch = vi.fn();
     show(publishBatch);
     await pasteLines('{"subject":"orders.a","headers":{"Nats-Msg-Id":"1"}}\n{"subject":"orders.b","headers":{"Nats-Msg-Id":"1"}}');
-    await waitFor(() => byText(/also on message 1/) !== null, "the problem");
+    await waitFor(() => byText(/Message 1 has this Nats-Msg-Id too/) !== null, "the problem");
     expect((byRole("button", "Publish all or none") as HTMLButtonElement).disabled).toBe(true);
     cleanup();
     show(publishBatch);

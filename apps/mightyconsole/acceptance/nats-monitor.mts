@@ -260,7 +260,7 @@ async function serverStops(walk: Walk, server: Awaited<ReturnType<typeof ownServ
   const reload = `[...document.querySelectorAll("[role=menuitem]")].find((m) => ${TEXT}(m).startsWith("Reload"))`;
   await until(reload, "the tab's menu");
   await run(`__mc.click(${reload})`);
-  await until(`__mc.has("The Monitor could not read the server") && ${button("Retry")}`, "the error with Retry", 20_000);
+  await until(`__mc.has("Unable to read the server") && ${button("Retry")}`, "the error with Retry", 20_000);
   await notLive("after it was opened on a stopped server");
   if (await run<boolean>(`Boolean(${totals}) || __mc.has("0 streams")`)) throw new Error("zeros where nothing was read");
   await shot("opened after the server stopped");

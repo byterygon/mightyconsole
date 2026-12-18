@@ -115,7 +115,7 @@ describe("the Health rules sheet", () => {
   test("read only without the right to edit the profile", async () => {
     sheet(record({ access: "use" }), vi.fn());
     await waitFor(() => byText("Health rules · ORDERS") !== null, "the sheet");
-    expect(byText(/Read only: changing thresholds needs the right to edit the profile edge-nats/)).not.toBeNull();
+    expect(byText(/Read only. Changing thresholds needs the right to edit the profile edge-nats/)).not.toBeNull();
     expect(byRole("button", "Save")).toBeNull();
     expect((byRole("textbox", "Near a limit · Warning at") as HTMLInputElement).disabled).toBe(true);
     expect(byText("Kept for streams that no longer exist")).toBeNull();
