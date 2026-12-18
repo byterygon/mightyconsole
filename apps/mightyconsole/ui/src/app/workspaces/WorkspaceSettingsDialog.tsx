@@ -29,7 +29,7 @@ import { toolIcon } from "@/tools/registry";
 import type { DescribedError, ToolModule } from "@/tools/types";
 import { useAccess } from "../access-ui";
 import type { MightyClient } from "../client";
-import { SettingRow } from "../dialogs/SettingsDialog";
+import { SettingRow } from "../settings-page";
 import { describeError } from "../messages";
 import { HostEditor } from "../ssh-hosts/HostEditor";
 import { HostsSection } from "../ssh-hosts/HostsSection";

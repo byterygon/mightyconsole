@@ -12,11 +12,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { IconButton } from "@/components/ui/icon-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ArrowClockwise, ArrowCounterclockwise, Dismiss, Link, Pin, PinOff, TabAdd, TabDesktop, TabDesktopCopy, WindowNew } from "@/lib/icons";
+import { ArrowClockwise, ArrowCounterclockwise, Dismiss, Link, Pin, PinOff, Settings as SettingsIcon, TabAdd, TabDesktop, TabDesktopCopy, WindowNew } from "@/lib/icons";
 import { toolById, toolIcon } from "@/tools/registry";
 import type { LiveState, TabRecord, ToolModule } from "@/tools/types";
 import { bindingOf } from "./shortcuts";
-import { isNewTab } from "./tab-history";
+import { isNewTab, isSettingsTab, isShellTab } from "./tab-history";
 import type { ConnState, MissingLink } from "./store";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
@@ -88,7 +88,7 @@ export function TabStrip(props: TabStripProps) {
     const tool = toolById(tools, toolId);
     return tool ? <Icon icon={toolIcon(tool)} /> : undefined;
   };
-  const tabMark = (t: TabRecord) => (isNewTab(t) ? <Icon icon={TabDesktop} /> : markOf(t.tool));
+  const tabMark = (t: TabRecord) => (isNewTab(t) ? <Icon icon={TabDesktop} /> : isSettingsTab(t) ? <Icon icon={SettingsIcon} /> : markOf(t.tool));
 
   const target = menuFor ?? lastMenu.current;
   const menuTab = target ? tabs.find((t) => t.id === target) : undefined;
@@ -96,8 +96,8 @@ export function TabStrip(props: TabStripProps) {
   // Close others, to the right and of the connection leave pinned tabs (68 (y)).
   const others = menuTab ? tabs.filter((t) => t !== menuTab && !t.pinned) : [];
   const right = menuTab ? tabs.slice(menuAt + 1).filter((t) => !t.pinned) : [];
-  // A New tab page names no place or connection: no Duplicate, Copy link or Close tabs of it.
-  const placeless = menuTab ? isNewTab(menuTab) : false;
+  // A New tab page or Settings names no connection, and Settings is one tab: no Duplicate, Copy link or Close tabs of it.
+  const placeless = menuTab ? isShellTab(menuTab) : false;
   const sameConn = menuTab && !placeless ? tabs.filter((t) => !t.pinned && t.tool === menuTab.tool && t.profileId === menuTab.profileId) : [];
 
   return (

@@ -11,7 +11,7 @@ import type { AppStorage, WorkspaceKey } from "@/profiles/storage";
 import type { DescribedError, LiveState, TabEntry, TabPlace, TabRecord } from "@/tools/types";
 import { type Appearance, DEFAULT_APPEARANCE, isPreset } from "./presets";
 import type { ServerStatus } from "./supervisor";
-import { NEW_TAB_KIND, fillEntries, goTab, initialHistory, migrateTab, newTabEntry, placeHas, placeOf, pushPlace, replacePlace, stepTab } from "./tab-history";
+import { SETTINGS_KIND, fillEntries, goTab, initialHistory, isShellTab, migrateTab, newTabEntry, placeHas, placeOf, pushPlace, replacePlace, settingsEntry, stepTab } from "./tab-history";
 
 export const SETTINGS_VERSION = 1;
 /**
@@ -121,7 +121,6 @@ export type Dialog =
   /** DOC-25 §3.4.9: the browser's own profiles to the server. */
   | { kind: "moveProfiles" }
   | { kind: "import" }
-  | { kind: "settings" }
   | { kind: "about" }
   | { kind: "shortcuts" }
   | { kind: "closeTab"; id: string };
@@ -199,6 +198,8 @@ export type Action =
   | { type: "reloadTab"; id: string }
   /** A New tab page at the end of the strip, focused (68 (n), (q)); `title` in the UI's language. */
   | { type: "newTab"; title: string }
+  /** Focuses the Settings tab, at `view` when given, or opens it at the end of the strip (TSK-304). */
+  | { type: "settingsTab"; title: string; view?: string }
   /** Another window's saved tabs, restored at the end of this strip (68 (i), Restore here); the first is focused. */
   | { type: "adoptTabs"; tabs: TabRecord[] }
   | { type: "closeTab"; id: string }
@@ -370,6 +371,9 @@ function reduce(state: State, action: Action): State {
     case "reopenTab": {
       const closed = state.closedTabs.find((t) => t.id === action.id);
       if (!closed || state.tabs.some((t) => t.id === action.id)) return state;
+      // One Settings tab: reopening a closed one focuses the one open.
+      const settings = closed.kind === SETTINGS_KIND ? state.tabs.find((t) => t.kind === SETTINGS_KIND) : undefined;
+      if (settings) return { ...state, activeTab: settings.id, closedTabs: state.closedTabs.filter((t) => t.id !== action.id), missingLink: null };
       const { closedAt, ...rest } = closed;
       const tab = stepTab(rest, action.step);
       // Where it was, kept inside its block: a pinned tab among the pinned, another after them.
@@ -395,6 +399,16 @@ function reduce(state: State, action: Action): State {
     case "newTab": {
       const entry = newTabEntry(action.title);
       const tab: TabRecord = { id: freeId([...state.tabs, ...state.closedTabs], "newtab"), tool: "", profileId: "", kind: entry.kind, params: {}, title: entry.title, pinned: false, history: initialHistory(entry) };
+      return { ...state, tabs: [...state.tabs, tab], activeTab: tab.id, missingLink: null };
+    }
+    case "settingsTab": {
+      const open = state.tabs.find((t) => t.kind === SETTINGS_KIND);
+      if (open) {
+        const shown = action.view === undefined || open.params["view"] === action.view ? state : mapTab(state, open.id, (t) => replacePlace(t, settingsEntry(action.title, action.view!)));
+        return { ...shown, activeTab: open.id, missingLink: null };
+      }
+      const entry = settingsEntry(action.title, action.view ?? "appearance");
+      const tab: TabRecord = { id: freeId([...state.tabs, ...state.closedTabs], "settings"), tool: "", profileId: "", kind: entry.kind, params: entry.params, title: entry.title, pinned: false, history: initialHistory(entry) };
       return { ...state, tabs: [...state.tabs, tab], activeTab: tab.id, missingLink: null };
     }
     case "adoptTabs": {
@@ -541,7 +555,7 @@ export function tabsOfSet(raw: unknown, tools: readonly string[]): TabRecord[] {
   return raw
     .filter((t): t is TabRecord => {
       const r = t as Partial<TabRecord>;
-      return typeof r?.id === "string" && typeof r.tool === "string" && (tools.includes(r.tool) || (r.tool === "" && r.kind === NEW_TAB_KIND)) && typeof r.profileId === "string" && typeof r.kind === "string" && typeof r.title === "string" && typeof r.params === "object" && r.params !== null;
+      return typeof r?.id === "string" && typeof r.tool === "string" && (tools.includes(r.tool) || (r.tool === "" && typeof r.kind === "string" && isShellTab({ kind: r.kind }))) && typeof r.profileId === "string" && typeof r.kind === "string" && typeof r.title === "string" && typeof r.params === "object" && r.params !== null;
     })
     .map((t) => migrateTab({ ...t, pinned: t.pinned === true }));
 }

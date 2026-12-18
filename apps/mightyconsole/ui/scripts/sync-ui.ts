@@ -41,6 +41,8 @@ export const ITEMS = [
   "multi-select",
   // TSK-277 (NATS schedules): the date and time a schedule fires.
   "date-picker", "time-picker",
+  // TSK-304 (Settings as a full page): a setting per card, its group, the card that opens, the reading width.
+  "settings-card", "settings-group", "settings-expander", "reading-frame",
 ];
 
 interface Item {

@@ -35,7 +35,7 @@ const classes = {
   fields: "flex min-w-0 flex-1 flex-col gap-stack-md",
 } as const;
 
-export interface SettingsExpanderProps extends Omit<CollapsiblePrimitive.Root.Props, "className" | "children"> {
+interface SettingsExpanderBaseProps extends Omit<CollapsiblePrimitive.Root.Props, "className" | "children" | "disabled"> {
   /** The setting's name, in text.body-1. A long one wraps. */
   label: ReactNode;
   /** One short caption line under the name. */
@@ -44,24 +44,36 @@ export interface SettingsExpanderProps extends Omit<CollapsiblePrimitive.Root.Pr
   value?: ReactNode | undefined;
   /** A 20 px icon on the left, in color.fg.muted; the fields are indented to line up with the name. */
   icon?: IconDefinition | undefined;
-  /** The setting cannot be changed: it does not open, the name dims and the caption says why. */
-  disabled?: boolean | undefined;
-  /** Why it is disabled; shown in the caption line in place of the description while disabled. */
-  disabledReason?: ReactNode | undefined;
   /** The fields shown while open, a column space.stack.md apart. */
   children?: ReactNode | undefined;
   /** Extra classes on the card, merged after the component's own so they win. */
   className?: string | undefined;
 }
 
+/** A disabled setting says why: `disabled` needs a `disabledReason`, as on SettingsCard. */
+export type SettingsExpanderProps = SettingsExpanderBaseProps &
+  (
+    | {
+        /** The setting can be changed (the default). */
+        disabled?: false | undefined;
+        disabledReason?: ReactNode | undefined;
+      }
+    | {
+        /** The setting cannot be changed: it does not open (not even with `defaultOpen`), the name dims and the caption says why. */
+        disabled: true;
+        /** Why it is disabled; shown in the caption line in place of the description while disabled. */
+        disabledReason: ReactNode;
+      }
+  );
+
 /** A settings card that opens to the fields of its setting. The ref reaches the card's `<div>`. */
-export function SettingsExpander({ label, description, value, icon, disabled = false, disabledReason, children, className, onOpenChange, ...props }: SettingsExpanderProps) {
+export function SettingsExpander({ label, description, value, icon, disabled = false, disabledReason, children, className, onOpenChange, defaultOpen, ...props }: SettingsExpanderProps) {
   const id = useId();
   const caption = disabled && disabledReason !== undefined ? disabledReason : description;
   return (
     // Base UI's Trigger has no focusableWhenDisabled: a disabled expander stays a focusable button
     // (aria-disabled) so its reason is reachable, and a press is cancelled in onOpenChange instead.
-    <CollapsiblePrimitive.Root data-slot="settings-expander" disabled={disabled} className={cn(settingsCardClasses.surface, className)} {...props} onOpenChange={(open, details) => (disabled ? details.cancel() : onOpenChange?.(open, details))}>
+    <CollapsiblePrimitive.Root data-slot="settings-expander" disabled={disabled} className={cn(settingsCardClasses.surface, className)} defaultOpen={disabled ? false : defaultOpen} {...props} onOpenChange={(open, details) => (disabled ? details.cancel() : onOpenChange?.(open, details))}>
       <CollapsiblePrimitive.Trigger data-slot="settings-expander-trigger" disabled={false} aria-disabled={disabled || undefined} className={cn(classes.trigger)}>
         {icon ? (
           <span className={settingsCardClasses.icon}>

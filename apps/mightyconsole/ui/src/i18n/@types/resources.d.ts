@@ -6115,25 +6115,28 @@ export default interface Resources {
     }
   },
   "settings": {
-    "advanced": {
+    "browser": {
       "forget": "Forget everything in this browser",
       "forgetButton": "Forget everything",
-      "forgetDescription": "Deletes every profile, secret, tab and setting here.",
-      "inIndexedDb": "Profiles are kept in this browser's IndexedDB.",
-      "inMemory": "Profiles are kept in memory only: this browser refused IndexedDB.",
+      "forgetDescription": "Deletes every profile, secret, tab and setting here",
+      "inIndexedDb": "Profiles are kept in this browser's IndexedDB",
+      "inMemory": "Profiles live in memory only. The browser refused IndexedDB.",
       "server": "Server",
       "typeForget": "Type FORGET to confirm"
     },
     "density": {
       "comfortable": "Comfortable",
       "compact": "Compact",
-      "description": "Compact fits more rows.",
+      "description": "Compact fits more rows",
       "label": "Density"
     },
-    "description": "Changes apply at once and are kept in this browser.",
     "editorFontSize": "Editor font size",
+    "group": {
+      "amounts": "Messages and lines",
+      "timeLimits": "Time limits"
+    },
     "language": {
-      "description": "Kept on your account, so every browser you sign in from speaks it.",
+      "description": "Kept on the account, for every browser",
       "label": "Language",
       "notSaved": "The language was not saved to your account",
       "notSavedDescription": "It applies in this browser; other browsers keep the one they had.",
@@ -6141,12 +6144,12 @@ export default interface Resources {
     },
     "live": {
       "buffer": "Messages kept in a live view",
-      "bufferDescription": "Older ones are dropped from the view.",
+      "bufferDescription": "Older messages leave the view",
       "consumeLimit": "Messages a consume reads by default",
-      "filterTimeout": "Time limit of the filter's jq on one message, in seconds",
-      "filterTimeoutDescription": "Past it, the message counts as a decode error. 0.5 to 30 s.",
-      "jqTimeout": "Time limit of a jq query, in seconds",
-      "jqTimeoutDescription": "The server stops a query that runs longer (0.5 to 30 s).",
+      "filterTimeout": "Filter time limit per message, in seconds",
+      "filterTimeoutDescription": "A slower message counts as a decode error. 0.5 to 30 s.",
+      "jqTimeout": "jq query time limit, in seconds",
+      "jqTimeoutDescription": "The server stops a slower query. 0.5 to 30 s.",
       "logBuffer": "Lines kept in a log view"
     },
     "map": {
@@ -6159,9 +6162,9 @@ export default interface Resources {
       "exportAll": "Export all profiles",
       "import": "Import profiles",
       "importButton": "Import…",
-      "importFrom": "From a file another browser exported.",
-      "kept": "{{count}} profile in this browser." | "{{count}} profiles in this browser.",
-      "keptStored": "{{count}} profile in this browser, {{size}} stored." | "{{count}} profiles in this browser, {{size}} stored."
+      "importFrom": "From a file another browser exported",
+      "kept": "{{count}} profile in this browser" | "{{count}} profiles in this browser",
+      "keptStored": "{{count}} profile in this browser, {{size}} stored" | "{{count}} profiles in this browser, {{size}} stored"
     },
     "scheme": {
       "dark": "Dark",
@@ -6170,8 +6173,8 @@ export default interface Resources {
       "system": "System"
     },
     "section": {
-      "advanced": "Advanced",
       "appearance": "Appearance",
+      "browser": "This browser",
       "live": "Live views",
       "networkMap": "Network",
       "profiles": "Profiles"

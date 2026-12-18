@@ -67,10 +67,12 @@ async function labSshTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" 
   const key = readFileSync(join(LAB_GENERATED, docker.keyFile), "utf8");
   const inDialog = (selector: string, label: string) => `[...document.querySelectorAll("[role=dialog] ${selector}")].find((el) => el.textContent.trim() === ${JSON.stringify(label)})`;
   const option = (text: string) => `[...document.querySelectorAll("[role=option]")].find((o) => o.textContent.trim().startsWith(${JSON.stringify(text)}))`;
+  // Settings is a tab (TSK-304): its sections are tabs of the page.
+  const section = (label: string) => `[...document.querySelectorAll("[data-testid=settings-page] [role=tab]")].find((el) => el.textContent.trim() === ${JSON.stringify(label)})`;
   await until(`__mc.button("Settings")`, "the settings button");
   await run(`__mc.click(__mc.button("Settings"))`);
-  await until(inDialog("button, [role=tab]", "Network"), "the settings");
-  await run(`__mc.click(${inDialog("button, [role=tab]", "Network")})`);
+  await until(section("Network"), "the settings");
+  await run(`__mc.click(${section("Network")})`);
   await until(`__mc.button("SSH host")`, "the network map");
   await run(`__mc.click(__mc.button("SSH host"))`);
   // "Private key" is also the authentication choice's label.
@@ -88,8 +90,7 @@ async function labSshTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" 
   await run(`__mc.click(${inDialog("button", "Save host")})`);
   await until(`!${keyText} && __mc.has("lab-host")`, "the saved host", 10_000);
   await shot("ssh host");
-  await run(`__mc.click(${inDialog("button", "Close")})`);
-  await until(`!document.querySelector("[role=dialog]")`, "the settings closed");
+  await until(`!document.querySelector("[role=dialog]")`, "the SSH host sheet closed");
 
   await run(`__mc.click(__mc.button("Docker"))`);
   await until(`__mc.button("Add connection")`, "the Docker connection list");

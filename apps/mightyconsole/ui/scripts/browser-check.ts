@@ -625,8 +625,8 @@ async function main(): Promise<number> {
     const openMap = async () => {
       await until(page, `__mc.button("Settings")`, "the Settings button");
       await run(page, `__mc.click(__mc.button("Settings"))`);
-      await until(page, `[...document.querySelectorAll("[role=tab]")].some((t) => t.textContent.trim() === "Network")`, "Settings → Network");
-      await run(page, `__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Network"))`);
+      await until(page, `[...document.querySelectorAll("[data-testid=settings-page] [role=tab]")].some((t) => t.textContent.trim() === "Network")`, "Settings → Network");
+      await run(page, `__mc.click([...document.querySelectorAll("[data-testid=settings-page] [role=tab]")].find((t) => t.textContent.trim() === "Network"))`);
       await until(page, map, "the network map");
     };
     const node = (name: string) => `[...document.querySelectorAll("[data-node]")].find((n) => n.querySelector("span span")?.textContent === ${JSON.stringify(name)})`;
@@ -672,14 +672,14 @@ async function main(): Promise<number> {
     await until(page, `document.body.textContent.includes("corp-a cannot be deleted")`, "delete refused while something hangs below");
     await pressIn(`document.querySelector("[role=alertdialog]")`, "Close");
 
-    // At 1280 × 720 the panel stays beside the map and the dialog does not scroll (the map may, inside).
+    // At 1280 × 720 the panel stays beside the map and the Settings page does not scroll (the map may, inside).
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     await sleep(600);
     check(
       await page.evaluate<boolean>(`(() => { const a = ${map}.querySelector("aside").getBoundingClientRect(); const m = ${map}.querySelector("[role=group]").getBoundingClientRect(); return a.left >= m.right && a.top < innerHeight; })()`),
       "at 1280 × 720 the panel is not beside the map",
     );
-    check(await page.evaluate<boolean>(`["dialog-content", "dialog-body"].every((slot) => { const el = document.querySelector("[data-slot=" + slot + "]"); return el.scrollHeight <= el.clientHeight + 1; })`), "at 1280 × 720 the Settings dialog scrolls");
+    check(await page.evaluate<boolean>(`(() => { const el = document.querySelector("[data-testid=settings-network]"); return el.scrollHeight <= el.clientHeight + 1; })()`), "at 1280 × 720 the Settings page scrolls");
     // At 1024 × 768 the panel was once under the map, out of view (TSK-165): it stays beside it.
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
     await sleep(600);
@@ -688,8 +688,9 @@ async function main(): Promise<number> {
       "at 1024 × 768 the panel is not beside the map, in view",
     );
     check(await page.evaluate<boolean>(`!!${map}.querySelector("[data-testid=map-grid]")`), "the network map has no dot grid");
-    await run(page, `__mc.click([...document.querySelectorAll("[data-slot=dialog-footer] button")].find((b) => b.textContent.trim() === "Close"))`);
-    await until(page, `!${map}`, "Settings closes");
+    // Settings is a tab (TSK-304): close it, so the next load restores the Messages tab.
+    await run(page, `__mc.click(document.querySelector("[data-slot=tabs-item]:has([aria-selected=true]) [data-slot=tabs-close]"))`);
+    await until(page, `!${map}`, "the Settings tab closes");
     await page.send("Emulation.clearDeviceMetricsOverride", {});
 
     // 3b. Monaco cold (TSK-93): the restored Messages tab's jq editor, three loads.

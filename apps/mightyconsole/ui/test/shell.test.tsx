@@ -519,14 +519,12 @@ describe("keyboard, palette, dialogs (spec §3.3, §3.4, §3.6)", () => {
     const fake = createFakeServices();
     await mount(fake);
     await key(",", { ctrlKey: true });
-    await waitFor(() => dialogWith("Changes apply at once") !== null, "Settings");
-    for (const tab of ["Appearance", "Live views", "Profiles", "Advanced"]) expect(byRole("tab", tab)).not.toBeNull();
+    await waitFor(() => document.querySelector("[data-testid=settings-page]") !== null, "Settings");
+    for (const tab of ["Appearance", "Live views", "Profiles", "This browser"]) expect(byRole("tab", tab)).not.toBeNull();
     await click(byRole("button", "Compact"));
     await waitFor(() => document.documentElement.dataset["density"] === "compact", "compact density");
     await click(byRole("button", "Dark"));
     await waitFor(() => document.documentElement.dataset["theme"] === "dark", "dark theme");
-    await key("Escape");
-    await waitFor(() => dialogWith("Changes apply at once") === null, "Settings to close");
     await click(byRole("button", "About Mightyconsole"));
     await waitFor(() => dialogWith("About Mightyconsole") !== null, "About");
     const about = dialogWith("About Mightyconsole")!.textContent ?? "";

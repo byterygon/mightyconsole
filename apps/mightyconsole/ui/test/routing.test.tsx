@@ -462,3 +462,76 @@ describe("the shell on the router (DOC-21 §3.7)", () => {
     expect(tabNamed("Page 5")).not.toBeNull();
   });
 });
+
+describe("the Settings tab (TSK-304)", () => {
+  const settingsTabs = () => Array.from(document.querySelectorAll<HTMLElement>("[role=tab]")).filter((t) => t.textContent?.trim() === "Settings");
+  const heading = () => document.querySelector<HTMLElement>("[data-testid=settings-page] [role=tabpanel]:not([hidden]) h1")?.textContent ?? "";
+
+  test("/settings and /settings/<section> name the Settings tab", () => {
+    const router = createAppRouter(tools, () => null, createMemoryHistory({ initialEntries: ["/"] }), { mode: "memory", basePath: "" });
+    expect(targetOf(router, parse(router, "/settings"), tools)).toEqual({ type: "settings" });
+    expect(targetOf(router, parse(router, "/settings/live"), tools)).toEqual({ type: "settings", view: "live" });
+  });
+
+  test("the button and Ctrl+, open one Settings tab and focus it again; the URL follows the section", async () => {
+    const fake = createFakeServices();
+    await fake.storage.putProfile(profile());
+    const { history } = await mount(fake);
+    await openFirstPage();
+    await key(",", { ctrlKey: true }, document.body);
+    await waitFor(() => settingsTabs().length === 1 && heading() === "Appearance", "the Settings tab");
+    await waitFor(() => history.location.href === "/settings/appearance", "its URL");
+    expect(document.querySelector("[data-testid=settings-page] nav")?.textContent).toContain("Settings");
+    // Another tab, then the header's button: the same Settings tab, focused.
+    await click(tabNamed("Page 0"));
+    await waitFor(() => history.location.href === "/walk/lab/pages/0/view", "the page's URL");
+    await click(byRole("button", "Settings"));
+    await waitFor(() => history.location.href === "/settings/appearance", "Settings focused");
+    expect(settingsTabs()).toHaveLength(1);
+    expect(settingsTabs()[0]!.getAttribute("aria-selected")).toBe("true");
+    await key(",", { ctrlKey: true }, document.body);
+    expect(settingsTabs()).toHaveLength(1);
+
+    // A section picked: the title and the URL follow, with no step in the tab's history.
+    const length = history.length;
+    await click(byRole("tab", "Live views"));
+    await waitFor(() => heading() === "Live views" && history.location.href === "/settings/live", "Live views");
+    expect(history.length).toBe(length);
+    // The section list by keyboard: the arrows move, Enter picks.
+    const live = byRole("tab", "Live views")!;
+    live.focus();
+    await key("ArrowDown", {}, live);
+    expect(document.activeElement?.textContent).toBe("Profiles");
+    await key("Enter", {}, document.activeElement);
+    await click(document.activeElement as HTMLElement);
+    await waitFor(() => heading() === "Profiles" && history.location.href === "/settings/profiles", "Profiles by keyboard");
+  });
+
+  test("a change applies at once; the page has no Save and no Close", async () => {
+    const fake = createFakeServices();
+    await fake.storage.putProfile(profile());
+    await mount(fake, "/settings/appearance");
+    await waitFor(() => heading() === "Appearance", "Settings from its URL");
+    const page = document.querySelector<HTMLElement>("[data-testid=settings-page]")!;
+    const buttons = Array.from(page.querySelectorAll("button")).map((b) => b.textContent?.trim());
+    expect(buttons).not.toContain("Save");
+    expect(buttons).not.toContain("Close");
+    await click(byRole("button", "Compact"));
+    await waitFor(() => document.documentElement.dataset["density"] === "compact", "compact at once");
+    // Every caption is one short line (guidelines §5).
+    for (const caption of page.querySelectorAll("[data-slot=settings-card-description]")) expect((caption.textContent ?? "").length, caption.textContent ?? "").toBeLessThanOrEqual(64);
+  });
+
+  test("a URL at a section focuses the open Settings tab there", async () => {
+    const fake = createFakeServices();
+    await fake.storage.putProfile(profile());
+    const { history } = await mount(fake, "/settings/live");
+    await waitFor(() => heading() === "Live views", "Live views from the URL");
+    // A pasted URL (an entry without a tab id), reached through Back.
+    await act(async () => history.push("/settings/browser"));
+    await act(async () => history.push("/walk/lab/pages/3/view"));
+    await act(async () => history.back());
+    await waitFor(() => heading() === "This browser", "This browser");
+    expect(settingsTabs()).toHaveLength(1);
+  });
+});

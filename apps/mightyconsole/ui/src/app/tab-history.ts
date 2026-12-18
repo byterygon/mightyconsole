@@ -117,3 +117,14 @@ export const isNewTab = (tab: { kind: string }): boolean => tab.kind === NEW_TAB
 
 /** The step of a New tab page: no tool, no profile. */
 export const newTabEntry = (title: string): TabEntry => ({ kind: NEW_TAB_KIND, params: {}, title, tool: "", profileId: "" });
+
+/** The kind of the Settings tab (TSK-304, guidelines §3: a full page); `params.view` is its section. At most one is open. */
+export const SETTINGS_KIND = "shell.settings";
+
+export const isSettingsTab = (tab: { kind: string }): boolean => tab.kind === SETTINGS_KIND;
+
+/** A tab the shell draws itself, with no tool or profile: the New tab page, Settings. */
+export const isShellTab = (tab: { kind: string }): boolean => tab.kind === NEW_TAB_KIND || tab.kind === SETTINGS_KIND;
+
+/** A step of the Settings tab at a section. */
+export const settingsEntry = (title: string, view: string): TabEntry => ({ kind: SETTINGS_KIND, params: { view }, title, tool: "", profileId: "" });

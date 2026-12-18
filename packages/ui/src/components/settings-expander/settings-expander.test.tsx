@@ -59,6 +59,12 @@ describe("SettingsExpander", () => {
     expect(trigger(container).getAttribute("aria-expanded")).toBe("false");
   });
 
+  test("disabled with defaultOpen starts closed", () => {
+    const { container } = render(<Proxy disabled defaultOpen />);
+    expect(trigger(container).getAttribute("aria-expanded")).toBe("false");
+    expect(container.textContent).not.toContain("Proxy URL");
+  });
+
   test("disabled: stays in the tab order with aria-disabled, and a press does not open or report", async () => {
     const onOpenChange = vi.fn();
     const { container } = render(<Proxy disabled onOpenChange={onOpenChange} />);
