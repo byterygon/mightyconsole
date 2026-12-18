@@ -630,7 +630,8 @@ async function main(): Promise<number> {
       await until(page, `__mc.button("Settings")`, "the Settings button");
       await run(page, `__mc.click(__mc.button("Settings"))`);
       await until(page, `[...document.querySelectorAll("[data-testid=settings-page] [role=tab]")].some((t) => t.textContent.trim() === "Network")`, "Settings → Network");
-      await run(page, `__mc.click([...document.querySelectorAll("[data-testid=settings-page] [role=tab]")].find((t) => t.textContent.trim() === "Network"))`);
+      // Focused as a person's click focuses it: a sheet closing gives focus back to the section picked last.
+      await run(page, `(() => { const t = [...document.querySelectorAll("[data-testid=settings-page] [role=tab]")].find((t) => t.textContent.trim() === "Network"); t.focus(); return __mc.click(t); })()`);
       await until(page, map, "the network map");
       // Settings is a tab beside the connection pane since TSK-304 (the dialog had the window): the
       // map needs that room too, so the pane is closed here (Mod+B) and opened again below.
@@ -682,6 +683,9 @@ async function main(): Promise<number> {
     await until(page, `document.body.textContent.includes("corp-a cannot be deleted")`, "delete refused while something hangs below");
     await pressIn(`document.querySelector("[role=alertdialog]")`, "Close");
 
+    // The narrow checks run with the connection pane open, as the guidelines' "Narrow" has it.
+    await run(page, toggleSidebar);
+    await until(page, sidebarOpen, "the connection pane open again");
     // At 1280 × 720 the panel stays beside the map and the Settings page does not scroll (the map may, inside).
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     await sleep(600);
@@ -701,8 +705,6 @@ async function main(): Promise<number> {
     // Settings is a tab (TSK-304): close it, so the next load restores the Messages tab.
     await run(page, `__mc.click(document.querySelector("[data-slot=tabs-item]:has([aria-selected=true]) [data-slot=tabs-close]"))`);
     await until(page, `!${map}`, "the Settings tab closes");
-    await run(page, toggleSidebar);
-    await until(page, sidebarOpen, "the connection pane open again");
     await page.send("Emulation.clearDeviceMetricsOverride", {});
 
     // 3b. Monaco cold (TSK-93): the restored Messages tab's jq editor, three loads.

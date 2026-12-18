@@ -5,7 +5,7 @@
 // new window never a copy, the shared set of the versions before migrated once, old sets dropped.
 import { describe, expect, test } from "vitest";
 import { DEFAULT_SETTINGS, initialState, loadPersisted, reducer } from "@/app/store";
-import { initialHistory } from "@/app/tab-history";
+import { SETTINGS_KIND, initialHistory } from "@/app/tab-history";
 import type { TabRecord } from "@/tools/types";
 import { MemoryStorage } from "@/profiles/storage";
 import { FRESH_WINDOW_NAME, type Locks, SET_TTL_MS, WINDOW_ID_KEY, claimWindow, forgetSet, setKey, takeSet, unheldSets } from "@/app/window-sets";
@@ -185,5 +185,17 @@ describe("a window's set in the store (68 (i), (w))", () => {
     expect(s.tabs.map((t) => t.id)).toEqual(["a", "a#2", "b"]);
     expect(s.tabs.every((t) => !t.pinned)).toBe(true);
     expect(s.activeTab).toBe("a#2");
+  });
+
+  test("Restore here and Reopen never make a second Settings tab", () => {
+    const settings = (id: string): TabRecord => ({ ...tab(id), tool: "", kind: SETTINGS_KIND, params: { view: "appearance" } });
+    const base = { tabs: [settings("settings"), tab("a")], activeTab: "a", layout: { sidebarOpen: true, shellSizes: [25, 75], tool: "nats", navCollapsed: null, pinnedTools: [], closedCategories: [] }, settings: DEFAULT_SETTINGS };
+    let s = initialState(base, "memory");
+    s = reducer(s, { type: "adoptTabs", tabs: [settings("settings")] });
+    expect(s.tabs.filter((t) => t.kind === SETTINGS_KIND)).toHaveLength(1);
+    s = { ...s, closedTabs: [{ ...settings("settings#2"), closedAt: 1 }] };
+    s = reducer(s, { type: "reopenTab", id: "settings#2", step: 0 });
+    expect(s.tabs.filter((t) => t.kind === SETTINGS_KIND)).toHaveLength(1);
+    expect(s.activeTab).toBe("settings");
   });
 });

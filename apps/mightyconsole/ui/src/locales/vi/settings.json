@@ -3,7 +3,7 @@
     "forget": "Xoá mọi thứ trong trình duyệt này",
     "forgetButton": "Xoá mọi thứ",
     "forgetDescription": "Xoá mọi hồ sơ, secret, tab và cài đặt ở đây",
-    "inIndexedDb": "Hồ sơ được lưu trong IndexedDB của trình duyệt này",
+    "inIndexedDb": "Chỉ được giữ trong trình duyệt này",
     "inMemory": "Hồ sơ chỉ ở trong bộ nhớ. Trình duyệt từ chối IndexedDB.",
     "server": "Máy chủ",
     "typeForget": "Gõ FORGET để xác nhận"
@@ -31,9 +31,9 @@
     "bufferDescription": "Message cũ hơn rời khỏi màn hình",
     "consumeLimit": "Số message một lần consume đọc theo mặc định",
     "filterTimeout": "Giới hạn thời gian bộ lọc cho mỗi message, tính bằng giây",
-    "filterTimeoutDescription": "Message chậm hơn tính là lỗi giải mã. 0,5 đến 30 giây.",
+    "filterTimeoutDescription": "Dừng bước giải mã chạy lâu hơn",
     "jqTimeout": "Giới hạn thời gian truy vấn jq, tính bằng giây",
-    "jqTimeoutDescription": "Máy chủ dừng truy vấn chậm hơn. 0,5 đến 30 giây.",
+    "jqTimeoutDescription": "Dừng truy vấn jq chạy lâu hơn",
     "logBuffer": "Số dòng giữ trong màn hình log"
   },
   "map": {

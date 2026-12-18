@@ -1248,6 +1248,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         break;
       case "settings":
         dispatch({ type: "settingsTab", title: ts(($) => $.title, { ns: "settings" }) });
+        requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=settings-page] [role=tab][aria-selected=true]")?.focus());
         break;
       case "shortcuts":
         dispatch({ type: "dialog", dialog: { kind: "shortcuts" } });

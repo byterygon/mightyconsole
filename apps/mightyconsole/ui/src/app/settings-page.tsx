@@ -279,7 +279,7 @@ export function SettingsPage(props: SettingsPageProps) {
           <SettingsGroup>
             {/* A Fragment: the address is text, not a control the card names. */}
             <SettingsCard icon={Server} label={t(($) => $.browser.server)} description={props.storageKind === "memory" ? t(($) => $.browser.inMemory) : t(($) => $.browser.inIndexedDb)} control={<>{props.serverAddress}</>} />
-            <SettingsExpander icon={Delete} label={t(($) => $.browser.forget)} description={t(($) => $.browser.forgetDescription)}>
+            <SettingsExpander icon={Delete} label={t(($) => $.browser.forget)} description={t(($) => $.browser.forgetDescription)} onOpenChange={(open) => !open && setConfirm("")}>
               <div className="flex items-center gap-inline-sm">
                 <Input aria-label={t(($) => $.browser.typeForget)} placeholder={t(($) => $.browser.typeForget)} value={confirm} onValueChange={setConfirm} autoComplete="off" className="w-field" />
                 <Button

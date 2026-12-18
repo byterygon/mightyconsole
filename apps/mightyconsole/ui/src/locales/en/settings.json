@@ -3,7 +3,7 @@
     "forget": "Forget everything in this browser",
     "forgetButton": "Forget everything",
     "forgetDescription": "Deletes every profile, secret, tab and setting here",
-    "inIndexedDb": "Profiles are kept in this browser's IndexedDB",
+    "inIndexedDb": "Kept only in this browser",
     "inMemory": "Profiles live in memory only. The browser refused IndexedDB.",
     "server": "Server",
     "typeForget": "Type FORGET to confirm"
@@ -31,9 +31,9 @@
     "bufferDescription": "Older messages leave the view",
     "consumeLimit": "Messages a consume reads by default",
     "filterTimeout": "Filter time limit per message, in seconds",
-    "filterTimeoutDescription": "A slower message counts as a decode error. 0.5 to 30 s.",
+    "filterTimeoutDescription": "Stops a decode that runs longer",
     "jqTimeout": "jq query time limit, in seconds",
-    "jqTimeoutDescription": "The server stops a slower query. 0.5 to 30 s.",
+    "jqTimeoutDescription": "Stops a jq query that runs longer",
     "logBuffer": "Lines kept in a log view"
   },
   "map": {

@@ -481,6 +481,8 @@ describe("the Settings tab (TSK-304)", () => {
     await key(",", { ctrlKey: true }, document.body);
     await waitFor(() => settingsTabs().length === 1 && heading() === "Appearance", "the Settings tab");
     await waitFor(() => history.location.href === "/settings/appearance", "its URL");
+    // The shortcut moves the keyboard to the page: the selected section, not the hidden tab before.
+    await waitFor(() => document.activeElement?.getAttribute("role") === "tab" && document.activeElement.textContent === "Appearance", "focus on the Appearance section");
     expect(document.querySelector("[data-testid=settings-page] nav")?.textContent).toContain("Settings");
     // Another tab, then the header's button: the same Settings tab, focused.
     await click(tabNamed("Page 0"));
@@ -526,6 +528,13 @@ describe("the Settings tab (TSK-304)", () => {
       const panel = page.querySelector("[role=tabpanel]:not([hidden])")!;
       for (const caption of panel.querySelectorAll("[data-slot=settings-card-description]")) expect((caption.textContent ?? "").length, caption.textContent ?? "").toBeLessThanOrEqual(64);
     }
+    // The same limit for the Vietnamese captions (a toast's text, notSaved*, is not one).
+    const { VI } = await import("@/locales/vi");
+    const captions: string[] = [];
+    const walk = (o: unknown) => Object.entries(o as object).forEach(([k, v]) => (typeof v === "string" ? /(description|^in[A-Z].*)$/i.test(k) && !k.startsWith("notSaved") && captions.push(v) : walk(v)));
+    walk((VI as Record<string, unknown>)["settings"]);
+    expect(captions.length).toBeGreaterThan(5);
+    for (const c of captions) expect(c.length, c).toBeLessThanOrEqual(64);
   });
 
   test("a URL at a section focuses the open Settings tab there", async () => {
