@@ -29,9 +29,6 @@ const LIMITS = { FieldDescription: 64, DialogDescription: 80, SheetDescription: 
  */
 const KNOWN_LONG = [
   "app/network/ReachedFrom.tsx 76",
-  "tools/k8s/ConnectionForm.tsx 102",
-  "tools/k8s/ConnectionForm.tsx 109",
-  "tools/k8s/ConnectionForm.tsx 169",
   "tools/k8s/actions.tsx 139",
   "tools/nats/monitor/DeadLetters.tsx 111",
   "tools/nats/monitor/DeadLetters.tsx 91",

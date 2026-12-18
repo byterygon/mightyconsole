@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { DockerAuth, ImpactOutput, SshHostView } from "@/gen/api";
 import { directDraft } from "@/profiles/tree";
 import { ImpactDialog } from "../network/ImpactDialog";
-import { ReachedFrom } from "../network/ReachedFrom";
+import { ReachedFromSection } from "../network/ReachedFrom";
 import { draftSteps, storedSteps, useHopTree, useHostAccess } from "../network/useHopTree";
 import { PlugConnected } from "@/lib/icons";
 import { changesBelow, authLabel, DEFAULT_KEEPALIVE_SEC, DEFAULT_SSH_PORT, type HostErrors, type SavedHost, type SshHostDraft, type SshHostSecret, addressOf, draftOf, emptyDraft, fieldsOf, saveHost, testHost, validateHost } from "@/profiles/ssh-hosts";
@@ -64,11 +64,14 @@ export function HostEditor({ open, onOpenChange, client, host, ownerByDefault = 
   const [test, setTest] = useState<TestState>({ status: "idle" });
   const [trusting, setTrusting] = useState(false);
   const [impact, setImpact] = useState<ImpactOutput | null>(null);
+  // Bumped when the sheet opens: the form remounts, so its sections start from the new draft.
+  const [opened, setOpened] = useState(0);
   const tree = useHopTree();
   const hostAccess = useHostAccess();
   useEffect(() => {
     if (!open) return;
     setDraft(host ? draftOf(host) : { ...emptyDraft(), owner: ownerByDefault });
+    setOpened((n) => n + 1);
     setErrors({});
     setSaveError(null);
     setTest({ status: "idle" });
@@ -144,6 +147,7 @@ export function HostEditor({ open, onOpenChange, client, host, ownerByDefault = 
         </SheetHeader>
         <SheetBody>
           <form
+            key={opened}
             id="ssh-host-form"
             className="flex flex-col gap-stack-md"
             onSubmit={(e) => {
@@ -261,7 +265,7 @@ export function HostEditor({ open, onOpenChange, client, host, ownerByDefault = 
             ) : null}
             {/* One owner to choose: say how a team gets a host, as the choice would have. */}
             {!host && new Set([ownerByDefault, ...owners]).size < 2 ? <p className="text-caption-1 text-fg-muted">{t(($) => $.editor.personalOnly)}</p> : null}
-            <ReachedFrom
+            <ReachedFromSection
               tree={tree}
               owner={draft.owner}
               selfKey={host ? `sshHost/${host.id}` : undefined}

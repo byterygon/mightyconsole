@@ -1,7 +1,7 @@
 // The Temporal profile (Mightyconsole spec §9.1): its versioned schema, defaults, validation and
 // the input of `temporal.connect`. Pure, so the form and the tests share it.
 import { i18n } from "@/i18n/i18n";
-import { hasSecret, type ProfileRecord } from "@/profiles/record";
+import { badNumber, hasSecret, type ProfileRecord } from "@/profiles/record";
 import type { FieldErrors, ProfileSchema } from "../types";
 
 export const DEFAULT_ADDRESS = "127.0.0.1:7233";
@@ -40,7 +40,8 @@ export interface ExternalStorageFields {
   /** Other buckets references may name, comma or line separated. */
   readBuckets: string;
   caPem: string;
-  thresholdBytes?: number | undefined;
+  /** A number, or the text as typed while it is not one (validate refuses it). */
+  thresholdBytes?: number | string | undefined;
 }
 
 export function externalStorageOf(fields: Record<string, unknown>): ExternalStorageFields {
@@ -55,7 +56,7 @@ export function externalStorageOf(fields: Record<string, unknown>): ExternalStor
     readBuckets: text(o["readBuckets"]),
     caPem: text(o["caPem"]),
   };
-  if (typeof o["thresholdBytes"] === "number") out.thresholdBytes = o["thresholdBytes"];
+  if (typeof o["thresholdBytes"] === "number" || typeof o["thresholdBytes"] === "string") out.thresholdBytes = o["thresholdBytes"];
   return out;
 }
 
@@ -69,7 +70,8 @@ export interface PayloadCodecFields {
   caPem: string;
   sendNamespace: boolean;
   encodeInputs: boolean;
-  timeoutMs?: number | undefined;
+  /** A number, or the text as typed while it is not one (validate refuses it). */
+  timeoutMs?: number | string | undefined;
 }
 
 export function payloadCodecOf(fields: Record<string, unknown>): PayloadCodecFields {
@@ -82,7 +84,7 @@ export function payloadCodecOf(fields: Record<string, unknown>): PayloadCodecFie
     caPem: text(o["caPem"]),
     sendNamespace: o["sendNamespace"] !== false,
     encodeInputs: o["encodeInputs"] !== false,
-    ...(typeof o["timeoutMs"] === "number" ? { timeoutMs: o["timeoutMs"] } : {}),
+    ...(typeof o["timeoutMs"] === "number" || typeof o["timeoutMs"] === "string" ? { timeoutMs: o["timeoutMs"] } : {}),
   };
 }
 
@@ -196,7 +198,7 @@ export const profile: ProfileSchema = {
       if (codecNamespacesOf(payloadCodec.namespaces) === null) errors["codec.namespaces"] = i18n.t(($) => $.validate.codecNamespaces, { ns: "temporal" });
       const anyHttps = /^https:/.test(payloadCodec.endpoint.trim()) || (codecNamespacesOf(payloadCodec.namespaces) ?? []).some((n) => n.endpoint.startsWith("https:"));
       if (anyHttps && payloadCodec.caPem.trim() === "") errors["codec.caPem"] = i18n.t(($) => $.validate.codecCa, { ns: "temporal" });
-      if (payloadCodec.timeoutMs !== undefined && (!Number.isInteger(payloadCodec.timeoutMs) || payloadCodec.timeoutMs < 100)) errors["codec.timeoutMs"] = i18n.t(($) => $.validate.timeout, { ns: "temporal" });
+      if (payloadCodec.timeoutMs !== undefined && (typeof payloadCodec.timeoutMs !== "number" || !Number.isInteger(payloadCodec.timeoutMs) || payloadCodec.timeoutMs < 100)) errors["codec.timeoutMs"] = i18n.t(($) => $.validate.timeout, { ns: "temporal" });
     }
     const ext = externalStorageOf(record.fields);
     const codec = codecServerOf(record.fields);
@@ -205,12 +207,22 @@ export const profile: ProfileSchema = {
     if (ext.enabled) {
       if (ext.bucket.trim() === "") errors["externalStorage.bucket"] = i18n.t(($) => $.validate.bucket, { ns: "temporal" });
       if (ext.endpoint.trim() !== "" && !/^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(ext.endpoint.trim())) errors["externalStorage.endpoint"] = i18n.t(($) => $.validate.s3Url, { ns: "temporal" });
-      if (ext.thresholdBytes !== undefined && (!Number.isInteger(ext.thresholdBytes) || ext.thresholdBytes < 1)) errors["externalStorage.thresholdBytes"] = i18n.t(($) => $.validate.threshold, { ns: "temporal" });
+      if (ext.thresholdBytes !== undefined && (typeof ext.thresholdBytes !== "number" || !Number.isInteger(ext.thresholdBytes) || ext.thresholdBytes < 1)) errors["externalStorage.thresholdBytes"] = i18n.t(($) => $.validate.threshold, { ns: "temporal" });
     }
     if (apiKey && !tls.enabled) errors["tls"] = i18n.t(($) => $.validate.apiKeyTls, { ns: "temporal" });
     else if ((tls.clientCertPem !== undefined) !== clientKey && tls.enabled) {
       errors["tls"] = tls.clientCertPem === undefined ? i18n.t(($) => $.validate.keyNeedsCert, { ns: "temporal" }) : i18n.t(($) => $.validate.certNeedsKey, { ns: "temporal" });
     }
+    return errors;
+  },
+  typing(fields): FieldErrors {
+    const errors: FieldErrors = {};
+    if (badNumber(fields["pageSize"], 1000)) errors["pageSize"] = i18n.t(($) => $.validate.pageSize, { ns: "temporal" });
+    // No maximum: only letters can never make a timeout or a size.
+    const pc = payloadCodecOf(fields);
+    const ext = externalStorageOf(fields);
+    if (pc.enabled && badNumber(pc.timeoutMs, Number.MAX_SAFE_INTEGER)) errors["codec.timeoutMs"] = i18n.t(($) => $.validate.timeout, { ns: "temporal" });
+    if (ext.enabled && badNumber(ext.thresholdBytes, Number.MAX_SAFE_INTEGER)) errors["externalStorage.thresholdBytes"] = i18n.t(($) => $.validate.threshold, { ns: "temporal" });
     return errors;
   },
   migrations: {},

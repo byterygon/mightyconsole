@@ -8,8 +8,9 @@
 // - Local socket: a path on the server's machine with the usual places in a menu, and the plain
 //   warning that whoever can open the page is root on that machine (DOC-23 §11.4).
 // - TCP: host and port, Use TLS (the pinned CA, the client certificate, its key as a write-only
-//   secret, the server name; no "skip verification"), or without TLS the danger alert and the
-//   tick that accepts it for this profile (DOC-23 (u)).
+//   secret, the server name, indented under it; no "skip verification"), or without TLS the danger
+//   alert and the tick that accepts it for this profile (DOC-23 (u)). All of it is needed to
+//   connect, so Docker has no closed sections of its own (guidelines §4.2).
 //
 // Connect through (routes) comes with TSK-117. The profile's name and colour are the shell's.
 import { type ReactNode, useRef, useState } from "react";
@@ -25,7 +26,6 @@ import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { Select, SelectItem } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ChevronDown, Globe, HardDrive } from "@/lib/icons";
@@ -56,7 +56,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
   return (
     <>
       <Field>
-        <FieldLabel>{t(($) => $.form.transport)}</FieldLabel>
+        <HintLabel hint={t(($) => $.form.overSsh)}>{t(($) => $.form.transport)}</HintLabel>
         <ToggleGroup aria-label={t(($) => $.form.transport)} value={[transport]} onValueChange={(v) => v[0] && choose(v[0] as DockerTransport)} disabled={disabled}>
           {TRANSPORTS.map((kind) => (
             <ToggleGroupItem key={kind} value={kind}>
@@ -64,7 +64,6 @@ export function ConnectionForm(props: ConnectionFormProps) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <FieldDescription>{t(($) => $.form.overSsh)}</FieldDescription>
       </Field>
       {transport === "socket" ? <SocketFields {...props} /> : <TcpFields {...props} />}
     </>
@@ -136,25 +135,22 @@ function TcpFields({ fields, secrets, storedSecrets, errors, onFields, onSecrets
           <Input className="font-mono" value={str(fields["host"])} onValueChange={(v) => target({ host: v })} placeholder="docker.example.internal" disabled={disabled} autoComplete="off" spellCheck={false} required />
           {error("host")}
         </Field>
-        <Field className="min-w-0 flex-1" invalid={errors["port"] !== undefined}>
+        <Field className="w-field" invalid={errors["port"] !== undefined}>
           <FieldLabel>{t(($) => $.form.port)}</FieldLabel>
-          <NumberInput aria-label={t(($) => $.form.port)} value={typeof port === "number" ? port : null} min={1} max={65535} onValueChange={(v) => target({ port: v ?? undefined })} placeholder={String(tls.enabled ? DEFAULT_TLS_PORT : DEFAULT_TCP_PORT)} disabled={disabled} />
-          <FieldDescription>{t(($) => $.form.portDefaults)}</FieldDescription>
+          <NumberInput aria-label={t(($) => $.form.port)} value={typeof port === "number" ? port : null} min={1} onValueChange={(v) => target({ port: v ?? undefined })} placeholder={String(tls.enabled ? DEFAULT_TLS_PORT : DEFAULT_TCP_PORT)} disabled={disabled} />
           {error("port")}
         </Field>
       </div>
       <Field>
         <HintLabel about={t(($) => $.form.useTls)} hint={t(($) => $.form.useTlsHint)}>
-          <Switch checked={tls.enabled} onCheckedChange={(enabled) => setTls({ enabled })} disabled={disabled} /> {t(($) => $.form.useTls)}
+          <Checkbox checked={tls.enabled} onCheckedChange={(enabled) => setTls({ enabled: enabled === true })} disabled={disabled} /> {t(($) => $.form.useTls)}
         </HintLabel>
-        <FieldDescription>{tls.enabled ? t(($) => $.form.tlsOn) : t(($) => $.form.tlsOff)}</FieldDescription>
       </Field>
       {tls.enabled ? (
-        <>
+        <div className="flex flex-col gap-stack-md ps-inline-xl">
           <Field invalid={errors["tls.caPem"] !== undefined}>
-            <FieldLabel>{t(($) => $.form.caPem)}</FieldLabel>
+            <HintLabel hint={t(($) => $.form.caPinned)}>{t(($) => $.form.caPem)}</HintLabel>
             <Textarea value={tls.caPem} onValueChange={(v) => setTls({ caPem: v })} rows={3} spellCheck={false} placeholder={PEM} disabled={disabled} />
-            <FieldDescription>{t(($) => $.form.caPinned)}</FieldDescription>
             {error("tls.caPem")}
           </Field>
           <Field invalid={errors["tls.clientCertPem"] !== undefined}>
@@ -163,7 +159,7 @@ function TcpFields({ fields, secrets, storedSecrets, errors, onFields, onSecrets
             {error("tls.clientCertPem")}
           </Field>
           <Field invalid={errors["tls.clientKeyPem"] !== undefined}>
-            <FieldLabel>{t(($) => $.form.clientKey)}</FieldLabel>
+            <HintLabel hint={t(($) => $.form.secretNote)}>{t(($) => $.form.clientKey)}</HintLabel>
             <Textarea
               value={str(secrets["clientKeyPem"])}
               onValueChange={(v) => onSecrets({ clientKeyPem: v })}
@@ -172,15 +168,13 @@ function TcpFields({ fields, secrets, storedSecrets, errors, onFields, onSecrets
               placeholder={storedSecrets.has("clientKeyPem") ? t(($) => $.form.secretSet) : t(($) => $.form.secretNotSet)}
               disabled={disabled}
             />
-            <FieldDescription>{t(($) => $.form.secretNote)}</FieldDescription>
             {error("tls.clientKeyPem")}
           </Field>
           <Field>
-            <HintLabel hint={t(($) => $.form.noSkip)}>{t(($) => $.form.serverName)}</HintLabel>
+            <HintLabel hint={t(($) => $.form.serverNameNote)}>{t(($) => $.form.serverName)}</HintLabel>
             <Input className="font-mono" value={tls.serverName} onValueChange={(v) => setTls({ serverName: v })} placeholder={t(($) => $.form.serverNamePlaceholder)} disabled={disabled} autoComplete="off" spellCheck={false} />
-            <FieldDescription>{t(($) => $.form.serverNameNote)}</FieldDescription>
           </Field>
-        </>
+        </div>
       ) : (
         <Alert intent="danger">
           <AlertTitle>{t(($) => $.form.plainTitle)}</AlertTitle>

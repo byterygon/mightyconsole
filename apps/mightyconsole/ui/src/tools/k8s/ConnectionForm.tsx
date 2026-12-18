@@ -1,20 +1,20 @@
 // The Kubernetes connection form (DOC-21 §8.1, mockup p-sheet and p-edit): the kubeconfig in the
 // code editor or from a file, write-only once saved (Open question 87); then its contexts as the
 // server reads them (`k8s.kubeconfig.inspect`, as you type, from the draft or the saved
-// kubeconfig), the ones the tree shows and the default; and the exec plugin switch.
+// kubeconfig), the ones the tree shows and the default; then a closed Security section (guidelines
+// §4.2) with the exec plugin box.
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { HintLabel } from "@/app/form-parts";
+import { FormSection, HintLabel } from "@/app/form-parts";
 import { SecretControl } from "@/app/secret-control";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldError } from "@/components/ui/field";
 import { FileInput } from "@/components/ui/file-input";
 import { Icon } from "@/components/ui/icon";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Eye } from "@/lib/icons";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Switch } from "@/components/ui/switch";
 import type { KubeconfigInfo } from "@/gen/api";
 import { describeError } from "@/app/messages";
 import type { ConnectionFormProps } from "../types";
@@ -104,13 +104,12 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
             </ToggleButton>
           ) : null}
         </div>
-        <FieldDescription>{t(($) => $.form.kubeconfigLine)}</FieldDescription>
         {errors["kubeconfig"] ? <FieldError match>{errors["kubeconfig"]}</FieldError> : null}
         {fileProblem ? <FieldError match>{fileProblem}</FieldError> : null}
       </Field>
 
       <Field>
-        <FieldLabel>{t(($) => $.form.contexts)}</FieldLabel>
+        <HintLabel hint={t(($) => $.form.contextsLine)}>{t(($) => $.form.contexts)}</HintLabel>
         {problem ? <p className="text-body-1 text-danger-fg">{problem}</p> : null}
         {info === null && problem === null ? <p className="text-body-1 text-fg-muted">{t(($) => $.form.contextsEmpty)}</p> : null}
         {info !== null ? (
@@ -137,15 +136,15 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
             {w}
           </p>
         ))}
-        <FieldDescription>{t(($) => $.form.contextsLine)}</FieldDescription>
       </Field>
 
-      <Field>
-        <label className="flex items-center gap-inline-md text-body-1">
-          <Switch checked={allowExec} onCheckedChange={(on) => onFields({ allowExecPlugins: on })} disabled={disabled} /> {t(($) => $.form.allowExec)}
-        </label>
-        <FieldDescription>{t(($) => $.form.allowExecLine)}</FieldDescription>
-      </Field>
+      <FormSection title={t(($) => $.form.sectionSecurity)} changed={allowExec} summary={t(($) => $.form.execOn)}>
+        <Field>
+          <HintLabel about={t(($) => $.form.allowExec)} hint={t(($) => $.form.allowExecLine)}>
+            <Checkbox checked={allowExec} onCheckedChange={(on) => onFields({ allowExecPlugins: on === true })} disabled={disabled} /> {t(($) => $.form.allowExec)}
+          </HintLabel>
+        </Field>
+      </FormSection>
     </>
   );
 }

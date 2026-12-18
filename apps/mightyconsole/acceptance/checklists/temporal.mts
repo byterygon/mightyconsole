@@ -313,6 +313,9 @@ export default {
             await until(`__mc.field("Name")`, "the profile sheet");
             await run(`__mc.type(__mc.field("Name"), ${JSON.stringify(profile)})`);
             await run(`__mc.type(__mc.field("Namespace"), "lab")`);
+            // Workflows per page is in the sheet's closed Workflow list section (TSK-305).
+            await run(`[...document.querySelectorAll("[role=dialog] [data-slot=collapsible-trigger]")].find((b) => b.textContent.startsWith("Workflow list"))?.click()`);
+            await until(`__mc.field("Workflows per page")`, "the Workflow list section");
             await run(`__mc.type(__mc.field("Workflows per page"), "3")`);
             await run(`__mc.click(__mc.button("Save"))`);
             await until(`__mc.item(${JSON.stringify(profile)})`, "the saved profile");

@@ -198,6 +198,18 @@ export const profile: ProfileSchema = {
     });
     return errors;
   },
+  typing(fields) {
+    const errors: Record<string, string> = {};
+    const spec = specOf(fields);
+    if (spec?.credential === "header" && /[^!#$%&'*+.^_`|~0-9A-Za-z-]/.test(spec.headerName ?? "")) errors["spec.headerName"] = i18n.t(($) => $.form.headerName, { ns: "api" });
+    environmentsOf(fields).forEach((e, n) => {
+      if (/[?#]/.test(e.baseUrl)) errors[`environments.${n}.baseUrl`] = i18n.t(($) => $.form.noQuery, { ns: "api" });
+    });
+    extraSchemesOf(fields).forEach((x, n) => {
+      if (/[^A-Za-z0-9_-]/.test(x.name)) errors[`extraSchemes.${n}.name`] = i18n.t(($) => $.extra.nameRule, { ns: "api" });
+    });
+    return errors;
+  },
   migrations: {},
 };
 

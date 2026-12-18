@@ -19,6 +19,12 @@ export interface ProfileSchema {
   defaults(): Pick<ProfileRecord, "fields" | "secrets" | "extras">;
   /** Field errors of a record; empty when it is valid. `purpose` "test" checks it before Test, which may need less than Save. */
   validate(record: ProfileRecord, purpose?: "test" | "save"): FieldErrors;
+  /**
+   * What no further typing can make valid (guidelines §4.2: a letter in a number, a number above
+   * its maximum, a character a name never holds), by field: the sheet shows it at once while typing
+   * and drops it when fixed. Save checks it with `validate`, which waits for leaving a field or Save.
+   */
+  typing?(fields: Record<string, unknown>, secrets: Record<string, unknown>): FieldErrors;
   /** `migrations[n]` turns a version-n record into version n + 1. */
   readonly migrations: Readonly<Record<number, (record: ProfileRecord) => ProfileRecord>>;
   /**

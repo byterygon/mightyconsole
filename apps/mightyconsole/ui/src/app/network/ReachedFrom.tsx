@@ -2,7 +2,7 @@
 // there is more than one way, the method's fields and the path. The same line the map edits; the
 // server checks it again on save.
 import { useTranslation } from "react-i18next";
-import { HintLabel } from "@/app/form-parts";
+import { FormSection, HintLabel } from "@/app/form-parts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -38,6 +38,22 @@ export interface ReachedFromProps {
   hostAccess: boolean;
   disabled?: boolean;
   onChange: (draft: LineDraft) => void;
+}
+
+/**
+ * Reached from as a closed section of a form sheet (guidelines §4.2): open when it is not this
+ * server's own TCP or when the way is refused, its header naming where it starts.
+ */
+export function ReachedFromSection(props: ReachedFromProps) {
+  const { t } = useTranslation("network");
+  const { from } = props.draft;
+  const changed = from?.kind !== "server" || props.draft.method !== "tcp";
+  const summary = from ? (from.kind === "server" ? t(($) => $.from.server) : props.tree.get(parentKey(from))?.name) : undefined;
+  return (
+    <FormSection title={t(($) => $.from.label)} changed={changed} invalid={draftRefusal(props.kind, props.draft) !== null} summary={summary}>
+      <ReachedFrom {...props} />
+    </FormSection>
+  );
 }
 
 /** Why the draft cannot be saved, or `null`: the form turns Test and Save off. */

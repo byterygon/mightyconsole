@@ -4,7 +4,7 @@
 // needs profiles.hostAccess; exec plugins do not run in v0.1 either way, Open question 89).
 import { i18n } from "@/i18n/i18n";
 import type { AuthKind } from "@/gen/api";
-import type { ProfileSchema } from "../types";
+import type { FieldErrors, ProfileSchema } from "../types";
 
 /** The largest kubeconfig the server takes (`tools/k8s/kubeconfig.rs` `MAX_KUBECONFIG`). */
 export const MAX_KUBECONFIG = 1024 * 1024;
@@ -39,6 +39,7 @@ export const profile: ProfileSchema = {
     if (typeof kubeconfig === "string" && kubeconfig.length > MAX_KUBECONFIG) errors["kubeconfig"] = i18n.t(($) => $.form.tooBig, { ns: "k8s", kib: MAX_KUBECONFIG / 1024 });
     return errors;
   },
+  typing: (_fields, secrets): FieldErrors => (typeof secrets["kubeconfig"] === "string" && secrets["kubeconfig"].length > MAX_KUBECONFIG ? { kubeconfig: i18n.t(($) => $.form.tooBig, { ns: "k8s", kib: MAX_KUBECONFIG / 1024 }) } : {}),
   migrations: {},
 };
 

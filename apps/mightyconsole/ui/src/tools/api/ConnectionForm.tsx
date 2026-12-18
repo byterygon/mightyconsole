@@ -7,7 +7,7 @@
 // (`api.people`, OQ 51) before the save removes the secrets bound to it (§3.9.2).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Fold, HintLabel } from "@/app/form-parts";
+import { Fold, FormSection, HintLabel } from "@/app/form-parts";
 import { SecretControl } from "@/app/secret-control";
 import { useHostAccess } from "@/app/network/useHopTree";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectItem } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ApiFoundVia, ApiTestOutput, ApiTriedReason } from "@/gen/api";
@@ -117,25 +117,27 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
   const schemes = allSchemes.filter((s) => !extraNames.has(s));
   const kinds = new Map(found?.schemes.map((s) => [s.name, s.kind]) ?? []);
   const plainHttp = envs.some((e) => e.baseUrl.trim().toLowerCase().startsWith("http://"));
+  const given = (key: string) => str(secrets[key]) !== "" || storedSecrets.has(key);
+  // A stored or typed credential opens its section: the field shows it is set (guidelines §4.2).
+  const credentialsGiven = envs.some((e) => schemes.some((s) => given(schemeSecret(e.id, s))) || extra.some((x) => PARTS[x.type].some(({ part }) => given(partSecret(e.id, x.name, part)))));
+  const afterError = Object.entries(errors).find(([k]) => k === "after" || k.startsWith("after."))?.[1];
 
   return (
     <>
       <Field invalid={errors["spec.link"] !== undefined}>
         <HintLabel hint={t(($) => $.form.linkHint)}>{t(($) => $.form.link)}</HintLabel>
         <Input className="font-mono" value={link} onValueChange={(v) => setSpec({ link: v, definition: "" })} placeholder="https://payments.example/swagger-ui/index.html" disabled={disabled} />
-        <FieldDescription>{link === "" ? t(($) => $.form.linkEmpty) : t(($) => $.form.linkLine)}</FieldDescription>
         {errors["spec.link"] ? <FieldError match>{errors["spec.link"]}</FieldError> : null}
       </Field>
 
       {spec ? (
         <Field>
-          <FieldLabel>{t(($) => $.form.credential)}</FieldLabel>
+          <HintLabel hint={t(($) => $.form.credentialLine)}>{t(($) => $.form.credential)}</HintLabel>
           <ToggleGroup aria-label={t(($) => $.form.credential)} size="small" value={[spec.credential]} onValueChange={(v) => v[0] && setSpec({ credential: v[0] as SpecCredential })} disabled={disabled}>
             <ToggleGroupItem value="none">{t(($) => $.form.credentialNone)}</ToggleGroupItem>
             <ToggleGroupItem value="basic">{t(($) => $.form.credentialBasic)}</ToggleGroupItem>
             <ToggleGroupItem value="header">{t(($) => $.form.credentialHeader)}</ToggleGroupItem>
           </ToggleGroup>
-          <FieldDescription>{t(($) => $.form.credentialLine)}</FieldDescription>
           {spec.credential === "basic" ? (
             <Field invalid={errors["spec.username"] !== undefined}>
               <FieldLabel>{t(($) => $.form.username)}</FieldLabel>
@@ -187,7 +189,7 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
                     ))}
                   </Select>
                   <label className="flex h-control-md items-center gap-inline-sm text-body-1">
-                    <Switch checked={e.protected === true} onCheckedChange={(on) => setEnv(n, { protected: on })} disabled={disabled} /> {t(($) => $.form.protected)}
+                    <Checkbox checked={e.protected === true} onCheckedChange={(on) => setEnv(n, { protected: on === true })} disabled={disabled} /> {t(($) => $.form.protected)}
                   </label>
                   <IconButton aria-label={t(($) => $.form.removeEnv, { name: e.name })} appearance="subtle" onClick={() => setEnvs(envs.filter((_, i) => i !== n))} disabled={disabled}>
                     <Icon icon={Delete} />
@@ -243,12 +245,12 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
 
       <ExtraSchemesFold fields={fields} errors={errors} onFields={onFields} disabled={disabled} />
       <SetupFold fields={fields} errors={errors} onFields={onFields} disabled={disabled} />
-      <Fold title={t(($) => $.after.title)} value={afterOf(fields).length === 0 ? t(($) => $.after.none) : t(($) => $.after.count, { count: afterOf(fields).length })}>
+      <FormSection title={t(($) => $.after.title)} changed={afterOf(fields).length > 0} invalid={afterError !== undefined} summary={t(($) => $.after.count, { count: afterOf(fields).length })}>
         <AfterPanel rules={afterOf(fields)} onChange={(rules) => onFields({ after: rules.length > 0 ? rules : null })} disabled={disabled} />
-        {Object.entries(errors).find(([k]) => k === "after" || k.startsWith("after.")) ? <p className="text-caption-1 text-danger-fg">{Object.entries(errors).find(([k]) => k === "after" || k.startsWith("after."))![1]}</p> : null}
-      </Fold>
+        {afterError ? <p className="text-caption-1 text-danger-fg">{afterError}</p> : null}
+      </FormSection>
 
-      <Fold title={t(($) => $.form.credentials)} value={schemes.length + extra.length === 0 ? t(($) => $.form.noSchemes) : [...schemes, ...extra.map((x) => x.name)].join(", ")}>
+      <FormSection title={t(($) => $.form.credentials)} changed={credentialsGiven} summary={[...schemes, ...extra.map((x) => x.name)].join(", ")}>
         <p className="text-caption-1 text-fg-muted">{t(($) => $.form.credentialsLine)}</p>
         {schemes.length + extra.length === 0 ? <p className="text-body-1 text-fg-muted">{t(($) => $.form.schemesAfterTest)}</p> : null}
         {schemes.map((scheme) => (
@@ -295,9 +297,9 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
             ))}
           </Field>
         ))}
-      </Fold>
+      </FormSection>
 
-      <Fold title="TLS" value={str(tls["caPem"]) ? t(($) => $.form.tlsPinned) : t(($) => $.form.tlsSystem)}>
+      <FormSection title="TLS" changed={Object.keys(tls).length > 0 || given("tls.clientKeyPem")} summary={str(tls["caPem"]) ? t(($) => $.form.tlsPinned) : t(($) => $.form.tlsSystem)}>
         <p className="text-caption-1 text-fg-muted">{t(($) => $.form.tlsLine)}</p>
         <Field>
           <FieldLabel>{t(($) => $.form.caPem)}</FieldLabel>
@@ -315,14 +317,16 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
           <FieldLabel>{t(($) => $.form.clientKey)}</FieldLabel>
           <SecretControl secretKey="tls.clientKeyPem" noun={t(($) => $.form.clientKey)} multiline rows={3} value={str(secrets["tls.clientKeyPem"])} onValueChange={(v) => onSecrets({ "tls.clientKeyPem": v })} disabled={disabled} />
         </Field>
-      </Fold>
+      </FormSection>
 
-      <Field>
-        <label className="flex items-center gap-inline-md text-body-1">
-          <Switch checked={fields["onServerHost"] === true} onCheckedChange={(on) => onFields({ onServerHost: on })} disabled={disabled || (!hostAccess && fields["onServerHost"] !== true)} /> {t(($) => $.form.onServerHost)}
-        </label>
-        <FieldDescription>{hostAccess ? t(($) => $.form.onServerHostLine) : t(($) => $.form.onServerHostRefused)}</FieldDescription>
-      </Field>
+      <FormSection title={t(($) => $.form.sectionNetwork)} changed={fields["onServerHost"] === true} summary={t(($) => $.form.onServerHost)}>
+        <Field>
+          <HintLabel about={t(($) => $.form.onServerHost)} hint={t(($) => $.form.onServerHostLine)}>
+            <Checkbox checked={fields["onServerHost"] === true} onCheckedChange={(on) => onFields({ onServerHost: on === true })} disabled={disabled || (!hostAccess && fields["onServerHost"] !== true)} /> {t(($) => $.form.onServerHost)}
+          </HintLabel>
+          {hostAccess ? null : <FieldDescription>{t(($) => $.form.onServerHostRefused)}</FieldDescription>}
+        </Field>
+      </FormSection>
     </>
   );
 }

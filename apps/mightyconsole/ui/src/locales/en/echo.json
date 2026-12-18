@@ -27,11 +27,9 @@
   },
   "profile": {
     "greeting": "Greeting",
-    "greetingDescription": "What the server answers with.",
     "greetingHint": "Empty means \"hello from\" and the profile's name.",
     "notText": "Must be text.",
     "token": "Token",
-    "tokenDescription": "A stand-in secret.",
     "tokenHint": "The server refuses the token \"wrong\", as a real system rejects credentials.",
     "tokenNoun": "token",
     "tooLong": "At most {{max}} characters."

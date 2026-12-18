@@ -34,7 +34,7 @@ async function labTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" | "
     await until(`__mc.field("Host")`, "the TCP fields");
     await run(`__mc.type(__mc.field("Host"), ${JSON.stringify(host)})`);
     await run(`__mc.type(__mc.field("Port"), ${JSON.stringify(port)})`);
-    await run(`__mc.click(document.querySelector("[role=dialog] [role=switch][aria-checked=true]"))`);
+    await run(`__mc.click(document.querySelector("[role=dialog] [role=checkbox][aria-checked=true]"))`);
     await until(`__mc.has(${JSON.stringify(`I understand, and I accept this for ${host}`)})`, "the unencrypted warning");
     await run(`__mc.click([...document.querySelectorAll("[role=dialog] [role=checkbox]")].pop())`);
     await shot("profile sheet");
