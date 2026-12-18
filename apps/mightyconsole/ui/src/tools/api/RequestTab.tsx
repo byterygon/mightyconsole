@@ -63,6 +63,13 @@ const blank = (key: string, method: string, path: string, name: string): Draft =
   after: [],
 });
 const fromItem = ({ basis: _basis, createdAt: _c, updatedAt: _u, ...item }: ApiItem): Draft => item;
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** The saved `next`, keeping each part changed in `now` since `sent` went to be saved, on the saved id and etag. */
+function typedOver(sent: Draft, now: Draft, next: Draft): Draft {
+  const out: Record<string, unknown> = { ...now };
+  for (const k of new Set([...Object.keys(now), ...Object.keys(next)]) as Set<keyof Draft>) if (same(now[k], sent[k])) out[k] = next[k];
+  return { ...(out as Draft), id: next.id ?? null, ...(next.etag ? { etag: next.etag } : {}) };
+}
 
 /** The value of a param in the draft, "" when none. */
 const valueOf = (d: Draft, p: Pick<ApiParamValue, "in" | "name">) => d.params.find((v) => v.in === p.in && v.name === p.name)?.value ?? "";
@@ -146,6 +153,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     setError(null);
     if (params.request !== undefined && params.request === justSaved.current) {
       justSaved.current = null;
+      void touchRecent(client, connId, params.request).catch(() => undefined);
       // Only how it fits the spec and what its folders give it are new: the draft stays as typed.
       client.api.requests
         .get({ connId, id: params.request })
@@ -214,7 +222,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       setFindings(out.findings);
       setNotSecret([]);
       // What was typed while it saved stays, unsaved, on the saved id and etag: the next save updates it.
-      setDraft((now) => (now === null || JSON.stringify(now) === JSON.stringify(draft) ? next : { ...now, id: next.id ?? null, ...(next.etag ? { etag: next.etag } : {}) }));
+      setDraft((now) => (now === null || same(now, draft) ? next : typedOver(draft, now, next)));
       setSaved(next);
       void reloadItems(client, connId);
       if (!params.request) {

@@ -246,8 +246,7 @@ async function main(server: string, evidence: string): Promise<number> {
   /** Connects the API (the page shows it connected once the tree lists its spec). */
   const connect = async (page: Page) => {
     must(await apiPane(page), "the API pane");
-    // The tree can draw its rows again just after the pane opens (CI runs 49695606814, 49754197331): retried until the row is there.
-    if (!(await run<boolean>(page, `Boolean(${node("Spec v")})`))) await until(page, `(__mc.dblclick(__mc.item(${JSON.stringify(API)})), true)`, 10_000);
+    if (!(await run<boolean>(page, `Boolean(${node("Spec v")})`))) await run(page, `__mc.dblclick(__mc.item(${JSON.stringify(API)}))`);
     return until(page, node("Spec v"), 30_000);
   };
   /** An endpoint's request on a fresh page of the editor. */
@@ -570,7 +569,7 @@ async function main(server: string, evidence: string): Promise<number> {
     // Alice changes staging's base URL: the form says whose secrets go, then they do.
     await alice.navigate(`${ORIGIN}/api`);
     must(await apiPane(alice), "Alice's pane");
-    await until(alice, `(${node(API)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })), true)`, 10_000);
+    await run(alice, `${node(API)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }))`);
     must(await until(alice, shown("Edit"), 10_000), "the context menu offers Edit");
     await run(alice, `${shown("Edit")}.click()`);
     const base = `document.querySelector('input[aria-label="Base URL of ${ENV}"]')`;

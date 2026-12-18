@@ -46,6 +46,7 @@ function fakeClient() {
   const gets: string[] = [];
   const saving = gate();
   const getting = gate();
+  const secretsSet: string[] = [];
   let made = 0;
   const client = {
     api: {
@@ -57,7 +58,7 @@ function fakeClient() {
         sync: async () => ({ outcome: "unchanged", at: 1 }),
       },
       prefs: { get: async () => ({ activeEnvironment: "staging", environmentChosen: true, variables: {}, favourites: [], recent: [], historyBodies: false }), touch: async () => ({}) },
-      mine: { secrets: { status: async () => ({ secrets: [] }) } },
+      mine: { secrets: { status: async () => ({ secrets: [] }), set: async (i: { field: string }) => (secretsSet.push(i.field), { field: i.field, version: 1, setAt: 1, size: 3 }) } },
       requests: {
         list: async () => ({ items: [] }),
         get: async ({ id }: { id: string }) => {
@@ -74,12 +75,14 @@ function fakeClient() {
           if (was && was.etag !== input.etag) throw new Error("conflict: another tab saved first");
           const item = { ...input.request, id, etag: `e${saves.length}`, createdAt: 1, updatedAt: 1 };
           stored.set(id, item);
-          return { ...item, findings: [] };
+          // A value like a token is a finding the person may move to a secret.
+          const limit = (input.request.params as { value: string }[])[0]?.value ?? "";
+          return { ...item, findings: limit.startsWith("ghp-") ? [{ place: "params.0", why: "keyPrefix" }] : [] };
         },
       },
     },
   };
-  return { client, saves, gets, saving, getting, stored };
+  return { client, saves, gets, saving, getting, stored, secretsSet };
 }
 
 const note = (e: unknown) => ({ title: e instanceof Error ? e.message : String(e) });
@@ -207,6 +210,34 @@ describe("a request: typing while it saves (TSK-299)", () => {
     ]);
     expect(sent(fake.saves[2]!.request)).toEqual(typed("e"));
     expect(saveOff()).toBe(true);
+  });
+
+  test("a value moved to a secret while other parts are typed: the value becomes {{name}}, the typing stays", async () => {
+    const fake = fakeClient();
+    await openRequest(fake);
+    await typeAll("a");
+    await type(input("Value of limit"), "ghp-1");
+    await click(button("Save"));
+    await settle(10);
+    fake.saving.shut();
+    await click(button("Move to a secret variable"));
+    await settle(4);
+    await type(input("Request name"), "Card typed");
+    await click(tab("Body"));
+    await settle(4);
+    await type(body()!, "body-typed");
+    await click(tab("Params"));
+    await settle(2);
+    fake.saving.open();
+    await settle(10);
+    expect(fake.secretsSet).toEqual(["environments.staging.variables.limit"]);
+    expect(sent(fake.saves[1]!.request)).toEqual({ name: "Card a", limit: "{{limit}}", body: "body-a" });
+    expect(await shown()).toEqual({ name: "Card typed", limit: "{{limit}}", body: "body-typed" });
+    expect(saveOff()).toBe(false);
+    await click(button("Save"));
+    await settle(10);
+    expect(sent(fake.saves[2]!.request)).toEqual({ name: "Card typed", limit: "{{limit}}", body: "body-typed" });
+    expect(fake.saves[2]!.etag).toBe("e2");
   });
 
   test("a save that fails keeps what was typed and says so", async () => {
