@@ -51,7 +51,6 @@
     "how": "Cách mở",
     "label": "Truy cập từ",
     "loop": "được truy cập qua {{name}}: tạo vòng lặp",
-    "ownersOnly": "Chỉ liệt kê SSH host và proxy cùng chủ sở hữu.",
     "parentFrom": "từ {{name}}",
     "parentUnreached": "chưa truy cập từ đâu",
     "proxies": "Các proxy",

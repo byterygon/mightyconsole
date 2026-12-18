@@ -33,7 +33,6 @@ const KNOWN_LONG = [
   "tools/k8s/ConnectionForm.tsx 109",
   "tools/k8s/ConnectionForm.tsx 169",
   "tools/k8s/actions.tsx 139",
-  "tools/kafka/ConnectionForm.tsx 84",
   "tools/nats/monitor/DeadLetters.tsx 111",
   "tools/nats/monitor/DeadLetters.tsx 91",
 ];

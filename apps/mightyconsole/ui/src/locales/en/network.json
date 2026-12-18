@@ -51,7 +51,6 @@
     "how": "How",
     "label": "Reached from",
     "loop": "reached through {{name}}: a loop",
-    "ownersOnly": "Only the SSH hosts and proxies of the same owner are listed.",
     "parentFrom": "from {{name}}",
     "parentUnreached": "reached from nothing",
     "proxies": "Proxies",
