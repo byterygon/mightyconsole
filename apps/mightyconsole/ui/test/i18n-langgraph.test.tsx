@@ -3,7 +3,7 @@
 // pseudo-language render has every message in ⟦ ⟧: letters left outside that are not fixture data
 // or LangGraph's own words are a hard-coded string.
 import { act, type ReactNode } from "react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { Toast } from "@/components/ui/toast";
 import type * as api from "@/gen/api";
 import { langgraphTool, profile as schema } from "@/tools/langgraph";
@@ -19,6 +19,13 @@ import { DATA, NOT_YET, leftovers } from "./support/pseudo";
 import { axeViolations, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
 
 afterEach(cleanup);
+// The fixtures are dated 2026-11-18: "now" stays two weeks later, so the relative times read the same
+// ("2 wk. ago") whatever the day the tests run. Only Date is faked; timers stay real.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-02T00:00:00Z"));
+});
+afterAll(() => vi.useRealTimers());
 
 type Fake = ReturnType<typeof fakeClient>;
 const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);

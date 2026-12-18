@@ -4,7 +4,7 @@
 // every message in ⟦ ⟧: letters left outside that are not fixture data or Temporal's own words are
 // a hard-coded string.
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
 import { i18n } from "@/i18n/i18n";
@@ -25,6 +25,13 @@ import { DATA, NOT_YET, leftovers } from "./support/pseudo";
 import { axeViolations, byRole, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
 
 afterEach(cleanup);
+// The fixtures are dated 2026-11-18: "now" stays two weeks later, so the relative times read the same
+// ("2 wk. ago") whatever the day the tests run. Only Date is faked; timers stay real.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-02T00:00:00Z"));
+});
+afterAll(() => vi.useRealTimers());
 
 const record = (): ProfileRecord => ({ id: "01T", tool: "temporal", version: 1, name: "lab", createdAt: "x", updatedAt: "x", ...schema.defaults() });
 
