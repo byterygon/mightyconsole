@@ -17,8 +17,10 @@
 //! `DATA/keys` that no other configured key has claimed; the one whose check value opens is the
 //! key. When none opens and an unclaimed salt is left, the passphrase is wrong ("the passphrase
 //! does not open key …"); when no salt is left, the passphrase starts a new key (a first start,
-//! or a rotation to a new passphrase), and its salt and check are written. To give up a key
-//! whose passphrase is lost, delete its salt and check files (its secrets are lost with it).
+//! or a rotation to a new passphrase), and its salt and check are written; but when the store
+//! holds entries under a key that no loaded key is, the start is refused and nothing is written
+//! (the salt is missing, as in a copy of the data without it). To give up a key whose
+//! passphrase is lost, delete its salt and check files (its secrets are lost with it).
 //!
 //! A key's id is [`super::crypto::kek_id`]. Two configured keys with the same id are refused.
 
@@ -211,7 +213,15 @@ pub async fn load(
         }
         (vec![key], vec!["generated"])
     } else {
-        let keys = load_configured(data, &settings.keys, prompt, true, &mut warnings).await?;
+        let keys = load_configured(
+            data,
+            &settings.keys,
+            entries_by_key,
+            prompt,
+            true,
+            &mut warnings,
+        )
+        .await?;
         (keys, settings.keys.iter().map(KeySource::kind).collect())
     };
     let keyring = Keyring::with_sources(keys.0, keys.1)?;
@@ -478,7 +488,15 @@ pub async fn load_existing(
         return Keyring::new(keys).map(Some);
     }
     let mut warnings = Vec::new();
-    let keys = load_configured(data, &settings.keys, false, false, &mut warnings).await?;
+    let keys = load_configured(
+        data,
+        &settings.keys,
+        &BTreeMap::new(),
+        false,
+        false,
+        &mut warnings,
+    )
+    .await?;
     Keyring::new(keys).map(Some)
 }
 
@@ -492,6 +510,7 @@ pub fn generate_file(out: &Path) -> Result<String, KeyError> {
 async fn load_configured(
     data: &Path,
     sources: &[KeySource],
+    entries_by_key: &BTreeMap<String, u64>,
     prompt: bool,
     create: bool,
     warnings: &mut Vec<String>,
@@ -536,6 +555,24 @@ async fn load_configured(
                 "the passphrase does not open key {} ({}): check the passphrase; to give that key \
                  up, delete its .salt and .check files",
                 salts.join(", "),
+                dir.display()
+            )));
+        }
+        // A new key cannot open entries already stored: when some are under no loaded key, the
+        // passphrase's salt is missing (a backup without it), and a new salt would only be one
+        // more key that opens nothing.
+        let lost: Vec<String> = entries_by_key
+            .iter()
+            .filter(|(id, _)| !keys.iter().flatten().any(|k| k.id() == id.as_str()))
+            .map(|(id, n)| format!("{n} secret entr{} under key {id}", plural_y(*n)))
+            .collect();
+        if !unmatched.is_empty() && !lost.is_empty() {
+            return Err(key_err(format!(
+                "the passphrase opens no key in {}, and the store has {}: put that key's \
+                 <id>.salt and <id>.check back into {} (they are in the backup, or in the \
+                 original keys/), or check the passphrase",
+                dir.display(),
+                lost.join(" and "),
                 dir.display()
             )));
         }
@@ -1016,6 +1053,50 @@ mod tests {
         assert!(rotated.keyring.get(first.keyring.active().id()).is_some());
         let again = load(data.path(), &both, &none(), false).await.unwrap();
         assert_eq!(again.keyring.ids(), rotated.keyring.ids());
+    }
+
+    #[tokio::test]
+    async fn a_passphrase_without_its_salt_refuses_the_start_and_writes_none() {
+        let data = tempfile::tempdir().unwrap();
+        let file = passphrase_file(data.path(), "pass", "correct horse battery staple\n");
+        let settings = SecretsSettings {
+            keys: vec![KeySource::Passphrase { file: Some(file) }],
+        };
+        let made = load(data.path(), &settings, &none(), false).await.unwrap();
+        let id = made.keyring.active().id().to_owned();
+        let entries = BTreeMap::from([(id.clone(), 3)]);
+        // A copy of the data without the salt and check (a backup made before they were in it).
+        fs::remove_file(keys_dir(data.path()).join(format!("{id}.salt"))).unwrap();
+        fs::remove_file(keys_dir(data.path()).join(format!("{id}.check"))).unwrap();
+        let e = load(data.path(), &settings, &entries, false)
+            .await
+            .err()
+            .unwrap();
+        assert!(
+            e.0.contains(&format!("3 secret entries under key {id}")),
+            "{e}"
+        );
+        assert!(e.0.contains(".salt"), "{e}");
+        assert_eq!(fs::read_dir(keys_dir(data.path())).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_new_passphrase_is_made_while_every_entry_has_its_key() {
+        let data = tempfile::tempdir().unwrap();
+        let old = Kek::generate().unwrap();
+        let old_file = data.path().join("old.key");
+        write_mode(&old_file, &key_file_text(&old), 0o600);
+        let new = passphrase_file(data.path(), "new", "the new passphrase, long enough");
+        let settings = SecretsSettings {
+            keys: vec![
+                KeySource::Passphrase { file: Some(new) },
+                KeySource::File(old_file),
+            ],
+        };
+        let entries = BTreeMap::from([(old.id().to_owned(), 2)]);
+        let rotated = load(data.path(), &settings, &entries, false).await.unwrap();
+        assert_ne!(rotated.keyring.active().id(), old.id());
+        assert!(rotated.keyring.get(old.id()).is_some());
     }
 
     #[tokio::test]

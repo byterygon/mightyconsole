@@ -1,11 +1,14 @@
 //! Backup and restore (DOC-25 §3.4.6).
 //!
-//! - **Offline** (the baseline): stop the server, copy the data directory without `keys/`, keep
-//!   the keys (or the passphrase) apart. Restore: put the copy back, provide the keys, start.
+//! - **Offline** (the baseline): stop the server, copy the data directory without the key files
+//!   (`keys/kek-*.key`), keep the key file (or the passphrase) apart. A passphrase key's salt and
+//!   check value (`keys/<id>.salt`, `keys/<id>.check`) stay in the copy: the passphrase opens
+//!   the key only with them. Restore: put the copy back, provide the key, start.
 //! - **Online**: `admin.backup.snapshot` writes `DATA/backups/backup-<utc>.tar` (0600) holding
 //!   `store.redb` (a new file filled from one read transaction), the closed audit segments
-//!   (`audit/audit-<n>.jsonl`; the active one is closed first, so every record is in) and
-//!   `audit/checkpoint.json`. Never the keys. The operator moves it off the machine.
+//!   (`audit/audit-<n>.jsonl`; the active one is closed first, so every record is in),
+//!   `audit/checkpoint.json`, and the salts and check values in `keys/`. Never a key file. The
+//!   operator moves it off the machine.
 //! - `mightyconsole-server restore --data DIR FILE.tar [--check-secrets]` refuses a non-empty
 //!   `DIR`, unpacks only those names, and checks the store (it opens, its schema is known) and
 //!   the audit chain (with its checkpoint when the keys load without a prompt). With
@@ -119,6 +122,22 @@ pub fn snapshot(
                 .ok_or_else(|| fail(segment, "not a segment name"))?;
             add(&mut tar, &format!("{AUDIT_DIR}/{name}"), segment)?;
         }
+        // The passphrase keys' salts and check values (never a key file: `allowed` names them).
+        let keys = crate::secrets::keys::keys_dir(data);
+        let mut salts: Vec<String> = match fs::read_dir(&keys) {
+            Ok(entries) => entries
+                .filter_map(Result::ok)
+                .filter_map(|e| e.file_name().into_string().ok())
+                .map(|name| format!("{KEYS_PREFIX}{name}"))
+                .filter(|name| allowed(name))
+                .collect(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(fail(&keys, e)),
+        };
+        salts.sort();
+        for name in &salts {
+            add(&mut tar, name, &data.join(name))?;
+        }
         if let Some(checkpoint) = &set.checkpoint {
             tar.file(
                 &format!("{AUDIT_DIR}/{}", audit_jsonl::checkpoint::CHECKPOINT_FILE),
@@ -149,10 +168,21 @@ pub fn snapshot(
     result
 }
 
+const KEYS_PREFIX: &str = "keys/";
+
 /// A name a backup holds.
 fn allowed(name: &str) -> bool {
     if name == STORE_FILE {
         return true;
+    }
+    // A passphrase key's salt and check value; a key id is 16 lowercase hex digits.
+    if let Some(file) = name.strip_prefix(KEYS_PREFIX) {
+        let id = file
+            .strip_suffix(".salt")
+            .or_else(|| file.strip_suffix(".check"));
+        return id.is_some_and(|id| {
+            id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        });
     }
     let Some(rest) = name.strip_prefix(&format!("{AUDIT_DIR}/")) else {
         return false;
@@ -178,7 +208,7 @@ pub struct Restored {
 }
 
 /// Unpacks `archive` into the empty (or absent) `data` and checks the store and the audit
-/// chain. The keys are not in a backup; checking the secrets is [`check_secrets`].
+/// chain. A key file is never in a backup; checking the secrets is [`check_secrets`].
 pub fn restore(archive: &Path, data: &Path) -> Result<Restored, BackupError> {
     if data.exists() {
         let mut entries = fs::read_dir(data).map_err(|e| fail(data, e))?;
@@ -272,11 +302,20 @@ mod tests {
             "store.redb",
             "audit/audit-000000000001.jsonl",
             "audit/checkpoint.json",
+            "keys/0123456789abcdef.salt",
+            "keys/0123456789abcdef.check",
         ] {
             assert!(allowed(ok), "{ok}");
         }
         for bad in [
             "keys/kek-0123.key",
+            "keys/kek-0123456789abcdef.key",
+            "keys/0123456789abcdef.key",
+            "keys/0123456789ABCDEF.salt",
+            "keys/0123456789abcde.salt",
+            "keys/../0123456789abcdef.salt",
+            "keys/x/0123456789abcdef.salt",
+            "keys/.salt",
             "../store.redb",
             "/store.redb",
             "audit/../store.redb",
