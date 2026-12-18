@@ -130,7 +130,7 @@ describe("Relations (DOC-21 §9.3)", () => {
     const { container } = setup(() => old);
     await waitFor(() => nodeEl(container, "family-order") !== null, "the graph");
     expect(byRole("button", "Whole family")!.hasAttribute("disabled") || byRole("button", "Whole family")!.getAttribute("aria-disabled") === "true").toBe(true);
-    expect(byText(/the server cannot list the whole family \(invalid search attribute: RootWorkflowId\)/)).not.toBeNull();
+    expect(byText(/The server cannot list the whole family \(invalid search attribute: RootWorkflowId\)/)).not.toBeNull();
     expect(byRole("button", "List them in Workflows")!.hasAttribute("disabled")).toBe(true);
   });
 });

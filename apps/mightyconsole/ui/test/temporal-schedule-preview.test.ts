@@ -57,7 +57,7 @@ describe("cron strings", () => {
     expect(parseCron("@daily")).toEqual({ calendar: {} });
     expect(parseCron("CRON_TZ=Asia/Ho_Chi_Minh @hourly # every hour")).toEqual({ calendar: { hour: "*" }, timezone: "Asia/Ho_Chi_Minh" });
     expect(parseCron("@every 90m/15m")).toEqual({ interval: { every: "90m", offset: "15m" } });
-    expect(parseCron("* * *")).toEqual({ error: "A cron string has 5, 6 or 7 fields; this one has 3." });
+    expect(parseCron("* * *")).toEqual({ error: "A cron string has 5, 6 or 7 fields. This one has 3." });
     expect(parseCron("@sometimes")).toEqual({ error: '"@sometimes" is not a cron shorthand.' });
   });
 });
@@ -103,7 +103,7 @@ describe("next runs", () => {
     expect(p.errors).toEqual({
       timezone: 'The browser does not know the time zone "Mars/Olympus".',
       "calendar 1 hour": "The hour is 0 to 23.",
-      "cron 1": "A cron string has 5, 6 or 7 fields; this one has 1.",
+      "cron 1": "A cron string has 5, 6 or 7 fields. This one has 1.",
     });
     expect(iso(p.runs)).toEqual(["2026-11-19T00:00:00.000Z"]);
   });

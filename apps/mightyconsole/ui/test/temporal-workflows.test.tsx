@@ -213,7 +213,7 @@ describe("Workflows (spec §9.3)", () => {
     const invalid = new RpcError("InvalidArgument", "unable to parse query: unexpected token", { details: { kind: "Invalid", system: "temporal", message: "unable to parse query: unexpected token", retryable: false } });
     setup({ list: async () => Promise.reject(invalid), query: "oops ((" });
     await waitFor(() => byText(/unable to parse query/) !== null, "the message");
-    expect(byText("Invalid")).not.toBeNull();
+    expect(byText("Incorrect")).not.toBeNull();
     expect(queryInput().value).toBe("oops ((");
     expect(byRole("button", "Run")).not.toBeNull();
   });
