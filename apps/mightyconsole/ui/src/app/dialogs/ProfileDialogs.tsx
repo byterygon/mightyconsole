@@ -4,8 +4,8 @@
 import { useTranslation } from "react-i18next";
 import { draftRefusal, ReachedFrom } from "../network/ReachedFrom";
 import { useHopTree, useHostAccess } from "../network/useHopTree";
-import { type LineDraft, changesWay, draftOfLine, directDraft } from "@/profiles/tree";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { type LineDraft, changesWay, draftOfLine, directDraft, parentKey } from "@/profiles/tree";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ServicesContext } from "@/app/client";
 import { useSheetGuard } from "@/app/leave-guard";
 import { SecretsProvider, useSecretsState, useShownSecrets, whenText, whoText } from "@/app/secret-control";
@@ -38,7 +38,7 @@ import { ErrorState } from "@/app/states";
 import { Icon } from "@/components/ui/icon";
 import { PlugConnected } from "@/lib/icons";
 import { HostKeyDialog } from "./HostKeyDialog";
-import { HintLabel } from "@/app/form-parts";
+import { FormSection, HintLabel, MarkedContext } from "@/app/form-parts";
 import { InfoHint } from "@/components/ui/info-hint";
 import { useFormat } from "@/i18n/format";
 
@@ -118,12 +118,18 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   const firstOwner = () => defaultOwner ?? owners[0] ?? PERSONAL;
   const [owner, setOwner] = useState<OwnerKey>(firstOwner);
   const [errors, setErrors] = useState<FieldErrors>({});
+  // Bumped by Save (and Test) to move focus to the first marked field once it has rendered.
+  const [marked, setMarked] = useState(0);
+  // Bumped when the sheet opens: the form remounts, so its sections start from the new draft.
+  const [opened, setOpened] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
   const [saving, setSaving] = useState(false);
   const [test, setTest] = useState<TestState>({ status: "idle" });
   const [trusting, setTrusting] = useState(false);
   useEffect(() => {
     if (open) {
       setDraft(fresh());
+      setOpened((n) => n + 1);
       setErrors({});
       setRemoved(new Set());
       setOwner(firstOwner());
@@ -140,6 +146,9 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   const lineOwner = mode === "add" ? owner : ownerKey(base?.owner);
   const kind = { kind: "connection" as const, tool: tool.id, fields: draft.fields };
   const refused = draftRefusal(kind, draft.line) !== null;
+  const from = draft.line.from;
+  const lineChanged = from?.kind !== "server" || draft.line.method !== "tcp";
+  const lineSummary = from ? (from.kind === "server" ? t(($) => $.from.server, { ns: "network" }) : tree.get(parentKey(from))?.name) : undefined;
   // Another way takes the connection's secrets with it, unless they are typed again (DOC-29).
   const moved = base !== undefined && mode === "edit" && changesWay(base.line, draft.line);
   // A changed target takes the secrets sent to it unless they are entered again (DOC-25 §3.4.8): said before the save.
@@ -181,13 +190,44 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
     };
   };
 
+  /** Every wrong field of the record, with the tool's own messages. */
+  const check = (record: ProfileRecord, purpose?: "test"): FieldErrors => {
+    const next: FieldErrors = { ...tool.profile.validate(record, purpose) };
+    if (purpose !== "test") {
+      if (record.name === "") next["name"] = t(($) => $.profile.nameRequired);
+      else if (takenNames.has(record.name)) next["name"] = t(($) => $.profile.nameTaken, { tool: tool.label, name: record.name });
+    }
+    return next;
+  };
+  /** Marks every wrong field (guidelines §4.2: the primary is always pressable); false when there is one. */
+  const mark = (next: FieldErrors): boolean => {
+    setErrors(next);
+    if (Object.keys(next).length === 0) return true;
+    setMarked((n) => n + 1);
+    return false;
+  };
+  // A field leaving focus updates the messages already shown (fixed ones go) and adds none: an
+  // empty or wrong field is first marked by Save, never while typing or on leaving it.
+  const recheck = () => {
+    if (Object.keys(errors).length === 0) return;
+    const next = check(build());
+    setErrors((shown) => Object.fromEntries(Object.keys(shown).flatMap((k) => (next[k] ? [[k, next[k]]] : []))));
+  };
+  useEffect(() => {
+    if (marked === 0) return;
+    const field = formRef.current?.querySelector("[data-slot=field][data-invalid]");
+    // The control, not the info icon beside its label.
+    const first = field?.querySelector<HTMLElement>("[aria-invalid=true]:not([type=hidden])") ?? field?.querySelector<HTMLElement>("input:not([type=hidden]), textarea, [role=combobox], [role=switch], [role=checkbox], [role=radio]");
+    first?.focus();
+  }, [marked]);
+
   const save = async () => {
     const record = build();
-    const next: FieldErrors = { ...tool.profile.validate(record) };
-    if (record.name === "") next["name"] = t(($) => $.profile.nameRequired);
-    else if (takenNames.has(record.name)) next["name"] = t(($) => $.profile.nameTaken, { tool: tool.label, name: record.name });
-    setErrors(next);
-    if (Object.keys(next).length > 0) return;
+    if (!mark(check(record))) return;
+    if (refused) {
+      setMarked((n) => n + 1);
+      return;
+    }
     setSaving(true);
     try {
       await onSave(record, { remove: [...removed], owner, line: draft.line });
@@ -200,9 +240,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   /** Checks the fields, then connects with the draft and disconnects at once. */
   const runTest = async (record = build()) => {
     if (!client) return;
-    const next: FieldErrors = { ...tool.profile.validate(record, "test") };
-    setErrors(next);
-    if (Object.keys(next).length > 0) return;
+    if (!mark(check(record, "test"))) return;
     setTest({ status: "running" });
     try {
       const output = await testProfile(client, record, base && mode !== "add" ? base.id : undefined, mode === "add" || changesWay(base?.line, draft.line) ? draft.line : undefined);
@@ -241,7 +279,10 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
         </SheetHeader>
         <SheetBody>
           <form
+            key={opened}
+            ref={formRef}
             id="profile-form"
+            onBlur={recheck}
             className="flex flex-col gap-stack-md"
             onSubmit={(e) => {
               e.preventDefault();
@@ -259,17 +300,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
               <Input value={draft.name} onValueChange={(name) => setDraft((d) => ({ ...d, name }))} disabled={readOnly} required />
               {errors["name"] ? <FieldError match>{errors["name"]}</FieldError> : null}
             </Field>
-            <Field>
-              <FieldLabel>{t(($) => $.profile.colour)}</FieldLabel>
-              <Select aria-label={t(($) => $.profile.colour)} items={[{ value: "none", label: t(($) => $.profile.colourNone) }, ...PROFILE_COLORS.map((c) => ({ value: c, label: t(($) => $.profile.colourN, { n: c.slice(6) }) }))]} value={draft.color || "none"} onValueChange={(v) => setDraft((d) => ({ ...d, color: v === "none" ? "" : String(v) }))} disabled={readOnly}>
-                <SelectItem value="none">{t(($) => $.profile.colourNone)}</SelectItem>
-                {PROFILE_COLORS.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    <span className="flex items-center gap-inline-xs"><span aria-hidden="true" className={`${COLOR_CLASS[c]} text-body-1`}>●</span>{t(($) => $.profile.colourN, { n: c.slice(6) })}</span>
-                  </SelectItem>
-                ))}
-              </Select>
-            </Field>
+            <MarkedContext.Provider value={marked}>
             <SecretsProvider value={secretsState}>
             <tool.ConnectionForm
               fields={draft.fields}
@@ -287,6 +318,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
               onSecrets={(patch) => setDraft((d) => ({ ...d, secrets: { ...d.secrets, ...patch } }))}
             />
             </SecretsProvider>
+            <FormSection title={t(($) => $.from.label, { ns: "network" })} changed={lineChanged} invalid={refused} summary={lineSummary}>
             <ReachedFrom
               tree={tree}
               owner={lineOwner}
@@ -298,6 +330,21 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
               disabled={readOnly}
               onChange={(line) => setDraft((d) => ({ ...d, line }))}
             />
+            </FormSection>
+            <FormSection title={t(($) => $.profile.colour)} changed={draft.color !== ""} summary={draft.color ? t(($) => $.profile.colourN, { n: draft.color.slice(6) }) : undefined}>
+              <Field>
+                <FieldLabel>{t(($) => $.profile.colour)}</FieldLabel>
+                <Select aria-label={t(($) => $.profile.colour)} items={[{ value: "none", label: t(($) => $.profile.colourNone) }, ...PROFILE_COLORS.map((c) => ({ value: c, label: t(($) => $.profile.colourN, { n: c.slice(6) }) }))]} value={draft.color || "none"} onValueChange={(v) => setDraft((d) => ({ ...d, color: v === "none" ? "" : String(v) }))} disabled={readOnly}>
+                  <SelectItem value="none">{t(($) => $.profile.colourNone)}</SelectItem>
+                  {PROFILE_COLORS.map((c) => (
+                    <SelectItem key={c} value={c}>
+                      <span className="flex items-center gap-inline-xs"><span aria-hidden="true" className={`${COLOR_CLASS[c]} text-body-1`}>●</span>{t(($) => $.profile.colourN, { n: c.slice(6) })}</span>
+                    </SelectItem>
+                  ))}
+                </Select>
+              </Field>
+            </FormSection>
+            </MarkedContext.Provider>
             {lost.size > 0 ? (
               <Alert intent="warning" data-testid="secrets-lost">
                 <AlertTitle>{t(($) => $.profile.lostTitle, { keys: [...lost].join(", ") })}</AlertTitle>
@@ -357,7 +404,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
             </Button>
           ) : null}
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
-          <Button appearance="primary" loading={saving} disabled={readOnly || refused} onClick={() => void save()}>
+          <Button appearance="primary" loading={saving} disabled={readOnly} onClick={() => void save()}>
             {t(($) => $.profile.save)}
           </Button>
         </SheetFooter>

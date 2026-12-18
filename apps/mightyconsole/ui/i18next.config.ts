@@ -241,6 +241,9 @@ export default defineConfig({
       "nats:streamForm.line.rollup",
       "nats:subscribe.queueGroup",
       "nats:time.ms",
+      // TSK-305: a section named after the system, and a value with its unit.
+      "nats:connection.sectionJetStream",
+      "kafka:connection.ms",
       "nats:value.cluster",
       "nats:value.seq",
       "nats:value.storageReplicas",

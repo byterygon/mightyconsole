@@ -43,6 +43,8 @@ export const ITEMS = [
   "date-picker", "time-picker",
   // TSK-304 (Settings as a full page): a setting per card, its group, the card that opens, the reading width.
   "settings-card", "settings-group", "settings-expander", "reading-frame",
+  // TSK-305 (connection forms): the sections of a form sheet that open when they matter.
+  "collapsible",
 ];
 
 interface Item {

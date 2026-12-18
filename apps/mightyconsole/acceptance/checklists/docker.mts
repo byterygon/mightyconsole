@@ -95,8 +95,11 @@ async function labSshTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" 
   await run(`__mc.click(__mc.button("Docker"))`);
   await until(`__mc.button("Add connection")`, "the Docker connection list");
   await run(`__mc.click(__mc.button("Add connection"))`);
-  await until(`__mc.field("Name") && document.querySelector("[role=dialog] [aria-label='Reached from']")`, "the profile sheet");
+  await until(`__mc.field("Name")`, "the profile sheet");
   await run(`__mc.type(__mc.field("Name"), "lab-ssh")`);
+  // Reached from is a closed section of the sheet while it holds This server (TSK-305).
+  await run(`__mc.click([...document.querySelectorAll("[role=dialog] [data-slot=collapsible-trigger]")].find((b) => b.textContent.startsWith("Reached from")))`);
+  await until(`document.querySelector("[role=dialog] [aria-label='Reached from']")`, "the Reached from section");
   await run(`__mc.click(document.querySelector("[role=dialog] [aria-label='Reached from']"))`);
   await until(option("lab-host"), "lab-host in Reached from");
   await run(`__mc.click(${option("lab-host")})`);

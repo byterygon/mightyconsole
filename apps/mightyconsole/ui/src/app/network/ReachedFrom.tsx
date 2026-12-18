@@ -123,7 +123,6 @@ export function ReachedFrom({ tree, owner, selfKey, name, kind, draft, stored, h
             </SelectGroup>
           ) : null}
         </Select>
-        <FieldDescription>{t(($) => $.from.ownersOnly)}</FieldDescription>
       </Field>
       {from?.kind === "server" && methods.length > 1 ? <How t={t} methods={methods} draft={draft} onChange={onChange} disabled={disabled} off={hostAccess ? [] : methods.filter(needsHostAccess)} /> : null}
       {from && from.kind !== "server" && methods.length > 1 ? <How t={t} methods={methods} draft={draft} onChange={onChange} disabled={disabled} off={[]} /> : null}

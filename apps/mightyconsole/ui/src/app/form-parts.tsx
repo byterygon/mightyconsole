@@ -1,8 +1,9 @@
 // Parts the tools' Write sheets share (Temporal's Start workflow and schedule sheets, TSK-92; NATS's
 // stream and consumer sheets, TSK-85): the required mark, a folded section that shows its value,
 // a duration field read as the servers read durations, and a label with the rest of the field's
-// hint behind an info icon (TSK-163).
-import type { ReactNode } from "react";
+// hint behind an info icon (TSK-163); the sections of a connection sheet (TSK-305).
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { InfoHint } from "@/components/ui/info-hint";
@@ -48,6 +49,41 @@ export function Fold({ title, value, children, open }: { title: string; value: s
       </summary>
       <div className="flex flex-col gap-stack-md pt-stack-md">{children}</div>
     </details>
+  );
+}
+
+/** Counts the Saves that failed; a section holding a wrong field opens again on each (B1). */
+export const MarkedContext = createContext(0);
+
+/**
+ * A section of a form sheet (guidelines §4.2), closed while it holds its defaults. It opens by
+ * itself when it holds another value as it mounts (`changed`), or when one of its fields turns
+ * wrong (`invalid`, after Save, every Save); it never closes by itself, so clearing a field keeps it
+ * open. A closed panel stays mounted (hidden) so its stored secrets keep their own field. While changed its header reads "Title · summary".
+ */
+export function FormSection({ title, summary, changed, invalid = false, children }: { title: string; summary?: string | undefined; changed: boolean; invalid?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(changed || invalid);
+  const [wasInvalid, setWasInvalid] = useState(invalid);
+  const marked = useContext(MarkedContext);
+  const [seen, setSeen] = useState(marked);
+  if (invalid !== wasInvalid) {
+    setWasInvalid(invalid);
+    if (invalid) setOpen(true);
+  }
+  if (marked !== seen) {
+    setSeen(marked);
+    if (invalid) setOpen(true);
+  }
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="border-t border-border-subtle pt-stack-sm" data-slot="form-section">
+      <CollapsibleTrigger className="max-w-full text-body-1 text-fg">
+        <span className="flex min-w-0">
+          <span className="shrink-0 text-body-1-strong">{title}</span>
+          {changed && summary ? <span className="min-w-0 truncate whitespace-pre text-fg-muted" data-slot="form-section-summary">{` · ${summary}`}</span> : null}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel keepMounted className="flex flex-col gap-stack-md pt-stack-md">{children}</CollapsiblePanel>
+    </Collapsible>
   );
 }
 
