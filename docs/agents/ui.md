@@ -3,8 +3,10 @@
 Moved from the repository's CLAUDE.md (TSK-126), unchanged. CLAUDE.md points here.
 
 **Layout and words: `docs/design/guidelines.md` (TSK-301, draft in review).** Which pattern
-fits which content, the words, the stress content every screen is checked with, and how a build is
-kept the same as its mockup. Read it before designing or building a screen, a dialog or a form.
+fits which content, which component for which need (the component table), the words, the stress
+content every screen is checked with, and how a build is kept the same as its mockup. It is the
+repo's own rule: do not apply another design system's rules where it is silent, ask instead (its
+§8). Read it before designing or building a screen, a dialog or a form.
 
 **Base UI only (Uy Son, 2026-11-14).** Every Byterygon UI component, example, fixture and app
 (`packages/ui`, `packages/theme-studio`, DBee screens) is built on Base UI (`@base-ui/react`).

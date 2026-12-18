@@ -6,8 +6,9 @@ names of the design-token roles from `@byterygon/design-tokens`, and distributed
 self-hostable shadcn registry. Copy-in, like shadcn: there is no npm package of the components.
 Nothing touches the network at build, test or install time.
 
-How components are put together into screens (patterns, words, stress content):
-`docs/design/guidelines.md`.
+When to use which component, and how components are put together into screens (the component
+table, patterns, words, stress content): `docs/design/guidelines.md`. This file is how they are
+built.
 
 ```
 src/components/<name>/<name>.tsx            the component (Base UI part + token classes)

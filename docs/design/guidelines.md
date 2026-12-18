@@ -3,28 +3,21 @@
 **Draft by Claude for TSK-301, in review (2026-12-18).** Uy Son's own points are marked with their
 name. Everything else is Claude's proposal, listed in §9 so it can be kept or changed one by one.
 
-These rules sit on top of Fluent 2 and the component rules in `packages/ui/AGENTS.md`. Where Fluent
-2 says something these rules do not, follow Fluent 2. Where they disagree, follow these rules: they
-are the Byterygon rules beyond Fluent 2 (DOC-17 §6).
+**This file is the rule.** It is Byterygon's own: the patterns, the component table and the words
+are written here in full, and nothing else needs to be read to apply them. Byterygon takes ideas
+from many design systems and products; where an idea came from is recorded in the task that
+brought it (TSK-301 in Notion), never in a rule. When this file is silent, do not borrow a rule
+from elsewhere: write an Open question (§8). How a component is built (anatomy, tokens, states) is
+in `packages/ui/AGENTS.md`; when to use it is here.
 
-What Uy Son said (2026-12-18), which the rest of this file serves:
+What Uy Son asked for (2026-12-18), which the rest of this file serves:
 
-- **Windows 11 Settings is the reference** for settings and forms, and **JetBrains IDEs
-  (IntelliJ IDEA, WebStorm)** for the workbench: panes, tabs, tables, logs, editors. When a rule here
-  leaves a choice open, choose what those would do. Take their patterns, never their names or
-  looks one to one.
-- The blue default is easier on the eyes than Aurora; the blue leans to IntelliJ's, and the preset's
-  name is not Fluent's (it would read as a copy). Dark mode has no gradient: where it overlaps
-  components it confuses the eye.
-- Layouts get messy when real content is longer or shorter than in the mockup, and builds drift
-  from their mockups.
-- The wording reads as machine-written.
-
-Where the rules come from: Fluent 2 for components, Windows 11 Settings for §4.1 and §4.2, and
-JetBrains' published IntelliJ Platform UI Guidelines
-(https://plugins.jetbrains.com/docs/intellij/ui-guidelines-welcome.html) for tables, empty states,
-validation, buttons, tooltips and words. Where they differ, the
-difference is named where it applies.
+- A clean, calm UI, with one set of rules owned by this repo.
+- A blue default that is easy on the eyes, no gradient behind content in dark mode, and no name or
+  look copied one to one from another product.
+- Layouts that hold when real content is longer or shorter than in the mockup, and builds that
+  match their mockups.
+- Words that do not read as machine-written.
 
 Read this file before you design or build a screen, a dialog, a form or a mockup. The order is:
 
@@ -51,7 +44,7 @@ Read this file before you design or build a screen, a dialog, a form or a mockup
 
 ### 2.1 Theme
 
-- The default preset is **Byterygon**: a blue close to IntelliJ's (`#2b69e4`, Uy Son 2026-12-18),
+- The default preset is **Byterygon**: blue `#2b69e4` (Uy Son 2026-12-18),
   pure grey neutrals, a flat canvas (no backdrop glows) in light and dark. Aurora (violet, glows)
   and the other presets remain choices in Settings. Build and review on the default.
 - Never paint a gradient, glow or image behind content. `gradient.backdrop` stays on the app root
@@ -73,7 +66,7 @@ Three levels, like Settings: **canvas** (the window), **layer** (panes and cards
   (pane → card). A third level means the structure is wrong: use a group header or an expander
   instead.
 - Separate with a hairline (`border-subtle`) or with space. Shadows belong to flyouts, menus and
-  dialogs only, as Fluent's elevation says.
+  dialogs only.
 - A list of cards is a **group**: the cards almost touch (`gap-stack-xs`), the group has a small
   header above it, and groups are spaced apart (`gap-stack-xl`). This is what makes Settings read
   as calm.
@@ -109,7 +102,7 @@ link instead.
 
 ### 2.5 Icons
 
-- Fluent System Icons only (`@/lib/icons`), regular style. 20 px in a card or a nav row, 16 px
+- Icons from `@/lib/icons` only, regular style. 20 px in a card or a nav row, 16 px
   inline.
 - One icon per card or row, on the left, in `fg-muted`. A button gets an icon only when the icon is
   what a person looks for (Add, Delete, Refresh, Copy). Never an icon on every button of a footer.
@@ -200,7 +193,7 @@ Authentication
 - **Basics first, the rest in sections.** The fields a person must fill in to make it work come
   first (usually three to five). Everything with a working default goes into a collapsed section
   named after what it holds (Security, Timeouts, Network). Never a generic name: General, Options
-  and Advanced say nothing (JetBrains' "Writing short and clear"). A section that holds a
+  and Advanced say nothing. A section that holds a
   non-default value opens by itself and shows the value in its header.
 - Labels are left-aligned. A control that depends on another (a field under a checkbox) is
   indented to the parent's label. Two or three short checkboxes (one to three words each) share a
@@ -211,7 +204,7 @@ Authentication
 - Footer: secondary actions on the left (Test connection), Cancel and the one primary (Save,
   Create) on the right, primary last. Enter presses the primary, Escape is Cancel. A dangerous
   action is never the one Enter presses.
-- **When to check a field** (JetBrains' validation rules):
+- **When to check a field:**
   - A character that is not allowed, or a number that is too big: at once, while typing.
   - A value that is wrong as a whole (a name that is taken, a bad URL): when the field loses focus,
     or when the primary is pressed. Never while typing.
@@ -249,8 +242,7 @@ ORDERS            orders.>          1,204,551    2.1 GB    2 min ago
   selected.
 - Columns: at most 6 visible by default, none narrower than about 64 px. Numbers are
   right-aligned, everything else left-aligned. No vertical lines between cells. The header stays
-  in place while the rows scroll. A cell truncates with an ellipsis and a tooltip (JetBrains cuts
-  without one; Byterygon keeps Fluent's ellipsis). The name column takes the free space. Never wrap
+  in place while the rows scroll. A cell truncates with an ellipsis and a tooltip. The name column takes the free space. Never wrap
   a cell to two lines.
 - A table holds one kind of flat data. Things inside things are a tree; a thing with more than four
   settings of its own is a master-detail (a table with a detail pane).
@@ -309,7 +301,7 @@ ORDERS            orders.>          1,204,551    2.1 GB    2 min ago
 
 ### 4.9 Toast, banner, dialog
 
-Which one depends on what the person must do (JetBrains' notification rules):
+Which one depends on what the person must do:
 
 | The person must… | Use |
 | --- | --- |
@@ -340,74 +332,110 @@ Every region has these states, designed before the region's normal content:
   a value (`text-title-3`), optionally a short trend or a status dot. A card that can be opened is a
   link to the matching tab. Never a chart in a summary card bigger than a sparkline.
 
-### 4.12 Choosing a component
+### 4.12 The component table
 
-Most of these come from JetBrains' component pages
-(https://plugins.jetbrains.com/docs/intellij/components.html), mapped to the Byterygon UI items.
+Every Byterygon UI item, when to use it, and its rules of use. A screen uses only these; a need
+none of them meets is an Open question (§8), not a one-off component. Names are the items of
+`packages/ui` (the copies in `apps/*/ui/src/components/ui` are the same items).
 
-**A choice of values**
+**Choosing among close ones**
 
-| The choice is… | Use |
-| --- | --- |
-| Yes or no, applied at once | `Switch` (as Windows Settings) |
-| Yes or no inside a form with Save | `Checkbox`. Its label says what it turns on, with no negation and no "Enable" |
-| One of 2–4 options | `RadioGroup`, with a group label. Never split into columns |
-| One of 2–5 options with short labels, in a toolbar or a card | `ToggleGroup` (segmented) |
-| One of 5 or more | `Select`. Its default is the most likely or the safest value, never empty. Over 10 items: the common ones first, then a separator |
-| One value, or one the person types | `Combobox`. With no values yet, it is a plain `Input` |
-| Several of a group | `Checkbox` list or `MultiSelect` |
+| The need is… | Use | Not |
+| --- | --- | --- |
+| Yes or no, applied at once | `Switch` | `Checkbox` |
+| Yes or no inside a form with Save | `Checkbox` | `Switch` |
+| One of 2–4 options | `RadioGroup` | `Select` |
+| One of 2–5 short options in a toolbar or a card | `ToggleGroup` | `RadioGroup` |
+| One of 5 or more | `Select` | `RadioGroup` |
+| One value, or one the person types | `Combobox` | `Select` |
+| Several of a group | `Checkbox` list, or `MultiSelect` past 6 | toggles |
+| A number in a range, set by feel | `Slider` | `NumberInput` |
+| An exact number | `NumberInput` | `Slider` |
+| A measurement against a known limit (memory, quota) | `Meter` | `Progress` |
+| Work going on | `Progress` (long, background), `Spinner` (in place) | `Meter` |
+| A status or a count | `Badge` | `Tag` |
+| A label the person added and can remove | `Tag` | `Badge` |
+| Go somewhere | a link | `Button` |
+| Do something | `Button` | a link |
 
-Items in a list are sentence case and do not repeat a word: the label "Sort by" with "Name" and
-"Size", not items "Sort by name" and "Sort by size".
+**The table**
 
-**Fields**
+| Item | Use for | Rules |
+| --- | --- | --- |
+| `Button` | An action with a label | One primary per view, last in its row. A specific verb, at most five words, sentence case. "…" when it opens more input. A dangerous action is never the one Enter presses |
+| `IconButton` | A frequent action whose icon is enough | Its tooltip is its name and shortcut. Never the only way to a destructive action |
+| `SplitButton` | More than two related actions in little space, or a second action that is rare and dangerous | The menu never repeats the main action. A dangerous item sits between separators |
+| `ToggleButton`, `ToggleGroup` | A state on a toolbar (wrap lines, follow); 2–5 short options | Labels of one or two words |
+| `Input` | Free text | Label above. Placeholder only for optional, default or scope, never an example or a label |
+| `InputGroup` | A field with a scheme, unit or an action on its value | Actions inside: browse, pick, reveal, generate. Never Copy, Paste or Help |
+| `NumberInput` | An exact number | Unit in the label or as a suffix. Width `w-field` |
+| `PasswordInput` | A secret | Write-only once stored: empty means keep |
+| `SearchInput` | Finding in many items | No label. The scope as placeholder ("Search streams"). Clear button. Ctrl/Cmd+F focuses it |
+| `Textarea` | Long or multi-line text | At least 3 lines high, at most about 80 characters wide. Scrolls, does not grow |
+| `CodeInput` | A short query or expression (jq, SQL, JSON) | One line submits with Enter |
+| `CodeEditor`, `SqlEditor` | Code a person writes and runs | §4.6. The run action and its shortcut on its toolbar |
+| `KeyValueEditor` | Headers, labels, environment variables | An empty row ready at the end. Duplicate keys marked |
+| `Select` | One of 5 or more | Default is the most likely or safest value, never empty. Common items first; a separator past 10. Items do not repeat a word the label has |
+| `Combobox` | A value from a list or typed | With no values yet, a plain `Input` |
+| `MultiSelect` | Several of more than 6 | Chosen items as removable chips |
+| `Checkbox` | Yes or no in a form; several of a group | Label says what it turns on, no negation, no "Enable" |
+| `RadioGroup` | One of 2–4 | A group label. Never split into columns |
+| `Switch` | A setting applied at once | Label is the setting, not "On"/"Off" |
+| `Slider` | A value by feel | Shows the value |
+| `DatePicker`, `TimePicker`, `Calendar` | Dates and times | Times shown in the person's zone, with the zone named |
+| `FileInput` | A file from the person's machine | Says the accepted types and size limit |
+| `Field`, `Form` | Every labelled control | Error under the field, one line. §4.2 for when to check |
+| `InfoHint` | Help a frequent screen needs once | At most three sentences. Never repeats the label |
+| `Tooltip` | The name and shortcut of an icon or a truncated value | Never the only place of needed information |
+| `Popover` | A small editor or detail that stays open while used | Closes on Escape and outside click |
+| `HoverCard` | A preview of what a link points to | Never the only way to the content |
+| `DropdownMenu` | Actions of one thing (the ⋯ menu) | Destructive item last, between separators |
+| `ContextMenu` | The same actions on right click | Never the only way to an action |
+| `CommandPalette` | Every action by name | Each command shows its shortcut |
+| `Menubar`, `NavigationMenu` | App-level menus and site navigation | Not inside a tab's content |
+| `Dialog` | A short task or question that blocks | §4.8. Header, body and footer set apart |
+| `AlertDialog` | Confirming a destructive action | The button names the action ("Delete stream"). Typed confirmation for destructive calls (DOC-25) |
+| `Sheet` | Create or edit one thing and return | §4.2. `panel-sheet` wide |
+| `Toast` | A result the person may not see otherwise | Auto-hides after about 10 s; one needing a decision stays. At most two actions. A warning or error carries its fix. A repeating notice has "Don't show again" |
+| `Alert` | A message that belongs to a place | Inline in the flow, or `layout="banner"` at the top of its region: at most two sentences, at most two actions of two or three words, a Hide action |
+| `EmptyState` | A region with nothing in it | §4.10: "No NATS connections added", one or two actions, a help link |
+| `Skeleton` | Loading, after 300 ms | In the region's own shape. Never over a whole page |
+| `Spinner` | Local work over 1 s (a field, a list, a refresh) | In place, never a page overlay |
+| `Progress` | Long or background work | Name above ("Exporting…"), one line of detail below, time left rounded ("About 10 minutes left"). Cancel if stopping is safe, Stop if not |
+| `Meter` | A measurement against a known limit | The value as text too |
+| `Tabs` | Parts of one thing | At most 8, labels of at most 3 words, never General or Advanced. An unavailable tab stays and says why |
+| `Toolbar` | Actions of a region | Up to five icons without separators; then groups. Rare actions right or in ⋯. Never two stacked |
+| `Breadcrumb` | Where a full page sits | Only on full pages (Settings), not in tabs |
+| `Pagination` | Pages of a long list | The range ("1–50 of 128") beside it |
+| `Stepper` | A task done in order | Only for three steps or more |
+| `Sidebar` | The app's tool list | Collapses to icons; labels in tooltips |
+| `StatusBar` | Facts about the whole app | One line each, truncating. Never an action only found here |
+| `Resizable` | Panes the person sizes | A minimum size per pane. The size is remembered |
+| `ScrollArea` | A region that scrolls on its own | Only the region scrolls, never the page behind it |
+| `Card` | One subject on a page (settings, summary) | Never a card inside a card |
+| `Accordion`, `Collapsible` | Sections a person opens when needed | Opens by itself when it holds a non-default value (§4.2) |
+| `Separator` | Between groups | Not between every item |
+| `Table` | Many things of one kind | §4.3 |
+| `Tree` | Things inside things | Finds by typing. A table holds flat data only |
+| `DescriptionList` | Facts of one thing | At most 8; "—" for a missing one |
+| `Stat` | One number that matters | §4.11 |
+| `Badge` | A status or a count | One word. Colour only when it has a meaning (§2.1) |
+| `Tag` | A label the person added | Removable |
+| `TypeBadge` | A data type | Only beside a value or a column |
+| `Kbd` | A shortcut | As the platform writes it (⌘ on macOS, Ctrl elsewhere) |
+| `RelativeTime` | Any time | Relative, absolute in its tooltip |
+| `JsonViewer`, `CodeBlock`, `HexView` | Values to read and copy | Copy button. Long values scroll inside |
+| `LogViewer` | Lines as they arrive | §4.5 |
+| `Timeline` | Spans and events over time | §4.5 |
+| `GraphView` | Nodes and edges | §4.7, with a text alternative |
+| `Terminal` | An interactive shell | Fills its region |
+| `Chart` | Values over time or across categories | Chart colours only (§2.1). Axis labels and units |
+| `Avatar` | A person | With their name beside it |
+| `Icon` | Meaning at a glance | From `@/lib/icons`. One per row or card |
 
-- A placeholder only says what is optional, a default, or a search's scope. It is never an example
-  and never a label.
-- An action on the field's value goes inside the field (`InputGroup`): browse, pick, reveal,
-  generate. Never a Copy, Paste or Help button in a field.
-- `Textarea`: at least 3 lines high, at most about 80 characters wide. It does not grow while
-  typing; it scrolls.
-- `SearchInput`: no label (the magnifier is the label), the scope as placeholder ("Search
-  streams"), a clear button once there is text, Ctrl/Cmd+F to focus it. A tree or a list also
-  finds by typing (the `Tree` item does).
-
-**Actions**
-
-- A link goes somewhere; a button does something. A link is the shortest useful phrase, never "click
-  here" or "Learn more".
-- `SplitButton` only when there are more than two related actions in little space, or when the
-  second action is rare and dangerous. Its menu never repeats the main action. A dangerous item sits
-  between separators.
-- `Toolbar`: up to five icons without separators; more are grouped by separators. Rare actions go
-  right or under the overflow (⋯). Never two toolbars stacked. A filter in a toolbar is an
-  unlabelled single choice.
-- `Tabs`: at most 8 visible, labels of at most 3 words, never General or Advanced. A tab whose
-  content is not available stays, and says why inside.
-- A group header is for more than three controls, in at most four words. A rarely used group may
-  start closed.
-
-**Help**
-
-- Explain behaviour, formats, limits and the system's own terms. Never explain a control or a
-  common action. If every field needs help, the labels are wrong.
-- A rarely changed setting: one line under the control (§5 rule 2). A frequently used screen: an
-  `InfoHint` (or a tooltip on an icon without a label).
-- A Got It tooltip (to build, see the pattern-components task) points once at a new or changed
-  behaviour: at most 5 lines, never for marketing, never shown again after it is closed.
-
-**Feedback**
-
-- `Toast`: a result auto-hides after about 10 s. One that needs a decision stays until answered.
-  At most two actions. A warning or error toast carries the action that fixes it, or says how. An
-  information toast that can repeat has "Don't show again".
-- Banner (`Alert layout="banner"`): at the top of the region it is about. It has information,
-  warning or error, at most two sentences, at most two actions of two or three words, and a Hide
-  action.
-- Progress: nothing for work under 1 second. A `Spinner` in place for local work (a field, a list,
-  a refresh). A `Progress` bar for long or background work, with its name above ("Exporting…") and
-  one line of detail below, and time left rounded ("About 10 minutes left"). Cancel when stopping
-  is safe; Stop when it does not undo what was done.
+**Missing items** (to build, see the pattern-components task): a Got It tooltip (points once at a
+new or changed behaviour, at most 5 lines, never for marketing, never shown again after it is
+closed) and a drop-down link (a link that opens a menu of secondary actions in a tight place).
 
 ## 5. Words
 
@@ -424,6 +452,8 @@ earn its place.
    `apps/mightyconsole/ui/test/sub-texts.test.tsx` checks: 64 characters under a field, 80 under a
    dialog or sheet title, 120 in a confirmation. If it needs more, it goes behind the info icon (at
    most three sentences) or into the docs.
+   Help explains behaviour, formats, limits and the system's own terms, never a control or a
+   common action. If every field needs help, the labels are wrong.
 3. **Say what it is for the person, not how the system works.** "Messages read but not
    acknowledged", not "Delivered to a reader, not acknowledged yet. NATS calls it Ack pending. At
    Max ack pending the server delivers nothing new…". The protocol name may follow in the info
@@ -435,8 +465,7 @@ earn its place.
    value: "Unable to reach nats://10.0.0.5:4222. Check that the server is running." Say "Unable
    to", not "Failed to"; "Incorrect", not "Invalid" or "Illegal"; "should be", not "must be". Never
    "Something went wrong", never a stack trace in the main text.
-6. **Sentence case** everywhere, buttons and headers too (Fluent and Windows; JetBrains uses
-   title case there, Byterygon does not). No full stop on labels, buttons, titles and single-line
+6. **Sentence case** everywhere, buttons and headers too. No full stop on labels, buttons, titles and single-line
    captions; a full stop after each sentence when there are two. No "!", and "?" only in a
    confirmation. No contractions. Numbers as digits. Times relative, absolute in the tooltip.
 7. **Present tense, active voice, one idea per sentence, no "you".** "Uses a secure connection",
@@ -505,14 +534,13 @@ These are proposals, not decisions. Each can be kept, changed or dropped on its 
 2. Reading content (settings, forms, details, empty states) stops at about 1000 px (§2.4).
 3. Form sheets: basics first, the rest in collapsed sections that open by themselves when they
    hold a non-default value (§4.2).
-4. When fields are checked and when the primary is disabled follow JetBrains' validation rules
-   (§4.2): disabled in a short form until its required fields are filled, enabled in a longer one.
-5. Data screens stay dense (Task Manager's Processes tab rather than Settings' cards); at most six
+4. When fields are checked, and the primary disabled in a short form until its required fields are
+   filled but enabled in a longer one (§4.2).
+5. Data screens stay dense (rows, not cards); at most six
    columns by default, no wrapped cells (§4.3).
 6. Destructive actions of a detail page live in its ⋯ menu, not as a red header button (§4.4).
 7. The empty state's primary action appears once on the screen (§4.10).
 8. The words table of §5 ("Do not write") and the stress cases of §6.
 9. A build PR shows mockup and build side by side for the Typical and Long names frames (§7).
-10. From JetBrains' guidelines, taken as they are: tables (§4.3), toast, banner or dialog (§4.9),
-    empty states (§4.10), choosing a component (§4.12) and the words rules 1, 5, 7 and 8. Not taken: title case (Byterygon keeps
-    sentence case) and truncation without an ellipsis.
+10. The component table (§4.12), the toast, banner or dialog choice (§4.9), the empty-state form
+    (§4.10), sentence case everywhere, and the words rules 1, 5, 7 and 8.
