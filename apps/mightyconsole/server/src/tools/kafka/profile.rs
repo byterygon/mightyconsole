@@ -104,10 +104,13 @@ pub struct ConnectKafkaProfile {
 
 /// The connection's message codecs: the profile's schemas, mappings, naming and registry. The
 /// Confluent wire format is looked for on every topic. A registry the profile cannot use fails
-/// the connect (`Invalid` naming its field).
-pub fn codecs(profile: &ConnectKafkaProfile) -> Result<(Codecs, Vec<SchemaIssue>), ToolError> {
+/// the connect (`Invalid` naming its field); it goes `via` the path of the brokers.
+pub fn codecs(
+    profile: &ConnectKafkaProfile,
+    via: &Via,
+) -> Result<(Codecs, Vec<SchemaIssue>), ToolError> {
     let registry = match &profile.schema_registry {
-        Some(r) => Some(r.client()?),
+        Some(r) => Some(r.client(via)?),
         None => None,
     };
     let codecs = Codecs::new(CodecsConfig {

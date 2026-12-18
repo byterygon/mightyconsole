@@ -5,12 +5,19 @@
 
 mod support;
 
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use message_codecs::registry::RegistryStream;
 use message_codecs::types::*;
 use message_codecs::{
-    Codecs, CodecsConfig, MappingCount, RegistryClient, RegistryConfig, codec::detect_plain, wire,
+    Codecs, CodecsConfig, MappingCount, RegistryAuth, RegistryClient, RegistryConfig,
+    codec::detect_plain, wire,
 };
 use serde_json::json;
 use support::FakeRegistry;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpListener;
 
 const ORDER_PROTO: &str = include_str!("fixtures/order.proto");
 const MONEY_PROTO: &str = include_str!("fixtures/money.proto");
@@ -901,6 +908,90 @@ async fn mappings_without_a_schema_streams_wire_format_and_counts() {
         ..CodecsConfig::default()
     });
     assert_eq!(again.stats().get("cbor").decoded, 2);
+}
+
+/// With a `Dial` the client opens nothing itself: a name that resolves nowhere is reached, and
+/// the dialler's own error is the request's, as its source.
+#[tokio::test]
+async fn an_embedder_s_dialler_opens_every_connection() {
+    let (fake, url) = FakeRegistry::start().await;
+    fake.add("orders-avro-value", None, ORDER_V1, json!([]));
+    let address = url.strip_prefix("http://").unwrap().to_owned();
+    let dialled = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&dialled);
+    let mut config = RegistryConfig::new("http://registry.invalid:8081/api");
+    config.resolve = Some(Arc::new(|_, _| panic!("resolved beside a dialler")));
+    config.dial = Some(Arc::new(move |host, port| {
+        let (address, log) = (address.clone(), Arc::clone(&log));
+        Box::pin(async move {
+            let first = {
+                let mut log = log.lock().unwrap();
+                log.push(format!("{host}:{port}"));
+                log.len() == 1
+            };
+            if first {
+                return Err(Box::new(std::io::Error::other("the bastion is down")) as Box<_>);
+            }
+            let tcp = tokio::net::TcpStream::connect(address).await.unwrap();
+            Ok(Box::new(tcp) as Box<dyn RegistryStream>)
+        })
+    }));
+    let registry = RegistryClient::new(&config).unwrap();
+    let failed = registry.versions("orders-avro-value").await.unwrap_err();
+    assert_eq!(failed.message, "the bastion is down");
+    let source = std::error::Error::source(&failed).unwrap();
+    assert!(source.downcast_ref::<std::io::Error>().is_some());
+    // The fake has no `/api`: the answer says the request arrived with the base path.
+    registry.versions("orders-avro-value").await.unwrap_err();
+    assert_eq!(
+        fake.requests(),
+        ["GET /api/subjects/orders-avro-value/versions"]
+    );
+    assert_eq!(*dialled.lock().unwrap(), ["registry.invalid:8081"; 2]);
+}
+
+/// The client follows no redirect and reads no proxy variable: nothing but the registry named in
+/// the profile gets a request or its credentials. The variables are set on a process of their own.
+#[tokio::test]
+async fn redirects_and_proxy_variables_lead_nowhere() {
+    const CHILD: &str = "MESSAGE_CODECS_TEST_REDIRECTING";
+    if let Ok(url) = std::env::var(CHILD) {
+        let mut config = RegistryConfig::new(url);
+        config.auth = RegistryAuth::Bearer { token: "t".into() };
+        let registry = RegistryClient::new(&config).unwrap();
+        let e = registry.subjects().await.unwrap_err();
+        assert_eq!(e.remote.unwrap().code, "HTTP 302");
+        return;
+    }
+    let elsewhere = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let other = format!("http://{}", elsewhere.local_addr().unwrap());
+    let redirecting = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", redirecting.local_addr().unwrap());
+    let answer = format!(
+        "HTTP/1.1 302 Found\r\nlocation: {other}/subjects\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+    );
+    let server = tokio::spawn(async move {
+        let (mut sock, _) = redirecting.accept().await.unwrap();
+        let mut head = vec![0; 4096];
+        let n = sock.read(&mut head).await.unwrap();
+        sock.write_all(answer.as_bytes()).await.unwrap();
+        String::from_utf8_lossy(&head[..n]).into_owned()
+    });
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child
+        .args(["--exact", "redirects_and_proxy_variables_lead_nowhere"])
+        .env(CHILD, &url);
+    for name in ["http_proxy", "https_proxy", "all_proxy"] {
+        child.env(name, &other).env(name.to_uppercase(), &other);
+    }
+    let ended = tokio::task::spawn_blocking(move || child.status());
+    assert!(ended.await.unwrap().unwrap().success());
+    assert!(server.await.unwrap().starts_with("GET /subjects HTTP/1.1"));
+    let asked = tokio::time::timeout(Duration::from_millis(50), elsewhere.accept()).await;
+    assert!(
+        asked.is_err(),
+        "a redirect or a proxy variable was followed"
+    );
 }
 
 #[tokio::test]

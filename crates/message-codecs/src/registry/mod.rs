@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use hyper::Method;
 use serde::{Deserialize, Serialize};
 
+pub use self::http::{Dial, RegistryAuth, RegistryConfig, RegistryStream, Resolver};
 use self::http::{Http, status_error};
-pub use self::http::{RegistryAuth, RegistryConfig, Resolver};
 use crate::codec::avro::AvroSchema;
 use crate::codec::jsonschema::JsonSchemaSchema;
 use crate::codec::protobuf::ProtoSchema;

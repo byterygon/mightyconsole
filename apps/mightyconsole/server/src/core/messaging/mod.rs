@@ -36,8 +36,13 @@ use super::{ErrorPosition, Hub, RemoteError, ToolError, ToolErrorKind, ToolResul
 /// The system name of the shared procedures' errors.
 pub const SYSTEM: &str = "messaging";
 
-/// A codec or registry error as a tool's error (spec §2.6).
+/// A codec or registry error as a tool's error (spec §2.6). One of the path to the registry stays
+/// the path's, with its hop and, for a host key, the SSH host to trust it in.
 pub fn tool_error(system: &str, e: CodecError) -> ToolError {
+    if let Some(mut failed) = super::outbound::route_failure(&e) {
+        failed.system = system.to_owned();
+        return failed;
+    }
     let kind = match e.kind {
         ErrorKind::Invalid => ToolErrorKind::Invalid,
         ErrorKind::NotFound => ToolErrorKind::NotFound,

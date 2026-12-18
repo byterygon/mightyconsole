@@ -3,21 +3,25 @@
 //! it, and the shared `messaging.registry.*` procedures the Schemas tab uses on NATS (TSK-85)
 //! and Kafka (TSK-86).
 //!
-//! The server is the only caller of the registry: the browser never reaches it. HTTPS needs the
-//! profile's CA (no system roots, Open question 31). The password and the token are secrets of
-//! the profile, redacted from the call log and from `Debug`.
+//! The server is the only caller of the registry: the browser never reaches it. It goes along the
+//! connection's path like the tool itself (DOC-23 §4.1, (cx)), never Direct beside one. HTTPS
+//! needs the profile's CA (no system roots, Open question 31). The password and the token are
+//! secrets of the profile, redacted from the call log and from `Debug`.
 
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ambidex::{Ctx, rpc};
+use message_codecs::registry::{Dial, RegistryStream};
 use message_codecs::{Codecs, RegistryAuth, RegistryClient, RegistryConfig};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{SYSTEM, tool_error};
+use crate::core::outbound::RouteFailure;
+use crate::core::route::Via;
 use crate::core::tls::TlsOptions;
 use crate::core::{Empty, Hub, ToolError, ToolResult};
 
@@ -91,12 +95,13 @@ fn filled(v: &Option<String>) -> Option<&str> {
 }
 
 impl RegistryProfile {
-    /// The client for this registry; `Invalid` names the field (`schemaRegistry.url`, …).
-    pub fn client(&self) -> Result<RegistryClient, ToolError> {
-        self.client_with(Duration::from_secs(30))
+    /// The client for this registry, every request of it `via` the connection's path; `Invalid`
+    /// names the field (`schemaRegistry.url`, …).
+    pub fn client(&self, via: &Via) -> Result<RegistryClient, ToolError> {
+        self.client_with(via, Duration::from_secs(30))
     }
 
-    fn client_with(&self, timeout: Duration) -> Result<RegistryClient, ToolError> {
+    fn client_with(&self, via: &Via, timeout: Duration) -> Result<RegistryClient, ToolError> {
         let url = self.url.trim();
         if url.is_empty() {
             return Err(invalid("url", "A registry URL is required."));
@@ -158,6 +163,7 @@ impl RegistryProfile {
                         .map_err(|e| e.message)
                 })
             })),
+            dial: dial_along(via),
         };
         RegistryClient::new(&config).map_err(|e| {
             let field = e.field.clone().unwrap_or_else(|| "url".into());
@@ -176,6 +182,24 @@ impl RegistryProfile {
                 .collect()
         })
     }
+}
+
+/// Every connection to the registry along the path (the outbound policy checks its name there, and
+/// a failure names the hop); `None` straight from this server.
+fn dial_along(via: &Via) -> Option<Dial> {
+    let Via::Route(routed) = via else {
+        return None;
+    };
+    let routed = Arc::clone(routed);
+    Some(Arc::new(move |host: String, port: u16| {
+        let routed = Arc::clone(&routed);
+        Box::pin(async move {
+            match routed.dial(&host, port, None).await {
+                Ok(stream) => Ok(Box::new(stream) as Box<dyn RegistryStream>),
+                Err(e) => Err(Box::new(RouteFailure(e)) as Box<_>),
+            }
+        })
+    }))
 }
 
 /// A NATS subject pattern's problem, if any.
@@ -201,10 +225,10 @@ fn pattern_problem(p: &str) -> Option<&'static str> {
 /// the mappings' counts stay.
 pub fn with_registry(
     current: &Codecs,
-    registry: Option<&RegistryProfile>,
+    registry: Option<(&RegistryProfile, &Via)>,
 ) -> Result<Codecs, ToolError> {
     Ok(match registry {
-        Some(r) => current.with_registry(Some(r.client()?), r.wire_format_on()),
+        Some((r, via)) => current.with_registry(Some(r.client(via)?), r.wire_format_on()),
         None => current.with_registry(None, None),
     })
 }
@@ -275,9 +299,9 @@ fn registry_of(codecs: &Codecs) -> Result<RegistryClient, ToolError> {
 
 #[rpc::router(namespace = "messaging.registry")]
 impl RegistryApi {
-    /// Reaches the registry of the profile form's draft (before it is saved): counts its
-    /// subjects and reads its mode and global compatibility. Its typed secrets are used for this
-    /// call only.
+    /// Reaches the registry of the profile form's draft (before it is saved) along the draft's
+    /// path: counts its subjects and reads its mode and global compatibility. Its typed secrets
+    /// are used for this call only.
     #[rpc::query(
         perm = "messaging.read",
         risk = Risk::Read,
@@ -289,8 +313,11 @@ impl RegistryApi {
             draft: input.draft,
             based_on: input.based_on,
         };
-        let registry: RegistryProfile = self.0.draft_registry(&ctx, input.tool, test).await?;
-        let client = registry.client_with(TEST_TIMEOUT)?;
+        let (registry, via) = self
+            .0
+            .draft_registry::<RegistryProfile>(&ctx, input.tool, test)
+            .await?;
+        let client = registry.client_with(&via, TEST_TIMEOUT)?;
         let subjects = client.subjects().await.map_err(|e| tool_error(SYSTEM, e))?;
         // Registries that answer `/subjects` but not these (older or compatible ones) still pass.
         let mode = client.mode().await.ok();
@@ -304,14 +331,17 @@ impl RegistryApi {
     }
 
     /// Gives a connection its stored profile's registry as saved (or none), its secrets opened
-    /// on the server. Streams already running keep the codecs they started with.
+    /// on the server and its path the one saved now. Streams already running keep the codecs they
+    /// started with.
     #[rpc::mutation(perm = "messaging.read", risk = Risk::Read)]
     async fn set(&self, ctx: Ctx, input: RegistrySetInput) -> ToolResult<Empty> {
         let session = &ctx.session().id;
         let current = self.0.codecs(session, &input.conn_id)?;
-        let registry: Option<RegistryProfile> =
-            self.0.stored_registry(&ctx, &input.conn_id).await?;
-        let codecs = with_registry(&current, registry.as_ref())?;
+        let registry = self
+            .0
+            .stored_registry::<RegistryProfile>(&ctx, &input.conn_id)
+            .await?;
+        let codecs = with_registry(&current, registry.as_ref().map(|(r, via)| (r, via)))?;
         self.0.set_codecs(session, &input.conn_id, codecs)?;
         Ok(Empty {})
     }
@@ -357,7 +387,7 @@ mod tests {
 
     #[test]
     fn each_field_is_checked_and_named() {
-        let field = |p: &RegistryProfile| p.client().unwrap_err().field.unwrap();
+        let field = |p: &RegistryProfile| p.client(&Via::Direct).unwrap_err().field.unwrap();
         assert_eq!(field(&profile(" ")), "schemaRegistry.url");
         assert_eq!(field(&profile("ftp://x")), "schemaRegistry.url");
         assert_eq!(
@@ -370,7 +400,7 @@ mod tests {
         basic.username = Some("u".into());
         assert_eq!(field(&basic), "schemaRegistry.password");
         basic.password = Some("p".into());
-        assert!(basic.client().is_ok());
+        assert!(basic.client(&Via::Direct).is_ok());
         let mut bearer = profile("http://r:8081");
         bearer.auth = Some(RegistryAuthKind::Bearer);
         assert_eq!(field(&bearer), "schemaRegistry.token");
@@ -403,7 +433,7 @@ mod tests {
         let codecs = Codecs::default();
         let mut p = profile("http://127.0.0.1:1");
         p.wire_format_subjects = Some(vec!["orders.>".into()]);
-        let next = with_registry(&codecs, Some(&p)).unwrap();
+        let next = with_registry(&codecs, Some((&p, &Via::Direct))).unwrap();
         assert!(next.registry().is_some());
         assert_eq!(next.wire_format_on(), Some(&["orders.>".to_owned()][..]));
         let none = with_registry(&next, None).unwrap();

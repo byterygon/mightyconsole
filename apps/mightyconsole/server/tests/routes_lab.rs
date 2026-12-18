@@ -2,9 +2,10 @@
 //! host on `routes-internal` (which only a proxy or a jump host reaches) over TCP through squid,
 //! over TCP with TLS through Dante, and its unix socket on an SSH host behind a jump host;
 //! Temporal and LangGraph through squid; NATS with TLS on `routes-internal` through both proxies,
-//! a jump host and a command on one, with its session cut (TSK-118); the SSH host Test of a jump
+//! a jump host and a command on one, with its session cut (TSK-118); the Schema Registry of NATS
+//! and Kafka through both proxies and a jump host (TSK-298); the SSH host Test of a jump
 //! host behind another; and Docker over SSH before and after the migration from an old file's route (TSK-211, TSK-212).
-//! Needs `lab up routes docker temporal langgraph`; run with
+//! Needs `lab up routes docker temporal langgraph kafka`; run with
 //! `cargo test -p mightyconsole-server --features lab-tests --test integration routes_lab`. The
 //! lab's files come from `lab/.generated` (or `MIGHTYCONSOLE_LAB_GENERATED`).
 #![cfg(feature = "lab-tests")]
@@ -531,5 +532,216 @@ async fn nats_behind_a_jump_host_comes_back_after_its_session_drops() {
             .await;
         nats_answers(&mut tab, id + 9, &conn).await;
         id += 20;
+    }
+}
+
+/// The ways to what only a hop reaches: squid, Dante, and an SSH channel of jump1, whose key is
+/// not trusted yet.
+async fn ways(tab: &mut Tab, lab: &Value) -> [(&'static str, Value); 3] {
+    let routes = &lab["routes"];
+    let [http, socks] = [&routes["httpProxy"], &routes["socks5"]];
+    let squid = proxy_line(tab, 1, "squid", "httpConnect", http, &s(&http["http"])).await;
+    let dante = proxy_line(tab, 2, "dante", "socks5", socks, &s(&socks["address"])).await;
+    let jumps = &routes["jumps"];
+    let jump1 = ssh_host(
+        tab,
+        3,
+        "jump1",
+        &s(&jumps["jump1"]),
+        &s(&jumps["user"]),
+        &s(&jumps["keyFile"]),
+        json!({ "from": { "kind": "server" }, "method": "tcp" }),
+    )
+    .await;
+    let jump1 = json!({ "from": { "kind": "sshHost", "id": jump1["id"] }, "method": "sshChannel" });
+    [("squid", squid), ("dante", dante), ("jump1", jump1)]
+}
+
+/// `messaging.registry.test` of a draft.
+fn registry_test(tool: &str, registry: &Value, line: &Value) -> Value {
+    json!({ "tool": tool, "draft": { "name": "d", "fields": { "schemaRegistry": registry }, "secrets": {}, "line": line } })
+}
+
+/// TSK-298: the registry on `routes-internal` (TLS, a certificate for its own name only) and Kafka
+/// by its name on the lab's network, along one path; NATS the same.
+#[tokio::test]
+async fn a_registry_behind_the_hop_serves_nats_and_kafka_through_squid_dante_and_a_jump_host() {
+    let lab = credentials();
+    let (_t, mut tab) = setup().await;
+    let there = &lab["routes"]["registry"];
+    let registry = json!({ "url": format!("https://{}", s(&there["address"])),
+                           "tls": { "caPem": read(&s(&there["caFile"])) } });
+    let mut wrong = registry.clone();
+    wrong["tls"]["serverName"] = json!("other.routes.internal");
+    let topic = format!("tsk298-{}", std::process::id());
+    let subject = json!({ "registry": { "subject": "orders-avro-value", "version": 2 } });
+    let mut id = 10;
+    for (name, line) in ways(&mut tab, &lab).await {
+        if name == "jump1" {
+            // The registry's Test names the SSH host its unknown key is saved into, as a connect does.
+            let input = registry_test("kafka", &registry, &line);
+            tab.call(id, "messaging.registry.test", input).await;
+            let err = tab.error(id, Code::FailedPrecondition).await;
+            let key = err.details.unwrap()["hostKey"].clone();
+            assert_eq!(key["sshHostId"], line["from"]["id"], "{key}");
+            trust(&mut tab, id + 1, &key).await;
+        }
+        for (n, tool) in [(3, "nats"), (4, "kafka")] {
+            let input = registry_test(tool, &registry, &line);
+            tab.call(id + n, "messaging.registry.test", input).await;
+            let out = tab.result(id + n).await;
+            assert!(out["subjects"].as_u64().unwrap() >= 3, "{name}: {out}");
+            let input = registry_test(tool, &wrong, &line);
+            tab.call(id + n + 2, "messaging.registry.test", input).await;
+            let err = tab.error(id + n + 2, Code::Unavailable).await;
+            assert_eq!(err.details.unwrap()["kind"], "Tls", "{}", err.message);
+        }
+
+        // Kafka: the seeded Avro decodes; a record produced with the registry reads back the same.
+        let profile = json!({ "name": format!("kafka {name}"), "bootstrapServers": ["kafka:19092"],
+                              "schemaRegistry": registry, "line": line });
+        tab.call(id + 7, "kafka.connect", json!({ "profile": profile }))
+            .await;
+        let conn = tab.result(id + 7).await["connId"].clone();
+        tab.call(id + 8, "kafka.registry.subjects", json!({ "connId": conn }))
+            .await;
+        let subjects = tab.result(id + 8).await.to_string();
+        assert!(subjects.contains("orders-avro-value"), "{subjects}");
+        tab.call(
+            id + 9,
+            "kafka.consume",
+            json!({ "connId": conn, "streamId": format!("r-{name}"), "topic": "orders-avro",
+                    "start": { "from": "latestN", "n": 1 }, "follow": false }),
+        )
+        .await;
+        let (batches, summary) = crate::nats_lab::read_stream(&mut tab, id + 9).await;
+        let column = |c: &str| crate::nats_lab::column(&batches, c)[0].clone();
+        assert_eq!(column("payloadCodec").as_deref(), Some("avro"), "{summary}");
+        let order = column("payloadText").unwrap();
+        if name == "squid" {
+            tab.call_answered(
+                id + 10,
+                "kafka.topics.create",
+                json!({ "connId": conn, "name": topic, "partitions": 1, "replicationFactor": 1 }),
+            )
+            .await;
+            tab.result(id + 10).await;
+        }
+        let payload = json!({ "codec": "avro", "text": order, "schema": subject });
+        let record = json!({ "connId": conn, "topic": topic, "value": payload });
+        // The new topic's leader may take a moment.
+        let mut sent = Value::Null;
+        for attempt in 11..31 {
+            tab.call(id + attempt, "kafka.produce", record.clone())
+                .await;
+            let reply = tab.frame(id + attempt).await;
+            sent = serde_json::from_slice(&reply.payload).unwrap();
+            if reply.kind != Kind::Error {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        let offset: u64 = sent["offset"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name}: {sent}"))
+            .parse()
+            .unwrap();
+        tab.call(
+            id + 31,
+            "kafka.messages.get",
+            json!({ "connId": conn, "topic": topic, "partition": 0, "offset": offset }),
+        )
+        .await;
+        let back = tab.result(id + 31).await;
+        assert_eq!(back["payloadCodec"], "avro", "{back}");
+        assert_eq!(back["payloadText"], order.as_str(), "{back}");
+
+        // NATS: a publish encoded with the registry, and its bytes decoded.
+        let mut profile = internal_nats(&lab, &format!("nats {name}"), &line);
+        profile["schemaRegistry"] = registry.clone();
+        let conn = nats_works(&mut tab, id + 32, &profile).await;
+        tab.call(
+            id + 34,
+            "nats.core.publish",
+            json!({ "connId": conn, "subject": "tsk298.orders", "payload": payload }),
+        )
+        .await;
+        tab.result(id + 34).await;
+        tab.call(
+            id + 35,
+            "messaging.encode",
+            json!({ "connId": conn, "part": "value", "payload": payload }),
+        )
+        .await;
+        let bytes = tab.result(id + 35).await["bytes"].clone();
+        tab.call(
+            id + 36,
+            "messaging.decode",
+            json!({ "connId": conn, "part": "value", "bytes": bytes, "choice": { "codec": "avro" } }),
+        )
+        .await;
+        let back = tab.result(id + 36).await;
+        assert_eq!(back["text"], order.as_str(), "{name}: {back}");
+        id += 40;
+    }
+}
+
+/// TSK-298: the Confluent registry the lab publishes on 127.0.0.1:8081. This server reaches it, the
+/// hops do not (their 127.0.0.1 is their own): beside a path it must fail, and say where.
+#[tokio::test]
+async fn a_registry_this_server_could_reach_is_not_dialled_when_the_path_fails() {
+    let lab = credentials();
+    let (_t, mut tab) = setup().await;
+    let registry = json!({ "url": lab["kafka"]["schemaRegistry"]["url"] });
+    let direct = json!({ "from": { "kind": "server" }, "method": "tcp" });
+    let [squid, dante, jump1] = ways(&mut tab, &lab).await;
+    let login = &lab["routes"]["httpProxy"];
+    let down = proxy_line(&mut tab, 5, "down", "httpConnect", login, "127.0.0.1:1").await;
+    let input = registry_test("kafka", &registry, &jump1.1);
+    tab.call(6, "messaging.registry.test", input).await;
+    let err = tab.error(6, Code::FailedPrecondition).await;
+    trust(&mut tab, 7, &err.details.unwrap()["hostKey"]).await;
+
+    let mut id = 10;
+    for tool in ["nats", "kafka"] {
+        let input = registry_test(tool, &registry, &direct);
+        tab.call(id, "messaging.registry.test", input).await;
+        tab.result(id).await;
+        id += 1;
+        for (name, line, hop) in [
+            ("squid", &squid.1, "target"),
+            ("dante", &dante.1, "target"),
+            ("jump1", &jump1.1, "target"),
+            ("down", &down, "httpConnect"),
+        ] {
+            let input = registry_test(tool, &registry, line);
+            tab.call(id, "messaging.registry.test", input).await;
+            let err = tab.error(id, Code::Unavailable).await;
+            let details = err.details.unwrap();
+            assert_eq!(details["hop"]["kind"], hop, "{tool} {name}: {details}");
+            id += 1;
+        }
+    }
+
+    // Connections that work along squid, whose registry does not.
+    let mut nats = internal_nats(&lab, "nats", &squid.1);
+    nats["schemaRegistry"] = registry.clone();
+    let nats = nats_works(&mut tab, 30, &nats).await;
+    tab.call(
+        32,
+        "kafka.connect",
+        json!({ "profile": { "name": "kafka", "bootstrapServers": ["kafka:19092"],
+                             "schemaRegistry": registry, "line": squid.1 } }),
+    )
+    .await;
+    let kafka = s(&tab.result(32).await["connId"]);
+    for (id, procedure, conn) in [
+        (33, "messaging.registry.subjects", nats),
+        (34, "kafka.registry.subjects", kafka),
+    ] {
+        tab.call(id, procedure, json!({ "connId": conn })).await;
+        let err = tab.error(id, Code::Unavailable).await;
+        let details = err.details.unwrap();
+        assert_eq!(details["hop"]["kind"], "target", "{procedure}: {details}");
     }
 }

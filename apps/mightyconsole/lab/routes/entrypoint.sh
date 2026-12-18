@@ -7,10 +7,12 @@
 #           other port allowed
 #   socks   Dante SOCKS5 on 1080: user and password (a system user of this container)
 #   echo    targets: 7 says "HELLO routes-echo" and echoes, 8080 serves an HTTP page
+#   registry the kafka profile's Schema Registry over TLS on 8081, with a certificate for its name
+#           on the internal network (TSK-298)
 #   jump    sshd on 22: users lab and nofwd log in with the lab's keys (/generated/ssh); nofwd may
 #           not forward TCP; host keys made at start
 set -eu
-role="${1:?usage: entrypoint.sh squid|socks|echo|jump}"
+role="${1:?usage: entrypoint.sh squid|socks|echo|registry|jump}"
 # shellcheck disable=SC1091
 [ -f /generated/routes/env ] && . /generated/routes/env
 
@@ -73,6 +75,9 @@ echo)
   mkdir -p /www && echo "routes-echo" > /www/index.html
   httpd -p 8080 -h /www
   exec socat TCP-LISTEN:7,fork,reuseaddr SYSTEM:'echo HELLO routes-echo; exec cat'
+  ;;
+registry)
+  exec socat OPENSSL-LISTEN:8081,fork,reuseaddr,cert=/generated/routes/registry.pem,key=/generated/routes/registry-key.pem,verify=0 TCP:schema-registry:8081
   ;;
 jump)
   ssh-keygen -A >/dev/null

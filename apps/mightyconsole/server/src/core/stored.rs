@@ -66,8 +66,9 @@ pub trait StoredProfiles: Send + Sync {
     ) -> Result<Resolved, ToolError>;
 
     /// The Schema Registry (`schemaRegistry` and its secrets, as the connect profile has it) of
-    /// the stored profile `profile_id`, which `p` may use; `None` when it has none.
-    fn registry(&self, p: &Principal, profile_id: &str) -> Result<Option<Value>, ToolError>;
+    /// the stored profile `profile_id`, which `p` may use, as [`Resolved::profile`] beside the
+    /// connection's route; `None` when it has none.
+    fn registry(&self, p: &Principal, profile_id: &str) -> Result<Option<Resolved>, ToolError>;
 
     /// Whether `p` may edit the stored profile `profile_id` (an editor of an API deletes its
     /// samples, DOC-30 §3.6).
@@ -85,14 +86,15 @@ pub trait StoredProfiles: Send + Sync {
     /// behind it (TSK-146, DOC-25 OQ 9): shared and workspace ones, as `connect` builds them.
     fn codec_served(&self) -> Result<Vec<ServedCodec>, ToolError>;
 
-    /// The Schema Registry of a draft of `tool`, filled as [`StoredProfiles::test`] fills it.
+    /// The Schema Registry of a draft of `tool`, filled as [`StoredProfiles::test`] fills it,
+    /// with the draft's route.
     fn test_registry(
         &self,
         p: &Principal,
         tool: &str,
         draft: TestDraft,
         based_on: Option<&str>,
-    ) -> Result<Value, ToolError>;
+    ) -> Result<Resolved, ToolError>;
 }
 
 /// The profile form's draft, for `<tool>.test`.
@@ -345,12 +347,13 @@ impl Hub {
 
 impl Hub {
     /// The Schema Registry of the stored profile the handle `conn_id` was opened with (DOC-25
-    /// §3.4.7: `messaging.registry.set` takes no secret); `None` when the profile has none.
+    /// §3.4.7: `messaging.registry.set` takes no secret), and how its connections go out (the
+    /// connection's path); `None` when the profile has none.
     pub async fn stored_registry<T: DeserializeOwned + Send + 'static>(
         &self,
         ctx: &Ctx,
         conn_id: &str,
-    ) -> Result<Option<T>, ToolError> {
+    ) -> Result<Option<(T, super::route::Via)>, ToolError> {
         const SYSTEM: &str = "messaging";
         let session = &ctx.session().id;
         let (_, target) = self
@@ -363,40 +366,44 @@ impl Hub {
             })?;
         let store = self.stored_profiles(SYSTEM)?;
         let p = ctx.principal().clone();
-        let registry = blocking(SYSTEM, move || store.registry(&p, &id)).await?;
-        registry
-            .map(|r| {
-                serde_json::from_value(r).map_err(|_| {
+        let found = blocking(SYSTEM, move || store.registry(&p, &id)).await?;
+        found
+            .map(|resolved| {
+                let via = self.via(SYSTEM, resolved.route)?;
+                let registry = serde_json::from_value(resolved.profile).map_err(|_| {
                     ToolError::invalid(
                         SYSTEM,
                         "connId",
                         "the profile's Schema Registry does not read",
                     )
-                })
+                })?;
+                Ok((registry, via))
             })
             .transpose()
     }
 
-    /// The Schema Registry of a profile form's draft (`messaging.registry.test`).
+    /// The Schema Registry of a profile form's draft (`messaging.registry.test`), and how its
+    /// connections go out (the draft's path).
     pub async fn draft_registry<T: DeserializeOwned + Send + 'static>(
         &self,
         ctx: &Ctx,
         tool: String,
         input: ToolTestInput,
-    ) -> Result<T, ToolError> {
+    ) -> Result<(T, super::route::Via), ToolError> {
         const SYSTEM: &str = "messaging";
         let store = self.stored_profiles(SYSTEM)?;
         let p = ctx.principal().clone();
-        let registry = blocking(SYSTEM, move || {
+        let resolved = blocking(SYSTEM, move || {
             store.test_registry(&p, &tool, input.draft, input.based_on.as_deref())
         })
         .await?;
-        serde_json::from_value(registry).map_err(|_| {
+        let registry = serde_json::from_value(resolved.profile).map_err(|_| {
             ToolError::invalid(
                 SYSTEM,
                 "draft",
                 "the draft has no Schema Registry: give its URL",
             )
-        })
+        })?;
+        Ok((registry, self.via(SYSTEM, resolved.route)?))
     }
 }

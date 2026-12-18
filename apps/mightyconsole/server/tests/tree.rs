@@ -220,7 +220,7 @@ async fn a_connection_follows_its_reached_from_and_never_connects_direct() {
     )
     .await;
     a.error(8, Code::InvalidArgument).await;
-    // NATS follows a path, but not beside a Schema Registry: that one would be dialled from here.
+    // NATS follows a path, its Schema Registry with it.
     a.call(
         9,
         "profiles.create",
@@ -229,17 +229,8 @@ async fn a_connection_follows_its_reached_from_and_never_connects_direct() {
                 "line": from_proxy(&p) }),
     )
     .await;
-    let err = a.error(9, Code::InvalidArgument).await;
-    assert_eq!(err.details.unwrap()["field"], "line.from");
-    // Nor is a registry tested from here for a connection that follows a path.
-    a.call(
-        13,
-        "profiles.create",
-        json!({ "tool": "nats", "name": "N", "owner": { "kind": "personal" },
-                "fields": { "servers": ["nats://n:4222"] }, "line": from_proxy(&p) }),
-    )
-    .await;
-    let nats = a.result(13).await["id"].clone();
+    let nats = a.result(9).await["id"].clone();
+    // A path that ends in nothing reaches no registry either, and is never left out.
     a.call(
         14,
         "messaging.registry.test",
@@ -249,7 +240,12 @@ async fn a_connection_follows_its_reached_from_and_never_connects_direct() {
     )
     .await;
     let err = a.error(14, Code::InvalidArgument).await;
-    assert!(err.message.contains("Schema Registry"), "{}", err.message);
+    assert!(
+        err.message
+            .contains("reached through corp, which is reached from nothing"),
+        "{}",
+        err.message
+    );
     a.confirmed(15, "profiles.delete", json!({ "id": nats, "name": "N" }))
         .await;
     a.result(15).await;

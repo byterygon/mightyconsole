@@ -1,6 +1,8 @@
 //! A small HTTP/1.1 client for the Schema Registry: hyper over a tokio TCP stream, TLS through
 //! rustls with the profile's CA only. One connection per request (registry calls are few and
-//! their results are cached). No proxy, no redirects, no cookies, nothing loaded implicitly.
+//! their results are cached). No proxy (the proxy variables of the environment are not read), no
+//! redirects (a 3xx is an error), no cookies, nothing loaded implicitly. An embedder that reaches
+//! the registry another way gives a [`Dial`]: every request then goes through it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +15,7 @@ use hyper::Request;
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 
 use crate::error::{ErrorKind, RemoteCode};
@@ -65,6 +68,30 @@ pub type Resolver = Arc<
         + Sync,
 >;
 
+/// What a registry request runs over: a TCP connection, or the stream of a [`Dial`].
+pub trait RegistryStream: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> RegistryStream for T {}
+
+/// Opens a stream to the registry's host and port, once per request (an embedder's own way there:
+/// a proxy, an SSH host). It keeps its own time limit. TLS runs over the stream and checks the
+/// registry's name, not what was dialled; an `Err` is the request's error, with itself as source.
+pub type Dial = Arc<
+    dyn Fn(
+            String,
+            u16,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<
+                        Output = std::result::Result<
+                            Box<dyn RegistryStream>,
+                            Box<dyn std::error::Error + Send + Sync>,
+                        >,
+                    > + Send,
+            >,
+        > + Send
+        + Sync,
+>;
+
 /// Where and how to reach a registry.
 #[derive(Clone)]
 pub struct RegistryConfig {
@@ -81,6 +108,9 @@ pub struct RegistryConfig {
     /// How the host is resolved; `None` lets the system resolve it and connects to the first
     /// address that answers.
     pub resolve: Option<Resolver>,
+    /// How every connection to the registry is opened, instead of by this client: with it nothing
+    /// is resolved or connected to here, `resolve` included.
+    pub dial: Option<Dial>,
 }
 
 impl std::fmt::Debug for RegistryConfig {
@@ -107,6 +137,7 @@ impl RegistryConfig {
             client_key_pem: None,
             timeout: Duration::from_secs(30),
             resolve: None,
+            dial: None,
         }
     }
 }
@@ -176,6 +207,7 @@ pub(crate) struct Http {
     tls: Option<(tokio_rustls::TlsConnector, ServerName<'static>)>,
     timeout: Duration,
     resolve: Option<Resolver>,
+    dial: Option<Dial>,
 }
 
 impl std::fmt::Debug for Http {
@@ -220,6 +252,7 @@ impl Http {
             tls,
             timeout: config.timeout,
             resolve: config.resolve.clone(),
+            dial: config.dial.clone(),
         })
     }
 
@@ -238,7 +271,17 @@ impl Http {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<Response> {
-        match tokio::time::timeout(self.timeout, self.send_inner(method, path, body)).await {
+        // Outside this client's timeout: the dialler has its own, and its error says what failed.
+        let dialled = match &self.dial {
+            None => None,
+            Some(dial) => Some(dial(self.base.host.clone(), self.base.port).await.map_err(
+                |source| {
+                    CodecError::new(ErrorKind::Connect, source.to_string()).with_source(source)
+                },
+            )?),
+        };
+        let sent = self.send_inner(method, path, body, dialled);
+        match tokio::time::timeout(self.timeout, sent).await {
             Ok(r) => r,
             Err(_) => Err(CodecError::new(
                 ErrorKind::Connect,
@@ -256,6 +299,7 @@ impl Http {
         method: hyper::Method,
         path: &str,
         body: Option<Vec<u8>>,
+        dialled: Option<Box<dyn RegistryStream>>,
     ) -> Result<Response> {
         let unreachable = |e: String| {
             CodecError::new(
@@ -266,11 +310,17 @@ impl Http {
                 ),
             )
         };
-        let tcp = match &self.resolve {
-            None => TcpStream::connect((self.base.host.as_str(), self.base.port))
+        let direct = |tcp: TcpStream| {
+            let _ = tcp.set_nodelay(true);
+            Box::new(tcp) as Box<dyn RegistryStream>
+        };
+        let stream = match (dialled, &self.resolve) {
+            (Some(stream), _) => stream,
+            (None, None) => TcpStream::connect((self.base.host.as_str(), self.base.port))
                 .await
+                .map(direct)
                 .map_err(|e| unreachable(e.to_string()))?,
-            Some(resolve) => {
+            (None, Some(resolve)) => {
                 let addrs = resolve(self.base.host.clone(), self.base.port)
                     .await
                     .map_err(|e| CodecError::new(ErrorKind::Connect, e))?;
@@ -285,10 +335,9 @@ impl Http {
                         Err(e) => last = e.to_string(),
                     }
                 }
-                connected.ok_or_else(|| unreachable(last))?
+                connected.map(direct).ok_or_else(|| unreachable(last))?
             }
         };
-        let _ = tcp.set_nodelay(true);
         let host_header = if (self.base.port == 443 && self.tls.is_some())
             || (self.base.port == 80 && self.tls.is_none())
         {
@@ -321,7 +370,7 @@ impl Http {
 
         match &self.tls {
             Some((connector, name)) => {
-                let stream = connector.connect(name.clone(), tcp).await.map_err(|e| {
+                let stream = connector.connect(name.clone(), stream).await.map_err(|e| {
                     CodecError::new(
                         ErrorKind::Tls,
                         format!("TLS with the registry at {} failed: {e}", self.base.host),
@@ -329,7 +378,7 @@ impl Http {
                 })?;
                 exchange(TokioIo::new(stream), req).await
             }
-            None => exchange(TokioIo::new(tcp), req).await,
+            None => exchange(TokioIo::new(stream), req).await,
         }
     }
 }

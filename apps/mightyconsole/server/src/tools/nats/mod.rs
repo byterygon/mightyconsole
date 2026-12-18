@@ -518,10 +518,10 @@ impl NatsApi {
             .0
             .connect_profile_via(&ctx, TOOL, input.profile_id)
             .await?;
-        let prepared = options_via(&profile, via)?;
+        let prepared = options_via(&profile, via.clone())?;
         // Checked before connecting: a registry the profile cannot use fails the connect.
         let registry = match &profile.schema_registry {
-            Some(r) => Some((r.client()?, r.wire_format_on().unwrap_or_default())),
+            Some(r) => Some((r.client(&via)?, r.wire_format_on().unwrap_or_default())),
             None => None,
         };
         let slot: Slot = Slot::default();
@@ -561,9 +561,9 @@ impl NatsApi {
             .0
             .test_profile_via::<ConnectNatsProfile>(&ctx, TOOL, input)
             .await?;
-        let prepared = options_via(&profile, via)?;
+        let prepared = options_via(&profile, via.clone())?;
         if let Some(r) = &profile.schema_registry {
-            r.client()?;
+            r.client(&via)?;
         }
         drop(prepared.connect(prepared.options.clone()).await?);
         Ok(Empty {})
