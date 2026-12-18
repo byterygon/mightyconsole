@@ -298,7 +298,7 @@
     "reasonOptional": "Lý do (không bắt buộc)",
     "reasonRequired": "Lý do (bắt buộc)",
     "reset": {
-      "all": "Mọi signal và update",
+      "all": "Mọi signal và update hợp lệ",
       "confirm": "Đặt lại",
       "detail": "Một run mới bắt đầu từ event đã chọn và replay history đến đó. Run này bị chấm dứt nếu còn mở.",
       "none": "Không gì cả",

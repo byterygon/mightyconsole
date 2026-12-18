@@ -7225,7 +7225,7 @@ export default interface Resources {
       "reasonOptional": "Reason (optional)",
       "reasonRequired": "Reason (required)",
       "reset": {
-        "all": "All signals and updates",
+        "all": "All eligible signals and updates",
         "confirm": "Reset",
         "detail": "A new run starts from the chosen event and replays the history up to it. This run is terminated if it is still open.",
         "noPoint": "This run has no workflow task to reset to yet.",
