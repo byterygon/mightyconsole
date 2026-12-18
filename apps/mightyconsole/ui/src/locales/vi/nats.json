@@ -349,7 +349,7 @@
     "streamSequences": "Sequence của stream {{stream}}",
     "whyFilter": "Không vẽ phần của consumer vì không đọc được đầy đủ số đếm theo subject của stream cho {{subjects}}. Việc còn lại là số chính xác.",
     "whyQueue": "Message đã ack rời stream work-queue hoặc interest, nên không vẽ phần của consumer. Việc còn lại là số chính xác.",
-    "whyStart": "Consumer bắt đầu sau message đầu tiên, với deliver {{deliver}}, nên không vẽ phần của nó trong stream. Việc còn lại là số chính xác.",
+    "whyStart": "Consumer bắt đầu sau message đầu tiên, với deliver {{deliver}}. Các message trước đó chưa bao giờ là việc của nó, nên không vẽ phần của nó trong stream. Việc còn lại là số chính xác.",
     "workLeft": "Việc còn lại: {{n}} message",
     "yes": "Có"
   },
@@ -439,7 +439,7 @@
     "subjectsHint": "Mỗi advisory chỉ nêu một stream và một consumer. Đã điền sẵn cho stream này. Thu hẹp về một consumer hoặc thêm cái khác.",
     "terminated": "bị kết thúc",
     "title": "Dead letter",
-    "truncated": "Đang hiện 500 dead letter mới nhất.",
+    "truncated": "Đang hiện 500 dead letter mới nhất. Còn nhiều hơn số này.",
     "value": "giá trị"
   },
   "deleteConsumer": {
@@ -523,8 +523,8 @@
     "labelName": "Mỗi nhãn cần một tên không bắt đầu bằng _nats.",
     "labelTwice": "Hai nhãn cùng tên {{name}}.",
     "markerTtl": "Ít nhất 1 giây, như 10m.",
-    "maxDeliverBackoff_one": "Phải lớn hơn {{count}} khoảng chờ của backoff.",
-    "maxDeliverBackoff_other": "Lớn hơn {{count}} khoảng chờ của backoff.",
+    "maxDeliverBackoff_one": "Cần lớn hơn {{count}} khoảng chờ của backoff.",
+    "maxDeliverBackoff_other": "Cần lớn hơn {{count}} khoảng chờ của backoff.",
     "milliseconds": "Số nguyên mili giây, từ 1 đến {{max}}.",
     "nameCharacters": "Không có khoảng trắng và không chứa . * > / \\",
     "nkeySeed": "NKey seed của người dùng bắt đầu bằng SU và dài 58 ký tự.",
@@ -1392,7 +1392,7 @@
       "ttlOn": "TTL message bật"
     },
     "markerTtl": "TTL của dấu xoá subject",
-    "markerTtlDescription": "Khi TTL xoá message cuối của một subject, dấu xoá được giữ trong khoảng này cho người đang theo dõi. Ít nhất 1 giây, để trống là không có dấu.",
+    "markerTtlDescription": "Khi TTL xoá message cuối của một subject, dấu xoá được giữ trong khoảng này để người đang theo dõi thấy việc xoá. Ít nhất 1 giây, để trống là không có dấu.",
     "maxAckPending": "Max ack pending của consumer",
     "maxAckPendingDescription": "Consumer vượt mức này bị từ chối.",
     "maxAge": "Tuổi tối đa",

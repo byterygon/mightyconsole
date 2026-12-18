@@ -4393,7 +4393,7 @@ export default interface Resources {
       "streamSequences": "Stream {{stream}}",
       "whyFilter": "Its share is not drawn because the stream's subject counts for {{subjects}} could not be read in full. The work left is exact.",
       "whyQueue": "Acknowledged messages leave a work-queue or interest stream, so its share is not drawn. The work left is exact.",
-      "whyStart": "It starts later than the first message, with deliver {{deliver}}, so its share of the stream is not drawn. The work left is exact.",
+      "whyStart": "It starts later than the first message, with deliver {{deliver}}. The messages before it were never its work, so its share of the stream is not drawn. The work left is exact.",
       "workLeft": "Work left: {{n}} messages",
       "yes": "Yes"
     },
@@ -4483,7 +4483,7 @@ export default interface Resources {
       "subjectsHint": "Each advisory names only a stream and a consumer. Prefilled for this stream. Narrow it to one consumer or add others.",
       "terminated": "terminated",
       "title": "Dead letters",
-      "truncated": "Showing the newest 500 dead letters.",
+      "truncated": "Showing the newest 500. There are more dead letters.",
       "value": "the value"
     },
     "deleteConsumer": {
@@ -4567,7 +4567,7 @@ export default interface Resources {
       "labelName": "Each label needs a name that does not start with _nats.",
       "labelTwice": "Two labels are named {{name}}.",
       "markerTtl": "At least 1 s, such as 10m.",
-      "maxDeliverBackoff": "More than the {{count}} wait of the backoff." | "More than the {{count}} waits of the backoff.",
+      "maxDeliverBackoff": "Should be more than the {{count}} wait of the backoff." | "Should be more than the {{count}} waits of the backoff.",
       "milliseconds": "A whole number of milliseconds, 1 to {{max}}.",
       "nameCharacters": "No spaces and none of . * > / \\",
       "nkeySeed": "A user nkey seed starts with SU and is 58 characters long.",
@@ -5425,7 +5425,7 @@ export default interface Resources {
         "ttlOn": "message TTL on"
       },
       "markerTtl": "Subject delete marker TTL",
-      "markerTtlDescription": "When a TTL removes a subject's last message, a delete marker stays this long for watchers. At least 1 s, or empty for none.",
+      "markerTtlDescription": "When a TTL removes a subject's last message, a delete marker stays this long so watchers see the delete. At least 1 s, or empty for none.",
       "maxAckPending": "Consumer max ack pending",
       "maxAckPendingDescription": "A consumer above it is refused.",
       "maxAge": "Max age",

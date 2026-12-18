@@ -611,7 +611,7 @@ describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
     // Max deliver 2 is not above the two waits: the field says so and nothing is sent.
     await type(byRole("textbox", "Max deliver", sheet) as HTMLInputElement, "2");
     await click(byRole("button", /^Save changes/, sheet));
-    await waitFor(() => sheet.textContent!.includes("More than the 2 waits"), "the check");
+    await waitFor(() => sheet.textContent!.includes("more than the 2 waits"), "the check");
     expect(update).not.toHaveBeenCalled();
     await type(byRole("textbox", "Max deliver", sheet) as HTMLInputElement, "8");
     await click(byRole("button", /^Add a wait/, sheet));
