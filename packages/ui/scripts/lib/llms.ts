@@ -146,7 +146,7 @@ function tokenCatalogue(): string[] {
   const lines = [
     "## Tokens",
     "",
-    "The catalogue of the default theme (theme-default.json, Aurora). Components and app code use the roles (semantic and component tokens); primitives are what roles point to and are never used directly. Each role: its path, its CSS variable, its Tailwind name, its values per mode (theme: light, dark; density: comfortable, compact) and when to use it and when not to.",
+    "The catalogue of the default theme (theme-default.json, Fluent). Components and app code use the roles (semantic and component tokens); primitives are what roles point to and are never used directly. Each role: its path, its CSS variable, its Tailwind name, its values per mode (theme: light, dark; density: comfortable, compact) and when to use it and when not to.",
     "",
     "Tailwind names: `--color-X` gives bg-X, text-X, border-X, ring-X; `--spacing-X` gives p-X, m-X, gap-X, space-y-X, w-X, h-X, size-X; `--radius-X` rounded-X; `--text-X` text-X (size, weight, line height and tracking together); `--shadow-X` shadow-X; `--ease-X` ease-X; `--font-X` font-X; `--blur-X` backdrop-blur-X. A token without a Tailwind name is used as var(--by-...), for example `duration-[var(--by-motion-duration-fast)]`.",
     "",

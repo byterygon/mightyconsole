@@ -337,10 +337,10 @@ async function main(argv: string[]): Promise<number> {
     await page.navigate(studio);
     await until(page, READY, "the Studio to render");
     report["interactiveMs"] = Date.now() - start;
-    // Aurora's seeds (radius 4) and its overrides (radius.lg 8, the glow on the backdrop).
+    // Fluent's seeds (radius 4) and its overrides (radius.lg 8); the backdrop is flat (its glow is the canvas).
     const first = await page.evaluate<string[]>(`["--by-radius-md", "--by-radius-lg", "--by-color-backdrop-glow-1"].map((name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim())`);
-    const glow = await page.evaluate<string>(VAR("--by-color-brand-4"));
-    check(JSON.stringify(first) === JSON.stringify(["4px", "8px", glow]), `file://: a first visit opens the full Aurora look (${first.join(", ")})`);
+    const glow = await page.evaluate<string>(VAR("--by-color-bg-canvas"));
+    check(JSON.stringify(first) === JSON.stringify(["4px", "8px", glow]), `file://: a first visit opens the full Fluent look (${first.join(", ")})`);
     await until(page, `document.querySelector('[data-slot="sql-editor"] .monaco-editor') !== null`, "Monaco to start from file://", 30_000);
     if (shots) await page.screenshot(join(shots, "default-file.png"));
 
@@ -415,7 +415,7 @@ async function main(argv: string[]): Promise<number> {
     await until(page, `document.querySelector('[role="dialog"] [role="radiogroup"] [role="radio"][aria-checked="true"]').closest("label").textContent.trim().endsWith("Paper")`, "Paper to be chosen");
     await page.evaluate(CLICK('[role="dialog"] button', "Create theme"));
     await until(page, `${VAR("--by-radius-md")} === "${presetRadius("paper")}px" && document.querySelector('input[aria-label="Theme name"]').value === "my-theme"`, "the copy of Paper to open");
-    const aurora = JSON.parse(readFileSync(join(TOKENS, "themes", "default.theme.json"), "utf8")) as { seeds: { colors: { brand: { hue: number } } } };
+    const aurora = JSON.parse(readFileSync(join(TOKENS, "themes", "aurora.theme.json"), "utf8")) as { seeds: { colors: { brand: { hue: number } } } };
     aurora.seeds.colors.brand.hue = 200;
     await page.navigate(`${studio}${await encodeState({ theme: aurora as unknown as Record<string, unknown>, mode: "light" })}`);
     await until(page, READY, "Aurora with another brand hue");
