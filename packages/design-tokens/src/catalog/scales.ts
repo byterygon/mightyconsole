@@ -238,6 +238,23 @@ const fieldSize: RoleDef[] = [
   },
 ];
 
+/**
+ * The widest reading content gets: settings, forms, detail pages and empty states stop here, and a
+ * wider window leaves space on the right (docs/design/guidelines.md §2.4, TSK-302). Fixed px, like
+ * the panels: compact density shrinks controls and gaps, not the reading measure.
+ */
+const readingSize: RoleDef[] = [
+  {
+    path: "size.reading",
+    type: "dimension",
+    tier: "primitive",
+    value: px(1000),
+    tailwind: "--spacing-reading",
+    use: "Maximum width of reading content on a page: settings, forms, detail pages and empty states (1000 px): the max-w-reading utility, as ReadingFrame sets it.",
+    avoid: "Not for tables, logs, editors, maps or diagrams, which take the full width; not for floating or side panels: use size.panel.*.",
+  },
+];
+
 const borderWidth: RoleDef[] = [0, 1, 2, 3].map((value): RoleDef => ({
   path: `border.width.${value}`,
   type: "dimension",
@@ -381,6 +398,7 @@ export const SCALE_ROLES: readonly RoleDef[] = [
   ...trackSize,
   ...panelSize,
   ...fieldSize,
+  ...readingSize,
   ...borderWidth,
   ...breakpoint,
   ...opacity,
