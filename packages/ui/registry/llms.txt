@@ -17,7 +17,7 @@ Rules for code on these components (the ESLint and Stylelint rules of @byterygon
 
 ## Themes
 
-- [theme-default](theme-default.json): The Byterygon default, Fluent (TSK-301, the Windows 11 Settings look): Fluent 2's communication blue #0f6cbd, a pure grey neutral, a flat canvas with no backdrop glows, solid layers, radius 4 and 8, a black and white focus ring.
+- [theme-default](theme-default.json): The Byterygon default (TSK-301): a blue close to IntelliJ's #3574F0 (#2b69e4, so white text holds 4.5:1), a pure grey neutral, a flat canvas with no backdrop glows, solid layers, radius 4 and 8, a black and white focus ring.
 - [theme-aurora](theme-aurora.json): Aurora, the Byterygon default from 2026-11-16 to 2026-12-18 (Fluent 2 layered look): violet #6b4eff brand, cool grey neutral, violet and aqua glows behind translucent layers, radius 4 and 8, a black and white focus ring.
 - [theme-classic](theme-classic.json): Classic: the Byterygon default before Fluent 2 (TSK-57): a blue-teal brand on a neutral tinted with the same hue, light by default, comfortable density, WCAG 2.2 AA, and the fonts it had (Inter, then JetBrains Mono).
 - [theme-high-contrast](theme-high-contrast.json): High contrast: WCAG 2.2 AAA (7:1 text, 4.5:1 for controls and focus), pure grey neutral, a deep blue accent and a thick focus ring. Comfortable density.

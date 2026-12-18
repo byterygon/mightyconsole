@@ -133,8 +133,8 @@ describe("Theme Studio", () => {
     const saved = mount();
     const brand9 = () => styleText().match(/--by-color-brand-9: ([^;]+);/)![1];
     const before = brand9();
-    // The engine default brand is Fluent's (hue 251.6); the label keeps its one decimal.
-    click($('button[aria-label^="Brand: hue 251.6, chroma 0.149"]')!);
+    // The engine default brand is Byterygon's (hue 262).
+    click($('button[aria-label^="Brand: hue 262, chroma 0.198"]')!);
     await waitFor(() => expect($('[role="group"][aria-label="Ready colours"]')).toBeTruthy());
 
     click($('button[aria-label="hue 135, chroma 0.12"]')!);
@@ -239,13 +239,13 @@ describe("Theme Studio", () => {
     expect(document.body.textContent).toContain("color.bg");
   });
 
-  test("New theme: a preset's card and a name give a full copy of it; Fluent is chosen at first", async () => {
+  test("New theme: a preset's card and a name give a full copy of it; Byterygon is chosen at first", async () => {
     const saved = mount();
     click(byText("button", "New theme")!);
     await waitFor(() => expect($('[role="dialog"] [role="radiogroup"]')).toBeTruthy());
     const radio = (label: string) => $$('[role="dialog"] [role="radiogroup"] label').find((l) => l.textContent!.endsWith(label))!.querySelector('[role="radio"]')!;
     expect($$('[role="dialog"] [role="radiogroup"] [role="radio"]')).toHaveLength(PRESETS.length);
-    expect(radio("Fluent").getAttribute("aria-checked")).toBe("true");
+    expect(radio("Byterygon").getAttribute("aria-checked")).toBe("true");
     expect($('[data-studio-preview="new-midnight"] style')!.textContent).toContain('[data-studio-preview="new-midnight"] {');
 
     const name = $<HTMLInputElement>('[role="dialog"] input[type="text"], [role="dialog"] input:not([type])')!;
@@ -281,7 +281,7 @@ describe("Theme Studio", () => {
     await waitFor(() => expect($('section[aria-label="Presets"]')).toBeTruthy());
     const cards = $$('section[aria-label="Presets"] li');
     expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual(PRESETS.map((p) => p.label));
-    expect(cards[0]!.getAttribute("aria-label")).toBe("Fluent");
+    expect(cards[0]!.getAttribute("aria-label")).toBe("Byterygon");
     // Each card declares its own theme's variables, scoped to the card.
     const midnight = $('[data-studio-preview="preset-midnight"]')!;
     expect(midnight.querySelector("style")!.textContent).toContain('[data-studio-preview="preset-midnight"] {');

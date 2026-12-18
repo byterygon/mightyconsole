@@ -199,9 +199,9 @@ test("preset: list, show, create from a preset with --set", async () => {
   const list = await cli("preset", "list", "--json");
   assert.ok(list.json.presets.some((p: { name: string; description: string }) => p.name === "default" && p.description.length > 0));
   // In the Studio's gallery order, with the gallery's labels.
-  assert.deepEqual(list.json.presets.slice(0, 2).map((p: { name: string; label: string }) => [p.name, p.label]), [["default", "Fluent"], ["aurora", "Aurora"]]);
+  assert.deepEqual(list.json.presets.slice(0, 2).map((p: { name: string; label: string }) => [p.name, p.label]), [["default", "Byterygon"], ["aurora", "Aurora"]]);
   const shown = await cli("preset", "show", "default", "--json");
-  assert.equal(shown.json.preset.seeds.colors.brand.hue, 251.6);
+  assert.equal(shown.json.preset.seeds.colors.brand.hue, 262);
   assert.equal((await cli("preset", "show", "classic", "--json")).json.preset.seeds.colors.brand.hue, 230);
 
   const created = await cli("preset", "create", "forest", "--from", "classic", "--set", "seeds.colors.brand.hue=150", "--set", "seeds.density=compact", "--set", "overrides.color.border.default={color.neutral.7}", "--json");
@@ -263,7 +263,7 @@ test("export prints one output, or the theme with every seed spelled out", async
   const sparse = join(scratch, "sparse.theme.json");
   writeFileSync(sparse, JSON.stringify({ schemaVersion: 1, name: "sparse", seeds: { radius: 4 } }));
   const theme = JSON.parse((await cli("export", "theme", "--theme", sparse)).stdout);
-  assert.deepEqual([theme.name, theme.seeds.radius, theme.seeds.colors.brand.hue, theme.seeds.colors.neutral.hue], ["sparse", 4, 251.6, 251.6]);
+  assert.deepEqual([theme.name, theme.seeds.radius, theme.seeds.colors.brand.hue, theme.seeds.colors.neutral.hue], ["sparse", 4, 262, 262]);
 
   const written = await cli("export", "tailwind", "--out", "out/theme.css", "--json");
   assert.equal(written.json.written, join("out", "theme.css"));

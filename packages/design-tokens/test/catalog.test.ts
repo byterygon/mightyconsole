@@ -323,11 +323,11 @@ test("the presets differ in the ways their names promise", async () => {
   assert.deepEqual(value("classic", "ring.width"), { value: 2, unit: "px" });
   // Paper reads more slowly: relaxed line height for body text.
   assert.equal(value("paper", "text.body.leading"), 1.65);
-  // Default is Fluent (TSK-301): Fluent 2's #0f6cbd blue solid, radius 4 for controls and 8 for
+  // Default is Byterygon (TSK-301): the #2b69e4 blue solid (IntelliJ's hue), radius 4 for controls and 8 for
   // containers, a pure grey canvas with no glows, and a black and white focus ring. Aurora (TSK-52,
   // the default from TSK-57 to TSK-301) keeps the #6b4eff violet and its two glows in both modes.
   // Classic is the blue-teal default from before, with Inter.
-  assert.equal((value("default", "color.accent.bg") as unknown as { hex: string }).hex, "#0f6cbd");
+  assert.equal((value("default", "color.accent.bg") as unknown as { hex: string }).hex, "#2b69e4");
   assert.equal((value("aurora", "color.accent.bg") as unknown as { hex: string }).hex, "#6b4eff");
   assert.ok(chroma("default", "color.bg.canvas", "light") < 0.0005 && chroma("default", "color.bg.canvas", "dark") < 0.0005);
   assert.deepEqual([value("default", "radius.md"), value("default", "radius.lg")], [{ value: 4, unit: "px" }, { value: 8, unit: "px" }]);

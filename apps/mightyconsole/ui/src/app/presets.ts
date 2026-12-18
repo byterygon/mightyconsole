@@ -18,7 +18,7 @@ export type ColorScheme = "system" | "light" | "dark";
 export type Density = "compact" | "comfortable";
 
 export const PRESET_LABELS: Record<Preset, string> = {
-  default: "Fluent (default)",
+  default: "Byterygon (default)",
   aurora: "Aurora",
   classic: "Classic",
   "high-contrast": "High contrast",

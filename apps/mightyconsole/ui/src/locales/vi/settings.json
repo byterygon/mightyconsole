@@ -62,12 +62,12 @@
   },
   "sections": "Các mục cài đặt",
   "theme": {
-    "description": "Màu sắc của ứng dụng. Fluent giống Windows 11.",
+    "description": "Màu sắc của ứng dụng.",
     "label": "Chủ đề",
     "preset": {
       "aurora": "Aurora",
       "classic": "Cổ điển",
-      "default": "Fluent (mặc định)",
+      "default": "Byterygon (mặc định)",
       "highContrast": "Tương phản cao",
       "midnight": "Nửa đêm",
       "paper": "Giấy",

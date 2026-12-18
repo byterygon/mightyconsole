@@ -39,7 +39,7 @@ pnpm --filter @byterygon/design-tokens tokens import ./globals.css --name ocean 
 pnpm --filter @byterygon/design-tokens tokens explain color.bg.surface
 pnpm --filter @byterygon/design-tokens tokens search hover background
 pnpm --filter @byterygon/design-tokens tokens diff default ./my.theme.json
-pnpm --filter @byterygon/design-tokens tokens preset create my-theme --set seeds.radius=6   # a full copy of default (Fluent)
+pnpm --filter @byterygon/design-tokens tokens preset create my-theme --set seeds.radius=6   # a full copy of default (Byterygon)
 pnpm --filter @byterygon/design-tokens tokens preset create my-paper --from paper          # a full copy of another preset
 pnpm --filter @byterygon/design-tokens tokens preset create ocean --set seeds.colors.brand.hue=200 --force   # another brand: then
 pnpm --filter @byterygon/design-tokens tokens fix --theme ./ocean.theme.json               # its pinned colours follow it (see "Presets")
@@ -112,7 +112,7 @@ theme's value for the other modes; seeds merge key by key.
 - Every seed is optional; a missing one takes the default (`src/seeds.ts`). `by-tokens export
   theme` prints a theme with all of them spelled out.
 - `brand` and `neutral` are a theme's identity. A theme that gives its own takes their `solid`,
-  `tint` and (neutral) `hue` from itself only, never from the default's (Fluent's tuned solid and
+  `tint` and (neutral) `hue` from itself only, never from the default's (Byterygon's tuned solid and
   pure grey), and a theme with its own brand but no neutral gets an untinted neutral on its brand
   hue at the default chroma. Other ramps merge field by field with the default's (a new amber hue
   keeps amber's light solid). A theme with no seeds at all is the default's seeds, without the
@@ -218,16 +218,16 @@ fails when a file in `themes/` has no label or a label has no file: add both tog
 and Duplicate) and `copyName` (`<name>-copy`, `-copy-2`...). It holds no theme data: the files are the
 presets, read from `themes/` by the CLI and bundled by the Studio.
 
-`default` is Fluent (TSK-301, 2026-12-18): Uy Son found Aurora tiring over time and the glows
-confusing where they overlap components in dark mode, and named Windows 11 Settings as the look to
-match. `@byterygon/design-tokens/default/*`, `theme-default` and `by-tokens` without `--theme` give
+`default` is labelled Byterygon (TSK-301, 2026-12-18): Uy Son found Aurora tiring over time and the
+glows confusing where they overlap components in dark mode, named Windows 11 Settings as the look to
+match, and asked for a blue near IntelliJ's and for a name that is not a copy of Fluent's. `@byterygon/design-tokens/default/*`, `theme-default` and `by-tokens` without `--theme` give
 it. Aurora, the default from TSK-57 to TSK-301, is the `aurora` preset, unchanged. The default before
 TSK-57 is `classic`. DBee's appearance list (`apps/dbee/ui/src/app/presets.ts`) is not updated: DBee
 is paused and merges into Mightyconsole (DOC-33).
 
 | Theme | Label | Look |
 | --- | --- | --- |
-| `default` | Fluent | Fluent 2's own look, the default since TSK-301: communication blue `#0f6cbd` (brand hue 251.6, chroma 0.1493, light solid 0.5263), a pure grey neutral (chroma 0), a flat canvas one step up (`neutral.2`, dark `neutral-dark.3`, with surface, raised and overlay following) and no backdrop glows, solid layers, radius 4 with `radius.lg` 8, a black and white focus ring (`color.ring`), `color.border.focus` and `grid.selection-border` on `color.accent.compound`. DBee takes it through `default` and sets `data-density="compact"` itself |
+| `default` | Byterygon | the default since TSK-301: a blue close to IntelliJ's `#3574F0`, `#2b69e4` (brand hue 262, chroma 0.1981, light solid 0.555 so white text holds 4.5:1), a pure grey neutral (chroma 0), a flat canvas one step up (`neutral.2`, dark `neutral-dark.3`, with surface, raised and overlay following) and no backdrop glows, solid layers, radius 4 with `radius.lg` 8, a black and white focus ring (`color.ring`), `color.border.focus` and `grid.selection-border` on `color.accent.compound`. DBee takes it through `default` and sets `data-density="compact"` itself |
 | `aurora` | Aurora | the Fluent 2 layered look chosen on 2026-11-16 (TSK-52), the default from TSK-57 to TSK-301, values unchanged: violet brand `#6b4eff` (hue 282.5; light steps 9-11 and dark steps 9-10 overridden to the full chroma 0.2474, so the primary button is `#6b4eff` with white text in both schemes and presses to `color.brand.11` in dark too; the seed chroma 0.165 is what the lighter dark steps can show), cool near-grey neutral (hue 275, chroma 0.012, tint 0.006), backdrop glows `brand.4`/`teal.3` (dark `brand-dark.6`/`teal-dark.6`), `color.neutral-dark.10` lifted by the printed fix so subtle text holds on a field over the brightest glow |
 | `classic` | Classic | the default before TSK-57, values unchanged: cool neutral, blue-teal brand (hue 230), radius 6, light, comfortable, no glows; `font.sans` (Inter first, no Segoe) and `font.mono` (JetBrains Mono first, no Cascadia) as before TSK-57 |
 | `slate` | Slate | near-greyscale, muted slate-blue accent, radius 4 |

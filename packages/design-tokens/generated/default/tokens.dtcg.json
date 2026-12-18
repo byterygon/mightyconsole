@@ -1652,8 +1652,8 @@
           "colorSpace": "oklch",
           "components": [
             0.99,
-            0.0045,
-            251.6
+            0.0047,
+            262
           ],
           "hex": "#fafcff"
         },
@@ -1675,10 +1675,10 @@
           "colorSpace": "oklch",
           "components": [
             0.975,
-            0.0105,
-            251.6
+            0.0117,
+            262
           ],
-          "hex": "#f2f7fe"
+          "hex": "#f2f7ff"
         },
         "$description": "Brand ramp, light scheme, step 2: subtle background (sidebars, stripes, code blocks). Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1698,10 +1698,10 @@
           "colorSpace": "oklch",
           "components": [
             0.955,
-            0.0209,
-            251.6
+            0.0213,
+            262
           ],
-          "hex": "#e6f1fe"
+          "hex": "#e8f1ff"
         },
         "$description": "Brand ramp, light scheme, step 3: component background at rest; recessed wells. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1721,10 +1721,10 @@
           "colorSpace": "oklch",
           "components": [
             0.93,
-            0.0328,
-            251.6
+            0.0334,
+            262
           ],
-          "hex": "#d9eafe"
+          "hex": "#dce9ff"
         },
         "$description": "Brand ramp, light scheme, step 4: component background, hovered. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1744,10 +1744,10 @@
           "colorSpace": "oklch",
           "components": [
             0.9,
-            0.0463,
-            251.6
+            0.0483,
+            262
           ],
-          "hex": "#c8e1fd"
+          "hex": "#cddfff"
         },
         "$description": "Brand ramp, light scheme, step 5: component background, pressed or selected. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1767,10 +1767,10 @@
           "colorSpace": "oklch",
           "components": [
             0.875,
-            0.0597,
-            251.6
+            0.061,
+            262
           ],
-          "hex": "#bad9fd"
+          "hex": "#c0d7ff"
         },
         "$description": "Brand ramp, light scheme, step 6: subtle borders and separators. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1790,10 +1790,10 @@
           "colorSpace": "oklch",
           "components": [
             0.8,
-            0.0776,
-            251.6
+            0.1005,
+            262
           ],
-          "hex": "#99c2ef"
+          "hex": "#9abeff"
         },
         "$description": "Brand ramp, light scheme, step 7: borders of non-essential outlines (below 3:1). Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1812,11 +1812,11 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.6325,
-            0.1045,
-            251.6
+            0.6375,
+            0.1387,
+            262
           ],
-          "hex": "#588dc7"
+          "hex": "#5c89df"
         },
         "$description": "Brand ramp, light scheme, step 8: strong borders that identify a control; at least 3:1 against steps 1-3. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1835,11 +1835,11 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.5263,
-            0.1493,
-            251.6
+            0.555,
+            0.1981,
+            262
           ],
-          "hex": "#0f6cbd"
+          "hex": "#2b69e4"
         },
         "$description": "Brand ramp, light scheme, step 9: solid background (filled buttons, badges); text on it uses the ramp's contrast colour. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1858,11 +1858,11 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.4813,
-            0.1424,
-            251.6
+            0.51,
+            0.1981,
+            262
           ],
-          "hex": "#005fab"
+          "hex": "#1d5bd5"
         },
         "$description": "Brand ramp, light scheme, step 10: solid background, hovered. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1882,10 +1882,10 @@
           "colorSpace": "oklch",
           "components": [
             0.46,
-            0.1269,
-            251.6
+            0.1684,
+            262
           ],
-          "hex": "#10599c"
+          "hex": "#1d50b4"
         },
         "$description": "Brand ramp, light scheme, step 11: low-contrast text, links and icons; pressed solid; at least 4.5:1 against steps 1-5. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1905,10 +1905,10 @@
           "colorSpace": "oklch",
           "components": [
             0.22,
-            0.0651,
-            251.6
+            0.0891,
+            262
           ],
-          "hex": "#001b37"
+          "hex": "#021643"
         },
         "$description": "Brand ramp, light scheme, step 12: high-contrast text. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1952,12 +1952,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.5392,
-            0.2213,
-            260.12
+            0.5563,
+            0.2452,
+            261.31
           ],
           "alpha": 0.051,
-          "hex": "#0062eb"
+          "hex": "#0062ff"
         },
         "$description": "Brand ramp, light scheme, translucent variant of step 2: shows as that step over the white background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -1977,12 +1977,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.578,
-            0.2148,
-            258.22
+            0.5621,
+            0.2416,
+            261.02
           ],
-          "alpha": 0.099,
-          "hex": "#0372f5"
+          "alpha": 0.091,
+          "hex": "#0265ff"
         },
         "$description": "Brand ramp, light scheme, translucent variant of step 3: shows as that step over the white background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -2002,12 +2002,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.5835,
-            0.2175,
-            258.24
+            0.5518,
+            0.2479,
+            261.67
           ],
-          "alpha": 0.15,
-          "hex": "#0273f8"
+          "alpha": 0.138,
+          "hex": "#0260ff"
         },
         "$description": "Brand ramp, light scheme, translucent variant of step 4: shows as that step over the white background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -2027,12 +2027,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.5837,
-            0.2131,
-            257.7
+            0.5463,
+            0.2513,
+            261.99
           ],
-          "alpha": 0.216,
-          "hex": "#0074f6"
+          "alpha": 0.197,
+          "hex": "#015dff"
         },
         "$description": "Brand ramp, light scheme, translucent variant of step 5: shows as that step over the white background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -2052,12 +2052,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.5824,
-            0.217,
-            258.16
+            0.5484,
+            0.2501,
+            261.86
           ],
-          "alpha": 0.271,
-          "hex": "#0073f8"
+          "alpha": 0.248,
+          "hex": "#015eff"
         },
         "$description": "Brand ramp, light scheme, translucent variant of step 6: shows as that step over the white background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -2077,12 +2077,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.5315,
-            0.1905,
-            257.25
+            0.544,
+            0.2528,
+            262.09
           ],
-          "alpha": 0.4,
-          "hex": "#0067d7"
+          "alpha": 0.397,
+          "hex": "#015bff"
         },
         "$description": "Brand ramp, light scheme, translucent variant of step 7: shows as that step over the white background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -2102,12 +2102,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.4487,
-            0.1576,
-            256.74
+            0.4595,
+            0.2157,
+            262.22
           ],
-          "alpha": 0.655,
-          "hex": "#0051a9"
+          "alpha": 0.64,
+          "hex": "#0047cd"
         },
         "$description": "Brand ramp, light scheme, translucent variant of step 8: shows as that step over the white background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -2127,12 +2127,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.5011,
-            0.1561,
-            253.35
+            0.484,
+            0.2324,
+            262.49
           ],
-          "alpha": 0.942,
-          "hex": "#0063b9"
+          "alpha": 0.832,
+          "hex": "#004bdf"
         },
         "$description": "Brand ramp, light scheme, translucent variant of step 9: shows as that step over the white background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -2152,11 +2152,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.4821,
-            0.1427,
-            251.63
+            0.4612,
+            0.2195,
+            262.39
           ],
-          "hex": "#005fab"
+          "alpha": 0.887,
+          "hex": "#0046d0"
         },
         "$description": "Brand ramp, light scheme, translucent variant of step 10: shows as that step over the white background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -2176,12 +2177,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.4264,
-            0.1343,
-            253.71
+            0.4014,
+            0.1875,
+            262.16
           ],
-          "alpha": 0.938,
-          "hex": "#004e95"
+          "alpha": 0.887,
+          "hex": "#003aaa"
         },
         "$description": "Brand ramp, light scheme, translucent variant of step 11: shows as that step over the white background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -2201,11 +2202,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.2201,
-            0.0643,
-            251.2
+            0.2131,
+            0.0909,
+            260.98
           ],
-          "hex": "#001b37"
+          "alpha": 0.993,
+          "hex": "#001442"
         },
         "$description": "Brand ramp, light scheme, translucent variant of step 12: shows as that step over the white background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7645,10 +7647,10 @@
           "colorSpace": "oklch",
           "components": [
             0.14,
-            0.0149,
-            251.6
+            0.0198,
+            262
           ],
-          "hex": "#050a0f"
+          "hex": "#050911"
         },
         "$description": "Brand ramp, dark scheme, step 1: recessed background (wells, insets), darker than the app background. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7668,10 +7670,10 @@
           "colorSpace": "oklch",
           "components": [
             0.17,
-            0.0179,
-            251.6
+            0.0238,
+            262
           ],
-          "hex": "#0a1017"
+          "hex": "#0a0f1a"
         },
         "$description": "Brand ramp, dark scheme, step 2: app background. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7691,10 +7693,10 @@
           "colorSpace": "oklch",
           "components": [
             0.21,
-            0.0299,
-            251.6
+            0.0396,
+            262
           ],
-          "hex": "#0e1926"
+          "hex": "#0e182a"
         },
         "$description": "Brand ramp, dark scheme, step 3: component background at rest; surfaces. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7714,10 +7716,10 @@
           "colorSpace": "oklch",
           "components": [
             0.25,
-            0.0448,
-            251.6
+            0.0594,
+            262
           ],
-          "hex": "#102336"
+          "hex": "#11213e"
         },
         "$description": "Brand ramp, dark scheme, step 4: component background, hovered; raised surfaces. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7737,10 +7739,10 @@
           "colorSpace": "oklch",
           "components": [
             0.28,
-            0.0567,
-            251.6
+            0.0753,
+            262
           ],
-          "hex": "#122a44"
+          "hex": "#13274d"
         },
         "$description": "Brand ramp, dark scheme, step 5: component background, pressed or selected; overlays. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7760,10 +7762,10 @@
           "colorSpace": "oklch",
           "components": [
             0.32,
-            0.0672,
-            251.6
+            0.0891,
+            262
           ],
-          "hex": "#163454"
+          "hex": "#183160"
         },
         "$description": "Brand ramp, dark scheme, step 6: subtle borders and separators. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7783,10 +7785,10 @@
           "colorSpace": "oklch",
           "components": [
             0.4,
-            0.0821,
-            251.6
+            0.109,
+            262
           ],
-          "hex": "#234a72"
+          "hex": "#254582"
         },
         "$description": "Brand ramp, dark scheme, step 7: borders of non-essential outlines (below 3:1). Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7805,11 +7807,11 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.55,
-            0.1045,
-            251.6
+            0.555,
+            0.1387,
+            262
           ],
-          "hex": "#4075ad"
+          "hex": "#4470c3"
         },
         "$description": "Brand ramp, dark scheme, step 8: strong borders that identify a control; at least 3:1 against steps 1-5. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7828,11 +7830,11 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.5675,
-            0.1493,
-            251.6
+            0.575,
+            0.1981,
+            262
           ],
-          "hex": "#2279cb"
+          "hex": "#3170eb"
         },
         "$description": "Brand ramp, dark scheme, step 9: solid background (filled buttons, badges); text on it uses the ramp's contrast colour. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7851,11 +7853,11 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.5175,
-            0.1344,
-            251.6
+            0.525,
+            0.1783,
+            262
           ],
-          "hex": "#1f6ab2"
+          "hex": "#2b63cf"
         },
         "$description": "Brand ramp, dark scheme, step 10: solid background, hovered. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7875,10 +7877,10 @@
           "colorSpace": "oklch",
           "components": [
             0.82,
-            0.0929,
-            251.6
+            0.0898,
+            262
           ],
-          "hex": "#98c9ff"
+          "hex": "#a4c5ff"
         },
         "$description": "Brand ramp, dark scheme, step 11: low-contrast text, links and icons; pressed solid; at least 4.5:1 against steps 1-5. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7898,10 +7900,10 @@
           "colorSpace": "oklch",
           "components": [
             0.955,
-            0.0221,
-            251.6
+            0.0213,
+            262
           ],
-          "hex": "#e6f2ff"
+          "hex": "#e8f1ff"
         },
         "$description": "Brand ramp, dark scheme, step 12: high-contrast text. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7920,12 +7922,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.1243,
-            0.0266,
-            235.6
+            0.1204,
+            0.0342,
+            250.16
           ],
           "alpha": 0.667,
-          "hex": "#00070f"
+          "hex": "#000612"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 1: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7945,12 +7947,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.4722,
-            0.2909,
-            264.18
+            0.4559,
+            0.3089,
+            264.13
           ],
-          "alpha": 0.034,
-          "hex": "#002cfa"
+          "alpha": 0.046,
+          "hex": "#000ffe"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 2: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7970,12 +7972,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.597,
-            0.2202,
-            258.13
+            0.5495,
+            0.2474,
+            261.94
           ],
-          "alpha": 0.096,
-          "hex": "#0477ff"
+          "alpha": 0.113,
+          "hex": "#065ffe"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 3: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -7995,12 +7997,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.6368,
-            0.1973,
-            254.37
+            0.5751,
+            0.2327,
+            261.44
           ],
-          "alpha": 0.163,
-          "hex": "#158afe"
+          "alpha": 0.196,
+          "hex": "#196bff"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 4: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -8020,12 +8022,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.6371,
-            0.1976,
-            255.11
+            0.5773,
+            0.2305,
+            261.74
           ],
-          "alpha": 0.221,
-          "hex": "#1d89ff"
+          "alpha": 0.259,
+          "hex": "#1e6cfe"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 5: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -8045,12 +8047,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.6522,
-            0.1885,
-            254.14
+            0.5953,
+            0.2197,
+            261.55
           ],
-          "alpha": 0.288,
-          "hex": "#278fff"
+          "alpha": 0.338,
+          "hex": "#2a74ff"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 6: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -8070,12 +8072,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.6891,
-            0.1678,
-            252.08
+            0.6245,
+            0.2014,
+            261.7
           ],
-          "alpha": 0.413,
-          "hex": "#3f9eff"
+          "alpha": 0.48,
+          "hex": "#3d7fff"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 7: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -8095,12 +8097,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.7238,
-            0.1475,
-            251.67
+            0.6687,
+            0.1753,
+            261.81
           ],
-          "alpha": 0.659,
-          "hex": "#59aaff"
+          "alpha": 0.75,
+          "hex": "#5690ff"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 8: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -8120,12 +8122,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.6668,
-            0.1817,
-            251.91
+            0.6086,
+            0.2118,
+            261.92
           ],
-          "alpha": 0.784,
-          "hex": "#2796ff"
+          "alpha": 0.917,
+          "hex": "#3479ff"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 9: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -8145,12 +8147,12 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.6637,
-            0.1832,
-            252.3
+            0.6065,
+            0.2133,
+            261.78
           ],
-          "alpha": 0.68,
-          "hex": "#2795ff"
+          "alpha": 0.8,
+          "hex": "#3278ff"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 10: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -8170,11 +8172,11 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.8212,
-            0.0923,
-            251.38
+            0.8202,
+            0.0897,
+            261.51
           ],
-          "hex": "#98c9ff"
+          "hex": "#a4c5ff"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 11: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {
@@ -8194,11 +8196,11 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.956,
-            0.0217,
-            250.21
+            0.9555,
+            0.0212,
+            259.19
           ],
-          "hex": "#e6f2ff"
+          "hex": "#e8f1ff"
         },
         "$description": "Brand ramp, dark scheme, translucent variant of step 12: shows as that step over the dark app background, for washes laid over other content. Primitive: reference it through a semantic role, never from a component.",
         "$extensions": {

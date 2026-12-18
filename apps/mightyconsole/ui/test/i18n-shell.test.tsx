@@ -234,7 +234,7 @@ describe("the shell and Settings → Language", () => {
     }
     const dialog = await openSettings();
     for (const id of ["settings-appearance"]) {
-      const words = leftovers(dialog.querySelector(`[data-testid="${id}"]`)!, [...allowed, "Aurora", "Fluent", "Windows", "English", "Tiếng", "Việt"]);
+      const words = leftovers(dialog.querySelector(`[data-testid="${id}"]`)!, [...allowed, "Aurora", "Byterygon", "English", "Tiếng", "Việt"]);
       if (words.length > 0) found[id] = words;
     }
     expect(found).toEqual({});

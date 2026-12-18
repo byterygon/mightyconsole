@@ -12,7 +12,7 @@ const FILES = readdirSync(join(ROOT, "themes"))
 
 test("every preset in themes/ has a label, and every label a preset", () => {
   assert.deepEqual(Object.keys(PRESET_LABELS).sort(), [...FILES].sort());
-  assert.equal(presetLabel("default"), "Fluent");
+  assert.equal(presetLabel("default"), "Byterygon");
   assert.equal(presetLabel("high-contrast"), "High contrast");
   assert.equal(presetLabel("my-ocean-theme"), "My ocean theme");
 });

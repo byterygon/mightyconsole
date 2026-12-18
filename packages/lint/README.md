@@ -8,7 +8,7 @@ Nothing touches the network.
 
 ```text
 "p-[13px]" is an arbitrary value (13px). Use a space role: p-inset-sm (space.inset.sm, 12px comfortable / 8px compact).
-"bg-blue-500" is a raw colour (Tailwind's blue-500). Use a background role: bg-info (color.status.info.solid, #1570d1 in light), or bg-accent-solid (color.accent.bg, #0f6cbd in light) are the nearest; `by-tokens search background` lists the others.
+"bg-blue-500" is a raw colour (Tailwind's blue-500). Use a background role: bg-info (color.status.info.solid, #1570d1 in light), or bg-accent-solid (color.accent.bg, #2b69e4 in light) are the nearest; `by-tokens search background` lists the others.
 "h-8" is 32px, which the size role size.control.md names (it follows the density). Use h-control-md (size.control.md, 32px comfortable / 28px compact).
 padding: 13px is off the space scale. Use a space role: var(--by-space-inset-sm) (space.inset.sm, 12px comfortable / 8px compact).
 ```

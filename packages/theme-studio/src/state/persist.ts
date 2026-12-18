@@ -27,7 +27,7 @@ export interface Loaded {
   readonly diagnostics: readonly Diagnostic[];
 }
 
-/** What a first visit opens: a new theme from the first preset (the engine's default, Fluent). */
+/** What a first visit opens: a new theme from the first preset (the engine's default, Byterygon). */
 export const startingTheme = (): ThemeDoc => newTheme(PRESETS[0]!, NEW_THEME_NAME);
 
 const seedScheme = (theme: ThemeDoc): View["mode"] => ((theme["seeds"] as { colorScheme?: string } | undefined)?.colorScheme === "dark" ? "dark" : "light");

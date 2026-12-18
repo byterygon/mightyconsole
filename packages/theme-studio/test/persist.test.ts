@@ -19,7 +19,7 @@ describe("loadState", () => {
     const fromStorage = await loadState("", memoryStorage({ [STORAGE_KEY]: stored }));
     expect([fromStorage.source, fromStorage.theme["name"]]).toEqual(["storage", "stored"]);
     const fresh = await loadState("", memoryStorage());
-    // A first visit is the full Fluent look: the default preset's seeds and overrides under a new name.
+    // A first visit is the full Byterygon look: the default preset's seeds and overrides under a new name.
     const { $schema: _schema, ...aurora } = PRESETS[0]!.theme;
     expect(aurora["name"]).toBe("default");
     expect([fresh.source, fresh.theme, fresh.view]).toEqual(["default", { ...aurora, name: "my-theme", description: "Based on the default preset." }, { mode: "light", density: "comfortable" }]);

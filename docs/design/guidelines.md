@@ -9,13 +9,22 @@ are the Byterygon rules beyond Fluent 2 (DOC-17 §6).
 
 What Uy Son said (2026-12-18), which the rest of this file serves:
 
-- **Windows 11 Settings is the reference.** When a rule here leaves a choice open, choose what
-  Settings would do.
-- The blue default is easier on the eyes than Aurora. Dark mode has no gradient: where it overlaps
+- **Windows 11 Settings is the reference** for settings and forms, and **JetBrains IDEs
+  (IntelliJ IDEA, WebStorm)** for the workbench: panes, tabs, tables, logs, editors. When a rule here
+  leaves a choice open, choose what those would do. Take their patterns, never their names or
+  looks one to one.
+- The blue default is easier on the eyes than Aurora; the blue leans to IntelliJ's, and the preset's
+  name is not Fluent's (it would read as a copy). Dark mode has no gradient: where it overlaps
   components it confuses the eye.
 - Layouts get messy when real content is longer or shorter than in the mockup, and builds drift
   from their mockups.
 - The wording reads as machine-written.
+
+Where the rules come from: Fluent 2 for components, Windows 11 Settings for §4.1 and §4.2, and
+JetBrains' published IntelliJ Platform UI Guidelines
+(https://plugins.jetbrains.com/docs/intellij/ui-guidelines-welcome.html) for tables, empty states,
+validation, buttons, tooltips and words. Where they differ, the
+difference is named where it applies.
 
 Read this file before you design or build a screen, a dialog, a form or a mockup. The order is:
 
@@ -42,9 +51,9 @@ Read this file before you design or build a screen, a dialog, a form or a mockup
 
 ### 2.1 Theme
 
-- The default preset is **Fluent**: Fluent 2's communication blue `#0f6cbd`, pure grey neutrals, a
-  flat canvas (no backdrop glows) in light and dark. Aurora (violet, glows) and the other presets
-  remain choices in Settings. Build and review on the default.
+- The default preset is **Byterygon**: a blue close to IntelliJ's (`#2b69e4`, Uy Son 2026-12-18),
+  pure grey neutrals, a flat canvas (no backdrop glows) in light and dark. Aurora (violet, glows)
+  and the other presets remain choices in Settings. Build and review on the default.
 - Never paint a gradient, glow or image behind content. `gradient.backdrop` stays on the app root
   only. In the default preset it is the flat canvas colour.
 - **Colour has a meaning or it is grey.**
@@ -180,7 +189,7 @@ Authentication
 [ None                             ▾ ]
 
 ▸ Security (TLS)                       ← sections closed when on their defaults
-▸ Advanced
+▸ Timeouts and inboxes
 ▸ Reached from: This server
 ─────────────────────────────────────────────────────────
 [Test connection]                     [Cancel] [ Save ]
@@ -190,14 +199,27 @@ Authentication
   when they are one value in two parts (host and port; from and to).
 - **Basics first, the rest in sections.** The fields a person must fill in to make it work come
   first (usually three to five). Everything with a working default goes into a collapsed section
-  named after what it is about (Security, Advanced, Network). A section that holds a non-default
-  value opens by itself and shows the value in its header.
+  named after what it holds (Security, Timeouts, Network). Never a generic name: General, Options
+  and Advanced say nothing (JetBrains' "Writing short and clear"). A section that holds a
+  non-default value opens by itself and shows the value in its header.
+- Labels are left-aligned. A control that depends on another (a field under a checkbox) is
+  indented to the parent's label. Two or three short checkboxes (one to three words each) share a
+  line; a radio group is never split into columns.
 - Labels above fields. Help text under a field only when the field cannot be filled in without
   it (a format: "One per line"). Everything else goes behind an info icon next to the label
   (`InfoHint`, in Mightyconsole `HintLabel`). One line of help at most.
 - Footer: secondary actions on the left (Test connection), Cancel and the one primary (Save,
-  Create) on the right, primary last. The primary is enabled while the form is incomplete: pressing
-  it shows the errors at the fields (Fluent's validation), and focus goes to the first one.
+  Create) on the right, primary last. Enter presses the primary, Escape is Cancel. A dangerous
+  action is never the one Enter presses.
+- **When to check a field** (JetBrains' validation rules):
+  - A character that is not allowed, or a number that is too big: at once, while typing.
+  - A value that is wrong as a whole (a name that is taken, a bad URL): when the field loses focus,
+    or when the primary is pressed. Never while typing.
+  - An empty required field: never while typing or on leaving the field. In a short form (three
+    fields or fewer, no table) the primary stays disabled until they are filled, and focus starts in
+    the first one. In a longer form the primary stays enabled; pressing it marks every wrong field
+    and moves focus to the first.
+  - Never on open, never in a message box, never a shaking form. The message sits at the field.
 - The sheet title is the action and the kind: "Add NATS connection", "Edit stream ORDERS". No
   subtitle unless there is something the person must know before typing.
 - Stress: a field error is one line under the field; a long value scrolls inside its input; 30+
@@ -225,8 +247,13 @@ ORDERS            orders.>          1,204,551    2.1 GB    2 min ago
 - The first column is the thing's name and opens it (a link). Row actions are in a menu at the row's
   end (⋯), shown on hover and focus. A bulk action appears in the header only once rows are
   selected.
-- Columns: at most 6 visible by default. Each column has a minimum width and truncates with an
-  ellipsis and a tooltip. The name column takes the free space. Never wrap a cell to two lines.
+- Columns: at most 6 visible by default, none narrower than about 64 px. Numbers are
+  right-aligned, everything else left-aligned. No vertical lines between cells. The header stays
+  in place while the rows scroll. A cell truncates with an ellipsis and a tooltip (JetBrains cuts
+  without one; Byterygon keeps Fluent's ellipsis). The name column takes the free space. Never wrap
+  a cell to two lines.
+- A table holds one kind of flat data. Things inside things are a tree; a thing with more than four
+  settings of its own is a master-detail (a table with a detail pane).
 - Stress: 0 rows → the State pattern inside the table region (§4.10), with the filters kept;
   filtered to 0 → "No streams match" and a Clear filters button; 10,000 rows → paging or
   virtualisation, never all at once; a long name → ellipsis, full name in a tooltip and on its page.
@@ -280,9 +307,17 @@ ORDERS            orders.>          1,204,551    2.1 GB    2 min ago
 - Stress: a long name in the title truncates in the middle (`ORDERS-…-2026`), the full name is in
   the body.
 
-### 4.9 Toast
+### 4.9 Toast, banner, dialog
 
-- After an action that worked and whose result is not visible where the person is looking:
+Which one depends on what the person must do (JetBrains' notification rules):
+
+| The person must… | Use |
+| --- | --- |
+| Act now, before anything else | A dialog (§4.8) |
+| Act, but not now | A banner at the top of the region it is about, with its action |
+| Do nothing | A toast |
+
+- A toast comes after an action that worked and whose result is not visible where the person is looking:
   Copied, Saved in the background, Exported. One line, past tense, at most one action (Open,
   Undo). Never for errors that need action: those go where the action is (the field, the region).
 
@@ -292,10 +327,10 @@ Every region has these states, designed before the region's normal content:
 
 | State | Shows | Action |
 | --- | --- | --- |
-| Not set up yet | The tool's icon, one line: "No NATS connections" | The one primary action (Add connection). Only here, not twice on the screen |
-| Nothing found | "No streams match {{filter}}" | Clear filters |
+| Not set up yet | The tool's icon and the reason, in one form for every tool: "No NATS connections added" | One or two actions (Add connection, Import profiles…), never three, and a help link when the docs have a page. Only here, not twice on the screen |
+| Nothing found | "No streams match {{filter}}". Never "Nothing to show" | Clear filters |
 | Loading | Skeleton rows in the region's own shape, after 300 ms. Never a spinner over the whole page | — |
-| No permission | "You can't see streams on ORDERS" and who can grant it | — |
+| No permission | "No permission to see streams on ORDERS" and who can grant it | — |
 | Failed | What failed in one line, the system's message in a collapsible detail | Try again, and the step to fix it when known |
 | Gone | "ORDERS no longer exists" | Back to the list |
 
@@ -313,7 +348,9 @@ earn its place.
 **Rules**
 
 1. **Labels are nouns, buttons are verbs.** "Request timeout", "Add connection". A button never
-   says OK, Yes, Submit or Confirm. It names what happens.
+   says OK, Yes, Submit or Confirm. It names what happens, specifically ("Check for updates", not
+   "Check now"), in at most five words. A button or menu item that opens more input ends with "…"
+   ("Import profiles…"); one that acts at once does not.
 2. **One line of help, or none.** A sub-text is one sentence within the limits of TSK-163, which
    `apps/mightyconsole/ui/test/sub-texts.test.tsx` checks: 64 characters under a field, 80 under a
    dialog or sheet title, 120 in a confirmation. If it needs more, it goes behind the info icon (at
@@ -325,13 +362,22 @@ earn its place.
 4. **No narration of the obvious.** Do not say that a list is a list, that a button opens
    something, that changes apply when they visibly do, or where data is stored unless the person
    must act on it.
-5. **Errors: what happened, then what to do.** "Can't reach nats://10.0.0.5:4222. Check that the
-   server is running." Never "Something went wrong", never a stack trace in the main text.
-6. **Sentence case**, no full stop on labels, buttons, titles and single-line captions. Numbers
-   as digits. Times relative, absolute in the tooltip.
-7. **Same thing, same word.** Use the terms of `apps/mightyconsole/ui/src/i18n/glossary.md` and the
+5. **Errors: what happened, then what to do,** in the person's terms and with the real name or
+   value: "Unable to reach nats://10.0.0.5:4222. Check that the server is running." Say "Unable
+   to", not "Failed to"; "Incorrect", not "Invalid" or "Illegal"; "should be", not "must be". Never
+   "Something went wrong", never a stack trace in the main text.
+6. **Sentence case** everywhere, buttons and headers too (Fluent and Windows; JetBrains uses
+   title case there, Byterygon does not). No full stop on labels, buttons, titles and single-line
+   captions; a full stop after each sentence when there are two. No "!", and "?" only in a
+   confirmation. No contractions. Numbers as digits. Times relative, absolute in the tooltip.
+7. **Present tense, active voice, one idea per sentence, no "you".** "Uses a secure connection",
+   not "The use of a secure connection is required". Drop the verbs a control already says: no
+   "Specify" on a field, "Allow" or "Enable" on a checkbox, "Prefer" on a radio button.
+8. **Tooltips.** An action's tooltip is its name, then its shortcut when it has one. Help behind an
+   info icon is at most about 250 px wide and 10 lines, and never repeats the setting's name.
+9. **Same thing, same word.** Use the terms of `apps/mightyconsole/ui/src/i18n/glossary.md` and the
    system's own names (stream, consumer, pod). Never two words for one thing on one screen.
-8. **Vietnamese** follows the same rules and the glossary. Translate the meaning, not the English
+10. **Vietnamese** follows the same rules and the glossary. Translate the meaning, not the English
    sentence's structure. A Vietnamese caption is as short as the English one.
 
 **Do not write** (the patterns that read as machine-written):
@@ -390,11 +436,14 @@ These are proposals, not decisions. Each can be kept, changed or dropped on its 
 2. Reading content (settings, forms, details, empty states) stops at about 1000 px (§2.4).
 3. Form sheets: basics first, the rest in collapsed sections that open by themselves when they
    hold a non-default value (§4.2).
-4. The primary button of a form stays enabled while the form is incomplete; pressing it shows the
-   errors (§4.2).
+4. When fields are checked and when the primary is disabled follow JetBrains' validation rules
+   (§4.2): disabled in a short form until its required fields are filled, enabled in a longer one.
 5. Data screens stay dense (Task Manager's Processes tab rather than Settings' cards); at most six
    columns by default, no wrapped cells (§4.3).
 6. Destructive actions of a detail page live in its ⋯ menu, not as a red header button (§4.4).
 7. The empty state's primary action appears once on the screen (§4.10).
 8. The words table of §5 ("Do not write") and the stress cases of §6.
 9. A build PR shows mockup and build side by side for the Typical and Long names frames (§7).
+10. From JetBrains' guidelines, taken as they are: tables (§4.3), toast, banner or dialog (§4.9),
+    empty states (§4.10) and the words rules 1, 5, 7 and 8. Not taken: title case (Byterygon keeps
+    sentence case) and truncation without an ellipsis.

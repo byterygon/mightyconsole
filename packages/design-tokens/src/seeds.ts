@@ -10,10 +10,9 @@ import { closest, isPlainObject } from "./util.js";
  * The default theme's seeds. `themes/default.theme.json` spells the same values out, and a test
  * keeps the two equal.
  *
- * The default theme is Fluent (TSK-301, Uy Son 2026-12-18: the Windows 11 Settings look): Fluent 2's
- * communication blue #0f6cbd (hue 251.6, solid lightness 0.5263; the ramp gives #0f6cbd at step 9
- * and Fluent's hover at step 10 without pins) on a pure grey neutral (chroma 0, no tint), with no
- * backdrop glows. Aurora, the default from TSK-57 to TSK-301 (violet #6b4eff, glows), is the `aurora`
+ * The default theme is Byterygon (TSK-301, 2026-12-18): a blue close to IntelliJ's #3574F0 (its hue
+ * 262 and chroma 0.1981, solid lightness 0.555 so white text holds 4.5:1; the ramp gives #2b69e4
+ * at step 9 without pins) on a pure grey neutral (chroma 0, no tint), with no backdrop glows. Aurora, the default from TSK-57 to TSK-301 (violet #6b4eff, glows), is the `aurora`
  * preset; the blue-teal default before it is `classic`. Amber is the one other ramp with a light
  * solid, because a dark amber reads as brown.
  *
@@ -24,8 +23,8 @@ import { closest, isPlainObject } from "./util.js";
  */
 export const DEFAULT_SEEDS: Seeds = {
   colors: {
-    neutral: { hue: 251.6, chroma: 0, tint: 0 },
-    brand: { hue: 251.6, chroma: 0.1493, solid: { light: 0.5263 } },
+    neutral: { hue: 262, chroma: 0, tint: 0 },
+    brand: { hue: 262, chroma: 0.1981, solid: { light: 0.555 } },
     red: { hue: 27, chroma: 0.2 },
     amber: { hue: 75, chroma: 0.15, solid: { light: 0.8, dark: 0.8 } },
     green: { hue: 150, chroma: 0.14 },

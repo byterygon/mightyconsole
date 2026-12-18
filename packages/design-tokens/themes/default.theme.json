@@ -2,11 +2,11 @@
   "$schema": "../theme.schema.json",
   "schemaVersion": 1,
   "name": "default",
-  "description": "The Byterygon default, Fluent (TSK-301, the Windows 11 Settings look): Fluent 2's communication blue #0f6cbd, a pure grey neutral, a flat canvas with no backdrop glows, solid layers, radius 4 and 8, a black and white focus ring.",
+  "description": "The Byterygon default (TSK-301): a blue close to IntelliJ's #3574F0 (#2b69e4, so white text holds 4.5:1), a pure grey neutral, a flat canvas with no backdrop glows, solid layers, radius 4 and 8, a black and white focus ring.",
   "seeds": {
     "colors": {
-      "neutral": { "hue": 251.6, "chroma": 0, "tint": 0 },
-      "brand": { "hue": 251.6, "chroma": 0.1493, "solid": { "light": 0.5263 } },
+      "neutral": { "hue": 262, "chroma": 0, "tint": 0 },
+      "brand": { "hue": 262, "chroma": 0.1981, "solid": { "light": 0.555 } },
       "red": { "hue": 27, "chroma": 0.2 },
       "amber": { "hue": 75, "chroma": 0.15, "solid": { "light": 0.8, "dark": 0.8 } },
       "green": { "hue": 150, "chroma": 0.14 },

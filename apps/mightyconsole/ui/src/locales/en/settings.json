@@ -64,12 +64,12 @@
   },
   "sections": "Settings sections",
   "theme": {
-    "description": "Colours of the app. Fluent matches Windows 11.",
+    "description": "Colours of the app.",
     "label": "Theme",
     "preset": {
       "aurora": "Aurora",
       "classic": "Classic",
-      "default": "Fluent (default)",
+      "default": "Byterygon (default)",
       "highContrast": "High contrast",
       "midnight": "Midnight",
       "paper": "Paper",
