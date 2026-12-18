@@ -12,13 +12,13 @@ const FILES = readdirSync(join(ROOT, "themes"))
 
 test("every preset in themes/ has a label, and every label a preset", () => {
   assert.deepEqual(Object.keys(PRESET_LABELS).sort(), [...FILES].sort());
-  assert.equal(presetLabel("default"), "Aurora");
+  assert.equal(presetLabel("default"), "Byterygon");
   assert.equal(presetLabel("high-contrast"), "High contrast");
   assert.equal(presetLabel("my-ocean-theme"), "My ocean theme");
 });
 
 test("presetOrder puts the labelled presets first, in the gallery's order, then the rest by name", () => {
-  assert.deepEqual(presetOrder([...FILES].sort()), ["default", "classic", "slate", "paper", "midnight", "terminal", "high-contrast"]);
+  assert.deepEqual(presetOrder([...FILES].sort()), ["default", "aurora", "classic", "slate", "paper", "midnight", "terminal", "high-contrast"]);
   assert.deepEqual(presetOrder(["zeta", "slate", "alpha", "default", "slate"]), ["default", "slate", "alpha", "zeta"]);
 });
 

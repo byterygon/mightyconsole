@@ -6127,7 +6127,7 @@ export default interface Resources {
     "density": {
       "comfortable": "Comfortable",
       "compact": "Compact",
-      "description": "Comfortable is Fluent's default; compact fits more rows.",
+      "description": "Compact fits more rows.",
       "label": "Density"
     },
     "description": "Changes apply at once and are kept in this browser.",
@@ -6178,11 +6178,11 @@ export default interface Resources {
     },
     "sections": "Settings sections",
     "theme": {
-      "description": "The token preset; Aurora is the Fluent 2 look.",
       "label": "Theme",
       "preset": {
+        "aurora": "Aurora",
         "classic": "Classic",
-        "default": "Aurora (default)",
+        "default": "Byterygon (default)",
         "highContrast": "High contrast",
         "midnight": "Midnight",
         "paper": "Paper",

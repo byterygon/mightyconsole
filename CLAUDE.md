@@ -63,7 +63,9 @@ summarises what a session needs when Notion is unavailable.
 ## UI: Base UI only (Uy Son, 2026-11-14)
 
 Every UI component, example and app is built on `@base-ui/react`, never Radix. Dates use
-`react-day-picker` + `date-fns`, forms TanStack Form. Read `docs/agents/ui.md` before UI work.
+`react-day-picker` + `date-fns`, forms TanStack Form. Read `docs/agents/ui.md` before UI work, and `docs/design/guidelines.md`
+(the repo's own rules: which layout for which content, the component table, words, stress content)
+before designing or building a screen.
 
 ## Commands
 

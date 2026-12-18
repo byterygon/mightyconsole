@@ -199,9 +199,9 @@ test("preset: list, show, create from a preset with --set", async () => {
   const list = await cli("preset", "list", "--json");
   assert.ok(list.json.presets.some((p: { name: string; description: string }) => p.name === "default" && p.description.length > 0));
   // In the Studio's gallery order, with the gallery's labels.
-  assert.deepEqual(list.json.presets.slice(0, 2).map((p: { name: string; label: string }) => [p.name, p.label]), [["default", "Aurora"], ["classic", "Classic"]]);
+  assert.deepEqual(list.json.presets.slice(0, 2).map((p: { name: string; label: string }) => [p.name, p.label]), [["default", "Byterygon"], ["aurora", "Aurora"]]);
   const shown = await cli("preset", "show", "default", "--json");
-  assert.equal(shown.json.preset.seeds.colors.brand.hue, 282.5);
+  assert.equal(shown.json.preset.seeds.colors.brand.hue, 262);
   assert.equal((await cli("preset", "show", "classic", "--json")).json.preset.seeds.colors.brand.hue, 230);
 
   const created = await cli("preset", "create", "forest", "--from", "classic", "--set", "seeds.colors.brand.hue=150", "--set", "seeds.density=compact", "--set", "overrides.color.border.default={color.neutral.7}", "--json");
@@ -213,8 +213,8 @@ test("preset: list, show, create from a preset with --set", async () => {
   assert.equal((await cli("build", "--theme", "forest.theme.json", "--json")).code, EXIT.ok);
   // Without --from a theme is a full copy of the default preset, as the Studio's New theme.
   assert.equal((await cli("preset", "create", "fresh", "--json")).code, EXIT.ok);
-  const { $schema: _schema, ...aurora } = JSON.parse(readFileSync(join(ROOT, "themes", "default.theme.json"), "utf8"));
-  assert.equal(readFileSync(join(scratch, "fresh.theme.json"), "utf8"), stableJson({ ...aurora, name: "fresh", description: "Based on the default preset." }));
+  const { $schema: _schema, ...byterygon } = JSON.parse(readFileSync(join(ROOT, "themes", "default.theme.json"), "utf8"));
+  assert.equal(readFileSync(join(scratch, "fresh.theme.json"), "utf8"), stableJson({ ...byterygon, name: "fresh", description: "Based on the default preset." }));
 
   // Refuses to overwrite, and refuses to write a theme that breaks a rule.
   const again = await cli("preset", "create", "forest", "--json");
@@ -228,7 +228,7 @@ test("preset: list, show, create from a preset with --set", async () => {
 
 test("preset create: a new seed under pinned colours is reported, fix makes them follow it; --unset; --force", async () => {
   // Aurora pins brand 9 to 11 and dark 9 to 10 for #6b4eff: a new brand hue does not reach them.
-  const pinned = await cli("preset", "create", "teal", "--set", "seeds.colors.brand.hue=230", "--json");
+  const pinned = await cli("preset", "create", "teal", "--from", "aurora", "--set", "seeds.colors.brand.hue=230", "--json");
   assert.equal(pinned.code, EXIT.ok);
   const warning = pinned.json.diagnostics.find((d: { rule: string }) => d.rule === "override-pins-preset");
   assert.deepEqual([warning.severity, warning.fix.overrides["color.brand.9"], warning.fix.seeds], ["warning", null, { colors: { brand: { solid: null } } }]);
@@ -244,9 +244,9 @@ test("preset create: a new seed under pinned colours is reported, fix makes them
   const square = await cli("preset", "create", "square", "--set", "seeds.radius=2", "--unset", "overrides.radius.lg", "--json");
   assert.deepEqual([square.code, square.json.notes, square.json.preset.overrides["radius.lg"]], [EXIT.ok, [], undefined]);
   // A theme that breaks a rule is written only with --force, for by-tokens fix to repair.
-  const refused = await cli("preset", "create", "forest-aurora", "--set", "seeds.colors.brand.hue=150", "--json");
+  const refused = await cli("preset", "create", "forest-aurora", "--from", "aurora", "--set", "seeds.colors.brand.hue=150", "--json");
   assert.deepEqual([refused.code, refused.json.written], [EXIT.invalid, false]);
-  const forced = await cli("preset", "create", "forest-aurora", "--set", "seeds.colors.brand.hue=150", "--force", "--json");
+  const forced = await cli("preset", "create", "forest-aurora", "--from", "aurora", "--set", "seeds.colors.brand.hue=150", "--force", "--json");
   assert.deepEqual([forced.code, forced.json.written], [EXIT.invalid, true]);
   assert.equal((await cli("fix", "--theme", "forest-aurora.theme.json", "--json")).code, EXIT.ok);
   assert.equal((await cli("preset", "create", "y", "--unset", "overrides.nope", "--json")).code, EXIT.usage);
@@ -263,7 +263,7 @@ test("export prints one output, or the theme with every seed spelled out", async
   const sparse = join(scratch, "sparse.theme.json");
   writeFileSync(sparse, JSON.stringify({ schemaVersion: 1, name: "sparse", seeds: { radius: 4 } }));
   const theme = JSON.parse((await cli("export", "theme", "--theme", sparse)).stdout);
-  assert.deepEqual([theme.name, theme.seeds.radius, theme.seeds.colors.brand.hue, theme.seeds.colors.neutral.hue], ["sparse", 4, 282.5, 275]);
+  assert.deepEqual([theme.name, theme.seeds.radius, theme.seeds.colors.brand.hue, theme.seeds.colors.neutral.hue], ["sparse", 4, 262, 262]);
 
   const written = await cli("export", "tailwind", "--out", "out/theme.css", "--json");
   assert.equal(written.json.written, join("out", "theme.css"));

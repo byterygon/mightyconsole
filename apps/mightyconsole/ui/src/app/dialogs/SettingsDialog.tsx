@@ -63,6 +63,8 @@ function presetLabel(t: TFunction<"settings">, preset: Preset): string {
   switch (preset) {
     case "default":
       return t(($) => $.theme.preset.default);
+    case "aurora":
+      return t(($) => $.theme.preset.aurora);
     case "classic":
       return t(($) => $.theme.preset.classic);
     case "high-contrast":
@@ -160,7 +162,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             </TabsList>
             <TabsContent value="appearance" data-testid="settings-appearance" className="flex flex-col gap-stack-sm">
               <LanguageRow client={props.client} onNotSaved={props.onLanguageNotSaved} />
-              <SettingRow icon={Star} label={t(($) => $.theme.label)} description={t(($) => $.theme.description)}>
+              <SettingRow icon={Star} label={t(($) => $.theme.label)}>
                 <Select aria-label={t(($) => $.theme.label)} items={PRESETS.map((p) => ({ value: p, label: presetLabel(t, p) }))} value={settings.preset} onValueChange={(v) => onChange({ preset: v as Preset })} className="w-panel-xs">
                   {PRESETS.map((p) => (
                     <SelectItem key={p} value={p}>

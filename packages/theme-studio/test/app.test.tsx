@@ -120,7 +120,7 @@ describe("Theme Studio", () => {
     act(() => radius.focus());
     key(radius, "ArrowUp");
     key(radius, "ArrowUp");
-    // The engine default (the default preset's seed, Aurora) is 4 px.
+    // The engine default (the default preset's seed, Byterygon) is 4 px.
     await waitFor(() => expect(styleText()).toContain("--by-radius-md: 6px;"));
     await lastSavedTheme(saved, (state) => expect(state.theme).toEqual({ ...BARE, seeds: { radius: 6 } }));
 
@@ -133,8 +133,8 @@ describe("Theme Studio", () => {
     const saved = mount();
     const brand9 = () => styleText().match(/--by-color-brand-9: ([^;]+);/)![1];
     const before = brand9();
-    // The engine default brand is Aurora's (hue 282.5); the label keeps its one decimal.
-    click($('button[aria-label^="Brand: hue 282.5, chroma 0.165"]')!);
+    // The engine default brand is Byterygon's (hue 262).
+    click($('button[aria-label^="Brand: hue 262, chroma 0.198"]')!);
     await waitFor(() => expect($('[role="group"][aria-label="Ready colours"]')).toBeTruthy());
 
     click($('button[aria-label="hue 135, chroma 0.12"]')!);
@@ -239,13 +239,13 @@ describe("Theme Studio", () => {
     expect(document.body.textContent).toContain("color.bg");
   });
 
-  test("New theme: a preset's card and a name give a full copy of it; Aurora is chosen at first", async () => {
+  test("New theme: a preset's card and a name give a full copy of it; Byterygon is chosen at first", async () => {
     const saved = mount();
     click(byText("button", "New theme")!);
     await waitFor(() => expect($('[role="dialog"] [role="radiogroup"]')).toBeTruthy());
     const radio = (label: string) => $$('[role="dialog"] [role="radiogroup"] label').find((l) => l.textContent!.endsWith(label))!.querySelector('[role="radio"]')!;
     expect($$('[role="dialog"] [role="radiogroup"] [role="radio"]')).toHaveLength(PRESETS.length);
-    expect(radio("Aurora").getAttribute("aria-checked")).toBe("true");
+    expect(radio("Byterygon").getAttribute("aria-checked")).toBe("true");
     expect($('[data-studio-preview="new-midnight"] style')!.textContent).toContain('[data-studio-preview="new-midnight"] {');
 
     const name = $<HTMLInputElement>('[role="dialog"] input[type="text"], [role="dialog"] input:not([type])')!;
@@ -262,7 +262,7 @@ describe("Theme Studio", () => {
   });
 
   test("a new brand under Aurora's pinned colours is reported by its seed; one click makes them follow it", async () => {
-    const theme = startingTheme();
+    const theme = { ...PRESETS.find((p) => p.name === "aurora")!.theme };
     const seeds = theme["seeds"] as { colors: Record<string, object> };
     const saved = mount({ ...theme, seeds: { ...seeds, colors: { ...seeds.colors, brand: { ...seeds.colors["brand"], hue: 200 } } } });
     const brand = () => $('section[aria-label="Brand"]')!;
@@ -281,7 +281,7 @@ describe("Theme Studio", () => {
     await waitFor(() => expect($('section[aria-label="Presets"]')).toBeTruthy());
     const cards = $$('section[aria-label="Presets"] li');
     expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual(PRESETS.map((p) => p.label));
-    expect(cards[0]!.getAttribute("aria-label")).toBe("Aurora");
+    expect(cards[0]!.getAttribute("aria-label")).toBe("Byterygon");
     // Each card declares its own theme's variables, scoped to the card.
     const midnight = $('[data-studio-preview="preset-midnight"]')!;
     expect(midnight.querySelector("style")!.textContent).toContain('[data-studio-preview="preset-midnight"] {');

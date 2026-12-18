@@ -11,7 +11,7 @@
   "density": {
     "comfortable": "Thoải mái",
     "compact": "Gọn",
-    "description": "Thoải mái là mặc định của Fluent; gọn hiển thị nhiều dòng hơn.",
+    "description": "Gọn hiển thị nhiều dòng hơn.",
     "label": "Mật độ"
   },
   "description": "Thay đổi có hiệu lực ngay và được lưu trong trình duyệt này.",
@@ -62,11 +62,11 @@
   },
   "sections": "Các mục cài đặt",
   "theme": {
-    "description": "Bộ token màu; Aurora là giao diện Fluent 2.",
     "label": "Chủ đề",
     "preset": {
+      "aurora": "Aurora",
       "classic": "Cổ điển",
-      "default": "Aurora (mặc định)",
+      "default": "Byterygon (mặc định)",
       "highContrast": "Tương phản cao",
       "midnight": "Nửa đêm",
       "paper": "Giấy",
