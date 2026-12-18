@@ -20,7 +20,8 @@
 //! or a rotation to a new passphrase), and its salt and check are written; but when the store
 //! holds entries under a key that no loaded key is, the start is refused and nothing is written
 //! (the salt is missing, as in a copy of the data without it). To give up a key whose
-//! passphrase is lost, delete its salt and check files (its secrets are lost with it).
+//! passphrase is lost while no secret is stored under it, delete its salt and check files; with
+//! secrets under it the start stays refused (giving those up is TSK-297).
 //!
 //! A key's id is [`super::crypto::kek_id`]. Two configured keys with the same id are refused.
 
@@ -553,7 +554,7 @@ async fn load_configured(
         if !unmatched.is_empty() && !salts.is_empty() {
             return Err(key_err(format!(
                 "the passphrase does not open key {} ({}): check the passphrase; to give that key \
-                 up, delete its .salt and .check files",
+                 up while no secret is stored under it, delete its .salt and .check files",
                 salts.join(", "),
                 dir.display()
             )));
@@ -561,18 +562,24 @@ async fn load_configured(
         // A new key cannot open entries already stored: when some are under no loaded key, the
         // passphrase's salt is missing (a backup without it), and a new salt would only be one
         // more key that opens nothing.
-        let lost: Vec<String> = entries_by_key
+        let lost: Vec<(&String, &u64)> = entries_by_key
             .iter()
             .filter(|(id, _)| !keys.iter().flatten().any(|k| k.id() == id.as_str()))
-            .map(|(id, n)| format!("{n} secret entr{} under key {id}", plural_y(*n)))
             .collect();
         if !unmatched.is_empty() && !lost.is_empty() {
             return Err(key_err(format!(
-                "the passphrase opens no key in {}, and the store has {}: put that key's \
-                 <id>.salt and <id>.check back into {} (they are in the backup, or in the \
-                 original keys/), or check the passphrase",
+                "the passphrase opens no key in {}, and the store has {}: put {} back into {} \
+                 (from a backup made by this release or newer, or from the original keys/; \
+                 older backups do not hold them), or check the passphrase",
                 dir.display(),
-                lost.join(" and "),
+                lost.iter()
+                    .map(|(id, n)| format!("{n} secret entr{} under key {id}", plural_y(**n)))
+                    .collect::<Vec<_>>()
+                    .join(" and "),
+                lost.iter()
+                    .map(|(id, _)| format!("{id}.salt and {id}.check"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
                 dir.display()
             )));
         }
@@ -1076,7 +1083,7 @@ mod tests {
             e.0.contains(&format!("3 secret entries under key {id}")),
             "{e}"
         );
-        assert!(e.0.contains(".salt"), "{e}");
+        assert!(e.0.contains(&format!("{id}.salt and {id}.check")), "{e}");
         assert_eq!(fs::read_dir(keys_dir(data.path())).unwrap().count(), 0);
     }
 

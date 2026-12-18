@@ -369,7 +369,7 @@ async fn a_passphrase_server_restores_from_both_backups_with_only_the_passphrase
         panic!("a passphrase without its salt must not start");
     };
     assert!(matches!(err, StartError::Secrets(_)), "{err}");
-    assert!(err.to_string().contains(".salt"), "{err}");
+    assert!(err.to_string().contains(&format!("{id}.salt")), "{err}");
     assert!(err.to_string().contains(&id), "{err}");
     let salts = std::fs::read_dir(bare.join("keys"))
         .map(|d| d.count())
