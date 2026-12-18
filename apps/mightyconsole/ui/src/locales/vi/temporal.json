@@ -413,7 +413,7 @@
     "sectionSecurity": "Bảo mật",
     "sendNamespace": "Gửi namespace trong X-Namespace",
     "serve": "Phục vụ như codec endpoint",
-    "serveHint": "Web UI và CLI đọc payload đã lưu tại đây. Hồ sơ dùng chung luôn được phục vụ, hồ sơ cá nhân chỉ khi đang kết nối. Token của người gọi phải có quyền đọc namespace. Người gọi không có token bị từ chối.",
+    "serveHint": "Hồ sơ dùng chung luôn được phục vụ, hồ sơ cá nhân chỉ khi đang kết nối. Temporal chỉ cho phép người gọi có token đọc được namespace. Người gọi không có token bị từ chối.",
     "serverName": "Tên máy chủ",
     "serverNameHelp": "Chỉ khi chứng chỉ ghi tên host khác.",
     "serverNamePlaceholder": "Host trong địa chỉ",

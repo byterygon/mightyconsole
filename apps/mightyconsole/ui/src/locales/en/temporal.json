@@ -422,7 +422,7 @@
     "sectionSecurity": "Security",
     "sendNamespace": "Send the namespace as X-Namespace",
     "serve": "Serve as a codec endpoint",
-    "serveHint": "The Web UI and the CLI read stored payloads here. A shared profile is served at all times, a personal one only while it is connected. The caller's token must be allowed to read the namespace. A caller without a token is refused.",
+    "serveHint": "A shared profile is served at all times, a personal one only while it is connected. Temporal allows a caller only if its token can read the namespace. A caller without a token is refused.",
     "serverName": "Server name",
     "serverNameHelp": "Only when the certificate names another host.",
     "serverNamePlaceholder": "The address's host",
