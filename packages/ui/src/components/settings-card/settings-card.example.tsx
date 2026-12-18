@@ -21,7 +21,7 @@ export function SettingsCardRealistic() {
         icon={Globe}
         label="Language"
         control={
-          <Select aria-label="Language" items={languages} defaultValue="en" className="w-panel-xs">
+          <Select items={languages} defaultValue="en" className="w-panel-xs">
             {languages.map((language) => (
               <SelectItem key={language.value} value={language.value}>
                 {language.label}

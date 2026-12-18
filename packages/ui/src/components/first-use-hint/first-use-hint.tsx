@@ -59,7 +59,7 @@ export interface FirstUseHintProps {
   /** A stable id for this hint ("nats.consumer-reset-moved"); once closed, a hint with this id never shows again in this browser. */
   id: string;
   /** The element the hint points at. The hint never opens from it: it shows when it renders. */
-  anchor?: RefObject<Element | null> | undefined;
+  anchor: RefObject<Element | null>;
   /** An optional short title, in text.body-1-strong. */
   title?: ReactNode | undefined;
   /** What is new or changed, at most 5 lines (longer text is cut). Never marketing. */
@@ -83,7 +83,7 @@ export function FirstUseHint({ id, anchor, title, children, side = "bottom", ali
   const [open, setOpen] = useState(() => !firstUseHintDismissed(id));
   const { ref: scopeRef, anchor: scopeAnchor, scope } = useThemeScope<Element>();
   useLayoutEffect(() => {
-    if (open) scopeRef(anchor?.current ?? null);
+    if (open) scopeRef(anchor?.current ?? null) // `?.`: the generic component suite renders it without props;
   }, [anchor, open, scopeRef]);
   if (!open) return null;
   return (

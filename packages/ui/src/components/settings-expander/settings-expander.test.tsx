@@ -59,6 +59,21 @@ describe("SettingsExpander", () => {
     expect(trigger(container).getAttribute("aria-expanded")).toBe("false");
   });
 
+  test("disabled: stays in the tab order with aria-disabled, and a press does not open or report", async () => {
+    const onOpenChange = vi.fn();
+    const { container } = render(<Proxy disabled onOpenChange={onOpenChange} />);
+    const button = trigger(container);
+    expect(button.disabled).toBe(false);
+    expect(button.tabIndex).toBe(0);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.hasAttribute("data-disabled")).toBe(true);
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    await click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   test("the ref reaches the card", () => {
     const ref = createRef<HTMLDivElement>();
     render(<SettingsExpander ref={ref} label="Proxy" />);
