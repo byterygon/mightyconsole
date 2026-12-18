@@ -603,7 +603,7 @@ export const monitorItems: Item[] = [
           await consumer(nats, `${name}_NEW`, "idle", {});
           await openMonitor(ctx);
           await openDeadLetters(ctx, name, "charger", true);
-          await until(`__mc.has(${q(`From ${name}_DLQ`)}) && ${button("3")}`, "the list from the capture stream", 20_000);
+          await until(`__mc.has(${q(`dead-letter stream ${name}_DLQ`)}) && ${button("3")}`, "the list from the capture stream", 20_000);
           await shot("dead letters from a capture stream");
           await run(`__mc.click(${appTab("Monitor")})`);
           await openDeadLetters(ctx, `${name}_NEW`, "idle");
@@ -689,7 +689,7 @@ export const monitorItems: Item[] = [
           await giveUp(nats, name, "charger", 120);
           await openMonitor(ctx);
           await openDeadLetters(ctx, name, "charger");
-          await until(`__mc.has(${q(`From ${name}_DLQ`)}) && ${control("Select every dead letter")}`, "the 120 dead letters", 30_000);
+          await until(`__mc.has(${q(`dead-letter stream ${name}_DLQ`)}) && ${control("Select every dead letter")}`, "the 120 dead letters", 30_000);
           const off = `${button("Deliver again…")}.disabled`;
           await until(off, "Deliver again off while nothing is selected");
           await until(`${button("Deliver again…")}.title.startsWith("Select")`, "the reason, nothing selected");
