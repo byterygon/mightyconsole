@@ -3,7 +3,7 @@
 // id and the request timeout. The server reads the same fields (`profiles/connect.rs` `kafka`);
 // the SASL password and the TLS client key are secrets. The Schema Registry fields come with the
 // consume batch. Pure, so the form and the tests share it.
-import { hasSecret } from "@/profiles/record";
+import { badNumber, hasSecret } from "@/profiles/record";
 import type { FieldErrors, ProfileSchema } from "../types";
 import { i18n } from "@/i18n/i18n";
 
@@ -84,6 +84,7 @@ export const profile: ProfileSchema = {
     if (timeout !== undefined && (typeof timeout !== "number" || !Number.isInteger(timeout) || timeout < 1 || timeout > MAX_REQUEST_TIMEOUT_MS)) errors["requestTimeoutMs"] = i18n.t(($) => $.invalid.milliseconds, { ns: "kafka", max: String(MAX_REQUEST_TIMEOUT_MS) });
     return errors;
   },
+  typing: (fields): FieldErrors => (badNumber(fields["requestTimeoutMs"], MAX_REQUEST_TIMEOUT_MS) ? { requestTimeoutMs: i18n.t(($) => $.invalid.milliseconds, { ns: "kafka", max: String(MAX_REQUEST_TIMEOUT_MS) }) } : {}),
   migrations: {},
 };
 

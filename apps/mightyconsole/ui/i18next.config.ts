@@ -341,6 +341,7 @@ export default defineConfig({
       "temporal:form.endpoint",
       "temporal:form.namespace",
       "temporal:form.region",
+      "temporal:form.sectionExternal",
       "temporal:form.secretAccessKey",
       "temporal:form.sessionToken",
       "temporal:history.activity",

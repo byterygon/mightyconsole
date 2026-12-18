@@ -3,7 +3,7 @@
 // API's editors keep them on the profile; a request or folder picks one by name on its Auth tab.
 // Their secrets are parts, set per environment under Credentials.
 import { useTranslation } from "react-i18next";
-import { Fold } from "@/app/form-parts";
+import { FormSection } from "@/app/form-parts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
@@ -51,7 +51,7 @@ export function ExtraSchemesFold({ fields, errors, onFields, disabled }: { field
   );
 
   return (
-    <Fold title={t(($) => $.extra.title)} value={all.length === 0 ? t(($) => $.extra.none) : all.map((x) => x.name).join(", ")}>
+    <FormSection title={t(($) => $.extra.title)} changed={all.length > 0} invalid={Object.keys(errors).some((k) => k.startsWith("extraSchemes."))} summary={all.map((x) => x.name).join(", ")}>
       <p className="text-caption-1 text-fg-muted">{t(($) => $.extra.line)}</p>
       <ul className="flex flex-col gap-stack-sm">
         {all.map((x, n) => (
@@ -146,6 +146,6 @@ export function ExtraSchemesFold({ fields, errors, onFields, disabled }: { field
         </Button>
       </div>
       <p className="text-caption-1 text-fg-muted">{t(($) => $.extra.targetLine)}</p>
-    </Fold>
+    </FormSection>
   );
 }

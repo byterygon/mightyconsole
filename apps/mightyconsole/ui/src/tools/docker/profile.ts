@@ -184,5 +184,7 @@ export const profile: ProfileSchema = {
     }
     return errors;
   },
+  // The port is a NumberInput, which takes no letters and clamps to its maximum itself.
+  typing: (fields): FieldErrors => (transportOf(fields) === "tcp" && /[^A-Za-z0-9.:[\]-]/.test(text(fields["host"]).trim()) ? { host: i18n.t(($) => $.validate.hostInvalid, { ns: "docker" }) } : {}),
   migrations: {},
 };

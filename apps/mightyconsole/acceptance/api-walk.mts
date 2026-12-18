@@ -336,13 +336,17 @@ async function main(server: string, evidence: string): Promise<number> {
       await run(alice, `__mc.click(__mc.button("Test connection"))`);
       return check(await until(alice, expect, 20_000), what);
     };
-    const onMachine = `[...document.querySelectorAll("[role=switch]")].find((s) => s.closest("label, div")?.textContent.includes("On this server"))`;
+    const onMachine = `[...document.querySelectorAll("[role=checkbox]")].find((s) => s.closest("label, div")?.textContent.includes("On this server"))`;
+    // The sheet's closed sections (TSK-305): a trigger by its title, and the section it opens.
+    const trigger = (title: string) => `[...document.querySelectorAll("[role=dialog] [data-slot=collapsible-trigger]")].find((b) => b.textContent.startsWith(${JSON.stringify(title)}))`;
+    const sectionOf = (title: string) => `${trigger(title)}?.closest("[data-slot=form-section]")`;
     // Loopback needs the API to say so; the answer says why when it does not.
     await run(alice, `__mc.type(${field("Name")}, ${JSON.stringify(API)})`);
     await run(alice, `__mc.type(${link}, ${JSON.stringify(`${STANDIN}/docs`)})`);
     await run(alice, `__mc.click(__mc.button("Test connection"))`);
     check(await until(alice, `document.querySelector('[role=dialog]')?.innerText.match(/machine|loopback|hostAccess|127\\.0\\.0\\.1/i) && !document.querySelector('[data-testid="discovery-found"]')`, 20_000), "loopback without \"On this server's machine\" is refused, and Test says so");
     await shot(alice, "add-loopback-refused");
+    await run(alice, `${trigger("Network")}.click()`);
     await run(alice, `${onMachine}.click()`);
     await cdp.sleep(300);
     const found = (spec: string) => `document.querySelector('[data-testid="discovery-found"]')?.innerText.includes(${JSON.stringify(spec)})`;
@@ -363,9 +367,9 @@ async function main(server: string, evidence: string): Promise<number> {
     await run(alice, `__mc.type(document.querySelector('input[aria-label="Environment name"]'), ${JSON.stringify(ENV)})`);
     check(await run<boolean>(alice, `document.querySelector('input[aria-label="Base URL of ${ENV}"]')?.value === "${STANDIN}/v1"`), "the spec's server is proposed as the environment, resolved against the spec's address");
     await run(alice, press(`document.querySelector('[data-owner-option="${owner}"] [role=radio]')`));
-    await run(alice, `[...document.querySelectorAll("[role=dialog] summary")].find((s) => s.textContent.includes("The API's credentials")).click()`);
-    must(await until(alice, `document.querySelector('[role=dialog] details[open] input[type=password]')`, 5_000), "the API's credentials list bearerAuth");
-    await run(alice, `__mc.type(document.querySelector('[role=dialog] details[open] input[type=password]'), ${JSON.stringify(API_TOKEN)})`);
+    await run(alice, `${trigger("The API's credentials")}.click()`);
+    must(await until(alice, `${sectionOf("The API's credentials")}?.querySelector('input[type=password]')?.checkVisibility()`, 5_000), "the API's credentials list bearerAuth");
+    await run(alice, `__mc.type(${sectionOf("The API's credentials")}.querySelector('input[type=password]'), ${JSON.stringify(API_TOKEN)})`);
     await shot(alice, "add-filled");
     await run(alice, `__mc.click(__mc.button("Save"))`);
     must(await until(alice, `__mc.item(${JSON.stringify(API)})`, 20_000), `${API} is in Alice's pane`);

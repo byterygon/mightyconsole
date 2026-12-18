@@ -27,11 +27,9 @@
   },
   "profile": {
     "greeting": "Lời chào",
-    "greetingDescription": "Câu máy chủ trả lời.",
     "greetingHint": "Để trống thì máy chủ dùng \"hello from\" và tên hồ sơ.",
     "notText": "Phải là văn bản.",
     "token": "Token",
-    "tokenDescription": "Một secret để thử.",
     "tokenHint": "Máy chủ từ chối token \"wrong\", như một hệ thống thật từ chối thông tin xác thực.",
     "tokenNoun": "token",
     "tooLong": "Tối đa {{max}} ký tự."

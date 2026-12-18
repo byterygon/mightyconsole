@@ -330,7 +330,10 @@ async function main(server: string, evidence: string): Promise<number> {
     must(await until(alice, field("Name"), 10_000), "the profile sheet");
     await run(alice, `__mc.type(${field("Name")}, ${JSON.stringify(SHARED)})`);
     await run(alice, `__mc.type(${field("Namespace")}, "lab")`);
-    await run(alice, `__mc.click([...document.querySelectorAll("label")].find((l) => l.checkVisibility() && l.textContent.trim() === "Codec server")?.querySelector("button, [role=radio]"))`);
+    // The codec is in the sheet's closed Payload codec section (TSK-305).
+    await run(alice, `[...document.querySelectorAll("[role=dialog] [data-slot=collapsible-trigger]")].find((b) => b.textContent.startsWith("Payload codec"))?.click()`);
+    must(await until(alice, `[...document.querySelectorAll("label")].some((l) => l.checkVisibility() && l.textContent.trim() === "Codec server")`, 5_000), "the Payload codec section");
+    await run(alice, `__mc.click([...document.querySelectorAll("label")].find((l) => l.checkVisibility() && l.textContent.trim() === "Codec server")?.querySelector("[role=checkbox]"))`);
     must(await until(alice, field("Authorization header"), 10_000), "the codec's fields");
     await run(alice, `__mc.type(${field("Endpoint")}, ${JSON.stringify(codec.endpoint)})`);
     await run(alice, `__mc.type(${field("Authorization header")}, ${JSON.stringify(codec.authorization)})`);

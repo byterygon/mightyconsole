@@ -1,6 +1,6 @@
 // The NATS profile (Mightyconsole spec §6.1): its versioned schema, defaults, validation and the
 // input of `nats.connect`. Pure, so the form and the tests share it.
-import { hasSecret, type ProfileRecord } from "@/profiles/record";
+import { badNumber, hasSecret, type ProfileRecord } from "@/profiles/record";
 import type { FieldErrors, ProfileSchema } from "../types";
 import { i18n } from "@/i18n/i18n";
 
@@ -135,6 +135,12 @@ export const profile: ProfileSchema = {
     if (/[*> ]/.test(prefix)) errors["inboxPrefix"] = i18n.t(($) => $.invalid.inboxPrefix, { ns: "nats" });
     const tls = tlsOf(rec.fields);
     if (tls.enabled && (tls.clientCertPem !== undefined) !== hasSecret(rec, "clientKeyPem")) errors["tls"] = tls.clientCertPem === undefined ? i18n.t(($) => $.invalid.keyNeedsCert, { ns: "nats" }) : i18n.t(($) => $.invalid.certNeedsKey, { ns: "nats" });
+    return errors;
+  },
+  typing(fields): FieldErrors {
+    const errors: FieldErrors = {};
+    if (badNumber(fields["requestTimeoutMs"], MAX_REQUEST_TIMEOUT_MS)) errors["requestTimeoutMs"] = i18n.t(($) => $.invalid.milliseconds, { ns: "nats", max: String(MAX_REQUEST_TIMEOUT_MS) });
+    if (/[*> ]/.test(text(fields["inboxPrefix"]).trim())) errors["inboxPrefix"] = i18n.t(($) => $.invalid.inboxPrefix, { ns: "nats" });
     return errors;
   },
   migrations: { 1: (record) => record },

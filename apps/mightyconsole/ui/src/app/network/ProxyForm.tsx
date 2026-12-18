@@ -9,7 +9,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ImpactOutput, ProxyKind, ProxyView } from "@/gen/api";
 import { ImpactDialog } from "./ImpactDialog";
-import { ReachedFrom } from "./ReachedFrom";
+import { ReachedFromSection } from "./ReachedFrom";
 import { draftSteps, storedSteps, useHopTree, useHostAccess } from "./useHopTree";
 import { type ProxyDraft, type ProxyErrors, DEFAULT_PROXY_PORT, emptyProxyDraft, proxyChangesBelow, proxyDraftOf, proxyUrl, saveProxy, validateProxy } from "@/profiles/proxies";
 import type { MightyClient } from "../client";
@@ -110,7 +110,7 @@ export function ProxyForm({ client, kind, owner, base, onSaved, onCancel }: Prox
       <p className="text-caption-1 text-fg-muted">
         {base && base.usedBy.length + base.usedByHidden > 1 ? t(($) => $.proxy.applies, { url, total: base.usedBy.length + base.usedByHidden }) : url}
       </p>
-      <ReachedFrom
+      <ReachedFromSection
         tree={tree}
         owner={base ? ownerKey(base.owner) : draft.owner}
         selfKey={base ? `proxy/${base.id}` : undefined}

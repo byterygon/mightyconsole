@@ -2,7 +2,7 @@
 // variables, secret variables and credentials a newcomer must set; each person sees the list on the
 // Variables tab and the API's page. Only names and a note go in the profile, never a value.
 import { useTranslation } from "react-i18next";
-import { Fold } from "@/app/form-parts";
+import { FormSection } from "@/app/form-parts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
@@ -21,7 +21,7 @@ export function SetupFold({ fields, errors, onFields, disabled }: { fields: Reco
   const set = (n: number, patch: Partial<SetupItem>) => setAll(all.map((x, i) => (i === n ? { ...x, ...patch } : x)));
   const kindLabel = (k: SetupKind) => (k === "variable" ? t(($) => $.setup.kinds.variable) : k === "secret" ? t(($) => $.setup.kinds.secret) : t(($) => $.setup.kinds.credential));
   return (
-    <Fold title={t(($) => $.setup.eachPerson)} value={all.length === 0 ? t(($) => $.after.none) : all.map((x) => x.name).join(", ")}>
+    <FormSection title={t(($) => $.setup.eachPerson)} changed={all.length > 0} invalid={Object.keys(errors).some((k) => k.startsWith("setup."))} summary={all.map((x) => x.name).join(", ")}>
       <p className="text-caption-1 text-fg-muted">{t(($) => $.setup.eachLine)}</p>
       <ul className="flex flex-col gap-stack-sm">
         {all.map((x, n) => (
@@ -54,6 +54,6 @@ export function SetupFold({ fields, errors, onFields, disabled }: { fields: Reco
       <Button appearance="subtle" className="self-start" disabled={disabled || all.length >= MAX_SETUP} onClick={() => setAll([...all, { kind: "variable", name: "" }])}>
         <Icon icon={Add} /> {t(($) => $.setup.add)}
       </Button>
-    </Fold>
+    </FormSection>
   );
 }

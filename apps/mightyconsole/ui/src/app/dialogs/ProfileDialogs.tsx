@@ -2,9 +2,9 @@
 // connection form; delete; export with "Include secrets" off by default; import with a choice per
 // conflicting profile (Replace, Keep both, Skip); the confirmation for closing a busy tab.
 import { useTranslation } from "react-i18next";
-import { draftRefusal, ReachedFrom } from "../network/ReachedFrom";
+import { draftRefusal, ReachedFromSection } from "../network/ReachedFrom";
 import { useHopTree, useHostAccess } from "../network/useHopTree";
-import { type LineDraft, changesWay, draftOfLine, directDraft, parentKey } from "@/profiles/tree";
+import { type LineDraft, changesWay, draftOfLine, directDraft } from "@/profiles/tree";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ServicesContext } from "@/app/client";
 import { useSheetGuard } from "@/app/leave-guard";
@@ -118,6 +118,8 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   const firstOwner = () => defaultOwner ?? owners[0] ?? PERSONAL;
   const [owner, setOwner] = useState<OwnerKey>(firstOwner);
   const [errors, setErrors] = useState<FieldErrors>({});
+  // The fields and secrets as the sheet opened: a value it opened with is not marked while typing (§4.2, never on open).
+  const [first, setFirst] = useState(() => draft);
   // Bumped by Save (and Test) to move focus to the first marked field once it has rendered.
   const [marked, setMarked] = useState(0);
   // Bumped when the sheet opens: the form remounts, so its sections start from the new draft.
@@ -128,7 +130,9 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   const [trusting, setTrusting] = useState(false);
   useEffect(() => {
     if (open) {
-      setDraft(fresh());
+      const d = fresh();
+      setDraft(d);
+      setFirst(d);
       setOpened((n) => n + 1);
       setErrors({});
       setRemoved(new Set());
@@ -146,9 +150,6 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   const lineOwner = mode === "add" ? owner : ownerKey(base?.owner);
   const kind = { kind: "connection" as const, tool: tool.id, fields: draft.fields };
   const refused = draftRefusal(kind, draft.line) !== null;
-  const from = draft.line.from;
-  const lineChanged = from?.kind !== "server" || draft.line.method !== "tcp";
-  const lineSummary = from ? (from.kind === "server" ? t(($) => $.from.server, { ns: "network" }) : tree.get(parentKey(from))?.name) : undefined;
   // Another way takes the connection's secrets with it, unless they are typed again (DOC-29).
   const moved = base !== undefined && mode === "edit" && changesWay(base.line, draft.line);
   // A changed target takes the secrets sent to it unless they are entered again (DOC-25 §3.4.8): said before the save.
@@ -192,7 +193,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
 
   /** Every wrong field of the record, with the tool's own messages. */
   const check = (record: ProfileRecord, purpose?: "test"): FieldErrors => {
-    const next: FieldErrors = { ...tool.profile.validate(record, purpose) };
+    const next: FieldErrors = { ...tool.profile.validate(record, purpose), ...tool.profile.typing?.(record.fields, record.secrets) };
     if (purpose !== "test") {
       if (record.name === "") next["name"] = t(($) => $.profile.nameRequired);
       else if (takenNames.has(record.name)) next["name"] = t(($) => $.profile.nameTaken, { tool: tool.label, name: record.name });
@@ -213,6 +214,15 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
     const next = check(build());
     setErrors((shown) => Object.fromEntries(Object.keys(shown).flatMap((k) => (next[k] ? [[k, next[k]]] : []))));
   };
+  // What no more typing can fix, shown while typing (§4.2); a message Save left on such a field goes once it is fixed.
+  const atOpen = tool.profile.typing?.(first.fields, first.secrets) ?? {};
+  const typed = Object.fromEntries(Object.entries(tool.profile.typing?.(draft.fields, draft.secrets) ?? {}).filter(([k, m]) => atOpen[k] !== m));
+  const lastTyped = useRef<FieldErrors>({});
+  useEffect(() => {
+    const fixed = Object.keys(lastTyped.current).filter((k) => typed[k] === undefined && errors[k] !== undefined);
+    lastTyped.current = typed;
+    if (fixed.length > 0) setErrors((shown) => Object.fromEntries(Object.entries(shown).filter(([k]) => !fixed.includes(k))));
+  });
   useEffect(() => {
     if (marked === 0) return;
     const field = formRef.current?.querySelector("[data-slot=field][data-invalid]");
@@ -306,7 +316,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
               fields={draft.fields}
               secrets={draft.secrets}
               storedSecrets={stored}
-              errors={errors}
+              errors={{ ...errors, ...typed }}
               disabled={readOnly}
               {...(mode === "edit" && base ? { profileId: base.id } : {})}
               {...(services ? { client: services.client } : {})}
@@ -318,8 +328,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
               onSecrets={(patch) => setDraft((d) => ({ ...d, secrets: { ...d.secrets, ...patch } }))}
             />
             </SecretsProvider>
-            <FormSection title={t(($) => $.from.label, { ns: "network" })} changed={lineChanged} invalid={refused} summary={lineSummary}>
-            <ReachedFrom
+            <ReachedFromSection
               tree={tree}
               owner={lineOwner}
               name={draft.name.trim() || tool.label}
@@ -330,7 +339,6 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
               disabled={readOnly}
               onChange={(line) => setDraft((d) => ({ ...d, line }))}
             />
-            </FormSection>
             <FormSection title={t(($) => $.profile.colour)} changed={draft.color !== ""} summary={draft.color ? t(($) => $.profile.colourN, { n: draft.color.slice(6) }) : undefined}>
               <Field>
                 <FieldLabel>{t(($) => $.profile.colour)}</FieldLabel>

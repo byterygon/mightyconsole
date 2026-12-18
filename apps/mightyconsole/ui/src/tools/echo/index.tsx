@@ -7,7 +7,7 @@
 import { SecretControl } from "@/app/secret-control";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator } from "@/components/ui/toolbar";
@@ -33,6 +33,7 @@ const profile: ProfileSchema = {
     else if (typeof greeting === "string" && greeting.length > 200) errors["greeting"] = i18n.t(($) => $.profile.tooLong, { ns: "echo", max: 200 });
     return errors;
   },
+  typing: (fields) => (typeof fields["greeting"] === "string" && fields["greeting"].length > 200 ? { greeting: i18n.t(($) => $.profile.tooLong, { ns: "echo", max: 200 }) } : {}),
   migrations: {},
 };
 
@@ -44,13 +45,11 @@ function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, disabled
       <Field invalid={errors["greeting"] !== undefined}>
         <HintLabel hint={t(($) => $.profile.greetingHint)}>{t(($) => $.profile.greeting)}</HintLabel>
         <Input value={typeof fields["greeting"] === "string" ? fields["greeting"] : ""} onValueChange={(v) => onFields({ greeting: v })} disabled={disabled} />
-        <FieldDescription>{t(($) => $.profile.greetingDescription)}</FieldDescription>
         {errors["greeting"] ? <FieldError match>{errors["greeting"]}</FieldError> : null}
       </Field>
       <Field>
         <HintLabel hint={t(($) => $.profile.tokenHint)}>{t(($) => $.profile.token)}</HintLabel>
         <SecretControl secretKey="token" noun={t(($) => $.profile.tokenNoun)} value={typeof token === "string" ? token : ""} onValueChange={(v) => onSecrets({ token: v })} disabled={disabled} />
-        <FieldDescription>{t(($) => $.profile.tokenDescription)}</FieldDescription>
       </Field>
     </>
   );

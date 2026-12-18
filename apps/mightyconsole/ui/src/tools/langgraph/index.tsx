@@ -21,7 +21,7 @@ import { StoreTab } from "./store";
 import { THREAD_VIEWS, ThreadTab } from "./thread";
 import { ThreadsTab } from "./threads";
 import { LangGraphMark } from "../marks";
-import { HintLabel } from "@/app/form-parts";
+import { FormSection, HintLabel } from "@/app/form-parts";
 
 export const DEFAULT_URL = "http://127.0.0.1:2024";
 const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
@@ -101,40 +101,44 @@ export const profile: ProfileSchema = {
     }
     return errors;
   },
+  // A space never belongs in a URL; the rest of it waits for Save.
+  typing: (fields) => (/\s/.test(text(fields["url"]).trim()) ? { url: i18n.t(($) => $.form.urlInvalid, { ns: "langgraph", url: DEFAULT_URL }) } : {}),
   migrations: {},
 };
 
-function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, disabled }: ConnectionFormProps) {
+/** The LangGraph connection form: the URL and API key first, then closed sections (guidelines §4.2): headers, and TLS certificates for https. */
+function ConnectionForm({ fields, secrets, storedSecrets, errors, onFields, onSecrets, disabled }: ConnectionFormProps) {
   const { t } = useTranslation("langgraph");
   const url = text(fields["url"]);
   const tls = (fields["tls"] ?? {}) as Record<string, unknown>;
   const setTls = (patch: Record<string, unknown>) => onFields({ tls: { ...tls, ...patch } });
   const https = url.trim().toLowerCase().startsWith("https://");
+  const given = (key: string) => text(secrets[key]) !== "" || storedSecrets.has(key);
+  const tlsChanged = text(tls["caPem"]).trim() !== "" || text(tls["serverName"]).trim() !== "" || text(tls["clientCertPem"]).trim() !== "" || given("clientKeyPem");
   return (
     <>
       <Field invalid={errors["url"] !== undefined}>
-        <HintLabel hint={t(($) => $.form.urlHint)}>{t(($) => $.form.url)}</HintLabel>
+        <HintLabel hint={t(($) => $.form.urlHint, { url: DEFAULT_URL })}>{t(($) => $.form.url)}</HintLabel>
         <Input value={url} onValueChange={(v) => onFields({ url: v })} placeholder={DEFAULT_URL} disabled={disabled} />
-        <FieldDescription>{t(($) => $.form.urlDescription, { url: DEFAULT_URL })}</FieldDescription>
         {errors["url"] ? <FieldError match>{errors["url"]}</FieldError> : null}
       </Field>
       <Field>
-        <FieldLabel>{t(($) => $.form.apiKey)}</FieldLabel>
+        <HintLabel hint={t(($) => $.form.apiKeyDescription)}>{t(($) => $.form.apiKey)}</HintLabel>
         <SecretControl secretKey="apiKey" noun={t(($) => $.form.apiKeyNoun)} value={text(secrets["apiKey"])} onValueChange={(v) => onSecrets({ apiKey: v })} disabled={disabled} />
-        <FieldDescription>{t(($) => $.form.apiKeyDescription)}</FieldDescription>
       </Field>
-      <Field invalid={errors["headerLines"] !== undefined}>
-        <FieldLabel>{t(($) => $.form.headers)}</FieldLabel>
-        <SecretControl secretKey="headerLines" noun={t(($) => $.form.headersNoun)} multiline rows={2} value={text(secrets["headerLines"])} onValueChange={(v) => onSecrets({ headerLines: v })} placeholder="Authorization: Bearer …" disabled={disabled} />
-        <FieldDescription>{t(($) => $.form.headersDescription)}</FieldDescription>
-        {errors["headerLines"] ? <FieldError match>{errors["headerLines"]}</FieldError> : null}
-      </Field>
+      <FormSection title={t(($) => $.form.headers)} changed={given("headerLines")} invalid={errors["headerLines"] !== undefined}>
+        <Field invalid={errors["headerLines"] !== undefined}>
+          <HintLabel hint={t(($) => $.form.headersHint)}>{t(($) => $.form.headers)}</HintLabel>
+          <SecretControl secretKey="headerLines" noun={t(($) => $.form.headersNoun)} multiline rows={3} value={text(secrets["headerLines"])} onValueChange={(v) => onSecrets({ headerLines: v })} placeholder="Authorization: Bearer …" disabled={disabled} />
+          <FieldDescription>{t(($) => $.form.headersDescription)}</FieldDescription>
+          {errors["headerLines"] ? <FieldError match>{errors["headerLines"]}</FieldError> : null}
+        </Field>
+      </FormSection>
       {https ? (
-        <>
+        <FormSection title={t(($) => $.form.sectionTls)} changed={tlsChanged}>
           <Field>
-            <FieldLabel>{t(($) => $.form.ca)}</FieldLabel>
+            <HintLabel hint={t(($) => $.form.caDescription)}>{t(($) => $.form.ca)}</HintLabel>
             <Textarea value={text(tls["caPem"])} onValueChange={(v) => setTls({ caPem: v, enabled: true })} rows={3} placeholder={PEM_CERTIFICATE} disabled={disabled} />
-            <FieldDescription>{t(($) => $.form.caDescription)}</FieldDescription>
           </Field>
           <Field>
             <FieldLabel>{t(($) => $.form.serverName)}</FieldLabel>
@@ -142,13 +146,13 @@ function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, disabled
           </Field>
           <Field>
             <FieldLabel>{t(($) => $.form.clientCert)}</FieldLabel>
-            <Textarea value={text(tls["clientCertPem"])} onValueChange={(v) => setTls({ clientCertPem: v })} rows={2} disabled={disabled} />
+            <Textarea value={text(tls["clientCertPem"])} onValueChange={(v) => setTls({ clientCertPem: v })} rows={3} placeholder={PEM_CERTIFICATE} disabled={disabled} />
           </Field>
           <Field>
             <FieldLabel>{t(($) => $.form.clientKey)}</FieldLabel>
-            <SecretControl secretKey="clientKeyPem" noun={t(($) => $.form.clientKeyNoun)} multiline rows={2} value={text(secrets["clientKeyPem"])} onValueChange={(v) => onSecrets({ clientKeyPem: v })} disabled={disabled} />
+            <SecretControl secretKey="clientKeyPem" noun={t(($) => $.form.clientKeyNoun)} multiline rows={3} value={text(secrets["clientKeyPem"])} onValueChange={(v) => onSecrets({ clientKeyPem: v })} disabled={disabled} />
           </Field>
-        </>
+        </FormSection>
       ) : null}
     </>
   );

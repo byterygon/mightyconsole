@@ -45,6 +45,13 @@ export function hasSecret(record: Pick<ProfileRecord, "secrets" | "storedSecrets
   return (typeof value === "string" && value.trim() !== "") || (record.storedSecrets?.includes(key) ?? false);
 }
 
+/** A number field's text that no more typing makes valid (guidelines §4.2): anything but digits, or above `max`. Below a minimum is not: more digits may follow. */
+export function badNumber(value: unknown, max: number): boolean {
+  if (typeof value === "number") return value > max;
+  if (typeof value !== "string" || value.trim() === "") return false;
+  return !/^\d+$/.test(value.trim()) || Number(value.trim()) > max;
+}
+
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /** A ULID: 48 bits of milliseconds and 80 random bits, Crockford base32. */

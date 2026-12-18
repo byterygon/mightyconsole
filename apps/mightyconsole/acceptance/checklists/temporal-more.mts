@@ -87,8 +87,10 @@ function temporalCli(): string {
  */
 const itemOf = (profile: string, label: string) =>
   `(() => { const text = (el) => (el.textContent || "").replace(/\\s+/g, " ").trim(); const rows = [...document.querySelectorAll("[role=treeitem]")]; const i = rows.findIndex((r) => text(r).startsWith(${JSON.stringify(profile)})); if (i < 0) return undefined; const level = Number(rows[i].getAttribute("aria-level")); for (const r of rows.slice(i + 1)) { if (Number(r.getAttribute("aria-level")) <= level) return undefined; if (text(r).startsWith(${JSON.stringify(label)})) return r; } return undefined; })()`;
-/** A switch by the text of its label. */
-const switchOf = (label: string) => `[...document.querySelectorAll("label")].find((l) => l.checkVisibility() && l.textContent.trim() === ${JSON.stringify(label)})?.querySelector("[role=switch]")`;
+/** A checkbox by the text of its label. */
+const checkboxOf = (label: string) => `[...document.querySelectorAll("label")].find((l) => l.checkVisibility() && l.textContent.trim() === ${JSON.stringify(label)})?.querySelector("[role=checkbox]")`;
+/** Opens a closed section of the profile sheet (TSK-305). */
+const openSection = (title: string) => `[...document.querySelectorAll("[role=dialog] [data-slot=collapsible-trigger][aria-expanded=false]")].find((b) => b.textContent.startsWith(${JSON.stringify(title)}))?.click()`;
 /** A field of the profile sheet by its label (the sheet's own form). */
 const profileField = (label: string) => `(() => { const l = [...document.querySelectorAll("label")].find((x) => x.checkVisibility() && x.textContent.replace("*", "").trim() === ${JSON.stringify(label)}); return l ? (l.control || document.getElementById(l.htmlFor) || l.parentElement?.querySelector("input, textarea")) : null; })()`;
 
@@ -283,14 +285,16 @@ export default {
           await until(`__mc.field("Name")`, "the profile sheet");
           await run(`__mc.type(__mc.field("Name"), "lab-s3")`);
           await run(`__mc.type(__mc.field("Namespace"), "lab")`);
-          await run(`__mc.click(${switchOf("External Storage on S3")})`);
+          await run(openSection("External Storage"));
+          await until(checkboxOf("External Storage on S3"), "the External Storage section");
+          await run(`__mc.click(${checkboxOf("External Storage on S3")})`);
           await until(profileField("Bucket"), "the External Storage fields");
           await run(`__mc.type(${profileField("Bucket")}, ${JSON.stringify(s3["bucket"])})`);
           await run(`__mc.type(${profileField("Endpoint")}, ${JSON.stringify(s3["endpoint"])})`);
-          await run(`__mc.click(${switchOf("Path-style addressing")})`);
+          await run(`__mc.click(${checkboxOf("Path-style addressing")})`);
           await run(`__mc.type(${profileField("Access key ID")}, ${JSON.stringify(s3["accessKeyId"])})`);
           await run(`__mc.type(${profileField("Secret access key")}, ${JSON.stringify(s3["secretAccessKey"])})`);
-          await run(`__mc.click(${switchOf("Serve as a codec endpoint")})`);
+          await run(`__mc.click(${checkboxOf("Serve as a codec endpoint")})`);
           await shot("profile-external-storage");
           await run(`__mc.click(__mc.button("Save"))`);
           await until(`__mc.item("lab-s3")`, "the saved profile");
@@ -416,7 +420,9 @@ export default {
           await until(`__mc.field("Name")`, "the profile sheet");
           await run(`__mc.type(__mc.field("Name"), "lab-codec")`);
           await run(`__mc.type(__mc.field("Namespace"), "lab")`);
-          await run(`__mc.click([...document.querySelectorAll("label")].find((l) => l.checkVisibility() && l.textContent.trim() === "Codec server")?.querySelector("button, [role=radio]"))`);
+          await run(openSection("Payload codec"));
+          await until(checkboxOf("Codec server"), "the Payload codec section");
+          await run(`__mc.click(${checkboxOf("Codec server")})`);
           await until(profileField("Authorization header"), "the codec fields");
           await run(`__mc.type(${profileField("Endpoint")}, ${JSON.stringify(codec["endpoint"])})`);
           await run(`__mc.type(${profileField("Authorization header")}, ${JSON.stringify(codec["authorization"])})`);

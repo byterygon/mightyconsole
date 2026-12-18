@@ -140,7 +140,8 @@ describe("the form", () => {
   test("a plain HTTP API on http:// says Unencrypted; the link's credential shows only with a link", async () => {
     render(<Harness initial={{ spec: null, environments: [{ id: "default", name: "default", baseUrl: "http://billing.corp.example:8080" }] }} />);
     await settle();
-    expect(byText(/Empty: a plain HTTP API/)).not.toBeNull();
+    // What an empty link means is behind the link's info icon (TSK-305).
+    expect(byRole("button", "About Swagger UI or spec link")).not.toBeNull();
     expect(byRole("group", "The link's credential")).toBeNull();
     expect(byText(/sends requests, and any credential, in clear text/)).not.toBeNull();
     await type(byRole("textbox", "Swagger UI or spec link") as HTMLInputElement, "https://billing.corp.example/docs");
