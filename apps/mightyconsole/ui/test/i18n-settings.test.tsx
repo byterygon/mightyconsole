@@ -2,7 +2,7 @@
 // dialog, the proxy form and Settings → Profiles, in Vietnamese and in the pseudo-language.
 import { afterEach, describe, expect, test } from "vitest";
 import { ServicesContext } from "@/app/client";
-import { SettingsDialog } from "@/app/dialogs/SettingsDialog";
+import { SettingsPage } from "@/app/settings-page";
 import { ProxyForm } from "@/app/network/ProxyForm";
 import { HostsSection } from "@/app/ssh-hosts/HostsSection";
 import { resetSshHosts } from "@/profiles/ssh-hosts";
@@ -118,9 +118,8 @@ describe("the proxy form", () => {
 describe("Settings → Profiles", () => {
   const open = async () => {
     render(
-      <SettingsDialog
-        open
-        onOpenChange={() => undefined}
+      <SettingsPage
+        tab={{ id: "settings", tool: "", profileId: "", kind: "shell.settings", params: { view: "profiles" }, title: "Settings", pinned: false }}
         settings={{ scheme: "system", preset: "default", density: "compact", editorFontSize: 13, buffer: 1000, consumeLimit: 100, logBuffer: 1000, jqTimeoutMs: 5000, jqFilterTimeoutMs: 1000 } as never}
         onChange={() => undefined}
         serverAddress="localhost"
@@ -132,19 +131,18 @@ describe("Settings → Profiles", () => {
         onForgetEverything={async () => undefined}
       />,
     );
-    await click(document.querySelectorAll('[role="tab"]')[2]!);
   };
 
   test("Vietnamese, the count and the size formatted", async () => {
     await useLanguage("vi");
     await open();
-    await waitFor(() => texts().includes("2 hồ sơ trong trình duyệt này, đang lưu 2,0 KiB."), "the stored size");
+    await waitFor(() => texts().includes("2 hồ sơ trong trình duyệt này, đang lưu 2,0 KiB"), "the stored size");
   });
 
   test("no text outside a message", async () => {
     await useLanguage("pseudo");
     await open();
     await waitFor(() => texts().includes("2.0 KiB"), "the stored size");
-    expect(leftovers(dialog().querySelector('[role="tabpanel"]:not([hidden])')!, ALLOWED)).toEqual([]);
+    expect(leftovers(document.querySelector('[data-testid="settings-profiles"]')!, ALLOWED)).toEqual([]);
   });
 });

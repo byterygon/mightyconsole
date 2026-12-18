@@ -263,13 +263,16 @@ export function levelRoute(
 export function buildRouteTree(tools: readonly ToolModule[], Root: () => ReactNode): AnyRoute {
   const root = createRootRoute({ component: Root, staticData: { crumb: () => "Mightyconsole" } });
   const start = createRoute({ getParentRoute: () => root, path: "/" });
+  // The Settings tab (TSK-304): `/settings/<section>`, the shell's own like `/`.
+  const settings = createRoute({ getParentRoute: () => root, path: SETTINGS_PATH });
+  const section = createRoute({ getParentRoute: () => settings, path: "$section" });
   const toolRoutes = tools.map((tool) => {
     const toolRoute = createRoute({ getParentRoute: () => root, path: tool.id, staticData: { crumb: () => tool.label } });
     const profileRoute = createRoute({ getParentRoute: () => toolRoute, path: "$profile", staticData: { crumb: (params) => params["profile"] ?? "" } });
     const children = tool.routes?.(profileRoute as unknown as AnyRoute) ?? [];
     return toolRoute.addChildren([children.length > 0 ? profileRoute.addChildren(children as AnyRoute[]) : profileRoute]);
   });
-  return root.addChildren([start, ...toolRoutes]) as unknown as AnyRoute;
+  return root.addChildren([start, settings.addChildren([section]), ...toolRoutes]) as unknown as AnyRoute;
 }
 
 /**
@@ -306,8 +309,15 @@ export function createAppRouter(tools: readonly ToolModule[], Root: () => ReactN
 /** What a URL names (DOC-21 §3.7). */
 export type UrlTarget =
   | { type: "start" }
+  | { type: "settings"; view?: string }
   | { type: "tool"; tool: string; profileName?: string }
   | { type: "place"; tool: string; profileName: string; place: Omit<TabPlace, "title"> };
+
+/** The first segment of the Settings tab's URL; no tool takes this id. */
+export const SETTINGS_PATH = "settings";
+
+/** The router href of the Settings tab at a section. */
+export const settingsHref = (view: unknown): string => `/${SETTINGS_PATH}${typeof view === "string" && view !== "" ? `/${segment(view)}` : ""}`;
 
 /** The target of a location: a place when a place route matched all of it, else its tool, else the start. */
 export function targetOf(router: AnyRouter, location: Pick<ParsedLocation, "pathname" | "search">, tools: readonly ToolModule[]): UrlTarget {
@@ -319,7 +329,8 @@ export function targetOf(router: AnyRouter, location: Pick<ParsedLocation, "path
     _notFound?: boolean;
   }[];
   const notFound = matches.some((m) => m._notFound);
-  const first = location.pathname.split("/").find((s) => s !== "");
+  const [first, second] = location.pathname.split("/").filter((s) => s !== "");
+  if (first === SETTINGS_PATH) return second ? { type: "settings", view: second } : { type: "settings" };
   const tool = first !== undefined ? tools.find((t) => t.id === first) : undefined;
   if (!tool) return { type: "start" };
   const leaf = matches[matches.length - 1];

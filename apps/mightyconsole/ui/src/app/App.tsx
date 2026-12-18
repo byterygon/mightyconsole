@@ -49,7 +49,7 @@ import { storedSteps, useHopTree } from "./network/useHopTree";
 import { draftOfLine, thingKey, treeOf } from "@/profiles/tree";
 import { proxies as savedProxies, reloadProxies } from "@/profiles/proxies";
 import { reloadSshHosts, sshHosts } from "@/profiles/ssh-hosts";
-import { SettingsDialog } from "./dialogs/SettingsDialog";
+import { SETTINGS_SECTIONS, SettingsPage } from "./settings-page";
 import { OwnerMoveDialog } from "./dialogs/OwnerMoveDialog";
 import { WorkspaceSettingsHost, openWorkspaceSettings } from "./workspaces/WorkspaceSettingsDialog";
 import { creatableOwners, rememberOwners, rememberedWorkspace } from "./workspaces/owners";
@@ -70,14 +70,14 @@ import { type NavCrumb, NavRow, type NavRowProps, type SiblingMenu } from "./nav
 import { browserTabsOn, type OpenIntent, openIntent } from "./open-intent";
 import { FRESH_WINDOW_NAME, type Locks, forgetSet, onSetsChanged, takeSet, unheldSets } from "./window-sets";
 import { PlaceLinkContext, type PlaceLinks, PlaceMenu } from "./place-link";
-import { type EntryState, type RouteCrumb, type RouterConfig, createAppRouter, crumbsOf, placeHref, segment, targetOf, targetOfHref, withParams } from "./router";
+import { type EntryState, type RouteCrumb, type RouterConfig, createAppRouter, crumbsOf, placeHref, segment, settingsHref, targetOf, targetOfHref, withParams } from "./router";
 import { DisconnectedState, ErrorState, useLiveText } from "./states";
 import { connStatusText } from "./conn-status";
 import { useTranslation } from "react-i18next";
 import { PRODUCT } from "./auth-shell";
 import { type ConnState, type MissingLink, type State, tabIdOf, tabsOfSet, useStore } from "./store";
 import { Supervisor } from "./supervisor";
-import { canGo, initialHistory, isNewTab } from "./tab-history";
+import { canGo, initialHistory, isNewTab, isSettingsTab, isShellTab } from "./tab-history";
 import { NewTabPage, type NewTabPlace } from "./new-tab";
 import { TabStrip } from "./tab-strip";
 
@@ -174,6 +174,7 @@ function useRouteSync(options: {
     }
     const at = step ?? tab.history.index;
     const place = tab.history.entries[at] ?? tab;
+    if (isSettingsTab(place)) return { href: settingsHref(place.params["view"]), tab: tab.id, step: at };
     // The step's own tool and profile: a tab may have crossed them (DOC-21 §3.2.1).
     const tool = toolById(tools, place.tool ?? tab.tool) ?? toolById(tools, s.layout.tool) ?? tools[0]!;
     const profileId = place.profileId ?? tab.profileId;
@@ -192,6 +193,10 @@ function useRouteSync(options: {
     const s = stateRef.current;
     const target = targetOf(router, router.parseLocation(location), tools);
     if (target.type === "start") return;
+    if (target.type === "settings") {
+      const view = (SETTINGS_SECTIONS as readonly string[]).includes(target.view ?? "") ? target.view : undefined;
+      return dispatch({ type: "settingsTab", title: i18n.t(($) => $.title, { ns: "settings" }), ...(view ? { view } : {}) });
+    }
     const tool = toolById(tools, target.tool)!;
     dispatch({ type: "layout", layout: { tool: tool.id } });
     if (!target.profileName) return;
@@ -324,6 +329,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   // one; else the title the tab was stored with.
   const titleOf = (tab: TabRecord): string => {
     if (isNewTab(tab)) return ts(($) => $.newTab.title);
+    if (isSettingsTab(tab)) return ts(($) => $.title, { ns: "settings" });
     const kind = toolById(tools, tab.tool)?.tabKinds[tab.kind];
     const profile = profileById(tab.profileId);
     return kind?.renderTitle && profile ? kind.renderTitle(tab.params, profile.name) : tab.title;
@@ -1178,7 +1184,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         dispatch({ type: "newTab", title: ts(($) => $.newTab.title) });
         break;
       case "duplicateTab":
-        if (state.activeTab && !isNewTab(state.tabs.find((t) => t.id === state.activeTab)!)) dispatch({ type: "duplicateTab", id: state.activeTab });
+        if (state.activeTab && !isShellTab(state.tabs.find((t) => t.id === state.activeTab)!)) dispatch({ type: "duplicateTab", id: state.activeTab });
         break;
       case "pinTab": {
         const tab = state.tabs.find((t) => t.id === state.activeTab);
@@ -1241,7 +1247,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         dispatch({ type: "layout", layout: { sidebarOpen: !state.layout.sidebarOpen } });
         break;
       case "settings":
-        dispatch({ type: "dialog", dialog: { kind: "settings" } });
+        dispatch({ type: "settingsTab", title: ts(($) => $.title, { ns: "settings" }) });
+        requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=settings-page] [role=tab][aria-selected=true]")?.focus());
         break;
       case "shortcuts":
         dispatch({ type: "dialog", dialog: { kind: "shortcuts" } });
@@ -1854,6 +1861,34 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                                 <NewTabPage {...newTabPage()} />
                               </PlaceMenu>
                             </PlaceLinkContext>
+                          ) : isSettingsTab(t) ? (
+                            <LeaveGuardContext value={guardFor(t.id)}>
+                              <SettingsPage
+                                tab={t}
+                                navigate={(place, options) => navigateTab(t.id, place, options)}
+                                settings={state.settings}
+                                onChange={(settings) => dispatch({ type: "settings", settings })}
+                                serverAddress={state.info?.publicOrigin ?? location.origin}
+                                storageKind={state.storageKind}
+                                profileCount={profiles.length}
+                                storageUsed={() => storage.estimate()}
+                                onExportAll={() => exportIds(null)}
+                                onImport={() => perform("importProfiles")}
+                                importRefusal={importRefusal}
+                                client={client}
+                                profiles={profiles}
+                                tools={tools}
+                                onAddProfile={(tool, owner) => dispatch({ type: "dialog", dialog: { kind: "profile", tool, ...(owner ? { owner } : {}) } })}
+                                onOpenProfile={(id, tool) => dispatch({ type: "dialog", dialog: { kind: "profile", tool, editId: id } })}
+                                onProfilesChanged={() => void reloadProfiles()}
+                                onLanguageNotSaved={() => toast.add({ title: i18n.t(($) => $.language.notSaved, { ns: "settings" }), description: i18n.t(($) => $.language.notSavedDescription, { ns: "settings" }), type: "warning" })}
+                                onForgetEverything={async () => {
+                                  for (const [id, conn] of Object.entries(stateRef.current.conns)) if (conn.connId) disconnectProfile(id);
+                                  await storage.forgetEverything();
+                                  location.reload();
+                                }}
+                              />
+                            </LeaveGuardContext>
                           ) : (
                           <TabBody
                             tab={t}
@@ -2006,31 +2041,6 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         onMove={doMove}
       />
       <ImportDialog open={dialog.kind === "import"} onOpenChange={(open) => !open && closeDialog()} plan={(text) => planImport(text, profiles, schemaOf)} onImport={doImport} toolLabel={(id) => toolById(tools, id)?.label ?? id} />
-      <SettingsDialog
-        open={dialog.kind === "settings"}
-        onOpenChange={(open) => !open && closeDialog()}
-        settings={state.settings}
-        onChange={(settings) => dispatch({ type: "settings", settings })}
-        serverAddress={state.info?.publicOrigin ?? location.origin}
-        storageKind={state.storageKind}
-        profileCount={profiles.length}
-        storageUsed={() => storage.estimate()}
-        onExportAll={() => exportIds(null)}
-        onImport={() => perform("importProfiles")}
-        importRefusal={importRefusal}
-        client={client}
-        profiles={profiles}
-        tools={tools}
-        onAddProfile={(tool, owner) => dispatch({ type: "dialog", dialog: { kind: "profile", tool, ...(owner ? { owner } : {}) } })}
-        onOpenProfile={(id, tool) => dispatch({ type: "dialog", dialog: { kind: "profile", tool, editId: id } })}
-        onProfilesChanged={() => void reloadProfiles()}
-        onLanguageNotSaved={() => toast.add({ title: i18n.t(($) => $.language.notSaved, { ns: "settings" }), description: i18n.t(($) => $.language.notSavedDescription, { ns: "settings" }), type: "warning" })}
-        onForgetEverything={async () => {
-          for (const [id, conn] of Object.entries(stateRef.current.conns)) if (conn.connId) disconnectProfile(id);
-          await storage.forgetEverything();
-          location.reload();
-        }}
-      />
       <WorkspaceSettingsHost
         client={client}
         profiles={profiles}

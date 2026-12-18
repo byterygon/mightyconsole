@@ -167,7 +167,7 @@ async function openSettings(): Promise<HTMLElement> {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", code: "Comma", ctrlKey: !/Mac/.test(navigator.platform), metaKey: /Mac/.test(navigator.platform), bubbles: true }));
   });
   await waitFor(() => document.querySelector('[data-testid="settings-appearance"]') !== null, "Settings");
-  return document.querySelector<HTMLElement>('[role="dialog"]')!;
+  return document.querySelector<HTMLElement>('[data-testid="settings-page"]')!;
 }
 
 async function chooseInSettings(lang: "en" | "vi" | null) {
@@ -189,13 +189,14 @@ describe("the shell and Settings → Language", () => {
     await waitFor(() => tabTrigger()?.textContent?.trim() === "Tick", "the Echo tab titled in Vietnamese");
     expect(await axeViolations(container)).toEqual([]);
 
-    const dialog = await openSettings();
-    expect(dialog.querySelector("h2")?.textContent).toBe("Cài đặt");
-    expect(dialog.querySelector('[data-testid="settings-appearance"] [role="combobox"]')?.getAttribute("aria-label")).toBe("Ngôn ngữ");
-    expect(await axeViolations(dialog)).toEqual([]);
+    const page = await openSettings();
+    const title = () => page.querySelector('[data-testid="settings-appearance"] nav')?.textContent;
+    expect(title()).toBe("Cài đặtGiao diện");
+    expect(page.querySelector('[data-testid="settings-appearance"] [role="combobox"]')?.getAttribute("aria-label")).toBe("Ngôn ngữ");
+    expect(await axeViolations(page)).toEqual([]);
     await chooseInSettings("en");
     await waitFor(() => document.documentElement.lang === "en", "English");
-    expect(dialog.querySelector("h2")?.textContent).toBe("Settings");
+    expect(title()).toBe("SettingsAppearance");
     await waitFor(() => tabTrigger()?.textContent?.trim() === "Ticks", "the tab re-titled");
     expect(fake.server.calls.filter((c) => c.procedure === "app.preferences.set").map((c) => c.input)).toEqual([{ locale: "en" }]);
     expect(stored()).toBe("en");
@@ -232,9 +233,9 @@ describe("the shell and Settings → Language", () => {
       const words = leftovers(root, allowed);
       if (words.length > 0) found[selector] = words;
     }
-    const dialog = await openSettings();
+    const page = await openSettings();
     for (const id of ["settings-appearance"]) {
-      const words = leftovers(dialog.querySelector(`[data-testid="${id}"]`)!, [...allowed, "Aurora", "Byterygon", "English", "Tiếng", "Việt"]);
+      const words = leftovers(page.querySelector(`[data-testid="${id}"]`)!, [...allowed, "Aurora", "Byterygon", "English", "Tiếng", "Việt"]);
       if (words.length > 0) found[id] = words;
     }
     expect(found).toEqual({});
