@@ -692,7 +692,7 @@ async fn a_registry_behind_the_hop_serves_nats_and_kafka_through_squid_dante_and
 async fn a_registry_this_server_could_reach_is_not_dialled_when_the_path_fails() {
     let lab = credentials();
     let (_t, mut tab) = setup().await;
-    let registry = json!({ "url": lab["kafka"]["schemaRegistry"]["url"] });
+    let registry = json!({ "url": lab["schemaRegistry"]["url"] });
     let direct = json!({ "from": { "kind": "server" }, "method": "tcp" });
     let [squid, dante, jump1] = ways(&mut tab, &lab).await;
     let login = &lab["routes"]["httpProxy"];
