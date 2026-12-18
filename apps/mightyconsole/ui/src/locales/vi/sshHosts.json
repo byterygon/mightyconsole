@@ -16,7 +16,7 @@
     "usedBy": "Được dùng bởi",
     "user": "Người dùng"
   },
-  "count_other": "{{count}} host · thông tin đăng nhập đã lưu, để truy cập kết nối khác từ đó",
+  "count_other": "{{count}} host · thông tin đăng nhập đã lưu, để truy cập các đối tượng khác từ đó",
   "deleteName": "Xoá {{name}}",
   "deleteTitle": "Xoá host",
   "edit": "Sửa",
@@ -52,7 +52,7 @@
     "removedOnSave": "sẽ gỡ khi lưu",
     "save": "Lưu host",
     "set": "đã đặt",
-    "setReplace": "Đã đặt, gõ để thay",
+    "setReplace": "Đã đặt · gõ để thay",
     "stored": "Secret đã lưu",
     "storedHint": "Đã đặt trên máy chủ. Giá trị không bao giờ hiển thị.",
     "summaryUnused": "{{name}} · chưa được dùng",
@@ -79,7 +79,7 @@
   "invalid": {
     "host": "Cần tên hoặc địa chỉ host.",
     "hostOnly": "Chỉ nhập host. Người dùng ở Tên đăng nhập, cổng ở Cổng.",
-    "keepalive": "Số giây từ 0 đến 3600, 0 để tắt.",
+    "keepalive": "Số giây từ 0 đến 3600, trong đó 0 là tắt.",
     "name": "Cần có tên.",
     "password": "Cần có mật khẩu.",
     "port": "Cổng từ 1 đến 65535.",

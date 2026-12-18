@@ -273,7 +273,7 @@ async function main(server: string, evidence: string): Promise<number> {
     must(await until(alice, dialog("admin-users"), 20_000), "Users and roles opens");
     await run(alice, press(shown("Groups")));
     must(await until(alice, dialog("admin-groups"), 10_000), "the Groups tab");
-    await tap(alice, button(dialog("admin-groups"), "New group"));
+    await tap(alice, button(dialog("admin-groups"), "New group…"));
     must(await until(alice, dialog("group-dialog"), 10_000), "New group opens");
     await run(alice, `__mc.type(${field("Name", dialog("group-dialog"))}, ${JSON.stringify(GROUP)})`);
     await pick(alice, `${dialog("group-dialog")}.querySelector('[data-slot="multi-select-input"]')`, "Carol", "Carol Nogroup", "the group's Members");
@@ -283,7 +283,7 @@ async function main(server: string, evidence: string): Promise<number> {
 
     await run(alice, press(shown("Workspaces")));
     must(await until(alice, dialog("admin-workspaces"), 10_000), "the Workspaces tab");
-    await tap(alice, button(dialog("admin-workspaces"), "New workspace"));
+    await tap(alice, button(dialog("admin-workspaces"), "New workspace…"));
     must(await until(alice, dialog("workspace-dialog"), 10_000), "New workspace opens");
     await run(alice, `__mc.type(${field("Name", dialog("workspace-dialog"))}, ${JSON.stringify(WORKSPACE)})`);
     await pick(alice, `${dialog("workspace-dialog")}.querySelector('[data-slot="multi-select-input"]')`, "Bob", "Bob Viewer", "Workspace admins");
@@ -324,7 +324,7 @@ async function main(server: string, evidence: string): Promise<number> {
     // --- 4. Bob assigns the group and Carol ----------------------------------------------------
     await settings(bob, id);
     await tab(bob, "Access");
-    await tap(bob, button(dialog("workspace-settings"), "Add assignment"));
+    await tap(bob, button(dialog("workspace-settings"), "Add assignment…"));
     must(await until(bob, dialog("assignment-dialog"), 10_000), "Add assignment opens");
     const who = `${dialog("assignment-dialog")}.querySelector('input[aria-label="Who"]')`;
     // Typing alone opens the Who list (the person types; nothing is clicked first).
@@ -336,7 +336,7 @@ async function main(server: string, evidence: string): Promise<number> {
     await tap(bob, button(dialog("assignment-dialog"), "Add assignment"));
     must(await until(bob, `!${dialog("assignment-dialog")} && document.querySelector('[data-testid="workspace-settings"] tr[data-assignment="group:local:${GROUP}"]')`, 10_000), `${GROUP} is viewer on the whole workspace`);
 
-    await tap(bob, button(dialog("workspace-settings"), "Add assignment"));
+    await tap(bob, button(dialog("workspace-settings"), "Add assignment…"));
     must(await until(bob, dialog("assignment-dialog"), 10_000), "Add assignment opens again");
     await pick(bob, who, "Carol", "Carol Nogroup", "Who");
     await choose(bob, dialog("assignment-dialog"), "Role", "operator");

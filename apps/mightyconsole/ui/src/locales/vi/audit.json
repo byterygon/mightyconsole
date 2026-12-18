@@ -83,7 +83,7 @@
   "sensitiveKept": "Lượt đọc nhạy cảm, được lưu trong nhật ký",
   "sensitiveOnly": "Chỉ lượt đọc nhạy cảm",
   "shown_other": "Hiện {{count, number}} mục",
-  "shownEnd_other": "Hiện {{count, number}} mục, đã tới mục cũ nhất",
+  "shownEnd_other": "Hiện {{count, number}} mục · không còn mục cũ hơn",
   "shownMore_other": "Hiện {{count, number}} mục, còn nữa bên dưới",
   "since": "từ {{date}}",
   "size": "{{used}} trên {{max}}",

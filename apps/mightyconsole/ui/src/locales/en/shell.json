@@ -191,7 +191,7 @@
   },
   "localKey": {
     "detail": "Message detail: maximize or restore, or double-click its handle",
-    "terminal": "Terminal: copy, paste, Ctrl+C goes to the process",
+    "terminal": "Terminal: copy and paste, with Ctrl+C sent to the process",
     "tree": "Tree: move, collapse and expand, type-ahead"
   },
   "missing": {
@@ -329,7 +329,7 @@
   "session": {
     "ended": {
       "absolute": "Your session reached its time limit",
-      "absoluteDetail": "A session lasts a set number of hours after sign-in, even while in use.",
+      "absoluteDetail": "A session lasts at most a set number of hours after sign-in, even while in use.",
       "detail": "Everything on this page stays as it is. Sign in again to go on.",
       "goOn": "{{text}} Sign in again to go on with the access you have now.",
       "idle": "Signed out after a while without activity",
@@ -435,7 +435,7 @@
     "systemTheme": "System theme"
   },
   "strip": {
-    "background": "Live, paused in the background, catches up when shown",
+    "background": "Live, paused in the background and caught up when shown",
     "close": "Close",
     "closeConnection_one": "Close tabs of {{profile}} ({{count}})",
     "closeConnection_other": "Close tabs of {{profile}} ({{count}})",

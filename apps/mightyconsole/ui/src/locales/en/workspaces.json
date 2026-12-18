@@ -1,6 +1,6 @@
 {
   "access": {
-    "add": "Add assignment",
+    "add": "Add assignment…",
     "caption": "Roles that apply everywhere never reach a workspace.",
     "captionAbout": "About roles in a workspace",
     "captionHint": "Only the assignments here and the workspace admins reach {{name}}'s connections. Losing an assignment ends the person's sessions.",
@@ -45,7 +45,7 @@
     "personPlaceholder": "Find a person",
     "role": "Role",
     "roleHint": "Roles with an administration permission are not offered. A custom role is offered when it has none.",
-    "roleLine": "viewer reads, operator also writes and runs exec.",
+    "roleLine": "viewer only reads, while operator also writes and runs exec.",
     "saveRole": "Save the role",
     "searching": "Searching…",
     "title": "Add assignment",
@@ -98,7 +98,7 @@
     "nameLong": "At most {{max}} characters.",
     "nameTaken": "Another folder here has this name.",
     "new": "New folder",
-    "newHint": "New folder, yours only",
+    "newHint": "New folder · yours only",
     "newIn": "New folder in {{section}}",
     "newMore": "New folder…",
     "notSaved": "Unable to save the folders on the server. Nothing changed.",

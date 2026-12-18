@@ -1,6 +1,6 @@
 {
   "access": {
-    "add": "Thêm phân quyền",
+    "add": "Thêm phân quyền…",
     "caption": "Vai trò áp dụng mọi nơi không bao giờ tới một không gian làm việc.",
     "captionAbout": "Về vai trò trong không gian làm việc",
     "captionHint": "Chỉ các phân quyền ở đây và quản trị viên không gian làm việc tới được các kết nối của {{name}}. Mất phân quyền sẽ kết thúc phiên của người đó.",
@@ -44,7 +44,7 @@
     "personPlaceholder": "Tìm người",
     "role": "Vai trò",
     "roleHint": "Vai trò có quyền quản trị không được đưa ra. Vai trò tuỳ chỉnh được đưa ra khi không có quyền đó.",
-    "roleLine": "viewer chỉ đọc, operator còn ghi và chạy exec.",
+    "roleLine": "viewer chỉ đọc, còn operator ghi và chạy exec.",
     "saveRole": "Lưu vai trò",
     "searching": "Đang tìm…",
     "title": "Thêm phân quyền",
@@ -94,7 +94,7 @@
     "nameLong": "Tối đa {{max}} ký tự.",
     "nameTaken": "Đã có thư mục khác ở đây trùng tên.",
     "new": "Thư mục mới",
-    "newHint": "Thư mục mới, chỉ của bạn",
+    "newHint": "Thư mục mới · chỉ của bạn",
     "newIn": "Thư mục mới trong {{section}}",
     "newMore": "Thư mục mới…",
     "notSaved": "Không lưu được thư mục lên máy chủ. Không có gì thay đổi.",

@@ -60,12 +60,12 @@
     "usernameRule": "3 đến 64 ký tự: a-z, 0-9, dấu chấm, gạch dưới, gạch ngang."
   },
   "firstStart": {
-    "detail": "Máy chủ đã tạo tài khoản quản trị <code>{{admin}}</code> và ghi mật khẩu vào <code>{{file}}</code> trong thư mục dữ liệu. Nhật ký khởi động in ra đường dẫn, không bao giờ in mật khẩu. Trong container: <code>{{command}}</code>. Mật khẩu mới được chọn ngay sau khi đăng nhập.",
+    "detail": "Máy chủ đã tạo tài khoản quản trị <code>{{admin}}</code> và ghi mật khẩu vào <code>{{file}}</code> trong thư mục dữ liệu. Nhật ký khởi động in ra đường dẫn, không bao giờ in mật khẩu. Trong container: <code>{{command}}</code>. Chọn mật khẩu của riêng bạn ngay sau khi đăng nhập.",
     "summary": "Lần đầu dùng máy chủ này?"
   },
   "gate": {
     "codes": {
-      "done": "Đã cất mã, tiếp tục",
+      "done": "Tôi đã lưu các mã",
       "hint": "Mỗi mã cho bạn đăng nhập một lần nếu bạn mất ứng dụng xác thực.",
       "hintLabel": "Về mã khôi phục",
       "lead": "Chỉ hiện lúc này. Hãy chép lại hoặc cất ở nơi an toàn.",

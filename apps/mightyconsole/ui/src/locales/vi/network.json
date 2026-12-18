@@ -1,6 +1,6 @@
 {
   "confirm": {
-    "button": "Xác nhận",
+    "button": "Xác nhận lệnh",
     "by": "{{who}} xác nhận ngày {{when}}.",
     "cwd": "Thư mục làm việc: {{path}}",
     "env": "Biến: {{names}}",
@@ -38,7 +38,7 @@
     "envName": "Tên biến {{n}}",
     "envRemove": "Gỡ biến {{n}}",
     "envSecret": "Secret",
-    "envSet": "Đã đặt, gõ để thay",
+    "envSet": "Đã đặt · gõ để thay",
     "envUnset": "Chưa đặt",
     "envValue": "Giá trị biến {{n}}",
     "program": "Chương trình",
@@ -50,7 +50,7 @@
     "hosts": "SSH host",
     "how": "Cách mở",
     "label": "Truy cập từ",
-    "loop": "được truy cập qua {{name}}, tạo vòng lặp",
+    "loop": "vòng lặp qua {{name}}",
     "parentFrom": "từ {{name}}",
     "parentUnreached": "chưa truy cập từ đâu",
     "proxies": "Các proxy",

@@ -315,7 +315,7 @@ describe("Workspace settings", () => {
     render(<Settings client={client} />);
     await waitFor(() => tabs().length === 4, "the tabs");
     await openTab("Access");
-    await click(byRole("button", "Add assignment"));
+    await click(byRole("button", "Add assignment…"));
     await waitFor(() => document.querySelector('[data-testid="assignment-dialog"]') !== null, "the dialog");
     const dialog = document.querySelector<HTMLElement>('[data-testid="assignment-dialog"]')!;
     // The chevron opens the list; what is typed then asks the directory (2 or more letters).

@@ -17,8 +17,8 @@
     "usedBy": "Used by",
     "user": "User"
   },
-  "count_one": "{{count}} host · a saved login that other connections are reached from",
-  "count_other": "{{count}} hosts · saved logins that other connections are reached from",
+  "count_one": "{{count}} host · a saved login that other things are reached from",
+  "count_other": "{{count}} hosts · saved logins that other things are reached from",
   "deleteName": "Delete {{name}}",
   "deleteTitle": "Delete the host",
   "edit": "Edit",
@@ -54,7 +54,7 @@
     "removedOnSave": "removed on save",
     "save": "Save host",
     "set": "set",
-    "setReplace": "Set, type to replace",
+    "setReplace": "Set · type to replace",
     "stored": "Stored secrets",
     "storedHint": "Set on the server. Their values are never shown.",
     "summaryUnused": "{{name}} · not used yet",
@@ -83,7 +83,7 @@
   "invalid": {
     "host": "The host name or address is required.",
     "hostOnly": "Only the host. The user goes in Username and the port in Port.",
-    "keepalive": "Seconds from 0 to 3600, 0 turns it off.",
+    "keepalive": "Seconds from 0 to 3600, where 0 turns it off.",
     "name": "A name is required.",
     "password": "The password is required.",
     "port": "A port from 1 to 65535.",

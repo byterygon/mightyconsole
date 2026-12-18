@@ -188,7 +188,7 @@
   },
   "localKey": {
     "detail": "Chi tiết message: phóng to hoặc thu nhỏ, hoặc nhấp đúp vào tay cầm",
-    "terminal": "Terminal: sao chép, dán, Ctrl+C gửi tới tiến trình",
+    "terminal": "Terminal: sao chép và dán, còn Ctrl+C gửi tới tiến trình",
     "tree": "Cây: di chuyển, thu gọn và mở rộng, gõ để tìm"
   },
   "missing": {
@@ -323,7 +323,7 @@
   "session": {
     "ended": {
       "absolute": "Phiên của bạn đã hết thời gian cho phép",
-      "absoluteDetail": "Mỗi phiên chỉ kéo dài một số giờ nhất định sau khi đăng nhập, kể cả khi đang dùng.",
+      "absoluteDetail": "Mỗi phiên kéo dài tối đa một số giờ nhất định sau khi đăng nhập, kể cả khi đang dùng.",
       "detail": "Mọi thứ trên trang này vẫn giữ nguyên. Đăng nhập lại để tiếp tục.",
       "goOn": "{{text}} Hãy đăng nhập lại để tiếp tục với quyền bạn đang có.",
       "idle": "Đã đăng xuất sau một lúc không có hoạt động",
@@ -427,7 +427,7 @@
     "systemTheme": "Theo hệ thống"
   },
   "strip": {
-    "background": "Trực tiếp, tạm dừng khi ở nền, cập nhật bù khi hiện lại",
+    "background": "Trực tiếp, tạm dừng khi ở nền và cập nhật bù khi hiện lại",
     "close": "Đóng",
     "closeConnection_other": "Đóng các tab của {{profile}} ({{count}})",
     "closeConnectionNone": "Đóng các tab của kết nối này",

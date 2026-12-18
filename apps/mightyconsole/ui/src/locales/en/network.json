@@ -1,6 +1,6 @@
 {
   "confirm": {
-    "button": "Confirm",
+    "button": "Confirm command",
     "by": "Confirmed by {{who}}, {{when}}.",
     "cwd": "Working directory: {{path}}",
     "env": "Variables: {{names}}",
@@ -38,7 +38,7 @@
     "envName": "Variable {{n}} name",
     "envRemove": "Remove variable {{n}}",
     "envSecret": "Secret",
-    "envSet": "Set, type to replace",
+    "envSet": "Set · type to replace",
     "envUnset": "Not set",
     "envValue": "Variable {{n}} value",
     "program": "Program",
@@ -50,7 +50,7 @@
     "hosts": "SSH hosts",
     "how": "How",
     "label": "Reached from",
-    "loop": "reached through {{name}}, a loop",
+    "loop": "loops back through {{name}}",
     "parentFrom": "from {{name}}",
     "parentUnreached": "reached from nothing",
     "proxies": "Proxies",

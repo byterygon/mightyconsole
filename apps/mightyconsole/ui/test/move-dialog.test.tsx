@@ -84,7 +84,7 @@ describe("the choice", () => {
     expect([...plan.shared]).toEqual([]);
     expect(plan.names).toEqual({ a: "nats-prod", c: "build-host" });
     await waitFor(() => document.querySelector('[data-testid="move-done"]') !== null, "the result");
-    expect(document.querySelector('[data-testid="move-done"]')?.textContent).toContain("2 profiles moved, 1 left in this browser");
+    expect(document.querySelector('[data-testid="move-done"]')?.textContent).toContain("2 profiles moved · 1 left in this browser");
   });
 
   test("with nothing chosen there is nothing to move", async () => {
