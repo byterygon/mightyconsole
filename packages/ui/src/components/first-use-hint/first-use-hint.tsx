@@ -83,7 +83,7 @@ export function FirstUseHint({ id, anchor, title, children, side = "bottom", ali
   const [open, setOpen] = useState(() => !firstUseHintDismissed(id));
   const { ref: scopeRef, anchor: scopeAnchor, scope } = useThemeScope<Element>();
   useLayoutEffect(() => {
-    if (open) scopeRef(anchor.current);
+    if (open) scopeRef(anchor?.current ?? null) // `?.`: the generic component suite renders it without props;
   }, [anchor, open, scopeRef]);
   if (!open) return null;
   return (
