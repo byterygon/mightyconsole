@@ -5,8 +5,8 @@ name. Everything else is Claude's proposal, listed in §9 so it can be kept or c
 
 **This file is the rule.** It is Byterygon's own: the patterns, the component table and the words
 are written here in full, and nothing else needs to be read to apply them. Byterygon takes ideas
-from many design systems and products; where an idea came from is recorded in the task that
-brought it (TSK-301 in Notion), never in a rule. When this file is silent, do not borrow a rule
+from many design systems and products; where an idea came from is recorded in
+`docs/design/sources.md`, never in a rule. When this file is silent, do not borrow a rule
 from elsewhere: write an Open question (§8). How a component is built (anatomy, tokens, states) is
 in `packages/ui/AGENTS.md`; when to use it is here.
 
