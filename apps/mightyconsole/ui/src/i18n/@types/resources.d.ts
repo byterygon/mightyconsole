@@ -7003,7 +7003,7 @@ export default interface Resources {
       "unnamed": "No activity named."
     },
     "args": {
-      "help": "An array gives one argument per item. Other JSON is one argument.",
+      "help": "An array gives one argument per item. Other JSON is one.",
       "label": "Arguments",
       "notJson": "Not valid JSON."
     },
@@ -7705,7 +7705,7 @@ export default interface Resources {
       "continuedFrom": "continued from",
       "direct": "1 parent · {{children}}",
       "directOnly": "Direct only",
-      "directReason": "Direct only. The server cannot list the whole family: {{reason}}.",
+      "directReason": "Direct only. The server cannot list the whole family ({{reason}}).",
       "duration": "Duration",
       "event": "event {{id}}",
       "failure": "Failure",
